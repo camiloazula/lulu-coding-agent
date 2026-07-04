@@ -24,7 +24,6 @@ tokio = { workspace = true }
 async-trait = { workspace = true }
 futures = { workspace = true }
 regex = { workspace = true }
-dirs-next = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]

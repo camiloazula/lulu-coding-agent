@@ -5,7 +5,7 @@ use crate::app::App;
 use super::sys_msg;
 
 pub(crate) fn prompt(app: &mut App, arg: &str) {
-    let path = dirs_next::home_dir().map_or_else(
+    let path = std::env::home_dir().map_or_else(
         || std::path::PathBuf::from("SYSTEM_PROMPT.md"),
         |h| h.join(".lulu").join("SYSTEM_PROMPT.md"),
     );

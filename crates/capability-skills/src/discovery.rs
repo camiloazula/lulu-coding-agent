@@ -25,7 +25,7 @@ pub(crate) struct SkillRoots {
 
 pub(crate) fn default_roots() -> SkillRoots {
     SkillRoots {
-        global_base: dirs_next::home_dir(),
+        global_base: std::env::home_dir(),
         project_base: capabilities_core::workspace_dirs().into_iter().next(),
     }
 }

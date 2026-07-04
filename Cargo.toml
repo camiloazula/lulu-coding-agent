@@ -118,7 +118,7 @@ bytes         = { version = "1" }
 # serde / schema
 serde         = { version = "1",    features = ["derive", "rc"] }
 serde_json    = { version = "1" }
-serde_yaml    = { version = "0.9" }
+serde_yaml    = { package = "serde_norway", version = "0.9" }
 schemars      = { version = "1",    features = ["derive"] }
 
 # errors / logging
@@ -149,9 +149,7 @@ arboard       = { version = "3", default-features = false }
 chrono        = { version = "0.4",  features = ["serde"] }
 async-stream  = { version = "0.3" }
 regex         = { version = "1" }
-dirs-next     = { version = "2" }
 libc          = { version = "0.2" }
-fs2           = { version = "0.4" }
 sha2          = { version = "0.10" }
 # ripgrep's own engine, used as libraries (not the `rg` binary): `grep-searcher`
 # drives the file scan + line/context bookkeeping, `grep-regex` compiles the

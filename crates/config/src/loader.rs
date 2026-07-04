@@ -171,7 +171,7 @@ fn merge(mut base: Config, overlay: Config) -> Config {
 /// Return the path of the user-global config file (~/.lulu/config.yaml),
 /// creating the directory if it doesn't exist.
 pub fn user_config_path() -> PathBuf {
-    let path = dirs_next::home_dir()
+    let path = std::env::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".lulu")
         .join("config.yaml");
@@ -318,7 +318,7 @@ pub fn load_global_config() -> Config {
 /// persist one.
 pub fn try_load_global_config() -> Result<Config, ConfigError> {
     let mut cfg = Config::default();
-    let home_cfg = dirs_next::home_dir().map(|h| h.join(".lulu").join("config.yaml"));
+    let home_cfg = std::env::home_dir().map(|h| h.join(".lulu").join("config.yaml"));
     if let Some(path) = home_cfg.filter(|p| p.exists()) {
         let global = parse_file(&path)?;
         cfg = merge(cfg, global);
@@ -407,7 +407,7 @@ fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
     // default so dropping one in replaces that default via
     // `effective_system_prompt`'s `unwrap_or`.
     let mut instruction_files = vec![cwd.join("SYSTEM_INSTRUCTIONS.md")];
-    if let Some(p) = dirs_next::home_dir().map(|h| h.join(".lulu").join("SYSTEM_INSTRUCTIONS.md")) {
+    if let Some(p) = std::env::home_dir().map(|h| h.join(".lulu").join("SYSTEM_INSTRUCTIONS.md")) {
         instruction_files.push(p);
     }
     for p in instruction_files {
@@ -427,7 +427,7 @@ fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
         }
     }
     if cfg.system_prompt.is_none() {
-        if let Some(p) = dirs_next::home_dir().map(|h| h.join(".lulu").join("SYSTEM_PROMPT.md")) {
+        if let Some(p) = std::env::home_dir().map(|h| h.join(".lulu").join("SYSTEM_PROMPT.md")) {
             if p.exists() {
                 cfg.system_prompt = std::fs::read_to_string(p).ok();
             }

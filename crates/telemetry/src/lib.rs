@@ -98,7 +98,7 @@ static FILE_WRITER: OnceLock<NonBlocking> = OnceLock::new();
 
 /// Directory holding the rolling log file: `~/.lulu/logs`.
 fn log_dir() -> PathBuf {
-    dirs_next::home_dir()
+    std::env::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".lulu")
         .join("logs")

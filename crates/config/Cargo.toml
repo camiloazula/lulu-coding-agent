@@ -19,4 +19,3 @@ serde_yaml = { workspace = true }
 secrecy = { version = "0.10", features = ["serde"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-dirs-next = "2"

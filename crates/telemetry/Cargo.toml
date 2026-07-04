@@ -20,7 +20,6 @@ tracing-opentelemetry = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true }
-dirs-next = { workspace = true }
 anyhow = { workspace = true }
 
 [dev-dependencies]

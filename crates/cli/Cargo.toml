@@ -35,7 +35,6 @@ tracing      = { workspace = true }
 anyhow       = { workspace = true }
 unicode-width = "0.2"
 textwrap     = "0.16"
-dirs-next    = { workspace = true }
 arboard      = { workspace = true }
 # Markdown renderer for assistant text. We use the event stream so we can map
 # pulldown-cmark events directly to ratatui spans without an intermediate AST,

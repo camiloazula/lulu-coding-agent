@@ -88,7 +88,7 @@ struct SessionLocation {
 }
 
 fn sessions_dir() -> PathBuf {
-    dirs_next::home_dir()
+    std::env::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".lulu")
         .join("sessions")

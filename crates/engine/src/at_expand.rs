@@ -33,7 +33,7 @@ const SKIP_DIRS: &[&str] = &[
 fn unescape(raw: &str) -> String {
     let s = raw.replace("\\ ", " ");
     if let Some(stripped) = s.strip_prefix('~') {
-        let home = dirs_next::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
         format!("{}{}", home.display(), stripped)
     } else {
         s

@@ -177,19 +177,17 @@ fn try_lock_exclusive_bounded(
     timeout: Duration,
     retry_interval: Duration,
 ) -> std::io::Result<bool> {
-    use fs2::FileExt as _;
-
     let started = Instant::now();
     loop {
-        match lock.try_lock_exclusive() {
+        match lock.try_lock() {
             Ok(()) => return Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            Err(std::fs::TryLockError::WouldBlock) => {
                 if started.elapsed() >= timeout {
                     return Ok(false);
                 }
                 std::thread::sleep(retry_interval);
             }
-            Err(error) => return Err(error),
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
         }
     }
 }
@@ -659,13 +657,11 @@ mod tests {
 
     #[test]
     fn locked_jsonl_append_times_out_on_held_lock() {
-        use fs2::FileExt as _;
-
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("manifest.jsonl");
         let lock_path = dir.path().join("manifest.lock");
         let lock = open_nofollow(&lock_path, true, true, true, false).unwrap();
-        lock.lock_exclusive().unwrap();
+        lock.lock().unwrap();
 
         let options = LockedJsonlOptions {
             lock_file_name: "manifest.lock",
