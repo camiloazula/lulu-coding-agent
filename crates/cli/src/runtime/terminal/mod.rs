@@ -18,13 +18,13 @@
 //!   * `clear_scrollback`, `clear_visible_screen`,
 //!     `clear_scrollback_and_visible_screen_ansi`
 //!   * `visible_history_rows` tracking
-//!   * OSC link width handling (we trust `unicode_width` directly)
+//!   * OSC link width handling (we do not emit OSC links in this pipeline)
 //!   * `HistoryLineWrapPolicy::PreWrap` adaptive wrap inside `insert_before`
 //!     (our caller pre-wraps via `ratatui::Paragraph::wrap`, so this file
 //!     just streams lines verbatim)
 //!
 //! What we keep:
-//!   * Double-buffered diff render with `Buffer::diff`-equivalent semantics
+//!   * Double-buffered diff render backed by `Buffer::diff_iter` semantics
 //!   * Dynamic `set_viewport_area` that resizes both buffers in place
 //!   * Cursor management (`hide_cursor`, `show_cursor`,
 //!     `set_cursor_position`)

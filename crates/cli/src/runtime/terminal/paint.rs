@@ -27,11 +27,10 @@ use crossterm::{
 };
 use ratatui::{
     backend::IntoCrossterm,
-    buffer::{Buffer, Cell},
+    buffer::{Buffer, Cell, CellDiffOption, CellWidth},
     layout::Position,
     style::{Color, Modifier},
 };
-use unicode_width::UnicodeWidthStr;
 
 use super::style::ModifierDiff;
 
@@ -50,21 +49,17 @@ impl DrawCommand {
 /// Diff `previous` against `next` and produce the minimum set of put/clear
 /// commands required to bring the terminal display into sync with `next`.
 ///
-/// This is essentially Codex's `diff_buffers` with one simplification: we use
-/// `UnicodeWidthStr::width` directly instead of stripping OSC sequences. We
-/// don't emit OSC 8 hyperlinks anywhere in our render pipeline, so the OSC
-/// stripping is dead weight.
-#[allow(
-    deprecated,
-    reason = "ratatui 0.30.0 exposes only Cell::skip; newer patch releases deprecate it in favor of CellDiffOption"
-)]
+/// Per-cell differences come from Ratatui's current [`Buffer::diff_iter`]
+/// implementation so this custom renderer inherits upstream width,
+/// [`CellDiffOption`], and wide-cell fixes. We only add a row-level
+/// `ClearToEnd` compression pass for trailing blank runs.
 pub(super) fn diff_buffers(a: &Buffer, b: &Buffer) -> Vec<DrawCommand> {
-    let previous_buffer = &a.content;
     let next_buffer = &b.content;
 
     let mut updates = vec![];
-    let mut last_nonblank_columns = vec![0u16; a.area.height as usize];
-    for y in 0..a.area.height {
+    let rows = a.area.height.min(b.area.height);
+    let mut last_nonblank_columns = vec![a.area.x; rows as usize];
+    for y in 0..rows {
         let row_start = y as usize * a.area.width as usize;
         let row_end = row_start + a.area.width as usize;
         let row = &next_buffer[row_start..row_end];
@@ -77,11 +72,13 @@ pub(super) fn diff_buffers(a: &Buffer, b: &Buffer) -> Vec<DrawCommand> {
         let mut column = 0usize;
         while column < row.len() {
             let cell = &row[column];
-            let width = cell.symbol().width();
-            if cell.symbol() != " " || cell.bg != bg || cell.modifier != Modifier::empty() {
-                last_nonblank_column = column + width.saturating_sub(1);
+            let width = cell.cell_width().max(1) as usize;
+            if needs_explicit_cell(cell, bg) {
+                last_nonblank_column = column
+                    .saturating_add(width.saturating_sub(1))
+                    .min(row.len() - 1);
             }
-            column += width.max(1);
+            column += width;
         }
 
         if last_nonblank_column + 1 < row.len() {
@@ -89,29 +86,27 @@ pub(super) fn diff_buffers(a: &Buffer, b: &Buffer) -> Vec<DrawCommand> {
             updates.push(DrawCommand::ClearToEnd { x, y, bg });
         }
 
-        last_nonblank_columns[y as usize] = last_nonblank_column as u16;
+        last_nonblank_columns[y as usize] = a.area.x.saturating_add(last_nonblank_column as u16);
     }
 
-    // Per-cell diff, with wide-char invalidation handling.
-    let mut invalidated: usize = 0;
-    let mut to_skip: usize = 0;
-    for (i, (current, previous)) in next_buffer.iter().zip(previous_buffer.iter()).enumerate() {
-        if !current.skip && (current != previous || invalidated > 0) && to_skip == 0 {
-            let (x, y) = a.pos_of(i);
-            let row = i / a.area.width as usize;
-            if x <= last_nonblank_columns[row] {
-                updates.push(DrawCommand::Put {
-                    x,
-                    y,
-                    cell: next_buffer[i].clone(),
-                });
-            }
+    for (x, y, cell) in a.diff_iter(b) {
+        let row = y.saturating_sub(a.area.y) as usize;
+        if row < last_nonblank_columns.len() && x <= last_nonblank_columns[row] {
+            updates.push(DrawCommand::Put {
+                x,
+                y,
+                cell: cell.clone(),
+            });
         }
-        to_skip = current.symbol().width().saturating_sub(1);
-        let affected_width = std::cmp::max(current.symbol().width(), previous.symbol().width());
-        invalidated = std::cmp::max(affected_width, invalidated).saturating_sub(1);
     }
     updates
+}
+
+fn needs_explicit_cell(cell: &Cell, row_clear_bg: Color) -> bool {
+    cell.symbol() != " "
+        || cell.bg != row_clear_bg
+        || cell.modifier != Modifier::empty()
+        || !matches!(cell.diff_option, CellDiffOption::None)
 }
 
 pub(super) fn draw<I, W>(writer: &mut W, commands: I) -> io::Result<()>
@@ -174,4 +169,71 @@ where
         SetAttribute(crossterm::style::Attribute::Reset),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{
+        buffer::Buffer,
+        layout::Rect,
+        style::{Color, Style},
+    };
+
+    use super::*;
+
+    #[test]
+    fn diff_uses_cell_diff_option_skip_without_deprecated_skip() {
+        let prev = Buffer::with_lines(["abc"]);
+        let mut next = Buffer::with_lines(["   "]);
+        next.content[1].set_diff_option(CellDiffOption::Skip);
+
+        let updates = diff_buffers(&prev, &next);
+
+        assert!(
+            updates
+                .iter()
+                .any(|command| matches!(command, DrawCommand::Put { x: 0, y: 0, .. })),
+            "left cell should be redrawn"
+        );
+        assert!(
+            !updates
+                .iter()
+                .any(|command| matches!(command, DrawCommand::Put { x: 1, y: 0, .. })),
+            "skip cell must not be redrawn"
+        );
+        assert!(
+            updates
+                .iter()
+                .any(|command| matches!(command, DrawCommand::ClearToEnd { x: 2, y: 0, .. })),
+            "clear optimization should start after the skip cell"
+        );
+    }
+
+    #[test]
+    fn diff_preserves_ratatui_wide_cell_trailing_clear() {
+        let rect = Rect::new(0, 0, 2, 1);
+        let mut prev = Buffer::empty(rect);
+        prev.set_string(0, 0, "＋", Style::new().bg(Color::Blue));
+        let next = Buffer::empty(rect);
+
+        let updates = diff_buffers(&prev, &next);
+
+        assert!(
+            updates
+                .iter()
+                .any(|command| matches!(command, DrawCommand::Put { x: 0, y: 0, cell } if cell.symbol() == " ")),
+            "main cell should be redrawn as a blank"
+        );
+        assert!(
+            updates.iter().any(|command| matches!(
+                command,
+                DrawCommand::ClearToEnd {
+                    x: 1,
+                    y: 0,
+                    bg: Color::Reset
+                }
+            )),
+            "trailing cell should be cleared by the row clear optimization"
+        );
+    }
 }
