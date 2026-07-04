@@ -1,0 +1,30 @@
+//! LLM contract surface — what every backend implements and what every
+//! caller agrees on.
+//!
+//! Concrete provider implementations (`OpenAI`, Anthropic, …) live in the
+//! `providers` crate. The agent run-loop, builder, and per-turn types
+//! (`Agent`, `AgentBuilder`, `AgentResult`, `AgentEvent`, `AgentError`)
+//! live in the `agent` crate.
+
+pub mod approval;
+pub mod error;
+pub mod estimate;
+pub mod history;
+pub mod inference;
+pub mod messages;
+pub mod provider;
+pub mod settings;
+pub mod stream;
+pub mod tool;
+
+pub use approval::{ApprovalDecision, ApprovalProvider};
+pub use error::{ModelError, StreamErrorKind};
+pub use history::normalize_messages_default;
+pub use inference::{
+    BoxStream, CompletionRequest, CompletionResponse, Model, StopReason, ToolChoice,
+};
+pub use messages::{Message, Part, Role};
+pub use provider::{Provider, ProviderParseError};
+pub use settings::ModelSettings;
+pub use stream::{StreamEvent, Usage};
+pub use tool::{coerce_loose_args, Tool, ToolDef};

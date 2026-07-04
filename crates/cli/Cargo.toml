@@ -1,0 +1,71 @@
+[package]
+publish = false
+name = "lulu"
+description = "Terminal UI and binary entrypoint for the lulu local coding agent."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "lulu"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+engine             = { path = "../engine" }
+agent              = { path = "../agent" }
+model              = { path = "../model" }
+capabilities-core  = { path = "../capabilities-core" }
+capability-io            = { path = "../capability-io" }
+capability-code          = { path = "../capability-code" }
+providers    = { path = "../providers" }
+config       = { path = "../config" }
+sessions     = { path = "../sessions" }
+telemetry    = { path = "../telemetry" }
+ratatui      = { workspace = true }
+crossterm    = { workspace = true, features = ["event-stream"] }
+clap         = { workspace = true }
+tokio        = { workspace = true }
+serde_json   = { workspace = true }
+tracing      = { workspace = true }
+anyhow       = { workspace = true }
+unicode-width = "0.2"
+textwrap     = "0.16"
+dirs-next    = { workspace = true }
+arboard      = { workspace = true }
+# Markdown renderer for assistant text. We use the event stream so we can map
+# pulldown-cmark events directly to ratatui spans without an intermediate AST,
+# and so streaming buffers can be parsed per block.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+# Unified diff computation for the edit/write tool renderer. Pure Rust,
+# small, used widely (cargo-edit, jj, etc.). We use `TextDiff::from_lines`
+# + the `iter_all_changes`/grouped-ops APIs to build Claude-style hunks.
+similar      = "2"
+
+# Capability crates
+capability-permission    = { path = "../capability-permission" }
+capability-thinking      = { path = "../capability-thinking" }
+capability-compaction    = { path = "../capability-compaction" }
+capability-redaction     = { path = "../capability-redaction" }
+capability-session-context = { path = "../capability-session-context" }
+capability-grounding     = { path = "../capability-grounding" }
+capability-web-search-ddg = { path = "../capability-web-search-ddg" }
+capability-web-search-exa = { path = "../capability-web-search-exa" }
+capability-web-search-tavily = { path = "../capability-web-search-tavily" }
+capability-web-fetch     = { path = "../capability-web-fetch" }
+capability-tool-search   = { path = "../capability-tool-search" }
+capability-skills        = { path = "../capability-skills" }
+capability-mcp           = { path = "../capability-mcp" }
+capability-vision        = { path = "../capability-vision" }
+# Browser control (chromiumoxide → drives the user's installed Chrome). A normal
+# capability: always compiled, toggled at runtime via /capabilities (its tools are
+# deferred, so they cost nothing until loaded via search_tools).
+capability-browser       = { path = "../capability-browser" }
+
+[dev-dependencies]
+serde_yaml = { workspace = true }
+tempfile = "3"

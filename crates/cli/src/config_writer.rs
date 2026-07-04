@@ -1,0 +1,201 @@
+//! Serialized writer for the user-global config file.
+//!
+//! The TUI can emit several settings changes in a burst. This worker is the
+//! single disk path for runtime saves: it preserves order, coalesces bursts to
+//! the latest cumulative global document, and flushes on shutdown/drop.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
+
+use config::Config;
+
+enum Cmd {
+    Save(Box<Config>),
+    Flush(mpsc::Sender<Result<(), String>>),
+    Shutdown(mpsc::Sender<Result<(), String>>),
+}
+
+pub(crate) struct ConfigWriter {
+    tx: mpsc::Sender<Cmd>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl ConfigWriter {
+    /// The production writer for `~/.lulu/config.yaml`. Compiled out of test
+    /// builds entirely so no unit test can even *name* a writer aimed at the
+    /// real user config (see `test_sink` for why).
+    #[cfg(not(test))]
+    pub(crate) fn user() -> Self {
+        Self::new(config::user_config_path())
+    }
+
+    /// A writer aimed at a unique throwaway path. `App::new` installs this
+    /// under `#[cfg(test)]` so no unit test can ever address the real
+    /// `~/.lulu/config.yaml`: a test `App`'s drop-flush once wrote its
+    /// fixture model + empty providers over a live user config, which the
+    /// running instance then hot-reloaded (2026-07-03 incident). Tests that
+    /// assert on written output replace it via `ConfigWriter::new(path)`.
+    #[cfg(test)]
+    pub(crate) fn test_sink() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static CTR: AtomicU64 = AtomicU64::new(0);
+        let n = CTR.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        Self::new(std::env::temp_dir().join(format!("lulu-test-sink-{pid}-{nanos}-{n}.yaml")))
+    }
+
+    pub(crate) fn new(path: PathBuf) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let handle = thread::spawn(move || worker_loop(path, rx));
+        Self {
+            tx,
+            handle: Some(handle),
+        }
+    }
+
+    pub(crate) fn save(&self, cfg: Config) {
+        let _ = self.tx.send(Cmd::Save(Box::new(cfg)));
+    }
+
+    pub(crate) fn flush(&self) -> Result<(), String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(Cmd::Flush(tx))
+            .map_err(|_| "config writer stopped".to_string())?;
+        rx.recv()
+            .unwrap_or_else(|_| Err("config writer stopped before flushing".to_string()))
+    }
+}
+
+impl Drop for ConfigWriter {
+    fn drop(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.tx.send(Cmd::Shutdown(tx));
+        let _ = rx.recv();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
+    let mut pending: Option<Config> = None;
+    let mut last_result: Result<(), String> = Ok(());
+
+    loop {
+        let cmd = if pending.is_some() {
+            match rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(cmd) => Some(cmd),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if let Some(cfg) = pending.take() {
+                        let _ = write_config(&path, &cfg);
+                    }
+                    break;
+                }
+            }
+        } else {
+            match rx.recv() {
+                Ok(cmd) => Some(cmd),
+                Err(_) => break,
+            }
+        };
+
+        match cmd {
+            Some(Cmd::Save(cfg)) => {
+                pending = Some(*cfg);
+            }
+            Some(Cmd::Flush(reply)) => {
+                if let Some(cfg) = pending.take() {
+                    last_result = write_config(&path, &cfg);
+                }
+                let _ = reply.send(last_result.clone());
+            }
+            Some(Cmd::Shutdown(reply)) => {
+                if let Some(cfg) = pending.take() {
+                    last_result = write_config(&path, &cfg);
+                }
+                let _ = reply.send(last_result);
+                break;
+            }
+            None => {
+                if let Some(cfg) = pending.take() {
+                    last_result = write_config(&path, &cfg);
+                }
+            }
+        }
+    }
+}
+
+fn write_config(path: &Path, cfg: &Config) -> Result<(), String> {
+    config::save_config_to_path(path, cfg).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_tmp_path() -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static CTR: AtomicU64 = AtomicU64::new(0);
+        let n = CTR.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        std::env::temp_dir().join(format!("lulu-writer-{pid}-{nanos}-{n}.yaml"))
+    }
+
+    fn read_config(path: &Path) -> Config {
+        serde_yaml::from_str(&std::fs::read_to_string(path).expect("read config"))
+            .expect("parse config")
+    }
+
+    #[test]
+    fn rapid_sequential_changes_land_as_latest_cumulative_doc() {
+        let path = unique_tmp_path();
+        let writer = ConfigWriter::new(path.clone());
+
+        let first = Config {
+            model: Some("anthropic:first".into()),
+            ..Config::default()
+        };
+        writer.save(first.clone());
+
+        let mut second = first;
+        second.set_permission_mode("bypass");
+        writer.save(second);
+        writer.flush().expect("flush config writer");
+
+        let saved = read_config(&path);
+        assert_eq!(saved.model.as_deref(), Some("anthropic:first"));
+        assert_eq!(saved.permission_mode().as_deref(), Some("bypass"));
+
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn pending_write_flushes_on_drop() {
+        let path = unique_tmp_path();
+        {
+            let writer = ConfigWriter::new(path.clone());
+            let cfg = Config {
+                model: Some("openai:pending".into()),
+                ..Config::default()
+            };
+            writer.save(cfg);
+        }
+
+        let saved = read_config(&path);
+        assert_eq!(saved.model.as_deref(), Some("openai:pending"));
+
+        std::fs::remove_file(path).ok();
+    }
+}

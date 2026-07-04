@@ -1,0 +1,35 @@
+[package]
+publish = false
+name = "capability-web-fetch"
+description = "Direct web page fetching and content cleanup capability."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+model             = { path = "../model" }
+tool-macro        = { path = "../tool-macro" }
+async-trait       = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+schemars          = { workspace = true }
+regex             = { workspace = true }
+tracing           = { workspace = true }
+tokio             = { workspace = true }
+thiserror         = { workspace = true }
+# Browser-fingerprint-impersonating HTTP client. We use it here for the
+# same reason `capability-web-search-ddg` does: vanilla `reqwest`/`rustls`
+# gets challenged by Cloudflare and friends on the TLS handshake. primp
+# presents a real-browser ClientHello so most URLs Just Work.
+primp             = "1.2"
+# HTML → markdown. Apache-2.0 pure-Rust converter; we strip script/
+# style blocks before conversion so the model doesn't see noise.
+htmd              = "0.5"
+# URL parsing + host extraction for the SSRF check.
+url               = "2"

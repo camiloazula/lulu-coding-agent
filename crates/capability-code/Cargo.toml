@@ -1,0 +1,24 @@
+[package]
+publish = false
+name = "capability-code"
+description = "Coding-assistance capability prompts and tool wiring."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+capability-io     = { path = "../capability-io" }
+model             = { path = "../model" }
+tool-macro        = { path = "../tool-macro" }
+async-trait       = { workspace = true }
+tokio             = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+schemars          = { workspace = true }
+tracing           = { workspace = true }

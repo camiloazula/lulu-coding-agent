@@ -1,0 +1,436 @@
+//! The `text_search` tool implementation. Plain text/regex content search
+//! powered by ripgrep's engine (`grep-searcher` + `grep-regex`) over
+//! [`crate::engine`], respecting .gitignore. The schema and wiring live with
+//! the `#[tool] text_search` method in `lib.rs`.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use std::path::Path;
+
+use crate::engine::{text_search, TextSearchOptions, TextSearchOutcome};
+use crate::response::ToolResponse;
+use crate::tools::resolve_path;
+
+/// One context line (a `before`/`after` line surrounding a match).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub(crate) struct TextSearchContextLine {
+    pub line: usize,
+    pub text: String,
+}
+
+/// A single matching line `text_search` returned.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub(crate) struct TextSearchHitOut {
+    pub file: String,
+    pub line: usize,
+    pub text: String,
+    /// Surrounding context, present only when context lines were requested.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<TextSearchContextLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<TextSearchContextLine>,
+    /// Set only when the hit sits in test context; omitted otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_test: bool,
+}
+
+/// The scope a `text_search` actually ran under — the inputs that decided a
+/// zero-hit outcome. Replaces the free-prose `note`: a zero from this engine
+/// is routinely misread as "the symbol isn't here" when the real cause is a
+/// glob, a sub-path, or .gitignore, so we surface those facts as typed fields.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub(crate) struct TextSearchScope {
+    /// The directory/file actually searched, after path resolution.
+    pub scanned_root: String,
+    /// Effective include globs (empty = all files).
+    pub globs: Vec<String>,
+    /// Effective exclude globs.
+    pub exclude: Vec<String>,
+    /// True when the search was narrowed (sub-path or any glob/exclude) — the
+    /// model should re-run at the workspace root with no glob before concluding
+    /// absence.
+    pub narrowed: bool,
+    /// Always true for this engine: it respects .gitignore, so
+    /// gitignored/generated files are invisible here (use `--no-ignore` to
+    /// include them). A standing caveat, made explicit rather than implied.
+    pub gitignore_respected: bool,
+}
+
+/// Typed payload for the `text_search` tool. Replaces the former ad-hoc JSON;
+/// the zero-hit caveat is the structured [`TextSearchScope`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub(crate) struct TextSearchData {
+    pub hits: Vec<TextSearchHitOut>,
+    pub count: usize,
+    pub files_scanned: usize,
+    /// Present only when `count == 0` — the structured scope/caveat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zero_result_scope: Option<TextSearchScope>,
+    /// Set when `pattern` looks like a shell command (e.g. `ls -R`, `find .`) —
+    /// a weak model reaching for the shell and mis-using content-search. The
+    /// hint redirects it to the right tool. The search still runs regardless.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell_command_hint: Option<String>,
+}
+
+/// Shell commands a weak model reaches for when it actually wants to list or
+/// inspect the tree. `text_search` searches file *contents*, so a `pattern`
+/// whose first token is one of these is almost always a tool mix-up.
+const SHELL_COMMANDS: &[&str] = &[
+    "ls", "find", "tree", "cat", "pwd", "dir", "du", "stat", "head", "tail", "wc", "grep", "rg",
+    "sed", "awk",
+];
+
+/// A redirect hint when `pattern`'s first token is a shell command, else `None`.
+fn shell_command_hint(pattern: &str) -> Option<String> {
+    let first = pattern.split_whitespace().next()?;
+    SHELL_COMMANDS.contains(&first).then(|| {
+        "this pattern looks like a shell command, but text_search searches file CONTENTS, not \
+         the shell. To list a directory's files, call the `read` tool with a directory path; \
+         to find text, pass only the search term."
+            .to_string()
+    })
+}
+
+/// Resolved arguments for [`run_text_search`] — the schema-shaped `TextSearchArgs`
+/// in `lib.rs` is decoded and defaulted into this borrowed form. Grouped into a
+/// struct to keep the call under the argument-count lint.
+pub(crate) struct TextSearchArgsRef<'a> {
+    pub(crate) pattern: &'a str,
+    pub(crate) regex: bool,
+    pub(crate) case_insensitive: bool,
+    pub(crate) whole_word: bool,
+    pub(crate) context: Option<usize>,
+    pub(crate) include_globs: Vec<String>,
+    pub(crate) exclude_globs: Vec<String>,
+    pub(crate) path_arg: Option<&'a str>,
+    pub(crate) limit: Option<usize>,
+}
+
+pub(crate) fn run_text_search(args: TextSearchArgsRef<'_>) -> ToolResponse<TextSearchData> {
+    if args.pattern.is_empty() {
+        return ToolResponse::error("empty pattern", "empty pattern");
+    }
+    let root = match resolve_path(args.path_arg) {
+        Ok(r) => r,
+        Err(e) => return ToolResponse::error("text_search path error", e),
+    };
+    let opts = TextSearchOptions {
+        regex: args.regex,
+        case_insensitive: args.case_insensitive,
+        whole_word: args.whole_word,
+        context: args.context.unwrap_or(0),
+        include_globs: args.include_globs,
+        exclude_globs: args.exclude_globs,
+        limit: Some(args.limit.unwrap_or(200)),
+        ..TextSearchOptions::default()
+    };
+    // A shell-command-shaped pattern is almost always a tool mix-up (the model
+    // wanting `ls`/`find`); attach a redirect hint but still run the search.
+    let hint = shell_command_hint(args.pattern);
+    match text_search(args.pattern, &root, &opts) {
+        // A path arg means we searched a sub-path, not the workspace root —
+        // one of the kinds of narrowing the zero-hit scope warns about.
+        Ok(outcome) => {
+            format_text_search_hits(&outcome, &root, &opts, args.path_arg.is_some(), hint)
+        }
+        Err(e) => ToolResponse::error("text_search failed", format!("text_search failed: {e}")),
+    }
+}
+
+/// Render the hits, plus — on a zero-hit result — a structured
+/// `zero_result_scope` that echoes the inputs which actually decided the
+/// outcome (resolved root, effective globs, whether the search was narrowed,
+/// the standing gitignore caveat). A zero from `text_search` is routinely
+/// misread as "the symbol isn't here" when the real cause is a glob, a
+/// sub-path, or gitignore.
+fn format_text_search_hits(
+    outcome: &TextSearchOutcome,
+    root: &Path,
+    opts: &TextSearchOptions,
+    sub_path: bool,
+    shell_command_hint: Option<String>,
+) -> ToolResponse<TextSearchData> {
+    let hits = &outcome.hits;
+    // Cache the first-`#[cfg(test)]` line per file so a file is read at most
+    // once across all its hits (rule 3 of the shared test-context check).
+    let mut cfg_test_cache: std::collections::HashMap<String, Option<usize>> =
+        std::collections::HashMap::new();
+    let out_hits: Vec<TextSearchHitOut> = hits
+        .iter()
+        .map(|h| TextSearchHitOut {
+            file: h.file.clone(),
+            line: h.line,
+            text: h.text.clone(),
+            before: context_lines(&h.before),
+            after: context_lines(&h.after),
+            // Inline the test/production fact so the model needn't infer it.
+            in_test: crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache),
+        })
+        .collect();
+
+    let zero_result_scope = hits
+        .is_empty()
+        .then(|| zero_hit_scope(root, opts, sub_path));
+
+    let count = out_hits.len();
+    let summary = format!("{count} hit(s) across {} file(s)", outcome.files_scanned);
+    let data = TextSearchData {
+        hits: out_hits,
+        count,
+        files_scanned: outcome.files_scanned,
+        zero_result_scope,
+        shell_command_hint,
+    };
+    ToolResponse::ok(summary, data)
+}
+
+/// Build the structured zero-hit scope: resolved root, effective globs, whether
+/// the search was narrowed (so the model knows to widen before concluding
+/// absence), and the always-on gitignore caveat — a missing match in this
+/// engine very often means the file is gitignored or generated, not absent.
+fn zero_hit_scope(root: &Path, opts: &TextSearchOptions, sub_path: bool) -> TextSearchScope {
+    let narrowed = sub_path || !opts.include_globs.is_empty() || !opts.exclude_globs.is_empty();
+    TextSearchScope {
+        scanned_root: root.to_string_lossy().into_owned(),
+        globs: opts.include_globs.clone(),
+        exclude: opts.exclude_globs.clone(),
+        narrowed,
+        gitignore_respected: true,
+    }
+}
+
+fn context_lines(lines: &[crate::engine::ContextLine]) -> Vec<TextSearchContextLine> {
+    lines
+        .iter()
+        .map(|c| TextSearchContextLine {
+            line: c.line,
+            text: c.text.clone(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use std::path::Path;
+
+    /// Build args for `run_text_search` with everything but pattern/path/limit
+    /// at its default — keeps the call sites in these tests terse.
+    fn ts_args<'a>(
+        pattern: &'a str,
+        regex: bool,
+        path_arg: Option<&'a str>,
+    ) -> TextSearchArgsRef<'a> {
+        TextSearchArgsRef {
+            pattern,
+            regex,
+            case_insensitive: false,
+            whole_word: false,
+            context: None,
+            include_globs: Vec::new(),
+            exclude_globs: Vec::new(),
+            path_arg,
+            limit: None,
+        }
+    }
+
+    #[test]
+    fn text_search_outside_workspace_returns_error() {
+        let out = run_text_search(ts_args("root", false, Some("/etc"))).to_json();
+        assert!(
+            out.contains("error"),
+            "expected confinement error; out={out}"
+        );
+        assert!(out.contains("outside the workspace"), "out={out}");
+    }
+
+    #[test]
+    fn text_search_empty_pattern_returns_error() {
+        let out = run_text_search(ts_args("", false, None)).to_json();
+        assert!(out.contains("error"));
+    }
+
+    #[test]
+    fn text_search_finds_literal_in_workspace() {
+        // Search this crate's own source for a string we know exists.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let path = dir.to_string_lossy().to_string();
+        let out = run_text_search(ts_args("fn run_text_search", false, Some(&path))).to_json();
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        let count = parsed["data"]["count"].as_u64().unwrap_or(0);
+        assert!(
+            count > 0,
+            "expected to find `fn run_text_search`; out={out}"
+        );
+    }
+
+    #[test]
+    fn text_search_invalid_regex_returns_error() {
+        let out = run_text_search(ts_args("(unclosed", true, None)).to_json();
+        assert!(out.contains("error"));
+    }
+
+    #[test]
+    fn shell_command_pattern_gets_redirect_hint() {
+        assert!(shell_command_hint("ls -R").is_some());
+        assert!(shell_command_hint("find . -name '*.rs'").is_some());
+        assert!(shell_command_hint("tree").is_some());
+        // A real content-search term is not flagged.
+        assert!(shell_command_hint("fn run_text_search").is_none());
+        assert!(shell_command_hint("TextSearchData").is_none());
+    }
+
+    #[test]
+    fn text_search_finds_literal_reports_files_scanned() {
+        // A successful search reports how many files it actually scanned, so
+        // the model can tell "searched nothing" from "searched lots, no match".
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let path = dir.to_string_lossy().to_string();
+        let out = run_text_search(ts_args("fn run_text_search", false, Some(&path))).to_json();
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        assert!(
+            parsed["data"]["files_scanned"].as_u64().unwrap_or(0) > 0,
+            "expected files_scanned > 0; out={out}"
+        );
+    }
+
+    #[test]
+    fn zero_hit_scope_unnarrowed_has_gitignore_caveat_only() {
+        // No glob, no exclude, no sub-path: the typed scope carries the
+        // always-on gitignore caveat and the resolved root, but is NOT marked
+        // narrowed (there is nothing to widen).
+        let outcome = TextSearchOutcome {
+            hits: Vec::new(),
+            files_scanned: 42,
+        };
+        let opts = TextSearchOptions::default();
+        let out = format_text_search_hits(&outcome, Path::new("/ws"), &opts, false, None).to_json();
+        let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
+        let data = env.data.expect("ok envelope carries data");
+        assert_eq!(data.count, 0);
+        assert_eq!(data.files_scanned, 42);
+        let scope = data.zero_result_scope.expect("zero hits carry typed scope");
+        assert!(scope.gitignore_respected, "gitignore caveat is always on");
+        assert!(scope.scanned_root.contains("/ws"), "out={out}");
+        assert!(
+            !scope.narrowed,
+            "unnarrowed search must not be flagged narrowed"
+        );
+        // The legacy free-prose `note` key is gone.
+        let raw: Value = serde_json::from_str(&out).unwrap();
+        assert!(
+            raw["data"].get("note").is_none(),
+            "no prose note; out={out}"
+        );
+    }
+
+    #[test]
+    fn hits_are_annotated_with_in_test() {
+        // Two hits over this crate's own `src/format.rs` (which has a
+        // `#[cfg(test)]` module): one inside the test module → in_test:true,
+        // one in the production region (line 1) → no in_test key. The search
+        // root is the crate manifest dir, so the relative hit path resolves to
+        // the real file on disk for rule 3.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let rel = "src/format.rs";
+        let text = std::fs::read_to_string(root.join(rel)).unwrap();
+        let cfg = text
+            .lines()
+            .position(|l| l.trim_start().starts_with("#[cfg(test)]"))
+            .map(|i| i + 1)
+            .expect("format.rs has a #[cfg(test)] module");
+
+        let outcome = TextSearchOutcome {
+            hits: vec![
+                crate::engine::TextSearchHit {
+                    file: rel.to_string(),
+                    line: cfg + 1,
+                    text: "in a test module".to_string(),
+                    before: Vec::new(),
+                    after: Vec::new(),
+                },
+                crate::engine::TextSearchHit {
+                    file: rel.to_string(),
+                    line: 1,
+                    text: "module doc comment".to_string(),
+                    before: Vec::new(),
+                    after: Vec::new(),
+                },
+            ],
+            files_scanned: 1,
+        };
+        let out =
+            format_text_search_hits(&outcome, root, &TextSearchOptions::default(), false, None)
+                .to_json();
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        let hits = parsed["data"]["hits"].as_array().unwrap();
+        assert_eq!(
+            hits[0]["in_test"],
+            json!(true),
+            "test-module hit; out={out}"
+        );
+        assert!(
+            hits[1].get("in_test").is_none(),
+            "production hit must omit in_test; out={out}"
+        );
+    }
+
+    #[test]
+    fn tests_path_segment_hit_is_in_test() {
+        // Rule 1 short-circuits on a `tests/` path segment without any read, so
+        // a non-existent file still gets in_test:true.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let outcome = TextSearchOutcome {
+            hits: vec![crate::engine::TextSearchHit {
+                file: "tests/integration.rs".to_string(),
+                line: 1,
+                text: "fn it_works() {}".to_string(),
+                before: Vec::new(),
+                after: Vec::new(),
+            }],
+            files_scanned: 1,
+        };
+        let out =
+            format_text_search_hits(&outcome, root, &TextSearchOptions::default(), false, None)
+                .to_json();
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            parsed["data"]["hits"][0]["in_test"],
+            json!(true),
+            "out={out}"
+        );
+    }
+
+    #[test]
+    fn zero_hit_scope_narrowed_flags_narrowing() {
+        // A glob (or a sub-path) narrowed the search — the typed scope must be
+        // flagged `narrowed` (signalling the model to re-run at the root with no
+        // glob before concluding absence) and echo the effective globs.
+        let outcome = TextSearchOutcome {
+            hits: Vec::new(),
+            files_scanned: 3,
+        };
+        let opts = TextSearchOptions {
+            include_globs: vec!["*.rs".to_string()],
+            ..TextSearchOptions::default()
+        };
+        let out =
+            format_text_search_hits(&outcome, Path::new("/ws/sub"), &opts, true, None).to_json();
+        let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
+        let scope = env
+            .data
+            .expect("ok envelope carries data")
+            .zero_result_scope
+            .expect("zero hits carry typed scope");
+        assert!(scope.narrowed, "narrowed search must be flagged; out={out}");
+        assert_eq!(
+            scope.globs,
+            vec!["*.rs".to_string()],
+            "echoes globs; out={out}"
+        );
+        assert!(scope.gitignore_respected, "gitignore caveat is always on");
+    }
+}

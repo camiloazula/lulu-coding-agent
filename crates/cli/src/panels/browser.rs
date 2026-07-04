@@ -1,0 +1,229 @@
+//! `BrowserPanel`: configure the `browser` capability (chromiumoxide → Chrome).
+//!
+//! Three controls — a headless toggle, an editable window size (`WxH`), and an
+//! editable Chrome executable path — plus a read-only run-state line. Settings
+//! persist to `capabilities.browser.configurations` and apply live via
+//! [`capability_browser::configure_from`] (read at the next browser launch, so a
+//! change while Chrome is already up takes effect after a restart).
+
+use std::sync::Arc;
+
+use crate::config_writer::ConfigWriter;
+use crate::runtime::terminal::Frame;
+use config::Config;
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::{
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::Paragraph,
+};
+
+use super::{
+    apply_config_change_with, bool_display, edit_field_line, handle_arrow_navigation, pad,
+    render_hints, split_panel, text_value, PanelAction, DIM_COLOR, PRIMARY, SECONDARY,
+};
+
+/// Padded label column width for this panel's edit-field rows.
+const LABEL_W: usize = 14;
+
+const ROW_HEADLESS: usize = 0;
+const ROW_WINDOW: usize = 1;
+const ROW_CHROME: usize = 2;
+const ROW_RESTART: usize = 3;
+const ROW_STOP: usize = 4;
+const ROW_COUNT: usize = 5;
+
+#[derive(Debug)]
+pub(crate) struct BrowserPanel {
+    idx: usize,
+    /// `Some` while a text row (window / chrome) is being edited.
+    edit_buffer: Option<String>,
+}
+
+impl BrowserPanel {
+    pub(crate) fn new() -> Self {
+        Self {
+            idx: 0,
+            edit_buffer: None,
+        }
+    }
+
+    /// True while a text row is being edited — so `ActivePanel` lets Esc cancel
+    /// the edit instead of closing the panel.
+    pub(crate) fn is_editing(&self) -> bool {
+        self.edit_buffer.is_some()
+    }
+
+    /// Insert a clipboard paste into the field being edited (no-op otherwise).
+    pub(crate) fn paste(&mut self, s: &str) {
+        if let Some(buf) = self.edit_buffer.as_mut() {
+            super::paste_into_buffer(buf, s);
+        }
+    }
+
+    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config) {
+        let (b, f) = split_panel(area);
+        let headless = cfg.capability_config_str("browser", "headless", "true") != "false";
+        let window = cfg.capability_config_str("browser", "window", "");
+        let chrome = cfg.capability_config_str("browser", "chrome", "");
+
+        let labels = ["Headless", "Window size", "Chrome path"];
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        for (i, label) in labels.iter().enumerate() {
+            let is_sel = i == self.idx;
+            let buf = self.edit_buffer.as_ref().filter(|_| is_sel);
+            let (value, value_color): (String, Color) = match i {
+                ROW_HEADLESS => bool_display(headless),
+                ROW_WINDOW => text_value(&window, buf, "(default)"),
+                ROW_CHROME => text_value(&chrome, buf, "(auto-detect)"),
+                _ => (String::new(), DIM_COLOR),
+            };
+            lines.push(edit_field_line(label, LABEL_W, is_sel, value, value_color));
+        }
+        // Action rows: Restart (or Start when stopped) + Stop.
+        let running = capability_browser::is_running();
+        let restart_label = if running {
+            "Restart browser"
+        } else {
+            "Start browser"
+        };
+        for (row, label) in [(ROW_RESTART, restart_label), (ROW_STOP, "Stop browser")] {
+            let is_sel = row == self.idx;
+            let color = if is_sel { PRIMARY } else { SECONDARY };
+            lines.push(Line::from(vec![
+                super::prefix_span(is_sel),
+                Span::styled(
+                    label.to_string(),
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                ),
+            ]));
+        }
+        // Read-only run-state line (not navigable).
+        let status = if running { "running" } else { "not started" };
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(pad("Status", LABEL_W), Style::default().fg(DIM_COLOR)),
+            Span::styled(status.to_string(), Style::default().fg(DIM_COLOR)),
+        ]));
+        frame.render_widget(Paragraph::new(lines), b);
+
+        // Park the terminal cursor at the end of the edited value.
+        if let Some(buf) = &self.edit_buffer {
+            super::set_cursor_at_field_end(frame, b, self.idx, buf.chars().count(), LABEL_W);
+        }
+
+        if self.edit_buffer.is_some() {
+            render_hints(frame, f, &[("↵", "save"), ("esc", "cancel edit")]);
+        } else {
+            render_hints(
+                frame,
+                f,
+                &[
+                    ("↑↓", "navigate"),
+                    ("↵/space", "toggle / edit"),
+                    ("esc", "close"),
+                ],
+            );
+        }
+    }
+
+    pub(crate) fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        // ── text-row edit mode (window / chrome) ────────────────────────────
+        if let Some(buf) = self.edit_buffer.as_mut() {
+            match key.code {
+                KeyCode::Enter => {
+                    let raw = std::mem::take(buf).trim().to_string();
+                    let row = self.idx;
+                    self.edit_buffer = None;
+                    let (field, stored) = match row {
+                        ROW_WINDOW => ("window", normalize_window(&raw)),
+                        ROW_CHROME => ("chrome", raw),
+                        _ => return PanelAction::None,
+                    };
+                    apply_config_change_with(
+                        cfg,
+                        global_cfg,
+                        writer,
+                        |c| c.set_capability_config_str("browser", field, &stored),
+                        capability_browser::configure_from,
+                    );
+                }
+                KeyCode::Esc => self.edit_buffer = None,
+                _ => {
+                    super::handle_text_edit_input(key, buf);
+                }
+            }
+            return PanelAction::None;
+        }
+
+        // ── navigation mode ─────────────────────────────────────────────────
+        if handle_arrow_navigation(key, &mut self.idx, ROW_COUNT) {
+            return PanelAction::None;
+        }
+        let pressed = key.code == KeyCode::Enter || key.code == KeyCode::Char(' ');
+        if !pressed {
+            return PanelAction::None;
+        }
+        match self.idx {
+            ROW_HEADLESS => {
+                let on = cfg.capability_config_str("browser", "headless", "true") != "false";
+                let next = if on { "false" } else { "true" };
+                apply_config_change_with(
+                    cfg,
+                    global_cfg,
+                    writer,
+                    |c| c.set_capability_config_str("browser", "headless", next),
+                    capability_browser::configure_from,
+                );
+                PanelAction::None
+            }
+            ROW_WINDOW => {
+                self.edit_buffer = Some(cfg.capability_config_str("browser", "window", ""));
+                PanelAction::None
+            }
+            ROW_CHROME => {
+                self.edit_buffer = Some(cfg.capability_config_str("browser", "chrome", ""));
+                PanelAction::None
+            }
+            // The CLI awaits the async close/relaunch and keeps the panel open so
+            // the Status row updates.
+            ROW_RESTART => PanelAction::BrowserRestart,
+            ROW_STOP => PanelAction::BrowserStop,
+            _ => PanelAction::None,
+        }
+    }
+}
+
+/// Normalize a window-size buffer to canonical `WxH` (or empty for default).
+/// Anything that isn't `<digits>x<digits>` becomes empty, so `configure_from`
+/// reads it as the default — a lenient "clear" for typos / `default` / blank.
+fn normalize_window(buf: &str) -> String {
+    let b = buf.trim().to_lowercase();
+    if let Some((w, h)) = b.split_once('x') {
+        if let (Ok(w), Ok(h)) = (w.trim().parse::<u32>(), h.trim().parse::<u32>()) {
+            return format!("{w}x{h}");
+        }
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_window;
+
+    #[test]
+    fn normalize_window_canonicalizes_or_clears() {
+        assert_eq!(normalize_window("1280x800"), "1280x800");
+        assert_eq!(normalize_window(" 1024 X 768 "), "1024x768");
+        assert_eq!(normalize_window("default"), "");
+        assert_eq!(normalize_window(""), "");
+        assert_eq!(normalize_window("junk"), "");
+    }
+}

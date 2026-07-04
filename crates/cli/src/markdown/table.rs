@@ -1,0 +1,267 @@
+//! Markdown table rendering with full box-drawing borders.
+//!
+//! pulldown-cmark gives us per-cell events. We accumulate them into a 2D
+//! grid (header + body rows, each row is a list of cells, each cell is a
+//! list of styled spans), then at render time:
+//!
+//!   1. Decide column widths to fit the viewport (proportional shrink
+//!      with a per-column floor).
+//!   2. Wrap each cell's content within its column width.
+//!   3. Emit Unicode box-drawing borders: outer frame + a divider rule
+//!      between every row (not just under the header).
+//!
+//! Layout:
+//!
+//! ```text
+//! ┌────────┬───────────┬───────────┐
+//! │ Col 1  │ Col 2     │ Col 3     │
+//! ├────────┼───────────┼───────────┤
+//! │ Cell A │ Cell B    │ Cell C    │
+//! │ wraps  │           │ wraps to  │
+//! │ here   │           │ multiple  │
+//! │        │           │ lines     │
+//! ├────────┼───────────┼───────────┤
+//! │ ...    │ ...       │ ...       │
+//! └────────┴───────────┴───────────┘
+//! ```
+
+use ratatui::{
+    style::Style,
+    text::{Line, Span},
+};
+use unicode_width::UnicodeWidthStr;
+
+use crate::theme::DIM_COLOR;
+
+type Cell = Vec<Span<'static>>;
+type Row = Vec<Cell>;
+
+pub(crate) struct TableBuilder {
+    head: Option<Row>,
+    body: Vec<Row>,
+    in_head: bool,
+    cur_row: Row,
+    cur_cell: Cell,
+    style_stack: Vec<Style>,
+}
+
+impl TableBuilder {
+    pub(crate) fn new() -> Self {
+        Self {
+            head: None,
+            body: Vec::new(),
+            in_head: false,
+            cur_row: Vec::new(),
+            cur_cell: Vec::new(),
+            style_stack: Vec::new(),
+        }
+    }
+
+    pub(crate) fn begin_head(&mut self) {
+        self.in_head = true;
+    }
+    pub(crate) fn end_head(&mut self) {
+        self.in_head = false;
+        let row = std::mem::take(&mut self.cur_row);
+        if !row.is_empty() {
+            self.head = Some(row);
+        }
+    }
+
+    pub(crate) fn begin_row(&mut self) {
+        self.cur_row.clear();
+    }
+    pub(crate) fn end_row(&mut self) {
+        let row = std::mem::take(&mut self.cur_row);
+        if !row.is_empty() && !self.in_head {
+            self.body.push(row);
+        }
+    }
+
+    pub(crate) fn begin_cell(&mut self) {
+        self.cur_cell.clear();
+    }
+    pub(crate) fn end_cell(&mut self) {
+        let cell = std::mem::take(&mut self.cur_cell);
+        self.cur_row.push(cell);
+    }
+
+    pub(crate) fn push_text(&mut self, t: &str) {
+        let style = self.merged_style();
+        self.cur_cell.push(Span::styled(t.to_string(), style));
+    }
+
+    pub(crate) fn push_styled(&mut self, content: String, base: Style) {
+        let mut s = base;
+        for layer in &self.style_stack {
+            s = s.patch(*layer);
+        }
+        self.cur_cell.push(Span::styled(content, s));
+    }
+
+    pub(crate) fn push_style(&mut self, s: Style) {
+        self.style_stack.push(s);
+    }
+    pub(crate) fn pop_style(&mut self) {
+        self.style_stack.pop();
+    }
+
+    fn merged_style(&self) -> Style {
+        let mut s = Style::default();
+        for layer in &self.style_stack {
+            s = s.patch(*layer);
+        }
+        s
+    }
+
+    pub(crate) fn render(self, width: u16) -> Vec<Line<'static>> {
+        let all_rows: Vec<&Row> = self.head.iter().chain(self.body.iter()).collect();
+        let num_cols = all_rows.iter().map(|r| r.len()).max().unwrap_or(0);
+        if num_cols == 0 {
+            return Vec::new();
+        }
+
+        // Chrome = vertical separators (`│ ... │ ... │`). Each separator
+        // is " │ " = 3 cells, plus outer `│ ` and ` │` = 4 cells. There
+        // are (num_cols - 1) interior separators + 2 outer edges.
+        let chrome = 3 * num_cols.saturating_sub(1) + 4;
+        let inner_budget = (width as usize).saturating_sub(chrome).max(num_cols);
+        let col_widths = compute_col_widths(&all_rows, num_cols, inner_budget);
+
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        lines.push(border_row(&col_widths, BorderRow::Top));
+
+        if let Some(head) = &self.head {
+            lines.extend(render_row(head, &col_widths));
+            lines.push(border_row(&col_widths, BorderRow::Mid));
+        }
+
+        let body_len = self.body.len();
+        for (idx, row) in self.body.iter().enumerate() {
+            lines.extend(render_row(row, &col_widths));
+            if idx + 1 < body_len {
+                lines.push(border_row(&col_widths, BorderRow::Mid));
+            }
+        }
+
+        lines.push(border_row(&col_widths, BorderRow::Bottom));
+        lines
+    }
+}
+
+/// Assign each column a width. Start at "max natural content width per
+/// column", shrink proportionally if the total exceeds the available
+/// viewport budget. Every column gets at least 4 cells so text remains
+/// readable instead of single-character columns on extreme overflow.
+fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usize> {
+    let mut widths: Vec<usize> = (0..num_cols)
+        .map(|i| {
+            rows.iter()
+                .map(|row| {
+                    row.get(i).map_or(0, |cell| {
+                        cell.iter()
+                            .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
+                            .sum::<usize>()
+                    })
+                })
+                .max()
+                .unwrap_or(0)
+                .max(4)
+        })
+        .collect();
+    let total: usize = widths.iter().sum();
+    if total <= budget {
+        return widths;
+    }
+
+    let min_per_col = 4usize;
+    let min_total = min_per_col * num_cols;
+    let target = budget.max(min_total);
+    let scale = target as f64 / total as f64;
+    for w in &mut widths {
+        *w = ((*w as f64) * scale).floor() as usize;
+        if *w < min_per_col {
+            *w = min_per_col;
+        }
+    }
+    widths
+}
+
+/// One logical row → one or more visual lines, each starting/ending with
+/// the outer `│` border and column-separated by interior `│`. Cell
+/// content is pre-wrapped within `col_widths[i]`, so the resulting Lines
+/// fit exactly and `Paragraph::wrap` never has to re-split them.
+fn render_row(row: &Row, col_widths: &[usize]) -> Vec<Line<'static>> {
+    let cell_lines: Vec<Vec<String>> = row
+        .iter()
+        .enumerate()
+        .map(|(i, cell)| {
+            let plain: String = cell.iter().map(|s| s.content.as_ref()).collect();
+            let collapsed = plain.replace('\n', " ");
+            let w = col_widths.get(i).copied().unwrap_or(0).max(1);
+            if collapsed.is_empty() {
+                vec![String::new()]
+            } else {
+                textwrap::wrap(&collapsed, w)
+                    .into_iter()
+                    .map(std::borrow::Cow::into_owned)
+                    .collect()
+            }
+        })
+        .collect();
+
+    let row_height = cell_lines.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    let border = || Span::styled("│".to_string(), Style::default().fg(DIM_COLOR));
+
+    (0..row_height)
+        .map(|visual_row| {
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            spans.push(border());
+            for (i, lines) in cell_lines.iter().enumerate() {
+                if i > 0 {
+                    spans.push(border());
+                }
+                let target = col_widths.get(i).copied().unwrap_or(0);
+                let text = lines.get(visual_row).cloned().unwrap_or_default();
+                let used = UnicodeWidthStr::width(text.as_str());
+                spans.push(Span::raw(" "));
+                spans.push(Span::raw(text));
+                if used < target {
+                    spans.push(Span::raw(" ".repeat(target - used)));
+                }
+                spans.push(Span::raw(" "));
+            }
+            spans.push(border());
+            Line::from(spans)
+        })
+        .collect()
+}
+
+#[derive(Copy, Clone)]
+enum BorderRow {
+    /// `┌─┬─┐`
+    Top,
+    /// `├─┼─┤`
+    Mid,
+    /// `└─┴─┘`
+    Bottom,
+}
+
+fn border_row(col_widths: &[usize], kind: BorderRow) -> Line<'static> {
+    let (left, mid, right) = match kind {
+        BorderRow::Top => ('┌', '┬', '┐'),
+        BorderRow::Mid => ('├', '┼', '┤'),
+        BorderRow::Bottom => ('└', '┴', '┘'),
+    };
+    let mut s = String::new();
+    s.push(left);
+    for (i, &w) in col_widths.iter().enumerate() {
+        if i > 0 {
+            s.push(mid);
+        }
+        // +2 for the " <content> " padding cells inside each column.
+        s.extend(std::iter::repeat_n('─', w + 2));
+    }
+    s.push(right);
+    Line::from(Span::styled(s, Style::default().fg(DIM_COLOR)))
+}

@@ -1,0 +1,38 @@
+[package]
+publish = false
+name = "capability-io"
+description = "Permission-gated workspace IO, search, edit, and shell tools."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model              = { path = "../model" }
+capabilities-core  = { path = "../capabilities-core" }
+tool-macro         = { path = "../tool-macro" }
+async-trait        = { workspace = true }
+thiserror          = { workspace = true }
+tokio              = { workspace = true }
+tracing            = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+schemars           = { workspace = true }
+regex              = { workspace = true }
+sha2               = "0.11"
+# Local code-search engine (merged-in `engine` module): ast-grep for
+# structural search, ripgrep's libraries for text search, over the
+# gitignore-respecting `ignore` walker.
+ignore             = "0.4"
+grep-searcher      = { workspace = true }
+grep-regex         = { workspace = true }
+ast-grep-core      = "0.39"
+ast-grep-language  = "0.39"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+tempfile = "3"

@@ -1,0 +1,36 @@
+[package]
+publish = false
+name = "capability-web-search-ddg"
+description = "DuckDuckGo-backed web search capability."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model = { path = "../model" }
+capabilities-core = { path = "../capabilities-core" }
+config = { path = "../config" }
+tool-macro = { path = "../tool-macro" }
+web-search-core = { path = "../web-search-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+regex = { workspace = true }
+# `tokio` (workspace features include `sync`, `time`, `rt`) for the FIFO search
+# queue: an `mpsc` channel + a spawned worker that spaces out DDG requests. The
+# async runtime is already present via `primp`.
+tokio = { workspace = true }
+urlencoding = "2"
+# `primp` is a reqwest-based HTTP client with browser TLS-fingerprint
+# impersonation (Chrome, Firefox, Safari, etc.). The same Rust crate that
+# pydantic-ai's `ddgs` library uses under the hood — it's why their
+# DuckDuckGo tool "just works" past the anomaly detector while plain
+# rustls-based clients get challenged at the TLS handshake.
+primp = "1.2"

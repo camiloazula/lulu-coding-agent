@@ -1,0 +1,12 @@
+pub mod loader;
+pub mod schema;
+
+pub use loader::{
+    load_config, load_global_config, save_config_to_path, save_user_config, try_load_config,
+    try_load_config_pair, try_load_global_config, user_config_path, ConfigError, LoadedConfig,
+};
+pub use schema::{Config, LoggerSettings, TelemetrySettings, AGENT_DEFAULT_TEMPERATURE};
+
+/// Re-exported so config consumers (e.g. the CLI's model-settings editor) can
+/// name the per `provider:model` sampling bag without depending on `model`.
+pub use model::{ModelSettings, Provider};

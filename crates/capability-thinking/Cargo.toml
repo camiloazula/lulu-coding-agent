@@ -1,0 +1,22 @@
+[package]
+publish = false
+name = "capability-thinking"
+description = "Thinking-effort capability and model reasoning configuration."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model             = { path = "../model" }
+config            = { path = "../config" }
+capabilities-core = { path = "../capabilities-core" }
+async-trait       = { workspace = true }
+serde_json        = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

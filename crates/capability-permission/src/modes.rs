@@ -1,0 +1,122 @@
+//! Permission modes — the user-facing posture toggle.
+//!
+//! Two modes only:
+//!
+//! - `Default` — read-only tools (reads, code search) run automatically;
+//!   every writable tool (write/edit/bash) is confirmed by the user before
+//!   running, regardless of its arguments.
+//! - `Bypass` — all permission checks skipped. YOLO.
+//!
+//! Enforcement lives in the capability's `before_tool` gate (see
+//! [`crate::PermissionCapability`]), which intercepts every tool call at
+//! dispatch time: safe calls pass through, unsafe ones are routed to the user
+//! for approval (or auto-allowed in `Bypass`). The model is not told the
+//! policy in advance — it discovers the boundary when an unsafe call is held
+//! for approval or denied.
+//!
+//! v1: process-global state — one well every reader shares.
+
+use std::sync::{OnceLock, PoisonError, RwLock};
+
+/// The selectable permission modes.
+///
+/// The enum is the single source of truth, split across two accessors that
+/// each own one thing: [`Mode::ALL`] owns the variant set and the Shift+Tab
+/// cycle order, and [`Mode::as_str`] owns the canonical spelling. Everything
+/// else — `parse`, `from_config_str`, `next`, the `/permissions` help list,
+/// the picker panel — derives from those two, so there is no parallel list of
+/// strings to keep in sync. The `as_str` match is exhaustive, so adding a
+/// variant is a compile error until you give it a spelling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Default,
+    Bypass,
+}
+
+impl Mode {
+    /// Every mode, in Shift+Tab cycle order.
+    pub const ALL: [Mode; 2] = [Mode::Default, Mode::Bypass];
+
+    /// The canonical lowercase spelling — the inverse of [`Self::parse`] /
+    /// [`Self::from_config_str`]. The single place mode strings are written.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Default => "default",
+            Mode::Bypass => "bypass",
+        }
+    }
+
+    /// Strict parse: `Some` only for an exact (case-insensitive) mode spelling.
+    /// Use this when an unknown value should be rejected (e.g. `/permissions x`).
+    pub fn parse(s: &str) -> Option<Self> {
+        Mode::ALL
+            .into_iter()
+            .find(|m| m.as_str().eq_ignore_ascii_case(s))
+    }
+
+    /// Lenient parse for the persisted config: unknown / missing → [`Mode::Default`].
+    pub fn from_config_str(s: &str) -> Self {
+        Mode::parse(s).unwrap_or(Mode::Default)
+    }
+
+    /// The next mode in cycle order, wrapping around. Backs Shift+Tab and
+    /// `/permissions cycle`.
+    pub fn next(self) -> Self {
+        let i = Mode::ALL.iter().position(|&m| m == self).unwrap_or(0);
+        Mode::ALL[(i + 1) % Mode::ALL.len()]
+    }
+}
+
+static CURRENT_MODE: OnceLock<RwLock<Mode>> = OnceLock::new();
+
+fn global_mode() -> &'static RwLock<Mode> {
+    CURRENT_MODE.get_or_init(|| RwLock::new(Mode::Default))
+}
+
+pub fn get_mode() -> Mode {
+    *global_mode().read().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn set_mode(mode: Mode) {
+    *global_mode()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = mode;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_str_round_trips_through_parse() {
+        for m in Mode::ALL {
+            assert_eq!(Mode::parse(m.as_str()), Some(m), "round-trip for {m:?}");
+        }
+    }
+
+    #[test]
+    fn parse_is_case_insensitive_but_strict() {
+        assert_eq!(Mode::parse("BYPASS"), Some(Mode::Bypass));
+        assert_eq!(Mode::parse("Default"), Some(Mode::Default));
+        assert_eq!(Mode::parse("nope"), None);
+        assert_eq!(Mode::parse(""), None);
+    }
+
+    #[test]
+    fn from_config_str_falls_back_to_default() {
+        assert_eq!(Mode::from_config_str("bypass"), Mode::Bypass);
+        assert_eq!(Mode::from_config_str("garbage"), Mode::Default);
+        assert_eq!(Mode::from_config_str(""), Mode::Default);
+    }
+
+    #[test]
+    fn next_cycles_and_wraps() {
+        assert_eq!(Mode::Default.next(), Mode::Bypass);
+        assert_eq!(Mode::Bypass.next(), Mode::Default);
+    }
+
+    #[test]
+    fn all_lists_every_variant_in_declaration_order() {
+        assert_eq!(Mode::ALL, [Mode::Default, Mode::Bypass]);
+    }
+}

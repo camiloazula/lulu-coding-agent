@@ -1,0 +1,22 @@
+[package]
+publish = false
+name = "capability-vision"
+description = "Image attachment and vision-message capability support."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model = { path = "../model" }
+capabilities-core = { path = "../capabilities-core" }
+tool-macro = { path = "../tool-macro" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }

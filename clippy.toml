@@ -1,0 +1,10 @@
+# Minimum supported Rust version. Stops clippy from suggesting APIs newer
+# than what we commit to building on, and keeps lint behaviour stable across
+# contributor toolchains.
+msrv = "1.95"
+
+# unwrap/expect/panic are idiomatic inside tests — only flag them in
+# production code paths.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

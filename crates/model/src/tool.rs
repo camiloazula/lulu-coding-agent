@@ -1,0 +1,426 @@
+use std::{future::Future, pin::Pin, sync::Arc};
+
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ToolDef {
+    pub name: String,
+    pub description: String,
+    pub parameters: serde_json::Value,
+    /// When `true`, this tool is withheld from the advertised tool list by
+    /// default — only its name/description are surfaced (cheaply) until the
+    /// `search_tools` meta-tool activates it, at which point its full schema is
+    /// advertised. Pure *advertisement* metadata consumed by the `tool-search`
+    /// capability's `before_request` filter: the handler stays registered, and
+    /// providers build the wire `tools` block from `name`/`description`/
+    /// `parameters` only, so this flag never reaches the model. Defaults to
+    /// `false` (always advertised); set via [`ToolDef::deferred`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deferred: bool,
+}
+
+/// `skip_serializing_if` predicate: omit `deferred` from serialized `ToolDef`s
+/// when it's the `false` default (serde passes the field by reference).
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires a fn(&T) -> bool signature"
+)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl ToolDef {
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        parameters: serde_json::Value,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            parameters,
+            deferred: false,
+        }
+    }
+
+    /// Mark this tool as deferred — withheld from the advertised set until
+    /// `search_tools` loads it. Chainable on [`ToolDef::new`]; the `#[tool]`
+    /// macro emits this when given the `deferred` flag.
+    #[must_use]
+    pub fn deferred(mut self) -> Self {
+        self.deferred = true;
+        self
+    }
+}
+
+pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+pub type ToolHandler<D> =
+    Arc<dyn Fn(D, serde_json::Value) -> BoxFuture<Result<String, String>> + Send + Sync>;
+
+pub struct Tool<D> {
+    pub def: ToolDef,
+    pub handler: ToolHandler<D>,
+    /// Whether the tool only observes the environment and never mutates it
+    /// (no writes, no shell, no side effects). This single bit drives the
+    /// permission gateway — read-only tools run without confirmation in any
+    /// mode; writable tools (the default) are confirmed in `Default` mode and
+    /// allowed in `Bypass`. It is the SOLE access control: the agent is handed
+    /// the full tool set, and whether a given call may mutate is decided here.
+    /// Defaults to `false` (fail-safe: a tool is assumed to mutate, hence to
+    /// need confirmation, unless it declares otherwise). Set it with
+    /// [`Tool::read_only`].
+    pub read_only: bool,
+}
+
+// Hand-written so cloning a `Tool<D>` does NOT require `D: Clone` — `D` is only
+// a handler argument type, never stored, so the bound a `#[derive(Clone)]`
+// would add is spurious. The handler is an `Arc`, so this is a cheap refcount
+// bump. Capabilities clone their tools into the assembled agent's tool set.
+impl<D> Clone for Tool<D> {
+    fn clone(&self) -> Self {
+        Self {
+            def: self.def.clone(),
+            handler: self.handler.clone(),
+            read_only: self.read_only,
+        }
+    }
+}
+
+impl<D: Clone + Send + 'static> Tool<D> {
+    /// Build a tool from an existing [`ToolDef`], attaching a handler. The
+    /// definition is the single source of name, description, and schema —
+    /// callers never re-declare that metadata.
+    pub fn from_def<F, Fut>(def: ToolDef, f: F) -> Self
+    where
+        F: Fn(D, serde_json::Value) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<String, String>> + Send + 'static,
+    {
+        Self {
+            def,
+            handler: Arc::new(move |deps, args| Box::pin(f(deps, args))),
+            read_only: false,
+        }
+    }
+
+    /// Build a tool from an existing [`ToolDef`] and a *typed* handler. The
+    /// framework deserializes the model-provided JSON arguments into `A`, runs
+    /// the handler, then serializes its `R` result back to the string result
+    /// channel (pretty-printed, matching the hand-written `to_json()` path so
+    /// the wire form is unchanged). This removes all `serde_json::Value`
+    /// plumbing from tool authors — they write `async fn(&self, A) -> Result<R,
+    /// String>` and the `#[tool]` macro wires the rest.
+    ///
+    /// A decode failure (the model sent arguments that don't fit `A`) and an
+    /// encode failure (an unserializable `R`) both surface as ordinary tool
+    /// errors rather than panicking the run loop.
+    pub fn typed<A, R, F, Fut>(def: ToolDef, f: F) -> Self
+    where
+        A: DeserializeOwned + Send + 'static,
+        R: Serialize + Send + 'static,
+        F: Fn(D, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, String>> + Send + 'static,
+    {
+        let f = Arc::new(f);
+        // Capture the parameter schema so the decoder can coerce loose,
+        // weak-model-style literals (`"false"`, `"None"`) to the declared types
+        // before the strict decode — see [`coerce_loose_args`].
+        let schema = Arc::new(def.parameters.clone());
+        Self::from_def(def, move |deps, args| {
+            let f = f.clone();
+            let args = coerce_loose_args(args, &schema);
+            let parsed = serde_json::from_value::<A>(args)
+                .map_err(|e| format!("tool argument decode failed: {e}"));
+            let fut: BoxFuture<Result<String, String>> = match parsed {
+                Ok(parsed) => Box::pin(async move {
+                    let out = (f)(deps, parsed).await?;
+                    serde_json::to_string_pretty(&out)
+                        .map_err(|e| format!("tool result encode failed: {e}"))
+                }),
+                Err(err) => Box::pin(async move { Err(err) }),
+            };
+            fut
+        })
+    }
+}
+
+/// Coerce loose, weak-model-style literal arguments to the types the tool's
+/// JSON schema declares, so a small model that sends the STRING `"false"` /
+/// `"None"` for a boolean / optional field — or a JSON-encoded STRING
+/// `"[{...}]"` for an array/object field — gets it accepted instead of a hard
+/// "decode failed" error (a common, expensive failure mode for local models:
+/// they emit Python-style `False`/`None` as strings, or stringify nested
+/// structures, which strict serde rejects, forcing a wasted retry).
+///
+/// Schema-aware and conservative: a string value is only rewritten when the
+/// field's declared type is boolean / integer / number / null / array / object
+/// — NEVER a `string` field — so a legitimate text argument (e.g. searching for
+/// the literal word "None") is left untouched. For array/object fields the
+/// string must itself parse as JSON of the matching container type, else it is
+/// left as-is. Values already of the right type are unchanged, so this is a
+/// no-op on well-formed arguments.
+#[must_use]
+pub fn coerce_loose_args(
+    mut args: serde_json::Value,
+    schema: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::Value;
+    let Some(props) = schema.get("properties").and_then(Value::as_object) else {
+        return args;
+    };
+    let Some(obj) = args.as_object_mut() else {
+        return args;
+    };
+
+    // Drop an explicit `null` the model sent for a field whose declared type
+    // does NOT allow null (e.g. a `Vec`/`String` with `#[serde(default)]`).
+    // Keeping it fails strict serde decode ("invalid type: null, expected a
+    // sequence" — the exact error a weak model hits when it pads an optional
+    // arg like repo_map's `languages` with null); dropping the key lets the
+    // field's `#[serde(default)]` apply instead. Nullable fields (`Option<T>`,
+    // whose type includes "null") keep their `null` so it decodes to `None`.
+    let drop_null_keys: Vec<String> = obj
+        .iter()
+        .filter(|(k, v)| {
+            v.is_null()
+                && props.get(k.as_str()).is_some_and(|f| {
+                    let types = schema_type_names(f);
+                    !types.is_empty() && !types.iter().any(|t| t == "null")
+                })
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    for k in drop_null_keys {
+        obj.remove(&k);
+    }
+
+    for (key, val) in obj.iter_mut() {
+        let Some(field) = props.get(key) else {
+            continue;
+        };
+        let types = schema_type_names(field);
+        if let Some(coerced) = coerce_one(val, &types) {
+            *val = coerced;
+        }
+    }
+    args
+}
+
+/// Coerce one string value to the type the field's schema declares, returning
+/// the replacement (or `None` to leave it as-is). Only string values are
+/// candidates; the leading `!allows("string")` guards keep a legitimate text
+/// argument whose value happens to be `"None"`/`"false"` untouched. Cases are
+/// tried in order — null literal, boolean, integer-then-number, array/object —
+/// so the documented integer-before-number ordering is preserved.
+fn coerce_one(val: &serde_json::Value, types: &[String]) -> Option<serde_json::Value> {
+    use serde_json::Value;
+    // Only string values are coercion candidates; take an owned, trimmed copy.
+    let s = val.as_str()?.trim().to_owned();
+    let allows = |t: &str| types.iter().any(|x| x == t);
+
+    if allows("null") && is_null_literal(&s) {
+        Some(Value::Null)
+    } else if allows("boolean") && !allows("string") {
+        parse_loose_bool(&s).map(Value::Bool)
+    } else if (allows("integer") || allows("number")) && !allows("string") {
+        // `number` fields also accept decimals; an `integer`-only field refuses
+        // `"0.5"` so the strict decode surfaces the real mismatch.
+        parse_loose_number(&s, allows("number"))
+    } else if (allows("array") || allows("object")) && !allows("string") {
+        // A weak model often stringifies a nested array/object (e.g.
+        // `findings: "[{...}]"`). Parse it and accept only when the parsed
+        // value is the declared container type, so a plain string can't be
+        // silently reinterpreted.
+        match serde_json::from_str::<Value>(&s) {
+            Ok(parsed)
+                if (allows("array") && parsed.is_array())
+                    || (allows("object") && parsed.is_object()) =>
+            {
+                Some(parsed)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// Parse a loose numeric string: integer first (the documented ordering), then
+/// — only when `allow_float` — a finite `f64`. Returns `None` when neither
+/// applies, so an `integer`-only field doesn't silently floor a decimal.
+fn parse_loose_number(s: &str, allow_float: bool) -> Option<serde_json::Value> {
+    use serde_json::Value;
+    if let Ok(n) = s.parse::<i64>() {
+        return Some(Value::from(n));
+    }
+    if allow_float {
+        if let Ok(f) = s.parse::<f64>() {
+            if f.is_finite() {
+                return Some(Value::from(f));
+            }
+        }
+    }
+    None
+}
+
+/// The JSON-Schema `type`(s) a field declares — `type` may be a single string
+/// or an array (e.g. `["boolean", "null"]` for an `Option<bool>`).
+fn schema_type_names(field: &serde_json::Value) -> Vec<String> {
+    match field.get("type") {
+        Some(serde_json::Value::String(s)) => vec![s.clone()],
+        Some(serde_json::Value::Array(a)) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_null_literal(s: &str) -> bool {
+    matches!(s.to_ascii_lowercase().as_str(), "null" | "none" | "nil")
+}
+
+fn parse_loose_bool(s: &str) -> Option<bool> {
+    match s.to_ascii_lowercase().as_str() {
+        "true" | "yes" => Some(true),
+        "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+impl<D> Tool<D> {
+    /// Declare that this tool only observes and never mutates the
+    /// environment. This flag is the sole access control (see the `read_only`
+    /// field): read-only tools run without confirmation at the approval gate —
+    /// it does NOT gate which tools the agent receives (it is handed the full
+    /// set). Chainable on top of [`Tool::from_def`] / [`Tool::typed`].
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+}
+
+#[cfg(test)]
+mod coerce_tests {
+    use super::coerce_loose_args;
+    use serde_json::json;
+
+    fn schema() -> serde_json::Value {
+        // Mirrors what schemars emits for `Option<bool>` / `Option<Vec<_>>` /
+        // `Option<usize>` plus a required string.
+        json!({
+            "type": "object",
+            "properties": {
+                "pattern": { "type": "string" },
+                "regex": { "type": ["boolean", "null"] },
+                "languages": { "type": ["array", "null"], "items": { "type": "string" } },
+                "limit": { "type": ["integer", "null"] },
+                "score": { "type": ["number", "null"] },
+                // Non-nullable Vec with #[serde(default)] — mirrors repo_map's
+                // `languages: Vec<String>` (the field that broke in practice).
+                "tags": { "type": "array", "items": { "type": "string" } },
+            },
+            "required": ["pattern"],
+        })
+    }
+
+    #[test]
+    fn coerces_string_false_to_bool() {
+        let out = coerce_loose_args(json!({ "pattern": "x", "regex": "False" }), &schema());
+        assert_eq!(out["regex"], json!(false));
+    }
+
+    #[test]
+    fn coerces_string_none_to_null_for_array_and_int() {
+        let out = coerce_loose_args(
+            json!({ "pattern": "x", "languages": "None", "limit": "none" }),
+            &schema(),
+        );
+        assert_eq!(out["languages"], json!(null));
+        assert_eq!(out["limit"], json!(null));
+    }
+
+    #[test]
+    fn coerces_numeric_string_to_integer() {
+        let out = coerce_loose_args(json!({ "pattern": "x", "limit": "25" }), &schema());
+        assert_eq!(out["limit"], json!(25));
+    }
+
+    #[test]
+    fn coerces_decimal_string_to_number() {
+        // A weak model sends "0.5" for a `number` field; the i64 parse fails, so
+        // the f64 fallback applies.
+        let out = coerce_loose_args(json!({ "pattern": "x", "score": "0.5" }), &schema());
+        assert_eq!(out["score"], json!(0.5));
+    }
+
+    #[test]
+    fn integer_field_rejects_decimal_string() {
+        // "0.5" is not an integer; an `integer`-only field must NOT silently
+        // floor it — it stays a string so the strict decode surfaces the real
+        // mismatch rather than us fabricating a value.
+        let out = coerce_loose_args(json!({ "pattern": "x", "limit": "0.5" }), &schema());
+        assert_eq!(out["limit"], json!("0.5"));
+    }
+
+    #[test]
+    fn drops_null_for_non_nullable_field_so_default_applies() {
+        // A weak model pads an optional Vec arg with explicit null (the repo_map
+        // `languages: null` failure). Its type doesn't allow null, so the key is
+        // dropped — the field's #[serde(default)] then yields the empty default.
+        let out = coerce_loose_args(json!({ "pattern": "x", "tags": null }), &schema());
+        assert!(
+            out.as_object().unwrap().get("tags").is_none(),
+            "null for a non-nullable field must be dropped so serde default applies"
+        );
+        // The required string field's value is untouched.
+        assert_eq!(out["pattern"], json!("x"));
+    }
+
+    #[test]
+    fn keeps_null_for_nullable_field() {
+        // `languages` is ["array","null"] (an Option) — null is valid and must
+        // survive so it decodes to None.
+        let out = coerce_loose_args(json!({ "pattern": "x", "languages": null }), &schema());
+        assert_eq!(out["languages"], json!(null));
+    }
+
+    #[test]
+    fn never_coerces_a_string_typed_field() {
+        // The crucial safety property: a legitimate text argument whose VALUE
+        // happens to be "None"/"false" must pass through untouched, because the
+        // field's schema type is `string`.
+        let out = coerce_loose_args(json!({ "pattern": "None", "regex": "false" }), &schema());
+        assert_eq!(out["pattern"], json!("None"));
+        assert_eq!(out["regex"], json!(false));
+    }
+
+    #[test]
+    fn well_formed_args_are_unchanged() {
+        let input = json!({ "pattern": "x", "regex": true, "languages": ["rust"], "limit": 10 });
+        assert_eq!(coerce_loose_args(input.clone(), &schema()), input);
+    }
+
+    #[test]
+    fn coerces_stringified_array_to_array() {
+        // A weak model stringifies a nested array (`"[...]"`); coerce it to a real
+        // array for the declared array field.
+        let out = coerce_loose_args(
+            json!({ "pattern": "x", "languages": "[\"rust\", \"go\"]" }),
+            &schema(),
+        );
+        assert_eq!(out["languages"], json!(["rust", "go"]));
+    }
+
+    #[test]
+    fn leaves_non_json_string_for_array_field_alone() {
+        // A string that doesn't parse as a JSON array is left as-is, so a strict
+        // decode still surfaces the real mismatch rather than us guessing.
+        let out = coerce_loose_args(
+            json!({ "pattern": "x", "languages": "rust, go" }),
+            &schema(),
+        );
+        assert_eq!(out["languages"], json!("rust, go"));
+    }
+}
