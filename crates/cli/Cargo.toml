@@ -43,8 +43,8 @@ arboard      = { workspace = true }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # Unified diff computation for the edit/write tool renderer. Pure Rust,
 # small, used widely (cargo-edit, jj, etc.). We use `TextDiff::from_lines`
-# + the `iter_all_changes`/grouped-ops APIs to build Claude-style hunks.
-similar      = "2"
+# + `iter_all_changes` to build Claude-style hunks.
+similar      = "3"
 
 # Capability crates
 capability-permission    = { path = "../capability-permission" }

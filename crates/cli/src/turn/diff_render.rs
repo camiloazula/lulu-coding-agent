@@ -275,7 +275,7 @@ struct Row {
     text: String,
 }
 
-fn collect_rows<'a>(diff: &TextDiff<'a, 'a, 'a, str>) -> Vec<Row> {
+fn collect_rows<'a>(diff: &TextDiff<'a, 'a, str>) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for change in diff.iter_all_changes() {
         let mut text = change.value().to_string();
