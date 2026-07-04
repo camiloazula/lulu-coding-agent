@@ -18,7 +18,7 @@ MSRV check build on Rust 1.95.
 
 ## Ground rules
 
-- Architecture and repository conventions live in [CLAUDE.md](CLAUDE.md)
+- Architecture and repository conventions live in [GUIDELINES.md](GUIDELINES.md)
   (written for contributors and coding agents). The short version: add
   features as `capability-*` crates, not as agent edits.
 - `unsafe` is forbidden workspace-wide.
