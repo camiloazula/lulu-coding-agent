@@ -75,3 +75,6 @@ mlflow.db
 # Agent/tool scratch written into the repo root when run from here
 # (e.g. a response cache under workspace/cache/); not produced by lulu itself.
 /workspace/
+
+# Local release checklist — personal notes, never published.
+/docs/TODO.md
