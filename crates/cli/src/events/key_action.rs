@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use crate::app::{App, PendingMsg};
 use crate::panels::PanelAction;
 use crate::runtime::terminal::Terminal;
-use crate::slash::sys_msg;
+use crate::slash::{sys_msg, SlashAction};
 
 use super::keys::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
@@ -92,7 +92,16 @@ pub(crate) async fn dispatch_key_action(
                     );
                 }
             } else {
-                handle_submit(app, op_tx, local_tx, pending_tx, text, images).await;
+                match handle_submit(app, op_tx, local_tx, pending_tx, text, images).await {
+                    SlashAction::Continue => {}
+                    SlashAction::ClearScreen => {
+                        terminal.clear_and_anchor_top()?;
+                    }
+                    SlashAction::Quit => {
+                        op_tx.send(EngineOp::Shutdown).await.ok();
+                        return Ok(ControlFlow::Break(()));
+                    }
+                }
             }
         }
         KeyAction::SystemMessage(msg) => {

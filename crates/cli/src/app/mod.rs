@@ -197,6 +197,10 @@ pub(crate) struct App {
     /// state so the event loop can keep rendering and polling keys while the
     /// reply is outstanding.
     pub(crate) pending_engine_reply: Option<PendingEngineReply>,
+    /// Set by `/clear` when a turn is in flight. The engine may still have
+    /// buffered deltas or completion events from the cancelled/old turn; the
+    /// CLI ignores engine events until it receives `SessionCleared`.
+    pub(crate) suppress_engine_events_until_session_cleared: bool,
     /// Monotonic guard for late engine replies. Local state changes that should
     /// not be clobbered by an abandoned reply advance this generation.
     pub(crate) engine_reply_generation: u64,
@@ -312,6 +316,7 @@ impl App {
             slash_caps,
             config_mtime: file_mtime(&config::user_config_path()),
             pending_engine_reply: None,
+            suppress_engine_events_until_session_cleared: false,
             engine_reply_generation: 0,
             reflow: ReflowState::default(),
         }

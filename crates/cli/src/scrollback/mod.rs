@@ -33,7 +33,7 @@ use crate::app::App;
 use crate::runtime::terminal::{insert_before, Terminal};
 use crate::turn::{
     render::{block_to_lines, buffer_rows_to_lines, render_text_block},
-    TurnBlock,
+    BlockKind, TurnBlock,
 };
 
 /// Inserts a blank line when the incoming block's kind differs from
@@ -42,13 +42,36 @@ use crate::turn::{
 fn section_separator(
     combined: &mut Vec<Line<'static>>,
     last_blank: &mut bool,
-    last_kind: &mut Option<crate::turn::BlockKind>,
-    new_kind: crate::turn::BlockKind,
+    last_kind: &mut Option<BlockKind>,
+    new_kind: BlockKind,
 ) {
     if last_kind.is_some_and(|k| k != new_kind) {
         push_with_dedup(combined, last_blank, Line::raw(" "));
     }
     *last_kind = Some(new_kind);
+}
+
+fn block_needs_trailing_blank(block: &TurnBlock) -> bool {
+    matches!(block, TurnBlock::UserBar { .. })
+}
+
+fn append_rendered_block<I>(
+    combined: &mut Vec<Line<'static>>,
+    last_blank: &mut bool,
+    last_kind: &mut Option<BlockKind>,
+    kind: BlockKind,
+    lines: I,
+    trailing_blank: bool,
+) where
+    I: IntoIterator<Item = Line<'static>>,
+{
+    section_separator(combined, last_blank, last_kind, kind);
+    for line in lines {
+        push_with_dedup(combined, last_blank, line);
+    }
+    if trailing_blank {
+        push_with_dedup(combined, last_blank, Line::raw(" "));
+    }
 }
 
 pub(crate) fn flush_pending(
@@ -73,10 +96,14 @@ pub(crate) fn flush_pending(
             if lines.is_empty() {
                 continue;
             }
-            section_separator(&mut combined, &mut last_blank, &mut last_kind, block.kind());
-            for line in lines {
-                push_with_dedup(&mut combined, &mut last_blank, line);
-            }
+            append_rendered_block(
+                &mut combined,
+                &mut last_blank,
+                &mut last_kind,
+                block.kind(),
+                lines,
+                block_needs_trailing_blank(block),
+            );
             // Record the source block so resize-driven reflow can re-render
             // at a different width later. Empty blocks (the `lines.is_empty()`
             // branch above already `continue`d) don't land here, so the
@@ -238,6 +265,7 @@ pub(crate) fn reflow_now(
         // Read the block's shape (Copy/bool) before the `&mut`-borrowing
         // `rendered` call so the memoized lines and these don't overlap.
         let kind = cell.block.kind();
+        let trailing_blank = block_needs_trailing_blank(&cell.block);
         let is_text = matches!(cell.block, TurnBlock::Text { .. });
         // Reuse the cached render when the width is unchanged; only a
         // width miss (or a cell invalidated by a thinking-toggle) pays for
@@ -250,10 +278,14 @@ pub(crate) fn reflow_now(
         if lines.is_empty() {
             continue;
         }
-        section_separator(&mut combined, &mut last_blank, &mut last_kind, kind);
-        for line in lines {
-            push_with_dedup(&mut combined, &mut last_blank, line.clone());
-        }
+        append_rendered_block(
+            &mut combined,
+            &mut last_blank,
+            &mut last_kind,
+            kind,
+            lines.iter().cloned(),
+            trailing_blank,
+        );
         // Mirror the live `flush_pending` path: consecutive same-kind
         // Text peels need a blank between them since `section_separator`
         // only fires on kind changes. Without this the post-resize
@@ -276,13 +308,15 @@ pub(crate) fn reflow_now(
 /// `section_separator` is the single source of inter-section spacing
 /// regardless of what trailing whitespace any one renderer leaves behind.
 fn trim_trailing_blanks(lines: &mut Vec<Line<'static>>) {
-    while lines.last().is_some_and(|l| {
-        l.spans
-            .iter()
-            .all(|s| s.content.chars().all(char::is_whitespace) && s.style.bg.is_none())
-    }) {
+    while lines.last().is_some_and(line_is_default_blank) {
         lines.pop();
     }
+}
+
+fn line_is_default_blank(line: &Line<'_>) -> bool {
+    line.spans
+        .iter()
+        .all(|s| s.content.chars().all(char::is_whitespace) && s.style.bg.is_none())
 }
 
 /// Append `line` to `out`, but skip it when both `*last_blank` and the new
@@ -298,10 +332,7 @@ pub(crate) fn push_with_dedup(
     last_blank: &mut bool,
     line: Line<'static>,
 ) {
-    let is_blank = line
-        .spans
-        .iter()
-        .all(|s| s.content.chars().all(char::is_whitespace) && s.style.bg.is_none());
+    let is_blank = line_is_default_blank(&line);
     if is_blank && *last_blank {
         return;
     }
@@ -410,4 +441,84 @@ fn find_complete_block_end(text: &str) -> Option<usize> {
         }
     }
     last_boundary
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line_text(line: &Line<'_>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    #[test]
+    fn user_bar_trailing_blank_separates_consecutive_local_commands() {
+        let first = TurnBlock::UserBar {
+            text: "/capabilities".to_string(),
+        };
+        let second = TurnBlock::UserBar {
+            text: "! true".to_string(),
+        };
+        let mut combined = Vec::new();
+        let mut last_blank = true;
+        let mut last_kind = None;
+
+        append_rendered_block(
+            &mut combined,
+            &mut last_blank,
+            &mut last_kind,
+            first.kind(),
+            vec![Line::raw("/capabilities")],
+            block_needs_trailing_blank(&first),
+        );
+        append_rendered_block(
+            &mut combined,
+            &mut last_blank,
+            &mut last_kind,
+            second.kind(),
+            vec![Line::raw("! true")],
+            block_needs_trailing_blank(&second),
+        );
+
+        assert_eq!(combined.len(), 4);
+        assert_eq!(line_text(&combined[0]), "/capabilities");
+        assert!(line_is_default_blank(&combined[1]));
+        assert_eq!(line_text(&combined[2]), "! true");
+        assert!(line_is_default_blank(&combined[3]));
+    }
+
+    #[test]
+    fn user_bar_trailing_blank_dedups_before_command_output() {
+        let command = TurnBlock::UserBar {
+            text: "! pwd".to_string(),
+        };
+        let mut combined = Vec::new();
+        let mut last_blank = true;
+        let mut last_kind = None;
+
+        append_rendered_block(
+            &mut combined,
+            &mut last_blank,
+            &mut last_kind,
+            command.kind(),
+            vec![Line::raw("! pwd")],
+            block_needs_trailing_blank(&command),
+        );
+        append_rendered_block(
+            &mut combined,
+            &mut last_blank,
+            &mut last_kind,
+            BlockKind::System,
+            vec![Line::raw("$ pwd")],
+            false,
+        );
+
+        assert_eq!(combined.len(), 3);
+        assert_eq!(line_text(&combined[0]), "! pwd");
+        assert!(line_is_default_blank(&combined[1]));
+        assert_eq!(line_text(&combined[2]), "$ pwd");
+    }
 }

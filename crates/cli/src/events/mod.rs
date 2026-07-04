@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use crate::app::App;
 use crate::runtime::terminal::Terminal;
 use crate::scrollback::{flush_pending, reflow_now};
-use crate::slash::sys_msg;
+use crate::slash::{sys_msg, SlashAction};
 use crate::tui;
 
 #[path = "engine.rs"]
@@ -281,7 +281,17 @@ pub(crate) async fn run_loop(
         // engine `Done`/`Error` will land here again.
         if !app.is_streaming && app.approval_prompt.is_none() {
             if let Some(msg) = app.pending_user_msgs.pop_front() {
-                handle_submit(app, op_tx, &local_tx, &pending_tx, msg.text, msg.images).await;
+                match handle_submit(app, op_tx, &local_tx, &pending_tx, msg.text, msg.images).await
+                {
+                    SlashAction::Continue => {}
+                    SlashAction::ClearScreen => {
+                        terminal.clear_and_anchor_top()?;
+                    }
+                    SlashAction::Quit => {
+                        op_tx.send(EngineOp::Shutdown).await.ok();
+                        return Ok(());
+                    }
+                }
             }
         }
 
@@ -495,7 +505,10 @@ mod tests {
     #[test]
     fn extracts_user_prompts_in_order_skipping_non_user_and_tool_results() {
         let messages = vec![
-            msg(Role::System, vec![text("you are LULU - Local Coding Agent")]),
+            msg(
+                Role::System,
+                vec![text("you are LULU - Local Coding Agent")],
+            ),
             msg(Role::User, vec![text("first prompt")]),
             msg(Role::Assistant, vec![text("a reply")]),
             // Tool-result turn: User role but a ToolResult part, no Text → skip.

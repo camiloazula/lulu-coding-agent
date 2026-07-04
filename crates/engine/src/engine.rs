@@ -996,6 +996,7 @@ impl Engine {
                     self.session_id = None;
                     self.reset_capability_session_state();
                     debug!("session cleared");
+                    let _ = event_tx.send(EngineEvent::SessionCleared).await;
                 }
 
                 EngineOp::LoadSession { session_id, reply } => {
@@ -1332,10 +1333,14 @@ mod tests {
             registry: None,
         });
         let (op_tx, op_rx) = mpsc::channel::<EngineOp>(4);
-        let (event_tx, _event_rx) = mpsc::channel::<EngineEvent>(4);
+        let (event_tx, mut event_rx) = mpsc::channel::<EngineEvent>(4);
         let handle = tokio::spawn(engine.run(op_rx, event_tx));
 
         op_tx.send(EngineOp::NewSession).await.unwrap();
+        assert!(matches!(
+            event_rx.recv().await,
+            Some(EngineEvent::SessionCleared)
+        ));
         op_tx.send(EngineOp::Shutdown).await.unwrap();
         handle.await.unwrap();
 

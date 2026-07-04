@@ -1,16 +1,9 @@
 //! `/provider`, `/logger`, `/telemetry`, `/help`, `/exit`, `/quit`.
 
-use engine::EngineOp;
-use tokio::sync::mpsc;
-
 use crate::app::App;
 use crate::panels::{self, ActivePanel};
 
 use super::sys_msg;
-
-pub(crate) async fn exit(op_tx: &mpsc::Sender<EngineOp>) {
-    op_tx.send(EngineOp::Shutdown).await.ok();
-}
 
 pub(crate) fn help(app: &mut App) {
     // Generate the command list from the same source the palette uses —

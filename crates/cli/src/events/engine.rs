@@ -19,6 +19,15 @@ fn tool_status_from_result(result: &str) -> ToolStatus {
 }
 
 pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
+    if app.suppress_engine_events_until_session_cleared {
+        if matches!(ev, EngineEvent::SessionCleared) {
+            app.suppress_engine_events_until_session_cleared = false;
+            app.finish_stream();
+            app.session_id = None;
+        }
+        return;
+    }
+
     match ev {
         // Stream deltas: extend the active block, or finalize the previous
         // one and open a fresh block of the correct kind. The boundary flush
@@ -141,6 +150,9 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
         EngineEvent::SessionSaved { session_id } => {
             app.session_id = Some(session_id);
         }
+        EngineEvent::SessionCleared => {
+            app.session_id = None;
+        }
 
         // Interactive approval request. Stash the prompt on App; the TUI
         // renders the y/n overlay and the key handler fires back an
@@ -156,5 +168,63 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
                 args_summary,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn test_app() -> App {
+        App::new(
+            "test:model".to_string(),
+            Arc::new(config::Config::default()),
+            Arc::new(config::Config::default()),
+            None,
+            Vec::new(),
+        )
+    }
+
+    #[tokio::test]
+    async fn clear_suppression_ignores_old_turn_events_until_session_cleared() {
+        let mut app = test_app();
+        app.start_stream();
+        app.suppress_engine_events_until_session_cleared = true;
+
+        handle_engine_event(
+            &mut app,
+            EngineEvent::TextDelta {
+                data: "old answer".to_string(),
+            },
+        )
+        .await;
+        handle_engine_event(
+            &mut app,
+            EngineEvent::Done {
+                input_tokens: 10,
+                output_tokens: 5,
+            },
+        )
+        .await;
+        handle_engine_event(
+            &mut app,
+            EngineEvent::SessionSaved {
+                session_id: "old-session".to_string(),
+            },
+        )
+        .await;
+
+        assert!(app.suppress_engine_events_until_session_cleared);
+        assert!(app.is_streaming);
+        assert!(app.active_block.is_none());
+        assert!(app.pending_blocks.is_empty());
+        assert!(app.session_id.is_none());
+
+        handle_engine_event(&mut app, EngineEvent::SessionCleared).await;
+
+        assert!(!app.suppress_engine_events_until_session_cleared);
+        assert!(!app.is_streaming);
+        assert!(app.session_id.is_none());
     }
 }

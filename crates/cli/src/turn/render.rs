@@ -20,6 +20,9 @@ use crate::markdown::render_markdown_block;
 use crate::theme::{DIM_COLOR, PRIMARY};
 use crate::turn::{ToolStatus, TurnBlock};
 
+const USER_BAR_BG: Color = Color::Rgb(37, 38, 46);
+const USER_BAR_FG: Color = Color::Rgb(190, 195, 220);
+
 /// Inner-content margins for "turn content" blocks (thinking, tools,
 /// stats, assistant text). `UserBar` is exempt — it keeps its full-width
 /// gray bar.
@@ -169,12 +172,11 @@ fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
             " ".repeat(max.saturating_sub(single.chars().count()))
         )
     };
-    let bg = Color::Rgb(78, 78, 78);
     // Pure content — the joiner pass in `flush_pending` inserts the
     // blank line that separates this from the surrounding cells.
     vec![Line::from(Span::styled(
         prefix.to_string() + &display,
-        Style::default().bg(bg).fg(Color::White),
+        Style::default().bg(USER_BAR_BG).fg(USER_BAR_FG),
     ))]
 }
 

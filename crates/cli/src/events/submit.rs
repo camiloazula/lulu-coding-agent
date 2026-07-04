@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 use crate::app::App;
 use crate::events::pending_reply::PendingReplySender;
 use crate::slash;
+use crate::slash::SlashAction;
 use crate::turn::TurnBlock;
 
 /// Hard cap on a `!cmd` shell escape so a runaway command (`!sleep 999`,
@@ -50,7 +51,7 @@ pub(crate) async fn handle_submit(
     pending_tx: &PendingReplySender,
     text: String,
     images: Vec<Part>,
-) {
+) -> SlashAction {
     let trimmed = text.trim();
     // A leading '/' is a slash command ONLY when its verb is one lulu actually
     // dispatches (`slash::is_known_verb` — the same set as `handle_slash`). This
@@ -66,8 +67,7 @@ pub(crate) async fn handle_submit(
             // `!cmd` and normal prompts echo their input).
             app.pending_blocks
                 .push(TurnBlock::UserBar { text: text.clone() });
-            slash::handle_slash(app, op_tx, pending_tx, trimmed).await;
-            return;
+            return slash::handle_slash(app, op_tx, pending_tx, trimmed).await;
         }
         // Unknown verb → fall through to chat (a path, or a message that just
         // starts with '/').
@@ -84,7 +84,7 @@ pub(crate) async fn handle_submit(
         app.pending_blocks
             .push(TurnBlock::UserBar { text: text.clone() });
         spawn_local_shell(cmd, local_tx);
-        return;
+        return SlashAction::Continue;
     }
 
     // Normal chat: echo the user input as its own block (lands in scrollback
@@ -94,4 +94,5 @@ pub(crate) async fn handle_submit(
         .push(TurnBlock::UserBar { text: text.clone() });
     app.start_stream();
     op_tx.send(EngineOp::Chat { text, images }).await.ok();
+    SlashAction::Continue
 }

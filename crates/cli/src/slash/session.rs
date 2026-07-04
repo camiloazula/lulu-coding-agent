@@ -13,8 +13,12 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<EngineOp>) {
     if app.pending_engine_reply.is_some() {
         app.invalidate_pending_engine_reply();
     }
+    if app.is_streaming {
+        app.suppress_engine_events_until_session_cleared = true;
+        op_tx.send(EngineOp::Cancel).await.ok();
+    }
     op_tx.send(EngineOp::NewSession).await.ok();
-    app.active_block = None;
+    app.clear_conversation_view();
     app.session_id = None;
     sys_msg(app, "Conversation cleared.");
 }

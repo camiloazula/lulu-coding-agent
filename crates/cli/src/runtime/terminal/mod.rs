@@ -43,7 +43,10 @@ mod paint;
 mod scroll;
 mod style;
 
-use std::io::{self, Stdout, Write};
+use std::{
+    env,
+    io::{self, Stdout, Write},
+};
 
 use anyhow::Result;
 use crossterm::{
@@ -70,6 +73,8 @@ pub(crate) use frame::Frame;
 pub(crate) use scroll::insert_before;
 
 use paint::{diff_buffers, draw, DrawCommand};
+
+const FINALTERM_COMMAND_FINISHED_OK: &[u8] = b"\x1b]133;D;0\x07";
 
 /// Slim inline-viewport terminal. Owns the backend, two diff buffers, and
 /// the viewport rect.
@@ -496,7 +501,7 @@ where
 
 // ─── Setup / teardown ──────────────────────────────────────────────────────
 
-pub(crate) fn setup(stdout: Stdout) -> Result<Terminal<CrosstermBackend<Stdout>>> {
+pub(crate) fn setup(mut stdout: Stdout) -> Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode()?;
     // Push the Kitty keyboard enhancement flags so Shift+Enter, Ctrl+Enter,
     // Alt+Backspace, etc. arrive with their full modifier set. Without
@@ -529,6 +534,7 @@ pub(crate) fn setup(stdout: Stdout) -> Result<Terminal<CrosstermBackend<Stdout>>
     // the "Pasting this text to the terminal may be dangerous" modal
     // also stops firing for multi-line pastes.
     let _ = execute!(io::stdout(), EnableBracketedPaste);
+    let _ = finish_terminal_app_shell_command_mark(&mut stdout);
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::with_options(backend)?;
     // Position the initial viewport right after the banner. Terminal::
@@ -547,6 +553,26 @@ pub(crate) fn setup(stdout: Stdout) -> Result<Terminal<CrosstermBackend<Stdout>>
     };
     terminal.set_viewport_area(Rect::new(0, y, screen.width, initial_h));
     Ok(terminal)
+}
+
+fn finish_terminal_app_shell_command_mark<W: Write>(writer: &mut W) -> io::Result<()> {
+    let term_program = env::var("TERM_PROGRAM").ok();
+    write_shell_command_finished_for_terminal_app(writer, term_program.as_deref())
+}
+
+fn write_shell_command_finished_for_terminal_app<W: Write>(
+    writer: &mut W,
+    term_program: Option<&str>,
+) -> io::Result<()> {
+    if term_program != Some("Apple_Terminal") {
+        return Ok(());
+    }
+
+    // Terminal.app shows bracket-like margin marks for the active OSC 133
+    // command range. LULU deliberately draws on the normal screen, so close
+    // that semantic range before the inline TUI owns the display.
+    writer.write_all(FINALTERM_COMMAND_FINISHED_OK)?;
+    writer.flush()
 }
 
 pub(crate) fn teardown(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
@@ -755,5 +781,21 @@ mod tests {
                 term.backend().output.len()
             );
         }
+    }
+
+    #[test]
+    fn terminal_app_mark_finish_is_apple_terminal_only() {
+        let mut apple_terminal = Vec::new();
+        write_shell_command_finished_for_terminal_app(&mut apple_terminal, Some("Apple_Terminal"))
+            .unwrap();
+        assert_eq!(apple_terminal, FINALTERM_COMMAND_FINISHED_OK);
+
+        let mut ghostty = Vec::new();
+        write_shell_command_finished_for_terminal_app(&mut ghostty, Some("ghostty")).unwrap();
+        assert!(ghostty.is_empty());
+
+        let mut unknown = Vec::new();
+        write_shell_command_finished_for_terminal_app(&mut unknown, None).unwrap();
+        assert!(unknown.is_empty());
     }
 }

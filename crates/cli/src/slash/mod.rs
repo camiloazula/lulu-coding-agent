@@ -62,6 +62,13 @@ enum BuiltinHandler {
     Tavily,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SlashAction {
+    Continue,
+    Quit,
+    ClearScreen,
+}
+
 impl BuiltinCommand {
     fn palette_cmd(self) -> Cmd {
         Cmd {
@@ -322,7 +329,7 @@ pub(crate) async fn handle_slash(
     op_tx: &mpsc::Sender<EngineOp>,
     pending_tx: &PendingReplySender,
     cmd: &str,
-) {
+) -> SlashAction {
     let parts: Vec<&str> = cmd.splitn(2, ' ').collect();
     let verb = parts[0].to_lowercase();
     let arg = parts.get(1).copied().unwrap_or("").trim();
@@ -332,7 +339,7 @@ pub(crate) async fn handle_slash(
     let bare = verb.trim_start_matches('/');
     if bare == "skills" {
         handle_skills_cli(app, op_tx, arg);
-        return;
+        return SlashAction::Continue;
     }
     let cap_match = app
         .slash_caps
@@ -343,21 +350,22 @@ pub(crate) async fn handle_slash(
         let ctx = CapabilityContext::detached();
         let outcome = instance.handle_slash(bare, arg, &ctx).await;
         apply_outcome(app, op_tx, &verb, outcome).await;
-        return;
+        return SlashAction::Continue;
     }
 
     if let Some(skill) = skill_for_verb(app, bare) {
         handle_skill_invocation(app, op_tx, &skill.name, arg).await;
-        return;
+        return SlashAction::Continue;
     }
 
     if let Some(command) = builtin_for_verb(&verb) {
-        dispatch_builtin(command.handler, app, op_tx, pending_tx, arg).await;
+        dispatch_builtin(command.handler, app, op_tx, pending_tx, arg).await
     } else {
         sys_msg(
             app,
             format!("Unknown command: {verb}. Type /help to see available commands."),
         );
+        SlashAction::Continue
     }
 }
 
@@ -400,18 +408,21 @@ async fn dispatch_builtin(
     op_tx: &mpsc::Sender<EngineOp>,
     pending_tx: &PendingReplySender,
     arg: &str,
-) {
+) -> SlashAction {
     match handler {
         BuiltinHandler::Browser => info::browser(app),
         BuiltinHandler::Capabilities => info::capabilities(app),
-        BuiltinHandler::Clear => session::clear(app, op_tx).await,
+        BuiltinHandler::Clear => {
+            session::clear(app, op_tx).await;
+            return SlashAction::ClearScreen;
+        }
         BuiltinHandler::Compact => compact::compact(app, op_tx, pending_tx).await,
         BuiltinHandler::Context => context::context(app, op_tx, pending_tx).await,
         BuiltinHandler::Copy => session::copy(app),
         BuiltinHandler::Ddg => info::ddg(app),
         BuiltinHandler::Doctor => doctor::doctor(app),
         BuiltinHandler::Exa => info::exa(app),
-        BuiltinHandler::Exit => info::exit(op_tx).await,
+        BuiltinHandler::Exit => return SlashAction::Quit,
         BuiltinHandler::Help => info::help(app),
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => {
@@ -425,6 +436,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Telemetry => info::telemetry(app),
         BuiltinHandler::Thinking => permissions::thinking(app, arg),
     }
+    SlashAction::Continue
 }
 
 async fn apply_outcome(
@@ -459,7 +471,7 @@ async fn apply_outcome(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{App, SlashCap};
+    use crate::app::{App, PendingMsg, SlashCap};
     use std::sync::{Arc, PoisonError};
 
     fn write_project_skill(workspace: &std::path::Path, name: &str, description: &str) {
@@ -537,8 +549,9 @@ mod tests {
         let (op_tx, _op_rx) = mpsc::channel(1);
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-        handle_slash(&mut app, &op_tx, &pending_tx, "/skills").await;
+        let action = handle_slash(&mut app, &op_tx, &pending_tx, "/skills").await;
 
+        assert_eq!(action, SlashAction::Continue);
         assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     }
 
@@ -554,9 +567,102 @@ mod tests {
         let (op_tx, _op_rx) = mpsc::channel(1);
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-        handle_slash(&mut app, &op_tx, &pending_tx, "/mcp").await;
+        let action = handle_slash(&mut app, &op_tx, &pending_tx, "/mcp").await;
 
+        assert_eq!(action, SlashAction::Continue);
         assert!(matches!(app.panel, panels::ActivePanel::Mcp(_)));
+    }
+
+    #[tokio::test]
+    async fn exit_slash_returns_quit_action() {
+        let mut app = App::new(
+            "test".to_string(),
+            Arc::new(config::Config::default()),
+            Arc::new(config::Config::default()),
+            None,
+            vec![],
+        );
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action = handle_slash(&mut app, &op_tx, &pending_tx, "/exit").await;
+
+        assert_eq!(action, SlashAction::Quit);
+        assert!(op_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn clear_slash_resets_view_and_requests_screen_clear() {
+        let mut app = App::new(
+            "test".to_string(),
+            Arc::new(config::Config::default()),
+            Arc::new(config::Config::default()),
+            Some("session-1".to_string()),
+            vec![],
+        );
+        app.pending_blocks.push(TurnBlock::UserBar {
+            text: "old prompt".to_string(),
+        });
+        app.push_transcript_cell(TurnBlock::System {
+            text: "old transcript".to_string(),
+        });
+        app.active_block = Some(TurnBlock::Text {
+            text: "streaming".to_string(),
+        });
+        app.stream_in_fence = true;
+        app.last_pushed_was_blank = false;
+        app.last_pushed_kind = Some(crate::turn::BlockKind::Text);
+        app.last_response = "old response".to_string();
+        app.pending_user_msgs.push_back(PendingMsg {
+            text: "queued".to_string(),
+            images: Vec::new(),
+        });
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action = handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+
+        assert_eq!(action, SlashAction::ClearScreen);
+        assert!(matches!(op_rx.try_recv().unwrap(), EngineOp::NewSession));
+        assert!(app.transcript_cells.is_empty());
+        assert!(app.active_block.is_none());
+        assert!(!app.stream_in_fence);
+        assert!(app.last_pushed_was_blank);
+        assert!(app.last_pushed_kind.is_none());
+        assert!(app.last_response.is_empty());
+        assert!(app.pending_user_msgs.is_empty());
+        assert!(app.session_id.is_none());
+        assert!(matches!(
+            app.pending_blocks.as_slice(),
+            [TurnBlock::System { text }] if text == "Conversation cleared."
+        ));
+    }
+
+    #[tokio::test]
+    async fn clear_slash_cancels_stream_before_new_session() {
+        let mut app = App::new(
+            "test".to_string(),
+            Arc::new(config::Config::default()),
+            Arc::new(config::Config::default()),
+            Some("old-session".to_string()),
+            vec![],
+        );
+        app.start_stream();
+        app.active_block = Some(TurnBlock::Text {
+            text: "old answer".to_string(),
+        });
+        let (op_tx, mut op_rx) = mpsc::channel(2);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action = handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+
+        assert_eq!(action, SlashAction::ClearScreen);
+        assert!(matches!(op_rx.try_recv().unwrap(), EngineOp::Cancel));
+        assert!(matches!(op_rx.try_recv().unwrap(), EngineOp::NewSession));
+        assert!(app.suppress_engine_events_until_session_cleared);
+        assert!(app.is_streaming);
+        assert!(app.active_block.is_none());
+        assert!(app.session_id.is_none());
     }
 
     #[tokio::test]

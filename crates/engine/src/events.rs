@@ -56,6 +56,10 @@ pub enum EngineEvent {
     SessionSaved {
         session_id: String,
     },
+    /// The engine applied `EngineOp::NewSession`: history and capability
+    /// session state are now reset. The CLI uses this as the boundary for
+    /// ignoring stale events after `/clear` cancels an in-flight turn.
+    SessionCleared,
     /// Interactive approval request emitted by the agent's approval gateway
     /// when the current mode requires user confirmation for a tool call.
     /// The CLI is expected to surface a prompt and send back an

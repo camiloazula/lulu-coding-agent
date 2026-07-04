@@ -114,6 +114,21 @@ impl App {
         }
     }
 
+    /// Reset the TUI-side conversation source of truth for a new session.
+    /// This mirrors the engine's `NewSession` history reset so terminal
+    /// reflow cannot resurrect blocks that were visible before `/clear`.
+    pub(crate) fn clear_conversation_view(&mut self) {
+        self.pending_blocks.clear();
+        self.transcript_cells.clear();
+        self.active_block = None;
+        self.stream_in_fence = false;
+        self.last_pushed_was_blank = true;
+        self.last_pushed_kind = None;
+        self.thinking_started_at = None;
+        self.last_response.clear();
+        self.pending_user_msgs.clear();
+    }
+
     /// Apply a runtime settings mutation to both config views, then enqueue the
     /// GLOBAL doc for the single config writer. The merged runtime view stays
     /// current for the TUI/engine, but project-only keys are never persisted.
