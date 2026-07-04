@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-compaction"
-description = "Conversation compaction capability for long-running lulu sessions."
+description = "Conversation compaction capability for long-running LULU - Local Coding Agent sessions."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -8,8 +8,8 @@
 //! working, or what the project IS; this grounds them each turn without baking
 //! stale values into the static system prompt.
 //!
-//! The project guide is lulu's OWN `LULU.md` — never `CLAUDE.md` (Claude Code's
-//! file) or any other tool's: lulu is a distinct assistant and must not adopt a
+//! The project guide is LULU's OWN `LULU.md` — never `CLAUDE.md` (Claude Code's
+//! file) or any other tool's: LULU is a distinct assistant and must not adopt a
 //! competitor's project-memory convention.
 //!
 //! `Open` capability (toggleable). Re-evaluated every request, so the values
@@ -155,7 +155,7 @@ struct HistoryLookupData {
 fn history_lookup_tool() -> Tool<CapabilityContext> {
     let def = ToolDef::new(
         "history_lookup",
-        "Look up exact prior session facts from Lulu's execution journal: failed commands, files touched, or literal event text. This is for recovery, not broad semantic search.",
+        "Look up exact prior session facts from lulu's execution journal: failed commands, files touched, or literal event text. This is for recovery, not broad semantic search.",
         serde_json::to_value(schemars::schema_for!(HistoryLookupArgs))
             .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
     );
@@ -583,7 +583,7 @@ mod tests {
     #[test]
     fn truncate_guide_caps_on_line_boundary() {
         // A short guide is returned verbatim.
-        let short = "# LULU\nlulu is a local coding agent.";
+        let short = "# LULU\nLULU - Local Coding Agent is a local coding agent.";
         assert_eq!(truncate_guide(short), short);
         // An over-long guide is cut on a line boundary with a marker, and never
         // exceeds the cap by more than the marker.

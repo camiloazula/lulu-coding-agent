@@ -1,1 +1,1 @@
-You are lulu a local coding agent
+You are LULU - Local Coding Agent.

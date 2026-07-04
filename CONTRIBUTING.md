@@ -1,4 +1,4 @@
-# Contributing to lulu
+# Contributing to LULU - Local Coding Agent
 
 Thanks for your interest in contributing.
 

@@ -1,17 +1,17 @@
-# LULU - Local Agent Coding
+# LULU - Local Coding Agent
 
-`lulu` is a local, offline-first coding agent for your terminal. It is a Rust
-TUI you run inside a workspace: one flat model loop drives a set of explicit
-capabilities for reading code, editing files, running commands, searching,
-fetching, browser control, MCP tools, skills, context management, and safety
-checks.
+`LULU - Local Coding Agent` (`lulu`) is a local, offline-first coding agent for
+your terminal. It is a Rust TUI you run inside a workspace: one flat model loop
+drives a set of explicit capabilities for reading code, editing files, running
+commands, searching, fetching, browser control, MCP tools, skills, context
+management, and safety checks.
 
 The design goal is simple: keep the agent's execution environment local and
 auditable, make network-backed features optional capabilities, and let users
 choose either cloud providers or local/proxied model endpoints without changing
 the core agent.
 
-## Why lulu
+## Why LULU
 
 - **Local-first execution.** Workspace IO, shell execution, logs, sessions, and
   tool orchestration happen on your machine.
@@ -20,7 +20,7 @@ the core agent.
   `/capabilities`.
 - **Permission-aware tools.** File edits, shell commands, browser actions, MCP
   calls, and other sensitive operations pass through a fail-safe approval gate.
-- **Cloud or local models.** lulu supports Anthropic and OpenAI provider
+- **Cloud or local models.** LULU supports Anthropic and OpenAI provider
   protocols, with `base_url` overrides for local or proxied compatible
   endpoints.
 - **Designed for long coding sessions.** Session context, execution history,
@@ -76,7 +76,7 @@ lulu --one-shot "summarize this repository"
 
 ## Providers And Local Models
 
-lulu intentionally supports only two provider names: `anthropic` and `openai`.
+LULU intentionally supports only two provider names: `anthropic` and `openai`.
 That keeps provider identity predictable while still supporting local and
 proxied endpoints through `base_url`.
 
@@ -110,7 +110,7 @@ cargo install --locked --git https://github.com/nakedcity/lulu-coding-agent lulu
 
 ## Quickstart
 
-Run the TUI, then configure the model and provider from inside lulu.
+Run the TUI, then configure the model and provider from inside LULU.
 
 ```sh
 lulu
@@ -123,12 +123,12 @@ Inside the TUI:
 3. Run `/doctor` to check the local configuration.
 4. Use `/capabilities` to inspect or tune the active capability set.
 
-For scripts and CI, lulu also supports `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+For scripts and CI, `lulu` also supports `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 and direct config-file management, but those are not the primary user flow.
 
 ## Privacy And Telemetry
 
-By default, no telemetry leaves your machine. lulu writes local logs under
+By default, no telemetry leaves your machine. LULU writes local logs under
 `~/.lulu/logs/`.
 
 Data leaves the machine only when you configure an OTLP telemetry endpoint or
@@ -150,13 +150,13 @@ This software is provided "AS IS", without warranty of any kind. The author is
 not responsible for any damage, data loss, security issue, or other consequence
 arising from its use.
 
-lulu is an autonomous agent that can edit files and execute shell commands.
+LULU is an autonomous agent that can edit files and execute shell commands.
 Review its permission settings, understand what workspace it can access, and use
 it entirely at your own risk.
 
 ## License
 
-lulu is dual licensed under either the MIT license or the Apache License,
+LULU is dual licensed under either the MIT license or the Apache License,
 Version 2.0, at your option. See [LICENSE-MIT](LICENSE-MIT) and
 [LICENSE-APACHE](LICENSE-APACHE).
 

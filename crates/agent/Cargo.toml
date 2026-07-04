@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "agent"
-description = "Core agent run loop and capability orchestration for lulu."
+description = "Core agent run loop and capability orchestration for LULU - Local Coding Agent."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

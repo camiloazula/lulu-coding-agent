@@ -1,6 +1,6 @@
 //! One user turn, run by the single agent.
 //!
-//! There is no orchestrator, no role registry, no manifest — lulu is one
+//! There is no orchestrator, no role registry, no manifest — LULU is one
 //! brain. The engine hands the turn here; we run the main bundle's agent
 //! ([`agent::Agent`]) in its flat tool-calling loop and forward its
 //! [`AgentEvent`] stream to the engine's [`EngineEvent`] stream so the CLI

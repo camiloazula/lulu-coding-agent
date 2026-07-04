@@ -1,6 +1,6 @@
 # cargo-deny configuration — license gate only (`cargo deny check licenses`).
 #
-# lulu is dual-licensed MIT OR Apache-2.0, so every dependency must offer at
+# LULU - Local Coding Agent is dual-licensed MIT OR Apache-2.0, so every dependency must offer at
 # least one permissive license in its SPDX expression. This allowlist is
 # deliberately permissive-only: a GPL/LGPL/AGPL-only crate (or any crate with
 # no permissive alternative) fails the check. cargo-deny parses full SPDX

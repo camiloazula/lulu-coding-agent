@@ -72,7 +72,7 @@ fn tool_summary(name: &str, args: &Value) -> String {
 
 /// Pull a human-readable line out of a tool result.
 ///
-/// Lulu tools wrap their output in a small envelope:
+/// lulu tools wrap their output in a small envelope:
 /// `{"code": "ok"|"error"|"truncated", "summary": "…", "data": {…}, "error": "…"?}`.
 /// The renderer wants ONLY the summary (for ok/truncated) or the error
 /// message (for error). Rendering the raw JSON — which was the prior

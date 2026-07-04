@@ -47,7 +47,7 @@ pub(crate) fn prompt(app: &mut App, arg: &str) {
         }
         "edit" => {
             sys_msg(app, format!(
-                "To edit the system prompt, run from outside Lulu:\n  $EDITOR {}\n(In-CLI editor not yet wired.)",
+                "To edit the system prompt, run from outside lulu:\n  $EDITOR {}\n(In-CLI editor not yet wired.)",
                 path.display()
             ));
         }

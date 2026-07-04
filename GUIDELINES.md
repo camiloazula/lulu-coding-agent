@@ -1,9 +1,9 @@
 # GUIDELINES.md
 
-`lulu` is a local, offline-first coding agent written in Rust. One flat agent
-runs a tool-using model loop, and functionality is plugged in as
-**capabilities**. The core loop must work with no network; networked features
-degrade gracefully and never block the offline path.
+`LULU - Local Coding Agent` (`lulu`) is a local, offline-first coding agent
+written in Rust. One flat agent runs a tool-using model loop, and functionality
+is plugged in as **capabilities**. The core loop must work with no network;
+networked features degrade gracefully and never block the offline path.
 
 This file captures only what the code and `cargo`/`clippy` cannot tell you.
 For generic Rust idioms, defer to standard references or whatever Rust guidance

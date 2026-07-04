@@ -24,7 +24,7 @@ use clap::Parser;
 use engine::{Engine, EngineOp};
 
 #[derive(Parser, Debug)]
-#[command(name = "lulu", about = "Lulu AI coding agent", version)]
+#[command(name = "lulu", about = "LULU - Local Coding Agent", version)]
 struct Cli {
     /// Model to use (e.g. anthropic:claude-opus-4-7)
     #[arg(short, long)]

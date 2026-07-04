@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn extracts_user_prompts_in_order_skipping_non_user_and_tool_results() {
         let messages = vec![
-            msg(Role::System, vec![text("you are lulu")]),
+            msg(Role::System, vec![text("you are LULU - Local Coding Agent")]),
             msg(Role::User, vec![text("first prompt")]),
             msg(Role::Assistant, vec![text("a reply")]),
             // Tool-result turn: User role but a ToolResult part, no Text → skip.

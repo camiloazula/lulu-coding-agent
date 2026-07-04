@@ -291,7 +291,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         parts.push("esc to interrupt".to_string());
         let parenthetical = format!(" ({})", parts.join(" · "));
         // The animated braille spinner (the "cool" working icon) then the
-        // permanent "Working" label. lulu is one agent, so there is no per-role
+        // permanent "Working" label. LULU is one agent, so there is no per-role
         // gerund — the label is always "Working".
         let label = "Working";
         let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
