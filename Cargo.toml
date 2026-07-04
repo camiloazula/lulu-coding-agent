@@ -127,13 +127,13 @@ anyhow        = { version = "1" }
 tracing       = { version = "0.1" }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tracing-appender = { version = "0.2" }
-tracing-opentelemetry = { version = "0.28" }
-opentelemetry = { version = "0.27" }
-opentelemetry_sdk = { version = "0.27", features = ["rt-tokio"] }
+tracing-opentelemetry = { version = "0.33" }
+opentelemetry = { version = "0.32" }
+opentelemetry_sdk = { version = "0.32" }
 # OTLP exporter over HTTP/protobuf using reqwest (we already use reqwest, so this
 # avoids dragging in tonic/grpc just to ship spans to MLflow). MLflow exposes an
 # OTLP/HTTP endpoint at `/otel/v1/traces` for trace ingestion.
-opentelemetry-otlp = { version = "0.27", default-features = false, features = ["http-proto", "reqwest-client", "trace"] }
+opentelemetry-otlp = { version = "0.32", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"] }
 
 # TUI
 ratatui       = { version = "0.30", features = ["unstable-rendered-line-info"] }

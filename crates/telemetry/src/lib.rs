@@ -66,7 +66,7 @@ use config::{Config, LoggerSettings, TelemetrySettings};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry::KeyValue;
 use opentelemetry_otlp::{Protocol, WithExportConfig, WithHttpConfig};
-use opentelemetry_sdk::trace::{Sampler, TracerProvider};
+use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
 use opentelemetry_sdk::Resource;
 use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
 use tracing_subscriber::fmt::format::FmtSpan;
@@ -91,7 +91,7 @@ static FILE_RELOAD: OnceLock<ReloadHandle> = OnceLock::new();
 static OTEL_RELOAD: OnceLock<ReloadHandle> = OnceLock::new();
 /// The currently-installed tracer provider, kept so it can be shut down
 /// (flushed) when the endpoint changes or the process exits.
-static OTEL_PROVIDER: Mutex<Option<TracerProvider>> = Mutex::new(None);
+static OTEL_PROVIDER: Mutex<Option<SdkTracerProvider>> = Mutex::new(None);
 /// The non-blocking file writer. Cloneable; stashed so [`apply_logger`] can
 /// rebuild the file layer against the same worker thread.
 static FILE_WRITER: OnceLock<NonBlocking> = OnceLock::new();
@@ -125,7 +125,7 @@ impl Drop for TelemetryGuard {
             // endpoint is far more noticeable on a `lulu -1` one-shot script
             // than mid-session. A few lost in-flight spans is an acceptable
             // trade for a snappier exit.
-            shutdown_provider_with_timeout(provider, DROP_SHUTDOWN_TIMEOUT);
+            shutdown_provider(provider, DROP_SHUTDOWN_TIMEOUT);
         }
     }
 }
@@ -135,37 +135,18 @@ impl Drop for TelemetryGuard {
 /// `shutdown()` (which drains pending exports) block forever.
 const OTLP_EXPORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Upper bound on how long [`apply_telemetry`]'s background shutdown thread
-/// waits for the OLD provider to flush before abandoning it. Generous: that
-/// wait no longer blocks the caller (see `apply_telemetry`), so there is no
-/// UI cost to giving a degraded endpoint more time to drain.
+/// Upper bound on how long [`apply_telemetry`] lets the OLD provider flush
+/// before abandoning it.
 const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// Shorter bound used only by [`TelemetryGuard::drop`] — see its doc comment.
 const DROP_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Flush and shut down a tracer provider without risking a deadlock, bounded
-/// by `timeout`.
-///
-/// `TracerProvider::shutdown` blocks the calling thread until the Tokio
-/// batch span processor drains. Called from [`Drop`] (which can run on a
-/// Tokio worker) or from an async context, that block can deadlock — the
-/// worker ends up waiting on the very batch task it would otherwise drive.
-/// Running `shutdown()` on a dedicated OS thread (never a runtime worker)
-/// and bounding the wait sidesteps this: a wedged flush is abandoned rather
-/// than hanging teardown.
-fn shutdown_provider_with_timeout(provider: TracerProvider, timeout: std::time::Duration) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = provider.shutdown();
-        let _ = tx.send(());
-    });
-    let _ = rx.recv_timeout(timeout);
-}
-
-/// [`shutdown_provider_with_timeout`] at the default [`SHUTDOWN_TIMEOUT`].
-fn shutdown_provider(provider: TracerProvider) {
-    shutdown_provider_with_timeout(provider, SHUTDOWN_TIMEOUT);
+/// Flush and shut down a tracer provider, bounded by `timeout`.
+fn shutdown_provider(provider: SdkTracerProvider, timeout: std::time::Duration) {
+    if let Err(error) = provider.shutdown_with_timeout(timeout) {
+        tracing::warn!(error = %error, "failed to shut down telemetry provider cleanly");
+    }
 }
 
 /// Initialize the global `tracing` subscriber from `cfg`. Installs a
@@ -240,14 +221,10 @@ pub fn apply_telemetry(settings: &TelemetrySettings) {
                 std::mem::replace(&mut *guard, provider)
             };
             if let Some(old) = old {
-                // Detached: `shutdown_provider` blocks on its own
-                // `recv_timeout` (up to `SHUTDOWN_TIMEOUT`), and the caller
-                // here is the TUI's single key-handling/event-loop thread
-                // (see `cli/panels/telemetry.rs`), which also services
-                // rendering and input. Without this, changing the `/telemetry`
-                // endpoint/toggle against a degraded OTLP endpoint freezes the
-                // whole UI for up to 8s.
-                std::thread::spawn(move || shutdown_provider(old));
+                // Detached so a degraded OTLP endpoint does not freeze the
+                // TUI event loop while the old provider performs its bounded
+                // flush.
+                std::thread::spawn(move || shutdown_provider(old, SHUTDOWN_TIMEOUT));
             }
         }
         Err(e) => {
@@ -277,7 +254,7 @@ fn build_file_layer(writer: NonBlocking, settings: &LoggerSettings) -> BoxLayer 
 /// [`Identity`] layer and `None` provider when telemetry is disabled OR no
 /// endpoint is set (there is no default — the user supplies it via
 /// `/telemetry`). Otherwise returns the live layer plus its provider.
-fn build_otel_layer(settings: &TelemetrySettings) -> Result<(BoxLayer, Option<TracerProvider>)> {
+fn build_otel_layer(settings: &TelemetrySettings) -> Result<(BoxLayer, Option<SdkTracerProvider>)> {
     if !settings.enabled() || settings.endpoint().trim().is_empty() {
         return Ok((Box::new(Identity::new()), None));
     }
@@ -311,7 +288,7 @@ fn otlp_filter() -> EnvFilter {
     .unwrap_or_else(|_| EnvFilter::new("info"))
 }
 
-fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<TracerProvider> {
+fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<SdkTracerProvider> {
     let mut exporter = opentelemetry_otlp::SpanExporter::builder()
         .with_http()
         .with_protocol(Protocol::HttpBinary)
@@ -327,13 +304,13 @@ fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<TracerPr
     }
     let exporter = exporter.build().context("building OTLP span exporter")?;
 
-    let resource = Resource::new(vec![
-        KeyValue::new("service.name", SERVICE_NAME),
-        KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
-    ]);
+    let resource = Resource::builder()
+        .with_service_name(SERVICE_NAME)
+        .with_attributes([KeyValue::new("service.version", env!("CARGO_PKG_VERSION"))])
+        .build();
 
-    Ok(TracerProvider::builder()
-        .with_batch_exporter(exporter, opentelemetry_sdk::runtime::Tokio)
+    Ok(SdkTracerProvider::builder()
+        .with_batch_exporter(exporter)
         .with_sampler(Sampler::AlwaysOn)
         .with_resource(resource)
         .build())
@@ -402,10 +379,8 @@ mod tests {
         );
     }
 
-    // The batch span processor spawns a background task on the Tokio
-    // runtime, so provider construction must run inside one.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn build_otel_layer_enabled_builds_provider() {
+    #[test]
+    fn build_otel_layer_enabled_builds_provider() {
         // A non-empty experiment_id exercises the x-mlflow-experiment-id
         // header path of the exporter builder.
         let settings = TelemetrySettings {
