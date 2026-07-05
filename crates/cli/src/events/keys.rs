@@ -164,10 +164,11 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     if key.code == KeyCode::BackTab {
         return KeyAction::CyclePermissions;
     }
-    // Ctrl+R — toggle expand/collapse on the most recent settled
-    // Thinking block. Mirrors Claude Code's binding. The toggle is
-    // per-block view state (lives on `TurnBlock::Thinking.expanded`) — blocks
-    // default to collapsed and Ctrl+R peeks at one without any global setting.
+    // Ctrl+R — toggle expand/collapse on ALL settled Thinking blocks in the
+    // current turn as one unit (a turn often has several). Mirrors Claude
+    // Code's binding. The toggle is per-block view state (lives on
+    // `TurnBlock::Thinking.expanded`) — blocks default to collapsed and Ctrl+R
+    // reveals the whole turn's reasoning without any global setting.
     if key.code == KeyCode::Char('r') && key.modifiers.contains(KeyModifiers::CONTROL) {
         return KeyAction::ToggleThinking;
     }

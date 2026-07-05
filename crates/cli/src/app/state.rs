@@ -114,6 +114,51 @@ impl App {
         }
     }
 
+    /// Toggle expand/collapse on EVERY settled `Thinking` block in the most
+    /// recent turn — all cells after the last `UserBar` — as one unit: if any
+    /// block is collapsed, expand them all; otherwise collapse them all. A
+    /// single turn often has several thinking segments interleaved with tool
+    /// calls, and `Ctrl+R` should reveal (or hide) the whole turn's reasoning
+    /// at once, not one segment at a time. Earlier turns are left untouched.
+    ///
+    /// Per-block view state only — no `app.config` change. Returns whether any
+    /// block actually changed, so the caller can skip a needless reflow. If no
+    /// `UserBar` remains (the transcript cap dropped it), falls back to the
+    /// whole transcript.
+    pub(crate) fn toggle_current_turn_thinking(&mut self) -> bool {
+        let cells = &mut self.transcript_cells;
+        let turn_start = cells
+            .iter()
+            .rposition(|cell| matches!(cell.block, TurnBlock::UserBar { .. }))
+            .map_or(0, |i| i + 1);
+        // Any collapsed thinking block in the turn → expand all; else collapse.
+        let expand = cells[turn_start..].iter().any(|cell| {
+            matches!(
+                cell.block,
+                TurnBlock::Thinking {
+                    expanded: false,
+                    ..
+                }
+            )
+        });
+        let mut changed = false;
+        for cell in &mut cells[turn_start..] {
+            let flipped = match &mut cell.block {
+                TurnBlock::Thinking { expanded, .. } if *expanded != expand => {
+                    *expanded = expand;
+                    true
+                }
+                _ => false,
+            };
+            if flipped {
+                // Mutating the block in place invalidates its cached render.
+                cell.invalidate();
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Reset the TUI-side conversation source of truth for a new session.
     /// This mirrors the engine's `NewSession` history reset so terminal
     /// reflow cannot resurrect blocks that were visible before `/clear`.
@@ -693,5 +738,73 @@ mod tests {
         let parts = app.take_attachments_for("plain message, chips were deleted");
         assert!(parts.is_empty());
         assert!(app.attachments.is_empty());
+    }
+
+    fn thinking(text: &str, expanded: bool) -> TurnBlock {
+        TurnBlock::Thinking {
+            text: text.to_string(),
+            elapsed_ms: Some(1),
+            expanded,
+        }
+    }
+
+    fn thinking_states(app: &App) -> Vec<bool> {
+        app.transcript_cells
+            .iter()
+            .filter_map(|c| match &c.block {
+                TurnBlock::Thinking { expanded, .. } => Some(*expanded),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn toggle_thinking_expands_then_collapses_the_whole_turn() {
+        let mut app = test_app();
+        // Prior turn — must stay untouched.
+        app.push_transcript_cell(thinking("prior", false));
+        app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
+        // Current turn — two thinking segments split by a tool call.
+        app.push_transcript_cell(thinking("a", false));
+        app.push_transcript_cell(TurnBlock::ToolCall {
+            call_id: "c".into(),
+            name: "bash".into(),
+            args: serde_json::Value::Null,
+            status: crate::turn::ToolStatus::Done,
+            result: None,
+            elapsed_ms: Some(5),
+        });
+        app.push_transcript_cell(thinking("b", false));
+
+        // First press: expand every thinking block in the current turn only.
+        assert!(app.toggle_current_turn_thinking());
+        assert_eq!(
+            thinking_states(&app),
+            vec![false, true, true],
+            "prior-turn block stays collapsed; both current-turn blocks expand"
+        );
+
+        // Second press: collapse them all again.
+        assert!(app.toggle_current_turn_thinking());
+        assert_eq!(thinking_states(&app), vec![false, false, false]);
+    }
+
+    #[test]
+    fn toggle_thinking_from_mixed_state_expands_all() {
+        let mut app = test_app();
+        app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
+        app.push_transcript_cell(thinking("a", false));
+        app.push_transcript_cell(thinking("b", true));
+        // Any collapsed → expand all, rather than a per-block flip that would
+        // leave the turn's segments out of sync.
+        assert!(app.toggle_current_turn_thinking());
+        assert_eq!(thinking_states(&app), vec![true, true]);
+    }
+
+    #[test]
+    fn toggle_thinking_is_a_noop_without_thinking_blocks() {
+        let mut app = test_app();
+        app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
+        assert!(!app.toggle_current_turn_thinking());
     }
 }
