@@ -115,32 +115,28 @@ impl App {
     }
 
     /// Toggle expand/collapse on EVERY settled `Thinking` block in the most
-    /// recent turn — all cells after the last `UserBar` — as one unit: if any
-    /// block is collapsed, expand them all; otherwise collapse them all. A
-    /// single turn often has several thinking segments interleaved with tool
-    /// calls, and `Ctrl+R` should reveal (or hide) the whole turn's reasoning
-    /// at once, not one segment at a time. Earlier turns are left untouched.
+    /// recent turn — all cells after the last `UserBar` — as one unit. A single
+    /// turn often has several thinking segments interleaved with tool calls,
+    /// and `Ctrl+R` should reveal (or hide) the whole turn's reasoning at once,
+    /// not one segment at a time. Earlier turns are left untouched.
     ///
-    /// Per-block view state only — no `app.config` change. Returns whether any
-    /// block actually changed, so the caller can skip a needless reflow. If no
-    /// `UserBar` remains (the transcript cap dropped it), falls back to the
-    /// whole transcript.
+    /// Flips the turn-level [`Self::thinking_expanded`] intent and forces every
+    /// current-turn block to it, so the flag and the visible blocks stay in
+    /// sync. `flush_active` reads the same flag as blocks settle, so segments
+    /// arriving after the press inherit the toggle too. Per-block/-turn view
+    /// state only — no `app.config` change. Returns whether any settled block
+    /// changed, so the caller can skip a needless reflow (a block still
+    /// streaming isn't in `transcript_cells` yet — it settles into the new
+    /// state on its own). If no `UserBar` remains (the transcript cap dropped
+    /// it), falls back to the whole transcript.
     pub(crate) fn toggle_current_turn_thinking(&mut self) -> bool {
+        self.thinking_expanded = !self.thinking_expanded;
+        let expand = self.thinking_expanded;
         let cells = &mut self.transcript_cells;
         let turn_start = cells
             .iter()
             .rposition(|cell| matches!(cell.block, TurnBlock::UserBar { .. }))
             .map_or(0, |i| i + 1);
-        // Any collapsed thinking block in the turn → expand all; else collapse.
-        let expand = cells[turn_start..].iter().any(|cell| {
-            matches!(
-                cell.block,
-                TurnBlock::Thinking {
-                    expanded: false,
-                    ..
-                }
-            )
-        });
         let mut changed = false;
         for cell in &mut cells[turn_start..] {
             let flipped = match &mut cell.block {
@@ -170,6 +166,7 @@ impl App {
         self.last_pushed_was_blank = true;
         self.last_pushed_kind = None;
         self.thinking_started_at = None;
+        self.thinking_expanded = false;
         self.last_response.clear();
         self.pending_user_msgs.clear();
     }
@@ -295,6 +292,10 @@ impl App {
         self.stream_start = Some(std::time::Instant::now());
         self.stream_in_tokens = 0;
         self.stream_out_tokens = 0;
+        // A fresh turn starts with reasoning collapsed (the default); Ctrl+R
+        // opts this turn into showing it. Scoping the intent to the turn keeps
+        // old turns' expanded/collapsed state exactly as the user left it.
+        self.thinking_expanded = false;
     }
 
     /// Tear down streaming state when a turn ends (Done or Error): stop the
@@ -558,12 +559,20 @@ impl App {
         // compact `◇ Thought for Xs` row in scrollback shows real time.
         // The turn-total token count is recorded separately by the Done
         // event via the Stats block.
-        if let TurnBlock::Thinking { elapsed_ms, .. } = &mut block {
+        if let TurnBlock::Thinking {
+            elapsed_ms,
+            expanded,
+            ..
+        } = &mut block
+        {
             if elapsed_ms.is_none() {
                 if let Some(start) = self.thinking_started_at.take() {
                     *elapsed_ms = Some(start.elapsed().as_millis() as u64);
                 }
             }
+            // Inherit the turn's current view state so a block settling after a
+            // mid-turn `Ctrl+R` comes in expanded (or collapsed) to match.
+            *expanded = self.thinking_expanded;
         }
         if !drop_empty {
             self.pending_blocks.push(block);
@@ -790,13 +799,14 @@ mod tests {
     }
 
     #[test]
-    fn toggle_thinking_from_mixed_state_expands_all() {
+    fn toggle_thinking_from_mixed_state_forces_one_unified_state() {
         let mut app = test_app();
         app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
         app.push_transcript_cell(thinking("a", false));
         app.push_transcript_cell(thinking("b", true));
-        // Any collapsed → expand all, rather than a per-block flip that would
-        // leave the turn's segments out of sync.
+        // First press flips the (false) turn intent to expanded and forces
+        // every block to it — no per-block flip that would leave segments out
+        // of sync.
         assert!(app.toggle_current_turn_thinking());
         assert_eq!(thinking_states(&app), vec![true, true]);
     }
@@ -806,5 +816,38 @@ mod tests {
         let mut app = test_app();
         app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
         assert!(!app.toggle_current_turn_thinking());
+    }
+
+    #[test]
+    fn thinking_settling_after_expand_inherits_the_expanded_state() {
+        // The reported bug: Ctrl+R mid-turn expanded the settled blocks, but a
+        // thinking segment that settled *afterwards* came in collapsed.
+        let mut app = test_app();
+        app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
+        app.push_transcript_cell(thinking("a", false));
+        assert!(app.toggle_current_turn_thinking(), "user expands the turn");
+
+        // A later thinking segment streams in and settles.
+        app.append_thinking("later reasoning");
+        app.flush_active();
+
+        match app.pending_blocks.last() {
+            Some(TurnBlock::Thinking { expanded, text, .. }) => {
+                assert_eq!(text.as_str(), "later reasoning");
+                assert!(*expanded, "a late block inherits the turn's expanded state");
+            }
+            other => panic!("expected a settled thinking block, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn new_turn_resets_thinking_to_collapsed() {
+        let mut app = test_app();
+        app.thinking_expanded = true;
+        app.start_stream();
+        assert!(
+            !app.thinking_expanded,
+            "each turn starts with reasoning collapsed by default"
+        );
     }
 }

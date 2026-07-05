@@ -137,6 +137,13 @@ pub(crate) struct App {
     /// `TurnBlock::ToolCall.elapsed_ms`. Per-call, like `thinking_started_at`:
     /// tools run serially, so a single instant tracks the in-flight call.
     pub(crate) tool_started_at: Option<Instant>,
+    /// Turn-level thinking view state: `true` = show every settled Thinking
+    /// block's reasoning body, `false` = collapse to the compact `◇ Thought
+    /// for Xs` row. Toggled by `Ctrl+R` (see `toggle_current_turn_thinking`)
+    /// and inherited by blocks as they settle (`flush_active`), so a mid-turn
+    /// toggle also reveals thinking segments that arrive after the press.
+    /// Reset to collapsed at the start of every turn.
+    pub(crate) thinking_expanded: bool,
     pub(crate) input_history: Vec<String>,
     pub(crate) history_idx: i32,
     pub(crate) session_id: Option<String>,
@@ -296,6 +303,7 @@ impl App {
             context_window_tokens: 0,
             thinking_started_at: None,
             tool_started_at: None,
+            thinking_expanded: false,
             input_history: Vec::new(),
             history_idx: -1,
             session_id,
