@@ -124,17 +124,25 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16) -> ChromeLayout {
     } else {
         (app.fp_entries.len().min(file_picker::PICKER_PAGE) as u16) + 1
     };
-    // Reserve one row above the active region as a section separator
-    // when the in-flight block's kind differs from the last thing pushed
-    // to scrollback — same role as `section_separator` in
-    // `scrollback::flush_pending`, just applied at the chrome edge.
-    // Without this, the active region butts directly against the last
-    // scrollback row with no margin (e.g. thinking text → tool call).
+    // Reserve one row above the active region as a section separator when
+    // the in-flight block's kind differs from the last thing pushed to
+    // scrollback — same role as `section_separator` in
+    // `scrollback::flush_pending`, just applied at the chrome edge. Without
+    // it, the active region butts directly against the last scrollback row
+    // with no margin (e.g. thinking text → tool call).
+    //
+    // But skip it when scrollback already ends in a blank line: a `UserBar`
+    // always emits a trailing blank (`block_needs_trailing_blank`), so a
+    // separator here too would double-space the gap above the active region.
+    // This mirrors `push_with_dedup`'s "collapse consecutive blanks" rule at
+    // the scrollback↔chrome seam.
     let active_sep: u16 = u16::from(
-        app.active_block
-            .as_ref()
-            .zip(app.last_pushed_kind)
-            .is_some_and(|(a, k)| a.kind() != k),
+        !app.last_pushed_was_blank
+            && app
+                .active_block
+                .as_ref()
+                .zip(app.last_pushed_kind)
+                .is_some_and(|(a, k)| a.kind() != k),
     );
     // Working bar when streaming: blank, "Working" spinner row, then blank. The
     // blanks visually separate the live progress indicator from the
@@ -447,7 +455,7 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::turn::{ToolStatus, TurnBlock};
+    use crate::turn::{BlockKind, ToolStatus, TurnBlock};
     use serde_json::Value;
 
     fn test_app() -> App {
@@ -458,6 +466,14 @@ mod tests {
             None,
             Vec::new(),
         )
+    }
+
+    fn thinking() -> TurnBlock {
+        TurnBlock::Thinking {
+            text: "…".into(),
+            elapsed_ms: None,
+            expanded: false,
+        }
     }
 
     #[test]
@@ -485,5 +501,33 @@ mod tests {
         });
         let layout = compute_chrome(&app, 1);
         assert_eq!(layout.height_of(Section::Active), 1);
+    }
+
+    #[test]
+    fn active_sep_skipped_when_scrollback_already_ends_blank() {
+        // A thinking block opens right after the echoed prompt, whose
+        // mandatory trailing blank already sits in scrollback.
+        let mut app = test_app();
+        app.active_block = Some(thinking());
+        app.last_pushed_kind = Some(BlockKind::UserBar);
+        app.last_pushed_was_blank = true;
+        let layout = compute_chrome(&app, 1);
+        assert_eq!(
+            layout.height_of(Section::ActiveSep),
+            0,
+            "no second separator when scrollback already ends in a blank"
+        );
+    }
+
+    #[test]
+    fn active_sep_fires_when_scrollback_does_not_end_blank() {
+        // Previous block was a tool call (no trailing blank), so the active
+        // thinking region does need a separator of its own.
+        let mut app = test_app();
+        app.active_block = Some(thinking());
+        app.last_pushed_kind = Some(BlockKind::ToolCall);
+        app.last_pushed_was_blank = false;
+        let layout = compute_chrome(&app, 1);
+        assert_eq!(layout.height_of(Section::ActiveSep), 1);
     }
 }
