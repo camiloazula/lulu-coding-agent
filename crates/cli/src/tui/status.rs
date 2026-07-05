@@ -10,13 +10,11 @@ use ratatui::{
 use crate::app::App;
 use crate::theme::{DIM_COLOR, PRIMARY, SECONDARY, THIRD};
 
-/// Five-step circular fill glyphs, ordered empty → full. Indexed by the
-/// utilisation fraction rounded to the nearest quarter, so the single
-/// glyph reads as a pie chart of how full the context window is.
-const CTX_CIRCLE_GLYPHS: [&str; 5] = ["○", "◔", "◑", "◕", "●"];
+/// Width of the context-utilisation meter, in cells.
+const CTX_BAR_CELLS: usize = 10;
 
 /// Linearly interpolate between two `Rgb` colours by `t` ∈ [0, 1]. Drives
-/// the context circle's colour ramp from the secondary accent (empty) to
+/// the context meter's colour ramp from the secondary accent (empty) to
 /// the primary accent (full). Non-`Rgb` inputs fall back to `to`.
 fn lerp_rgb(from: Color, to: Color, t: f64) -> Color {
     let t = t.clamp(0.0, 1.0);
@@ -29,10 +27,11 @@ fn lerp_rgb(from: Color, to: Color, t: f64) -> Color {
     }
 }
 
-/// Context-utilisation indicator: a pie-circle whose colour ramps from the
-/// secondary accent (empty) to the primary accent (full) as the context
-/// window fills, followed by the percentage. Rendered from the very first
-/// frame — before any usage event lands it reads `○ 0%`.
+/// Context-utilisation indicator: a fixed-width block-meter whose filled
+/// cells ramp from the secondary accent (empty) to the primary accent (full)
+/// as the context window fills, an unlit dim track for the rest, then the
+/// percentage. Rendered from the very first frame — before any usage event
+/// lands it reads `░░░░░░░░░░ 0%`.
 fn context_usage_spans(app: &App) -> Vec<Span<'static>> {
     let frac = if app.context_window_tokens == 0 {
         0.0
@@ -40,14 +39,18 @@ fn context_usage_spans(app: &App) -> Vec<Span<'static>> {
         (app.context_used_tokens as f64 / app.context_window_tokens as f64).clamp(0.0, 1.0)
     };
     let pct = (frac * 100.0).round() as u32;
-    let glyph = CTX_CIRCLE_GLYPHS[((frac * 4.0).round() as usize).min(4)];
+    let filled = ((frac * CTX_BAR_CELLS as f64).round() as usize).min(CTX_BAR_CELLS);
     let color = lerp_rgb(SECONDARY, PRIMARY, frac);
     vec![
         Span::styled(
-            format!("{glyph} "),
+            "▓".repeat(filled),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!("{pct}%"), Style::default().fg(THIRD)),
+        Span::styled(
+            "░".repeat(CTX_BAR_CELLS - filled),
+            Style::default().fg(DIM_COLOR),
+        ),
+        Span::styled(format!(" {pct}%"), Style::default().fg(THIRD)),
     ]
 }
 
@@ -157,6 +160,32 @@ mod tests {
         assert_eq!(status_model_label(&app), "none");
         let app = test_app("openai:gpt");
         assert_eq!(status_model_label(&app), "openai:gpt");
+    }
+
+    #[test]
+    fn context_meter_is_a_fixed_width_bar_with_percentage() {
+        let mut app = test_app("openai:gpt");
+        app.context_used_tokens = 42;
+        app.context_window_tokens = 100;
+        let spans = context_usage_spans(&app);
+        // filled bar + empty track + percentage.
+        assert_eq!(spans.len(), 3);
+        let filled = spans[0].content.chars().count();
+        let empty = spans[1].content.chars().count();
+        assert_eq!(filled + empty, CTX_BAR_CELLS, "the bar is always 10 cells");
+        assert_eq!(filled, 4, "42% of 10 cells rounds to 4 filled");
+        assert!(spans[0].content.chars().all(|c| c == '▓'));
+        assert!(spans[1].content.chars().all(|c| c == '░'));
+        assert_eq!(spans[2].content, " 42%");
+    }
+
+    #[test]
+    fn context_meter_reads_empty_before_any_usage() {
+        let app = test_app("openai:gpt");
+        let spans = context_usage_spans(&app);
+        assert_eq!(spans[0].content.chars().count(), 0, "no cells filled");
+        assert_eq!(spans[1].content.chars().count(), CTX_BAR_CELLS);
+        assert_eq!(spans[2].content, " 0%");
     }
 
     #[test]

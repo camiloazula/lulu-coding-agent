@@ -438,8 +438,11 @@ impl Renderer {
     fn flush_heading(&mut self, level: HeadingLevel) {
         let spans = std::mem::take(&mut self.cur_spans);
         let (modifier, fg) = match level {
-            HeadingLevel::H1 => (Modifier::BOLD | Modifier::UNDERLINED, Some(PRIMARY)),
-            HeadingLevel::H2 => (Modifier::BOLD, None),
+            // Prose headings read as underlined primary. H1 and H2 share the
+            // treatment so section levels stay one coherent look.
+            HeadingLevel::H1 | HeadingLevel::H2 => {
+                (Modifier::BOLD | Modifier::UNDERLINED, Some(PRIMARY))
+            }
             HeadingLevel::H3 => (Modifier::BOLD, Some(SECONDARY)),
             _ => (Modifier::BOLD, Some(DIM_COLOR)),
         };

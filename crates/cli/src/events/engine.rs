@@ -45,15 +45,24 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
             call_id,
         } => {
             app.flush_active();
+            app.tool_started_at = Some(std::time::Instant::now());
             app.active_block = Some(TurnBlock::ToolCall {
                 call_id,
                 name,
                 args,
                 status: ToolStatus::Running,
                 result: None,
+                elapsed_ms: None,
             });
         }
         EngineEvent::ToolEnd { call_id, result } => {
+            // Consume the per-call start instant BEFORE borrowing
+            // `active_block` mutably below — otherwise the take() would
+            // overlap the field borrow held by the `if let` bindings.
+            let elapsed_ms = app
+                .tool_started_at
+                .take()
+                .map(|start| start.elapsed().as_millis() as u64);
             // Most of the time the active block IS this tool call (serial
             // tool execution). Update + flush.
             let mut handled = false;
@@ -61,12 +70,14 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
                 call_id: cid,
                 status,
                 result: r,
+                elapsed_ms: block_elapsed,
                 ..
             }) = &mut app.active_block
             {
                 if *cid == call_id {
                     *status = tool_status_from_result(&result);
                     *r = Some(result.clone());
+                    *block_elapsed = elapsed_ms;
                     app.flush_active();
                     handled = true;
                 }
@@ -82,6 +93,7 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
                     args: Value::Null,
                     status: tool_status_from_result(&result),
                     result: Some(result),
+                    elapsed_ms,
                 });
             }
         }

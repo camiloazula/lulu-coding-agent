@@ -23,7 +23,7 @@ use crate::runtime::terminal::Frame;
 
 use super::{
     handle_arrow_navigation_skip, render_hints, render_table_list, split_panel, PanelAction,
-    DIM_COLOR, PRIMARY, SECONDARY, THIRD,
+    ADD_COLOR, DIM_COLOR, PRIMARY, SECONDARY, THIRD,
 };
 
 const CHILD_INDENT: &str = "  ";
@@ -228,7 +228,15 @@ fn render_capability_row(cap: &CapabilityNode, level: usize, is_sel: bool) -> Li
     } else {
         THIRD
     };
-    let marker_color = if cap.locked { DIM_COLOR } else { PRIMARY };
+    // ◉ enabled in ADD_COLOR / ○ disabled in DIM — the glyph AND colour carry
+    // on/off, rather than the same ☑ tinted two ways. Locked caps stay dim.
+    let marker_color = if cap.locked {
+        DIM_COLOR
+    } else if cap.enabled || cap.selected {
+        ADD_COLOR
+    } else {
+        DIM_COLOR
+    };
     let name_width = NAME_COLUMN_WIDTH.saturating_sub(CHILD_INDENT.len() * level);
     let mut spans = vec![super::prefix_span(is_sel)];
     if level > 0 {
@@ -258,9 +266,9 @@ fn capability_marker(cap: &CapabilityNode) -> &'static str {
             "○ "
         }
     } else if cap.enabled {
-        "☑ "
+        "◉ "
     } else {
-        "☐ "
+        "○ "
     }
 }
 

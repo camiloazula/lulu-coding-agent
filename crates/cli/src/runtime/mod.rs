@@ -41,7 +41,10 @@ pub(crate) async fn run(
     // bookkeeping: when chrome grows upward and claims rows that used to
     // hold banner content, those rows get scrolled into native scrollback
     // rather than wiped, so the logo is preserved (scroll up to see it).
-    terminal::insert_before(&mut terminal, banner::banner_lines())?;
+    terminal::insert_before(
+        &mut terminal,
+        banner::banner_lines(&config.runtime, &model_name),
+    )?;
     // terminal::setup seeds an initial inline viewport; events::run_loop
     // recomputes it before each draw via `set_viewport_area`.
 

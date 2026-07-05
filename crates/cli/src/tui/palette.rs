@@ -18,7 +18,7 @@ use ratatui::{
 
 use crate::app::App;
 use crate::slash::{cmd_matches, Cmd};
-use crate::theme::{DIM_COLOR, PRIMARY};
+use crate::theme::{DIM_COLOR, PRIMARY, SECONDARY};
 
 /// Maximum number of palette entries shown at once.
 pub(crate) const PALETTE_MAX: usize = 8;
@@ -53,6 +53,16 @@ pub(crate) fn render_palette(app: &App, frame: &mut crate::runtime::terminal::Fr
     // scrolling. `+ 4` adds a comfortable gap between columns.
     let name_col = matches.iter().map(|c| c.name.len()).max().unwrap_or(8) + 4;
 
+    // The typed verb (mirrors `cmd_matches`' own extraction) — the characters
+    // that prefix each command name are highlighted as the live match.
+    let match_len = app
+        .input_buf
+        .strip_prefix('/')
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or("")
+        .chars()
+        .count();
+
     let lines: Vec<Line<'static>> = matches
         .iter()
         .skip(offset)
@@ -61,20 +71,40 @@ pub(crate) fn render_palette(app: &App, frame: &mut crate::runtime::terminal::Fr
         .map(|(i, cmd)| {
             let selected = offset + i == clamp;
             let indicator = if selected { "→ " } else { "  " };
-            let name = format!("/{:<width$}", cmd.name, width = name_col);
             let name_style = if selected {
                 Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(PRIMARY)
             };
-            Line::from(vec![
+            // Split the name into the matched prefix + the rest; pad the tail
+            // so the description column stays aligned across every row.
+            let name_len = cmd.name.chars().count();
+            let hit = match_len.min(name_len);
+            let matched: String = cmd.name.chars().take(hit).collect();
+            let rest: String = cmd.name.chars().skip(hit).collect();
+            let pad = " ".repeat(name_col.saturating_sub(name_len));
+            let mut spans = vec![
                 Span::styled(
                     indicator.to_string(),
                     Style::default().fg(if selected { PRIMARY } else { DIM_COLOR }),
                 ),
-                Span::styled(name, name_style),
-                Span::styled(cmd.desc.clone(), Style::default().fg(DIM_COLOR)),
-            ])
+                Span::styled("/".to_string(), name_style),
+            ];
+            if hit > 0 {
+                let mut hl = Style::default()
+                    .fg(SECONDARY)
+                    .add_modifier(Modifier::UNDERLINED);
+                if selected {
+                    hl = hl.add_modifier(Modifier::BOLD);
+                }
+                spans.push(Span::styled(matched, hl));
+            }
+            spans.push(Span::styled(format!("{rest}{pad}"), name_style));
+            spans.push(Span::styled(
+                cmd.desc.clone(),
+                Style::default().fg(DIM_COLOR),
+            ));
+            Line::from(spans)
         })
         .collect();
 

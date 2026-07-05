@@ -132,6 +132,11 @@ pub(crate) struct App {
     /// turn may contain multiple Thinking blocks interleaved with
     /// tool calls.
     pub(crate) thinking_started_at: Option<Instant>,
+    /// Wall-clock when the active tool call started — set by the `ToolStart`
+    /// engine event, consumed (taken) by `ToolEnd` to stamp the settled
+    /// `TurnBlock::ToolCall.elapsed_ms`. Per-call, like `thinking_started_at`:
+    /// tools run serially, so a single instant tracks the in-flight call.
+    pub(crate) tool_started_at: Option<Instant>,
     pub(crate) input_history: Vec<String>,
     pub(crate) history_idx: i32,
     pub(crate) session_id: Option<String>,
@@ -290,6 +295,7 @@ impl App {
             context_used_tokens: 0,
             context_window_tokens: 0,
             thinking_started_at: None,
+            tool_started_at: None,
             input_history: Vec::new(),
             history_idx: -1,
             session_id,

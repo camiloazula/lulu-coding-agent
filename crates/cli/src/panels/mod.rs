@@ -23,7 +23,7 @@ use ratatui::{
 
 // Re-exported from the single source of truth in `theme` so panels (which
 // import these via `super::`) and the rest of the UI can't drift apart.
-pub(crate) use crate::theme::{DIM_COLOR, PRIMARY, SECONDARY, THIRD};
+pub(crate) use crate::theme::{ADD_COLOR, DIM_COLOR, PRIMARY, SECONDARY, THIRD};
 
 pub(crate) mod browser;
 pub(crate) mod capabilities;

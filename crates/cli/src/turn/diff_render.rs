@@ -31,7 +31,7 @@ use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
 
 use crate::markdown::highlighter::highlight_per_line_for_path;
-use crate::theme::{DIM_COLOR, PRIMARY};
+use crate::theme::{ADD_COLOR, DIM_COLOR, PRIMARY};
 use crate::turn::ToolStatus;
 
 const RIGHT_MARGIN: usize = 2;
@@ -45,7 +45,7 @@ const FULL_CREATE_THRESHOLD: usize = 200;
 const CREATE_PREVIEW_LINES: usize = 20;
 
 // Colors. Picked for legibility on the dark default theme we ship.
-const ADD_COLOR: Color = Color::Rgb(120, 200, 120);
+// `ADD_COLOR` is the shared token in `theme.rs`; the rest are diff-local.
 const DEL_COLOR: Color = Color::Rgb(220, 110, 110);
 const HUNK_COLOR: Color = Color::Rgb(140, 140, 200);
 /// Subtle background tints for added/removed rows. With syntax

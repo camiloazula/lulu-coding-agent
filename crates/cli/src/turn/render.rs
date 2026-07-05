@@ -17,7 +17,7 @@ use ratatui::{
 use serde_json::Value;
 
 use crate::markdown::render_markdown_block;
-use crate::theme::{DIM_COLOR, PRIMARY};
+use crate::theme::{ADD_COLOR, DIM_COLOR, PRIMARY};
 use crate::turn::{ToolStatus, TurnBlock};
 
 const USER_BAR_BG: Color = Color::Rgb(37, 38, 46);
@@ -140,8 +140,9 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
             args,
             status,
             result,
+            elapsed_ms,
             ..
-        } => render_tool_call_block(name, args, status, result.as_deref(), width),
+        } => render_tool_call_block(name, args, status, result.as_deref(), *elapsed_ms, width),
         TurnBlock::Stats {
             in_tok,
             out_tok,
@@ -359,6 +360,7 @@ fn render_tool_call_block(
     args: &Value,
     status: &ToolStatus,
     result: Option<&str>,
+    elapsed_ms: Option<u64>,
     width: usize,
 ) -> Vec<Line<'static>> {
     // Polished diff rendering for edit/write tools. Falls back to the
@@ -374,9 +376,13 @@ fn render_tool_call_block(
     }
 
     let summary = tool_summary(name, args);
+    // Per-status glyph: a completed read shows ✓, a live call shows ●, a
+    // failure shows ✗ (icon + body both red). The match is exhaustive over
+    // `ToolStatus`, so there is no generic fallback marker.
     let (icon, icon_color, body_color) = match status {
+        ToolStatus::Done => ("✓", ADD_COLOR, DIM_COLOR),
+        ToolStatus::Running => ("●", PRIMARY, DIM_COLOR),
         ToolStatus::Error => ("✗", ERROR_COLOR, ERROR_COLOR),
-        _ => ("◆", PRIMARY, DIM_COLOR),
     };
 
     // Header shape: `◆ name (args)` — bold name, dim args wrapped in
@@ -394,6 +400,25 @@ fn render_tool_call_block(
         header_spans.push(Span::styled(" (", Style::default().fg(DIM_COLOR)));
         header_spans.push(Span::styled(summary, Style::default().fg(DIM_COLOR)));
         header_spans.push(Span::styled(")", Style::default().fg(DIM_COLOR)));
+    }
+    // Right-aligned dim elapsed (e.g. `40ms`, `4.1s`): pad so the duration's
+    // last cell lands at `width - RIGHT_MARGIN`. Omitted while the call is
+    // still running (`None`) — the live Working bar carries elapsed then.
+    // When the header already fills the row (a long path/command), the
+    // duration is dropped rather than forced past the margin or wrapped onto
+    // a second line: it's supplementary, and a clean header wins.
+    if let Some(ms) = elapsed_ms {
+        let meta = format_tool_elapsed(ms);
+        let used: usize = header_spans.iter().map(|s| s.content.chars().count()).sum();
+        let target = width.saturating_sub(RIGHT_MARGIN as usize);
+        // Require room for the duration plus at least one separating space
+        // within the target column; otherwise omit it (no overflow, no wrap).
+        if let Some(pad) = target.checked_sub(used + meta.chars().count()) {
+            if pad >= 1 {
+                header_spans.push(Span::raw(" ".repeat(pad)));
+                header_spans.push(Span::styled(meta, Style::default().fg(DIM_COLOR)));
+            }
+        }
     }
     let mut out = vec![Line::from(header_spans)];
 
@@ -413,6 +438,23 @@ fn render_tool_call_block(
         }
     }
     out
+}
+
+/// Format a tool call's wall-clock duration for the right-aligned header
+/// meta: sub-second in `ms`, seconds with one decimal (`4.1s`), a minute or
+/// more as `1m5s`. Kept separate from `render_stats_block`'s formatter so the
+/// settled stats line and thinking header (both "keep as-is") never drift.
+fn format_tool_elapsed(ms: u64) -> String {
+    if ms < 1000 {
+        format!("{ms}ms")
+    } else {
+        let secs = ms / 1000;
+        if secs < 60 {
+            format!("{:.1}s", ms as f64 / 1000.0)
+        } else {
+            format!("{}m{}s", secs / 60, secs % 60)
+        }
+    }
 }
 
 fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'static>> {
@@ -490,6 +532,7 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
             args,
             status,
             result,
+            elapsed_ms,
             ..
         } => {
             // ToolCall never streams character-by-character — render the
@@ -499,8 +542,81 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
             } else {
                 result.as_deref()
             };
-            render_tool_call_block(name, args, status, live_result, width)
+            render_tool_call_block(name, args, status, live_result, *elapsed_ms, width)
         }
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_elapsed_formats_ms_seconds_and_minutes() {
+        assert_eq!(format_tool_elapsed(0), "0ms");
+        assert_eq!(format_tool_elapsed(40), "40ms");
+        assert_eq!(format_tool_elapsed(999), "999ms");
+        assert_eq!(format_tool_elapsed(1000), "1.0s");
+        assert_eq!(format_tool_elapsed(4100), "4.1s");
+        assert_eq!(format_tool_elapsed(60_000), "1m0s");
+        assert_eq!(format_tool_elapsed(65_000), "1m5s");
+    }
+
+    #[test]
+    fn status_glyphs_are_distinct_per_tool_state() {
+        let args = serde_json::json!({ "path": "lib.rs" });
+        // The status glyph is the second header span (after the 2-col gutter).
+        let glyph = |status, elapsed| {
+            render_tool_call_block("read", &args, &status, None, elapsed, 80)[0].spans[1]
+                .content
+                .to_string()
+        };
+        assert_eq!(glyph(ToolStatus::Done, Some(40)), "✓ ");
+        assert_eq!(glyph(ToolStatus::Running, None), "● ");
+        assert_eq!(glyph(ToolStatus::Error, Some(12)), "✗ ");
+    }
+
+    #[test]
+    fn done_row_ends_with_right_aligned_elapsed() {
+        let args = serde_json::json!({ "path": "lib.rs" });
+        let width = 80;
+        let line = render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(40), width)
+            .remove(0);
+        let last = line.spans.last().expect("header has spans");
+        assert_eq!(last.content, "40ms");
+        // The elapsed's last cell lands at `width - RIGHT_MARGIN`.
+        let visual: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+        assert_eq!(visual, width - RIGHT_MARGIN as usize);
+    }
+
+    #[test]
+    fn long_header_drops_elapsed_instead_of_overflowing() {
+        // A path long enough that the header alone reaches the right margin —
+        // there is no room to right-align a duration within the target column.
+        // (The header itself may exceed `width`; scrollback wraps it. The fix
+        // is that we don't *add* a forced-padding duration on top of that.)
+        let path = "a/very/deeply/nested/path/that/eats/the/whole/row/module.rs";
+        let args = serde_json::json!({ "path": path });
+        let line =
+            render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(40), 40).remove(0);
+        // The duration is dropped: the header still ends at its own closing
+        // paren, with no padding + `ms` span pushed past the margin.
+        assert_eq!(
+            line.spans.last().unwrap().content,
+            ")",
+            "with no room, the header is left intact and the duration is omitted"
+        );
+    }
+
+    #[test]
+    fn running_row_omits_elapsed() {
+        let args = serde_json::json!({ "command": "cargo test" });
+        let line =
+            render_tool_call_block("bash", &args, &ToolStatus::Running, None, None, 80).remove(0);
+        assert!(
+            !line.spans.last().unwrap().content.ends_with("ms"),
+            "a still-running row shows no duration"
+        );
     }
 }

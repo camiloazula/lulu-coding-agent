@@ -67,6 +67,11 @@ pub(crate) enum TurnBlock {
         args: Value,
         status: ToolStatus,
         result: Option<String>,
+        /// Wall-clock the tool took, in milliseconds. Stamped when the
+        /// call settles (`ToolEnd`); `None` while still running or when
+        /// no start instant was captured. Rendered right-aligned + dim on
+        /// the header row, mirroring how `Thinking`/`Stats` carry timing.
+        elapsed_ms: Option<u64>,
     },
     /// End-of-turn token / latency line.
     Stats {
