@@ -82,6 +82,14 @@ pub struct BuildAgentOptions {
     pub existing_capabilities: Option<ExistingCapabilities>,
 }
 
+/// Best-effort provider metadata prefetch for the model that will be built.
+/// This lets local/OpenAI-compatible endpoints advertise an active context
+/// window before the synchronous bundle construction asks the model for it.
+pub async fn preload_model_metadata(model: Option<&str>, cfg: &Config) -> Option<usize> {
+    let model_str = model.or(cfg.model.as_deref())?;
+    providers::preload_model_metadata(model_str, cfg).await
+}
+
 /// Build lulu's agent: a single free-text (`O = String`) capability agent with
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.

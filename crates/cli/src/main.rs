@@ -95,12 +95,14 @@ async fn main() -> Result<()> {
     // capability picks never leak into `~/.lulu/config.yaml`. Persist only when
     // materialization actually added something, so steady-state boots don't
     // rewrite the file. (Sampling/context_window have no universal default and
-    // stay unset until set in `/model-settings`; the heuristic window is not
+    // stay unset until set from the `/model` settings drill-in; the heuristic window is not
     // frozen into the file.)
     let mut global_cfg = config::load_global_config();
     if capabilities_core::materialize_defaults(&mut global_cfg) {
         let _ = config::save_user_config(&global_cfg);
     }
+
+    let _ = agent::preload_model_metadata(cli.model.as_deref(), &cfg).await;
 
     let bundle = agent::build_agent(agent::BuildAgentOptions {
         model: cli.model.clone(),

@@ -5,7 +5,7 @@ use tracing::debug;
 
 use model::{
     BoxStream, CompletionRequest, CompletionResponse, Message, ModelError, ModelSettings, Part,
-    Role, StopReason, StreamErrorKind, StreamEvent, ToolDef, Usage,
+    Provider, Role, StopReason, StreamErrorKind, StreamEvent, ToolDef, Usage,
 };
 use secrecy::{ExposeSecret, SecretString};
 
@@ -92,10 +92,9 @@ impl OpenAIProvider {
         }
     }
 
-    /// `GET {base_url}/models` — list every model the endpoint
-    /// advertises. Returns bare model identifiers (the part the agent
-    /// uses after `openai:`).
-    pub async fn list_models(&self) -> Result<Vec<String>, ModelError> {
+    /// `GET {base_url}/models` — list every model the endpoint advertises,
+    /// preserving any context-window metadata present on each item.
+    pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
         let url = format!("{}/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
@@ -109,7 +108,94 @@ impl OpenAIProvider {
         .await?;
         let raw = crate::http::ensure_success(raw).await?;
         let value: Value = raw.json().await.map_err(ModelError::Request)?;
-        Ok(crate::parse_model_list(&value))
+        let mut infos = crate::context_window::parse_model_infos(&value);
+        if should_probe_native_metadata(&self.base_url)
+            && infos.iter().any(|info| info.context_window.is_none())
+        {
+            let default_id = (infos.len() == 1).then(|| infos[0].id.as_str());
+            if let Ok(native_infos) = self.list_native_model_infos(default_id).await {
+                merge_context_windows(&mut infos, native_infos);
+            }
+        }
+        crate::context_window::remember_model_infos(Provider::OpenAi, &self.base_url, &infos);
+        Ok(infos)
+    }
+
+    /// `GET {base_url}/models` — list every model the endpoint
+    /// advertises. Returns bare model identifiers (the part the agent
+    /// uses after `openai:`).
+    pub async fn list_models(&self) -> Result<Vec<String>, ModelError> {
+        Ok(self
+            .list_model_infos()
+            .await?
+            .into_iter()
+            .map(|info| info.id)
+            .collect())
+    }
+
+    async fn list_native_model_infos(
+        &self,
+        default_id: Option<&str>,
+    ) -> Result<Vec<crate::ModelInfo>, ModelError> {
+        let native_base = self
+            .base_url
+            .strip_suffix("/v1")
+            .unwrap_or(&self.base_url)
+            .trim_end_matches('/');
+
+        let mut infos = Vec::new();
+        for path in ["api/tags", "api/v1/models", "api/v0/models", "props"] {
+            let url = format!("{native_base}/{path}");
+            if let Ok(mut discovered) = self.fetch_native_model_infos(&url, default_id).await {
+                infos.append(&mut discovered);
+            }
+        }
+        Ok(infos)
+    }
+
+    async fn fetch_native_model_infos(
+        &self,
+        url: &str,
+        default_id: Option<&str>,
+    ) -> Result<Vec<crate::ModelInfo>, ModelError> {
+        let raw = crate::http::send_with_retry(|| {
+            self.client
+                .get(url)
+                .bearer_auth(self.api_key.expose_secret())
+                .send()
+        })
+        .await?;
+        let raw = crate::http::ensure_success(raw).await?;
+        let value: Value = raw.json().await.map_err(ModelError::Request)?;
+        let infos = match default_id {
+            Some(id) => crate::context_window::parse_model_infos_with_default_id(&value, id),
+            None => crate::context_window::parse_model_infos(&value),
+        };
+        Ok(infos)
+    }
+}
+
+fn should_probe_native_metadata(base_url: &str) -> bool {
+    let lower = base_url.to_ascii_lowercase();
+    lower.starts_with("http://localhost")
+        || lower.starts_with("http://127.")
+        || lower.starts_with("http://[::1]")
+        || lower.starts_with("http://0.0.0.0")
+        || lower.starts_with("https://localhost")
+        || lower.starts_with("https://127.")
+        || lower.starts_with("https://[::1]")
+        || lower.starts_with("https://0.0.0.0")
+}
+
+fn merge_context_windows(base: &mut [crate::ModelInfo], discovered: Vec<crate::ModelInfo>) {
+    for info in base {
+        if info.context_window.is_some() {
+            continue;
+        }
+        info.context_window = discovered
+            .iter()
+            .find(|other| other.id == info.id)
+            .and_then(|other| other.context_window);
     }
 }
 
@@ -404,8 +490,16 @@ impl model::Model for OpenAIModel {
 
     fn context_window_tokens(&self) -> usize {
         // The per-model config window wins when set (the single source of truth,
-        // edited in `/model-settings`); otherwise fall back to a heuristic.
+        // edited from `/model` settings); otherwise use discovered metadata or a
+        // heuristic.
         if let Some(window) = self.settings.context_window {
+            return window;
+        }
+        if let Some(window) = crate::context_window::cached_context_window(
+            Provider::OpenAi,
+            &self.base_url,
+            &self.model_name,
+        ) {
             return window;
         }
         // Real OpenAI exposes large, predictable windows keyed off the
@@ -413,7 +507,7 @@ impl model::Model for OpenAIModel {
         // server that doesn't volunteer a number — and whose stock default is
         // often tiny (~2-4k tokens). Assume it's near that default so proactive
         // compaction fires before the server rejects for length; users with a
-        // tuned setup set it in `/model-settings`.
+        // tuned setup set it from `/model` settings.
         if !self.official_cloud {
             return 4096;
         }

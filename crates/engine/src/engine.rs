@@ -350,7 +350,7 @@ impl Engine {
 
     /// The context-window size the engine sizes everything against: the active
     /// model's window, which already incorporates the per-model `context_window`
-    /// config (set in `/model-settings`). Drives the compact threshold, the
+    /// config (set from `/model` settings). Drives the compact threshold, the
     /// `/context` report, and the gauge.
     fn context_window(&self) -> usize {
         self.bundle.agent.model().context_window_tokens()
@@ -914,6 +914,10 @@ impl Engine {
         opts: BuildAgentOptions,
         err_label: &str,
     ) -> Result<String, String> {
+        if let Some(cfg) = opts.config.as_ref() {
+            let model = opts.model.as_deref().or(cfg.model.as_deref());
+            let _ = agent::preload_model_metadata(model, cfg).await;
+        }
         let label = err_label.to_string();
         let result = tokio::task::spawn_blocking(move || {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_agent(opts)))
@@ -1043,7 +1047,7 @@ impl Engine {
                     // restart.
                     let result = self.reload_from_config(cfg).await;
                     // Re-emit usage so the gauge re-renders against the new
-                    // window immediately (e.g. after a /model-settings
+                    // window immediately (e.g. after a /model settings
                     // context_window edit), not at the next turn.
                     self.emit_context_usage(&event_tx).await;
                     let _ = reply.send(result);

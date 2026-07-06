@@ -84,18 +84,15 @@ const SERVICE_NAME: &str = "lulu";
 /// single `Vec<BoxLayer>`.
 type BoxLayer = Box<dyn Layer<Registry> + Send + Sync>;
 type ReloadHandle = reload::Handle<BoxLayer, Registry>;
+type FilterReloadHandle = reload::Handle<EnvFilter, Registry>;
 
-/// Reload handle for the file layer (swapped on `/logger` changes).
-static FILE_RELOAD: OnceLock<ReloadHandle> = OnceLock::new();
-/// Reload handle for the OTLP layer (swapped on `/telemetry` changes).
+/// Reload handle for the file layer's filter (swapped on `/logger` changes).
+static FILE_FILTER_RELOAD: OnceLock<FilterReloadHandle> = OnceLock::new();
+/// Reload handle for the unfiltered OTLP layer (swapped on `/telemetry` changes).
 static OTEL_RELOAD: OnceLock<ReloadHandle> = OnceLock::new();
 /// The currently-installed tracer provider, kept so it can be shut down
 /// (flushed) when the endpoint changes or the process exits.
 static OTEL_PROVIDER: Mutex<Option<SdkTracerProvider>> = Mutex::new(None);
-/// The non-blocking file writer. Cloneable; stashed so [`apply_logger`] can
-/// rebuild the file layer against the same worker thread.
-static FILE_WRITER: OnceLock<NonBlocking> = OnceLock::new();
-
 /// Directory holding the rolling log file: `~/.lulu/logs`.
 fn log_dir() -> PathBuf {
     std::env::home_dir()
@@ -161,21 +158,26 @@ pub fn init(cfg: &Config) -> Result<TelemetryGuard> {
 
     let file_appender = tracing_appender::rolling::daily(&dir, "lulu.log");
     let (writer, file_guard) = tracing_appender::non_blocking(file_appender);
-    let _ = FILE_WRITER.set(writer.clone());
 
-    let file_layer = build_file_layer(writer, &cfg.logger);
+    let file_layer = build_file_layer(writer);
     let (otel_layer, provider) = build_otel_layer(&cfg.telemetry)?;
     *OTEL_PROVIDER.lock().unwrap_or_else(PoisonError::into_inner) = provider;
 
-    let (file_reload, file_handle) = reload::Layer::new(file_layer);
+    // `tracing-subscriber` assigns per-layer filter IDs only when the subscriber
+    // is built. Keep every `with_filter(...)` wrapper stable, and reload the
+    // filter or the unfiltered inner layer instead of reloading a fresh
+    // `Filtered` layer (which would have no registered FilterId and can panic).
+    let (file_filter, file_filter_handle) = reload::Layer::new(logger_filter(&cfg.logger));
     let (otel_reload, otel_handle) = reload::Layer::new(otel_layer);
-    let _ = FILE_RELOAD.set(file_handle);
+    let file_layer = file_layer.with_filter(file_filter);
+    let otel_layer = otel_reload.with_filter(otlp_filter());
+    let _ = FILE_FILTER_RELOAD.set(file_filter_handle);
     let _ = OTEL_RELOAD.set(otel_handle);
 
     // Adding both layers as one `Vec<BoxLayer>` gives them a uniform
     // `S = Registry`, which is what makes the reload handles' types
     // nameable in `static`s above.
-    let layers: Vec<BoxLayer> = vec![Box::new(file_reload), Box::new(otel_reload)];
+    let layers: Vec<BoxLayer> = vec![Box::new(file_layer), Box::new(otel_layer)];
 
     Registry::default()
         .with(layers)
@@ -191,12 +193,11 @@ pub fn init(cfg: &Config) -> Result<TelemetryGuard> {
 /// `/logger` slash command after it writes the config. No-op if [`init`]
 /// hasn't run.
 pub fn apply_logger(settings: &LoggerSettings) {
-    let (Some(handle), Some(writer)) = (FILE_RELOAD.get(), FILE_WRITER.get()) else {
+    let Some(handle) = FILE_FILTER_RELOAD.get() else {
         return;
     };
-    let layer = build_file_layer(writer.clone(), settings);
-    if let Err(e) = handle.reload(layer) {
-        tracing::error!(error = %e, "failed to reload logger layer");
+    if let Err(e) = handle.reload(logger_filter(settings)) {
+        tracing::error!(error = %e, "failed to reload logger filter");
     }
 }
 
@@ -233,27 +234,29 @@ pub fn apply_telemetry(settings: &TelemetrySettings) {
     }
 }
 
-/// Build the file layer for the given settings. When disabled, returns a
-/// no-op [`Identity`] layer so the slot in the subscriber stays valid.
-fn build_file_layer(writer: NonBlocking, settings: &LoggerSettings) -> BoxLayer {
-    if !settings.enabled() {
-        return Box::new(Identity::new());
-    }
-    let filter = EnvFilter::try_new(settings.level()).unwrap_or_else(|_| EnvFilter::new("info"));
+/// Build the file layer. Enable/level changes are handled by reloading the
+/// stable filter wrapped around this layer, not by swapping the filtered layer.
+fn build_file_layer(writer: NonBlocking) -> BoxLayer {
     let layer = tracing_subscriber::fmt::layer()
         .with_writer(writer)
         .with_ansi(false)
         .with_target(true)
         .with_span_events(FmtSpan::CLOSE)
-        .json()
-        .with_filter(filter);
+        .json();
     Box::new(layer)
+}
+
+fn logger_filter(settings: &LoggerSettings) -> EnvFilter {
+    if !settings.enabled() {
+        return EnvFilter::new("off");
+    }
+    EnvFilter::try_new(settings.level()).unwrap_or_else(|_| EnvFilter::new("info"))
 }
 
 /// Build the OTLP layer for the given settings. Returns a no-op
 /// [`Identity`] layer and `None` provider when telemetry is disabled OR no
 /// endpoint is set (there is no default — the user supplies it via
-/// `/telemetry`). Otherwise returns the live layer plus its provider.
+/// `/telemetry`). Otherwise returns the live, unfiltered layer plus its provider.
 fn build_otel_layer(settings: &TelemetrySettings) -> Result<(BoxLayer, Option<SdkTracerProvider>)> {
     if !settings.enabled() || settings.endpoint().trim().is_empty() {
         return Ok((Box::new(Identity::new()), None));
@@ -261,17 +264,7 @@ fn build_otel_layer(settings: &TelemetrySettings) -> Result<(BoxLayer, Option<Sd
     let provider =
         build_tracer_provider(settings.endpoint().trim(), settings.experiment_id().trim())?;
     let tracer = provider.tracer(SERVICE_NAME);
-    // WITHOUT this filter, `tracing-opentelemetry` exports EVERY span from EVERY
-    // dependency: the h2/hyper/mio/reqwest internals (`FramedWrite::buffer`,
-    // `reserve_capacity`, `Connection`, …) emit TRACE/DEBUG spans — many on
-    // background tasks with no parent — so each lands in the backend as its own
-    // orphan trace and litters the real `session.turn` tree. Keep lulu's own
-    // spans (info) and silence the noisy library + exporter targets.
-    let layer: BoxLayer = Box::new(
-        tracing_opentelemetry::layer()
-            .with_tracer(tracer)
-            .with_filter(otlp_filter()),
-    );
+    let layer: BoxLayer = Box::new(tracing_opentelemetry::layer().with_tracer(tracer));
     Ok((layer, Some(provider)))
 }
 
@@ -322,29 +315,35 @@ mod tests {
     use config::{LoggerSettings, TelemetrySettings};
 
     #[test]
-    fn build_file_layer_disabled_is_identity() {
-        // A disabled logger must still yield a usable (no-op) layer so the
-        // subscriber slot stays valid for a later live re-enable.
+    fn build_file_layer_is_unfiltered() {
         let appender = tracing_appender::rolling::daily(std::env::temp_dir(), "lulu-test.log");
         let (writer, _guard) = tracing_appender::non_blocking(appender);
-        let settings = LoggerSettings {
-            enabled: Some(false),
-            level: Some("info".into()),
-        };
         // Just exercising the builder path — must not panic.
-        let _layer = build_file_layer(writer, &settings);
+        let _layer = build_file_layer(writer);
     }
 
     #[test]
-    fn build_file_layer_bad_level_falls_back() {
-        let appender = tracing_appender::rolling::daily(std::env::temp_dir(), "lulu-test.log");
-        let (writer, _guard) = tracing_appender::non_blocking(appender);
+    fn logger_filter_bad_level_falls_back() {
         let settings = LoggerSettings {
             enabled: Some(true),
             level: Some("!!!not-a-level!!!".into()),
         };
         // An invalid directive must fall back rather than panic.
-        let _layer = build_file_layer(writer, &settings);
+        let _filter = logger_filter(&settings);
+    }
+
+    #[test]
+    fn reloading_inner_layer_keeps_filter_registered() {
+        let initial: BoxLayer = Box::new(Identity::new());
+        let replacement: BoxLayer = Box::new(Identity::new());
+        let (reloadable, handle) = reload::Layer::new(initial);
+        let filtered = reloadable.with_filter(EnvFilter::new("info"));
+        let subscriber = Registry::default().with(filtered);
+
+        tracing::subscriber::with_default(subscriber, || {
+            handle.reload(replacement).expect("reload inner layer");
+            tracing::info!("event after reload should not panic");
+        });
     }
 
     #[test]

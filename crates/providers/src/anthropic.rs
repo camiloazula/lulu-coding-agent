@@ -4,7 +4,7 @@ use tracing::debug;
 
 use model::{
     BoxStream, CompletionRequest, CompletionResponse, Message, ModelError, ModelSettings, Part,
-    Role, StopReason, StreamErrorKind, StreamEvent, ToolDef, Usage,
+    Provider, Role, StopReason, StreamErrorKind, StreamEvent, ToolDef, Usage,
 };
 use secrecy::{ExposeSecret, SecretString};
 
@@ -76,10 +76,9 @@ impl AnthropicProvider {
         }
     }
 
-    /// `GET {base_url}/v1/models` — list available Claude models.
-    /// Returns bare model identifiers (the part the agent uses after
-    /// `anthropic:`).
-    pub async fn list_models(&self) -> Result<Vec<String>, ModelError> {
+    /// `GET {base_url}/v1/models` — list available Claude models, preserving
+    /// any context-window metadata the endpoint advertises.
+    pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
         let url = format!("{}/v1/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
@@ -94,7 +93,21 @@ impl AnthropicProvider {
         .await?;
         let raw = crate::http::ensure_success(raw).await?;
         let value: Value = raw.json().await.map_err(ModelError::Request)?;
-        Ok(crate::parse_model_list(&value))
+        let infos = crate::context_window::parse_model_infos(&value);
+        crate::context_window::remember_model_infos(Provider::Anthropic, &self.base_url, &infos);
+        Ok(infos)
+    }
+
+    /// `GET {base_url}/v1/models` — list available Claude models.
+    /// Returns bare model identifiers (the part the agent uses after
+    /// `anthropic:`).
+    pub async fn list_models(&self) -> Result<Vec<String>, ModelError> {
+        Ok(self
+            .list_model_infos()
+            .await?
+            .into_iter()
+            .map(|info| info.id)
+            .collect())
     }
 }
 
@@ -280,8 +293,16 @@ impl model::Model for AnthropicModel {
 
     fn context_window_tokens(&self) -> usize {
         // The per-model config window wins when set (single source of truth,
-        // edited in `/model-settings`); otherwise fall back to a heuristic.
+        // edited from `/model` settings); otherwise use discovered metadata or a
+        // heuristic.
         if let Some(window) = self.settings.context_window {
+            return window;
+        }
+        if let Some(window) = crate::context_window::cached_context_window(
+            Provider::Anthropic,
+            &self.base_url,
+            &self.model_name,
+        ) {
             return window;
         }
         // The `[1m]` suffix is Anthropic's marker for the 1M-token beta

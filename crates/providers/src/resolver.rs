@@ -3,6 +3,7 @@ use config::Config;
 use model::{Model, ModelSettings, Provider};
 use secrecy::SecretString;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// `max_tokens` floor sent to a CUSTOM (local) `OpenAI`-compatible endpoint when
 /// the user configured none. Some local servers default to a tiny cap (every
@@ -45,6 +46,58 @@ pub fn normalize_openai_base_url(url: String) -> String {
     } else {
         format!("{}/v1", url.trim_end_matches('/'))
     }
+}
+
+/// Best-effort async metadata probe for the selected model. This keeps network
+/// I/O out of the synchronous `Model::context_window_tokens()` getter while
+/// still letting local/OpenAI-compatible endpoints advertise their true active
+/// window (`max_model_len`, `max_input_tokens`, etc.) before the bundle is
+/// built. Failure is non-fatal; providers fall back to their normal heuristics.
+pub async fn preload_model_metadata(model_str: &str, cfg: &Config) -> Option<usize> {
+    let (provider, model_name) = Provider::split_model_id(model_str).ok()?;
+    let api_key = cfg
+        .api_key(provider.as_str())
+        .unwrap_or_else(|| SecretString::from(""));
+    let custom = cfg.provider_base_url(provider.as_str());
+    let base_url = match provider {
+        Provider::Anthropic => custom.unwrap_or_else(|| "https://api.anthropic.com".to_string()),
+        Provider::OpenAi => custom.map_or_else(
+            || "https://api.openai.com/v1".to_string(),
+            normalize_openai_base_url,
+        ),
+    };
+
+    let fetch = async {
+        match provider {
+            Provider::Anthropic => {
+                AnthropicProvider::with_base_url(&base_url, api_key)
+                    .list_model_infos()
+                    .await
+            }
+            Provider::OpenAi => {
+                OpenAIProvider::with_base_url(&base_url, api_key)
+                    .list_model_infos()
+                    .await
+            }
+        }
+    };
+
+    let infos = match tokio::time::timeout(Duration::from_secs(4), fetch).await {
+        Ok(Ok(infos)) => infos,
+        Ok(Err(error)) => {
+            tracing::debug!(%provider, model = model_name, %error, "model metadata probe failed");
+            return None;
+        }
+        Err(_) => {
+            tracing::debug!(%provider, model = model_name, "model metadata probe timed out");
+            return None;
+        }
+    };
+
+    infos
+        .into_iter()
+        .find(|info| info.id == model_name)
+        .and_then(|info| info.context_window)
 }
 
 /// Parse "`provider:model_name`" and return `Arc<dyn Model>`.

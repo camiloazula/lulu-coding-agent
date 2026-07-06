@@ -2,8 +2,8 @@
 //!
 //! Opened by `/context`. Shows the live breakdown (messages / tool schemas /
 //! system prompt, plus the autocompact buffer and free space) against the
-//! model's window. The window itself is a per-model setting now — change it in
-//! `/model-settings` (it feeds `Model::context_window_tokens()`), not here.
+//! model's window. The window itself is a per-model setting now — change it from
+//! `/model` by opening the selected model's settings, not here.
 
 use std::sync::Arc;
 
@@ -84,7 +84,7 @@ impl ContextPanel {
 
         lines.push(Line::from(Span::raw("")));
         lines.push(Line::from(Span::styled(
-            "  set the window in /model-settings (context_window)",
+            "  set context_window in /model -> model settings",
             Style::default().fg(DIM_COLOR),
         )));
 

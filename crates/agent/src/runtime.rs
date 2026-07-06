@@ -2450,7 +2450,7 @@ where
                         let window = budget_ladder.hard_window;
                         let message = format!(
                             "context window too small: this turn needs ~{needed} tokens but \
-                             the window is {window}. Raise context_window in /model-settings \
+                             the window is {window}. Raise context_window from /model settings \
                              or use a model with a larger context window."
                         );
                         let _ = tx
@@ -2561,7 +2561,7 @@ where
                     let message = format!(
                         "context window too small after request assembly: this request needs \
                          ~{needed} input tokens plus output reserve, but the usable input \
-                         budget is {hard_budget}. Raise context_window in /model-settings \
+                         budget is {hard_budget}. Raise context_window from /model settings \
                          or use a model with a larger effective context."
                     );
                     let _ = tx

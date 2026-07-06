@@ -13,18 +13,19 @@
 //! callers that need to *construct* a backend depend on this crate.
 
 pub mod anthropic;
+pub(crate) mod context_window;
 pub(crate) mod http;
 pub mod instrumented;
 pub mod openai;
 pub mod resolver;
 
 pub use anthropic::AnthropicProvider;
+pub use context_window::ModelInfo;
 pub use instrumented::{set_trace_payloads, InstrumentedModel};
 pub use openai::OpenAIProvider;
-pub use resolver::resolve_model;
+pub use resolver::{preload_model_metadata, resolve_model};
 
 use model::{Part, Provider, StopReason};
-use serde_json::Value;
 
 /// The reasoning-effort levels a provider accepts. Dispatches to each
 /// provider's own list, the same one `Model::effort_levels` returns. "off"
@@ -65,22 +66,6 @@ pub(crate) fn validate_effort(
             valid.join(", ")
         ),
     })
-}
-
-/// Parse a provider model-list response of the shape
-/// `{ "data": [{ "id": "...", ... }, ...] }` into bare model ids. Anthropic
-/// and `OpenAI` both return this shape, so they share one parser.
-pub(crate) fn parse_model_list(value: &Value) -> Vec<String> {
-    value
-        .get("data")
-        .and_then(|d| d.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|item| item.get("id").and_then(|v| v.as_str()))
-                .map(String::from)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Resolve a completion's stop reason: prefer the provider-reported value (it

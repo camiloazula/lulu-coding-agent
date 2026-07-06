@@ -3,7 +3,8 @@
 //! Fetches a [`ContextBreakdown`] from the engine (it owns the live history,
 //! system prompt, and tool schemas) and hands it to [`ContextPanel`], which
 //! renders the usage breakdown beneath the input bar. The window itself is a
-//! per-model setting changed via `/model-settings` (`context_window`).
+//! per-model setting changed from `/model` by opening the selected model's
+//! settings (`context_window`).
 
 use engine::EngineOp;
 use tokio::sync::mpsc;
