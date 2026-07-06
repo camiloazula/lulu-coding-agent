@@ -59,6 +59,7 @@ enum Row {
     },
     Capability {
         level: usize,
+        parent_disabled: bool,
         cap: CapabilityNode,
     },
 }
@@ -92,7 +93,11 @@ impl CapabilitiesPanel {
         let sel = self.idx.min(n.saturating_sub(1));
         render_table_list(frame, b, n, sel, |i, is_sel| match &self.rows[i] {
             Row::Group { label, state, .. } => render_group_row(label, *state, is_sel),
-            Row::Capability { level, cap } => render_capability_row(cap, *level, is_sel),
+            Row::Capability {
+                level,
+                parent_disabled,
+                cap,
+            } => render_capability_row(cap, *level, *parent_disabled, is_sel),
         });
 
         render_hints(
@@ -189,12 +194,12 @@ impl CapabilitiesPanel {
 
 fn render_group_row(label: &str, state: GroupState, is_sel: bool) -> Line<'static> {
     let marker = match state {
-        GroupState::Enabled => "☑ ",
-        GroupState::Disabled => "☐ ",
-        GroupState::Mixed => "◪ ",
-        GroupState::Locked => "☑ ",
+        GroupState::Enabled | GroupState::Locked => "◉ ",
+        GroupState::Disabled => "○ ",
+        GroupState::Mixed => "◐ ",
     };
-    let marker_color = if state == GroupState::Locked {
+    let marker_color = if state == GroupState::Locked || (state == GroupState::Disabled && !is_sel)
+    {
         DIM_COLOR
     } else {
         PRIMARY
@@ -217,22 +222,28 @@ fn render_group_row(label: &str, state: GroupState, is_sel: bool) -> Line<'stati
     ])
 }
 
-fn render_capability_row(cap: &CapabilityNode, level: usize, is_sel: bool) -> Line<'static> {
-    let marker = capability_marker(cap);
+fn render_capability_row(
+    cap: &CapabilityNode,
+    level: usize,
+    parent_disabled: bool,
+    is_sel: bool,
+) -> Line<'static> {
+    let marker = capability_marker(cap, parent_disabled);
+    let active = !parent_disabled && (cap.enabled || cap.selected);
     let color = if is_sel {
         PRIMARY
-    } else if cap.locked {
+    } else if cap.locked || parent_disabled {
         THIRD
-    } else if cap.enabled || cap.selected {
+    } else if active {
         SECONDARY
     } else {
         THIRD
     };
     // ◉ enabled in ADD_COLOR / ○ disabled in DIM — the glyph AND colour carry
     // on/off, rather than the same ☑ tinted two ways. Locked caps stay dim.
-    let marker_color = if cap.locked {
+    let marker_color = if cap.locked || parent_disabled {
         DIM_COLOR
-    } else if cap.enabled || cap.selected {
+    } else if active {
         ADD_COLOR
     } else {
         DIM_COLOR
@@ -256,9 +267,11 @@ fn render_capability_row(cap: &CapabilityNode, level: usize, is_sel: bool) -> Li
     Line::from(spans)
 }
 
-fn capability_marker(cap: &CapabilityNode) -> &'static str {
-    if cap.locked {
-        "☑ "
+fn capability_marker(cap: &CapabilityNode, parent_disabled: bool) -> &'static str {
+    if parent_disabled && !cap.locked {
+        "○ "
+    } else if cap.locked {
+        "◉ "
     } else if cap.multi_slot {
         if cap.selected {
             "◉ "
@@ -286,18 +299,24 @@ fn build_rows(cfg: &Config) -> Vec<Row> {
             .map(|cap| build_node(cfg, cap.as_ref(), multi_kind, &active_slots))
             .collect();
         if multi_kind {
+            let state = group_state(&nodes);
             rows.push(Row::Group {
                 label: group.label.clone(),
-                state: group_state(&nodes),
+                state,
                 children: nodes.clone(),
             });
-            rows.extend(
-                nodes
-                    .into_iter()
-                    .map(|cap| Row::Capability { level: 1, cap }),
-            );
+            let parent_disabled = state == GroupState::Disabled;
+            rows.extend(nodes.into_iter().map(|cap| Row::Capability {
+                level: 1,
+                parent_disabled,
+                cap,
+            }));
         } else if let Some(cap) = nodes.into_iter().next() {
-            rows.push(Row::Capability { level: 0, cap });
+            rows.push(Row::Capability {
+                level: 0,
+                parent_disabled: false,
+                cap,
+            });
         }
     }
     rows
@@ -505,8 +524,9 @@ mod tests {
             ..disabled_selected.clone()
         };
 
-        assert_eq!(capability_marker(&disabled_selected), "◉ ");
-        assert_eq!(capability_marker(&enabled_unselected), "○ ");
+        assert_eq!(capability_marker(&disabled_selected, false), "◉ ");
+        assert_eq!(capability_marker(&enabled_unselected, false), "○ ");
+        assert_eq!(capability_marker(&disabled_selected, true), "○ ");
     }
 
     #[test]
