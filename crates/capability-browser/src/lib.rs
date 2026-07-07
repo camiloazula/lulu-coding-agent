@@ -17,7 +17,6 @@
 //! (chromiumoxide's default temp `user-data-dir`), so it never touches the
 //! user's real cookies/sessions.
 
-use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -389,8 +388,9 @@ pub fn is_running() -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NavigateArgs {
-    /// Absolute http(s) URL to open, e.g. `https://example.com`. Local/private
-    /// addresses are blocked.
+    /// Absolute http(s) URL to open, e.g. `https://example.com` or
+    /// `http://localhost:3000`. Local/private addresses (localhost, loopback,
+    /// LAN IPs) are allowed — this capability is for driving local dev servers.
     url: String,
 }
 
@@ -611,56 +611,23 @@ fn screenshot_path(requested: Option<String>) -> PathBuf {
     std::env::temp_dir().join(format!("lulu-browser-{n}.png"))
 }
 
-// ── SSRF guard (literal-host, mirrors capability-web-fetch) ────────────────
+// ── URL guard (scheme-only) ────────────────────────────────────────────────
 
-/// Reject non-http(s) schemes and obvious local/private targets before handing
-/// a URL to the browser. Best-effort literal check (the browser does its own
-/// DNS), consistent with `capability-web-fetch`'s gate.
+/// Restrict the browser to `http`/`https` URLs.
+///
+/// Unlike `capability-web-fetch` — which fetches arbitrary URLs (sometimes
+/// ones surfaced by untrusted page content) and therefore blocks local/private
+/// targets to guard against SSRF — this capability exists to drive the user's
+/// own Chrome against their own local dev servers. Blocking `localhost`,
+/// loopback, or LAN addresses here would defeat its entire purpose, so hosts
+/// are intentionally not restricted; only the scheme is (keeps out
+/// `file:`/`ftp:`/`chrome:` and friends).
 fn validate_url(raw: &str) -> Result<(), String> {
     let u = url::Url::parse(raw).map_err(|e| format!("invalid url: {e}"))?;
     match u.scheme() {
-        "http" | "https" => {}
-        other => return Err(format!("scheme `{other}` not allowed (http/https only)")),
+        "http" | "https" => Ok(()),
+        other => Err(format!("scheme `{other}` not allowed (http/https only)")),
     }
-    match u.host() {
-        None => Err("url has no host".to_string()),
-        Some(url::Host::Domain(d)) => {
-            let h = d.to_ascii_lowercase();
-            #[allow(clippy::case_sensitive_file_extension_comparisons)]
-            if h == "localhost"
-                || h.ends_with(".local")
-                || h.ends_with(".internal")
-                || h.ends_with(".localhost")
-            {
-                Err("blocked: local hostname".to_string())
-            } else {
-                Ok(())
-            }
-        }
-        Some(url::Host::Ipv4(v4)) => {
-            if is_private_or_loopback_v4(v4) {
-                Err("blocked: private/loopback ip".to_string())
-            } else {
-                Ok(())
-            }
-        }
-        Some(url::Host::Ipv6(v6)) => {
-            if v6.is_loopback() || v6.is_unspecified() {
-                Err("blocked: loopback ip".to_string())
-            } else {
-                Ok(())
-            }
-        }
-    }
-}
-
-fn is_private_or_loopback_v4(v4: Ipv4Addr) -> bool {
-    v4.is_loopback()
-        || v4.is_private()
-        || v4.is_link_local()
-        || v4.is_unspecified()
-        || v4.is_broadcast()
-        || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64)
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────
@@ -691,14 +658,20 @@ mod tests {
     }
 
     #[test]
-    fn ssrf_blocks_local_and_bad_schemes() {
+    fn validate_url_allows_local_and_rejects_bad_schemes() {
+        // Local testing is the whole point: public and local/private hosts are
+        // all allowed. Only the scheme is restricted.
         assert!(validate_url("https://example.com").is_ok());
-        assert!(validate_url("http://localhost/x").is_err());
-        assert!(validate_url("http://127.0.0.1/").is_err());
-        assert!(validate_url("http://10.0.0.1/").is_err());
-        assert!(validate_url("http://169.254.169.254/").is_err());
+        assert!(validate_url("http://localhost/x").is_ok());
+        assert!(validate_url("http://localhost:3000/").is_ok());
+        assert!(validate_url("http://127.0.0.1:8080/").is_ok());
+        assert!(validate_url("http://10.0.0.1/").is_ok());
+        assert!(validate_url("http://192.168.1.10/").is_ok());
+        assert!(validate_url("http://[::1]:5173/").is_ok());
+        // Non-http(s) schemes stay blocked.
         assert!(validate_url("file:///etc/passwd").is_err());
         assert!(validate_url("ftp://example.com").is_err());
+        assert!(validate_url("chrome://settings").is_err());
     }
 
     #[test]
