@@ -1,0 +1,186 @@
+use super::r11::{spill_workspace, R11_SESSION};
+use super::*;
+use crate::hooks::extract_target;
+use crate::r11::{R11_MAX_SPANS, R11_MIN_SPAN_CHARS};
+use serde_json::json;
+
+#[test]
+fn verbatim_spans_extracts_code_shapes_only() {
+    let long_inline = "an_inline_span_long_enough_to_matter_0123456789";
+    let text = format!(
+        "Prose only. `short` and `{long_inline}` plus a block:\n\
+             ```rust\nlet block_body_is_long_enough_to_be_a_span = 42;\n```\n\
+             trailing prose."
+    );
+    let spans = verbatim_spans(&text);
+    assert_eq!(spans.len(), 2, "{spans:?}");
+    assert!(spans[0].contains("block_body_is_long_enough"));
+    assert_eq!(spans[1], long_inline);
+    // Caps at R11_MAX_SPANS.
+    let many = format!("`{}` ", "y".repeat(R11_MIN_SPAN_CHARS)).repeat(10);
+    assert_eq!(verbatim_spans(&many).len(), R11_MAX_SPANS);
+}
+
+#[test]
+fn read_excerpt_evidence_keeps_display_and_exact_source_lines() {
+    let result = serde_json::json!({
+            "code": "truncated",
+            "data": {
+                "excerpt": "--- first 2 lines ---\n   1: alpha\n   2: beta: value\n--- (9 lines elided) ---\n  12: omega"
+            }
+        })
+        .to_string();
+    let evidence = read_excerpt_evidence(&result).unwrap();
+    assert_eq!(evidence.len(), 2);
+    assert!(evidence[0].contains("--- first 2 lines ---"));
+    assert_eq!(evidence[1], "alpha\nbeta: value\nomega");
+
+    let metadata_only = serde_json::json!({
+        "code": "truncated",
+        "data": { "excerpt": "" }
+    })
+    .to_string();
+    assert!(read_excerpt_evidence(&metadata_only).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn manifest_entry_keys_reads_parsed_entries() {
+    let (ws, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let keys = manifest_entry_keys(ws.path(), R11_SESSION).await;
+    assert!(keys.contains("record-r11"));
+    let bare = tempfile::TempDir::new().unwrap();
+    assert!(manifest_entry_keys(bare.path(), R11_SESSION)
+        .await
+        .is_empty());
+}
+
+#[test]
+fn instructions_state_the_rule() {
+    let block = GroundingCapability::new().instructions().unwrap();
+    assert!(block.contains("Grounding"));
+    assert!(block.contains("EXISTS"));
+    assert!(block.contains("proof of absence"));
+}
+
+#[test]
+fn extract_target_picks_the_right_field() {
+    assert_eq!(
+        extract_target(ToolIdentity::parse("read"), &json!({"path": "src/lib.rs"})).as_deref(),
+        Some("src/lib.rs")
+    );
+    assert_eq!(
+        extract_target(
+            ToolIdentity::parse("bash"),
+            &json!({"command": "cargo test"})
+        )
+        .as_deref(),
+        Some("cargo test")
+    );
+    assert_eq!(extract_target(None, &json!({"query": "x"})), None);
+    assert_eq!(
+        extract_target(ToolIdentity::parse("read"), &json!({})),
+        None
+    );
+}
+
+#[test]
+fn envelope_ok_reads_the_code() {
+    assert!(envelope_ok(r#"{"code":"ok"}"#));
+    assert!(envelope_ok(r#"{"code":"truncated"}"#));
+    assert!(!envelope_ok(r#"{"code":"error","error":"no such file"}"#));
+    // Agent-level failure shape: `{"error": ...}` with NO `code` field
+    // (a gate denial or dispatch failure) must read as NOT ok.
+    assert!(!envelope_ok(
+        r#"{"error":"denied: read `x` before editing it"}"#
+    ));
+    assert!(!envelope_ok(r#"{"error":"some dispatch failure"}"#));
+    // unparseable / plain-text → never invent a failure
+    assert!(envelope_ok("not json"));
+}
+
+#[test]
+fn parse_bash_extracts_exit_and_diagnostic() {
+    let (exit, diag) = parse_bash(
+        r#"{"code":"ok","data":{"exit":1,"key_lines":["error[E0382]: borrow","note: x"],"stdout_tail":"..."}}"#,
+    );
+    assert_eq!(exit, Some(1));
+    assert_eq!(diag.as_deref(), Some("error[E0382]: borrow\nnote: x"));
+    // falls back to stdout_tail when key_lines is empty
+    let (_, diag2) =
+        parse_bash(r#"{"code":"ok","data":{"exit":0,"key_lines":[],"stdout_tail":"all good"}}"#);
+    assert_eq!(diag2.as_deref(), Some("all good"));
+}
+
+/// Build a `Ledger` the same way `after_tool` does — through `record`, the
+/// single writer that maintains the incremental fields `read_paths`/
+/// `saw_failing_verify`/`last_verify` depend on — rather than a struct
+/// literal that would bypass it.
+fn ledger_of(obs: Vec<Observation>) -> Ledger {
+    let mut ledger = Ledger::default();
+    for o in obs {
+        ledger.record(o);
+    }
+    ledger
+}
+
+#[test]
+fn ledger_read_paths_dedupes_skips_errors_and_non_reads() {
+    let ledger = ledger_of(vec![
+        read_obs("a.rs", true),
+        read_obs("a.rs", true),
+        read_obs("missing.rs", false),
+        write_obs("b.rs", true),
+        read_obs("c.rs", true),
+    ]);
+    assert_eq!(ledger.read_paths(), vec!["a.rs", "c.rs"]);
+    assert!(ledger.wrote_anything());
+}
+
+#[test]
+fn last_verify_finds_recent_test_command() {
+    let ledger = ledger_of(vec![
+        bash_obs("ls", 0, ""),
+        bash_obs("cargo test", 1, "FAILED"),
+        bash_obs("git status", 0, ""),
+    ]);
+    let v = ledger.last_verify().unwrap();
+    assert_eq!(v.target.as_deref(), Some("cargo test"));
+    assert_eq!(v.exit, Some(1));
+    // a turn with no build/test command
+    let empty = ledger_of(vec![bash_obs("ls -la", 0, "")]);
+    assert!(empty.last_verify().is_none());
+    // a passing test must NOT be shadowed by a later incidental grep that
+    // merely contains the word "test"
+    let shadowed = ledger_of(vec![
+        bash_obs("cargo test", 0, ""),
+        bash_obs("grep -rn test src/", 1, "no matches"),
+    ]);
+    assert_eq!(shadowed.last_verify().map(|o| o.exit), Some(Some(0)));
+}
+
+#[test]
+fn claim_detectors_are_tight() {
+    assert!(claims_code_change("i edited the file"));
+    assert!(claims_code_change(
+        "Made the change to runtime.rs".to_lowercase().as_str()
+    ));
+    assert!(!claims_code_change("you should edit the file"));
+    // bare "i created"/"i wrote" must NOT fire on innocent prose
+    assert!(!claims_code_change("i created a plan to refactor x"));
+    assert!(!claims_code_change("i wrote a brief explanation above"));
+    assert!(claims_success("all tests pass now"));
+    assert!(!claims_success("this might affect passing arguments"));
+    assert!(!claims_success(
+        "the function works as expected per the docs"
+    ));
+}
+
+#[test]
+fn is_verify_command_ignores_incidental_test_mentions() {
+    assert!(is_verify_command("cargo test --workspace"));
+    assert!(is_verify_command("pytest -q"));
+    assert!(is_verify_command("npm run test"));
+    assert!(!is_verify_command("grep -rn test src/"));
+    assert!(!is_verify_command("ls test/"));
+    assert!(!is_verify_command("cat tests/it.rs"));
+}

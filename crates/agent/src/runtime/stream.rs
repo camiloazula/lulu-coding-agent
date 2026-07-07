@@ -1,0 +1,175 @@
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use tokio::sync::mpsc;
+use tracing::Instrument;
+
+use model::{CompletionRequest, StopReason, StreamEvent, Usage};
+
+use super::{Agent, AgentError, AgentEvent};
+
+/// The accumulated state of one consumed model-completion stream, returned by
+/// [`Agent::consume_stream`] so the run loop can assemble the assistant message
+/// and decide how the turn ends. Holds the stream's text/thinking/tool-call
+/// buffers plus the usage and stop bookkeeping the loop folds into the turn
+/// total.
+pub(super) struct StreamOutcome {
+    /// Result of consuming the stream. `Err` propagates a model/stream error
+    /// (after the loop's reactive-overflow retry check).
+    pub(super) result: Result<(), AgentError>,
+    /// Accumulated free-text deltas (the assistant's prose answer).
+    pub(super) text_buf: String,
+    /// Completed `(content, signature)` thinking blocks, in order.
+    pub(super) think_blocks: Vec<(String, String)>,
+    /// Tool-call accumulators: id→name, id→args, and insertion order.
+    pub(super) tc_starts: std::collections::HashMap<String, String>,
+    pub(super) tc_args: std::collections::HashMap<String, String>,
+    pub(super) tc_order: Vec<String>,
+    /// Whether a terminal `Done` frame arrived; if not, the loop folds
+    /// `last_stream_usage` into the turn total instead (M2).
+    pub(super) saw_done: bool,
+    /// The last cumulative `UsageUpdate` seen (input, output), used as the
+    /// usage fallback when no `Done` frame closes the stream.
+    pub(super) last_stream_usage: Option<(u32, u32)>,
+    /// Why this generation stopped, threaded to `before_finish`.
+    pub(super) last_stop: Option<StopReason>,
+    /// This iteration's token usage, to be added to the run total by the
+    /// caller. Folded from `Done` (or the `UsageUpdate` fallback).
+    pub(super) usage_delta: Usage,
+}
+
+impl<D, O> Agent<D, O>
+where
+    D: Clone + Send + Sync + 'static,
+    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
+{
+    /// Consume one model-completion stream end to end, accumulating the
+    /// text/thinking/tool-call buffers and the usage/stop bookkeeping into a
+    /// [`StreamOutcome`]. Forwards `TextDelta`/`ThinkingDelta`/`UsageUpdate`
+    /// events to the UI as they arrive. The work runs inside `iter_span` so the
+    /// `gen_ai.call` child span attaches via task-context propagation. The
+    /// returned `result` carries any stream error for the loop's
+    /// reactive-overflow retry; usage and the final/only thinking block are
+    /// already folded in here.
+    pub(super) async fn consume_stream(
+        &self,
+        req: CompletionRequest,
+        iter_span: &tracing::Span,
+        tx: &mpsc::Sender<AgentEvent<O>>,
+    ) -> StreamOutcome {
+        use futures::StreamExt;
+
+        let mut text_buf = String::new();
+        // Extended thinking arrives as one or more blocks, each ending
+        // with its own signature. Concatenating every delta into one
+        // buffer and joining the signatures yields a block whose signature
+        // fails to validate when replayed next turn — keep each block's
+        // content paired with its signature instead (M7). `cur_*` holds the
+        // block in progress; a thinking delta that arrives after the
+        // current block's signature closed begins a new block.
+        let mut think_blocks: Vec<(String, String)> = Vec::new();
+        let mut cur_think = String::new();
+        let mut cur_sig = String::new();
+        let mut tc_starts: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new(); // id→name
+        let mut tc_args: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new(); // id→args
+        let mut tc_order: Vec<String> = Vec::new(); // insertion order
+                                                    // Usage bookkeeping for this iteration. Built-in providers emit a
+                                                    // terminal `Done`; the fallback below remains a defensive guard for
+                                                    // custom/out-of-tree streams so the turn total doesn't silently lose
+                                                    // this iteration's tokens (M2).
+        let mut saw_done = false;
+        let mut last_stream_usage: Option<(u32, u32)> = None;
+        // Why this iteration's generation stopped, threaded to before_finish
+        // so a validator can tell a MaxTokens-truncated answer from a
+        // natural stop. Previously discarded at the `Done` arm.
+        let mut last_stop: Option<StopReason> = None;
+        let mut usage_delta = Usage::default();
+
+        let result: Result<(), AgentError> = async {
+            let mut stream = self.model.stream(req);
+            while let Some(event) = stream.next().await {
+                match event.map_err(AgentError::Model)? {
+                    StreamEvent::TextDelta(d) => {
+                        let _ = tx.send(AgentEvent::TextDelta(d.clone())).await;
+                        text_buf.push_str(&d);
+                    }
+                    StreamEvent::ThinkingDelta(d) => {
+                        // A delta after the current block's signature
+                        // closed signals the next thinking block — flush
+                        // the completed one first so signatures stay paired.
+                        if !cur_sig.is_empty() {
+                            think_blocks.push((
+                                std::mem::take(&mut cur_think),
+                                std::mem::take(&mut cur_sig),
+                            ));
+                        }
+                        let _ = tx.send(AgentEvent::ThinkingDelta(d.clone())).await;
+                        cur_think.push_str(&d);
+                    }
+                    StreamEvent::SignatureDelta(d) => {
+                        cur_sig.push_str(&d);
+                    }
+                    StreamEvent::ToolCallStart { id, name } => {
+                        // A provider may repeat `ToolCallStart` for the
+                        // same id (e.g. the function name lands in more
+                        // than one chunk). Record each id once: re-inserting
+                        // would clear the args accumulated so far and push a
+                        // duplicate into `tc_order`, emitting two
+                        // `ToolStart`s and dispatching the call twice (M4).
+                        if !tc_starts.contains_key(&id) {
+                            tc_starts.insert(id.clone(), name);
+                            tc_args.insert(id.clone(), String::new());
+                            tc_order.push(id);
+                        }
+                    }
+                    StreamEvent::ToolCallArgsDelta { id, fragment } => {
+                        tc_args.entry(id).and_modify(|s| s.push_str(&fragment));
+                    }
+                    StreamEvent::ToolCallEnd { .. } => {}
+                    StreamEvent::UsageUpdate { input, output } => {
+                        last_stream_usage = Some((input, output));
+                        let _ = tx.send(AgentEvent::UsageUpdate { input, output }).await;
+                    }
+                    StreamEvent::Done { usage, stop } => {
+                        usage_delta.input_tokens += usage.input_tokens;
+                        usage_delta.output_tokens += usage.output_tokens;
+                        last_stop = stop;
+                        saw_done = true;
+                    }
+                }
+            }
+            Ok(())
+        }
+        .instrument(iter_span.clone())
+        .await;
+
+        // Defensive fallback for custom streams that close cleanly without a
+        // terminal `Done`: fold the last cumulative `UsageUpdate` so this
+        // iteration's tokens still land in the turn total (M2).
+        if !saw_done {
+            if let Some((input, output)) = last_stream_usage {
+                usage_delta.input_tokens += input;
+                usage_delta.output_tokens += output;
+            }
+        }
+
+        // Close out the final (or only) thinking block.
+        if !cur_think.is_empty() || !cur_sig.is_empty() {
+            think_blocks.push((cur_think, cur_sig));
+        }
+
+        StreamOutcome {
+            result,
+            text_buf,
+            think_blocks,
+            tc_starts,
+            tc_args,
+            tc_order,
+            saw_done,
+            last_stream_usage,
+            last_stop,
+            usage_delta,
+        }
+    }
+}

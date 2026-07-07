@@ -1,0 +1,193 @@
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use tokio::sync::mpsc;
+use tracing::Instrument;
+
+use model::Usage;
+
+use super::tool_dispatch::error_result;
+use super::work_ledger::WorkLedger;
+use super::{
+    is_gathering_tool, Agent, AgentEvent, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
+    REPEATED_TOOL_CALL_LIMIT,
+};
+
+impl<D, O> Agent<D, O>
+where
+    D: Clone + Send + Sync + 'static,
+    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
+{
+    /// Dispatch every tool call in a non-terminal assistant turn, returning the
+    /// `(call_id, result_body)` pairs the loop appends as the tool-results user
+    /// message. Owns the two dedup guards (the repeated-call signature guard and
+    /// the redundant-result body guard), the work-ledger record, and the
+    /// convergence-nudge accounting. The malformed-args and repeated-call paths
+    /// emit a synthetic error and skip dispatch; everything else runs through
+    /// [`dispatch_tool_call`] under a `tool.call` span parented at `iter_span`.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "per-turn dispatch state threaded explicitly; run_loop is the sole caller"
+    )]
+    pub(super) async fn run_tool_calls(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        iter_span: &tracing::Span,
+        tx: &mpsc::Sender<AgentEvent<O>>,
+        tc_order: &[String],
+        tc_starts: &std::collections::HashMap<String, String>,
+        tc_args: &std::collections::HashMap<String, String>,
+        call_counts: &mut std::collections::HashMap<String, u32>,
+        result_seen: &mut std::collections::HashMap<u64, (String, u32)>,
+        work_ledger: &mut WorkLedger,
+        gathering_calls: &mut u32,
+        run_id: &str,
+    ) -> Vec<(String, String)> {
+        let mut tool_results: Vec<(String, String)> = Vec::new(); // (call_id, result)
+
+        for id in tc_order {
+            let name = &tc_starts[id];
+            let args_str = &tc_args[id];
+            // Empty/whitespace args are a legitimate no-arg call → `{}`.
+            // Malformed non-empty JSON is handled per-tool below: the
+            // model gets an error result and can retry, rather than us
+            // silently coercing to `{}` and dispatching a tool with
+            // missing arguments.
+            let trimmed = args_str.trim();
+            let parsed: Result<serde_json::Value, serde_json::Error> = if trimmed.is_empty() {
+                Ok(serde_json::Value::Object(serde_json::Map::new()))
+            } else {
+                serde_json::from_str(trimmed)
+            };
+
+            let mut args = match parsed {
+                Ok(v) => v,
+                Err(e) => {
+                    // Malformed arguments for a real tool. Surface the
+                    // parse error to the model (and the UI) and move on
+                    // without dispatching.
+                    let err_result = error_result(format!("invalid tool arguments: {e}"));
+                    self.emit_synthetic_error(
+                        tx,
+                        &mut tool_results,
+                        id,
+                        name,
+                        serde_json::Value::Object(serde_json::Map::new()),
+                        err_result,
+                    )
+                    .await;
+                    continue;
+                }
+            };
+
+            // No-op guard: an identical call (same tool, same args)
+            // yields an identical result, so re-running it can't make
+            // progress. Once it's been issued too many times, skip the
+            // approval + dispatch and feed back an error telling the
+            // model to stop repeating and try something else.
+            let call_sig = format!("{name}\u{0}{}", args_str.trim());
+            let seen = call_counts.entry(call_sig).or_insert(0);
+            *seen += 1;
+            if *seen >= REPEATED_TOOL_CALL_LIMIT {
+                let err_result = error_result(format!(
+                    "repeated tool call: this identical `{name}` call has already \
+                     been made {seen} times and the result will not change. Stop \
+                     repeating it — use the previous result, try different \
+                     arguments, or take a different step."
+                ));
+                self.emit_synthetic_error(
+                    tx,
+                    &mut tool_results,
+                    id,
+                    name,
+                    args.clone(),
+                    err_result,
+                )
+                .await;
+                continue;
+            }
+
+            let tool_span = tracing::info_span!(
+                parent: iter_span,
+                "tool.call",
+                tool.name = %name,
+                tool.call_id = %id,
+                tool.arg_size_bytes = args_str.len(),
+                tool.arguments = %args_str,
+                tool.result_size_bytes = tracing::field::Empty,
+                tool.result = tracing::field::Empty,
+                approval.decision = tracing::field::Empty,
+                mlflow.spanType = "TOOL",
+            );
+
+            let (result, result_hash) = self
+                .dispatch_tool_call(
+                    deps,
+                    iteration_n,
+                    total_usage,
+                    id,
+                    name,
+                    &mut args,
+                    tx,
+                    run_id,
+                )
+                .instrument(tool_span)
+                .await;
+
+            // Result-equality guard (Fix A). The signature guard above keys
+            // on (name, args); a weak model can vary args while the body is
+            // byte-identical, which this catches by keying on the body:
+            // once the same body recurs REDUNDANT_RESULT_LIMIT times, stop
+            // re-injecting it and hand back a nudge instead — shedding
+            // context and telling the model to use what it already has. The
+            // real ToolStart/ToolEnd already fired inside the dispatch
+            // block, so the UI still shows the genuine result; only the body
+            // the model sees on its next turn changes.
+            //
+            // Gated on size: a small body — notably a zero-hit text_search /
+            // ast_search envelope, which encodes its scope but NOT its query
+            // — is byte-identical across DISTINCT searches for different
+            // patterns, so deduping it would turn a real "absence" fact into
+            // a false "you already have this". Small results are cheap to
+            // re-inject anyway, so the guard only applies above the floor.
+            let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES {
+                let entry = result_seen
+                    .entry(result_hash)
+                    .or_insert_with(|| (name.clone(), 0));
+                entry.1 += 1;
+                if entry.1 >= REDUNDANT_RESULT_LIMIT {
+                    let first = entry.0.clone();
+                    error_result(format!(
+                        "redundant result: this `{name}` result is identical to your \
+                         earlier `{first}` result — you already have this information. \
+                         Stop re-gathering it; use what you have or take a different step."
+                    ))
+                } else {
+                    result
+                }
+            } else {
+                result
+            };
+
+            // Log this completed action so later iterations can see it was
+            // already done (Fix D). Records from the real result on the
+            // first occurrence; a deduped occurrence's `body` is an error
+            // envelope, which `record` skips. Skips errors / `_return_output`
+            // / dups internally.
+            work_ledger.record(name, args_str, &body);
+
+            tool_results.push((id.clone(), body));
+
+            // Count gathering work for the convergence nudge (Fix B). Only
+            // reached for a call that was actually dispatched (the
+            // malformed-args and repeated-call short-circuits `continue`
+            // before here), so this reflects real read/search volume.
+            if is_gathering_tool(name) {
+                *gathering_calls += 1;
+            }
+        }
+
+        tool_results
+    }
+}

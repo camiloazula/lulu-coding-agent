@@ -1,0 +1,348 @@
+use async_trait::async_trait;
+use capabilities_core::{
+    Capability, CapabilityContext, OutputVerdict, RequestEdit, ToolGate, ToolIdentity,
+};
+use model::StopReason;
+use serde_json::Value;
+
+use super::claims::{claims_code_change, claims_success, claims_zero};
+use super::ledger::{Ledger, Observation};
+use super::r11::{manifest_entry_keys, norm, r11_feedback};
+use super::result_parse::{envelope_ok, parse_bash, parse_search_hits};
+use super::spill_evidence::read_excerpt_evidence;
+use super::{truncate, GroundingCapability, GROUNDING_BLOCK, MAX_LISTED_READS, MAX_TARGET_LEN};
+
+#[async_trait]
+impl Capability for GroundingCapability {
+    fn name(&self) -> &'static str {
+        "grounding"
+    }
+
+    fn description(&self) -> &'static str {
+        "Tool-observation grounding."
+    }
+
+    fn locked(&self) -> bool {
+        true
+    }
+
+    fn instructions(&self) -> Option<String> {
+        Some(GROUNDING_BLOCK.to_string())
+    }
+
+    /// Start each turn with a clean ledger. Resetting here (not clearing in
+    /// `after_turn`) sidesteps the documented `after_turn`/`before_turn`
+    /// cancel-overlap: `before_turn` is the only writer of the reset.
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
+        // Snapshot stable manifest identities BEFORE resetting, so R11 can
+        // attribute entries to this turn even if an append prunes old lines.
+        // Best-effort: no workspace or unreadable manifest is an empty set.
+        let baseline = match capabilities_core::workspace_dirs().into_iter().next() {
+            Some(ws) => manifest_entry_keys(&ws, &ctx.session_id).await,
+            None => std::collections::HashSet::new(),
+        };
+        let mut ledger = self.lock();
+        *ledger = Ledger::default();
+        ledger.manifest_baseline = baseline;
+        ledger.session_id = ctx.session_id.to_string();
+        ledger.run_id = ctx.run_id.to_string();
+        Ok(())
+    }
+
+    /// Record the call's effective args + outcome into the ledger.
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        name: &str,
+        args: &Value,
+        result: &mut String,
+    ) {
+        let tool = ToolIdentity::parse(name);
+        let (exit, diagnostic) = if tool == Some(ToolIdentity::Bash) {
+            parse_bash(result)
+        } else {
+            (None, None)
+        };
+        let hits = tool
+            .is_some_and(ToolIdentity::is_search)
+            .then(|| parse_search_hits(result))
+            .flatten();
+        let obs = Observation {
+            tool: name.to_string(),
+            target: extract_target(tool, args),
+            ok: envelope_ok(result),
+            exit,
+            diagnostic,
+            hits,
+        };
+        let read_evidence = (tool == Some(ToolIdentity::Read) && obs.ok)
+            .then(|| read_excerpt_evidence(result))
+            .flatten()
+            .filter(|excerpts| !excerpts.is_empty())
+            .and_then(|excerpts| obs.target.as_deref().map(|path| (norm(path), excerpts)));
+        let mut ledger = self.lock();
+        ledger.record(obs);
+        if let Some((path, excerpts)) = read_evidence {
+            ledger
+                .read_excerpts
+                .entry(path)
+                .or_default()
+                .extend(excerpts);
+        }
+    }
+
+    /// R4 (edit/write read-before-edit + read-only-test ACL). Abstains
+    /// (`Proceed`) otherwise — and NEVER returns `Allow` (that would usurp the
+    /// permission capability's authorization of writable tools); first-Deny-wins
+    /// composition means a grounding `Deny` still stacks correctly with the
+    /// permission gate.
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        args: &mut Value,
+    ) -> ToolGate {
+        match ToolIdentity::parse(name) {
+            Some(tool) if tool.writes_file() => self.gate_write(tool, args),
+            _ => ToolGate::Proceed,
+        }
+    }
+
+    /// R7 (bash install slopsquat check). This can hit package registries, so
+    /// it runs in the egress phase after deterministic gates and writable-tool
+    /// approval have already succeeded.
+    async fn before_tool_egress(
+        &self,
+        _ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        args: &mut Value,
+    ) -> ToolGate {
+        match ToolIdentity::parse(name) {
+            Some(ToolIdentity::Bash) => self.gate_install(args).await,
+            _ => ToolGate::Proceed,
+        }
+    }
+
+    /// Re-inject the grounding reminder + the running read-set every iteration.
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        let reads: Vec<String> = {
+            let ledger = self.lock();
+            ledger
+                .read_paths()
+                .into_iter()
+                .take(MAX_LISTED_READS)
+                .map(str::to_string)
+                .collect()
+        };
+        let block = render_reminder(&reads);
+        if !edit.system_suffix.is_empty() {
+            edit.system_suffix.push_str("\n\n");
+        }
+        edit.system_suffix.push_str(&block);
+    }
+
+    /// R8 + R5 + R6: gate the final answer against truncation, fabricated edits,
+    /// and unverified success claims. First applicable issue wins; bounded by
+    /// the run loop's `FINISH_RETRY_LIMIT`.
+    async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
+        // R8 — the previous generation was cut off; finishing now would accept a
+        // half-written answer. Send it back to complete.
+        if ctx.stop_reason == Some(StopReason::MaxTokens) {
+            return OutputVerdict::Retry(
+                "Your previous answer was cut off at the token limit — it is incomplete. \
+                 Continue and finish it; do not claim completion until it is done."
+                    .to_string(),
+            );
+        }
+
+        let lower = output.to_ascii_lowercase();
+
+        // Snapshot what this turn observed.
+        //   - R5/R6 only fire when the model actually worked this turn, so a
+        //     pure-recall turn ("what did you change?" describing a prior turn)
+        //     isn't bounced — the ledger is reset every turn.
+        //   - `ran_bash` exempts R5: a bash turn may legitimately mutate files
+        //     (sed -i, redirects, codegen) the write/edit ledger can't see, so we
+        //     don't accuse it of a fabricated change.
+        let (did_work, wrote, ran_bash, verify) = {
+            let l = self.lock();
+            (
+                !l.observations.is_empty(),
+                l.wrote_anything(),
+                l.observations
+                    .iter()
+                    .any(|o| ToolIdentity::parse(&o.tool) == Some(ToolIdentity::Bash)),
+                l.last_verify().cloned(),
+            )
+        };
+
+        // R9 — the last verify-like command this turn did not actually execute
+        // (shell-level "command not found"/"not executable", or the dispatch
+        // never produced an exit code at all) — categorically different from a
+        // command that ran and reported a real failure. No signal must never be
+        // silently treated as a checked signal; bounce unconditionally —
+        // independent of any success claim in the prose — until either a
+        // verify-like command actually runs, or the retry budget is spent.
+        if let Some(v) = &verify {
+            if matches!(v.exit, None | Some(126 | 127)) {
+                let cmd = v.target.as_deref().unwrap_or("the verify command");
+                let code = v.exit.map_or_else(
+                    || "no exit code (dispatch failed)".to_string(),
+                    |c| c.to_string(),
+                );
+                return OutputVerdict::Retry(format!(
+                    "`{cmd}` did not actually run this turn (exit {code}) — that's a tooling \
+                     failure (command not found / not executable / dispatch error), not a real \
+                     verification result. State this as a blocker in your answer, and either \
+                     locate the correct command or run the underlying checks directly (the \
+                     language's native build/lint/test commands) before finishing."
+                ));
+            }
+        }
+
+        // R5 — worked this turn (without bash) and claims a code change, but
+        // nothing was written via the write/edit tools.
+        if did_work && !wrote && !ran_bash && claims_code_change(&lower) {
+            return OutputVerdict::Retry(
+                "You described making a code change, but no `write` or `edit` succeeded \
+                 this turn. Either apply the change with the edit/write tool now, or \
+                 correct your answer to say it has not been made yet."
+                    .to_string(),
+            );
+        }
+
+        // R6 — claims success without a passing build/test to back it.
+        if claims_success(&lower) {
+            match verify {
+                // Code WAS changed this turn but no build/test ran, yet it claims
+                // success. (Gated on an actual write, not any tool work, so
+                // read-only / docs / config turns aren't pestered for a test run.)
+                None if wrote => {
+                    return OutputVerdict::Retry(
+                        "You claimed it works / tests pass, but no build or test command \
+                         ran this turn. Run the project's test or build command and report \
+                         its exit code before finishing."
+                            .to_string(),
+                    );
+                }
+                Some(v) if v.exit != Some(0) => {
+                    let diag = v
+                        .diagnostic
+                        .as_deref()
+                        .unwrap_or("(no diagnostic captured)");
+                    let cmd = v.target.as_deref().unwrap_or("the build/test");
+                    let code = v
+                        .exit
+                        .map_or_else(|| "non-zero".to_string(), |c| c.to_string());
+                    return OutputVerdict::Retry(format!(
+                        "You claimed success, but the last build/test (`{cmd}`) exited \
+                         {code}. Fix the implementation so it passes, then re-run it and \
+                         report the exit code. Do not edit the test to make it pass.\n\n\
+                         Diagnostic:\n{diag}"
+                    ));
+                }
+                _ => {}
+            }
+        }
+
+        // R10 — claims zero/none of something a text_search/ast_search THIS TURN
+        // actually found matches for (e.g. "0 `.unwrap()` calls" right after a
+        // search for `unwrap(` returned hits). Checked sentence-by-sentence, not
+        // over the whole answer, so an unrelated "0 X" elsewhere in the same
+        // report can't be blamed on a different pattern's hits.
+        let searches: Vec<(String, usize)> = {
+            let l = self.lock();
+            l.nonzero_searches()
+                .map(|(p, h)| (p.to_string(), h))
+                .collect()
+        };
+        for (pattern, hits) in &searches {
+            if pattern.is_empty() {
+                continue;
+            }
+            let pattern_lower = pattern.to_ascii_lowercase();
+            let contradicted = lower
+                .split(['.', '\n', ';'])
+                .any(|s| s.contains(&pattern_lower) && claims_zero(s));
+            if contradicted {
+                return OutputVerdict::Retry(format!(
+                    "Your answer asserts zero/none for `{pattern}`, but a search for that \
+                     pattern this turn found {hits} hit(s). Don't report a count that \
+                     contradicts your own tool result from this turn — report the real count."
+                ));
+            }
+        }
+
+        // R11 — the answer leans on spilled output it never read: it names a
+        // spill file from this turn without a `read`, or quotes content that
+        // only exists in a spill file's unseen middle. Snapshot the ledger
+        // state first (guards are never held across an await), then do the
+        // file I/O. Abstains on any I/O trouble — R7's philosophy.
+        let (baseline, read_norm, read_excerpts, session_id, run_id) = {
+            let l = self.lock();
+            (
+                l.manifest_baseline.clone(),
+                l.read_norm.clone(),
+                l.read_excerpts.clone(),
+                l.session_id.clone(),
+                l.run_id.clone(),
+            )
+        };
+        if let Some(ws) = capabilities_core::workspace_dirs().into_iter().next() {
+            if let Some(feedback) = r11_feedback(
+                output,
+                &baseline,
+                &read_norm,
+                &read_excerpts,
+                &session_id,
+                &run_id,
+                &ws,
+            )
+            .await
+            {
+                return OutputVerdict::Retry(feedback);
+            }
+        }
+
+        OutputVerdict::Accept
+    }
+}
+
+// ── Pure helpers ─────────────────────────────────────────────────────────────
+
+/// The terse per-turn reminder appended in `before_request`, plus the running
+/// list of files read so far this turn.
+pub(super) fn render_reminder(reads: &[String]) -> String {
+    let mut block = String::from(
+        "# Grounding reminder\nBase every claim on a tool result from THIS turn; a \
+         zero result is not proof of absence; read a file before editing it; do not \
+         claim tests pass or code works without running it.",
+    );
+    if !reads.is_empty() {
+        block.push_str("\nFiles you have read this turn (safe to cite/edit): ");
+        block.push_str(&reads.join(", "));
+    }
+    block
+}
+
+/// The call's primary subject by tool, for the ledger. PATH targets are stored
+/// in full (they feed exact identity comparisons in the read-before-edit gate);
+/// only the free-form `bash` command / search pattern is length-capped.
+pub(super) fn extract_target(tool: Option<ToolIdentity>, args: &Value) -> Option<String> {
+    match tool? {
+        ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit | ToolIdentity::RepoMap => {
+            args.get("path").and_then(Value::as_str).map(str::to_string)
+        }
+        ToolIdentity::Bash => args
+            .get("command")
+            .and_then(Value::as_str)
+            .map(|s| truncate(s, MAX_TARGET_LEN)),
+        ToolIdentity::TextSearch | ToolIdentity::AstSearch => args
+            .get("pattern")
+            .and_then(Value::as_str)
+            .map(|s| truncate(s, MAX_TARGET_LEN)),
+        _ => None,
+    }
+}

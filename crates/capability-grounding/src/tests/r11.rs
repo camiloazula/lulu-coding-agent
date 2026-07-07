@@ -1,0 +1,402 @@
+use super::*;
+
+// ── R11 ──────────────────────────────────────────────────────────────
+
+pub(super) const R11_SESSION: &str = "session-r11";
+
+async fn r11_feedback(
+    output: &str,
+    baseline: &std::collections::HashSet<String>,
+    read_norm: &std::collections::HashSet<String>,
+    read_excerpts: &std::collections::HashMap<String, Vec<String>>,
+    run_id: &str,
+    workspace: &Path,
+) -> Option<String> {
+    super::r11_feedback(
+        output,
+        baseline,
+        read_norm,
+        read_excerpts,
+        R11_SESSION,
+        run_id,
+        workspace,
+    )
+    .await
+}
+
+/// A workspace with one spilled file and its manifest entry. Returns the
+/// tempdir guard and the workspace-relative spill path.
+pub(super) fn spill_workspace(
+    content: &str,
+    head: usize,
+    tail: usize,
+) -> (tempfile::TempDir, String) {
+    let dir = tempfile::TempDir::new().unwrap();
+    let rel = ".lulu/sessions/session-r11/tool-cache/call-r11.txt".to_string();
+    std::fs::create_dir_all(dir.path().join(spill::cache_subdir(R11_SESSION).unwrap())).unwrap();
+    std::fs::write(dir.path().join(&rel), content).unwrap();
+    let entry = spill::SpillEntry {
+        version: 1,
+        record_id: "record-r11".into(),
+        session_id: "session-r11".into(),
+        run_id: "run-r11".into(),
+        call_id: "call-r11".into(),
+        tool: "bash".into(),
+        path: rel.clone(),
+        total_chars: content.chars().count(),
+        head_chars: head,
+        tail_chars: tail,
+        first_line: spill::first_line(content, 120),
+    };
+    std::fs::write(
+        dir.path()
+            .join(spill::manifest_rel_path(R11_SESSION).unwrap()),
+        format!("{}\n", entry.to_line().unwrap()),
+    )
+    .unwrap();
+    (dir, rel)
+}
+
+fn no_read_evidence() -> std::collections::HashMap<String, Vec<String>> {
+    std::collections::HashMap::new()
+}
+
+#[tokio::test]
+async fn r11a_bounces_citing_an_unread_spill_path() {
+    let (ws, rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let out = format!("The full log is in {rel}; it shows the build passed.");
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let feedback = r11_feedback(
+        &out,
+        &baseline,
+        &reads,
+        &no_read_evidence(),
+        "run-r11",
+        ws.path(),
+    )
+    .await;
+    assert!(feedback.is_some(), "unread spill citation must bounce");
+    assert!(feedback.unwrap().contains(&rel));
+}
+
+#[tokio::test]
+async fn r11a_accepts_when_the_spill_was_read() {
+    let (ws, rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let out = format!("The full log is in {rel}.");
+    let read: std::collections::HashSet<String> = [norm(&rel)].into_iter().collect();
+    let baseline = std::collections::HashSet::new();
+    assert!(r11_feedback(
+        &out,
+        &baseline,
+        &read,
+        &no_read_evidence(),
+        "run-r11",
+        ws.path(),
+    )
+    .await
+    .is_none());
+}
+
+#[tokio::test]
+async fn r11_ignores_entries_before_the_turn_baseline() {
+    let (ws, rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let out = format!("See {rel} from an earlier turn.");
+    let empty = std::collections::HashSet::new();
+    let baseline = manifest_entry_keys(ws.path(), R11_SESSION).await;
+    assert!(r11_feedback(
+        &out,
+        &baseline,
+        &empty,
+        &no_read_evidence(),
+        "run-r11",
+        ws.path(),
+    )
+    .await
+    .is_none());
+}
+
+#[tokio::test]
+async fn r11_still_checks_new_entries_after_manifest_pruning() {
+    let (ws, rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    // Simulate a turn-start manifest larger than the post-prune manifest.
+    // Stable identities must still recognize the surviving entry as new.
+    let baseline: std::collections::HashSet<String> =
+        (0..300).map(|i| format!("old-record-{i}")).collect();
+    let empty = std::collections::HashSet::new();
+    let out = format!("The full log is in {rel}.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &empty,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_some(),
+        "manifest pruning must not hide a spill created this turn"
+    );
+}
+
+#[tokio::test]
+async fn r11_ignores_spills_from_an_overlapping_run() {
+    let (ws, rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let manifest = spill::manifest_rel_path(R11_SESSION).unwrap();
+    let raw = std::fs::read_to_string(ws.path().join(&manifest)).unwrap();
+    let mut entry = spill::parse_manifest(&raw).pop().unwrap();
+    entry.run_id = "other-run".into();
+    std::fs::write(
+        ws.path().join(&manifest),
+        format!("{}\n", entry.to_line().unwrap()),
+    )
+    .unwrap();
+
+    let output = format!("The full log is in {rel}.");
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    assert!(
+        r11_feedback(
+            &output,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_none(),
+        "one run must not claim another concurrent run's spill"
+    );
+}
+
+#[tokio::test]
+async fn r11b_prioritizes_the_newest_spills_when_capped() {
+    let secret = "NEWEST_SPILL_middle_quote_that_must_be_checked_0123456789";
+    let (ws, _) = spill_workspace(&"old".repeat(200), 20, 10);
+    use std::io::Write as _;
+    let manifest_path = ws
+        .path()
+        .join(spill::manifest_rel_path(R11_SESSION).unwrap());
+    for i in 1..=5 {
+        let rel = format!(".lulu/sessions/session-r11/tool-cache/call-r11-{i}.txt");
+        let content = if i == 5 {
+            format!("{}\n{secret}\n{}", "h".repeat(20), "t".repeat(10))
+        } else {
+            format!("{}\nordinary-{i}\n{}", "h".repeat(20), "t".repeat(10))
+        };
+        std::fs::write(ws.path().join(&rel), &content).unwrap();
+        let entry = spill::SpillEntry {
+            version: 1,
+            record_id: format!("record-r11-{i}"),
+            session_id: "session-r11".into(),
+            run_id: "run-r11".into(),
+            call_id: format!("call-r11-{i}"),
+            tool: "bash".into(),
+            path: rel,
+            total_chars: content.chars().count(),
+            head_chars: 20,
+            tail_chars: 10,
+            first_line: spill::first_line(&content, 120),
+        };
+        writeln!(
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&manifest_path)
+                .unwrap(),
+            "{}",
+            entry.to_line().unwrap()
+        )
+        .unwrap();
+    }
+
+    let output = format!("The newest output contains `{secret}`.");
+    assert!(
+        r11_feedback(
+            &output,
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_some(),
+        "the newest spill must remain covered when the scan is capped"
+    );
+}
+
+#[tokio::test]
+async fn r11b_bounces_a_quote_from_the_unseen_middle() {
+    // head(100) + unseen middle carrying a distinctive line + tail(50).
+    let secret = "MIDDLE_ONLY_marker_line_the_model_never_saw_0123456789";
+    let content = format!("{}\n{}\n{}", "h".repeat(100), secret, "t".repeat(50));
+    let (ws, _rel) = spill_workspace(&content, 100, 50);
+    let out = format!("The output includes `{secret}` so we are fine.");
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let feedback = r11_feedback(
+        &out,
+        &baseline,
+        &reads,
+        &no_read_evidence(),
+        "run-r11",
+        ws.path(),
+    )
+    .await;
+    assert!(feedback.is_some(), "unseen-middle quote must bounce");
+    assert!(feedback.unwrap().contains("UNSEEN middle"));
+}
+
+#[tokio::test]
+async fn r11b_accepts_quotes_from_the_visible_excerpts() {
+    let head_line = "VISIBLE_HEAD_line_the_model_did_see_abcdefghij";
+    let content = format!("{head_line}\n{}\n{}", "m".repeat(500), "t".repeat(50));
+    let head_chars = head_line.len() + 10;
+    let (ws, _rel) = spill_workspace(&content, head_chars, 50);
+    let out = format!("The output starts with `{head_line}`.");
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_none(),
+        "a quote the model actually saw must not bounce"
+    );
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_span_visible_in_any_spill_excerpt() {
+    let span = "VISIBLE_ELSEWHERE_line_the_model_did_see_0123456789";
+    let hidden_content = format!("{}\n{span}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, _rel) = spill_workspace(&hidden_content, 100, 50);
+
+    let visible_rel = ".lulu/sessions/session-r11/tool-cache/call-visible.txt";
+    let visible_content = format!("{span}\n{}", "x".repeat(500));
+    std::fs::write(ws.path().join(visible_rel), &visible_content).unwrap();
+    let visible = spill::SpillEntry {
+        version: 1,
+        record_id: "record-visible".into(),
+        session_id: "session-r11".into(),
+        run_id: "run-r11".into(),
+        call_id: "call-visible".into(),
+        tool: "bash".into(),
+        path: visible_rel.into(),
+        total_chars: visible_content.chars().count(),
+        head_chars: span.chars().count() + 1,
+        tail_chars: 50,
+        first_line: span.into(),
+    };
+    use std::io::Write as _;
+    writeln!(
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(
+                ws.path()
+                    .join(spill::manifest_rel_path(R11_SESSION).unwrap()),
+            )
+            .unwrap(),
+        "{}",
+        visible.to_line().unwrap()
+    )
+    .unwrap();
+
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let out = format!("The output includes `{span}`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_none(),
+        "visibility in one spill must win over a duplicate in another's middle"
+    );
+}
+
+#[tokio::test]
+async fn r11b_partial_read_does_not_exempt_the_whole_spill() {
+    let secret = "UNREAD_RANGE_marker_the_model_still_never_saw_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, rel) = spill_workspace(&content, 100, 50);
+    let normalized = norm(&rel);
+    let reads = [normalized.clone()].into_iter().collect();
+    let evidence = [(normalized, vec!["only the first requested line".into()])]
+        .into_iter()
+        .collect();
+    let baseline = std::collections::HashSet::new();
+    let out = format!("The output contains `{secret}`.");
+
+    assert!(
+        r11_feedback(&out, &baseline, &reads, &evidence, "run-r11", ws.path())
+            .await
+            .is_some(),
+        "reading an unrelated range must not expose the whole spill"
+    );
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_span_present_in_a_read_excerpt() {
+    let secret = "READ_RANGE_marker_the_model_actually_saw_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, rel) = spill_workspace(&content, 100, 50);
+    let normalized = norm(&rel);
+    let reads = [normalized.clone()].into_iter().collect();
+    let evidence = [(normalized, vec![secret.into()])].into_iter().collect();
+    let baseline = std::collections::HashSet::new();
+    let out = format!("The output contains `{secret}`.");
+
+    assert!(
+        r11_feedback(&out, &baseline, &reads, &evidence, "run-r11", ws.path())
+            .await
+            .is_none(),
+        "a quote returned by read is grounded"
+    );
+}
+
+#[tokio::test]
+async fn r11b_abstains_on_unmatched_quotes_and_no_manifest() {
+    // Quote matches nothing on disk → abstain (can't prove fabrication).
+    let (ws, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let out = format!(
+        "It logs `{}` at startup.",
+        "a_quote_from_somewhere_else_entirely_1234567890"
+    );
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    assert!(r11_feedback(
+        &out,
+        &baseline,
+        &reads,
+        &no_read_evidence(),
+        "run-r11",
+        ws.path(),
+    )
+    .await
+    .is_none());
+    // No manifest at all → abstain.
+    let bare = tempfile::TempDir::new().unwrap();
+    assert!(r11_feedback(
+        &out,
+        &baseline,
+        &reads,
+        &no_read_evidence(),
+        "run-r11",
+        bare.path(),
+    )
+    .await
+    .is_none());
+}

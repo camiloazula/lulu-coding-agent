@@ -181,7 +181,7 @@ mod tests {
         let value = serde_json::json!({
             "data": [
                 { "id": "small", "max_model_len": 8192 },
-                { "id": "claude", "max_input_tokens": 200000 }
+                { "id": "claude", "max_input_tokens": 200_000 }
             ]
         });
         let infos = parse_model_infos(&value);
@@ -208,7 +208,7 @@ mod tests {
                     "name": "qwen3.6:latest",
                     "model": "qwen3.6:latest",
                     "details": {
-                        "context_length": 262144,
+                        "context_length": 262_144,
                         "embedding_length": 2048
                     }
                 }
@@ -228,7 +228,7 @@ mod tests {
     fn parses_single_server_props_with_default_id() {
         let value = serde_json::json!({
             "default_generation_settings": {
-                "n_ctx": 131072
+                "n_ctx": 131_072
             }
         });
 
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn ignores_tokenizer_sentinel() {
         let value = serde_json::json!({
-            "model_max_length": 1000000000000000019884624838656_f64
+            "model_max_length": 1_000_000_000_000_000_019_884_624_838_656_f64
         });
         assert_eq!(context_window_from_value(&value), None);
     }

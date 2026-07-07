@@ -44,65 +44,9 @@ pub(crate) fn render_markdown_block(text: &str, width: u16) -> Vec<Line<'static>
     renderer.out
 }
 
-/// Targeted normalization for "decorative number" Unicode the model emits
-/// as list markers (`1️⃣ Item`, `① Item`). We only touch these specific
-/// sequences — no broad transliteration — so legitimate Unicode content
-/// (CJK names, accented letters, em-dashes, smart quotes) flows through
-/// unchanged.
-///
-/// Handled:
-///   - Keycap digits: `0️⃣`–`9️⃣` (digit + U+FE0F + U+20E3) → ASCII digit + `.`
-///   - Enclosed numerics: `①`–`⑳` (U+2460..) and `⑴`–`⒇` (U+2474..) → digit + `.`
-fn normalize_decorative_digits(text: &str) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(text.len());
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+mod text;
 
-        // Keycap sequence: digit, optional U+FE0F variation selector,
-        // then U+20E3 combining enclosing keycap.
-        if c.is_ascii_digit() {
-            let mut j = i + 1;
-            if chars.get(j) == Some(&'\u{FE0F}') {
-                j += 1;
-            }
-            if chars.get(j) == Some(&'\u{20E3}') {
-                out.push(c);
-                out.push('.');
-                i = j + 1;
-                continue;
-            }
-        }
-
-        // Circled digits 1–20 at U+2460..U+2473 → "1." .. "20."
-        if ('\u{2460}'..='\u{2473}').contains(&c) {
-            let n = (c as u32 - 0x2460) + 1;
-            let _ = write!(out, "{n}.");
-            i += 1;
-            continue;
-        }
-        // Parenthesized digits 1–20 at U+2474..U+2487 → "(1)" .. "(20)"
-        if ('\u{2474}'..='\u{2487}').contains(&c) {
-            let n = (c as u32 - 0x2474) + 1;
-            let _ = write!(out, "({n})");
-            i += 1;
-            continue;
-        }
-        // Digits with trailing period U+2488..U+249B → "1." .. "20."
-        if ('\u{2488}'..='\u{249B}').contains(&c) {
-            let n = (c as u32 - 0x2488) + 1;
-            let _ = write!(out, "{n}.");
-            i += 1;
-            continue;
-        }
-
-        out.push(c);
-        i += 1;
-    }
-    out
-}
+use text::{normalize_decorative_digits, strip_tldr_sections};
 
 struct ListState {
     ordered: bool,
@@ -481,49 +425,5 @@ fn code_style() -> Style {
     Style::default().fg(SECONDARY)
 }
 
-/// Strip TL;DR / TLDR / TL:DR tokens from the source text. Case-
-/// insensitive literal substring removal — no attempt to identify
-/// surrounding markdown structure.
-fn strip_tldr_sections(text: &str) -> String {
-    const NEEDLES: &[&str] = &["tl;dr", "tl:dr", "tldr"];
-    let bytes = text.as_bytes();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let mut matched = 0;
-        for needle in NEEDLES {
-            let nb = needle.as_bytes();
-            if i + nb.len() <= bytes.len() && bytes[i..i + nb.len()].eq_ignore_ascii_case(nb) {
-                matched = nb.len();
-                break;
-            }
-        }
-        if matched > 0 {
-            i += matched;
-        } else {
-            // Copy one UTF-8 character (handles multi-byte safely).
-            let ch_start = i;
-            let ch_end = ch_start + text[ch_start..].chars().next().map_or(1, char::len_utf8);
-            out.push_str(&text[ch_start..ch_end]);
-            i = ch_end;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strip_tldr_removes_all_case_variants() {
-        let input = "## TL;DR — what and why\n\nThe TLDR is: use tl:dr blocks.\n";
-        let out = strip_tldr_sections(input);
-        assert!(
-            !out.to_ascii_lowercase().contains("tl;dr")
-                && !out.to_ascii_lowercase().contains("tldr")
-                && !out.to_ascii_lowercase().contains("tl:dr"),
-            "TL;DR token still present:\n{out}",
-        );
-    }
-}
+mod tests;

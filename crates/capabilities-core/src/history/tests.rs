@@ -1,0 +1,178 @@
+use super::*;
+
+#[test]
+fn task_state_derives_observed_facts() {
+    let mut events = Vec::new();
+    let mut user = HistoryEvent::new("s1", "r1", 0, HistoryKind::UserRequest);
+    user.summary = Some("fix history".into());
+    events.push(user);
+    events.push(tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "read",
+        &serde_json::json!({"path":"src/lib.rs"}),
+        r#"{"summary":"FILE src/lib.rs","data":{"path":"src/lib.rs"}}"#,
+    ));
+    events.push(tool_event_from_result(
+        "s1",
+        "r1",
+        2,
+        "edit",
+        &serde_json::json!({"path":"src/lib.rs"}),
+        r#"{"summary":"edited","data":{"path":"src/lib.rs"}}"#,
+    ));
+    events.push(tool_event_from_result(
+        "s1",
+        "r1",
+        3,
+        "bash",
+        &serde_json::json!({"command":"cargo test"}),
+        r#"{"summary":"passed","data":{"command":"cargo test","exit_code":0}}"#,
+    ));
+    let state = task_state_from_events(&events);
+    assert_eq!(state.latest_user_request.as_deref(), Some("fix history"));
+    assert_eq!(state.inspected_files, vec!["src/lib.rs"]);
+    assert_eq!(state.modified_files, vec!["src/lib.rs"]);
+    assert_eq!(state.passed_commands, vec!["cargo test"]);
+    assert!(render_task_state(&state)
+        .unwrap()
+        .contains("Modified files"));
+}
+
+#[test]
+fn search_patterns_are_not_reported_as_inspected_files() {
+    let events = vec![tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "text_search",
+        &serde_json::json!({"pattern":"fn important_symbol"}),
+        r#"{"summary":"0 hits","data":{"count":0,"files_scanned":10}}"#,
+    )];
+    let state = task_state_from_events(&events);
+    assert!(state.inspected_files.is_empty());
+    assert_eq!(events[0].target.as_deref(), Some("fn important_symbol"));
+    assert_eq!(
+        lookup(&events, "file important_symbol"),
+        "No matching history events recorded."
+    );
+}
+
+#[test]
+fn cancelled_effects_only_include_the_cancelled_run() {
+    let events = vec![
+        tool_event_from_result(
+            "s1",
+            "completed-run",
+            1,
+            "edit",
+            &serde_json::json!({"path":"src/finished.rs"}),
+            r#"{"summary":"edited","data":{"path":"src/finished.rs"}}"#,
+        ),
+        HistoryEvent::new("s1", "completed-run", 2, HistoryKind::TurnCompleted),
+        tool_event_from_result(
+            "s1",
+            "cancelled-run",
+            1,
+            "write",
+            &serde_json::json!({"path":"src/partial.rs"}),
+            r#"{"summary":"wrote","data":{"path":"src/partial.rs"}}"#,
+        ),
+        HistoryEvent::new("s1", "cancelled-run", 2, HistoryKind::TurnCancelled),
+    ];
+    let state = task_state_from_events(&events);
+    assert_eq!(state.cancelled_effects, vec!["src/partial.rs"]);
+    assert_eq!(
+        state.modified_files,
+        vec!["src/finished.rs", "src/partial.rs"]
+    );
+}
+
+#[test]
+fn failed_write_or_edit_is_not_reported_as_modified() {
+    let events = vec![
+        tool_event_from_result(
+            "s1",
+            "failed-run",
+            1,
+            "edit",
+            &serde_json::json!({"path":"src/not_changed.rs"}),
+            r#"{"error":"denied"}"#,
+        ),
+        HistoryEvent::new("s1", "failed-run", 2, HistoryKind::TurnCancelled),
+    ];
+    let state = task_state_from_events(&events);
+    assert!(state.modified_files.is_empty());
+    assert!(state.cancelled_effects.is_empty());
+    assert!(
+        lookup(&events, "file src/not_changed.rs").contains("src/not_changed.rs"),
+        "failed path should remain discoverable in history lookup"
+    );
+}
+
+#[test]
+fn bash_exit_field_populates_exit_code() {
+    let events = vec![tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({"command":"cargo check"}),
+        r#"{"code":"error","summary":"exit=101","data":{"exit":101}}"#,
+    )];
+    assert_eq!(events[0].exit_code, Some(101));
+    assert!(lookup(&events, "last_failed_command").contains("cargo check"));
+}
+
+#[test]
+fn lookup_finds_last_failed_command() {
+    let events = vec![tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "bash",
+        &serde_json::json!({"command":"cargo check"}),
+        r#"{"error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
+    )];
+    assert!(lookup(&events, "last_failed_command").contains("cargo check"));
+}
+
+#[test]
+fn legacy_history_event_line_defaults_version_and_rewrites_current_shape() {
+    let legacy = r#"{"timestamp_ms":1,"session_id":"s1","run_id":"r1","step":1,"kind":"user_request","summary":"hello"}"#;
+    let parsed = parse_events(legacy, "s1");
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].version, 1);
+    let rewritten = serde_json::to_string(&parsed[0]).unwrap();
+    assert!(rewritten.contains(r#""version":1"#));
+}
+
+#[test]
+fn journal_round_trips() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    let mut event = HistoryEvent::new("session-test", "run-test", 1, HistoryKind::UserRequest);
+    event.summary = Some("hello".into());
+    append_event_nofollow(&workspace, &event).unwrap();
+    let loaded = read_events_nofollow(&workspace, "session-test").unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].summary.as_deref(), Some("hello"));
+}
+
+#[cfg(unix)]
+#[test]
+fn journal_rejects_symlinked_file_targets() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let workspace = dir.path().canonicalize().unwrap();
+    let session_dir = ensure_session_dir_nofollow(&workspace, "session-symlink").unwrap();
+    let outside = dir.path().join("outside.jsonl");
+    std::fs::write(&outside, "").unwrap();
+    symlink(outside, session_dir.join("events.jsonl")).unwrap();
+
+    let event = HistoryEvent::new("session-symlink", "run-test", 1, HistoryKind::UserRequest);
+    assert!(append_event_nofollow(&workspace, &event).is_err());
+    assert!(read_events_nofollow(&workspace, "session-symlink").is_err());
+}
