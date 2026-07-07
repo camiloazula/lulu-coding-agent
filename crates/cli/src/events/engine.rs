@@ -7,14 +7,33 @@ use serde_json::Value;
 use crate::app::App;
 use crate::turn::{ToolStatus, TurnBlock};
 
+/// Classify a settled tool result as success or failure for the status glyph.
+///
+/// A tool failure reaches the UI in one of two envelope shapes, and both must
+/// render as [`ToolStatus::Error`]:
+///   - the canonical [`capabilities_core::ToolResponse`] with `"code":"error"`
+///     (its `error`/`data` may also be present); and
+///   - the bare `{"error":"…"}` envelope the runtime emits for a handler that
+///     returned `Err` — argument-decode failures (`missing field …`), tool
+///     internals (e.g. `use_skill`'s "Unknown skill"), and permission denials
+///     (`{"error":"denied: …"}`). These carry NO `code`.
+///
+/// So the presence of a non-null top-level `error` field is itself proof of
+/// failure: a *successful* `ToolResponse` never serializes `error` (it is
+/// `skip_serializing_if = "Option::is_none"`), and `data.error` stays nested
+/// under `data`. Without this, every `Err`-path failure fell through to
+/// `Done` and showed a green check. A non-JSON body (an external plain-text
+/// tool) has no envelope and is treated as done.
 fn tool_status_from_result(result: &str) -> ToolStatus {
-    let code = serde_json::from_str::<Value>(result)
-        .ok()
-        .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_owned));
-
-    match code.as_deref() {
-        Some("error" | "denied") => ToolStatus::Error,
-        _ => ToolStatus::Done,
+    let Ok(v) = serde_json::from_str::<Value>(result) else {
+        return ToolStatus::Done;
+    };
+    let code = v.get("code").and_then(Value::as_str);
+    let has_error = v.get("error").is_some_and(|e| !e.is_null());
+    if matches!(code, Some("error" | "denied")) || has_error {
+        ToolStatus::Error
+    } else {
+        ToolStatus::Done
     }
 }
 
@@ -196,6 +215,59 @@ mod tests {
             None,
             Vec::new(),
         )
+    }
+
+    #[test]
+    fn tool_status_flags_both_error_envelope_shapes() {
+        // Canonical ToolResponse failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"error","error":"boom"}"#),
+            ToolStatus::Error,
+        );
+        // Bare {"error":...} envelope (handler Err / arg-decode) — NO code.
+        assert_eq!(
+            tool_status_from_result(
+                r#"{"error":"tool argument decode failed: missing field `path`"}"#
+            ),
+            ToolStatus::Error,
+            "a bare error envelope with no `code` must render as failed",
+        );
+        // Permission denial arrives as a bare error envelope too.
+        assert_eq!(
+            tool_status_from_result(r#"{"error":"denied: not allowed"}"#),
+            ToolStatus::Error,
+        );
+        // A legacy/explicit denied code still counts.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"denied"}"#),
+            ToolStatus::Error,
+        );
+    }
+
+    #[test]
+    fn tool_status_treats_successes_as_done() {
+        // Success envelope — no `error` field is serialized.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"ok","summary":"3 hits"}"#),
+            ToolStatus::Done,
+        );
+        // Truncated is a *successful* capped call, not a failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"truncated","data":{"n":1}}"#),
+            ToolStatus::Done,
+        );
+        // An explicit null error must not be read as a failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"ok","error":null}"#),
+            ToolStatus::Done,
+        );
+        // A nested data.error is not a top-level failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"ok","data":{"error":"inner"}}"#),
+            ToolStatus::Done,
+        );
+        // Non-JSON body (external plain-text tool) → done.
+        assert_eq!(tool_status_from_result("just some text"), ToolStatus::Done);
     }
 
     #[tokio::test]

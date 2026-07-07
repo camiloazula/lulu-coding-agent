@@ -1,6 +1,7 @@
+use capabilities_core::HistoryMaintenanceTrigger;
 use model::{Message, Part};
 use tokio::sync::mpsc;
-use tracing::{debug, warn, Instrument};
+use tracing::{warn, Instrument};
 
 use crate::{
     at_expand::expand_at_refs,
@@ -208,24 +209,26 @@ impl Engine {
             }
         }
 
-        // Proactive auto-compaction: once the recorded conversation crosses the
-        // trigger fraction of the window, summarize it now so a long session
+        // Proactive auto-maintenance: at this idle boundary (turn done), hand
+        // the recorded conversation to the compaction capability, which decides
+        // — against its own threshold — whether to compact so a long session
         // degrades gracefully instead of hitting a hard context wall on some
-        // later turn. Same machinery + Compacted event as `/compact`, and
-        // cancellable (Esc during the summary). Runs at this idle boundary (turn
-        // done), so it never wedges a turn. No-op when no compaction capability
-        // is loaded.
-        if self.should_auto_compact().await {
-            debug!("auto-compaction triggered (context over threshold)");
-            match self.run_compaction(op_rx, event_tx).await {
-                CompactOutcome::Shutdown => return TurnFlow::Shutdown,
-                CompactOutcome::Failed { reason } => {
-                    tracing::warn!(reason = %reason, "auto-compaction failed to shrink history");
-                }
-                CompactOutcome::Applied { .. }
-                | CompactOutcome::Cancelled
-                | CompactOutcome::Unavailable => {}
+        // later turn. The engine no longer owns that decision; it just calls
+        // here and commits a `Replace`. Same machinery + Compacted event as
+        // `/compact`, cancellable (Esc during the summary), and a no-op when no
+        // compaction capability is loaded or the maintainer declines.
+        match self
+            .run_history_maintenance(HistoryMaintenanceTrigger::AutoAfterTurn, op_rx, event_tx)
+            .await
+        {
+            CompactOutcome::Shutdown => return TurnFlow::Shutdown,
+            CompactOutcome::Failed { reason } => {
+                warn!(reason = %reason, "auto-compaction failed to shrink history");
             }
+            CompactOutcome::Applied { .. }
+            | CompactOutcome::Cancelled
+            | CompactOutcome::Unavailable
+            | CompactOutcome::Unchanged => {}
         }
 
         TurnFlow::Continue

@@ -1,7 +1,7 @@
 //! Integration check: the permission and compaction capabilities register and
-//! are discovered, and the compaction capability contributes a compactor. Runs
-//! in its own test binary, so registering into the process-global registry here
-//! does not affect other crates' tests.
+//! are discovered, and the compaction capability contributes a history
+//! maintainer. Runs in its own test binary, so registering into the
+//! process-global registry here does not affect other crates' tests.
 
 use capabilities_core::{discover_external, register_capability};
 
@@ -28,8 +28,8 @@ fn permission_and_compaction_capabilities_are_discovered() {
         "the thinking capability (Open, enabled by default) must be discovered; got {names:?}"
     );
     assert!(
-        caps.iter().any(|c| c.compactor().is_some()),
-        "a discovered capability must contribute a Compactor"
+        caps.iter().any(|c| c.history_maintainer().is_some()),
+        "a discovered capability must contribute a HistoryMaintainer"
     );
 
     // Boot materialization fills each capability's declared defaults into the

@@ -5,6 +5,7 @@
 
 pub mod budget;
 pub mod history;
+mod history_maintenance;
 mod hooks;
 mod registry;
 mod session_state;
@@ -14,7 +15,11 @@ mod tool_response;
 mod workspace;
 pub mod workspace_fs;
 
-pub use hooks::{Compactor, DeniedApproval, OutputVerdict, RequestEdit, ToolGate};
+pub use history_maintenance::{
+    HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
+    HistoryMaintenanceTrigger,
+};
+pub use hooks::{DeniedApproval, OutputVerdict, RequestEdit, ToolGate};
 pub use registry::{
     discover_external, discover_external_cached, discover_external_cached_with_registry,
     discover_external_with_registry, instantiate_all, instantiate_all_with_registry,
@@ -183,10 +188,17 @@ pub trait Capability: Send + Sync + 'static {
     async fn after_turn(&self, _ctx: &CapabilityContext) {}
 
     /// Edit the messages / system text / tool list sent to the model for THIS
-    /// request, through the bounded [`RequestEdit`] facade (never the durable
-    /// history). Runs before every model request, so it is re-evaluated each
-    /// iteration — the home for history compaction, per-turn prompt injection,
-    /// and per-step tool filtering. Default: no-op.
+    /// request, through the bounded [`RequestEdit`] facade — a throwaway
+    /// per-request working copy, never the durable history. Runs before every
+    /// model request, so it is re-evaluated each iteration: the home for
+    /// per-turn prompt injection, per-step tool filtering, transient
+    /// request-copy trimming, and outgoing redaction.
+    ///
+    /// Durable compaction — rewriting the *stored* conversation — is NOT done
+    /// here (edits to the working copy are discarded after the request). It goes
+    /// through the capability-owned [`Capability::history_maintainer`] API,
+    /// which the engine commits transactionally. Keeping this hook request-only
+    /// is also what makes a dry run (e.g. `/context`) safe. Default: no-op.
     async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {}
 
     /// Pure gate phase for a tool call before it is dispatched: inspect it,
@@ -257,11 +269,15 @@ pub trait Capability: Send + Sync + 'static {
         OutputVerdict::Accept
     }
 
-    /// Contribute a session-[`Compactor`] the engine installs to rewrite the
+    /// Contribute a [`HistoryMaintainer`] the engine installs to rewrite the
     /// durable conversation when it grows too long — a typed-resource
     /// contributor, exactly parallel to [`Capability::workspace_dirs`]. The
-    /// engine takes the first `Some` it finds. Default: `None`.
-    fn compactor(&self) -> Option<Arc<dyn Compactor>> {
+    /// engine takes the first `Some` it finds and drives it at safe lifecycle
+    /// points (manual `/compact`, and after a settled turn). All compaction
+    /// policy — the auto-threshold, result acceptance, failure wording, and
+    /// no-op behavior — lives in the maintainer, not the engine. Default:
+    /// `None`.
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
         None
     }
 

@@ -1,23 +1,27 @@
 //! Compaction capability — session-history compaction, as a capability.
 //!
-//! It contributes a [`capabilities_core::Compactor`] (the LLM-summary strategy
-//! with a mechanical fallback) via the [`Capability::compactor`] typed-resource
-//! contributor — exactly parallel to `workspace_dirs`. The engine installs the
-//! first `Some` it finds and drives it from the `/compact` op, supplying the
-//! current model per call. If no compaction capability is loaded, the engine
-//! reports `/compact` as unavailable; per-turn context-overflow protection is
-//! independent (it lives in the agent run loop via
-//! [`capabilities_core::budget`]).
+//! It contributes a [`capabilities_core::HistoryMaintainer`] (the LLM-summary
+//! strategy with a mechanical fallback, plus the trigger/acceptance policy) via
+//! the [`Capability::history_maintainer`] typed-resource contributor — exactly
+//! parallel to `workspace_dirs`. The engine installs the first `Some` it finds
+//! and drives it at safe lifecycle points (manual `/compact`, after a settled
+//! turn), supplying the current model per call. All compaction policy —
+//! *whether* to compact, *whether* the result is acceptable, and the failure
+//! wording — lives in the `maintainer` module's `CompactionMaintainer`, not the
+//! engine. If no compaction capability is loaded, the engine reports `/compact`
+//! as unavailable; per-turn context-overflow protection is independent (it
+//! lives in the agent run loop via [`capabilities_core::budget`]).
 
 mod compact;
 mod compactor;
-
-pub use compactor::LlmSummaryCompactor;
+mod maintainer;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, Compactor};
+use capabilities_core::{Capability, HistoryMaintainer};
+
+use crate::maintainer::CompactionMaintainer;
 
 /// The session-compaction capability.
 pub struct CompactionCapability;
@@ -32,10 +36,11 @@ impl Capability for CompactionCapability {
         "Conversation compaction."
     }
 
-    /// Contribute the LLM-summary compaction strategy. The engine installs the
-    /// first capability that returns `Some`.
-    fn compactor(&self) -> Option<Arc<dyn Compactor>> {
-        Some(Arc::new(LlmSummaryCompactor))
+    /// Contribute the history-maintenance strategy. The engine installs the
+    /// first capability that returns `Some` and drives it at safe lifecycle
+    /// points; all compaction policy lives in the maintainer.
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+        Some(Arc::new(CompactionMaintainer))
     }
 }
 

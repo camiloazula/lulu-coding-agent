@@ -172,20 +172,24 @@ pub(super) enum TurnFlow {
     Shutdown,
 }
 
-/// Result of a compaction run (shared by the manual `/compact` op and the
-/// proactive auto-compaction trigger).
+/// Result of a history-maintenance run (shared by the manual `/compact` op and
+/// the after-turn auto trigger). The engine maps the capability's
+/// [`capabilities_core::HistoryMaintenanceOutcome`] plus its own
+/// cancel/shutdown control flow onto these.
 pub(super) enum CompactOutcome {
     /// Compaction landed; history shrank from `before` to `after` messages.
     Applied { before: usize, after: usize },
+    /// The maintainer declined to change history — below its auto-threshold,
+    /// too short, or a genuine no-op. Not an error; history is untouched.
+    Unchanged,
     /// A `Cancel` arrived mid-compaction; history is untouched.
     Cancelled,
     /// A `Shutdown` arrived mid-compaction; the caller must end the run loop.
     Shutdown,
-    /// No compaction capability is loaded.
+    /// No compaction capability is loaded (there is no maintainer to ask).
     Unavailable,
-    /// The compactor returned but didn't actually shrink the history (empty
-    /// output or `len() >= before`); history is left untouched rather than
-    /// risking a wipe or an immediate re-compaction loop on the next
-    /// over-threshold check.
+    /// The maintainer attempted a pass but the result was unacceptable (it
+    /// didn't shrink, or would have wiped the conversation). History is left
+    /// untouched. `reason` is the maintainer's own wording, surfaced verbatim.
     Failed { reason: String },
 }

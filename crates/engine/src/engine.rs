@@ -261,9 +261,24 @@ impl Engine {
                 }
 
                 EngineOp::Compact { reply } => {
-                    match self.run_compaction(&mut op_rx, &event_tx).await {
+                    match self
+                        .run_history_maintenance(
+                            capabilities_core::HistoryMaintenanceTrigger::Manual,
+                            &mut op_rx,
+                            &event_tx,
+                        )
+                        .await
+                    {
                         CompactOutcome::Applied { before, after } => {
                             let _ = reply.send(Ok((before, after)));
+                        }
+                        CompactOutcome::Unchanged => {
+                            // Nothing to compact — the conversation is already
+                            // compact. Report the unchanged size rather than an
+                            // error (the maintainer declined; that's not a
+                            // failure).
+                            let n = self.messages.len();
+                            let _ = reply.send(Ok((n, n)));
                         }
                         CompactOutcome::Cancelled => {
                             let _ = reply.send(Err("compaction cancelled".into()));

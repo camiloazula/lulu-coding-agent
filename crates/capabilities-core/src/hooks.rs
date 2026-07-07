@@ -7,10 +7,8 @@
 //! at fixed points in a turn (see the `Capability` trait docs). Each is
 //! defaulted to a no-op so existing capabilities are unaffected.
 
-use std::sync::Arc;
-
 use async_trait::async_trait;
-use model::{ApprovalDecision, ApprovalProvider, Message, Model, ToolDef};
+use model::{ApprovalDecision, ApprovalProvider, Message, ToolDef};
 use serde_json::Value;
 
 /// Bounded edit surface handed to [`crate::Capability::before_request`]. It
@@ -18,10 +16,12 @@ use serde_json::Value;
 /// for *this* request only — never a raw `CompletionRequest` — so a capability
 /// can trim/redact history, inject per-turn guidance, or filter tools. The run
 /// loop applies the edits to a per-request working copy; the durable
-/// conversation is untouched. Capability authors are still responsible for
-/// preserving provider transcript invariants (roles and `ToolCall` /
-/// `ToolResult` pairing); the run loop validates the working copy before
-/// serialization and repairs only mechanically obvious orphaned tool halves.
+/// conversation is untouched. (Durable compaction goes through
+/// [`crate::HistoryMaintainer`], not this facade.) Capability authors are still
+/// responsible for preserving provider transcript invariants (roles and
+/// `ToolCall` / `ToolResult` pairing); the run loop validates the working copy
+/// before serialization and repairs only mechanically obvious orphaned tool
+/// halves.
 pub struct RequestEdit<'a> {
     /// The messages for this request (a working copy). Trim or redact in place.
     pub messages: &'a mut Vec<Message>,
@@ -66,22 +66,6 @@ pub enum OutputVerdict {
     /// feedback message. Bounded by a per-run budget in the run loop so a
     /// capability cannot loop the turn forever.
     Retry(String),
-}
-
-/// Session-compaction strategy. A capability contributes one via
-/// [`crate::Capability::compactor`] and the engine installs it (parallel to
-/// the [`crate::Capability::workspace_dirs`] contributor) to rewrite the
-/// durable conversation when it grows too long. Lives here, rather than in the
-/// engine, so both the engine and the compaction capability can name it without
-/// a dependency cycle.
-#[async_trait]
-pub trait Compactor: Send + Sync {
-    /// Compact a conversation, using `model` for any summarization. Returns the
-    /// same messages (no-op) or a strictly shorter sequence that preserves the
-    /// recent tail and valid tool pairing. The model is supplied per call (not
-    /// held by the compactor) so the engine can pass the current model without
-    /// rebuilding the strategy on a model swap.
-    async fn compact(&self, messages: Vec<Message>, model: Arc<dyn Model>) -> Vec<Message>;
 }
 
 /// Fail-safe placeholder approval channel: denies every request. Used as the

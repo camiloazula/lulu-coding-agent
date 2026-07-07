@@ -3,7 +3,6 @@
 use std::sync::{Arc, PoisonError};
 
 use agent::{build_agent, AgentBundle};
-use capabilities_core::Compactor;
 use model::Message;
 use tokio::sync::mpsc;
 

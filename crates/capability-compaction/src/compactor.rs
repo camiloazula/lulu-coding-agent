@@ -8,21 +8,20 @@
 //!   words). On model failure or no-shrinkage, falls back to the mechanical
 //!   version so the engine still makes progress when the API is flaky.
 //!
-//! The strategy implements [`capabilities_core::Compactor`]; the engine obtains
-//! it via the [`crate::CompactionCapability::compactor`] contributor and drives
-//! it from the `/compact` slash op, supplying the current model per call.
+//! This is the low-level *strategy*: it turns a conversation into a shorter one
+//! (or returns it unchanged). The trigger and result-acceptance policy live one
+//! level up in [`crate::maintainer::CompactionMaintainer`], which the engine
+//! drives through the [`capabilities_core::HistoryMaintainer`] contract.
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use capabilities_core::Compactor;
 use model::{CompletionRequest, Message, Model};
 use tracing::{warn, Instrument};
 
 use crate::compact::compact as mechanical_compact;
 
-/// LLM-backed compactor. Calls the supplied model to produce a concise prose
-/// summary of the head of the conversation, then returns a
+/// LLM-backed compaction strategy. Calls the supplied model to produce a concise
+/// prose summary of the head of the conversation, then returns a
 /// `[user(prompt), assistant_text(summary)] + tail` shape — the same envelope
 /// the mechanical compactor produces.
 ///
@@ -31,9 +30,9 @@ use crate::compact::compact as mechanical_compact;
 ///   - the model returns empty text,
 ///   - the summarised result wouldn't actually shrink the history.
 ///
-/// Stateless: the model is supplied per call (see [`Compactor::compact`]), so
-/// the engine never has to rebuild the strategy on a `/model` swap.
-pub struct LlmSummaryCompactor;
+/// Stateless: the model is supplied per call (see [`Self::compact`]), so the
+/// engine never has to rebuild the strategy on a `/model` swap.
+pub(crate) struct LlmSummaryCompactor;
 
 /// Threshold below which the LLM compactor doesn't even try — too few messages
 /// to summarise meaningfully, and the mechanical version already passes them
@@ -67,9 +66,17 @@ re-doing the work. Output the summary text only — no preamble, no commentary, 
 JSON.\
 ";
 
-#[async_trait]
-impl Compactor for LlmSummaryCompactor {
-    async fn compact(&self, messages: Vec<Message>, model: Arc<dyn Model>) -> Vec<Message> {
+impl LlmSummaryCompactor {
+    /// Summarize `messages` using `model`, returning a shorter conversation or
+    /// the input unchanged (too short to summarize, or the summary wouldn't
+    /// shrink it). Never returns an empty conversation. Its caller
+    /// ([`crate::maintainer::CompactionMaintainer`]) owns the accept/reject
+    /// decision on the result.
+    pub(crate) async fn compact(
+        &self,
+        messages: Vec<Message>,
+        model: Arc<dyn Model>,
+    ) -> Vec<Message> {
         // Don't even try for trivially short histories.
         if messages.len() < LLM_MIN_MESSAGES {
             return messages;

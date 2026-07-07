@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use capabilities_core::Compactor;
+use capabilities_core::{
+    HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
+    HistoryMaintenanceTrigger,
+};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -12,107 +15,132 @@ use super::{
 };
 
 impl Engine {
-    /// The compaction strategy contributed by a loaded capability (the first
-    /// one to return `Some`), or `None` if no compaction capability is active.
-    /// The model is supplied per call, so this needs no rebuild on a model
-    /// swap. Returns a fresh handle each call (cheap — the strategy is
-    /// stateless); only the rare `/compact` op reads it.
-    fn compactor(&self) -> Option<Arc<dyn Compactor>> {
+    /// The history-maintenance strategy contributed by a loaded capability (the
+    /// first one to return `Some`), or `None` if no compaction capability is
+    /// active. Returns a fresh handle each call (cheap — the strategy is
+    /// stateless); only compaction reads it.
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
         self.bundle
             .capabilities()
             .iter()
-            .find_map(|c| c.compactor())
+            .find_map(|c| c.history_maintainer())
     }
 
-    /// Whether the recorded conversation has grown past the auto-compaction
-    /// trigger fraction of the context window. Sized off the same next-turn
-    /// request shape as the `/context` gauge, so the gauge's "Autocompact
-    /// buffer" reserve line is exactly the boundary this crosses.
-    pub(super) async fn should_auto_compact(&self) -> bool {
-        let ladder = capabilities_core::budget::BudgetLadder::new(self.context_window());
-        if !ladder.is_bounded() {
-            return false;
-        }
-        let used = self.breakdown().await.used_tokens;
-        used > ladder.compact_trigger
-    }
-
-    /// Run one compaction: snapshot the history, drive the capability's
-    /// [`Compactor`] (multiplexed against `op_rx` so `Cancel` / `Shutdown` /
-    /// `ContextReport` stay live during the multi-second summary), and on success
-    /// replace `self.messages` + emit [`EngineEvent::Compacted`]. Shared by the
-    /// manual `/compact` op and the proactive auto-compaction trigger. The
-    /// history is only mutated if the summary actually lands, so a cancel /
-    /// shutdown leaves it exactly as it was.
-    pub(super) async fn run_compaction(
+    /// Run one history-maintenance pass for `trigger`.
+    ///
+    /// The engine is a pure orchestrator + transaction boundary here: it finds
+    /// the contributed [`HistoryMaintainer`], hands it a read-only snapshot plus
+    /// a [`HistoryMaintenanceContext`], and drives it multiplexed against
+    /// `op_rx` so `Cancel` / `Shutdown` / `ContextReport` stay live during a
+    /// multi-second summary. EVERY policy decision — whether an auto trigger is
+    /// over threshold, whether the rewritten history is acceptable, the wording
+    /// of a failure, and no-op behavior — lives in the maintainer. On
+    /// [`HistoryMaintenanceOutcome::Replace`] the engine refuses an empty result
+    /// (a transaction-boundary integrity guard, not shrink policy), then
+    /// atomically replaces `self.messages`, emits [`EngineEvent::Compacted`],
+    /// refreshes the gauge, and persists the session.
+    ///
+    /// `self.messages` is cloned (not moved) so a cancel/shutdown, a declined
+    /// pass, or a failure leaves durable history exactly as it was — nothing is
+    /// mutated until a `Replace` lands. Shared by the manual `/compact` op
+    /// ([`HistoryMaintenanceTrigger::Manual`]) and the after-turn auto trigger
+    /// ([`HistoryMaintenanceTrigger::AutoAfterTurn`]).
+    pub(super) async fn run_history_maintenance(
         &mut self,
+        trigger: HistoryMaintenanceTrigger,
         op_rx: &mut mpsc::Receiver<EngineOp>,
         event_tx: &mpsc::Sender<EngineEvent>,
     ) -> CompactOutcome {
-        let before = self.messages.len();
-        let before_tokens = model::estimate::history_tokens(&self.messages);
-
-        // The compaction strategy is contributed by a capability; if none is
-        // loaded, compaction is unavailable (per-turn overflow protection is
-        // independent — it lives in the agent loop).
-        let Some(compactor) = self.compactor() else {
+        // No compaction capability loaded → nothing can maintain history. This
+        // is a structural fact (there is no maintainer to ask), not a policy
+        // decision.
+        let Some(maintainer) = self.history_maintainer() else {
             return CompactOutcome::Unavailable;
         };
 
+        // The threshold decision now belongs to the maintainer, so the engine
+        // builds the context + snapshot unconditionally and lets the maintainer
+        // return `Unchanged` when a pass isn't warranted. That is deliberate:
+        // the old `should_auto_compact` gate is gone precisely because it *was*
+        // policy. The cost is one request-shaped `breakdown()` plus a history
+        // clone per pass even when the maintainer declines — bounded by, and
+        // dwarfed by, the per-turn history work already on this idle boundary
+        // (the gauge's own `breakdown()` and the full `save_session`), so it is
+        // an accepted trade for keeping compaction policy in one place.
+        let before = self.messages.len();
+        let ctx = HistoryMaintenanceContext {
+            trigger,
+            session_id: Arc::from(self.session_id.as_deref().unwrap_or("")),
+            model: self.bundle.agent.model().clone(),
+            context_window: self.context_window(),
+            // The same request-shaped estimate the `/context` gauge shows; the
+            // maintainer measures its auto-threshold against this.
+            used_tokens: self.breakdown().await.used_tokens,
+        };
+
         // Clone (not `mem::take`) so `self.messages` stays intact for a
-        // read-only ContextReport and for a clean cancel/shutdown — nothing is
-        // mutated until the summary lands. `compactor`/`model`/`snapshot` are
-        // owned locals; `compact_fut` borrows them, not `self`, so `self` is
-        // free for the busy-op arm. The model is passed per call, so the engine
-        // never rebuilds the strategy on a model swap.
-        let model = self.bundle.agent.model().clone();
+        // read-only ContextReport and for a clean cancel/shutdown. The future
+        // borrows these owned locals (`ctx`, `maintainer`, `snapshot`), not
+        // `self`, so `self` is free for the busy-op arm.
         let snapshot = self.messages.clone();
-        let compact_fut = compactor.compact(snapshot, model);
+        let maintain_fut = maintainer.maintain(&ctx, snapshot);
 
         const BUSY: &str = "engine busy: finish or cancel the current compaction first";
-        let new_messages = match self.multiplex_busy(op_rx, compact_fut, BUSY).await {
-            BusyResult::Completed(msgs) => msgs,
+        let outcome = match self.multiplex_busy(op_rx, maintain_fut, BUSY).await {
+            BusyResult::Completed(outcome) => outcome,
             BusyResult::Cancelled => return CompactOutcome::Cancelled,
             BusyResult::Shutdown => return CompactOutcome::Shutdown,
         };
 
-        let after_tokens = model::estimate::history_tokens(&new_messages);
-        if new_messages.is_empty() || after_tokens >= before_tokens {
-            return CompactOutcome::Failed {
-                reason: format!(
-                    "compactor did not shrink estimated history tokens \
-                     ({before_tokens} in, {after_tokens} out; {before} messages in, \
-                     {} out); history left unchanged",
-                    new_messages.len(),
-                ),
-            };
-        }
-
-        self.messages = new_messages;
-        let after = self.messages.len();
-        let _ = event_tx
-            .send(EngineEvent::Compacted { before, after })
-            .await;
-        self.emit_context_usage(event_tx).await;
-        // Compaction changes the durable session just as much as a settled
-        // chat turn. Persist it immediately so a restart cannot resurrect the
-        // pre-compaction transcript. This also covers manual `/compact`.
-        if let Some(session_id) = self.session_id.as_deref() {
-            let cwd = capabilities_core::workspace_dirs()
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| std::path::PathBuf::from("."));
-            if let Err(error) = sessions::save_session(
-                &self.messages,
-                &self.bundle.model_name,
-                &cwd.to_string_lossy(),
-                Some(session_id),
-            )
-            .await
-            {
-                warn!(session.id = %session_id, %error, "failed to persist compacted session");
+        match outcome {
+            HistoryMaintenanceOutcome::Unchanged => CompactOutcome::Unchanged,
+            HistoryMaintenanceOutcome::Unavailable => CompactOutcome::Unavailable,
+            HistoryMaintenanceOutcome::Failed(reason) => CompactOutcome::Failed { reason },
+            HistoryMaintenanceOutcome::Replace(new_messages) => {
+                // Transaction-boundary integrity guard — NOT shrink policy (the
+                // maintainer owns that). Never commit/persist a wiped
+                // conversation, even if a maintainer is buggy.
+                if new_messages.is_empty() {
+                    return CompactOutcome::Failed {
+                        reason: "history maintenance returned an empty conversation; \
+                                 history left unchanged"
+                            .to_string(),
+                    };
+                }
+                self.messages = new_messages;
+                let after = self.messages.len();
+                let _ = event_tx
+                    .send(EngineEvent::Compacted { before, after })
+                    .await;
+                self.emit_context_usage(event_tx).await;
+                self.persist_maintained_session().await;
+                CompactOutcome::Applied { before, after }
             }
         }
-        CompactOutcome::Applied { before, after }
+    }
+
+    /// Persist the durable session right after a committed history-maintenance
+    /// pass, so a restart cannot resurrect the pre-compaction transcript. Shared
+    /// by manual `/compact` and the after-turn auto trigger. Best-effort: a save
+    /// failure is logged, not surfaced (the in-memory history is already
+    /// updated and the next settled turn will persist again).
+    async fn persist_maintained_session(&self) {
+        let Some(session_id) = self.session_id.as_deref() else {
+            return;
+        };
+        let cwd = capabilities_core::workspace_dirs()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        if let Err(error) = sessions::save_session(
+            &self.messages,
+            &self.bundle.model_name,
+            &cwd.to_string_lossy(),
+            Some(session_id),
+        )
+        .await
+        {
+            warn!(session.id = %session_id, %error, "failed to persist compacted session");
+        }
     }
 }
