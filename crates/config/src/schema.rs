@@ -1,7 +1,20 @@
 use model::Provider;
-use secrecy::{ExposeSecret, SecretString};
-use serde::{Deserialize, Serialize, Serializer};
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+mod logger;
+mod provider;
+mod redacted_debug;
+mod telemetry;
+mod telemetry_compat;
+
+pub use logger::LoggerSettings;
+pub use provider::ProviderConfig;
+pub use redacted_debug::is_secret_key;
+pub use telemetry::TelemetrySettings;
+
+use telemetry_compat::de_telemetry_compat;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CapabilityEntry {
@@ -24,173 +37,11 @@ impl Default for CapabilityEntry {
     }
 }
 
-/// The effective default log level when none is configured. A tracing filter
-/// directive (`off` | `error` | `warn` | `info` | `debug` | `trace`).
-pub(crate) const DEFAULT_LOG_LEVEL: &str = "info";
-
-/// Daily-rotating file logger settings. Governs the JSON log file at
-/// `~/.lulu/logs/lulu.log`. The `level` is a tracing filter directive
-/// (`off` | `error` | `warn` | `info` | `debug` | `trace`).
-///
-/// Every field is `Option`: `None` means "unset" and is *omitted* from the
-/// serialized TOML/YAML (so the file stays minimal), while the effective value
-/// is folded in at read time via the accessors ([`Self::enabled`] /
-/// [`Self::level`]). Keeping the unset/set distinction explicit is what lets
-/// the config merge treat a project overlay that re-asserts a value equal to a
-/// default as a real override rather than silently dropping it.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct LoggerSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<String>,
-}
-
-impl LoggerSettings {
-    /// Effective "logger on" flag — defaults to `true` when unset.
-    #[must_use]
-    pub fn enabled(&self) -> bool {
-        self.enabled.unwrap_or(true)
-    }
-
-    /// Effective tracing level — defaults to [`DEFAULT_LOG_LEVEL`] when unset.
-    #[must_use]
-    pub fn level(&self) -> &str {
-        self.level.as_deref().unwrap_or(DEFAULT_LOG_LEVEL)
-    }
-}
-
-/// `OpenTelemetry` span-export settings. Unlike the logger this has no
-/// level — span export is all-or-nothing (`enabled`). `capture_payloads`
-/// controls whether raw prompt/completion text is attached to spans.
-///
-/// `endpoint` and `experiment_id` have **no default** — there is no
-/// canonical OTLP sink, so the user supplies both via the `/telemetry`
-/// command. `experiment_id` is sent as the `x-mlflow-experiment-id` HTTP
-/// header; `MLflow`'s OTLP endpoint replies 403 without it. Export only
-/// happens when `enabled` is true *and* `endpoint` is non-empty.
-///
-/// Every field is `Option`: `None` means "unset" and is *omitted* from the
-/// serialized config (keeping the file minimal), while the effective value is
-/// folded in at read time via the accessors. This explicit unset/set split is
-/// what lets the config merge honor a project overlay that re-asserts a value
-/// equal to a default (e.g. `enabled: true` to override a global `false`)
-/// instead of silently dropping it.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct TelemetrySettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub experiment_id: Option<String>,
-    /// Attach raw prompt/completion text to exported spans. Off by default:
-    /// payloads can carry secrets and user data, so capturing them to an
-    /// external OTLP sink must be an explicit opt-in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capture_payloads: Option<bool>,
-}
-
-impl TelemetrySettings {
-    /// Effective "span export on" flag — defaults to `true` when unset.
-    #[must_use]
-    pub fn enabled(&self) -> bool {
-        self.enabled.unwrap_or(true)
-    }
-
-    /// Effective OTLP endpoint — empty string when unset (no canonical sink).
-    #[must_use]
-    pub fn endpoint(&self) -> &str {
-        self.endpoint.as_deref().unwrap_or("")
-    }
-
-    /// Effective `MLflow` experiment id — empty string when unset.
-    #[must_use]
-    pub fn experiment_id(&self) -> &str {
-        self.experiment_id.as_deref().unwrap_or("")
-    }
-
-    /// Effective payload-capture flag — defaults to `false` (opt-in) when unset.
-    #[must_use]
-    pub fn capture_payloads(&self) -> bool {
-        self.capture_payloads.unwrap_or(false)
-    }
-}
-
-mod telemetry_compat;
-
-use telemetry_compat::de_telemetry_compat;
-
 /// Effective per-provider reasoning effort when none is configured. Read inside
 /// the crate via [`Config::thinking_effort`]; the `thinking` capability
 /// materializes the same value per provider into its config slot. `low` is the
 /// floor both providers accept.
 pub(crate) const DEFAULT_THINKING: &str = "low";
-
-/// A provider's config: credentials, endpoint, the strict-tools toggle, and the
-/// models it knows (each model carries its own [`model::ModelSettings`]).
-/// Replaces the old loose `HashMap<String, Value>` provider blob.
-#[derive(Clone, Default, Serialize, Deserialize)]
-pub struct ProviderConfig {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_secret_string_option"
-    )]
-    pub api_key: Option<SecretString>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub constrain_tools: Option<bool>,
-    /// Extra JSON fields merged verbatim into each chat-completions request body
-    /// (`OpenAI` provider only). The escape hatch for endpoint-specific knobs lulu
-    /// doesn't model — most importantly **grammar/JSON-schema-constrained
-    /// decoding** on a local server (e.g. `vLLM` `{"guided_decoding_backend": ...}`
-    /// or a `llama.cpp` `{"response_format": {...}}`/`grammar`), the strongest
-    /// lever for stopping malformed tool calls on weak local models. Opt-in:
-    /// absent = nothing added, so cloud endpoints never see an unknown field that
-    /// 400s. User-supplied keys override lulu's computed body fields.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub extra_body: Option<serde_json::Map<String, serde_json::Value>>,
-    /// Per-model settings, keyed by bare model name (no `provider:` prefix).
-    #[serde(default)]
-    pub models: HashMap<String, model::ModelSettings>,
-}
-
-#[allow(
-    clippy::ref_option,
-    reason = "serde serialize_with hooks receive a reference to the field value"
-)]
-fn serialize_secret_string_option<S>(
-    value: &Option<SecretString>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    // Config files are the intended persistence boundary for provider
-    // credentials and are written owner-only (0600) by `save_config_to_path`.
-    // `secrecy` deliberately withholds a blanket Serialize impl, so this field
-    // exposes the secret only for that explicit on-disk representation.
-    value
-        .as_ref()
-        .map(ExposeSecret::expose_secret)
-        .serialize(serializer)
-}
-
-/// Hand-written so a provider's `api_key` is never printed verbatim (Config's
-/// Debug lands in tracing events / panic messages).
-impl std::fmt::Debug for ProviderConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ProviderConfig")
-            .field("api_key", &self.api_key.as_ref().map(|_| "***"))
-            .field("base_url", &self.base_url)
-            .field("constrain_tools", &self.constrain_tools)
-            .field("extra_body", &self.extra_body)
-            .field("models", &self.models)
-            .finish()
-    }
-}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -223,10 +74,6 @@ pub struct Config {
     #[serde(default)]
     pub system_prompt: Option<String>,
 }
-
-mod redacted_debug;
-
-pub use redacted_debug::is_secret_key;
 
 /// `Debug` for `Config` is hand-written (not derived) so provider
 /// credentials are redacted. The derived impl would print `api_key`

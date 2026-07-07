@@ -9,27 +9,31 @@ use anyhow::Result;
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 use engine::{EngineEvent, EngineOp};
 use model::{Message, Part, Role};
-use ratatui::{backend::CrosstermBackend, layout::Rect};
+use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::runtime::terminal::Terminal;
 use crate::scrollback::{flush_pending, reflow_now};
-use crate::slash::{sys_msg, SlashAction};
+use crate::slash::SlashAction;
 use crate::tui;
 
+mod config_reload;
 #[path = "engine.rs"]
 pub(crate) mod engine_events;
 pub(crate) mod key_action;
 pub(crate) mod keys;
 pub(crate) mod pending_reply;
 pub(crate) mod submit;
+mod viewport;
 
+use config_reload::maybe_reload_config;
 use engine_events::handle_engine_event;
 use key_action::dispatch_key_action;
 use keys::handle_key;
 use pending_reply::handle_pending_reply;
 use submit::handle_submit;
+use viewport::{resize_viewport, schedule_reflow_if_needed};
 
 /// Upper bound on how long we block the run loop waiting for an engine
 /// reply to a config round-trip (SetModel/ReloadConfig). The
@@ -327,166 +331,6 @@ pub(crate) async fn run_loop(
         flush_pending(terminal, app)?;
         terminal.draw(|f| tui::render(app, f))?;
     }
-}
-
-/// Sample the terminal's current size, record it on the reflow
-/// scheduler, and arm a pending rebuild when the width changed (or the
-/// height grew enough to expose rows the previous wrapping never
-/// covered). Called on every resize event so a continuous drag coalesces
-/// into a single rebuild at the final size — `ReflowState::schedule`
-/// always pushes the deadline forward to "now + debounce".
-fn schedule_reflow_if_needed(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    app: &mut App,
-) -> io::Result<()> {
-    let size = terminal.size()?;
-    let observation = app.reflow.note_width(size.width);
-    if observation.initialized {
-        // First-ever sample. There's nothing emitted at a different
-        // width to rebuild, and the scheduler has already pinned
-        // `last_reflow_width` to this value.
-        return Ok(());
-    }
-    if !observation.changed && !app.reflow.reflow_needed_for_width(size.width) {
-        return Ok(());
-    }
-    if app.is_streaming {
-        // A reflow that races a streaming turn could push the partial
-        // markdown into scrollback at the wrong width. Mark stream-time
-        // so the stream-end path forces one final pass once the
-        // finalized blocks have landed in `transcript_cells`.
-        app.reflow.mark_stream_time();
-    }
-    app.reflow.schedule(Some(size.width));
-    Ok(())
-}
-
-/// Compute the desired inline-viewport height for this frame and pick a y.
-///
-/// Anchor rule: **keep the current top** whenever the chrome still fits
-/// in the new screen. The chrome floats right below the conversation
-/// because `insert_before` advances `viewport.y` by exactly the number
-/// of rows it pushes above the viewport — so the input sits where the
-/// last emitted history line left it, not pinned to the screen edge.
-///
-/// Only when the top would push the chrome off-screen do we anchor to
-/// the bottom (shrink case). Growing the screen leaves the chrome at
-/// its current `y` even if that's now mid-screen; the user can see the
-/// blank rows below if they want a roomier prompt, and any subsequent
-/// `insert_before` will fill that space naturally.
-///
-/// Terminal-screen resizes route through `reanchor_for_resize`, which
-/// wipes everything from the higher of the two viewport tops down to
-/// the fresh screen bottom and forces a full repaint. Stable-screen
-/// viewport changes go through `set_viewport_area`, which invalidates
-/// the previous buffer on every actual rect change so leftover chrome
-/// rules from a prior position can't survive as ghosts.
-fn resize_viewport(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    app: &App,
-) -> io::Result<()> {
-    let prev_screen = terminal.last_known_screen_size();
-    let screen = terminal.size()?;
-    let screen_changed = screen != prev_screen;
-    let h = desired_chrome_height(app, screen.width)
-        .min(screen.height)
-        .max(1);
-    let current = terminal.viewport_area();
-    let top = current.y;
-    let y = if top.saturating_add(h) <= screen.height {
-        top
-    } else {
-        screen.height.saturating_sub(h)
-    };
-    let area = Rect::new(0, y, screen.width, h);
-    if screen_changed {
-        terminal.reanchor_for_resize(area)?;
-    } else {
-        terminal.set_viewport_area(area);
-    }
-    Ok(())
-}
-
-fn desired_chrome_height(app: &App, width: u16) -> u16 {
-    // Single source of truth for chrome math — `tui::render` reads the
-    // same struct to lay out chunks inside the viewport we size here. The
-    // composer's height depends on how many visual rows it soft-wraps to at
-    // this width, so the viewport grows/shrinks in lock-step with the input.
-    tui::compute_chrome(app, tui::input::visual_row_count(app, width)).total
-}
-
-/// Poll the user-global config file's mtime; on advance, reload from
-/// disk and ship the fresh config to the engine. This is the "external
-/// editor" half of the TUI↔YAML sync — the TUI half already pushes via
-/// `PanelAction::ReloadConfig` on every save it makes itself.
-///
-/// Bug-shaped detail: TUI-initiated saves also bump the mtime, which
-/// would cause a redundant rebuild every time the user toggles a
-/// setting. TUI saves flush the single writer and call `record_config_mtime`,
-/// so this watcher usually sees a baseline that already matches.
-async fn maybe_reload_config(
-    app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
-    pending_tx: &pending_reply::PendingReplySender,
-) {
-    let path = config::user_config_path();
-    let Some(current) = crate::app::file_mtime(&path) else {
-        return;
-    };
-    let baseline = app.config_mtime;
-    if baseline == Some(current) {
-        return;
-    }
-    // Seed the baseline on first observation without firing a reload —
-    // otherwise launching against a pre-existing config file would
-    // trigger an immediate bundle rebuild for no reason.
-    if baseline.is_none() {
-        app.config_mtime = Some(current);
-        return;
-    }
-    app.config_mtime = Some(current);
-    // `try_load_config_pair` reads several files synchronously (global +
-    // project YAML, SYSTEM_INSTRUCTIONS.md / SYSTEM_PROMPT.md) and returns
-    // both views from that one pass, so the merged and global snapshots can't
-    // straddle a concurrent write. Run it on the blocking pool so the
-    // multi-file read doesn't stall the reactor — and every other UI/engine
-    // event multiplexed onto this loop — while the disk is slow (M6).
-    let Ok(loaded) = tokio::task::spawn_blocking(config::try_load_config_pair).await else {
-        // The blocking task only fails if it panics; skip this reload cycle.
-        return;
-    };
-    let loaded = match loaded {
-        Ok(loaded) => loaded,
-        Err(error) => {
-            // The error names the offending file (global vs project config).
-            sys_msg(app, format!("Config reload skipped: {error}."));
-            return;
-        }
-    };
-    // Semantic guard on top of parse-strictness: an empty or gutted file is
-    // still VALID yaml (every field is optional), and hot-swapping it would
-    // silently drop every configured provider — the running engine then 401s
-    // with "no API key". Keep the working in-memory config instead; a restart
-    // (or re-adding a provider) accepts the file if the wipe was deliberate.
-    if !app.config.providers.is_empty() && loaded.merged.providers.is_empty() {
-        sys_msg(
-            app,
-            format!(
-                "Config reload skipped: {} would remove every configured provider; \
-                 keeping the current config (restart lulu to accept it).",
-                config::user_config_path().display()
-            ),
-        );
-        return;
-    }
-    let fresh = loaded.merged;
-    app.config = std::sync::Arc::new(fresh.clone());
-    app.global_config = std::sync::Arc::new(loaded.global);
-    // Refresh live capability state now that `app.config` points at the
-    // freshly loaded file. `model_name` is resynced from the engine's reload
-    // reply.
-    app.resync_from_config();
-    pending_reply::start_config_reload(app, op_tx, pending_tx, fresh, true).await;
 }
 
 #[cfg(test)]

@@ -1,0 +1,37 @@
+use serde::{Deserialize, Serialize};
+
+/// The effective default log level when none is configured. A tracing filter
+/// directive (`off` | `error` | `warn` | `info` | `debug` | `trace`).
+pub(crate) const DEFAULT_LOG_LEVEL: &str = "info";
+
+/// Daily-rotating file logger settings. Governs the JSON log file at
+/// `~/.lulu/logs/lulu.log`. The `level` is a tracing filter directive
+/// (`off` | `error` | `warn` | `info` | `debug` | `trace`).
+///
+/// Every field is `Option`: `None` means "unset" and is *omitted* from the
+/// serialized TOML/YAML (so the file stays minimal), while the effective value
+/// is folded in at read time via the accessors ([`Self::enabled`] /
+/// [`Self::level`]). Keeping the unset/set distinction explicit is what lets
+/// the config merge treat a project overlay that re-asserts a value equal to a
+/// default as a real override rather than silently dropping it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LoggerSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+}
+
+impl LoggerSettings {
+    /// Effective "logger on" flag - defaults to `true` when unset.
+    #[must_use]
+    pub fn enabled(&self) -> bool {
+        self.enabled.unwrap_or(true)
+    }
+
+    /// Effective tracing level - defaults to [`DEFAULT_LOG_LEVEL`] when unset.
+    #[must_use]
+    pub fn level(&self) -> &str {
+        self.level.as_deref().unwrap_or(DEFAULT_LOG_LEVEL)
+    }
+}
