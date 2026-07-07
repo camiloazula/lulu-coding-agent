@@ -118,10 +118,11 @@ result this turn shows it. If you have not verified something, say you are unsur
 file — do NOT assert or quote what the omitted middle says; `read` the spill path \
 first.";
 
-// ── Ledger ───────────────────────────────────────────────────────────────────
+// ── Capability ───────────────────────────────────────────────────────────────
 
-/// One observed tool call this run — the ledger's atom.
-#[derive(Clone, Debug)]
+/// The grounding capability. Holds the turn-scoped [`Ledger`] behind a `Mutex`
+/// (locked only for the brief, await-free spans of a hook) and a lazily-built
+/// HTTP client for the R7 package-existence checks.
 pub struct GroundingCapability {
     ledger: Arc<Mutex<Ledger>>,
     /// Client for registry existence lookups (R7), built on first actual use

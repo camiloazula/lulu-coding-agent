@@ -2,6 +2,7 @@ use super::claims::is_verify_command;
 use super::r11::norm;
 use capabilities_core::ToolIdentity;
 
+/// One observed tool call this run — the ledger's atom.
 #[derive(Clone, Debug)]
 pub(super) struct Observation {
     /// Tool name (`read`, `write`, `edit`, `bash`, `text_search`, …).
