@@ -1,0 +1,368 @@
+use super::*;
+use config::Config;
+use std::sync::Arc;
+
+#[tokio::test]
+async fn cleanup_tracker_wait_remains_owned_after_waiter_cancellation() {
+    let tracker = AsyncCleanupTracker::default();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let cleanup_started = started.clone();
+    let cleanup_release = release.clone();
+    tracker.spawn(async move {
+        cleanup_started.notify_one();
+        cleanup_release.notified().await;
+    });
+    started.notified().await;
+
+    let first_waiter_tracker = tracker.clone();
+    let first_waiter = tokio::spawn(async move { first_waiter_tracker.wait().await });
+    tokio::task::yield_now().await;
+    first_waiter.abort();
+    let _ = first_waiter.await;
+
+    let mut replacement_wait = Box::pin(tracker.wait());
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(25), &mut replacement_wait)
+            .await
+            .is_err(),
+        "cancelling one waiter must not release the tracked cleanup"
+    );
+    release.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(1), replacement_wait)
+        .await
+        .expect("replacement waiter observes cleanup completion");
+}
+
+struct CfgCap;
+impl Capability for CfgCap {
+    fn name(&self) -> &'static str {
+        "cfgcap-test"
+    }
+    fn default_config(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        m.insert("k".into(), serde_json::Value::String("v".into()));
+        m.insert("k2".into(), serde_json::Value::String("d2".into()));
+        m
+    }
+}
+
+struct MandatoryCap;
+impl Capability for MandatoryCap {
+    fn name(&self) -> &'static str {
+        "mandatory-cap-test"
+    }
+    fn kind(&self) -> CapabilityKind {
+        CapabilityKind::Mandatory
+    }
+}
+
+#[test]
+fn materialize_fills_missing_keys_without_overwriting() {
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| Arc::new(CfgCap) as Arc<dyn Capability>);
+    let mut cfg = Config::default();
+    // Pre-set one key; materialize must keep it and add the missing one.
+    cfg.capabilities
+        .entry("cfgcap-test".into())
+        .or_default()
+        .configurations
+        .insert("k".into(), serde_json::Value::String("user".into()));
+
+    // First pass adds the missing key -> dirty; a second pass is a no-op.
+    assert!(
+        materialize_defaults_with_registry(&mut cfg, &registry),
+        "added a key -> dirty"
+    );
+    assert!(
+        !materialize_defaults_with_registry(&mut cfg, &registry),
+        "nothing left to add -> not dirty"
+    );
+
+    let conf = &cfg.capabilities["cfgcap-test"].configurations;
+    assert_eq!(conf["k"], serde_json::json!("user"), "user value preserved");
+    assert_eq!(
+        conf["k2"],
+        serde_json::json!("d2"),
+        "missing default filled"
+    );
+}
+
+#[test]
+fn mandatory_capability_survives_master_and_per_capability_disable() {
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| Arc::new(MandatoryCap) as Arc<dyn Capability>);
+    let mut cfg = Config {
+        capabilities_active: Some(false),
+        ..Config::default()
+    };
+    cfg.capabilities
+        .entry("mandatory-cap-test".into())
+        .or_default()
+        .enabled = false;
+
+    let discovered = discover_external_with_registry(&cfg, &registry);
+    assert!(
+        discovered
+            .iter()
+            .any(|cap| cap.name() == "mandatory-cap-test"),
+        "mandatory capabilities must not be disabled by /capabilities or the master switch"
+    );
+}
+
+#[test]
+fn duplicate_capability_names_are_deduped_first_wins() {
+    struct DupCap(&'static str);
+    impl Capability for DupCap {
+        fn name(&self) -> &'static str {
+            "duplicate-test-cap"
+        }
+        fn description(&self) -> &'static str {
+            self.0
+        }
+    }
+
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| {
+        Arc::new(DupCap("first")) as Arc<dyn Capability>
+    });
+    register_capability_in(&registry, |_| {
+        Arc::new(DupCap("second")) as Arc<dyn Capability>
+    });
+
+    let discovered = discover_external_with_registry(&Config::default(), &registry);
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].name(), "duplicate-test-cap");
+    assert_eq!(discovered[0].description(), "first");
+}
+
+#[test]
+fn scoped_registries_do_not_see_each_others_capabilities() {
+    struct NamedCap(&'static str);
+    impl Capability for NamedCap {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+    }
+
+    let left = Registry::new();
+    let right = Registry::new();
+    register_capability_in(&left, |_| {
+        Arc::new(NamedCap("left-cap")) as Arc<dyn Capability>
+    });
+    register_capability_in(&right, |_| {
+        Arc::new(NamedCap("right-cap")) as Arc<dyn Capability>
+    });
+
+    let left_caps = discover_external_with_registry(&Config::default(), &left);
+    let right_caps = discover_external_with_registry(&Config::default(), &right);
+
+    assert_eq!(left_caps.len(), 1);
+    assert_eq!(left_caps[0].name(), "left-cap");
+    assert_eq!(right_caps.len(), 1);
+    assert_eq!(right_caps[0].name(), "right-cap");
+}
+
+#[test]
+fn unknown_configured_slot_pick_leaves_slot_unfilled() {
+    struct IoCap(&'static str);
+    impl Capability for IoCap {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("io")
+        }
+    }
+
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| {
+        Arc::new(IoCap("local-io")) as Arc<dyn Capability>
+    });
+    let mut cfg = Config::default();
+    cfg.set_capability_slot("io", "remote-io-typo");
+
+    let discovered = discover_external_with_registry(&cfg, &registry);
+    assert!(
+        discovered.iter().all(|cap| cap.name() != "local-io"),
+        "a configured-but-unknown io slot pick must not fall back to local io"
+    );
+    assert!(discovered.is_empty(), "the io slot should be left unfilled");
+}
+
+#[test]
+fn missing_slot_pick_uses_first_registered_enabled_default() {
+    struct IoCap(&'static str);
+    impl Capability for IoCap {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("io")
+        }
+    }
+
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| {
+        Arc::new(IoCap("local-io-default")) as Arc<dyn Capability>
+    });
+    register_capability_in(&registry, |_| {
+        Arc::new(IoCap("remote-io")) as Arc<dyn Capability>
+    });
+
+    let discovered = discover_external_with_registry(&Config::default(), &registry);
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].name(), "local-io-default");
+}
+
+#[test]
+fn disabled_configured_slot_pick_leaves_slot_unfilled() {
+    struct IoCap;
+    impl Capability for IoCap {
+        fn name(&self) -> &'static str {
+            "local-io"
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("io")
+        }
+    }
+
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| Arc::new(IoCap) as Arc<dyn Capability>);
+    let mut cfg = Config::default();
+    cfg.set_capability_slot("io", "local-io");
+    cfg.capabilities
+        .entry("local-io".into())
+        .or_default()
+        .enabled = false;
+
+    let discovered = discover_external_with_registry(&cfg, &registry);
+    assert!(
+        discovered.is_empty(),
+        "disabled Slot capabilities are not loaded"
+    );
+
+    let statuses = capability_statuses_with_registry(&cfg, &registry);
+    let status = &statuses[0];
+    assert!(!status.enabled());
+    assert!(!status.selected());
+    assert!(!status.active());
+}
+
+#[test]
+fn status_projection_uses_first_enabled_slot_candidate_only_without_a_pick() {
+    struct SlotCap(&'static str);
+    impl Capability for SlotCap {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("choice")
+        }
+    }
+
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| {
+        Arc::new(SlotCap("first")) as Arc<dyn Capability>
+    });
+    register_capability_in(&registry, |_| {
+        Arc::new(SlotCap("second")) as Arc<dyn Capability>
+    });
+    let statuses = capability_statuses_with_registry(&Config::default(), &registry);
+
+    assert!(statuses[0].enabled());
+    assert!(statuses[0].selected());
+    assert!(statuses[0].active());
+    assert!(statuses[1].enabled());
+    assert!(!statuses[1].selected());
+    assert!(!statuses[1].active());
+}
+
+#[test]
+fn typed_settings_supply_defaults_and_normalize_values() {
+    const SETTINGS: &[CapabilitySetting] = &[
+        CapabilitySetting::text("api_key", "API key", "", true),
+        CapabilitySetting::positive_integer("max_results", "Max results", 10),
+    ];
+    struct SettingsCap;
+    impl Capability for SettingsCap {
+        fn name(&self) -> &'static str {
+            "settings-cap"
+        }
+        fn settings(&self) -> &'static [CapabilitySetting] {
+            SETTINGS
+        }
+    }
+
+    let defaults = SettingsCap.default_config();
+    assert_eq!(defaults["api_key"], serde_json::json!(""));
+    assert_eq!(defaults["max_results"], serde_json::json!(10));
+    assert!(SETTINGS[0].sensitive());
+    assert_eq!(
+        SETTINGS[1].value_text(&serde_json::json!("12")),
+        Some("12".to_string())
+    );
+    assert_eq!(SETTINGS[1].normalize_input("0"), None);
+    assert_eq!(
+        SETTINGS[1].normalize_input(" 15 "),
+        Some(serde_json::json!(15))
+    );
+}
+
+#[test]
+fn locked_open_capability_survives_disable() {
+    struct LockedOpenCap;
+    impl Capability for LockedOpenCap {
+        fn name(&self) -> &'static str {
+            "locked-open"
+        }
+        fn locked(&self) -> bool {
+            true
+        }
+    }
+
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| {
+        Arc::new(LockedOpenCap) as Arc<dyn Capability>
+    });
+    let mut cfg = Config::default();
+    cfg.capabilities
+        .entry("locked-open".into())
+        .or_default()
+        .enabled = false;
+
+    let discovered = discover_external_with_registry(&cfg, &registry);
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].name(), "locked-open");
+}
+
+#[test]
+fn locked_slot_capability_survives_disable() {
+    struct LockedSlotCap;
+    impl Capability for LockedSlotCap {
+        fn name(&self) -> &'static str {
+            "locked-slot"
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("locked")
+        }
+        fn locked(&self) -> bool {
+            true
+        }
+    }
+
+    let registry = Registry::new();
+    register_capability_in(&registry, |_| {
+        Arc::new(LockedSlotCap) as Arc<dyn Capability>
+    });
+    let mut cfg = Config::default();
+    cfg.set_capability_slot("locked", "locked-slot");
+    cfg.capabilities
+        .entry("locked-slot".into())
+        .or_default()
+        .enabled = false;
+
+    let discovered = discover_external_with_registry(&cfg, &registry);
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].name(), "locked-slot");
+}

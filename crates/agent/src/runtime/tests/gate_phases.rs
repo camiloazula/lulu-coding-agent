@@ -1,0 +1,290 @@
+use super::*;
+
+#[tokio::test]
+async fn pure_gate_deny_skips_interactive_and_egress_phases() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct PureDenyCap;
+
+    #[async_trait::async_trait]
+    impl Capability for PureDenyCap {
+        fn name(&self) -> &'static str {
+            "pure-deny"
+        }
+
+        async fn before_tool(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            ToolGate::Deny("blocked in pure phase".to_string())
+        }
+    }
+
+    struct CountingPhaseCap {
+        interactive: Arc<AtomicUsize>,
+        egress: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl Capability for CountingPhaseCap {
+        fn name(&self) -> &'static str {
+            "counting-phase"
+        }
+
+        async fn before_tool_interactive(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.interactive.fetch_add(1, Ordering::SeqCst);
+            ToolGate::Allow
+        }
+
+        async fn before_tool_egress(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.egress.fetch_add(1, Ordering::SeqCst);
+            ToolGate::Proceed
+        }
+    }
+
+    let interactive = Arc::new(AtomicUsize::new(0));
+    let egress = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(HookMutex::new(None));
+    let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(recording_tool(seen.clone()))
+            .capabilities(vec![
+                Arc::new(CountingPhaseCap {
+                    interactive: interactive.clone(),
+                    egress: egress.clone(),
+                }),
+                Arc::new(PureDenyCap),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+
+    assert!(seen.lock().expect("seen lock").is_none());
+    assert_eq!(
+        interactive.load(Ordering::SeqCst),
+        0,
+        "pure denial must preempt user-facing approval"
+    );
+    assert_eq!(
+        egress.load(Ordering::SeqCst),
+        0,
+        "pure denial must preempt egress checks"
+    );
+}
+
+#[tokio::test]
+async fn interactive_deny_skips_egress_phase() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct InteractiveDenyCap {
+        calls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl Capability for InteractiveDenyCap {
+        fn name(&self) -> &'static str {
+            "interactive-deny"
+        }
+
+        async fn before_tool_interactive(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            ToolGate::Deny("blocked in interactive phase".to_string())
+        }
+    }
+
+    struct EgressCap {
+        calls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl Capability for EgressCap {
+        fn name(&self) -> &'static str {
+            "egress"
+        }
+
+        async fn before_tool_egress(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            ToolGate::Proceed
+        }
+    }
+
+    let interactive = Arc::new(AtomicUsize::new(0));
+    let egress = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(HookMutex::new(None));
+    let seen_for_tool = seen.clone();
+    let writable = Tool::from_def(
+        ToolDef::new(
+            "do_it",
+            "does it",
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        move |_ctx: CapabilityContext, args: serde_json::Value| {
+            let seen = seen_for_tool.clone();
+            async move {
+                *seen.lock().expect("seen lock") = Some(args);
+                Ok::<String, String>("{}".to_string())
+            }
+        },
+    );
+    let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(writable)
+            .capabilities(vec![
+                Arc::new(EgressCap {
+                    calls: egress.clone(),
+                }),
+                Arc::new(InteractiveDenyCap {
+                    calls: interactive.clone(),
+                }),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+
+    assert_eq!(interactive.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        egress.load(Ordering::SeqCst),
+        0,
+        "egress must not run after an interactive denial"
+    );
+    assert!(seen.lock().expect("seen lock").is_none());
+}
+
+#[tokio::test]
+async fn gate_phases_are_grouped_before_capability_order_advances_phase() {
+    struct LogPhaseCap {
+        name: &'static str,
+        log: Arc<HookMutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Capability for LogPhaseCap {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        async fn before_tool(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.log
+                .lock()
+                .expect("phase log")
+                .push(format!("pure:{}", self.name));
+            ToolGate::Proceed
+        }
+
+        async fn before_tool_interactive(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.log
+                .lock()
+                .expect("phase log")
+                .push(format!("interactive:{}", self.name));
+            ToolGate::Allow
+        }
+
+        async fn before_tool_egress(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.log
+                .lock()
+                .expect("phase log")
+                .push(format!("egress:{}", self.name));
+            ToolGate::Proceed
+        }
+    }
+
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let seen = Arc::new(HookMutex::new(None));
+    let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(recording_tool(seen))
+            .capabilities(vec![
+                Arc::new(LogPhaseCap {
+                    name: "b",
+                    log: log.clone(),
+                }),
+                Arc::new(LogPhaseCap {
+                    name: "a",
+                    log: log.clone(),
+                }),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+
+    assert_eq!(
+        *log.lock().expect("phase log"),
+        vec![
+            "pure:b",
+            "pure:a",
+            "interactive:b",
+            "interactive:a",
+            "egress:b",
+            "egress:a",
+        ]
+    );
+}

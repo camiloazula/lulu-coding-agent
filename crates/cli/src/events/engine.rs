@@ -1,0 +1,387 @@
+//! Engine event handler — extends the active block, finalises tool calls,
+//! captures stats/errors/stalls.
+
+use engine::{EngineErrorSource, EngineEvent};
+use serde_json::Value;
+
+use crate::app::App;
+use crate::turn::{ToolStatus, TurnBlock};
+
+/// The status glyph for a settled tool result: failure → [`ToolStatus::Error`],
+/// otherwise [`ToolStatus::Done`]. The failure classification (both envelope
+/// shapes, incl. the bare `{"error":…}` handler-`Err` form) is the shared
+/// [`capabilities_core::is_error_result`], so the TUI and the ACP frontend can't
+/// drift on what counts as a failed tool.
+fn tool_status_from_result(result: &str) -> ToolStatus {
+    if capabilities_core::is_error_result(result) {
+        ToolStatus::Error
+    } else {
+        ToolStatus::Done
+    }
+}
+
+pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
+    if app.turn.suppress_engine_events_until_session_cleared {
+        match ev {
+            EngineEvent::SessionCleared => {
+                app.turn.suppress_engine_events_until_session_cleared = false;
+                app.finish_stream();
+                app.session_id = None;
+            }
+            EngineEvent::SlashCommandsUpdated { commands } => {
+                app.settings.slash_commands = commands;
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    match ev {
+        // Stream deltas: extend the active block, or finalize the previous
+        // one and open a fresh block of the correct kind. The boundary flush
+        // is what makes earlier content visibly flow into scrollback as soon
+        // as the model switches mode (e.g. thinking → text).
+        EngineEvent::TextDelta { data } => app.append_text(&data),
+        EngineEvent::ThinkingDelta { data } => app.append_thinking(&data),
+
+        // Tool calls are their own block — each gets its own scrollback row.
+        // We don't try to group consecutive tools; they each flush as ToolEnd
+        // fires, so the user sees tools land in real time.
+        EngineEvent::ToolStart {
+            name,
+            args,
+            call_id,
+        } => {
+            app.flush_active();
+            app.turn.tool_started_at = Some(std::time::Instant::now());
+            app.conversation.active_block = Some(TurnBlock::ToolCall {
+                call_id,
+                name,
+                args,
+                status: ToolStatus::Running,
+                result: None,
+                elapsed_ms: None,
+            });
+        }
+        EngineEvent::ToolEnd { call_id, result } => {
+            // Consume the per-call start instant BEFORE borrowing
+            // `active_block` mutably below — otherwise the take() would
+            // overlap the field borrow held by the `if let` bindings.
+            let elapsed_ms = app
+                .turn
+                .tool_started_at
+                .take()
+                .map(|start| start.elapsed().as_millis() as u64);
+            // Most of the time the active block IS this tool call (serial
+            // tool execution). Update + flush.
+            let mut handled = false;
+            if let Some(TurnBlock::ToolCall {
+                call_id: cid,
+                status,
+                result: r,
+                elapsed_ms: block_elapsed,
+                ..
+            }) = &mut app.conversation.active_block
+            {
+                if *cid == call_id {
+                    *status = tool_status_from_result(&result);
+                    *r = Some(result.clone());
+                    *block_elapsed = elapsed_ms;
+                    app.flush_active();
+                    handled = true;
+                }
+            }
+            // Edge case: tool already moved out of active (e.g. an interim
+            // text delta opened a new block before ToolEnd arrived). Synthesize
+            // a finalized ToolCall block so the result still lands.
+            if !handled {
+                app.flush_active();
+                app.conversation.pending_blocks.push(TurnBlock::ToolCall {
+                    call_id,
+                    name: String::new(),
+                    args: Value::Null,
+                    status: tool_status_from_result(&result),
+                    result: Some(result),
+                    elapsed_ms,
+                });
+            }
+        }
+
+        // Mid-stream cumulative token counts. We just stash them on
+        // App; the Working bar reads them each frame to render the
+        // same `Xs - ↑in ↓out tokens` shape as the end-of-turn stats
+        // line. Providers that don't ship incremental usage simply
+        // skip this and the counts stay 0 until `Done`.
+        EngineEvent::UsageUpdate {
+            input_tokens,
+            output_tokens,
+        } => {
+            app.turn.stream_in_tokens = input_tokens;
+            app.turn.stream_out_tokens = output_tokens;
+        }
+
+        // Model-output boundary: flush the answer and append stats immediately,
+        // but keep the engine busy state set until `TurnIdle` confirms trailing
+        // persistence/history maintenance has settled.
+        EngineEvent::Done {
+            input_tokens,
+            output_tokens,
+        } => {
+            app.flush_active();
+            let elapsed = app
+                .turn
+                .stream_start
+                .map_or(0, |s| s.elapsed().as_millis() as u64);
+            if input_tokens > 0 || output_tokens > 0 || elapsed > 0 {
+                app.conversation.pending_blocks.push(TurnBlock::Stats {
+                    in_tok: input_tokens,
+                    out_tok: output_tokens,
+                    elapsed_ms: elapsed,
+                });
+            }
+            app.turn.turn_output_done = true;
+        }
+
+        EngineEvent::TurnIdle => {
+            app.finish_stream();
+        }
+
+        EngineEvent::Error { message, source } => {
+            app.flush_active();
+            // A user-initiated cancel arrives on this channel too, but it's not
+            // a failure: it closes the turn with the `✗ cancelled` footer, in
+            // place of the stats row, rather than an error or a system note.
+            if source == EngineErrorSource::Cancel {
+                app.conversation.pending_blocks.push(TurnBlock::Cancelled);
+            } else {
+                app.conversation
+                    .pending_blocks
+                    .push(TurnBlock::Error { text: message });
+            }
+            app.finish_stream();
+        }
+
+        EngineEvent::Compacted { before, after } => {
+            app.flush_active();
+            // Same outcome as a manual `/compact`, so the same row, with the
+            // trigger in the value column.
+            crate::slash::command_output(
+                app,
+                "compact",
+                Some("auto"),
+                crate::panels::CommandResultTone::Success,
+                format!("Compacted: {before} -> {after} messages."),
+            );
+        }
+        EngineEvent::ContextUsage {
+            used_tokens,
+            window_tokens,
+        } => {
+            app.turn.context_used_tokens = used_tokens;
+            app.turn.context_window_tokens = window_tokens;
+        }
+        EngineEvent::SlashCommandsUpdated { commands } => {
+            app.settings.slash_commands = commands;
+            app.composer.palette_idx = 0;
+        }
+        EngineEvent::SessionSaved { session_id } => {
+            app.session_id = Some(session_id);
+        }
+        EngineEvent::SessionCleared => {
+            app.session_id = None;
+        }
+
+        // Interactive approval request. Stash the prompt on App; the TUI
+        // renders the y/n overlay and the key handler fires back an
+        // EngineOp::ApprovalResponse once the user answers.
+        EngineEvent::ApprovalRequest {
+            approval_id,
+            tool_name,
+            args,
+            // `call_id` correlates the prompt with a specific tool call; the TUI
+            // renders one prompt at a time and doesn't need it.
+            ..
+        } => {
+            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+                approval_id,
+                tool_name,
+                args,
+            });
+        }
+    }
+}
+
+/// Settle the UI when the engine task exits without a terminal event. The run
+/// loop disables the closed receiver after calling this once, so the user sees
+/// one typed failure instead of an endless Working row (or a hot loop on
+/// `recv() -> None`).
+pub(crate) fn handle_engine_disconnect(app: &mut App) {
+    app.flush_active();
+    app.turn.suppress_engine_events_until_session_cleared = false;
+    app.turn.approval_prompt = None;
+    app.turn.pending_user_msgs.clear();
+    app.conversation.pending_blocks.push(TurnBlock::Error {
+        text: "The engine stopped unexpectedly. Exit and restart lulu.".to_string(),
+    });
+    app.finish_stream();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn test_app() -> App {
+        App::new(
+            Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
+            Arc::new(config::Config::default()),
+            Arc::new(config::Config::default()),
+            None,
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn tool_status_flags_both_error_envelope_shapes() {
+        // Canonical ToolResponse failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"error","error":"boom"}"#),
+            ToolStatus::Error,
+        );
+        // Bare {"error":...} envelope (handler Err / arg-decode) — NO code.
+        assert_eq!(
+            tool_status_from_result(
+                r#"{"error":"tool argument decode failed: missing field `path`"}"#
+            ),
+            ToolStatus::Error,
+            "a bare error envelope with no `code` must render as failed",
+        );
+        // Permission denial arrives as a bare error envelope too.
+        assert_eq!(
+            tool_status_from_result(r#"{"error":"denied: not allowed"}"#),
+            ToolStatus::Error,
+        );
+        // A legacy/explicit denied code still counts.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"denied"}"#),
+            ToolStatus::Error,
+        );
+    }
+
+    #[test]
+    fn tool_status_treats_successes_as_done() {
+        // Success envelope — no `error` field is serialized.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"ok","summary":"3 hits"}"#),
+            ToolStatus::Done,
+        );
+        // Truncated is a *successful* capped call, not a failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"truncated","data":{"n":1}}"#),
+            ToolStatus::Done,
+        );
+        // An explicit null error must not be read as a failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"ok","error":null}"#),
+            ToolStatus::Done,
+        );
+        // A nested data.error is not a top-level failure.
+        assert_eq!(
+            tool_status_from_result(r#"{"code":"ok","data":{"error":"inner"}}"#),
+            ToolStatus::Done,
+        );
+        // Non-JSON body (external plain-text tool) → done.
+        assert_eq!(tool_status_from_result("just some text"), ToolStatus::Done);
+    }
+
+    #[tokio::test]
+    async fn done_renders_output_but_queue_waits_for_turn_idle() {
+        let mut app = test_app();
+        app.start_stream();
+        app.append_text("answer");
+
+        handle_engine_event(
+            &mut app,
+            EngineEvent::Done {
+                input_tokens: 2,
+                output_tokens: 1,
+            },
+        )
+        .await;
+
+        assert!(app.turn.is_streaming);
+        assert!(app.turn.turn_output_done);
+        assert!(matches!(
+            app.conversation.pending_blocks.first(),
+            Some(TurnBlock::Text { text }) if text == "answer"
+        ));
+
+        handle_engine_event(&mut app, EngineEvent::TurnIdle).await;
+        assert!(!app.turn.is_streaming);
+        assert!(!app.turn.turn_output_done);
+    }
+
+    #[tokio::test]
+    async fn clear_suppression_ignores_old_turn_events_until_session_cleared() {
+        let mut app = test_app();
+        app.start_stream();
+        app.turn.suppress_engine_events_until_session_cleared = true;
+
+        handle_engine_event(
+            &mut app,
+            EngineEvent::TextDelta {
+                data: "old answer".to_string(),
+            },
+        )
+        .await;
+        handle_engine_event(
+            &mut app,
+            EngineEvent::Done {
+                input_tokens: 10,
+                output_tokens: 5,
+            },
+        )
+        .await;
+        handle_engine_event(
+            &mut app,
+            EngineEvent::SessionSaved {
+                session_id: "old-session".to_string(),
+            },
+        )
+        .await;
+
+        assert!(app.turn.suppress_engine_events_until_session_cleared);
+        assert!(app.turn.is_streaming);
+        assert!(app.conversation.active_block.is_none());
+        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.session_id.is_none());
+
+        handle_engine_event(&mut app, EngineEvent::SessionCleared).await;
+
+        assert!(!app.turn.suppress_engine_events_until_session_cleared);
+        assert!(!app.turn.is_streaming);
+        assert!(app.session_id.is_none());
+    }
+
+    #[test]
+    fn engine_disconnect_settles_stream_and_discards_unrunnable_queue() {
+        let mut app = test_app();
+        app.start_stream();
+        app.append_text("partial answer");
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: "queued".to_string(),
+                images: Vec::new(),
+            });
+
+        handle_engine_disconnect(&mut app);
+
+        assert!(!app.turn.is_streaming);
+        assert!(app.turn.pending_user_msgs.is_empty());
+        assert!(matches!(
+            app.conversation.pending_blocks.last(),
+            Some(TurnBlock::Error { text }) if text.contains("stopped unexpectedly")
+        ));
+    }
+}

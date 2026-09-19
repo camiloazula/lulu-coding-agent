@@ -1,0 +1,1045 @@
+#![allow(dead_code)]
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use agent::{build_agent, AgentBundle};
+use model::{Message, ModelRef, Provider};
+use tokio::sync::mpsc;
+
+use super::*;
+use crate::engine::support::{build_main_agent_options, BusyDisposition, CompactOutcome, TurnFlow};
+use crate::turn::TurnOutcome;
+
+// A real bundle built offline: `build_agent` only constructs a provider
+// client (no network) and discovers the built-in capabilities, so this is
+// a fast, deterministic way to get an `Engine` for the busy-op tests.
+fn test_engine() -> Engine {
+    let bundle = build_agent(build_main_agent_options(
+        Some("openai:test-model".parse().unwrap()),
+        config::Config::default(),
+        None,
+    ))
+    .expect("valid test bundle");
+    Engine::new(bundle)
+}
+
+/// An engine whose model reports the given context window — set via the
+/// per-model `context_window` config (there's no runtime override anymore).
+fn test_engine_with_window(window: usize) -> Engine {
+    test_engine_with_window_and_registry(window, None)
+}
+
+fn test_engine_with_window_and_registry(
+    window: usize,
+    registry: Option<Arc<capabilities_core::Registry>>,
+) -> Engine {
+    let mut cfg = config::Config::default();
+    cfg.set_model_settings(
+        &"openai:test-model".parse().unwrap(),
+        model::ModelSettings {
+            context_window: Some(window),
+            ..model::ModelSettings::default()
+        },
+    );
+    let mut opts = build_main_agent_options(Some("openai:test-model".parse().unwrap()), cfg, None);
+    opts.registry = registry;
+    let bundle = build_agent(opts).expect("valid test bundle");
+    Engine::new(bundle)
+}
+
+struct TextModel {
+    text: String,
+    context_window: usize,
+}
+
+struct PendingModel;
+
+#[async_trait::async_trait]
+impl model::Model for PendingModel {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "pending-test-model"
+    }
+
+    async fn complete(
+        &self,
+        _req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        std::future::pending().await
+    }
+
+    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        Box::pin(futures::stream::pending())
+    }
+}
+
+#[async_trait::async_trait]
+impl model::Model for TextModel {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "text-test-model"
+    }
+
+    fn context_window_tokens(&self) -> usize {
+        self.context_window
+    }
+
+    async fn complete(
+        &self,
+        _req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        Ok(model::CompletionResponse {
+            message: Message::assistant_text(self.text.clone()),
+            usage: model::Usage::default(),
+            stop_reason: model::StopReason::EndTurn,
+        })
+    }
+
+    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        let events = vec![
+            Ok(model::StreamEvent::TextDelta(self.text.clone())),
+            Ok(model::StreamEvent::Done {
+                usage: model::Usage::default(),
+                stop: Some(model::StopReason::EndTurn),
+            }),
+        ];
+        Box::pin(futures::stream::iter(events))
+    }
+}
+
+struct ResetCountingCap {
+    resets: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for ResetCountingCap {
+    fn name(&self) -> &'static str {
+        "reset-counting"
+    }
+    async fn reset_session(&self) {
+        tokio::task::yield_now().await;
+        self.resets
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+struct ShutdownCountingCap {
+    shutdowns: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+struct PanickingLifecycleCap;
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for PanickingLifecycleCap {
+    fn name(&self) -> &'static str {
+        "panicking-lifecycle"
+    }
+
+    async fn reset_session(&self) {
+        panic!("reset panic");
+    }
+
+    async fn shutdown(&self) {
+        panic!("shutdown panic");
+    }
+}
+
+struct FullLifecycleCountingCap {
+    resets: Arc<std::sync::atomic::AtomicUsize>,
+    shutdowns: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for FullLifecycleCountingCap {
+    fn name(&self) -> &'static str {
+        "full-lifecycle-counting"
+    }
+
+    async fn reset_session(&self) {
+        self.resets
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    async fn shutdown(&self) {
+        self.shutdowns
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for ShutdownCountingCap {
+    fn name(&self) -> &'static str {
+        "shutdown-counting"
+    }
+
+    async fn shutdown(&self) {
+        tokio::task::yield_now().await;
+        self.shutdowns
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn test_engine_with_capability(capability: Arc<dyn capabilities_core::Capability>) -> Engine {
+    test_engine_with_capabilities(vec![capability])
+}
+
+fn test_engine_with_capabilities(
+    capabilities: Vec<Arc<dyn capabilities_core::Capability>>,
+) -> Engine {
+    let model = Arc::new(TextModel {
+        text: "ok".to_string(),
+        context_window: 8_192,
+    });
+    let agent = Arc::new(
+        agent::Agent::<agent::CapabilityContext, String>::builder()
+            .model_arc(model)
+            .system_prompt("sys")
+            .capabilities(capabilities)
+            .build()
+            .expect("test agent has a model"),
+    );
+    Engine::new(
+        AgentBundle::new(
+            agent,
+            Arc::new(config::Config::default()),
+            Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
+            None,
+            test_workspace_dirs(),
+        )
+        .expect("test bundle has unambiguous singleton resources"),
+    )
+}
+
+#[tokio::test]
+async fn lifecycle_panics_do_not_skip_peer_reset_or_shutdown() {
+    let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let engine = test_engine_with_capabilities(vec![
+        Arc::new(PanickingLifecycleCap),
+        Arc::new(FullLifecycleCountingCap {
+            resets: resets.clone(),
+            shutdowns: shutdowns.clone(),
+        }),
+    ]);
+    let (_op_tx, mut event_rx, engine_task) = engine.start();
+
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::ContextUsage { .. })
+    ));
+    engine_task.request_shutdown();
+    engine_task
+        .await
+        .expect("a panicking lifecycle peer must not fail EngineTask");
+
+    assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+struct TurnCleanupOrderingCap {
+    started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    cleaned: Arc<std::sync::atomic::AtomicBool>,
+    shutdown_before_cleanup: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for TurnCleanupOrderingCap {
+    fn name(&self) -> &'static str {
+        "turn-cleanup-ordering"
+    }
+
+    async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
+        if let Some(started) = self
+            .started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = started.send(());
+        }
+        Ok(())
+    }
+
+    async fn after_turn(&self, _ctx: &capabilities_core::CapabilityContext) {
+        tokio::task::yield_now().await;
+        self.cleaned
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    async fn shutdown(&self) {
+        if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
+            self.shutdown_before_cleanup
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+#[tokio::test]
+async fn out_of_band_shutdown_joins_turn_cleanup_before_capability_shutdown() {
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let cleaned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let shutdown_before_cleanup = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let capability: Arc<dyn capabilities_core::Capability> = Arc::new(TurnCleanupOrderingCap {
+        started: Mutex::new(Some(started_tx)),
+        cleaned: cleaned.clone(),
+        shutdown_before_cleanup: shutdown_before_cleanup.clone(),
+    });
+    let agent = Arc::new(
+        agent::Agent::<agent::CapabilityContext, String>::builder()
+            .model_arc(Arc::new(PendingModel))
+            .system_prompt("sys")
+            .capabilities(vec![capability])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let engine = Engine::new(
+        AgentBundle::new(
+            agent,
+            Arc::new(config::Config::default()),
+            Some(ModelRef::new(Provider::OpenAi, "pending-test-model")),
+            None,
+            test_workspace_dirs(),
+        )
+        .expect("test bundle is valid"),
+    );
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::ContextUsage { .. })
+    ));
+    op_tx
+        .send(EngineOp::Chat {
+            text: "wait".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .expect("engine accepts turn");
+    started_rx.await.expect("turn reaches before_turn");
+
+    engine_task.request_shutdown();
+    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+        .await
+        .expect("turn cancellation and cleanup are bounded")
+        .expect("engine shutdown remains clean");
+
+    assert!(cleaned.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!shutdown_before_cleanup.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+struct BlockingTurnCleanupCap {
+    before_started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    after_started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    release_after: Arc<tokio::sync::Notify>,
+    cleaned: Arc<std::sync::atomic::AtomicBool>,
+    shutdown_before_cleanup: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for BlockingTurnCleanupCap {
+    fn name(&self) -> &'static str {
+        "blocking-turn-cleanup"
+    }
+
+    async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
+        if let Some(started) = self
+            .before_started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = started.send(());
+        }
+        Ok(())
+    }
+
+    async fn after_turn(&self, _ctx: &capabilities_core::CapabilityContext) {
+        if let Some(started) = self
+            .after_started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = started.send(());
+        }
+        self.release_after.notified().await;
+        self.cleaned
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    async fn shutdown(&self) {
+        if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
+            self.shutdown_before_cleanup
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+#[tokio::test]
+async fn out_of_band_shutdown_preserves_blocked_normal_after_turn_cleanup() {
+    let (after_started_tx, after_started_rx) = tokio::sync::oneshot::channel();
+    let release_after = Arc::new(tokio::sync::Notify::new());
+    let cleaned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let shutdown_before_cleanup = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let capability: Arc<dyn capabilities_core::Capability> = Arc::new(BlockingTurnCleanupCap {
+        before_started: Mutex::new(None),
+        after_started: Mutex::new(Some(after_started_tx)),
+        release_after: release_after.clone(),
+        cleaned: cleaned.clone(),
+        shutdown_before_cleanup: shutdown_before_cleanup.clone(),
+    });
+    let engine = test_engine_with_capability(capability);
+    let (op_tx, mut event_rx, mut engine_task) = engine.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::ContextUsage { .. })
+    ));
+    op_tx
+        .send(EngineOp::Chat {
+            text: "finish".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .expect("engine accepts turn");
+    after_started_rx
+        .await
+        .expect("normal turn reaches after_turn");
+
+    engine_task.request_shutdown();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(25), &mut engine_task)
+            .await
+            .is_err(),
+        "capability shutdown must remain behind blocked normal after_turn cleanup"
+    );
+    release_after.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+        .await
+        .expect("turn cleanup and engine shutdown are bounded")
+        .expect("engine shutdown remains clean");
+
+    assert!(cleaned.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!shutdown_before_cleanup.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn out_of_band_shutdown_preserves_cleanup_after_ordinary_cancel() {
+    let (before_started_tx, before_started_rx) = tokio::sync::oneshot::channel();
+    let (after_started_tx, after_started_rx) = tokio::sync::oneshot::channel();
+    let release_after = Arc::new(tokio::sync::Notify::new());
+    let cleaned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let shutdown_before_cleanup = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let capability: Arc<dyn capabilities_core::Capability> = Arc::new(BlockingTurnCleanupCap {
+        before_started: Mutex::new(Some(before_started_tx)),
+        after_started: Mutex::new(Some(after_started_tx)),
+        release_after: release_after.clone(),
+        cleaned: cleaned.clone(),
+        shutdown_before_cleanup: shutdown_before_cleanup.clone(),
+    });
+    let agent = Arc::new(
+        agent::Agent::<agent::CapabilityContext, String>::builder()
+            .model_arc(Arc::new(PendingModel))
+            .system_prompt("sys")
+            .capabilities(vec![capability])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let engine = Engine::new(
+        AgentBundle::new(
+            agent,
+            Arc::new(config::Config::default()),
+            Some(ModelRef::new(Provider::OpenAi, "pending-test-model")),
+            None,
+            test_workspace_dirs(),
+        )
+        .expect("test bundle is valid"),
+    );
+    let (op_tx, mut event_rx, mut engine_task) = engine.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::ContextUsage { .. })
+    ));
+    op_tx
+        .send(EngineOp::Chat {
+            text: "wait".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .expect("engine accepts turn");
+    before_started_rx.await.expect("turn reaches before_turn");
+    op_tx
+        .send(EngineOp::Cancel)
+        .await
+        .expect("cancel is queued");
+    after_started_rx
+        .await
+        .expect("cancel path reaches after_turn");
+
+    engine_task.request_shutdown();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(25), &mut engine_task)
+            .await
+            .is_err(),
+        "out-of-band shutdown must not steal the first cleanup waiter's ownership"
+    );
+    release_after.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+        .await
+        .expect("turn cleanup and engine shutdown are bounded")
+        .expect("engine shutdown remains clean");
+
+    assert!(cleaned.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!shutdown_before_cleanup.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn engine_shutdown_awaits_capability_teardown() {
+    let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let engine = test_engine_with_capability(Arc::new(ShutdownCountingCap {
+        shutdowns: shutdowns.clone(),
+    }));
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::ContextUsage { .. })
+    ));
+    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    engine_task.await.unwrap();
+    assert!(event_rx.recv().await.is_none());
+    assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn out_of_band_shutdown_awaits_teardown_without_an_engine_op() {
+    let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let engine = test_engine_with_capability(Arc::new(ShutdownCountingCap {
+        shutdowns: shutdowns.clone(),
+    }));
+    let (_op_tx, _event_rx, engine_task) = engine.start();
+
+    // Request immediately, before the reactor has to reach its ordinary FIFO.
+    engine_task.request_shutdown();
+    tokio::time::timeout(std::time::Duration::from_secs(1), engine_task)
+        .await
+        .expect("out-of-band shutdown must not wait for an EngineOp")
+        .expect("engine task should finish cleanly");
+
+    assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn engine_start_establishes_a_capability_session_boundary() {
+    let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let engine = test_engine_with_capability(Arc::new(ResetCountingCap {
+        resets: resets.clone(),
+    }));
+
+    let (op_tx, _event_rx, engine_task) = engine.start();
+    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    engine_task.await.unwrap();
+
+    assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn only_current_model_metadata_completion_refreshes_context_usage() {
+    let engine = test_engine_with_text_model("ok", 32_768);
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+
+    let initial = event_rx
+        .recv()
+        .await
+        .expect("startup usage should be emitted");
+    assert!(matches!(
+        initial,
+        EngineEvent::ContextUsage {
+            window_tokens: 32_768,
+            ..
+        }
+    ));
+
+    op_tx
+        .send(EngineOp::ModelMetadataReady { generation: 0 })
+        .await
+        .unwrap();
+    op_tx
+        .send(EngineOp::ModelMetadataReady { generation: 1 })
+        .await
+        .unwrap();
+
+    let event = tokio::time::timeout(std::time::Duration::from_secs(1), event_rx.recv())
+        .await
+        .expect("current metadata completion should refresh usage")
+        .expect("engine event channel should remain open");
+    assert!(matches!(
+        event,
+        EngineEvent::ContextUsage {
+            window_tokens: 32_768,
+            ..
+        }
+    ));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(25), event_rx.recv())
+            .await
+            .is_err(),
+        "stale metadata completion must not emit a second refresh"
+    );
+
+    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    engine_task.await.unwrap();
+}
+
+fn test_engine_with_text_model(text: impl Into<String>, context_window: usize) -> Engine {
+    test_engine_with_text_model_in(text, context_window, test_workspace_dirs())
+}
+
+fn test_workspace_dirs() -> Vec<std::path::PathBuf> {
+    vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))]
+}
+
+fn test_engine_with_text_model_in(
+    text: impl Into<String>,
+    context_window: usize,
+    workspace_dirs: Vec<std::path::PathBuf>,
+) -> Engine {
+    let model = Arc::new(TextModel {
+        text: text.into(),
+        context_window,
+    });
+    let agent = Arc::new(
+        agent::Agent::<agent::CapabilityContext, String>::builder()
+            .model_arc(model)
+            .system_prompt("sys")
+            .build()
+            .expect("test agent has a model"),
+    );
+    Engine::new(
+        AgentBundle::new(
+            agent,
+            Arc::new(config::Config::default()),
+            Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
+            None,
+            workspace_dirs,
+        )
+        .expect("test bundle has unambiguous singleton resources"),
+    )
+}
+
+#[tokio::test]
+async fn status_slash_is_listed_and_renders_report() {
+    let mut engine = test_engine_with_text_model("ok", 8192);
+    let (event_tx, _event_rx) = mpsc::channel(1);
+    let (_op_tx, mut op_rx) = mpsc::channel(1);
+
+    assert!(engine
+        .slash_command_list()
+        .iter()
+        .any(|command| command.name == "status"));
+
+    let outcome = engine
+        .run_slash("status", "", &mut op_rx, &event_tx)
+        .await
+        .expect("status slash succeeds");
+    let capabilities_core::SlashOutcome::SysMsg(text) = outcome else {
+        panic!("status should render a system message");
+    };
+
+    assert!(text.contains("## Workspace"));
+    assert!(text.contains("## Model"));
+    assert!(text.contains("## Checks"));
+    assert!(!text.contains("# /status"));
+}
+
+#[tokio::test]
+async fn status_snapshot_op_reads_the_live_bundle_workspace_and_model() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let root =
+        std::env::temp_dir().join(format!("lulu-engine-status-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let engine = test_engine_with_text_model_in("ok", 8192, vec![root.clone()]);
+    let (op_tx, _event_rx, _engine_task) = engine.start();
+    let (reply, response) = tokio::sync::oneshot::channel();
+
+    op_tx
+        .send(EngineOp::StatusSnapshot { reply })
+        .await
+        .unwrap();
+    let report = response.await.unwrap();
+
+    let row = |field: &str| {
+        report
+            .workspace
+            .iter()
+            .find(|row| row.field == field)
+            .map(|row| row.value.as_str())
+    };
+    assert_eq!(
+        row("cwd"),
+        root.file_name().and_then(std::ffi::OsStr::to_str)
+    );
+    // `id` is the canonical `provider:id` rendering of the selection; the bare
+    // name is reported separately as `model`.
+    assert!(report
+        .model
+        .iter()
+        .any(|row| row.field == "id" && row.value == "openai:text-test-model"));
+    assert!(report
+        .model
+        .iter()
+        .any(|row| row.field == "model" && row.value == "text-test-model"));
+
+    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    std::fs::remove_dir_all(root).ok();
+}
+
+const MOCK_SLASH: &[capabilities_core::SlashCmd] = &[capabilities_core::SlashCmd {
+    name: "mock",
+    desc: "Run the mock command",
+    aliases: &["m"],
+    input_hint: Some("value"),
+    starts_model_turn: false,
+}];
+
+struct DynamicSlashCap;
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for DynamicSlashCap {
+    fn name(&self) -> &'static str {
+        "dynamic-slash-test"
+    }
+
+    fn kind(&self) -> capabilities_core::CapabilityKind {
+        capabilities_core::CapabilityKind::Mandatory
+    }
+
+    fn slash_commands(&self) -> &[capabilities_core::SlashCmd] {
+        MOCK_SLASH
+    }
+
+    fn dynamic_slash_commands(&self) -> Vec<capabilities_core::SlashCommandSpec> {
+        vec![
+            capabilities_core::SlashCommandSpec::new("dynamic", "Run a dynamic command")
+                .input_hint("optional instructions")
+                .model_turn(),
+        ]
+    }
+
+    async fn handle_slash(
+        &self,
+        verb: &str,
+        arg: &str,
+        _ctx: &capabilities_core::CapabilityContext,
+    ) -> capabilities_core::SlashOutcome {
+        match verb {
+            "mock" => capabilities_core::SlashOutcome::SysMsg(format!("mock: {arg}")),
+            "dynamic" => capabilities_core::SlashOutcome::Chat(format!("chat: {arg}")),
+            _ => capabilities_core::SlashOutcome::Unhandled,
+        }
+    }
+}
+
+#[tokio::test]
+async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
+    let registry = Arc::new(capabilities_core::Registry::new());
+    capabilities_core::register_capability_in(&registry, |_| Arc::new(DynamicSlashCap));
+    let mut engine = test_engine_with_window_and_registry(8_192, Some(registry));
+    let commands = engine.slash_command_list();
+
+    let mock = commands
+        .iter()
+        .find(|command| command.name == "mock")
+        .expect("static command should be listed");
+    assert_eq!(mock.aliases, ["m"]);
+    assert_eq!(mock.input_hint.as_deref(), Some("value"));
+    let dynamic = commands
+        .iter()
+        .find(|command| command.name == "dynamic")
+        .expect("dynamic command should be listed");
+    assert_eq!(dynamic.input_hint.as_deref(), Some("optional instructions"));
+    assert!(dynamic.starts_model_turn);
+    assert!(!mock.starts_model_turn);
+
+    let (event_tx, _event_rx) = mpsc::channel(1);
+    let (_op_tx, mut op_rx) = mpsc::channel(1);
+    let outcome = engine
+        .run_slash("dynamic", "details", &mut op_rx, &event_tx)
+        .await
+        .expect("dynamic slash should succeed");
+    assert!(matches!(
+        outcome,
+        capabilities_core::SlashOutcome::Chat(ref text) if text == "chat: details"
+    ));
+
+    let outcome = engine
+        .run_slash("m", "alias", &mut op_rx, &event_tx)
+        .await
+        .expect("static alias should resolve to its canonical handler");
+    assert!(matches!(
+        outcome,
+        capabilities_core::SlashOutcome::SysMsg(ref text) if text == "mock: alias"
+    ));
+}
+
+#[tokio::test]
+async fn model_swap_emits_context_usage_for_the_new_window() {
+    let engine = test_engine();
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::ContextUsage { .. })
+    ));
+    let model_id: ModelRef = "openai:new-window-model".parse().unwrap();
+    let mut cfg = config::Config::default();
+    cfg.set_model_settings(
+        &model_id,
+        model::ModelSettings {
+            context_window: Some(65_536),
+            ..model::ModelSettings::default()
+        },
+    );
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+
+    op_tx
+        .send(EngineOp::SetModel {
+            model: model_id.clone(),
+            cfg: Some(cfg),
+            reply: reply_tx,
+        })
+        .await
+        .expect("model swap op should send");
+
+    assert_eq!(
+        reply_rx
+            .await
+            .expect("model swap reply should arrive")
+            .expect("model swap should succeed"),
+        Some(model_id)
+    );
+    let event = tokio::time::timeout(std::time::Duration::from_secs(2), event_rx.recv())
+        .await
+        .expect("context refresh should not wait for another turn")
+        .expect("engine event channel should stay open");
+    assert!(matches!(
+        event,
+        EngineEvent::ContextUsage {
+            window_tokens: 65_536,
+            ..
+        }
+    ));
+
+    op_tx.send(EngineOp::Shutdown).await.ok();
+    engine_task.await.unwrap();
+}
+
+// The former invalid-model-request test is gone. `EngineOp::SetModel` carries a
+// `ModelRef`, so "", "openai:", "model with spaces" and "groq:llama" cannot be
+// sent to the engine at all — each is rejected by `ModelRef`'s parse at the
+// frontend that accepted the text. See `model::provider`'s parse tests.
+
+// `rebuild_preserves_typed_model_resolution_error_details` is gone: a rebuild
+// cannot fail on provider routing any more. `build_main_agent_options` takes an
+// `Option<ModelRef>`, so there is no way to hand the engine an unsupported
+// provider — that rejection happens in `ModelRef`'s parse, at the boundary.
+
+#[tokio::test]
+async fn rebuild_awaits_shutdown_for_a_disabled_capability() {
+    let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let capability: Arc<dyn capabilities_core::Capability> = Arc::new(ShutdownCountingCap {
+        shutdowns: shutdowns.clone(),
+    });
+    let registry = Arc::new(capabilities_core::Registry::new());
+    let registered = capability.clone();
+    capabilities_core::register_capability_in(&registry, move |_| registered.clone());
+
+    let mut initial = build_main_agent_options(
+        Some("openai:test-model".parse().unwrap()),
+        config::Config::default(),
+        None,
+    );
+    initial.registry = Some(registry.clone());
+    let bundle = build_agent(initial).expect("initial capability bundle builds");
+    let mut engine = Engine::new(bundle);
+
+    let mut disabled = config::Config::default();
+    disabled
+        .capabilities
+        .entry(capability.name().to_string())
+        .or_default()
+        .enabled = false;
+    let mut replacement = build_main_agent_options(
+        Some("openai:test-model".parse().unwrap()),
+        disabled,
+        Some(&engine.bundle),
+    );
+    replacement.registry = Some(registry);
+
+    engine
+        .rebuild_and_adopt(replacement, "test rebuild")
+        .await
+        .expect("disabling a capability rebuilds successfully");
+    assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+struct BlockingConfigureCap {
+    entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
+    shutdowns: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for BlockingConfigureCap {
+    fn name(&self) -> &'static str {
+        "blocking-configure"
+    }
+
+    fn kind(&self) -> capabilities_core::CapabilityKind {
+        capabilities_core::CapabilityKind::Open
+    }
+
+    fn configure(&self, _cfg: &config::Config) {
+        if let Some(entered) = self
+            .entered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = entered.send(());
+        }
+        let _ = self
+            .release
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv();
+    }
+
+    async fn shutdown(&self) {
+        self.shutdowns
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let capability: Arc<dyn capabilities_core::Capability> = Arc::new(BlockingConfigureCap {
+        entered: Mutex::new(Some(entered_tx)),
+        release: Mutex::new(release_rx),
+        shutdowns: shutdowns.clone(),
+    });
+    let registry = Arc::new(capabilities_core::Registry::new());
+    let registered = capability.clone();
+    capabilities_core::register_capability_in(&registry, move |_| registered.clone());
+
+    let mut initial_cfg = config::Config::default();
+    initial_cfg
+        .capabilities
+        .entry(capability.name().to_string())
+        .or_default()
+        .enabled = false;
+    let mut initial = build_main_agent_options(
+        Some("openai:test-model".parse().unwrap()),
+        initial_cfg,
+        None,
+    );
+    initial.registry = Some(registry);
+    let engine = Engine::new(build_agent(initial).expect("disabled initial bundle builds"));
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::ContextUsage { .. })
+    ));
+
+    let mut enabled_cfg = config::Config::default();
+    enabled_cfg
+        .capabilities
+        .entry(capability.name().to_string())
+        .or_default()
+        .enabled = true;
+    let (reply, _reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(EngineOp::ReloadConfig {
+            cfg: enabled_cfg,
+            reply,
+        })
+        .await
+        .expect("engine accepts candidate rebuild");
+    entered_rx
+        .await
+        .expect("candidate configure reaches its barrier");
+
+    engine_task.request_shutdown();
+    release_tx.send(()).expect("release candidate configure");
+    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+        .await
+        .expect("shutdown joins the build and candidate lifecycle")
+        .expect("engine shutdown remains clean");
+
+    assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn rebuild_distinguishes_unexpected_capability_panics() {
+    let registry = Arc::new(capabilities_core::Registry::new());
+    capabilities_core::register_capability_in(
+        &registry,
+        |_| -> Arc<dyn capabilities_core::Capability> {
+            panic!("broken capability factory");
+        },
+    );
+    let mut engine = test_engine();
+    let mut opts = build_main_agent_options(
+        Some("openai:test-model".parse().unwrap()),
+        config::Config::default(),
+        None,
+    );
+    opts.registry = Some(registry);
+
+    let error = engine
+        .rebuild_and_adopt(opts, "failed to apply config change")
+        .await
+        .expect_err("capability panic must fail the rebuild task");
+
+    assert!(error.starts_with("agent build task failed unexpectedly: "));
+    assert!(!error.starts_with("failed to apply config change: "));
+    assert_eq!(engine.bundle.model_label(), "openai:test-model");
+}
+
+struct WorkspaceGuard {
+    root: std::path::PathBuf,
+}
+
+impl WorkspaceGuard {
+    fn new(label: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root = std::env::temp_dir().join(format!(
+            "lulu-engine-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("create temp workspace");
+        Self { root }
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.root
+    }
+
+    fn session_store(&self) -> sessions::SessionStore {
+        sessions::SessionStore::new(self.root.join("session-records"))
+    }
+}
+
+impl Drop for WorkspaceGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+mod busy;
+mod compaction;
+mod session;

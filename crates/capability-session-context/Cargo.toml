@@ -1,0 +1,29 @@
+[package]
+publish = false
+name = "capability-session-context"
+description = "Session context capability for project guides and persisted context."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+capability-profile = { path = "../capability-profile" }
+config            = { path = "../config" }
+async-trait       = { workspace = true }
+chrono            = { workspace = true }
+tokio             = { workspace = true, features = ["fs"] }
+model             = { path = "../model" }
+schemars          = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+
+[dev-dependencies]
+tokio    = { workspace = true, features = ["macros", "rt"] }
+tempfile = "3"

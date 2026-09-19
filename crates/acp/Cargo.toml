@@ -1,0 +1,29 @@
+[package]
+publish = false
+name = "acp"
+description = "Agent Client Protocol (ACP) frontend for lulu — serves the engine to editors over stdio."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures = { workspace = true }
+agent-client-protocol = "1.2"
+engine = { path = "../engine" }
+model = { path = "../model" }
+config = { path = "../config" }
+sessions = { path = "../sessions" }
+capabilities-core = { path = "../capabilities-core" }
+providers = { path = "../providers" }
+capability-permission = { path = "../capability-permission" }
+capability-profile = { path = "../capability-profile" }
+capability-thinking = { path = "../capability-thinking" }
+tokio = { workspace = true, features = ["io-std"] }
+serde_json = { workspace = true }
+tracing = { workspace = true }

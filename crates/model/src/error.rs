@@ -1,0 +1,60 @@
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamErrorKind {
+    Transport,
+    Timeout,
+    Provider,
+    Malformed,
+    Truncated,
+    Empty,
+}
+
+#[derive(Debug, Error)]
+pub enum ModelError {
+    #[error("HTTP {status}: {body}")]
+    Http { status: u16, body: String },
+    #[error("auth error HTTP {status}: {body}")]
+    Auth { status: u16, body: String },
+    #[error("invalid request HTTP {status}: {body}")]
+    InvalidRequest { status: u16, body: String },
+    #[error("stream error: {message}")]
+    Stream {
+        kind: StreamErrorKind,
+        message: String,
+        retryable: bool,
+    },
+    #[error("context overflow")]
+    ContextOverflow,
+    /// HTTP 429 (or a provider's explicit rate-limit signal). Carries the
+    /// server-advertised back-off when present (parsed from `Retry-After`)
+    /// so callers can wait the right amount before retrying.
+    #[error("rate limited{}", match .retry_after_secs { Some(s) => format!(" (retry after {s}s)"), None => String::new() })]
+    RateLimited { retry_after_secs: Option<u64> },
+    /// A transport failed before a provider response could be classified.
+    ///
+    /// The model contract deliberately stores transport-neutral data here;
+    /// concrete HTTP error types belong to provider implementations.
+    #[error("request: {message}")]
+    Request { message: String },
+}
+
+impl ModelError {
+    pub fn stream(
+        kind: StreamErrorKind,
+        message: impl Into<String>,
+        retryable: bool,
+    ) -> ModelError {
+        ModelError::Stream {
+            kind,
+            message: message.into(),
+            retryable,
+        }
+    }
+
+    pub fn request(message: impl Into<String>) -> ModelError {
+        ModelError::Request {
+            message: message.into(),
+        }
+    }
+}

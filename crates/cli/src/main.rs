@@ -1,0 +1,919 @@
+//! Thin CLI entry — argument parsing, capability registration, dispatch into
+//! `runtime::run` (TUI) or a one-shot drain.
+
+mod app;
+mod config_writer;
+mod events;
+mod file_picker;
+mod markdown;
+mod panels;
+mod runtime;
+mod sanitize;
+mod scrollback;
+mod slash;
+mod theme;
+mod tui;
+mod turn;
+mod ui_text;
+
+use anyhow::{anyhow, Result};
+use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
+use engine::{Engine, EngineOp, EngineTask};
+use std::io::Write as _;
+
+#[derive(Parser, Debug)]
+#[command(name = "lulu", about = "LULU - Local Coding Agent", version)]
+struct Cli {
+    /// Model ID as `provider:model` (`anthropic:...` or `openai:...`). The provider
+    /// prefix is required — a model id can contain colons of its own, so a bare
+    /// name has no decidable provider.
+    #[arg(
+        short,
+        long,
+        global = true,
+        value_name = "MODEL",
+        value_parser = parse_model_id
+    )]
+    model: Option<model::ModelRef>,
+
+    /// Session ID to resume
+    #[arg(short, long)]
+    session: Option<String>,
+
+    /// Run a single query and exit (non-interactive)
+    #[arg(
+        short = '1',
+        long = "one-shot",
+        value_name = "PROMPT",
+        allow_hyphen_values = true
+    )]
+    one_shot: Option<String>,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Run as an ACP agent over stdio
+    ///
+    /// Starts an Agent Client Protocol JSON-RPC server on stdin/stdout for
+    /// ACP-capable editors. This mode is not an interactive terminal UI;
+    /// configure an editor to spawn `lulu acp`.
+    Acp,
+}
+
+impl Cli {
+    fn parse_validated() -> Self {
+        match Self::try_parse_validated_from(std::env::args_os()) {
+            Ok(cli) => cli,
+            Err(error) => error.exit(),
+        }
+    }
+
+    fn try_parse_validated_from<I, T>(args: I) -> std::result::Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        Self::try_parse_from(args)?.validate()
+    }
+
+    fn validate(self) -> std::result::Result<Self, clap::Error> {
+        if matches!(self.command, Some(Command::Acp)) {
+            if self.one_shot.is_some() {
+                return Err(Self::mode_conflict(
+                    "--one-shot cannot be used with the `acp` subcommand",
+                ));
+            }
+            if self.session.is_some() {
+                return Err(Self::mode_conflict(
+                    "--session cannot be used with the `acp` subcommand; the ACP client manages sessions",
+                ));
+            }
+        }
+        Ok(self)
+    }
+
+    fn mode_conflict(message: &str) -> clap::Error {
+        Self::command().error(ErrorKind::ArgumentConflict, message)
+    }
+}
+
+/// Parse `-m/--model`. A shell argument is a string, so this is one of the few
+/// places a `provider:id` rendering is parsed — strictly, once, into the typed
+/// selection everything downstream uses.
+fn parse_model_id(value: &str) -> std::result::Result<model::ModelRef, String> {
+    value
+        .parse()
+        .map_err(|error: model::ModelRefParseError| error.to_string())
+}
+
+enum StartupBuildResult {
+    Finished(Result<agent::AgentBundle, agent::BuildAgentError>),
+    Panicked(String),
+}
+
+fn spawn_startup_build(
+    options: agent::BuildAgentOptions,
+) -> std::io::Result<tokio::sync::oneshot::Receiver<StartupBuildResult>> {
+    let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("lulu-startup-build".to_string())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                agent::build_agent(options)
+            }));
+            let result = match result {
+                Ok(result) => StartupBuildResult::Finished(result),
+                Err(payload) => StartupBuildResult::Panicked(
+                    payload
+                        .downcast_ref::<String>()
+                        .cloned()
+                        .or_else(|| {
+                            payload
+                                .downcast_ref::<&str>()
+                                .map(|message| (*message).to_string())
+                        })
+                        .unwrap_or_else(|| "unknown panic payload".to_string()),
+                ),
+            };
+            let _ = result_tx.send(result);
+        })?;
+    Ok(result_rx)
+}
+
+#[tokio::main]
+async fn main() -> Result<std::process::ExitCode> {
+    let cli = Cli::parse_validated();
+    // Register all terminating signals before startup can create background
+    // capability resources. The stream is threaded through every frontend so
+    // ACP, one-shot, pre-TUI setup, and the interactive terminal all converge
+    // on awaited Engine teardown instead of taking the OS default exit path.
+    let mut termination = runtime::terminal::TerminationSignals::install();
+
+    // Fail before telemetry, model probing, or terminal setup when an explicit
+    // session cannot be resumed. `Engine::with_session` deliberately remains a
+    // forgiving library API; the CLI promise made by `--session` is stricter.
+    let loaded_session = if let Some(session_id) = cli.session.as_deref() {
+        let loaded =
+            run_headless_until_termination(sessions::load_session(session_id), termination.recv())
+                .await;
+        match loaded {
+            Ok(result) => Some((
+                session_id.to_string(),
+                result.map_err(|error| anyhow!("cannot resume session `{session_id}`: {error}"))?,
+            )),
+            Err(signal) => {
+                hard_exit(signal.exit_code());
+            }
+        }
+    } else {
+        None
+    };
+
+    // Load config first — telemetry, capability registration, and the agent
+    // bundle all read from it. No env vars: the config file is the single
+    // source of truth for logger + telemetry settings.
+    let cfg = config::load_config();
+    if let Some(signal) = poll_pending_termination(&mut termination).await {
+        hard_exit(signal.exit_code());
+    }
+
+    // Two-layer tracing: daily-rolling file at ~/.lulu/logs/lulu.log plus
+    // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
+    // The guard must outlive every span we want flushed; binding it to `_`
+    // would drop it immediately.
+    let _telemetry =
+        telemetry::init(&cfg).map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
+    // Seed the model-call prompt/completion capture flag from config.
+    providers::set_trace_payloads(cfg.telemetry.capture_payloads());
+    if let Some(signal) = poll_pending_termination(&mut termination).await {
+        hard_exit(signal.exit_code());
+    }
+
+    let browser_capability = capability_browser::register();
+    let mcp_capability = capability_mcp::register();
+
+    // Register all capability crates before building the agent. Each call
+    // stores a factory; nothing is constructed until discovery runs with a
+    // config. Order defines slot fallbacks and peer hook order; mandatory
+    // redaction also runs as a final request-boundary pass, independent of
+    // this list.
+    {
+        use capabilities_core::{register_capability, Capability};
+        use capability_io::LocalIo;
+        use std::sync::Arc;
+
+        register_capability(|_cfg| Arc::new(LocalIo::new()) as Arc<dyn Capability>);
+        register_capability(|_cfg| capability_code::register());
+        register_capability(|_cfg| capability_permission::register());
+        register_capability(|_cfg| capability_profile::register());
+        register_capability(|_cfg| capability_thinking::register());
+        register_capability(|_cfg| capability_compaction::register());
+        register_capability(|_cfg| capability_redaction::register());
+        register_capability(|_cfg| capability_session_context::register());
+        register_capability(|_cfg| capability_grounding::register());
+        register_capability(|_cfg| capability_web_search_ddg::register());
+        register_capability(|_cfg| capability_web_search_exa::register());
+        register_capability(|_cfg| capability_web_search_tavily::register());
+        register_capability(|_cfg| capability_web_fetch::register());
+        register_capability(|_cfg| capability_tool_search::register());
+        register_capability(|_cfg| capability_skills::register());
+        let registered_mcp = mcp_capability.clone();
+        register_capability(move |_cfg| registered_mcp.clone() as Arc<dyn Capability>);
+        register_capability(|_cfg| capability_vision::register());
+        // Browser control drives the user's installed Chrome. Its tools are
+        // deferred (loaded on demand via search_tools); toggle the whole
+        // capability at runtime via /capabilities, like every other one.
+        let registered_browser = browser_capability.clone();
+        register_capability(move |_cfg| registered_browser.clone() as Arc<dyn Capability>);
+    }
+    if let Some(signal) = poll_pending_termination(&mut termination).await {
+        hard_exit(signal.exit_code());
+    }
+
+    // Make the GLOBAL config file explicit: fill each capability's declared
+    // defaults and write it back — but operate on the global doc IN ISOLATION
+    // (not the merged runtime `cfg`), so a project's local provider keys /
+    // capability picks never leak into `~/.lulu/config.yaml`. Persist only when
+    // materialization actually added something, so steady-state boots don't
+    // rewrite the file. (Sampling/context_window have no universal default and
+    // stay unset until set from the `/model` settings drill-in; the heuristic window is not
+    // frozen into the file.)
+    let mut global_cfg = config::load_global_config();
+    if capabilities_core::materialize_defaults(&mut global_cfg) {
+        let _ = config::save_user_config(&global_cfg);
+    }
+    if let Some(signal) = poll_pending_termination(&mut termination).await {
+        hard_exit(signal.exit_code());
+    }
+
+    let build_options = agent::BuildAgentOptions {
+        model: cli.model.clone(),
+        config: Some(cfg),
+        registry: None,
+        existing_capabilities: None,
+    };
+    // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
+    // a startup signal return from `#[tokio::main]` even if a buggy capability
+    // factory never returns. Tokio waits indefinitely for running
+    // `spawn_blocking` closures when its runtime is dropped.
+    let mut build_result = spawn_startup_build(build_options)
+        .map_err(|error| anyhow!("failed to start agent build thread: {error}"))?;
+    let bundle = match run_headless_until_termination(&mut build_result, termination.recv()).await {
+        Ok(Ok(StartupBuildResult::Finished(result))) => {
+            result.map_err(|error| anyhow!("failed to build agent: {error}"))?
+        }
+        Ok(Ok(StartupBuildResult::Panicked(error))) => {
+            return Err(anyhow!("agent build task failed unexpectedly: {error}"));
+        }
+        Ok(Err(error)) => {
+            return Err(anyhow!("agent build task stopped unexpectedly: {error}"));
+        }
+        Err(signal) => {
+            let cleanup = await_startup_build_cleanup(
+                build_result,
+                &browser_capability,
+                &mcp_capability,
+                &mut termination,
+                signal,
+            )
+            .await;
+            log_cleanup_error(cleanup);
+            hard_exit(signal.exit_code());
+        }
+    };
+
+    let model = bundle.model.clone();
+    let cfg = bundle.config.clone();
+    let workspace_dirs = bundle.workspace_dirs();
+    sessions::sweep_workspace_orphans_background(workspace_dirs.to_vec());
+
+    let engine = if let Some((session_id, messages)) = loaded_session {
+        Engine::new(bundle).with_loaded_session(session_id, messages)
+    } else {
+        Engine::new(bundle)
+    };
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+
+    // ACP mode: hand the engine to the stdio protocol adapter and never touch
+    // the terminal. Editors spawn `lulu acp` and speak JSON-RPC over stdin/
+    // stdout; telemetry already logs to a file (no stdout layer), so the
+    // protocol stream stays clean.
+    if matches!(cli.command, Some(Command::Acp)) {
+        let outcome = run_headless_until_termination(
+            acp::serve(
+                op_tx.clone(),
+                event_rx,
+                model.clone(),
+                cfg.clone(),
+                std::sync::Arc::new(global_cfg.clone()),
+            ),
+            termination.recv(),
+        )
+        .await;
+        let initial_signal = outcome.as_ref().err().copied();
+        let (cleanup_outcome, cleanup_signal) =
+            await_application_shutdown(engine_task, None, &mut termination, initial_signal).await;
+        return match outcome {
+            Ok(outcome) => {
+                if let Err(error) = outcome {
+                    log_cleanup_error(cleanup_outcome);
+                    return Err(anyhow::anyhow!("acp: {error}"));
+                }
+                if let Some(signal) = cleanup_signal {
+                    log_cleanup_error(cleanup_outcome);
+                    hard_exit(signal.exit_code())
+                } else {
+                    cleanup_outcome?;
+                    Ok(std::process::ExitCode::SUCCESS)
+                }
+            }
+            Err(signal) => {
+                // Cleanup failures must not rewrite a conventional signal code
+                // to exit 1. A second signal has already forced the bounded
+                // cleanup future to stop.
+                log_cleanup_error(cleanup_outcome);
+                hard_exit(signal.exit_code())
+            }
+        };
+    }
+
+    // One-shot mode kept in main.rs (not runtime::run) because it's a
+    // text-only drain loop that doesn't touch the TUI terminal at all —
+    // separating it keeps runtime::run focused on the interactive path.
+    if let Some(text) = cli.one_shot {
+        let outcome = run_headless_until_termination(
+            run_one_shot(&op_tx, &mut event_rx, text),
+            termination.recv(),
+        )
+        .await;
+        let initial_signal = outcome.as_ref().err().copied();
+        let (cleanup_outcome, cleanup_signal) =
+            await_application_shutdown(engine_task, None, &mut termination, initial_signal).await;
+        return match outcome {
+            Ok(outcome) => {
+                if let Err(error) = outcome {
+                    log_cleanup_error(cleanup_outcome);
+                    return Err(error);
+                }
+                if let Some(signal) = cleanup_signal {
+                    log_cleanup_error(cleanup_outcome);
+                    hard_exit(signal.exit_code())
+                } else {
+                    cleanup_outcome?;
+                    Ok(std::process::ExitCode::SUCCESS)
+                }
+            }
+            Err(signal) => {
+                log_cleanup_error(cleanup_outcome);
+                hard_exit(signal.exit_code())
+            }
+        };
+    }
+
+    // Seed the TUI from the engine's authoritative command catalog. Subsequent
+    // config/capability rebuilds publish `SlashCommandsUpdated`, so this list
+    // remains live rather than being a startup-only capability snapshot.
+    let (slash_tx, slash_rx) = tokio::sync::oneshot::channel();
+    let slash_commands = run_headless_until_termination(
+        async {
+            op_tx
+                .send(EngineOp::SlashCommands { reply: slash_tx })
+                .await
+                .map_err(|_| anyhow!("engine stopped before listing slash commands"))?;
+            slash_rx
+                .await
+                .map_err(|_| anyhow!("engine stopped before returning slash commands"))
+        },
+        termination.recv(),
+    )
+    .await;
+    let slash_commands = match slash_commands {
+        Ok(Ok(commands)) => commands,
+        Ok(Err(error)) => {
+            let (cleanup_outcome, _) =
+                await_application_shutdown(engine_task, None, &mut termination, None).await;
+            // Preserve the operation error that caused this shutdown. Cleanup
+            // is still attempted and any secondary failure is observable.
+            log_cleanup_error(cleanup_outcome);
+            return Err(error);
+        }
+        Err(signal) => {
+            let (cleanup_outcome, _) = await_application_shutdown(
+                engine_task,
+                Some((&browser_capability, &mcp_capability)),
+                &mut termination,
+                Some(signal),
+            )
+            .await;
+            log_cleanup_error(cleanup_outcome);
+            hard_exit(signal.exit_code());
+        }
+    };
+
+    // TUI mode
+    let outcome = runtime::run(
+        op_tx,
+        event_rx,
+        model,
+        runtime::RunConfig {
+            runtime: cfg,
+            global: global_cfg,
+            workspace_dirs,
+            capabilities: app::CapabilityHandles::new(
+                browser_capability.clone(),
+                mcp_capability.clone(),
+            ),
+        },
+        cli.session,
+        slash_commands,
+        termination.recv(),
+    )
+    .await;
+    let initial_signal = match outcome.as_ref() {
+        Ok(runtime::RunOutcome::Signalled(signal)) => Some(*signal),
+        Ok(runtime::RunOutcome::Completed) | Err(_) => None,
+    };
+    let (cleanup_outcome, cleanup_signal) = await_application_shutdown(
+        engine_task,
+        Some((&browser_capability, &mcp_capability)),
+        &mut termination,
+        initial_signal,
+    )
+    .await;
+    match outcome {
+        Err(error) => {
+            log_cleanup_error(cleanup_outcome);
+            Err(error)
+        }
+        Ok(outcome @ runtime::RunOutcome::Signalled(_)) => {
+            log_cleanup_error(cleanup_outcome);
+            hard_exit(outcome.exit_code())
+        }
+        Ok(runtime::RunOutcome::Completed) => {
+            if let Some(signal) = cleanup_signal {
+                log_cleanup_error(cleanup_outcome);
+                hard_exit(signal.exit_code())
+            } else {
+                cleanup_outcome?;
+                Ok(std::process::ExitCode::SUCCESS)
+            }
+        }
+    }
+}
+
+const APPLICATION_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+
+async fn await_application_shutdown(
+    engine_task: EngineTask,
+    frontend_capabilities: Option<(
+        &std::sync::Arc<capability_browser::BrowserCapability>,
+        &std::sync::Arc<capability_mcp::McpCapability>,
+    )>,
+    termination: &mut runtime::terminal::TerminationSignals,
+    initial_signal: Option<runtime::terminal::TerminationSignal>,
+) -> (Result<()>, Option<runtime::terminal::TerminationSignal>) {
+    // Process teardown has its own unbounded watch lane inside EngineTask, so
+    // it cannot queue behind a saturated ordinary operation channel.
+    engine_task.request_shutdown();
+    let abort_handle = engine_task.abort_handle();
+    let cleanup = async move {
+        let engine_cleanup = async {
+            engine_task
+                .await
+                .map_err(|error| anyhow!("engine task failed during shutdown: {error}"))
+        };
+        let frontend_cleanup = async {
+            if let Some((browser, mcp)) = frontend_capabilities {
+                await_frontend_capability_shutdown(browser, mcp).await
+            } else {
+                Ok(())
+            }
+        };
+        let (engine_result, frontend_result) = tokio::join!(engine_cleanup, frontend_cleanup);
+        combine_cleanup_results(engine_result, frontend_result)
+    };
+    tokio::pin!(cleanup);
+
+    tokio::select! {
+        biased;
+        result = &mut cleanup => (result, None),
+        signal = termination.recv() => {
+            // A repeated signal is an explicit escalation: stop waiting for
+            // graceful hooks. The OS signal streams stay installed throughout
+            // startup and cleanup, so this path remains available after the
+            // first signal was consumed by a frontend.
+            abort_handle.abort();
+            hard_exit(signal.exit_code())
+        }
+        () = tokio::time::sleep(APPLICATION_SHUTDOWN_TIMEOUT) => {
+            abort_handle.abort();
+            hard_exit(application_shutdown_timeout_exit_code(initial_signal))
+        }
+    }
+}
+
+const fn application_shutdown_timeout_exit_code(
+    initial_signal: Option<runtime::terminal::TerminationSignal>,
+) -> u8 {
+    match initial_signal {
+        Some(signal) => signal.exit_code(),
+        None => 1,
+    }
+}
+
+fn combine_cleanup_results(primary: Result<()>, secondary: Result<()>) -> Result<()> {
+    match (primary, secondary) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+        (Err(primary), Err(secondary)) => Err(anyhow!(
+            "multiple cleanup failures: primary: {primary}; secondary: {secondary}"
+        )),
+    }
+}
+
+#[allow(
+    clippy::exit,
+    reason = "a repeated signal or expired hard shutdown deadline must bypass Tokio runtime Drop"
+)]
+fn hard_exit(code: u8) -> ! {
+    std::process::exit(i32::from(code));
+}
+
+async fn await_startup_build_cleanup(
+    build_result: tokio::sync::oneshot::Receiver<StartupBuildResult>,
+    browser: &std::sync::Arc<capability_browser::BrowserCapability>,
+    mcp: &std::sync::Arc<capability_mcp::McpCapability>,
+    termination: &mut runtime::terminal::TerminationSignals,
+    initial_signal: runtime::terminal::TerminationSignal,
+) -> Result<()> {
+    let cleanup = async {
+        let candidate = match build_result.await {
+            Ok(StartupBuildResult::Finished(Ok(bundle))) => Some(bundle),
+            Ok(StartupBuildResult::Finished(Err(error))) => {
+                tracing::debug!(%error, "cancelled startup build settled with an expected error");
+                None
+            }
+            Ok(StartupBuildResult::Panicked(error)) => {
+                tracing::warn!(%error, "cancelled startup build panicked while settling");
+                None
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cancelled startup build channel closed unexpectedly");
+                None
+            }
+        };
+        let candidate_cleanup = async {
+            if let Some(bundle) = candidate {
+                shutdown_bundle_capabilities(&bundle).await
+            } else {
+                Ok(())
+            }
+        };
+        let (candidate_result, frontend_result) = tokio::join!(
+            candidate_cleanup,
+            await_frontend_capability_shutdown(browser, mcp),
+        );
+        combine_cleanup_results(candidate_result, frontend_result)
+    };
+    tokio::pin!(cleanup);
+    tokio::select! {
+        biased;
+        result = &mut cleanup => result,
+        _ = termination.recv() => hard_exit(initial_signal.exit_code()),
+        () = tokio::time::sleep(APPLICATION_SHUTDOWN_TIMEOUT) => {
+            hard_exit(initial_signal.exit_code())
+        }
+    }
+}
+
+async fn shutdown_bundle_capabilities(bundle: &agent::AgentBundle) -> Result<()> {
+    let results = futures::future::join_all(bundle.capabilities().iter().cloned().map(
+        |capability| async move {
+            shutdown_capability_handle(capability.as_ref(), "startup cleanup")
+                .await
+                .map_err(|error| error.to_string())
+        },
+    ))
+    .await;
+    let failures = results
+        .into_iter()
+        .filter_map(Result::err)
+        .collect::<Vec<_>>();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow!(failures.join("; ")))
+    }
+}
+
+fn log_cleanup_error(result: Result<()>) {
+    if let Err(error) = result {
+        tracing::warn!(%error, "application cleanup did not finish cleanly");
+    }
+}
+
+async fn poll_pending_termination(
+    termination: &mut runtime::terminal::TerminationSignals,
+) -> Option<runtime::terminal::TerminationSignal> {
+    // Poll the installed OS streams at synchronous startup boundaries. A
+    // biased select lets an already-buffered signal win; otherwise one yield
+    // keeps ordinary startup moving without adding a timer.
+    tokio::select! {
+        biased;
+        signal = termination.recv() => Some(signal),
+        () = tokio::task::yield_now() => None,
+    }
+}
+
+async fn run_headless_until_termination<T>(
+    run: impl std::future::Future<Output = T>,
+    termination: impl std::future::Future<Output = runtime::terminal::TerminationSignal>,
+) -> std::result::Result<T, runtime::terminal::TerminationSignal> {
+    tokio::select! {
+        biased;
+        result = run => Ok(result),
+        signal = termination => Err(signal),
+    }
+}
+
+async fn await_frontend_capability_shutdown(
+    browser: &std::sync::Arc<capability_browser::BrowserCapability>,
+    mcp: &std::sync::Arc<capability_mcp::McpCapability>,
+) -> Result<()> {
+    // These stable handles also power local panels when their capabilities are
+    // disabled and therefore absent from the engine bundle. Always tear them
+    // down explicitly so a panel-started browser/MCP operation cannot outlive
+    // the TUI. Hooks are idempotent when the engine already shut the same Arc.
+    let (browser_result, mcp_result) = tokio::join!(
+        shutdown_capability_handle(browser.as_ref(), "frontend cleanup"),
+        shutdown_capability_handle(mcp.as_ref(), "frontend cleanup"),
+    );
+    combine_cleanup_results(browser_result, mcp_result)
+}
+
+async fn shutdown_capability_handle(
+    capability: &dyn capabilities_core::Capability,
+    boundary: &'static str,
+) -> Result<()> {
+    use futures::FutureExt as _;
+
+    let name = capability.name();
+    let shutdown = std::panic::AssertUnwindSafe(capability.shutdown()).catch_unwind();
+    match tokio::time::timeout(std::time::Duration::from_secs(20), shutdown).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(anyhow!("capability `{name}` panicked during {boundary}")),
+        Err(_) => Err(anyhow!("capability `{name}` timed out during {boundary}")),
+    }
+}
+
+async fn run_one_shot(
+    op_tx: &tokio::sync::mpsc::Sender<EngineOp>,
+    event_rx: &mut tokio::sync::mpsc::Receiver<engine::EngineEvent>,
+    text: String,
+) -> Result<()> {
+    op_tx
+        .send(EngineOp::Chat {
+            text,
+            images: Vec::new(),
+        })
+        .await
+        .map_err(|_| anyhow!("engine stopped before accepting the one-shot prompt"))?;
+
+    let mut wrote_text = false;
+    let mut output_done = false;
+    let outcome = loop {
+        match event_rx.recv().await {
+            Some(engine::EngineEvent::TextDelta { data }) => {
+                wrote_text |= !data.is_empty();
+                // Model text goes straight to stdout here, with no ratatui
+                // buffer in between, so the sanitiser is the only thing
+                // standing between a hostile delta and the user's terminal.
+                // It runs whether or not stdout is a TTY: a pipe can end in
+                // one too.
+                print!("{}", sanitize::sanitize_text(&data));
+                let _ = std::io::stdout().flush();
+            }
+            Some(engine::EngineEvent::Done { .. }) => {
+                if !output_done {
+                    println!();
+                    output_done = true;
+                }
+            }
+            Some(engine::EngineEvent::TurnIdle) if output_done => {
+                break Ok(());
+            }
+            // One-shot is non-interactive: there is no user at a prompt to
+            // answer an approval, so answer it DENY immediately. Ignoring the
+            // request (the previous behavior, via the catch-all arm) left the
+            // gate awaiting a reply forever — the turn hung instead of
+            // finishing with a clean refusal the model can explain.
+            Some(engine::EngineEvent::ApprovalRequest { approval_id, .. }) => {
+                let _ = op_tx
+                    .send(EngineOp::ApprovalResponse {
+                        approval_id,
+                        allow: false,
+                    })
+                    .await;
+            }
+            Some(engine::EngineEvent::Error { message, .. }) => {
+                if wrote_text && !output_done {
+                    println!();
+                }
+                break Err(anyhow!("one-shot failed: {message}"));
+            }
+            None => {
+                if wrote_text && !output_done {
+                    println!();
+                }
+                break Err(anyhow!(
+                    "engine stopped before completing the one-shot prompt"
+                ));
+            }
+            _ => {}
+        }
+    };
+
+    // Best effort only: process teardown uses EngineTask's out-of-band lane in
+    // `await_application_shutdown`, so this compatibility hint must not block
+    // completion behind a full ordinary op queue.
+    let _ = op_tx.try_send(EngineOp::Shutdown);
+    outcome
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+    use engine::{EngineErrorSource, EngineEvent};
+    use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn headless_modes_surface_termination_instead_of_waiting_forever() {
+        let signal = run_headless_until_termination(
+            std::future::pending::<()>(),
+            std::future::ready(runtime::terminal::TerminationSignal::Interrupt),
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(signal.exit_code(), 130);
+    }
+
+    #[tokio::test]
+    async fn completed_headless_mode_wins_when_result_and_signal_are_ready() {
+        let result = run_headless_until_termination(
+            std::future::ready(42),
+            std::future::ready(runtime::terminal::TerminationSignal::Interrupt),
+        )
+        .await;
+
+        assert_eq!(result, Ok(42));
+    }
+
+    #[test]
+    fn one_shot_deltas_are_printed_without_terminal_controls() {
+        // `run_one_shot` prints each `TextDelta` through this helper with no
+        // ratatui buffer in front of stdout, TTY or not.
+        let delta = "step 1\x1b]0;owned\x07 done\x1b[2J\r\n\u{202e}next\ttab";
+        assert_eq!(
+            sanitize::sanitize_text(delta),
+            "step 1]0;owned done[2J\nnext\ttab"
+        );
+        // A clean delta is passed through untouched (and unallocated).
+        assert!(matches!(
+            sanitize::sanitize_text("plain\n"),
+            std::borrow::Cow::Borrowed("plain\n")
+        ));
+    }
+
+    #[test]
+    fn application_shutdown_timeout_preserves_initial_signal_code() {
+        use runtime::terminal::TerminationSignal;
+
+        assert_eq!(application_shutdown_timeout_exit_code(None), 1);
+        assert_eq!(
+            application_shutdown_timeout_exit_code(Some(TerminationSignal::Hangup)),
+            129
+        );
+        assert_eq!(
+            application_shutdown_timeout_exit_code(Some(TerminationSignal::Interrupt)),
+            130
+        );
+        assert_eq!(
+            application_shutdown_timeout_exit_code(Some(TerminationSignal::Terminate)),
+            143
+        );
+    }
+
+    #[test]
+    fn model_accepts_supported_ids_in_both_positions() {
+        // A bare name is REJECTED now — it used to silently mean Anthropic.
+        assert!(Cli::try_parse_validated_from(["lulu", "--model", "claude-local"]).is_err());
+
+        let acp = Cli::try_parse_validated_from(["lulu", "acp", "--model", "openai:gpt-5"])
+            .expect("the global model option works after the ACP subcommand");
+        assert_eq!(acp.model, Some("openai:gpt-5".parse().unwrap()));
+        assert!(matches!(acp.command, Some(Command::Acp)));
+    }
+
+    #[test]
+    fn model_rejects_unknown_provider_and_empty_name() {
+        for model in ["groq:llama", "openai:", "model with spaces"] {
+            let error = Cli::try_parse_validated_from(["lulu", "--model", model])
+                .expect_err("invalid model syntax must fail during CLI parsing");
+            assert_eq!(error.kind(), ErrorKind::ValueValidation);
+            assert_eq!(error.exit_code(), 2);
+        }
+    }
+
+    #[test]
+    fn acp_rejects_one_shot_and_session_modes() {
+        for args in [
+            vec!["lulu", "--one-shot", "hello", "acp"],
+            vec!["lulu", "--session", "saved-id", "acp"],
+        ] {
+            let error = Cli::try_parse_validated_from(args)
+                .expect_err("ACP must not silently override another launch mode");
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+            assert_eq!(error.exit_code(), 2);
+            assert!(error.to_string().contains("cannot be used with"));
+        }
+    }
+
+    #[test]
+    fn one_shot_accepts_a_hyphen_leading_prompt() {
+        let cli = Cli::try_parse_validated_from(["lulu", "--one-shot", "--summarize"])
+            .expect("prompt text beginning with a hyphen is data, not another option");
+        assert_eq!(cli.one_shot.as_deref(), Some("--summarize"));
+    }
+
+    #[test]
+    fn help_is_concise_and_acp_discovers_the_global_model_option() {
+        let root_help = Cli::command().term_width(72).render_help().to_string();
+        assert!(root_help.contains("acp   Run as an ACP agent over stdio"));
+        assert!(!root_help.contains("JSON-RPC server"));
+        assert!(root_help.lines().all(|line| line.chars().count() <= 72));
+
+        let error = Cli::try_parse_from(["lulu", "acp", "--help"])
+            .expect_err("help exits through clap's display-help result");
+        let acp_help = error.to_string();
+        assert!(acp_help.contains("Agent Client Protocol JSON-RPC server"));
+        assert!(acp_help.contains("--model <MODEL>"));
+    }
+
+    #[tokio::test]
+    async fn one_shot_reports_engine_errors() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(4);
+        event_tx
+            .send(EngineEvent::Error {
+                message: "provider unavailable".to_string(),
+                source: EngineErrorSource::Agent,
+            })
+            .await
+            .unwrap();
+
+        let error = run_one_shot(&op_tx, &mut event_rx, "hello".to_string())
+            .await
+            .expect_err("engine error must make one-shot fail");
+        assert!(error.to_string().contains("provider unavailable"));
+        assert!(matches!(op_rx.recv().await, Some(EngineOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(EngineOp::Shutdown)));
+    }
+
+    #[tokio::test]
+    async fn one_shot_waits_for_true_idle_after_output_done() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(4);
+        event_tx
+            .send(EngineEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            })
+            .await
+            .unwrap();
+        event_tx.send(EngineEvent::TurnIdle).await.unwrap();
+
+        run_one_shot(&op_tx, &mut event_rx, "hello".to_string())
+            .await
+            .expect("idle boundary completes one-shot");
+        assert!(matches!(op_rx.recv().await, Some(EngineOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(EngineOp::Shutdown)));
+    }
+
+    #[tokio::test]
+    async fn one_shot_reports_event_channel_closure() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(1);
+        drop(event_tx);
+
+        let error = run_one_shot(&op_tx, &mut event_rx, "hello".to_string())
+            .await
+            .expect_err("channel closure before Done must make one-shot fail");
+        assert!(error.to_string().contains("before completing"));
+        assert!(matches!(op_rx.recv().await, Some(EngineOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(EngineOp::Shutdown)));
+    }
+}

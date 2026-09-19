@@ -1,0 +1,1 @@
+Files and shell: `read` a file (numbered lines), `edit` part of a file, `write` a whole file, `bash` a command. `text_search` finds text across the workspace; prefer it over `grep`, `ls`, or `cat` in `bash`. Relative paths are from the workspace root, the directory lulu was started in; this is the real machine, not a sandbox.

@@ -1,0 +1,23 @@
+[package]
+publish = false
+name = "config"
+description = "Configuration schema and loader for LULU - Local Coding Agent."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model = { path = "../model" }
+secure-storage = { path = "../secure-storage" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+secrecy = { version = "0.10", features = ["serde"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }

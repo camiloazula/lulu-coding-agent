@@ -1,0 +1,270 @@
+use capabilities_core::{Capability, CapabilityStatus};
+
+use super::{AcpState, Config};
+
+impl AcpState {
+    pub(super) fn current_model_label(&self) -> String {
+        self.current_model()
+            .map_or_else(|| "none".to_string(), |model| model.to_string())
+    }
+
+    pub(super) fn format_capabilities(&self) -> String {
+        let cfg = self.current_config();
+        let statuses = capabilities_core::capability_statuses(&cfg);
+        let mut rows = statuses
+            .iter()
+            .map(|status| {
+                let cap = status.capability();
+                vec![
+                    display_capability_label(cap.name()),
+                    capability_state_label(status).to_string(),
+                    cap.description().to_string(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|left, right| left[0].cmp(&right[0]));
+        markdown_table(&["Capability", "State", "Description"], &rows)
+    }
+
+    pub(super) fn format_browser(&self) -> String {
+        let cfg = self.current_config();
+        let headless = cfg.capability_config_str("browser", "headless", "true") != "false";
+        let window = cfg.capability_config_str("browser", "window", "");
+        let chrome = cfg.capability_config_str("browser", "chrome", "");
+        format!(
+            "{}\n\nConfigure browser settings in the TUI browser panel.",
+            markdown_table(
+                &["Setting", "Value"],
+                &[
+                    vec![
+                        "enabled".to_string(),
+                        enabled_label(&cfg, "browser").to_string()
+                    ],
+                    vec![
+                        "headless".to_string(),
+                        if headless { "on" } else { "off" }.to_string(),
+                    ],
+                    vec![
+                        "window".to_string(),
+                        empty_label(&window, "default").to_string()
+                    ],
+                    vec![
+                        "chrome".to_string(),
+                        empty_label(&chrome, "system default").to_string(),
+                    ],
+                ],
+            )
+        )
+    }
+
+    pub(super) fn format_web_search(&self, label: &str, capability: &str) -> String {
+        let cfg = self.current_config();
+        let statuses = capabilities_core::capability_statuses(&cfg);
+        let status = statuses
+            .iter()
+            .find(|status| status.capability().name() == capability);
+        let mut rows = vec![
+            vec![
+                "enabled".to_string(),
+                if status.is_some_and(CapabilityStatus::enabled) {
+                    "on"
+                } else {
+                    "off"
+                }
+                .to_string(),
+            ],
+            vec![
+                "selected".to_string(),
+                if status.is_some_and(CapabilityStatus::selected) {
+                    "yes"
+                } else {
+                    "no"
+                }
+                .to_string(),
+            ],
+        ];
+        if let Some(status) = status {
+            rows.extend(capability_setting_rows(&cfg, status.capability().as_ref()));
+        }
+        format!(
+            "{}\n\nConfigure {label} settings in the TUI capability settings panel.",
+            markdown_table(&["Setting", "Value"], &rows)
+        )
+    }
+
+    pub(super) fn format_logger(&self) -> String {
+        let cfg = self.current_config();
+        format!(
+            "{}\n\nConfigure logger settings in the TUI logger panel.",
+            markdown_table(
+                &["Setting", "Value"],
+                &[
+                    vec![
+                        "enabled".to_string(),
+                        if cfg.logger.enabled() { "on" } else { "off" }.to_string(),
+                    ],
+                    vec!["level".to_string(), cfg.logger.level().to_string()],
+                ],
+            )
+        )
+    }
+
+    pub(super) fn format_telemetry(&self) -> String {
+        let cfg = self.current_config();
+        format!(
+            "{}\n\nConfigure telemetry settings in the TUI telemetry panel.",
+            markdown_table(
+                &["Setting", "Value"],
+                &[
+                    vec![
+                        "enabled".to_string(),
+                        if cfg.telemetry.enabled() { "on" } else { "off" }.to_string(),
+                    ],
+                    vec![
+                        "endpoint".to_string(),
+                        empty_label(cfg.telemetry.endpoint(), "not set").to_string(),
+                    ],
+                    vec![
+                        "experiment".to_string(),
+                        empty_label(cfg.telemetry.experiment_id(), "not set").to_string(),
+                    ],
+                    vec![
+                        "payloads".to_string(),
+                        if cfg.telemetry.capture_payloads() {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                        .to_string(),
+                    ],
+                ],
+            )
+        )
+    }
+}
+
+pub(super) fn enabled_label(cfg: &Config, capability: &str) -> &'static str {
+    if cfg.capability_enabled(capability) {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+pub(super) fn markdown_table(headers: &[&str], rows: &[Vec<String>]) -> String {
+    let mut lines = vec![
+        format!("| {} |", headers.join(" | ")),
+        format!("| {} |", vec!["---"; headers.len()].join(" | ")),
+    ];
+    for row in rows {
+        let mut cells = row
+            .iter()
+            .map(|cell| markdown_cell(cell))
+            .collect::<Vec<_>>();
+        cells.resize(headers.len(), String::new());
+        cells.truncate(headers.len());
+        lines.push(format!("| {} |", cells.join(" | ")));
+    }
+    lines.join("\n")
+}
+
+pub(super) fn markdown_cell(value: &str) -> String {
+    value.replace('|', "\\|").replace('\n', "<br>")
+}
+
+pub(super) fn format_profiles_markdown(current: capability_profile::Profile) -> String {
+    let rows = capability_profile::Profile::ALL
+        .into_iter()
+        .map(|profile| {
+            vec![
+                profile.as_str().to_string(),
+                if profile == current {
+                    "current".to_string()
+                } else {
+                    "available".to_string()
+                },
+                profile.description().to_string(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    markdown_table(&["Profile", "State", "Description"], &rows)
+}
+
+pub(super) fn format_profile_status_markdown(profile: capability_profile::Profile) -> String {
+    format!(
+        "{}\n\n{}",
+        markdown_table(
+            &["Field", "Value"],
+            &[
+                vec!["active".to_string(), profile.as_str().to_string()],
+                vec![
+                    "instruction files".to_string(),
+                    profile.instruction_files().join(", "),
+                ],
+                vec!["skill roots".to_string(), profile.skill_roots().join(", ")],
+            ],
+        ),
+        profile.description()
+    )
+}
+
+pub(super) fn capability_state_label(status: &CapabilityStatus) -> &'static str {
+    if !status.active() {
+        "off"
+    } else if status.capability().locked() {
+        "locked"
+    } else if status.selected() {
+        "selected"
+    } else {
+        "on"
+    }
+}
+
+pub(super) fn capability_setting_rows(cfg: &Config, cap: &dyn Capability) -> Vec<Vec<String>> {
+    cap.settings()
+        .iter()
+        .map(|setting| {
+            let configured = cfg
+                .capability_config_value(cap.name(), setting.key())
+                .and_then(|value| setting.value_text(value));
+            let value = if setting.sensitive() {
+                if configured.as_deref().is_some_and(|value| !value.is_empty()) {
+                    "set".to_string()
+                } else {
+                    "not set".to_string()
+                }
+            } else {
+                configured
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| format!("default ({})", setting.default().display()))
+            };
+            vec![setting.label().to_string(), value]
+        })
+        .collect()
+}
+
+pub(super) fn display_capability_label(name: &str) -> String {
+    title_case_label(match name {
+        "web-fetch-direct" => "web-fetch",
+        "web-search-ddg" => "duckduckgo",
+        "web-search-exa" => "exa",
+        "web-search-tavily" => "tavily",
+        other => other,
+    })
+}
+
+pub(super) fn title_case_label(label: &str) -> String {
+    let mut chars = label.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    first.to_uppercase().chain(chars).collect()
+}
+
+pub(super) fn empty_label<'a>(value: &'a str, fallback: &'a str) -> &'a str {
+    if value.is_empty() {
+        fallback
+    } else {
+        value
+    }
+}

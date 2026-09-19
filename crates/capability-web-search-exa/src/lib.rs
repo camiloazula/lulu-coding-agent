@@ -1,0 +1,373 @@
+//! `capability-web-search-exa` — Exa-backed web search.
+//!
+//! A `Slot("web-search")` backend, mutually exclusive with the other web-search
+//! capabilities (`web-search-ddg`, `web-search-tavily`): the user picks ONE in
+//! `/capabilities`, and every backend exposes the same `web_search` tool so the
+//! switch is a drop-in replacement for the model. The shared tool contract and
+//! HTTP/key plumbing live in [`web_search_core`].
+//!
+//! Exa (<https://exa.ai>) is an embeddings-based search API. Unlike the DDG
+//! scraper it is keyed and rate-limit friendly, so there is no FIFO pacing
+//! queue: requests go straight out. Highlights are requested with each search
+//! so results carry a snippet, mirroring the DDG payload shape.
+//!
+//! The API key comes from `capabilities.web-search-exa.configurations.api_key`
+//! in the global config, or the `EXA_API_KEY` environment variable.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use capabilities_core::{
+    Capability, CapabilityContext, CapabilityKind, CapabilitySetting, ToolResponse,
+};
+use model::Tool;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use tool_macro::tool;
+use web_search_core::{
+    post_json, ApiKeySlot, Auth, ResultLimitSlot, WebSearchArgs, CONFIG_API_KEY,
+    CONFIG_MAX_RESULTS, KEYED_WEB_SEARCH_SETTINGS,
+};
+
+const CAPABILITY_NAME: &str = "web-search-exa";
+const ENV_API_KEY: &str = "EXA_API_KEY";
+const SEARCH_URL: &str = "https://api.exa.ai/search";
+const FIND_SIMILAR_URL: &str = "https://api.exa.ai/findSimilar";
+
+/// Exa accepts 1..=100 `numResults`.
+const MAX_RESULTS: u64 = 100;
+
+/// A single search result in the shared web-search payload shape (`title` /
+/// `snippet` / `url`, same as the DDG backend) plus Exa-specific extras.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WebSearchResult {
+    pub title: String,
+    /// Joined Exa highlights — the most relevant snippets of the page.
+    pub snippet: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub published_date: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+}
+
+/// Typed payload for the `web_search` tool. Unlike the DDG scraper there is no
+/// `note` field: Exa is a real API, so a 200 with zero results is a genuine
+/// empty result set, and transport/API failures surface as error envelopes.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WebSearchData {
+    pub query: String,
+    pub results: Vec<WebSearchResult>,
+}
+
+/// Typed payload for the `find_similar` tool — same result shape, keyed by the
+/// source URL instead of a query.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct FindSimilarData {
+    pub url: String,
+    pub results: Vec<WebSearchResult>,
+}
+
+// ── Wire types ──────────────────────────────────────────────────────────
+
+/// Exa `/search` request body (`camelCase` on the wire).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExaSearchRequest<'a> {
+    query: &'a str,
+    /// `auto` lets Exa pick between neural and keyword search per query.
+    r#type: &'a str,
+    num_results: u64,
+    contents: ExaContentsSpec,
+}
+
+/// Exa `/findSimilar` request body.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExaFindSimilarRequest<'a> {
+    url: &'a str,
+    num_results: u64,
+    contents: ExaContentsSpec,
+}
+
+/// Ask for highlights so every result carries snippet text.
+#[derive(Debug, Serialize)]
+struct ExaContentsSpec {
+    highlights: bool,
+}
+
+/// The subset of an Exa response we read. Optional fields deserialize through
+/// `Option` (not bare `#[serde(default)]`) so an explicit JSON `null` from the
+/// API can never fail deserialization.
+#[derive(Debug, Deserialize)]
+struct ExaResponse {
+    #[serde(default)]
+    results: Vec<ExaResult>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExaResult {
+    #[serde(default)]
+    title: Option<String>,
+    url: String,
+    #[serde(default)]
+    published_date: Option<String>,
+    #[serde(default)]
+    author: Option<String>,
+    #[serde(default)]
+    highlights: Vec<String>,
+}
+
+impl ExaResult {
+    fn into_result(self) -> WebSearchResult {
+        WebSearchResult {
+            title: self.title.unwrap_or_default().trim().to_string(),
+            snippet: self.highlights.join(" … ").trim().to_string(),
+            url: self.url,
+            published_date: self.published_date.unwrap_or_default(),
+            author: self.author.unwrap_or_default(),
+        }
+    }
+}
+
+// ── Capability ──────────────────────────────────────────────────────────
+
+#[derive(Clone, Default)]
+pub struct WebSearchExaCapability {
+    /// Seeded by `configure` from the merged runtime config; the `EXA_API_KEY`
+    /// env fallback is resolved per call.
+    api_key: ApiKeySlot,
+    result_limit: ResultLimitSlot,
+}
+
+#[async_trait]
+impl Capability for WebSearchExaCapability {
+    fn name(&self) -> &'static str {
+        CAPABILITY_NAME
+    }
+    fn kind(&self) -> CapabilityKind {
+        // One web-search backend per session — `web-search-ddg` / `web-search-tavily`
+        // are the sibling `Slot("web-search")` picks in /capabilities.
+        CapabilityKind::Slot("web-search")
+    }
+    fn description(&self) -> &'static str {
+        "Exa web search."
+    }
+
+    fn configure(&self, cfg: &config::Config) {
+        self.api_key
+            .seed_from_config(cfg, CAPABILITY_NAME, CONFIG_API_KEY);
+        self.result_limit
+            .seed_from_config(cfg, CAPABILITY_NAME, CONFIG_MAX_RESULTS);
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        KEYED_WEB_SEARCH_SETTINGS
+    }
+
+    fn tools(&self) -> Vec<Tool<CapabilityContext>> {
+        vec![self.web_search_tool(), self.find_similar_tool()]
+    }
+}
+
+/// Arguments for the `find_similar` tool.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct FindSimilarArgs {
+    /// Absolute URL to find pages semantically similar to.
+    url: String,
+    /// Max results (default 10, unless Exa has a configured result limit).
+    max_results: Option<u64>,
+}
+
+impl WebSearchExaCapability {
+    #[tool(
+        name = "web_search",
+        description = "Search the web for information using Exa",
+        read_only,
+        deferred
+    )]
+    #[tracing::instrument(
+        name = "web_search.exa",
+        skip_all,
+        fields(
+            web_search.query = %args.query,
+            web_search.max_results = tracing::field::Empty,
+            web_search.result_count = tracing::field::Empty,
+        )
+    )]
+    async fn web_search(&self, args: WebSearchArgs) -> Result<ToolResponse<WebSearchData>, String> {
+        let api_key = match self
+            .api_key
+            .resolve(CAPABILITY_NAME, CONFIG_API_KEY, ENV_API_KEY)
+        {
+            Ok(k) => k,
+            Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
+        };
+        let max_results = self.result_limit.resolve(args.max_results, MAX_RESULTS);
+        tracing::Span::current().record("web_search.max_results", max_results);
+        let body = ExaSearchRequest {
+            query: &args.query,
+            r#type: "auto",
+            num_results: max_results,
+            contents: ExaContentsSpec { highlights: true },
+        };
+        let parsed: ExaResponse =
+            match post_json("Exa", SEARCH_URL, Auth::XApiKey(&api_key), &body).await {
+                Ok(p) => p,
+                Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
+            };
+        let data = WebSearchData {
+            query: args.query,
+            results: parsed
+                .results
+                .into_iter()
+                .map(ExaResult::into_result)
+                .collect(),
+        };
+        tracing::Span::current().record("web_search.result_count", data.results.len());
+        let summary = format!(
+            "Exa: {} result(s) for \"{}\"",
+            data.results.len(),
+            data.query
+        );
+        Ok(ToolResponse::ok(summary, data))
+    }
+
+    #[tool(
+        name = "find_similar",
+        description = "Find web pages semantically similar to a given URL (Exa). Use this to discover competitors, related articles, or alternative sources when you already have one good page.",
+        read_only,
+        deferred
+    )]
+    #[tracing::instrument(
+        name = "find_similar.exa",
+        skip_all,
+        fields(find_similar.url = %args.url)
+    )]
+    async fn find_similar(
+        &self,
+        args: FindSimilarArgs,
+    ) -> Result<ToolResponse<FindSimilarData>, String> {
+        let api_key = match self
+            .api_key
+            .resolve(CAPABILITY_NAME, CONFIG_API_KEY, ENV_API_KEY)
+        {
+            Ok(k) => k,
+            Err(e) => return Ok(ToolResponse::error("find_similar failed", e)),
+        };
+        let max_results = self.result_limit.resolve(args.max_results, MAX_RESULTS);
+        let body = ExaFindSimilarRequest {
+            url: &args.url,
+            num_results: max_results,
+            contents: ExaContentsSpec { highlights: true },
+        };
+        let parsed: ExaResponse =
+            match post_json("Exa", FIND_SIMILAR_URL, Auth::XApiKey(&api_key), &body).await {
+                Ok(p) => p,
+                Err(e) => return Ok(ToolResponse::error("find_similar failed", e)),
+            };
+        let data = FindSimilarData {
+            url: args.url,
+            results: parsed
+                .results
+                .into_iter()
+                .map(ExaResult::into_result)
+                .collect(),
+        };
+        let summary = format!(
+            "Exa: {} similar page(s) to {}",
+            data.results.len(),
+            data.url
+        );
+        Ok(ToolResponse::ok(summary, data))
+    }
+}
+
+pub fn register() -> Arc<dyn Capability> {
+    Arc::new(WebSearchExaCapability::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_metadata_is_complete() {
+        capabilities_core::check_tool_metadata(&WebSearchExaCapability::default().tools()).unwrap();
+    }
+
+    #[test]
+    fn request_body_uses_exa_wire_casing() {
+        let body = ExaSearchRequest {
+            query: "rust async",
+            r#type: "auto",
+            num_results: 5,
+            contents: ExaContentsSpec { highlights: true },
+        };
+        let json = serde_json::to_value(&body).unwrap();
+        assert_eq!(json["query"], "rust async");
+        assert_eq!(json["type"], "auto");
+        assert_eq!(json["numResults"], 5, "camelCase on the wire");
+        assert_eq!(json["contents"]["highlights"], true);
+    }
+
+    #[test]
+    fn parses_real_response_shape_including_null_title() {
+        // Representative /search response: camelCase fields, a null title, and
+        // highlights (requested via contents.highlights).
+        let json = r#"{
+            "requestId": "req_123",
+            "results": [
+                {
+                    "title": "Rust async book",
+                    "url": "https://rust-lang.github.io/async-book/",
+                    "publishedDate": "2025-01-01T00:00:00.000Z",
+                    "author": "Rust Team",
+                    "highlights": ["Async programming in Rust", "Futures and executors"]
+                },
+                {
+                    "title": null,
+                    "url": "https://example.com/untitled",
+                    "highlights": []
+                }
+            ]
+        }"#;
+        let parsed: ExaResponse = serde_json::from_str(json).unwrap();
+        let results: Vec<WebSearchResult> = parsed
+            .results
+            .into_iter()
+            .map(ExaResult::into_result)
+            .collect();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].title, "Rust async book");
+        assert_eq!(
+            results[0].snippet,
+            "Async programming in Rust … Futures and executors"
+        );
+        assert_eq!(results[0].published_date, "2025-01-01T00:00:00.000Z");
+        assert_eq!(results[1].title, "", "null title maps to empty");
+        assert!(results[1].snippet.is_empty());
+    }
+
+    #[test]
+    fn configure_seeds_key_from_capability_config() {
+        let mut cfg = config::Config::default();
+        cfg.set_capability_config_str(CAPABILITY_NAME, CONFIG_API_KEY, "exa-test-key");
+        cfg.set_capability_config_str(CAPABILITY_NAME, CONFIG_MAX_RESULTS, "14");
+        let cap = WebSearchExaCapability::default();
+        cap.configure(&cfg);
+        assert_eq!(
+            cap.api_key
+                .resolve(CAPABILITY_NAME, CONFIG_API_KEY, ENV_API_KEY)
+                .unwrap(),
+            "exa-test-key"
+        );
+        assert_eq!(cap.result_limit.configured(), Some(14));
+
+        // Re-configuring with an empty key clears it again (live config edit).
+        cap.configure(&config::Config::default());
+        assert!(!cap.api_key.is_seeded());
+        assert_eq!(cap.result_limit.configured(), None);
+    }
+}

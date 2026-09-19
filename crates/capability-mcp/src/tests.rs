@@ -1,0 +1,851 @@
+use std::collections::{BTreeMap, HashSet};
+use std::future::Future;
+use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock};
+use std::time::{Duration, Instant};
+
+use capabilities_core::{Capability, CapabilityContext};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResult, ContentBlock, Implementation, JsonObject,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool as McpTool,
+};
+use rmcp::service::{RequestContext, RoleServer};
+use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt};
+use serde_json::json;
+
+use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, sanitize_name};
+use crate::manager::{configure_mcp_state, publish_refresh_result, McpManager, McpState};
+use crate::server_config::{file_uri, parse_server_configs};
+use crate::transport::run_mcp_on_manager;
+use crate::{DiscoveredTool, McpCapability, ServerConfig, MAX_TOOL_NAME_LEN};
+
+const FIXTURE_ENV: &str = "LULU_MCP_TEST_FIXTURE";
+const FIXTURE_TOOL: &str = "echo";
+
+struct FixtureServer;
+
+impl ServerHandler for FixtureServer {
+    fn get_info(&self) -> ServerInfo {
+        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("lulu-test-mcp", "1"))
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        // Keep discovery observably in flight long enough for the parent test
+        // to snapshot the initial bundle's generic MCP tools.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let schema: JsonObject = serde_json::from_value(json!({
+            "type": "object",
+            "properties": {
+                "message": {"type": "string", "description": "Text to echo."}
+            }
+        }))
+        .unwrap();
+        Ok(ListToolsResult::with_all_items(vec![McpTool::new(
+            FIXTURE_TOOL,
+            "Echo fixture text.",
+            schema,
+        )]))
+    }
+
+    // Not `async fn`: the body never awaits, and Rust 1.98's clippy
+    // (`unused_async_trait_impl`) rejects an `async fn` that doesn't. This is
+    // also how `rmcp` writes its own default `call_tool`.
+    fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<CallToolResult, McpError>> + Send + '_ {
+        assert_eq!(request.name.as_ref(), FIXTURE_TOOL);
+        std::future::ready(Ok(CallToolResult::success(vec![ContentBlock::text(
+            "fixture-ok",
+        )])))
+    }
+}
+
+/// The parent integration tests launch this exact ignored test as a child so
+/// the production stdio transport talks to a real MCP server process.
+#[tokio::test]
+#[ignore = "stdio MCP fixture; launched by another test"]
+async fn mcp_fixture_server() {
+    if std::env::var(FIXTURE_ENV).as_deref() != Ok("1") {
+        return;
+    }
+    let server = FixtureServer.serve(rmcp::transport::stdio()).await.unwrap();
+    server.waiting().await.unwrap();
+}
+
+fn fixture_config() -> config::Config {
+    let executable = std::env::current_exe().unwrap();
+    serde_json::from_value(json!({
+        "capabilities": {
+            "mcp": {
+                "configurations": {
+                    "servers": {
+                        "fixture": {
+                            "transport": "stdio",
+                            "command": executable,
+                            "args": [
+                                "--exact",
+                                "tests::mcp_fixture_server",
+                                "--ignored",
+                                "--quiet",
+                                "--nocapture",
+                                "--test-threads",
+                                "1"
+                            ],
+                            "env": {(FIXTURE_ENV): "1"},
+                            "startup_timeout_secs": 5,
+                            "tool_timeout_secs": 5
+                        }
+                    }
+                }
+            }
+        }
+    }))
+    .unwrap()
+}
+
+fn enable_empty(capability: &McpCapability) {
+    configure_mcp_state(
+        &config::Config::default(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+}
+
+async fn wait_for_refresh(state: &RwLock<McpState>) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if !state
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .refreshing
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("MCP background discovery timed out");
+}
+
+/// The provider tool-name constraint, mirrored for test assertions.
+fn is_valid_tool_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_TOOL_NAME_LEN
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+}
+
+#[test]
+fn parses_stdio_and_http_servers() {
+    let cfg: config::Config = serde_yaml::from_str(
+        r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        fs:
+          transport: stdio
+          command: npx
+          args:
+            - -y
+            - '@modelcontextprotocol/server-filesystem'
+          env_from:
+            TOKEN: MCP_TOKEN
+        docs:
+          transport: http
+          url: https://mcp.example.test/mcp
+          bearer_token_env: DOCS_MCP_TOKEN
+",
+    )
+    .unwrap();
+    let parsed = parse_server_configs(&cfg);
+    assert_eq!(parsed.len(), 2);
+    assert!(matches!(parsed["fs"], ServerConfig::Stdio { .. }));
+    assert!(matches!(parsed["docs"], ServerConfig::Http { .. }));
+}
+
+#[test]
+fn disabled_mcp_config_exposes_no_servers() {
+    let cfg: config::Config = serde_yaml::from_str(
+        r"
+capabilities:
+  mcp:
+    enabled: false
+    configurations:
+      servers:
+        fs:
+          transport: stdio
+          command: npx
+",
+    )
+    .unwrap();
+
+    assert!(parse_server_configs(&cfg).is_empty());
+}
+
+#[tokio::test]
+async fn reload_global_propagates_config_load_errors() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    let error = capability
+        .reload_global_with(config::Config::default(), || {
+            Err("invalid global config".to_string())
+        })
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, "invalid global config");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live() {
+    let capability = McpCapability::default();
+    let cfg = fixture_config();
+
+    let started = Instant::now();
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(200),
+        "configure waited for MCP discovery: {:?}",
+        started.elapsed()
+    );
+
+    // This is the same snapshot agent assembly takes. Background discovery
+    // cannot mutate that vector, so startup intentionally relies on the live
+    // generic tools until an explicit reload/rebuild adopts deferred wrappers.
+    let initial_tools = capability.tools();
+    assert!(initial_tools
+        .iter()
+        .any(|tool| tool.def.name == "mcp_list_tools"));
+    assert!(initial_tools
+        .iter()
+        .any(|tool| tool.def.name == "mcp_call_tool"));
+    assert!(!initial_tools
+        .iter()
+        .any(|tool| tool.def.name.starts_with("mcp__fixture__")));
+    assert_eq!(capability.server_statuses()[0].status, "discovering");
+
+    // Invoke a generic tool from the pre-discovery snapshot while background
+    // discovery is connecting. Both paths may race to connect; they must share
+    // the winning cached service rather than invalidating one another's peer.
+    let list_tool = initial_tools
+        .iter()
+        .find(|tool| tool.def.name == "mcp_list_tools")
+        .unwrap();
+    let listed = (list_tool.handler)(CapabilityContext::detached(), json!({"server": "fixture"}))
+        .await
+        .unwrap();
+    assert!(
+        listed.contains(FIXTURE_TOOL),
+        "unexpected tool list: {listed}"
+    );
+
+    wait_for_refresh(&capability.state).await;
+    assert!(!capability.manager.has_background_refresh());
+    let statuses = capability.server_statuses();
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses[0].status, "ok");
+    assert!(statuses[0].connected);
+    assert!(capability
+        .state
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tools
+        .iter()
+        .any(|tool| tool.original_name == FIXTURE_TOOL));
+
+    let call_tool = initial_tools
+        .iter()
+        .find(|tool| tool.def.name == "mcp_call_tool")
+        .unwrap();
+    let called = (call_tool.handler)(
+        CapabilityContext::detached(),
+        json!({
+            "server": "fixture",
+            "tool": FIXTURE_TOOL,
+            "arguments": {"message": "hello"}
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        called.contains("fixture-ok"),
+        "unexpected tool result: {called}"
+    );
+
+    capability.shutdown().await;
+    assert!(capability.manager.connection_snapshot().is_empty());
+}
+
+#[test]
+fn stale_discovery_result_cannot_overwrite_newer_config() {
+    let manager = McpManager::new();
+    let state = RwLock::new(McpState::default());
+    let first = parse_server_configs(
+        &serde_yaml::from_str(
+            r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        first:
+          transport: stdio
+          command: first
+",
+        )
+        .unwrap(),
+    );
+    let second = parse_server_configs(
+        &serde_yaml::from_str(
+            r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        second:
+          transport: stdio
+          command: second
+",
+        )
+        .unwrap(),
+    );
+
+    let stale_job = manager.begin_configure(&state, first, true, true).unwrap();
+    let current_job = manager.begin_configure(&state, second, true, true).unwrap();
+    assert!(!publish_refresh_result(
+        &state,
+        &stale_job,
+        Err("stale failure".to_string())
+    ));
+    {
+        let current = state.read().unwrap_or_else(PoisonError::into_inner);
+        assert!(current.servers.contains_key("second"));
+        assert!(!current.errors.contains_key("*"));
+        assert!(current.refreshing);
+    }
+    assert!(publish_refresh_result(
+        &state,
+        &current_job,
+        Ok((Vec::new(), BTreeMap::new()))
+    ));
+    assert!(
+        !state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .refreshing
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_reload_finishes_inventory_before_wrapper_snapshot() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    let statuses = capability
+        .reload_global_with(config::Config::default(), || Ok(fixture_config()))
+        .await
+        .unwrap();
+
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses[0].status, "ok");
+    assert!(!capability.manager.has_background_refresh());
+    assert!(capability
+        .tools()
+        .iter()
+        .any(|tool| tool.def.name == "mcp__fixture__echo"));
+
+    capability.shutdown().await;
+}
+
+#[tokio::test]
+async fn disabled_explicit_reload_clears_without_loading_global_config() {
+    let disabled: config::Config = serde_yaml::from_str(
+        r"
+capabilities:
+  mcp:
+    enabled: false
+    configurations:
+      servers:
+        ignored:
+          transport: stdio
+          command: must-not-run
+",
+    )
+    .unwrap();
+    let capability = McpCapability::default();
+
+    let statuses = capability
+        .reload_global_with(disabled, || panic!("disabled reload loaded global config"))
+        .await
+        .unwrap();
+
+    assert!(statuses.is_empty());
+    assert!(capability
+        .state
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .servers
+        .is_empty());
+    assert!(capability.manager.connection_snapshot().is_empty());
+    assert!(!capability.manager.runtime_initialized());
+    assert!(!capability.manager.has_background_refresh());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
+    let capability = McpCapability::default();
+    configure_mcp_state(
+        &fixture_config(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    assert!(
+        capability
+            .state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .refreshing
+    );
+
+    capability.shutdown().await;
+    capability.shutdown().await;
+
+    assert!(!capability.manager.has_background_refresh());
+    assert!(capability.manager.connection_snapshot().is_empty());
+    {
+        let state = capability
+            .state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        assert!(!state.refreshing);
+        assert!(state.servers.is_empty());
+        assert!(state.tools.is_empty());
+    }
+
+    // A detached reload may resume after the engine has retired this stable
+    // capability instance. Closed lifecycle state must reject that new work,
+    // not merely discard refreshes that happened to start before shutdown.
+    let statuses = capability
+        .reload_global_with(config::Config::default(), || Ok(fixture_config()))
+        .await
+        .unwrap();
+    assert!(statuses.is_empty());
+    assert!(!capability.manager.has_background_refresh());
+    assert!(capability.manager.connection_snapshot().is_empty());
+
+    // Registry/frontends may reuse a stable capability Arc after disable.
+    // Shutdown clearing ensures the same config starts a fresh discovery when
+    // that instance is enabled again instead of hitting the unchanged guard.
+    configure_mcp_state(
+        &fixture_config(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    assert!(
+        capability
+            .state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .refreshing
+    );
+    capability.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    let reload_capability = capability.clone();
+    let (load_started_tx, load_started_rx) = tokio::sync::oneshot::channel();
+    let (resume_load_tx, resume_load_rx) = std::sync::mpsc::channel();
+
+    let reload = tokio::spawn(async move {
+        reload_capability
+            .reload_global_with(config::Config::default(), move || {
+                let _ = load_started_tx.send(());
+                resume_load_rx
+                    .recv()
+                    .map_err(|error| format!("reload test gate failed: {error}"))?;
+                Ok(fixture_config())
+            })
+            .await
+    });
+    load_started_rx.await.unwrap();
+
+    capability.shutdown().await;
+    // Reopen the same stable Arc with an enabled, empty config while the old
+    // reload is still suspended in its config loader.
+    configure_mcp_state(
+        &config::Config::default(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    resume_load_tx.send(()).unwrap();
+
+    let statuses = reload.await.unwrap().unwrap();
+    assert!(statuses.is_empty());
+    assert!(!capability.manager.has_background_refresh());
+    assert!(capability.manager.connection_snapshot().is_empty());
+    assert!(capability
+        .state
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .servers
+        .is_empty());
+
+    capability.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn configure_empty_mcp_state_inside_tokio_runtime_does_not_panic() {
+    let manager = Arc::new(McpManager::new());
+    let state = Arc::new(RwLock::new(McpState::default()));
+
+    // `force` so the unchanged empty config still schedules the detached
+    // reconcile path. It must be safe when configure is called from Tokio.
+    configure_mcp_state(
+        &config::Config::default(),
+        manager.clone(),
+        state.clone(),
+        true,
+    );
+
+    wait_for_refresh(&state).await;
+
+    assert!(state
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .servers
+        .is_empty());
+    assert!(!manager.has_background_refresh());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn run_mcp_on_manager_inside_tokio_runtime_does_not_panic() {
+    let manager = Arc::new(McpManager::new());
+    let state = Arc::new(RwLock::new(McpState::default()));
+    configure_mcp_state(&config::Config::default(), manager.clone(), state, false);
+
+    let got = run_mcp_on_manager(manager, |_, _| async { Ok(42) })
+        .await
+        .unwrap();
+
+    assert_eq!(got, 42);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn tool_server_snapshot_must_match_its_reserved_generation() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    {
+        // Model the only unsafe interleaving: manager admission has reserved
+        // generation 0 while a newer state snapshot is already visible. Tool
+        // selection must reject the mismatch before connecting to that newer
+        // endpoint under the older ticket.
+        let mut state = capability
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.servers = parse_server_configs(&fixture_config());
+        state.generation = 1;
+    }
+    let list_tools = capability
+        .tools()
+        .into_iter()
+        .find(|tool| tool.def.name == "mcp_list_tools")
+        .unwrap();
+
+    let error = (list_tools.handler)(CapabilityContext::detached(), json!({"server": "fixture"}))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, "MCP operation superseded by lifecycle change");
+    assert!(capability.manager.connection_snapshot().is_empty());
+    capability.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn caller_cancellation_aborts_a_direct_operation() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    let manager = capability.manager.clone();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let caller = tokio::spawn(run_mcp_on_manager(manager, move |_, _| async move {
+        let _ = started_tx.send(());
+        std::future::pending::<Result<(), String>>().await
+    }));
+    started_rx.await.unwrap();
+    assert!(capability.manager.has_active_operations());
+
+    // Dropping the caller's future must abort the private-runtime task; a
+    // possibly mutating MCP request must not continue after turn cancellation.
+    caller.abort();
+    let _ = caller.await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while capability.manager.has_active_operations() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("cancelled MCP operation remained active");
+    assert!(!capability.manager.has_active_operations());
+
+    capability.shutdown().await;
+    assert!(!capability.manager.has_background_refresh());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn shutdown_cancels_and_joins_an_active_direct_operation() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    let manager = capability.manager.clone();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let caller = tokio::spawn(run_mcp_on_manager(manager, move |_, _| async move {
+        let _ = started_tx.send(());
+        std::future::pending::<Result<(), String>>().await
+    }));
+    started_rx.await.unwrap();
+
+    tokio::time::timeout(Duration::from_secs(2), capability.shutdown())
+        .await
+        .expect("MCP shutdown did not join an active direct operation");
+    let result = caller.await.unwrap();
+
+    assert_eq!(
+        result.unwrap_err(),
+        "MCP operation cancelled by lifecycle change"
+    );
+    assert!(!capability.manager.has_active_operations());
+    assert!(!capability.manager.has_background_refresh());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnect_does_not_close_a_client_adopted_by_the_new_generation() {
+    let capability = McpCapability::default();
+    let cfg = fixture_config();
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    assert_eq!(capability.manager.connection_snapshot().len(), 1);
+
+    // Keep disconnect waiting after it publishes the next generation. This
+    // creates a deterministic window for a new operation to reconnect.
+    let release_disconnect = capability.manager.hold_retired_completion();
+    let prior_generation = capability
+        .state
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .generation;
+    let disconnect_capability = capability.clone();
+    let disconnect = tokio::spawn(async move { disconnect_capability.disconnect_all().await });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while capability
+            .state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .generation
+            == prior_generation
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("disconnect did not publish its lifecycle generation");
+
+    let server_cfg = parse_server_configs(&cfg)
+        .remove("fixture")
+        .expect("fixture server config");
+    let manager = capability.manager.clone();
+    let (client_ready_tx, client_ready_rx) = tokio::sync::oneshot::channel();
+    let (inspect_client_tx, inspect_client_rx) = tokio::sync::oneshot::channel();
+    let successor = tokio::spawn(run_mcp_on_manager(
+        manager,
+        move |manager, generation| async move {
+            let peer = manager
+                .peer_for_generation("fixture", &server_cfg, generation)
+                .await?;
+            let _ = client_ready_tx.send(());
+            inspect_client_rx
+                .await
+                .map_err(|_| "successor inspection cancelled".to_string())?;
+            Ok(!peer.is_transport_closed())
+        },
+    ));
+    client_ready_rx
+        .await
+        .expect("successor client was not adopted");
+
+    let _ = release_disconnect.send(());
+    disconnect
+        .await
+        .expect("disconnect task panicked")
+        .expect("disconnect failed");
+    let _ = inspect_client_tx.send(());
+    assert!(successor.await.unwrap().unwrap());
+    assert_eq!(capability.manager.connection_snapshot().len(), 1);
+
+    capability.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn default_and_empty_shutdown_keep_the_private_runtime_lazy() {
+    let capability = McpCapability::default();
+    assert!(!capability.manager.runtime_initialized());
+
+    capability.shutdown().await;
+
+    assert!(!capability.manager.runtime_initialized());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn manager_can_be_dropped_inside_an_async_runtime() {
+    drop(McpManager::new());
+}
+
+#[test]
+fn client_roots_are_scoped_to_the_owning_manager() {
+    let first = Arc::new(McpManager::new());
+    let second = Arc::new(McpManager::new());
+    first.set_workspace_dirs(Arc::from([std::path::PathBuf::from("/work/first")]));
+    second.set_workspace_dirs(Arc::from([std::path::PathBuf::from("/work/second")]));
+
+    let first_roots = first.client_handler().roots();
+    let second_roots = second.client_handler().roots();
+
+    assert_eq!(first_roots.len(), 1);
+    assert_eq!(first_roots[0].name.as_deref(), Some("first"));
+    assert_eq!(second_roots.len(), 1);
+    assert_eq!(second_roots[0].name.as_deref(), Some("second"));
+}
+
+#[test]
+fn static_tool_metadata_is_complete() {
+    capabilities_core::check_tool_metadata(&McpCapability::default().tools()).unwrap();
+    for tool in McpCapability::default().tools() {
+        assert!(
+            is_valid_tool_name(&tool.def.name),
+            "static tool name violates provider constraint: {}",
+            tool.def.name
+        );
+    }
+}
+
+#[test]
+fn sanitizes_remote_tool_names() {
+    assert_eq!(
+        sanitize_name("slack/search messages"),
+        "slack_search_messages"
+    );
+    assert_eq!(sanitize_name("!!!"), "unnamed");
+}
+
+#[test]
+fn sanitize_name_strips_dots() {
+    // A dot is not in the provider-accepted charset, so it must collapse to
+    // an underscore rather than pass through.
+    assert_eq!(sanitize_name("weather.get.v2"), "weather_get_v2");
+}
+
+#[test]
+fn exposed_names_satisfy_provider_constraint_even_when_pathological() {
+    let long_tool = "x".repeat(200);
+    let tools = vec![
+        McpTool::new("weather.get", "", JsonObject::new()),
+        McpTool::new(long_tool, "", JsonObject::new()),
+        McpTool::new("dup", "", JsonObject::new()),
+        // Collision: same server + tool as the previous entry.
+        McpTool::new("dup", "", JsonObject::new()),
+    ];
+    let discovered: Vec<DiscoveredTool> = tools
+        .into_iter()
+        .map(|t| discovered_tool("srv.with.dots", false, t))
+        .collect();
+    let deduped = dedupe_exposed_tool_names(discovered);
+
+    let mut seen = HashSet::new();
+    for tool in &deduped {
+        assert!(
+            is_valid_tool_name(&tool.exposed_name),
+            "exposed name violates provider constraint: {}",
+            tool.exposed_name
+        );
+        assert!(
+            seen.insert(tool.exposed_name.clone()),
+            "exposed names must be unique after dedupe: {}",
+            tool.exposed_name
+        );
+    }
+    // Dots became underscores in both segments.
+    assert_eq!(deduped[0].exposed_name, "mcp__srv_with_dots__weather_get");
+}
+
+#[test]
+fn discovered_tool_backfills_missing_param_descriptions() {
+    // External MCP servers routinely omit per-parameter descriptions; lulu's
+    // agent-assembly guard (check_tool_metadata) requires one on every param,
+    // so discovery must backfill or the agent build panics in debug.
+    let schema: JsonObject = serde_json::from_value(json!({
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "title": "Text"},
+            "count": {"type": "integer"}
+        }
+    }))
+    .unwrap();
+    let discovered = discovered_tool(
+        "srv",
+        false,
+        McpTool::new("do_thing", "does a thing", schema),
+    );
+
+    let props = discovered.parameters["properties"].as_object().unwrap();
+    assert_eq!(props["text"]["description"], json!("Text")); // from title
+    assert_eq!(props["count"]["description"], json!("count")); // from name
+
+    // The resulting dynamic tool satisfies the agent-assembly metadata check.
+    let dynamic = McpCapability::default().dynamic_tool(discovered);
+    capabilities_core::check_tool_metadata(&[dynamic]).unwrap();
+}
+
+#[test]
+fn root_file_uri_percent_encodes_workspace_path() {
+    assert_eq!(
+        file_uri(Path::new("/tmp/lulu workspace/#1")),
+        "file:///tmp/lulu%20workspace/%231"
+    );
+}
+
+#[test]
+fn untrusted_tool_is_writable_even_with_read_only_hint() {
+    let tool = McpTool::new("search", "", JsonObject::new())
+        .with_annotations(rmcp::model::ToolAnnotations::new().read_only(true));
+    assert!(!discovered_tool("slack", false, tool).read_only);
+}
+
+#[test]
+fn trusted_tool_can_use_read_only_hint() {
+    let tool = McpTool::new("search", "", JsonObject::new())
+        .with_annotations(rmcp::model::ToolAnnotations::new().read_only(true));
+    assert!(discovered_tool("slack", true, tool).read_only);
+}

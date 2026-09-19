@@ -1,0 +1,30 @@
+//! Agent Skills capability.
+
+use std::sync::Arc;
+
+use capabilities_core::Capability;
+
+mod capability;
+mod config_access;
+mod discovery;
+mod policy;
+mod presentation;
+mod skill;
+mod state;
+mod trust;
+mod use_skill;
+
+pub use capability::SkillsCapability;
+pub use config_access::SkillsConfigExt;
+pub use discovery::{discover_for_config, MAX_SKILLS};
+pub use presentation::format_skills_list;
+pub use skill::{Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
+pub use trust::{skill_trust_key, trust_key, trust_state_from_config, SkillTrustState};
+
+#[must_use]
+pub fn register() -> Arc<dyn Capability> {
+    Arc::new(SkillsCapability::default())
+}
+
+#[cfg(test)]
+mod tests;

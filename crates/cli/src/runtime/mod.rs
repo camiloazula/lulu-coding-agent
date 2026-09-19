@@ -1,0 +1,189 @@
+//! Public TUI entry point — set up terminal, spin the run loop, tear down.
+
+use std::future::Future;
+use std::io::stdout;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::Result;
+use config::Config;
+use engine::{EngineEvent, EngineOp};
+use tokio::sync::mpsc;
+
+use crate::app::{App, CapabilityHandles};
+use crate::events::run_loop;
+
+pub(crate) mod banner;
+pub(crate) mod terminal;
+
+pub(crate) struct RunConfig {
+    pub(crate) runtime: Arc<Config>,
+    pub(crate) global: Config,
+    pub(crate) workspace_dirs: Arc<[PathBuf]>,
+    pub(crate) capabilities: CapabilityHandles,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RunOutcome {
+    Completed,
+    Signalled(terminal::TerminationSignal),
+}
+
+impl RunOutcome {
+    pub(crate) const fn exit_code(self) -> u8 {
+        match self {
+            Self::Completed => 0,
+            Self::Signalled(signal) => signal.exit_code(),
+        }
+    }
+}
+
+pub(crate) async fn run(
+    op_tx: mpsc::Sender<EngineOp>,
+    mut event_rx: mpsc::Receiver<EngineEvent>,
+    model: Option<model::ModelRef>,
+    config: RunConfig,
+    initial_session: Option<String>,
+    slash_commands: Vec<engine::SlashCommandSpec>,
+    termination: impl Future<Output = terminal::TerminationSignal>,
+) -> Result<RunOutcome> {
+    // Restore the terminal on panic before the default hook prints — a
+    // panic under raw mode would otherwise leave the shell unusable.
+    terminal::install_panic_hook();
+    let mut terminal = terminal::setup(stdout())?;
+    // Push the banner into ratatui-managed scrollback above the viewport.
+    // Doing this AFTER setup (via insert_before) instead of writing to stdout
+    // before TUI init means the banner participates in viewport-resize
+    // bookkeeping: when chrome grows upward and claims rows that used to
+    // hold banner content, those rows get scrolled into native scrollback
+    // rather than wiped, so the logo is preserved (scroll up to see it).
+    let banner_width = terminal.size().map_or(80, |area| area.width as usize);
+    if let Err(error) = terminal::insert_before(&mut terminal, banner::banner_lines(banner_width)) {
+        return finish_with_teardown(Err(error.into()), terminal::teardown(&mut terminal));
+    }
+    // terminal::setup seeds an initial inline viewport; events::run_loop
+    // recomputes it before each draw via `set_viewport_area`.
+
+    let mut app = App::new_with_runtime_capabilities(
+        model,
+        config.runtime,
+        Arc::new(config.global),
+        initial_session,
+        slash_commands,
+        config.workspace_dirs,
+        config.capabilities,
+    );
+
+    let result = run_until_termination(
+        run_loop(&mut terminal, &mut app, &op_tx, &mut event_rx),
+        termination,
+    )
+    .await;
+    // Restore the user's terminal before App drops its config writer or any
+    // other frontend-owned resource. Signal exits take the minimal no-clear
+    // path so cosmetic viewport I/O cannot hold raw mode open.
+    let teardown = if matches!(result, Ok(RunOutcome::Signalled(_))) {
+        terminal::teardown_after_signal()
+    } else {
+        terminal::teardown(&mut terminal)
+    };
+    drop(app);
+
+    finish_with_teardown(result, teardown)
+}
+
+fn finish_with_teardown(run: Result<RunOutcome>, teardown: Result<()>) -> Result<RunOutcome> {
+    match (run, teardown) {
+        (Ok(outcome), Ok(())) => Ok(outcome),
+        (Ok(outcome @ RunOutcome::Signalled(_)), Err(error)) => {
+            tracing::warn!(%error, "terminal teardown failed after signal");
+            Ok(outcome)
+        }
+        (Ok(RunOutcome::Completed), Err(error)) => Err(error),
+        (Err(error), Ok(())) => Err(error),
+        (Err(error), Err(teardown_error)) => {
+            tracing::warn!(%teardown_error, "terminal teardown also failed");
+            Err(error)
+        }
+    }
+}
+
+async fn run_until_termination(
+    run: impl Future<Output = Result<()>>,
+    termination: impl Future<Output = terminal::TerminationSignal>,
+) -> Result<RunOutcome> {
+    tokio::select! {
+        biased;
+        result = run => result.map(|()| RunOutcome::Completed),
+        signal = termination => Ok(RunOutcome::Signalled(signal)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        finish_with_teardown, run_until_termination, terminal::TerminationSignal, RunOutcome,
+    };
+
+    #[tokio::test]
+    async fn termination_returns_without_waiting_for_the_run_loop() {
+        let run = std::future::pending();
+
+        let outcome = run_until_termination(run, std::future::ready(TerminationSignal::Interrupt))
+            .await
+            .expect("termination should return cleanly");
+
+        assert_eq!(outcome, RunOutcome::Signalled(TerminationSignal::Interrupt));
+    }
+
+    #[tokio::test]
+    async fn completed_run_loop_error_takes_precedence() {
+        let error = run_until_termination(
+            std::future::ready(Err(anyhow::anyhow!("run loop failed"))),
+            std::future::ready(TerminationSignal::Interrupt),
+        )
+        .await
+        .expect_err("a completed run-loop error must not be hidden");
+
+        assert_eq!(error.to_string(), "run loop failed");
+    }
+
+    #[test]
+    fn outcomes_preserve_conventional_signal_exit_codes() {
+        assert_eq!(RunOutcome::Completed.exit_code(), 0);
+        assert_eq!(
+            RunOutcome::Signalled(TerminationSignal::Hangup).exit_code(),
+            129
+        );
+        assert_eq!(
+            RunOutcome::Signalled(TerminationSignal::Interrupt).exit_code(),
+            130
+        );
+        assert_eq!(
+            RunOutcome::Signalled(TerminationSignal::Terminate).exit_code(),
+            143
+        );
+    }
+
+    #[test]
+    fn signal_exit_survives_a_terminal_teardown_error() {
+        let outcome = finish_with_teardown(
+            Ok(RunOutcome::Signalled(TerminationSignal::Interrupt)),
+            Err(anyhow::anyhow!("clear failed")),
+        )
+        .expect("signal outcome should be preserved");
+
+        assert_eq!(outcome.exit_code(), 130);
+    }
+
+    #[test]
+    fn run_error_is_not_masked_by_a_teardown_error() {
+        let error = finish_with_teardown(
+            Err(anyhow::anyhow!("run failed")),
+            Err(anyhow::anyhow!("teardown failed")),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.to_string(), "run failed");
+    }
+}

@@ -1,0 +1,34 @@
+//! Shared provider HTTP facade.
+//!
+//! Concrete responsibilities live in focused private modules while callers
+//! retain one provider-neutral import surface.
+
+mod client;
+mod error;
+mod retry;
+mod sse;
+mod stream;
+
+#[cfg(test)]
+mod test_server;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use client::build_client;
+#[cfg(test)]
+use error::{
+    classify_http_error, is_context_overflow, is_permanent_request_error, is_transient_overload,
+    MAX_RETRY_AFTER_SECS,
+};
+pub(crate) use error::{classify_sse_error_event, request_error};
+#[cfg(test)]
+use retry::retry_wait;
+pub(crate) use retry::{ensure_success, send_with_retry};
+pub(crate) use sse::sse_data;
+#[cfg(test)]
+pub(crate) use sse::{sse_data_capped, SSE_MAX_LINE_BYTES};
+pub(crate) use stream::{complete_from_stream, u64_to_u32, StreamAccumulator};
+#[cfg(test)]
+pub(crate) use test_server::{
+    serve_accept_then_stall, serve_sse_once, serve_sse_once_capturing_request, unbound_addr,
+};

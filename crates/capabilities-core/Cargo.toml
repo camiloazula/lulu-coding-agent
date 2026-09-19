@@ -1,0 +1,32 @@
+[package]
+publish = false
+name = "capabilities-core"
+description = "Shared capability traits, registry, tool responses, and workspace guards."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model       = { path = "../model" }
+config      = { path = "../config" }
+async-trait = { workspace = true }
+base64      = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+schemars    = { workspace = true }
+sha2        = { workspace = true }
+tracing     = { workspace = true }
+tokio       = { workspace = true }
+ignore      = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,343 @@
+use super::*;
+
+#[tokio::test]
+async fn before_finish_retry_reinvokes_then_accepts() {
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(1)),
+        ..RecordingCap::new(log)
+    });
+    let model = ScriptedModel::new(vec![text_turn("first"), text_turn("second")]);
+    let calls = model.calls.clone();
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let out = agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+    assert_eq!(out.output, "second", "the retried answer should win");
+    assert_eq!(
+        calls.load(HookOrdering::SeqCst),
+        2,
+        "before_finish Retry must re-invoke the model"
+    );
+}
+
+#[tokio::test]
+async fn before_finish_retry_is_bounded() {
+    // A validator that always retries is capped at FINISH_RETRY_LIMIT, after
+    // which the loop accepts the output regardless (anti-runaway).
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(u32::MAX)),
+        ..RecordingCap::new(log)
+    });
+    let model = ScriptedModel::new(vec![
+        text_turn("a1"),
+        text_turn("a2"),
+        text_turn("a3"),
+        text_turn("a4"),
+    ]);
+    let calls = model.calls.clone();
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let out = agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+    // 1 initial + FINISH_RETRY_LIMIT retries = FINISH_RETRY_LIMIT + 1 calls.
+    assert_eq!(calls.load(HookOrdering::SeqCst), FINISH_RETRY_LIMIT + 1);
+    assert_eq!(out.output, "a4");
+}
+
+#[tokio::test]
+async fn before_finish_retry_never_resends_empty_assistant_message() {
+    // Regression: a before_finish Retry on a 2nd+ empty terminal turn must
+    // backfill the empty-parts assistant message before pushing the user
+    // nudge — otherwise some providers 400 on the [Assistant{[]}, User] tail.
+    fn empty_turn() -> Vec<StreamEvent> {
+        vec![StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::EndTurn),
+        }]
+    }
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(u32::MAX)), // always Retry until the loop cap
+        ..RecordingCap::new(log)
+    });
+    // Several empty turns: turn 1 trips the empty-turn nudge, turns 2+ reach
+    // the before_finish Retry path. ScriptedModel returns empty Done frames
+    // after the scripted turns are exhausted.
+    let model = ScriptedModel::new(vec![empty_turn(), empty_turn(), empty_turn()]);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+
+    // No request may carry an empty-parts assistant message immediately
+    // followed by a user message.
+    let reqs = requests.lock().expect("requests lock");
+    for req in reqs.iter() {
+        for w in req.messages.windows(2) {
+            let bad =
+                w[0].role == Role::Assistant && w[0].parts.is_empty() && w[1].role == Role::User;
+            assert!(
+                !bad,
+                "empty-parts assistant must never precede a user message"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn after_turn_runs_on_abort() {
+    // A model whose stream never completes: the run loop hangs after
+    // before_turn. Aborting the task drops the run-loop future; the
+    // after_turn drop-guard must still fire (detached).
+    struct HangingModel;
+    #[async_trait::async_trait]
+    impl Model for HangingModel {
+        #[allow(clippy::unnecessary_literal_bound)]
+        fn name(&self) -> &str {
+            "hang"
+        }
+        async fn complete(
+            &self,
+            _req: CompletionRequest,
+        ) -> Result<model::CompletionResponse, model::ModelError> {
+            Err(model::ModelError::stream(
+                model::StreamErrorKind::Provider,
+                "unused",
+                false,
+            ))
+        }
+        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+            Box::pin(futures::stream::pending::<
+                Result<StreamEvent, model::ModelError>,
+            >())
+        }
+    }
+
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap::new(log.clone()));
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(HangingModel))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (rx, handle) = agent.run_stream(CapabilityContext::detached(), "go", vec![]);
+
+    // Let the loop run up to its hang (before_turn must have fired).
+    for _ in 0..100 {
+        if log
+            .lock()
+            .expect("log lock")
+            .iter()
+            .any(|e| e == "before_turn")
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(log
+        .lock()
+        .expect("log lock")
+        .iter()
+        .any(|e| e == "before_turn"));
+
+    drop(rx);
+    handle.abort();
+
+    // The detached after_turn should run shortly after the abort.
+    let mut ran = false;
+    for _ in 0..100 {
+        if log
+            .lock()
+            .expect("log lock")
+            .iter()
+            .any(|e| e == "after_turn")
+        {
+            ran = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(ran, "after_turn must run on the abort path");
+}
+
+struct FailingStartCap {
+    after_done: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl Capability for FailingStartCap {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "failing-start"
+    }
+
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
+        Err("start failed".to_string())
+    }
+
+    async fn after_turn(&self, _ctx: &CapabilityContext) {
+        tokio::task::yield_now().await;
+        self.after_done.store(true, HookOrdering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn run_with_events_waits_for_error_teardown_and_journal() {
+    let workspace = AgentWorkspaceGuard::new("f13-error").await;
+    let session_id = "20260702-f13-error";
+    let after_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(vec![text_turn(
+                "should not be called",
+            )])))
+            .system_prompt("sys")
+            .capabilities(vec![Arc::new(FailingStartCap {
+                after_done: after_done.clone(),
+            })])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = Arc::from(session_id);
+    ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
+
+    let Err(err) = agent.run(ctx, "go", &[]).await else {
+        panic!("before_turn failure should surface as the existing error");
+    };
+    assert!(
+        matches!(&err, AgentError::Capability(message) if message.contains("capability 'failing-start' could not start the turn: start failed")),
+        "unexpected error: {err}"
+    );
+    assert!(
+        after_done.load(HookOrdering::SeqCst),
+        "run_with_events must wait for awaited after_turn before returning Err"
+    );
+
+    let events = history::read_events_nofollow(workspace.path(), session_id)
+        .expect("journal should be readable");
+    assert!(
+        events.iter().any(|event| {
+            event.kind == history::HistoryKind::TurnErrored
+                && event
+                    .summary
+                    .as_deref()
+                    .is_some_and(|summary| summary.contains("failing-start"))
+        }),
+        "TurnErrored journal event should be written before Err returns: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
+    struct HangingModel;
+    #[async_trait::async_trait]
+    impl Model for HangingModel {
+        #[allow(clippy::unnecessary_literal_bound)]
+        fn name(&self) -> &str {
+            "hang"
+        }
+
+        async fn complete(
+            &self,
+            _req: CompletionRequest,
+        ) -> Result<model::CompletionResponse, model::ModelError> {
+            Err(model::ModelError::stream(
+                model::StreamErrorKind::Provider,
+                "unused",
+                false,
+            ))
+        }
+
+        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+            Box::pin(futures::stream::pending::<
+                Result<StreamEvent, model::ModelError>,
+            >())
+        }
+    }
+
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap::new(log.clone()));
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(HangingModel))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let run_agent = agent.clone();
+    let run_task = tokio::spawn(async move {
+        run_agent
+            .run(CapabilityContext::detached(), "go", &[])
+            .await
+    });
+
+    for _ in 0..100 {
+        if log
+            .lock()
+            .expect("log lock")
+            .iter()
+            .any(|e| e == "before_turn")
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(log
+        .lock()
+        .expect("log lock")
+        .iter()
+        .any(|e| e == "before_turn"));
+
+    run_task.abort();
+    let _ = run_task.await;
+
+    let mut ran = false;
+    for _ in 0..100 {
+        if log
+            .lock()
+            .expect("log lock")
+            .iter()
+            .any(|e| e == "after_turn")
+        {
+            ran = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(
+        ran,
+        "dropping the run future must still abort and run cleanup"
+    );
+}

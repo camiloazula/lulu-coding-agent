@@ -1,0 +1,304 @@
+use super::super::{
+    format_command_help, format_profile_status_markdown, format_profiles_markdown, get_mode,
+    markdown_table, merge_command_lists, oneshot, requested_permission_mode, AcpState, Client,
+    ConnectionTo, EngineOp, Mode, Result, SessionId, SlashOutcome, StopReason,
+};
+
+impl AcpState {
+    /// Execute an advertised slash command headlessly (via `EngineOp::Slash`)
+    /// and stream its text back as agent output. Ends the turn.
+    pub(crate) async fn run_command(
+        &self,
+        sid: &SessionId,
+        cx: &ConnectionTo<Client>,
+        verb: String,
+        arg: String,
+    ) -> Result<StopReason> {
+        if verb == "help" {
+            self.emit_agent_text(cx, sid, self.command_help())?;
+            return Ok(StopReason::EndTurn);
+        }
+
+        if verb == "profile" {
+            let (text, changed) = self.profile_command(&arg).await;
+            self.emit_agent_text(cx, sid, text)?;
+            if changed {
+                let commands = self.refresh_commands().await;
+                self.advertise_commands(cx, sid, commands)?;
+            }
+            return Ok(StopReason::EndTurn);
+        }
+
+        if let Some(text) = self.run_local_command(&verb, &arg).await {
+            self.emit_agent_text(cx, sid, text)?;
+            return Ok(StopReason::EndTurn);
+        }
+
+        let (tx, rx) = oneshot::channel();
+        self.op_tx
+            .send(EngineOp::Slash {
+                verb: verb.clone(),
+                arg: arg.clone(),
+                reply: tx,
+            })
+            .await
+            .map_err(|_| Self::engine_gone())?;
+        let outcome = match rx.await {
+            Ok(Ok(outcome)) => {
+                // The engine's `/clear` drops its session id and would save
+                // the next turn under a new one, while the editor's thread
+                // keeps this session id and would reopen the pre-clear
+                // transcript. A cleared thread keeps its id: what it holds
+                // from here on is saved where the editor will look.
+                if verb == "clear" {
+                    if let Err(error) = self.adopt_engine_session(sid.0.as_ref()).await {
+                        tracing::warn!(%error, "could not keep the session id after /clear");
+                    }
+                }
+                outcome
+            }
+            Ok(Err(error)) => {
+                self.emit_agent_text(cx, sid, format!("⚠ {error}"))?;
+                return Ok(StopReason::EndTurn);
+            }
+            Err(_) => return Err(Self::engine_gone()),
+        };
+        if verb == "skills" {
+            let commands = self.refresh_commands().await;
+            self.advertise_commands(cx, sid, commands)?;
+        }
+        match outcome {
+            SlashOutcome::SysMsg(text) => {
+                self.emit_agent_text(cx, sid, text)?;
+                Ok(StopReason::EndTurn)
+            }
+            SlashOutcome::Chat(text) => self.run_engine_chat(sid, cx, text, Vec::new()).await,
+            SlashOutcome::Unhandled => {
+                self.emit_agent_text(cx, sid, format!("⚠ Command /{verb} was not handled."))?;
+                Ok(StopReason::EndTurn)
+            }
+        }
+    }
+
+    pub(crate) async fn profile_command(&self, arg: &str) -> (String, bool) {
+        if arg.trim().is_empty() {
+            return (
+                format_profiles_markdown(capability_profile::profile_from_config(
+                    &self.current_config(),
+                )),
+                false,
+            );
+        }
+        if let Some(profile) = capability_profile::Profile::parse(arg) {
+            return match self.apply_profile(profile).await {
+                Ok(_) => (format_profile_status_markdown(profile), true),
+                Err(error) => (
+                    command_failure(format!("Profile change failed: {error}")),
+                    false,
+                ),
+            };
+        }
+        (
+            command_failure(format!(
+                "Unknown profile `{}`.\n\n{}",
+                arg.trim(),
+                format_profiles_markdown(capability_profile::profile_from_config(
+                    &self.current_config(),
+                ))
+            )),
+            false,
+        )
+    }
+
+    fn command_help(&self) -> String {
+        let commands = self
+            .commands
+            .lock()
+            .map_or_else(|_| merge_command_lists(Vec::new()), |cmds| cmds.clone());
+        format_command_help(&commands)
+    }
+
+    async fn run_local_command(&self, verb: &str, arg: &str) -> Option<String> {
+        match verb {
+            "browser" => Some(self.format_browser()),
+            "capabilities" => Some(self.format_capabilities()),
+            "copy" => Some(
+                "Copy is handled by the editor in ACP. Select response text and use the editor copy command."
+                    .to_string(),
+            ),
+            "ddg" => Some(self.format_web_search("DuckDuckGo", "web-search-ddg")),
+            "exa" => Some(self.format_web_search("Exa", "web-search-exa")),
+            "exit" => Some(
+                "ACP sessions are owned by the editor. Close the chat/session from the editor UI, or stop the lulu ACP process."
+                    .to_string(),
+            ),
+            "logger" => Some(self.format_logger()),
+            "mcp" => Some(
+                "ACP uses the MCP capability when configured. Use the TUI MCP panel to add, reload, or inspect servers."
+                    .to_string(),
+            ),
+            "model" => Some(self.model_command(arg).await),
+            "permissions" => Some(self.permissions_command(arg).await),
+            "session" => Some(self.session_command(arg).await),
+            "tavily" => Some(self.format_web_search("Tavily", "web-search-tavily")),
+            "telemetry" => Some(self.format_telemetry()),
+            "thinking" => Some(self.thinking_command(arg).await),
+            _ => None,
+        }
+    }
+
+    pub(crate) async fn model_command(&self, arg: &str) -> String {
+        let requested = arg.trim();
+        if requested.is_empty() {
+            let cfg = self.current_config();
+            let models = self.configured_models(&cfg, self.current_model().as_ref());
+            let mut lines = vec![
+                markdown_table(
+                    &["Field", "Value"],
+                    &[vec!["active".to_string(), self.current_model_label()]],
+                ),
+                String::new(),
+                "## Configured Models".to_string(),
+                String::new(),
+            ];
+            if models.is_empty() {
+                lines.push("No models configured.".to_string());
+            } else {
+                lines.extend(models.into_iter().map(|model| format!("- `{model}`")));
+            }
+            lines.extend([
+                String::new(),
+                "Use `/model provider:model` or the ACP model selector to switch models."
+                    .to_string(),
+            ]);
+            return lines.join("\n");
+        }
+
+        // Slash-command text is another string boundary: parse once, here.
+        let reference = match requested.parse::<model::ModelRef>() {
+            Ok(reference) => reference,
+            Err(error) => return command_failure(error.to_string()),
+        };
+        match self.switch_model(reference).await {
+            Ok(resolved) => format!("Model set to `{resolved}`."),
+            Err(error) => command_failure(format!("Model switch failed: {error}.")),
+        }
+    }
+
+    pub(crate) async fn permissions_command(&self, arg: &str) -> String {
+        let value = arg.trim();
+        if value.is_empty() {
+            return format!(
+                "{}\n\nUse `/permissions default|bypass|cycle` or the ACP mode selector to change this.",
+                markdown_table(
+                    &["Field", "Value"],
+                    &[vec!["mode".to_string(), get_mode().as_str().to_string()]]
+                )
+            );
+        }
+        let Some(mode) = requested_permission_mode(value, get_mode()) else {
+            return command_failure(format!(
+                "Unknown permission mode `{value}`. Use one of: {}, cycle",
+                Mode::ALL
+                    .iter()
+                    .map(|mode| mode.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        };
+        self.apply_permission_mode(mode).await;
+        format!("Permission mode: `{}`.", mode.as_str())
+    }
+
+    pub(crate) async fn session_command(&self, arg: &str) -> String {
+        let (subcommand, value) = argument_parts(arg);
+        match subcommand.as_str() {
+            "" | "list" => {
+                let sessions = self.store.list_sessions(20).await;
+                if sessions.is_empty() {
+                    return "No saved sessions found.".to_string();
+                }
+                let rows = sessions
+                    .into_iter()
+                    .map(|session| {
+                        vec![
+                            session.id,
+                            session.turns.to_string(),
+                            session.timestamp,
+                            session.model,
+                        ]
+                    })
+                    .collect::<Vec<_>>();
+                markdown_table(&["Session", "Turns", "Saved", "Model"], &rows)
+            }
+            "load" if value.is_empty() => command_failure("Usage: /session load <id>"),
+            "load" => match self.load_engine_session(&value).await {
+                Ok(()) => format!("Session loaded: `{value}`."),
+                Err(error) => command_failure(format!("Session load failed: {error}")),
+            },
+            "delete" if value.is_empty() => command_failure("Usage: /session delete <id>"),
+            "delete" => match self.store.delete_session(&value).await {
+                Ok(true) => format!("Session deleted: `{value}`."),
+                Ok(false) => command_failure(format!("Session not found: `{value}`.")),
+                Err(error) => command_failure(format!("Session delete failed: {error}")),
+            },
+            _ => command_failure(format!(
+                "Unknown session subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
+            )),
+        }
+    }
+
+    pub(crate) async fn thinking_command(&self, arg: &str) -> String {
+        let Some(model) = self.current_model() else {
+            return command_failure(
+                "Assign a model first with /model before setting a thinking effort.",
+            );
+        };
+        // The selection already carries its provider; nothing to parse.
+        let provider = model.provider;
+        let levels = providers::effort_level_names(provider);
+        let value = arg.trim();
+        if value.is_empty() {
+            return format!(
+                "{}\n\nAvailable levels: {}\n\nUse `/thinking <level>` or the ACP reasoning-effort selector to change this.",
+                markdown_table(
+                    &["Field", "Value"],
+                    &[
+                        vec![
+                            "current".to_string(),
+                            capability_thinking::current_level(provider),
+                        ],
+                        vec!["provider".to_string(), provider.as_str().to_string()],
+                    ]
+                ),
+                levels
+                    .iter()
+                    .map(|level| format!("`{level}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        if !levels.iter().any(|level| level.eq_ignore_ascii_case(value)) {
+            return command_failure(format!(
+                "Unknown thinking effort `{value}` for {}. Use one of: {}",
+                provider.as_str(),
+                levels.join(", ")
+            ));
+        }
+        match self.apply_thinking(provider, value).await {
+            Ok(canon) => format!("Thinking set to `{canon}`."),
+            Err(error) => command_failure(format!("Thinking change failed: {error}")),
+        }
+    }
+}
+
+pub(crate) fn argument_parts(arg: &str) -> (String, String) {
+    let arg = arg.trim();
+    let (subcommand, value) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+    (subcommand.to_ascii_lowercase(), value.trim().to_string())
+}
+
+fn command_failure(message: impl Into<String>) -> String {
+    let message = message.into();
+    format!("⚠ {message}")
+}

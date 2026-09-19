@@ -1,0 +1,25 @@
+[package]
+publish = false
+name = "capability-compaction"
+description = "Conversation compaction capability for long-running LULU - Local Coding Agent sessions."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model             = { path = "../model" }
+capabilities-core = { path = "../capabilities-core" }
+capability-redaction = { path = "../capability-redaction" }
+async-trait       = { workspace = true }
+serde_json        = { workspace = true }
+tracing           = { workspace = true }
+
+[dev-dependencies]
+futures = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }

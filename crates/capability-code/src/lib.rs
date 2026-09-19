@@ -1,0 +1,301 @@
+//! `capability-code` — structural code intelligence: `repo_map` (a workspace
+//! symbol overview), `detect_languages` (repo language/ecosystem identity), and
+//! `ast_search` (ast-grep structural search).
+//!
+//! This is the *tool surface* (the toggleable capability the user sees in
+//! `/capabilities`). The active I/O capability supplies the implementation
+//! through [`capabilities_core::CodeIntelligence`], so local, container, and
+//! remote backends can each analyze the files they actually own without this
+//! crate depending on a concrete backend.
+//!
+//! All three tools are `read_only` (no mutation → no approval prompt) and use
+//! the active I/O backend injected through `CapabilityResources`.
+//! `repo_map` and `detect_languages` are ALWAYS-ON: a
+//! weak model rarely calls `search_tools`, so deferring the everyday
+//! understand-the-repo tools would make them invisible exactly when needed. Only
+//! `ast_search` stays `deferred` — it has the heaviest schema and is a
+//! specialist a weak model misuses (and `text_search` covers the common need),
+//! so it's loaded on demand by stronger models that do reach for `search_tools`.
+
+use std::sync::{Arc, PoisonError, RwLock};
+
+use async_trait::async_trait;
+use capabilities_core::{
+    AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
+    DetectLanguagesRequest, RepoMapRequest,
+};
+use model::Tool;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use tool_macro::tool;
+
+#[derive(Clone, Default)]
+pub struct CodeCapability {
+    backend: Arc<RwLock<Option<Arc<dyn CodeIntelligence>>>>,
+}
+
+#[must_use]
+pub fn register() -> Arc<dyn Capability> {
+    Arc::new(CodeCapability::default())
+}
+
+#[async_trait]
+impl Capability for CodeCapability {
+    fn name(&self) -> &'static str {
+        "code"
+    }
+
+    fn description(&self) -> &'static str {
+        "Structural code search."
+    }
+
+    fn bind_resources(&self, resources: &CapabilityResources) {
+        *self.backend.write().unwrap_or_else(PoisonError::into_inner) =
+            resources.code_intelligence();
+    }
+
+    fn instructions(&self) -> Option<String> {
+        Some(include_str!("prompts/CODE.md").to_string())
+    }
+
+    fn tools(&self) -> Vec<Tool<CapabilityContext>> {
+        vec![
+            self.repo_map_tool(),
+            self.ast_search_tool(),
+            self.detect_languages_tool(),
+        ]
+    }
+}
+
+// ── Tool argument types ─────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+struct RepoMapArgs {
+    /// Directory to scan, relative to the workspace root. Defaults to the workspace root.
+    path: Option<String>,
+    /// Optional filter, e.g. `["rust", "typescript"]`. Empty = all supported languages found.
+    #[serde(default)]
+    languages: Vec<String>,
+    /// Max hits per language pattern (default 200). Raise for very large repos.
+    limit_per_pattern: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+struct DetectLanguagesArgs {
+    /// Directory to scan, relative to the workspace root. Defaults to the workspace root.
+    path: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+struct AstSearchArgs {
+    /// ast-grep pattern in the source language's syntax. Use $NAME for captures, $$$ for wildcards.
+    pattern: String,
+    /// Language identifier: rust, python, typescript, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl.
+    language: String,
+    /// Directory to search, relative to the workspace root. Defaults to the workspace root.
+    path: Option<String>,
+    /// Max hits to return (default 50).
+    limit: Option<usize>,
+}
+
+// ── Tools ───────────────────────────────────────────────────────────────────
+
+impl CodeCapability {
+    fn backend(&self) -> Result<Arc<dyn CodeIntelligence>, String> {
+        self.backend
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or_else(|| {
+                "code intelligence is unavailable: no active I/O backend provides it".into()
+            })
+    }
+
+    #[tool(
+        name = "repo_map",
+        description = "Quick structural overview of the workspace: public functions, structs, classes, traits, interfaces, etc. grouped by file. Use this first for any 'explain this project' or 'where is X defined' question — it's faster and cheaper than bash grep. Optionally narrow to a path or specific languages.",
+        read_only
+    )]
+    #[tracing::instrument(name = "tool.repo_map", skip_all)]
+    async fn repo_map(&self, args: RepoMapArgs) -> Result<serde_json::Value, String> {
+        self.backend()?
+            .repo_map(RepoMapRequest {
+                path: args.path,
+                languages: args.languages,
+                limit_per_pattern: args.limit_per_pattern,
+            })
+            .await
+    }
+
+    #[tool(
+        name = "detect_languages",
+        description = "Identify what a repository actually IS: the programming languages it contains (ranked by file count) and its build/package ecosystems (Cargo, npm, Go, Python, …). gitignore-aware and skips tooling/config dirs, so a `.claude/` or `.idea/` folder never defines the project. Monorepo-aware: reports every language and one entry per ecosystem with where it lives. Call this FIRST for any 'what is this project / explain this repo' question — it grounds the project's identity in code, not config.",
+        read_only
+    )]
+    #[tracing::instrument(name = "tool.detect_languages", skip_all)]
+    async fn detect_languages(
+        &self,
+        args: DetectLanguagesArgs,
+    ) -> Result<serde_json::Value, String> {
+        self.backend()?
+            .detect_languages(DetectLanguagesRequest { path: args.path })
+            .await
+    }
+
+    #[tool(
+        name = "ast_search",
+        description = "Structural code search with an ast-grep pattern. Patterns look like real code in the chosen language, with $NAME for single-node captures and $$$ for zero-or-more wildcards. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TS named exports). Returns matched nodes with file:line context.",
+        read_only,
+        deferred
+    )]
+    #[tracing::instrument(name = "tool.ast_search", skip_all, fields(tool.language = %args.language, tool.pattern = %args.pattern))]
+    async fn ast_search(&self, args: AstSearchArgs) -> Result<serde_json::Value, String> {
+        self.backend()?
+            .ast_search(AstSearchRequest {
+                pattern: args.pattern,
+                language: args.language,
+                path: args.path,
+                limit: args.limit,
+            })
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, PoisonError};
+
+    use capabilities_core::ToolIdentity;
+    use capability_io::LocalIo;
+
+    #[test]
+    fn tool_metadata_is_complete() {
+        capabilities_core::check_tool_metadata(&CodeCapability::default().tools()).unwrap();
+    }
+
+    #[test]
+    fn code_tools_are_read_only_with_only_ast_search_deferred() {
+        let tools = CodeCapability::default().tools();
+        let names: Vec<&str> = tools.iter().map(|t| t.def.name.as_str()).collect();
+        assert_eq!(names, ["repo_map", "ast_search", "detect_languages"]);
+        // All code-intel tools are read_only (no mutation → no approval prompt).
+        assert!(
+            tools.iter().all(|t| t.read_only),
+            "code tools are read_only"
+        );
+        // repo_map + detect_languages are ALWAYS-ON (a weak model won't discover
+        // them via search_tools); only the heavy, specialist ast_search defers.
+        for t in &tools {
+            let expect_deferred = t.def.name == "ast_search";
+            assert_eq!(
+                t.def.deferred, expect_deferred,
+                "{} deferred should be {expect_deferred}",
+                t.def.name
+            );
+        }
+    }
+
+    #[test]
+    fn io_and_code_tool_names_match_canonical_identities() {
+        let names: BTreeSet<String> = LocalIo::new()
+            .tools()
+            .into_iter()
+            .chain(CodeCapability::default().tools())
+            .map(|tool| tool.def.name)
+            .collect();
+        let expected: BTreeSet<String> = ToolIdentity::IO_CODE_ALL
+            .iter()
+            .copied()
+            .map(ToolIdentity::as_str)
+            .map(str::to_string)
+            .collect();
+
+        assert_eq!(names, expected);
+        assert!(names.iter().all(|name| ToolIdentity::parse(name).is_some()));
+    }
+
+    struct RecordingBackend {
+        repo_map_request: Mutex<Option<RepoMapRequest>>,
+    }
+
+    #[async_trait]
+    impl CodeIntelligence for RecordingBackend {
+        async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String> {
+            *self
+                .repo_map_request
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(request);
+            Ok(serde_json::json!({"backend": "recording"}))
+        }
+
+        async fn detect_languages(
+            &self,
+            _request: DetectLanguagesRequest,
+        ) -> Result<serde_json::Value, String> {
+            Err("unused in code adapter test".to_string())
+        }
+
+        async fn ast_search(
+            &self,
+            _request: AstSearchRequest,
+        ) -> Result<serde_json::Value, String> {
+            Err("unused in code adapter test".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn repo_map_delegates_to_the_bound_io_service() {
+        let backend = Arc::new(RecordingBackend {
+            repo_map_request: Mutex::new(None),
+        });
+        let cap = CodeCapability::default();
+        cap.bind_resources(&CapabilityResources::new(Some(backend.clone())));
+        let tool = cap
+            .tools()
+            .into_iter()
+            .find(|tool| tool.def.name == ToolIdentity::RepoMap.as_str())
+            .expect("repo_map tool");
+
+        let output = (tool.handler)(
+            CapabilityContext::detached(),
+            serde_json::json!({
+                "path": "src",
+                "languages": ["rust"],
+                "limit_per_pattern": 17
+            }),
+        )
+        .await
+        .expect("bound backend succeeds");
+
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&output).unwrap(),
+            serde_json::json!({"backend": "recording"})
+        );
+        let request = backend
+            .repo_map_request
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .expect("request reached backend");
+        assert_eq!(request.path.as_deref(), Some("src"));
+        assert_eq!(request.languages, ["rust"]);
+        assert_eq!(request.limit_per_pattern, Some(17));
+    }
+
+    #[tokio::test]
+    async fn code_tools_fail_cleanly_without_an_io_service() {
+        let tool = CodeCapability::default()
+            .tools()
+            .into_iter()
+            .find(|tool| tool.def.name == ToolIdentity::DetectLanguages.as_str())
+            .expect("detect_languages tool");
+
+        let error = (tool.handler)(CapabilityContext::detached(), serde_json::json!({}))
+            .await
+            .expect_err("an unbound capability cannot inspect a workspace");
+
+        assert!(error.contains("no active I/O backend"));
+    }
+}

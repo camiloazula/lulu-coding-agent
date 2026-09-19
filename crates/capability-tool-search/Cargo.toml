@@ -1,0 +1,26 @@
+[package]
+publish = false
+name = "capability-tool-search"
+description = "Deferred tool-discovery capability for large tool catalogs."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+model             = { path = "../model" }
+tool-macro        = { path = "../tool-macro" }
+async-trait       = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+schemars          = { workspace = true }
+tracing           = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

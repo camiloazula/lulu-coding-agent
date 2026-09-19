@@ -1,0 +1,319 @@
+//! The agent run-loop: turn execution, tool dispatch, streaming, retry
+//! on refusal/empty, approval gating, telemetry.
+//!
+//! Builds on [`model::Model`] for inference and emits the higher-level
+//! [`AgentEvent`] stream that callers consume. See [`super::bundle`] for
+//! how this gets wired with capabilities + sandbox + permissions.
+//!
+//! ## Structured output (`O != String`) — intentional foundation, not dead code
+//!
+//! [`Agent`] is generic over an output type `O`. Production builds only ever
+//! instantiate `Agent<CapabilityContext, String>` (free text), so the
+//! structured-output machinery — the synthetic `_return_output` finish tool
+//! (built by `return_output_tool`), the `use_structured` branch in the
+//! run loop, the terminal decode + [`model::coerce_loose_args`] coercion, and
+//! the repair ladder ([`AgentBuilder::max_repair_attempts`]) — is exercised
+//! today only by this module's unit tests. It is **kept deliberately** as the
+//! runtime foundation for typed model output (the project's structured-I/O
+//! direction): when a caller wants `Agent<_, MyType>`, the path is already in
+//! place. Do not remove it as "unused" without that context.
+
+use std::{marker::PhantomData, sync::Arc};
+use tokio::sync::mpsc;
+
+use capabilities_core::{Capability, CapabilityContext, ToolIdentity};
+use model::{Message, Model, Tool, Usage};
+use thiserror::Error;
+
+mod api;
+mod builder;
+mod context;
+mod finish;
+mod iteration;
+mod lifecycle;
+mod request;
+mod request_cycle;
+mod run_loop;
+mod run_state;
+mod stream;
+mod tool_calls;
+mod tool_dispatch;
+mod tool_gate;
+mod tool_recovery;
+mod tool_result;
+mod turn_history;
+mod turn_start;
+mod work_ledger;
+
+#[cfg(test)]
+use capabilities_core::{history, OutputVerdict, RequestEdit, ToolGate};
+#[cfg(test)]
+use model::{CompletionRequest, Part, Role, StreamEvent, ToolDef};
+#[cfg(test)]
+use request::append_transient_user_context;
+#[cfg(test)]
+use tool_recovery::{
+    balanced_object, infer_json_value, looks_like_tool_call, recover_tool_call, tool_alias,
+};
+#[cfg(test)]
+use turn_history::TurnHistory;
+#[cfg(test)]
+use work_ledger::{normalize_arg_digest, WorkLedger};
+
+/// Invalid agent-builder states detected before a run can start.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum AgentBuildError {
+    #[error("agent model is required")]
+    MissingModel,
+}
+
+/// Errors raised by the agent run-loop. Variants preserve the layer that failed
+/// while their display strings remain the user-facing messages the UI already
+/// rendered.
+#[derive(Debug, Error)]
+pub enum AgentError {
+    #[error("model: {0}")]
+    Model(#[from] model::ModelError),
+    #[error("{0}")]
+    Capability(String),
+    #[error("{0}")]
+    Budget(String),
+    #[error("agent stopped: exceeded {max_iterations} iterations without completing")]
+    IterationCap { max_iterations: u32 },
+    #[error(
+        "agent stopped: the model re-issued the same refused tool call {streak} turns in a row"
+    )]
+    RepeatLoop { streak: u32 },
+    #[error("{0}")]
+    OutputParse(String),
+    #[error("{0}")]
+    TaskJoin(String),
+}
+
+/// High-level event the agent run-loop emits over its streaming channel.
+/// `O` is the structured output type (typically `String` for free-form
+/// responses).
+#[derive(Debug)]
+pub enum AgentEvent<O> {
+    TextDelta(String),
+    ThinkingDelta(String),
+    ToolStart {
+        name: String,
+        args: serde_json::Value,
+        call_id: String,
+    },
+    ToolEnd {
+        call_id: String,
+        result: String,
+    },
+    FinalOutput(O),
+    /// Mid-stream usage update — forwarded from the provider so the UI
+    /// can display live token counts in the "Working" indicator. Not
+    /// every provider sends these per-chunk; if absent, the live count
+    /// stays at 0 until `Done` arrives.
+    UsageUpdate {
+        input: u32,
+        output: u32,
+    },
+    Done {
+        usage: Usage,
+    },
+    Error(AgentError),
+}
+
+pub struct AgentBuilder<D, O> {
+    model: Option<Arc<dyn Model>>,
+    system_prompt: String,
+    tools: Vec<Tool<D>>,
+    capabilities: Vec<Arc<dyn Capability>>,
+    capability_adapter: Option<CapabilityAdapter<D>>,
+    max_iterations: u32,
+    max_repair_attempts: u32,
+    finish_tool_name: &'static str,
+    _phantom: PhantomData<(D, O)>,
+}
+
+/// Hard ceiling on agent run-loop iterations. A tool-error feedback loop
+/// (model keeps calling a tool that keeps failing) would otherwise spin
+/// forever, burning tokens and never returning (C5). Generous enough for
+/// real multi-step tasks; hitting it ends the turn with an error.
+pub const DEFAULT_MAX_ITERATIONS: u32 = 100;
+
+/// How many times an identical tool call (same name + same arguments) may
+/// be dispatched before the loop refuses to re-run it. The first call runs;
+/// the 2nd (== this limit) and every one after get an error result instead of
+/// execution. An identical call yields an identical result, so even one
+/// needless re-run is wasted minutes on a slow local model — refuse it on the
+/// second attempt rather than letting it repeat.
+pub const REPEATED_TOOL_CALL_LIMIT: u32 = 2;
+
+/// How many consecutive iterations may consist solely of tool calls the
+/// repeat guard refused before the run stops with
+/// [`AgentError::RepeatLoop`]. The guard's error result is meant to change
+/// the model's next move; a model decoding greedily gets the same context back
+/// and emits the same call again, forever. Three refused turns in a row is
+/// that loop, not a model thinking — stop there instead of at the iteration
+/// cap, which on a slow local model is many minutes away.
+pub const REFUSED_CALL_STREAK_LIMIT: u32 = 3;
+
+/// How many times a *byte-identical* tool result body may be delivered to the
+/// model before the loop stops re-injecting it and hands back a nudge instead.
+/// This complements [`REPEATED_TOOL_CALL_LIMIT`], which keys on the call
+/// *signature* (name + args): a weak model can vary its arguments so each call
+/// has a fresh signature yet returns the exact same large body, which this
+/// catches by keying on the body. The second identical body is proof of
+/// re-gathering, so we shed the duplicate context and nudge it to use what it
+/// has.
+///
+/// Scope note: this only fires on genuinely byte-identical bodies above
+/// [`REDUNDANT_RESULT_MIN_BYTES`]. It deliberately does NOT try to collapse
+/// "same information, different framing" (e.g. `repo_map(.)` vs
+/// `repo_map(crates)`, whose bodies differ by root and relative paths even
+/// when the symbol set matches) — forcing those equal would be wrong in a repo
+/// where the narrower scope is a real subset. That softer "you already learned
+/// this" signal is the job of the per-run `WorkLedger`, which surfaces both
+/// calls so the model can notice, rather than the engine silently overriding a
+/// distinct query.
+pub const REDUNDANT_RESULT_LIMIT: u32 = 2;
+
+/// Minimum raw result size (bytes) for the result-equality guard to apply. An
+/// empty/near-empty result — most importantly a zero-hit `text_search` /
+/// `ast_search` envelope, which encodes its scope but NOT its query — is
+/// byte-identical across DISTINCT searches for different patterns over the same
+/// scope. Treating that as redundant would replace a real, distinct "absence"
+/// fact with an error (zero-trust: an empty result is never proof the model
+/// "already has" a different query's answer). Such envelopes are small, so
+/// gating on size lets two distinct zero-hit searches both pass through while
+/// still catching the large duplicated bodies the guard targets. Small results
+/// are also cheap to re-inject, so nothing is lost by never deduping them.
+pub const REDUNDANT_RESULT_MIN_BYTES: usize = 512;
+
+/// How many times a capability's [`Capability::before_finish`] may bounce the
+/// final answer back for another pass before the run loop accepts it regardless.
+/// Bounds the retry so a misbehaving validator can't loop the turn forever
+/// (same anti-runaway posture as the structured-output repair budget).
+const FINISH_RETRY_LIMIT: u32 = 3;
+
+/// How many times a turn may recover a tool call that a weak model emitted as
+/// TEXT (a `<tool_call>{…}</tool_call>` or fenced `json` block) instead of via
+/// the tool-call API. Bounds it so a model that ONLY ever emits text calls can't
+/// loop forever.
+const RECOVERED_CALL_LIMIT: u32 = 5;
+
+/// How many times a terminal turn whose text LOOKS like a tool call but couldn't
+/// be parsed/recovered into one is bounced back with a "malformed call, re-issue
+/// it" message before the loop accepts the text as the answer. The format-
+/// agnostic fallback behind [`recover_tool_call`]: catches dialects we don't
+/// parse and unknown/typo'd tool names without an endless loop.
+const MALFORMED_TOOL_RETRY_LIMIT: u32 = 2;
+
+/// How many of the most-recent tool results the proactive context-budget
+/// shedder keeps verbatim. Older results are stubbed once the request
+/// estimate crosses the window, so a deep investigation stays bounded while
+/// the model retains its latest grounding. See [`capabilities_core::budget`].
+const PROACTIVE_KEEP_RECENT: usize = 3;
+
+/// How many gathering (read/search-type) tool calls a single run may execute
+/// before the loop injects a one-time CONVERGENCE NUDGE telling the agent to
+/// synthesize what it has and return rather than gather more. Unlike
+/// [`REPEATED_TOOL_CALL_LIMIT`], which keys on the exact (name, args)
+/// signature and is trivially evaded by varying args, this counts gathering
+/// VOLUME regardless of signature — so a model that re-reads the same files
+/// under cosmetically different args still trips the bound. Tuned above a
+/// focused investigation's needs but below the runaway-loop volume observed on
+/// a slow local model.
+const CONVERGENCE_NUDGE_THRESHOLD: u32 = 8;
+
+/// Whether `name` is a gathering (read/search-type) tool for convergence
+/// accounting.
+fn is_gathering_tool(name: &str) -> bool {
+    ToolIdentity::parse(name).is_some_and(ToolIdentity::is_gathering)
+}
+
+/// Maximum number of distinct prior actions the per-run work ledger keeps (see
+/// [`WorkLedger`]). The ledger is injected into every request's transient tail
+/// context to remind a weak model what it has already gathered, so it must
+/// itself stay small. Oldest entries are dropped once the cap is hit; the most recent
+/// actions are the ones most worth surfacing.
+const WORK_LEDGER_MAX_ENTRIES: usize = 12;
+
+/// Maximum characters of any single ledger line (the per-tool `summary`
+/// excerpt). Tool summaries are already short (e.g. "525 symbol(s) across 90
+/// file(s)"), but an external tool could return a long one; clamp so a single
+/// action can't bloat the injected reminder.
+const WORK_LEDGER_MAX_LINE: usize = 100;
+
+pub struct AgentResult<O> {
+    pub output: O,
+    pub messages: Vec<Message>,
+    pub usage: Usage,
+}
+
+// Telemetry lives in `providers::instrumented`: the
+// `InstrumentedModel<M>` decorator wraps every `Model` at resolve
+// time (see `providers::resolver::wrap`), so `self.model.stream()`
+// here automatically produces a `gen_ai.call` child span — no
+// hand-rolled span construction needed in the runtime.
+
+pub type AgentStream<O> = (
+    mpsc::Receiver<AgentEvent<O>>,
+    tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
+);
+
+pub type CapabilitySet = Arc<[Arc<dyn Capability>]>;
+
+/// Typed bridge between the generic run loop and production capability deps.
+///
+/// The bridge is installed only by the specialized
+/// [`AgentBuilder::capabilities`] method, so an arbitrary dependency type can
+/// never accidentally opt into capability hooks or context mutation. Keeping
+/// the functions typed over `D` avoids runtime type tests while preserving
+/// hook-free generic agents used by structured-output tests.
+struct CapabilityAdapter<D> {
+    hook_context: fn(&D) -> CapabilityContext,
+    /// The inverse of `hook_context`: the run-enriched context (run id, step,
+    /// usage, model handle, window) back into the handler's dependency type,
+    /// so a tool handler sees the SAME live-run state a lifecycle hook does.
+    handler_context: fn(CapabilityContext) -> D,
+    with_tool_call_id: fn(D, &str) -> D,
+    session_id: for<'a> fn(&'a D) -> &'a str,
+}
+
+impl CapabilityAdapter<CapabilityContext> {
+    fn production() -> Self {
+        Self {
+            hook_context: Clone::clone,
+            handler_context: std::convert::identity,
+            with_tool_call_id: |mut ctx, id| {
+                ctx.tool_call_id = Arc::from(id);
+                ctx
+            },
+            session_id: |ctx| &ctx.session_id,
+        }
+    }
+}
+
+pub struct Agent<D, O> {
+    model: Arc<dyn Model>,
+    system_prompt: String,
+    tools: Vec<Tool<D>>,
+    /// The loaded capabilities, kept so the run loop can fire their lifecycle
+    /// hooks. Empty for non-production agents (tests).
+    capabilities: CapabilitySet,
+    /// Present only when capabilities were installed through the typed
+    /// `AgentBuilder<CapabilityContext, _>` API.
+    capability_adapter: Option<CapabilityAdapter<D>>,
+    max_iterations: u32,
+    /// Structured-output repair budget. `0` (the default) preserves the
+    /// legacy abort-on-first-invalid-output behavior; `> 0` lets a weak model
+    /// retry after an invalid `_return_output` (or a missing `_return_output`
+    /// call). See [`AgentBuilder::max_repair_attempts`].
+    max_repair_attempts: u32,
+    /// Name of the synthetic structured-output finish tool (always
+    /// `_return_output`). Only meaningful for a structured (`O != String`) run.
+    finish_tool_name: &'static str,
+    _phantom: PhantomData<(D, O)>,
+}
+
+#[cfg(test)]
+mod tests;

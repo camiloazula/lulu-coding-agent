@@ -1,0 +1,371 @@
+use super::*;
+use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+
+#[test]
+fn ensure_dir_rejects_symlinked_component() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    symlink(outside.path(), workspace.path().join(".lulu")).unwrap();
+
+    let error =
+        ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn open_file_rejects_symlinked_target() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".lulu/sessions/s1")).unwrap();
+    symlink(
+        outside.path(),
+        workspace.path().join(".lulu/sessions/s1/events.jsonl"),
+    )
+    .unwrap();
+
+    let error = open_file_nofollow(
+        workspace.path(),
+        Path::new(".lulu/sessions/s1/events.jsonl"),
+        "test",
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn list_dir_lists_only_safe_child_directories() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".agents/skills/a")).unwrap();
+    std::fs::create_dir_all(workspace.path().join(".agents/skills/b")).unwrap();
+    std::fs::write(workspace.path().join(".agents/skills/not-dir"), "x").unwrap();
+
+    let dirs = list_dir_nofollow(workspace.path(), Path::new(".agents/skills"), "test").unwrap();
+    let names: Vec<String> = dirs
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .map(String::from)
+        .collect();
+    assert_eq!(names, ["a", "b"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn list_dir_rejects_symlinked_subdir_by_omission() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".agents/skills/real")).unwrap();
+    symlink(outside.path(), workspace.path().join(".agents/skills/link")).unwrap();
+
+    let dirs = list_dir_nofollow(workspace.path(), Path::new(".agents/skills"), "test").unwrap();
+    let names: Vec<String> = dirs
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .map(String::from)
+        .collect();
+    assert_eq!(names, ["real"]);
+}
+
+#[test]
+fn resolve_existing_selects_the_containing_workspace_root() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    std::fs::write(second.path().join("file.rs"), "fn main() {}\n").unwrap();
+
+    let resolved = resolve_existing(
+        &[first.path().to_path_buf(), second.path().to_path_buf()],
+        Some(&second.path().join("file.rs")),
+    )
+    .unwrap();
+
+    assert_eq!(resolved.root, second.path());
+    assert_eq!(resolved.path, second.path().join("file.rs"));
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_existing_rejects_symlink_target_even_when_it_points_inside() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("real.txt"), "safe").unwrap();
+    symlink(
+        workspace.path().join("real.txt"),
+        workspace.path().join("link.txt"),
+    )
+    .unwrap();
+
+    let error = resolve_existing(
+        &[workspace.path().to_path_buf()],
+        Some(Path::new("link.txt")),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn workspace_walker_handles_a_single_file_root() {
+    let workspace = tempfile::tempdir().unwrap();
+    let file = workspace.path().join("only.rs");
+    std::fs::write(&file, "fn only() {}\n").unwrap();
+
+    let entries: Vec<WalkEntry> = walk_nofollow(&file, &WalkOptions::default())
+        .unwrap()
+        .collect::<std::io::Result<_>>()
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].relative, Path::new("only.rs"));
+    assert_eq!(entries[0].kind, WalkEntryKind::File);
+}
+
+#[test]
+fn workspace_walker_respects_gitignore_outside_a_git_repository() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join(".gitignore"), "ignored.rs\n").unwrap();
+    std::fs::write(workspace.path().join("ignored.rs"), "ignored\n").unwrap();
+    std::fs::write(workspace.path().join("included.rs"), "included\n").unwrap();
+
+    let entries: Vec<WalkEntry> = walk_nofollow(workspace.path(), &WalkOptions::default())
+        .unwrap()
+        .collect::<std::io::Result<_>>()
+        .unwrap();
+    assert!(entries
+        .iter()
+        .any(|entry| entry.path == workspace.path().join("included.rs")));
+    assert!(entries
+        .iter()
+        .all(|entry| entry.path != workspace.path().join("ignored.rs")));
+}
+
+#[test]
+fn workspace_walker_respects_entry_bounds() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("one.rs"), "one\n").unwrap();
+    std::fs::write(workspace.path().join("two.rs"), "two\n").unwrap();
+    std::fs::write(workspace.path().join("three.rs"), "three\n").unwrap();
+
+    let entries: Vec<WalkEntry> = walk_nofollow(
+        workspace.path(),
+        &WalkOptions {
+            max_entries: Some(2),
+            ..WalkOptions::default()
+        },
+    )
+    .unwrap()
+    .collect::<std::io::Result<_>>()
+    .unwrap();
+    assert_eq!(entries.len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_walker_omits_symlinked_files_and_directories() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+    symlink(
+        outside.path().join("secret.txt"),
+        workspace.path().join("file-link"),
+    )
+    .unwrap();
+    symlink(outside.path(), workspace.path().join("dir-link")).unwrap();
+    std::fs::write(workspace.path().join("real.txt"), "real").unwrap();
+
+    let entries: Vec<WalkEntry> = walk_nofollow(workspace.path(), &WalkOptions::default())
+        .unwrap()
+        .collect::<std::io::Result<_>>()
+        .unwrap();
+    let names: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| entry.path.file_name())
+        .collect();
+    assert!(names.contains(&std::ffi::OsStr::new("real.txt")));
+    assert!(!names.contains(&std::ffi::OsStr::new("file-link")));
+    assert!(!names.contains(&std::ffi::OsStr::new("dir-link")));
+}
+
+#[test]
+fn lulu_gitignore_is_written_on_fresh_workspace_state_dir() {
+    let workspace = tempfile::tempdir().unwrap();
+
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join(".lulu/.gitignore")).unwrap(),
+        "*\n"
+    );
+}
+
+#[test]
+fn lulu_gitignore_existing_file_is_not_overwritten() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".lulu")).unwrap();
+    std::fs::write(workspace.path().join(".lulu/.gitignore"), "keep\n").unwrap();
+
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join(".lulu/.gitignore")).unwrap(),
+        "keep\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn locked_jsonl_prune_stages_and_renames_without_losing_content() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    let original = (0..80)
+        .map(|i| format!("old-{i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&path, format!("{original}\n")).unwrap();
+    let before_ino = std::fs::metadata(&path).unwrap().ino();
+
+    let options = LockedJsonlOptions {
+        lock_file_name: "events.lock",
+        max_bytes: 32,
+        tail_read_bytes: 512,
+        keep_lines: 5,
+        lock_timeout: Duration::from_millis(50),
+        retry_interval: Duration::from_millis(5),
+    };
+    assert_eq!(
+        append_jsonl_locked(&path, "new-line", &options).unwrap(),
+        LockedJsonlOutcome::Appended
+    );
+
+    let after_ino = std::fs::metadata(&path).unwrap().ino();
+    let contents = std::fs::read_to_string(&path).unwrap();
+    assert_ne!(before_ino, after_ino, "prune should publish by rename");
+    assert!(contents.contains("old-79"));
+    assert!(contents.contains("new-line"));
+    assert!(!contents.contains("old-0"));
+    assert_eq!(
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn locked_jsonl_append_times_out_on_held_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("manifest.jsonl");
+    let lock_path = dir.path().join("manifest.lock");
+    let lock = open_nofollow(&lock_path, true, true, true, false).unwrap();
+    lock.lock().unwrap();
+
+    let options = LockedJsonlOptions {
+        lock_file_name: "manifest.lock",
+        max_bytes: 1024,
+        tail_read_bytes: 1024,
+        keep_lines: 10,
+        lock_timeout: Duration::from_millis(20),
+        retry_interval: Duration::from_millis(5),
+    };
+    let started = Instant::now();
+    let outcome = append_jsonl_locked(&path, "blocked", &options).unwrap();
+    assert_eq!(outcome, LockedJsonlOutcome::LockTimeout);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "lock timeout test must stay bounded"
+    );
+    assert!(!path.exists());
+}
+
+#[cfg(unix)]
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+#[test]
+fn lulu_dirs_are_created_owner_only_and_tightened_when_they_exist() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let workspace = tempfile::tempdir().unwrap();
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap();
+    for relative in [".lulu", ".lulu/sessions", ".lulu/sessions/s1"] {
+        assert_eq!(
+            mode_of(&workspace.path().join(relative)),
+            0o700,
+            "{relative} must be owner-only"
+        );
+    }
+
+    // A store an older build left world-readable is tightened on reuse.
+    let sessions = workspace.path().join(".lulu/sessions");
+    std::fs::set_permissions(&sessions, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s2"), "test").unwrap();
+    assert_eq!(mode_of(&sessions), 0o700);
+
+    // The user's own tree keeps the umask default, whatever it is here.
+    ensure_dir_nofollow(workspace.path(), Path::new("src/generated"), "test").unwrap();
+    std::fs::create_dir(workspace.path().join("plain")).unwrap();
+    assert_eq!(
+        mode_of(&workspace.path().join("src/generated")),
+        mode_of(&workspace.path().join("plain"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn spill_files_are_owner_only_but_source_files_keep_umask_default() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = ensure_dir_nofollow(workspace.path(), Path::new(".lulu/cache"), "test").unwrap();
+    let spill = cache.join("call-1.txt");
+    write_file_nofollow(&spill, b"tool output", "test").unwrap();
+    assert_eq!(mode_of(&spill), 0o600);
+
+    write_workspace_file_atomic_nofollow(
+        workspace.path(),
+        Path::new(".lulu/state.json"),
+        b"{}",
+        "test",
+    )
+    .unwrap();
+    assert_eq!(mode_of(&workspace.path().join(".lulu/state.json")), 0o600);
+
+    write_workspace_file_atomic_nofollow(workspace.path(), Path::new("notes.txt"), b"hi", "test")
+        .unwrap();
+    std::fs::write(workspace.path().join("plain.txt"), "hi").unwrap();
+    assert_eq!(
+        mode_of(&workspace.path().join("notes.txt")),
+        mode_of(&workspace.path().join("plain.txt")),
+        "source-tree writes must not be narrowed to owner-only"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn locked_jsonl_files_and_lock_are_owner_only_including_after_prune() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    let lock_path = dir.path().join("events.lock");
+    let options = LockedJsonlOptions {
+        lock_file_name: "events.lock",
+        max_bytes: 32,
+        tail_read_bytes: 1024,
+        keep_lines: 1,
+        lock_timeout: Duration::from_millis(200),
+        retry_interval: Duration::from_millis(5),
+    };
+
+    append_jsonl_locked(&path, r#"{"n":1}"#, &options).unwrap();
+    assert_eq!(mode_of(&path), 0o600, "fresh journal must be owner-only");
+    assert_eq!(mode_of(&lock_path), 0o600, "lock file must be owner-only");
+
+    // Push the file past `max_bytes` so the next append prunes by staging a
+    // replacement and renaming it over the journal.
+    for n in 2..8 {
+        append_jsonl_locked(&path, &format!(r#"{{"n":{n}}}"#), &options).unwrap();
+    }
+    assert_eq!(mode_of(&path), 0o600, "pruned journal must stay owner-only");
+}

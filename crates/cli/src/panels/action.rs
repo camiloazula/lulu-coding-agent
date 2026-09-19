@@ -1,0 +1,57 @@
+//! Actions returned by panel key handlers.
+
+/// Result of a panel's key handler.
+#[derive(Debug)]
+pub(crate) enum PanelAction {
+    /// Keep the panel open, nothing else to do.
+    None,
+    /// Close the panel.
+    Close,
+    /// Load a saved session by id. The CLI dispatches `EngineOp::LoadSession`,
+    /// tracks it as a pending reply, then surfaces the result without freezing
+    /// the event loop.
+    LoadSession(String),
+    /// Activate a model: persist it and hot-swap the engine, keeping the panel
+    /// open so the user stays on the list (the active marker just moves). The
+    /// CLI handles the oneshot reply through pending-reply state.
+    SwapModel(model::ModelRef),
+    /// Set the active provider's reasoning effort. Applied live by the CLI (no
+    /// engine round-trip) — the capability reads it at request time.
+    SetThinking(String),
+    /// Apply a permission mode (`default` | `bypass`). The CLI routes this
+    /// through `App::apply_permission_mode` so the runtime gateway and config
+    /// file update together; the panel must NOT poke the runtime itself.
+    SetPermissionMode(String),
+    /// Apply an agent convention profile and persist it. The CLI routes this
+    /// through `App::apply_profile` so the profile capability, runtime config,
+    /// and global config file update together.
+    SetProfile(String),
+    /// Tell the engine that `app.settings.config` was mutated and persisted — it
+    /// should rebuild its agent bundle so the new `api_key` / `base_url` /
+    /// capability slots take effect without a restart.
+    ReloadConfig,
+    /// Skills panel changed durable trust or reloaded the skill roots. Refresh the
+    /// running agent bundle and keep the panel open.
+    SkillsRefresh,
+    /// Surface a system message while keeping the panel open.
+    Message(String),
+    /// Close the panel and submit a slash command selected from a picker.
+    RunSlashCommand(String),
+    /// `/mcp` Reload: re-read global MCP config, reconcile persistent sessions,
+    /// refresh MCP inventory, and rebuild the agent bundle.
+    McpReload,
+    /// Same as `McpReload`, with a panel-originated operation result surfaced
+    /// in the turn area first.
+    McpReloadWithMessage(String),
+    /// `/mcp` Disconnect: close all persistent MCP sessions. The next MCP tool
+    /// use reconnects lazily.
+    McpDisconnect,
+    /// `/browser` Restart: close the running Chrome and relaunch it with the
+    /// current settings (also acts as Start when nothing is running). The CLI
+    /// awaits the active browser capability's `restart`; the panel stays open so its
+    /// Status row reflects the result.
+    BrowserRestart,
+    /// `/browser` Stop: close the running Chrome. The CLI awaits
+    /// active browser capability's `stop`.
+    BrowserStop,
+}

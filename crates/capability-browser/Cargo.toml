@@ -1,0 +1,38 @@
+[package]
+publish = false
+name = "capability-browser"
+description = "Browser-control capability backed by the user installed Chrome."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+config            = { path = "../config" }
+model             = { path = "../model" }
+tool-macro        = { path = "../tool-macro" }
+async-trait       = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+schemars          = { workspace = true }
+tracing           = { workspace = true }
+thiserror         = { workspace = true }
+futures           = { workspace = true }
+tokio             = { workspace = true, features = ["rt", "sync", "macros"] }
+url               = "2"
+# Owner-only, unpredictably named default screenshot file when no workspace
+# root is available to write under.
+tempfile          = "3"
+# Pure-Rust Chrome DevTools Protocol client. `default-features = false` keeps the
+# `fetcher` (auto-download of a Chromium) OFF — we drive the user's already-
+# installed Chrome and never download a browser. 0.9 is tokio-only.
+chromiumoxide     = { version = "0.9", default-features = false }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }

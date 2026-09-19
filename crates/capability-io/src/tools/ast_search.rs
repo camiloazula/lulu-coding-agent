@@ -1,0 +1,327 @@
+//! The `ast_search` tool implementation. Structural code search with an
+//! ast-grep pattern, over [`crate::engine`]. The schema and wiring live with
+//! the `#[tool] ast_search` method in `lib.rs`.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use crate::engine::{search, Query, SearchOptions, SearchOutcome};
+use crate::response::ToolResponse;
+
+/// A single structural match `ast_search` returned.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AstSearchHit {
+    pub file: String,
+    pub line: usize,
+    pub end_line: usize,
+    pub text: String,
+    pub captures: HashMap<String, String>,
+    /// Set only when the hit sits in test context; omitted otherwise, matching
+    /// the lean context-key convention.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_test: bool,
+}
+
+/// Why an `ast_search` came back with zero hits. An `ast_search` zero is the
+/// single most-misread result (the model treats it as "X does not exist"), so
+/// the caveat is TYPED rather than a sentence: the variant distinguishes the
+/// two very different causes, and the model can branch on it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AstZeroReason {
+    /// No files of the requested language were scanned at all — wrong
+    /// language, wrong path, or gitignored. NOT absence of the symbol.
+    NoFilesScanned,
+    /// Files were scanned but none matched. `ast_search` is
+    /// shape/visibility-strict and silently misses pub/async/generic/method
+    /// forms; this is NOT proof of absence — confirm with `text_search`.
+    NoStructuralMatch,
+}
+
+/// Typed payload for the `ast_search` tool. Replaces the former ad-hoc JSON;
+/// the zero-hit caveat is the structured `AstZeroReason` plus the echoed
+/// inputs (language, resolved root) the model needs to act on it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AstSearchData {
+    pub hits: Vec<AstSearchHit>,
+    pub count: usize,
+    pub files_scanned: usize,
+    /// The language searched and the resolved root — echoed so a zero-hit
+    /// result carries the inputs that actually decided it.
+    pub language: String,
+    pub scanned_root: String,
+    /// Present only when `count == 0` — the structured zero-hit caveat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zero_result_reason: Option<AstZeroReason>,
+}
+
+/// Ceiling on the model-chosen `limit`; see `text_search::MAX_HITS`.
+pub(crate) const MAX_HITS: usize = 500;
+const DEFAULT_HITS: usize = 50;
+
+pub fn run_ast_search(
+    workspace: &[std::path::PathBuf],
+    pattern: &str,
+    language_str: &str,
+    path_arg: Option<&str>,
+    limit: Option<usize>,
+) -> ToolResponse<AstSearchData> {
+    let Some(language) = crate::engine::parse_language(language_str) else {
+        return ToolResponse::error(
+            "unknown language",
+            format!("unknown language `{language_str}`"),
+        );
+    };
+    let query = match Query::new(language, pattern) {
+        Ok(q) => q,
+        Err(e) => return ToolResponse::error("invalid pattern", format!("invalid pattern: {e}")),
+    };
+    // Reject a pattern that compiles to a single bare terminal — a lone
+    // keyword/identifier like `unsafe`, `return`, or `foo`. ast-grep happily
+    // compiles it, but it can only match that exact leaf token, never the
+    // statement/block the model meant (`unsafe { $$$ }`). Gate on the leaf
+    // *shape*, not on metavar count: `unsafe { $$$ }`, `todo!()`, and
+    // `.unwrap()` all compile to Internal nodes and must pass through.
+    if let ast_grep_core::matcher::PatternNode::Terminal { .. } = query.inner.node {
+        return ToolResponse::error(
+            "bare keyword pattern",
+            "pattern is a bare keyword/identifier and can only match that exact token, not the \
+             statement or block you mean. Add structure, e.g. `unsafe { $$$ }` instead of \
+             `unsafe`, or use text_search for the literal symbol.",
+        );
+    }
+    let root = match crate::tools::resolve_path_in(workspace, path_arg) {
+        Ok(r) => r,
+        Err(e) => return ToolResponse::error("ast_search path error", e),
+    };
+    let opts = SearchOptions {
+        text_budget: 256,
+        limit: Some(limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS)),
+        ..SearchOptions::default()
+    };
+    let outcome = search(&query, &root, &opts);
+    format_hits_json(&outcome, &root, language_str)
+}
+
+fn format_hits_json(
+    outcome: &SearchOutcome,
+    root: &Path,
+    language: &str,
+) -> ToolResponse<AstSearchData> {
+    // Cache the first-`#[cfg(test)]` line per file so a file is read at most
+    // once across all its hits (rule 3 of the shared test-context check).
+    let mut cfg_test_cache: HashMap<String, Option<usize>> = HashMap::new();
+    let hits: Vec<AstSearchHit> = outcome
+        .hits
+        .iter()
+        .map(|h| AstSearchHit {
+            file: h.file.clone(),
+            line: h.line,
+            end_line: h.end_line,
+            text: h.text.clone(),
+            captures: h.captures.clone(),
+            // Inline the test/production fact so the model needn't infer it.
+            in_test: crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache),
+        })
+        .collect();
+
+    // Zero structural hits is the single most-misread ast_search result: the
+    // model treats it as "X does not exist". Carry the cause as a TYPED variant
+    // (not prose) so the model can branch on it; the echoed language/root below
+    // give it the inputs that actually decided the outcome.
+    let zero_result_reason = hits.is_empty().then_some(if outcome.files_scanned == 0 {
+        AstZeroReason::NoFilesScanned
+    } else {
+        AstZeroReason::NoStructuralMatch
+    });
+
+    let count = hits.len();
+    let summary = format!("{count} hit(s) across {} file(s)", outcome.files_scanned);
+    let data = AstSearchData {
+        hits,
+        count,
+        files_scanned: outcome.files_scanned,
+        language: language.to_string(),
+        scanned_root: root.to_string_lossy().into_owned(),
+        zero_result_reason,
+    };
+    ToolResponse::ok(summary, data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn workspace_dirs() -> Vec<std::path::PathBuf> {
+        vec![Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("crate parent")
+            .parent()
+            .expect("workspace parent")
+            .to_path_buf()]
+    }
+
+    #[test]
+    fn ast_search_unknown_language_returns_error() {
+        let out = run_ast_search(&workspace_dirs(), "fn $X", "klingon", None, None).to_json();
+        assert!(out.contains("error"));
+        assert!(out.contains("klingon"));
+    }
+
+    #[test]
+    fn ast_search_invalid_pattern_returns_error() {
+        // Empty pattern is invalid for ast-grep.
+        let out = run_ast_search(&workspace_dirs(), "", "rust", None, None).to_json();
+        assert!(out.contains("error"));
+    }
+
+    #[test]
+    fn bare_keyword_pattern_is_rejected() {
+        // A lone keyword compiles to a single Terminal node and can only match
+        // that exact token — reject it before searching. The error fires
+        // ahead of path resolution, so no filesystem walk happens here.
+        for kw in ["unsafe", "return", "foo"] {
+            let out = run_ast_search(&workspace_dirs(), kw, "rust", None, None).to_json();
+            assert!(
+                out.contains("error"),
+                "`{kw}` should be rejected; out={out}"
+            );
+            assert!(
+                out.contains("bare keyword"),
+                "`{kw}` reject should explain why; out={out}"
+            );
+        }
+    }
+
+    #[test]
+    fn structured_patterns_are_not_rejected_as_bare_keywords() {
+        // These compile to Internal nodes (block/macro/method-call), NOT a
+        // single Terminal, so the bare-keyword gate must let them through.
+        // Use one tiny fixture instead of scanning the entire checkout (and a
+        // restored Cargo target cache) three times.
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("fixture.rs"),
+            r"
+fn exercise(value: Option<u8>, ptr: *const u8) {
+    unsafe { std::ptr::read(ptr); }
+    let _ = value.unwrap();
+    todo!();
+}
+",
+        )
+        .unwrap();
+        let workspace = vec![tmp.path().to_path_buf()];
+
+        for pat in ["unsafe { $$$ }", "todo!()", "$X.unwrap()"] {
+            let out = run_ast_search(&workspace, pat, "rust", None, Some(1)).to_json();
+            assert!(
+                !out.contains("bare keyword"),
+                "`{pat}` must not be rejected as a bare keyword; out={out}"
+            );
+            // Still a structured envelope: a ToolResponse whose data carries a
+            // count field.
+            let parsed: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(parsed["code"], json!("ok"), "out={out}");
+            assert!(parsed["data"].get("count").is_some(), "out={out}");
+        }
+    }
+
+    #[test]
+    fn hits_are_annotated_with_in_test() {
+        // Two hits over this crate's own `src/format.rs` (which has a
+        // `#[cfg(test)]` module): one inside the test module → in_test:true, one
+        // in the production region (line 1) → no in_test key. Plus a `tests/`
+        // path hit, which is test context by rule 1 without any read.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let rel = "src/format.rs";
+        let text = std::fs::read_to_string(root.join(rel)).unwrap();
+        let cfg = text
+            .lines()
+            .position(|l| l.trim_start().starts_with("#[cfg(test)]"))
+            .map(|i| i + 1)
+            .expect("format.rs has a #[cfg(test)] module");
+
+        let hit = |file: &str, line: usize| crate::engine::Hit {
+            file: file.to_string(),
+            line,
+            end_line: line,
+            text: "fn x() {}".to_string(),
+            captures: HashMap::new(),
+        };
+        let outcome = SearchOutcome {
+            hits: vec![hit(rel, cfg + 1), hit(rel, 1), hit("tests/it.rs", 1)],
+            files_scanned: 2,
+        };
+        let out = format_hits_json(&outcome, root, "rust").to_json();
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        let hits = parsed["data"]["hits"].as_array().unwrap();
+        assert_eq!(
+            hits[0]["in_test"],
+            json!(true),
+            "test-module hit; out={out}"
+        );
+        assert!(
+            hits[1].get("in_test").is_none(),
+            "production hit must omit in_test; out={out}"
+        );
+        assert_eq!(
+            hits[2]["in_test"],
+            json!(true),
+            "tests/ path hit; out={out}"
+        );
+    }
+
+    #[test]
+    fn zero_hits_emits_typed_reason_when_files_scanned() {
+        // Scanned some files but matched nothing: the TYPED caveat must be
+        // `no_structural_match` (ast_search shape/visibility strictness), and
+        // the echoed language/root carry the inputs the model acts on. No prose
+        // `note` survives.
+        let outcome = SearchOutcome {
+            hits: Vec::new(),
+            files_scanned: 7,
+        };
+        let out = format_hits_json(&outcome, Path::new("/ws"), "rust").to_json();
+        let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
+        let data = env.data.expect("ok envelope carries data");
+        assert_eq!(data.count, 0);
+        assert_eq!(data.files_scanned, 7);
+        assert_eq!(data.language, "rust");
+        assert!(data.scanned_root.contains("/ws"), "out={out}");
+        assert!(
+            matches!(
+                data.zero_result_reason,
+                Some(AstZeroReason::NoStructuralMatch)
+            ),
+            "out={out}"
+        );
+        let raw: Value = serde_json::from_str(&out).unwrap();
+        assert!(
+            raw["data"].get("note").is_none(),
+            "no prose note; out={out}"
+        );
+    }
+
+    #[test]
+    fn zero_files_scanned_typed_reason_blames_language_or_path() {
+        // 0 files of that language scanned: the TYPED caveat must be
+        // `no_files_scanned`, distinct from the shape-strictness variant.
+        let outcome = SearchOutcome {
+            hits: Vec::new(),
+            files_scanned: 0,
+        };
+        let out = format_hits_json(&outcome, Path::new("/ws"), "python").to_json();
+        let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
+        let data = env.data.expect("ok envelope carries data");
+        assert_eq!(data.language, "python");
+        assert!(
+            matches!(data.zero_result_reason, Some(AstZeroReason::NoFilesScanned)),
+            "out={out}"
+        );
+    }
+}

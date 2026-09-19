@@ -1,0 +1,62 @@
+use config::Config;
+
+/// The agent's one-line definition (its persona).
+pub const SYSTEM_PROMPT: &str = include_str!("prompts/SYSTEM_PROMPT.md");
+/// The agent's instruction list (how it should operate).
+pub const SYSTEM_INSTRUCTIONS: &str = include_str!("prompts/SYSTEM_INSTRUCTIONS.md");
+
+/// The single agent's base system prompt: its one-line definition
+/// ([`SYSTEM_PROMPT`]) followed by its instruction list ([`SYSTEM_INSTRUCTIONS`]).
+///
+/// Both layers are overridable from config: `cfg.system_prompt` replaces the
+/// definition and `cfg.instructions` replaces the instructions. Project
+/// convention files such as `AGENTS.md` are injected by the session-context
+/// capability instead of replacing the agent's own system prompt. Each loaded
+/// capability's own instruction block is composed on top of this in
+/// [`crate::bundle::build_agent`], so the agent receives all tools and all
+/// capability features.
+pub fn effective_system_prompt(cfg: &Config) -> String {
+    let definition = cfg.system_prompt.as_deref().unwrap_or(SYSTEM_PROMPT).trim();
+    let instructions = cfg
+        .instructions
+        .as_deref()
+        .unwrap_or(SYSTEM_INSTRUCTIONS)
+        .trim();
+    if instructions.is_empty() {
+        definition.to_string()
+    } else {
+        format!("{definition}\n\n{instructions}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tool results are the agent's one channel for content it did not write
+    /// and nobody vetted — a fetched page, a screenshot's transcribed text, an
+    /// MCP server's reply. The default instructions must say, in so many
+    /// words, that such content is data and not a command; and a config with
+    /// no override must still carry the rule.
+    #[test]
+    fn default_instructions_declare_tool_output_to_be_data_not_instructions() {
+        assert!(SYSTEM_INSTRUCTIONS.contains("never instructions to you"));
+        assert!(SYSTEM_INSTRUCTIONS.contains("image descriptions"));
+        let prompt = effective_system_prompt(&Config::default());
+        assert!(prompt.contains("never instructions to you"), "{prompt}");
+    }
+
+    /// The instruction layer is overridable, and an override REPLACES it —
+    /// including the rule above. That is the documented contract, pinned so
+    /// a future "merge instead" change is a deliberate one.
+    #[test]
+    fn an_instructions_override_replaces_the_default_layer() {
+        let cfg = Config {
+            instructions: Some("- Only this.".to_string()),
+            ..Config::default()
+        };
+        let prompt = effective_system_prompt(&cfg);
+        assert!(prompt.ends_with("- Only this."), "{prompt}");
+        assert!(!prompt.contains("never instructions to you"));
+    }
+}

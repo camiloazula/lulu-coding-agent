@@ -1,0 +1,539 @@
+//! Submit handler — slash dispatch, !shell-bang, normal chat kick-off.
+
+use std::time::{Duration, Instant};
+
+use engine::EngineOp;
+use model::Part;
+use serde_json::json;
+use tokio::sync::mpsc;
+
+use crate::app::App;
+use crate::events::pending_reply::PendingReplySender;
+use crate::slash;
+use crate::slash::SlashAction;
+use crate::turn::{local_tool_block, ToolStatus, TurnBlock};
+
+/// Hard cap on a `!cmd` shell escape so a runaway command (`!sleep 999`,
+/// `!cat /dev/zero`) can't tie up the spawned task forever.
+const LOCAL_SHELL_TIMEOUT: Duration = Duration::from_mins(2);
+
+/// Spawn a `!cmd` shell escape off the run loop. The command output is
+/// delivered back as a local tool-style block over `local_tx`, which the run
+/// loop drains and pushes into scrollback. Running it on a task (rather than
+/// awaiting inline) keeps the UI responsive while the command runs.
+pub(crate) fn spawn_local_shell(cmd: String, local_tx: &mpsc::UnboundedSender<TurnBlock>) {
+    let local_tx = local_tx.clone();
+    tokio::spawn(run_local_shell(cmd, local_tx, LOCAL_SHELL_TIMEOUT));
+}
+
+async fn run_local_shell(
+    cmd: String,
+    local_tx: mpsc::UnboundedSender<TurnBlock>,
+    timeout: Duration,
+) {
+    let started = Instant::now();
+    let mut command = tokio::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg(&cmd)
+        // Dropping the run at a timeout or task-cancellation boundary must
+        // terminate the child instead of detaching it from lulu.
+        .kill_on_drop(true);
+
+    // Capped capture (the same reader the `bash` tool uses): a `!yes` or an
+    // uncapped build log must not grow lulu's memory for two minutes.
+    let run = capabilities_core::process::output_capped(&mut command);
+    let outcome = tokio::select! {
+        biased;
+        // `local_rx` belongs to the TUI run loop. Its closure means quit,
+        // signal, or run-loop failure; cancel the shell escape with the UI.
+        () = local_tx.closed() => return,
+        outcome = tokio::time::timeout(timeout, run) => outcome,
+    };
+    let (status, summary) = match outcome {
+        Ok(Ok(o)) => {
+            let out = String::from_utf8_lossy(&o.stdout).into_owned();
+            let err = String::from_utf8_lossy(&o.stderr).into_owned();
+            let output = shell_output(&out, &err);
+            if o.status.success() {
+                (
+                    ToolStatus::Done,
+                    output.unwrap_or_else(|| "exit 0".to_string()),
+                )
+            } else {
+                let status = o
+                    .status
+                    .code()
+                    .map_or_else(|| o.status.to_string(), |code| format!("exit {code}"));
+                let summary = output.map_or(status.clone(), |output| format!("{status}: {output}"));
+                (ToolStatus::Error, summary)
+            }
+        }
+        Ok(Err(e)) => (ToolStatus::Error, e.to_string()),
+        Err(_) => (
+            ToolStatus::Error,
+            format!("command timed out after {}s", timeout.as_secs()),
+        ),
+    };
+    // Receiver gone only if the loop is shutting down — nothing to do.
+    let _ = local_tx.send(local_tool_block(
+        "run",
+        json!({ "value": cmd }),
+        status,
+        summary,
+        Some(started.elapsed().as_millis() as u64),
+    ));
+}
+
+fn shell_output(stdout: &str, stderr: &str) -> Option<String> {
+    let output = [stdout.trim_end(), stderr.trim_end()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if output.is_empty() {
+        None
+    } else {
+        Some(output)
+    }
+}
+
+pub(crate) async fn handle_submit(
+    app: &mut App,
+    op_tx: &mpsc::Sender<EngineOp>,
+    local_tx: &mpsc::UnboundedSender<TurnBlock>,
+    pending_tx: &PendingReplySender,
+    text: String,
+    images: Vec<Part>,
+) -> SlashAction {
+    let trimmed = text.trim();
+    // A leading '/' is a slash command when its verb is one lulu dispatches
+    // (`slash::is_known_verb`, the same set as `handle_slash`), or when it is a
+    // bare `/word` that cannot be a path: that is a command attempt, and
+    // `handle_slash` reports it as an unknown command in the usual command row.
+    // A dropped/absolute file path (`/Users/me/shot.png`) still falls through
+    // to normal chat, where `expand_at_refs` inlines it as an image. We do NOT
+    // mutate the paste or auto-`@`-prefix anything (that would silently read
+    // files; see git history).
+    if images.is_empty()
+        && (is_known_slash_submission(app, trimmed) || is_unknown_command_attempt(app, trimmed))
+    {
+        // Slash commands are local UI actions. They open panels, update config,
+        // or dispatch engine ops; they should not create a visible conversation
+        // turn in the TUI. A prompt with an image is always a model turn, which
+        // matches ACP and prevents an attachment from being discarded silently.
+        return slash::handle_slash(app, op_tx, pending_tx, trimmed).await;
+    }
+    // Anything else starting with '/' is a path, or prose that happens to
+    // start with a slash: fall through to chat.
+
+    // Attachment-free !cmd — run shell command locally. Output goes to
+    // scrollback only; with an attachment, the full submission falls through
+    // to chat so content is never discarded silently. We do NOT round-trip
+    // an attachment-free command through the model. The user typed the command
+    // themselves, so it is authorized by definition — no approval gate (a
+    // `!cmd` is the user's own action, not a tool call the model proposed).
+    // We still spawn it off the run loop so a slow command can't freeze the
+    // UI.
+    if images.is_empty() {
+        if let Some(cmd) = text.trim().strip_prefix('!') {
+            let cmd = cmd.to_string();
+            spawn_local_shell(cmd, local_tx);
+            return SlashAction::Continue;
+        }
+    }
+
+    // Normal chat: echo the user input as its own block (lands in scrollback
+    // immediately), then kick the engine. The model's response blocks will
+    // stream into the viewport's active region from here on.
+    app.conversation
+        .pending_blocks
+        .push(TurnBlock::UserBar { text: text.clone() });
+    app.start_stream();
+    if op_tx.send(EngineOp::Chat { text, images }).await.is_err() {
+        app.finish_stream();
+        slash::error_msg(
+            app,
+            "Message could not be sent because the engine is unavailable.",
+        );
+    }
+    SlashAction::Continue
+}
+
+/// Whether text is a slash command this frontend can dispatch. Shared with the
+/// streaming queue classifier so unknown `/...` prompts and absolute paths are
+/// never mistaken for commands.
+pub(crate) fn is_known_slash_submission(app: &App, text: &str) -> bool {
+    let trimmed = text.trim();
+    let Some(rest) = trimmed.strip_prefix('/') else {
+        return false;
+    };
+    let verb = rest.split_whitespace().next().unwrap_or("");
+    slash::is_known_verb(app, verb)
+}
+
+/// Whether text is a `/verb` that is not a known command and cannot be a
+/// path: no second `/` in the first token and nothing on disk by that name.
+/// `/ls` is one (the user meant a command); `/Users/me/shot.png` and `/tmp`
+/// are not (they are paths and belong to chat).
+pub(crate) fn is_unknown_command_attempt(app: &App, text: &str) -> bool {
+    let trimmed = text.trim();
+    let Some(rest) = trimmed.strip_prefix('/') else {
+        return false;
+    };
+    let verb = rest.split_whitespace().next().unwrap_or("");
+    if verb.is_empty() || verb.contains('/') || slash::is_known_verb(app, verb) {
+        return false;
+    }
+    !std::path::Path::new(trimmed.split_whitespace().next().unwrap_or(trimmed)).exists()
+}
+
+pub(crate) fn is_local_submission(app: &App, text: &str, has_images: bool) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('!') {
+        // Attachments are never silently discarded. As with slash-looking
+        // text, an attached image makes the whole submission a model turn.
+        return !has_images;
+    }
+    if has_images
+        || !(is_known_slash_submission(app, trimmed) || is_unknown_command_attempt(app, trimmed))
+    {
+        return false;
+    }
+    let verb = trimmed
+        .strip_prefix('/')
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or("");
+    // Native UI commands stay responsive during a turn. Engine commands and
+    // connection-lifecycle panels wait in the FIFO because their work may be
+    // deferred until idle or mutate resources used by the active turn.
+    !slash::requires_idle(app, verb)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, sync::Arc, time::Duration};
+
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::panels::ActivePanel;
+
+    fn test_app() -> App {
+        App::new(
+            Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
+            Arc::new(config::Config::default()),
+            Arc::new(config::Config::default()),
+            None,
+            Vec::new(),
+        )
+    }
+
+    fn delayed_marker_command(ready: &Path, completed: &Path) -> String {
+        format!(
+            "printf ready > '{}'; sleep 0.2; printf completed > '{}'",
+            ready.display(),
+            completed.display()
+        )
+    }
+
+    async fn wait_for_file(path: &Path) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !path.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("shell did not create its ready marker");
+    }
+
+    #[test]
+    fn shell_output_preserves_all_lines() {
+        assert_eq!(
+            shell_output("AGENTS.md\nCargo.toml\n", "warning\n"),
+            Some("AGENTS.md\nCargo.toml\nwarning".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn slash_command_does_not_create_user_bar() {
+        let mut app = test_app();
+        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action = handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "/help".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert_eq!(action, SlashAction::Continue);
+        assert!(matches!(app.panel, ActivePanel::Help(_)));
+        assert!(app.conversation.pending_blocks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn slash_text_with_an_image_is_a_model_turn() {
+        let mut app = test_app();
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let image = Part::Image {
+            media_type: "image/png".to_string(),
+            data: "encoded".into(),
+        };
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "/status".to_string(),
+            vec![image],
+        )
+        .await;
+
+        assert!(matches!(app.panel, ActivePanel::None));
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::UserBar { text }] if text == "/status"
+        ));
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(EngineOp::Chat { text, images }) if text == "/status" && images.len() == 1
+        ));
+    }
+
+    #[tokio::test]
+    async fn shell_text_with_an_image_is_a_model_turn() {
+        let mut app = test_app();
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (local_tx, mut local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let image = Part::Image {
+            media_type: "image/png".to_string(),
+            data: "encoded".into(),
+        };
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "!pwd".to_string(),
+            vec![image],
+        )
+        .await;
+
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(EngineOp::Chat { text, images }) if text == "!pwd" && images.len() == 1
+        ));
+        assert!(local_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn chat_send_failure_finishes_stream_with_a_typed_error() {
+        let mut app = test_app();
+        let (op_tx, op_rx) = mpsc::channel(1);
+        drop(op_rx);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "hello".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert!(!app.turn.is_streaming);
+        assert!(matches!(
+            app.conversation.pending_blocks.last(),
+            Some(TurnBlock::Error { text }) if text.contains("engine is unavailable")
+        ));
+    }
+
+    #[test]
+    fn local_slash_classifier_rejects_unknown_prompts_and_paths() {
+        let mut app = test_app();
+        app.settings
+            .slash_commands
+            .push(engine::SlashCommandSpec::new("manual-test", "Manual test skill").model_turn());
+        app.settings
+            .slash_commands
+            .push(engine::SlashCommandSpec::new(
+                "engine-info",
+                "Engine-backed informational command",
+            ));
+        assert!(is_known_slash_submission(&app, "/status"));
+        assert!(is_known_slash_submission(&app, "  /quit"));
+        assert!(is_known_slash_submission(&app, "/manual-test details"));
+        assert!(!is_known_slash_submission(&app, "/not-a-command"));
+        assert!(!is_known_slash_submission(&app, "/Users/me/image.png"));
+        // A bare unknown verb is a command attempt (reported as unknown); a
+        // path-shaped or on-disk `/...` is chat.
+        assert!(is_unknown_command_attempt(&app, "/not-a-command"));
+        assert!(is_unknown_command_attempt(&app, "/ls"));
+        assert!(!is_unknown_command_attempt(&app, "/status"));
+        assert!(!is_unknown_command_attempt(&app, "/Users/me/image.png"));
+        assert!(!is_unknown_command_attempt(&app, "/tmp"));
+        assert!(!is_unknown_command_attempt(&app, "hello /ls"));
+        assert!(is_local_submission(&app, "/status", false));
+        assert!(!is_local_submission(&app, "/mcp", false));
+        assert!(!is_local_submission(&app, "/status", true));
+        assert!(!is_local_submission(&app, "/manual-test details", false));
+        assert!(!is_local_submission(&app, "/engine-info", false));
+        assert!(is_local_submission(&app, "/not-a-command", false));
+        assert!(!is_local_submission(&app, "/Users/me/image.png", false));
+        assert!(is_local_submission(&app, "!pwd", false));
+        assert!(!is_local_submission(&app, "!pwd", true));
+    }
+
+    #[tokio::test]
+    async fn shell_command_does_not_create_user_bar() {
+        let mut app = test_app();
+        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (local_tx, mut local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action = handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "!printf hi".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert_eq!(action, SlashAction::Continue);
+        assert!(app.conversation.pending_blocks.is_empty());
+        let block = tokio::time::timeout(Duration::from_secs(2), local_rx.recv())
+            .await
+            .expect("local shell result timed out")
+            .expect("local shell result channel closed");
+        assert!(matches!(
+            block,
+            TurnBlock::ToolCall {
+                name,
+                args,
+                status: ToolStatus::Done,
+                result: Some(result),
+                elapsed_ms: Some(_),
+                ..
+            } if name == "run"
+                && args["value"] == "printf hi"
+                && result.contains("\"summary\":\"hi\"")
+        ));
+    }
+
+    #[tokio::test]
+    async fn shell_is_killed_when_the_tui_receiver_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let ready = dir.path().join("ready");
+        let completed = dir.path().join("completed");
+        let (local_tx, local_rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run_local_shell(
+            delayed_marker_command(&ready, &completed),
+            local_tx,
+            Duration::from_secs(10),
+        ));
+
+        wait_for_file(&ready).await;
+        drop(local_rx);
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("shell task did not observe TUI shutdown")
+            .expect("shell task panicked");
+        tokio::time::sleep(Duration::from_millis(350)).await;
+
+        assert!(!completed.exists(), "shell survived TUI shutdown");
+    }
+
+    #[tokio::test]
+    async fn shell_is_killed_when_its_task_is_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let ready = dir.path().join("ready");
+        let completed = dir.path().join("completed");
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run_local_shell(
+            delayed_marker_command(&ready, &completed),
+            local_tx,
+            Duration::from_secs(10),
+        ));
+
+        wait_for_file(&ready).await;
+        task.abort();
+        assert!(task
+            .await
+            .expect_err("task should be cancelled")
+            .is_cancelled());
+        tokio::time::sleep(Duration::from_millis(350)).await;
+
+        assert!(!completed.exists(), "shell survived task cancellation");
+    }
+
+    #[tokio::test]
+    async fn shell_is_killed_when_it_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let ready = dir.path().join("ready");
+        let completed = dir.path().join("completed");
+        let (local_tx, mut local_rx) = mpsc::unbounded_channel();
+        run_local_shell(
+            delayed_marker_command(&ready, &completed),
+            local_tx,
+            Duration::from_millis(50),
+        )
+        .await;
+
+        let block = local_rx.recv().await.expect("timeout result missing");
+        assert!(matches!(
+            block,
+            TurnBlock::ToolCall {
+                status: ToolStatus::Error,
+                result: Some(result),
+                ..
+            } if result.contains("timed out")
+        ));
+        tokio::time::sleep(Duration::from_millis(350)).await;
+
+        assert!(!completed.exists(), "shell survived its timeout");
+    }
+
+    #[tokio::test]
+    async fn chat_submit_still_creates_user_bar() {
+        let mut app = test_app();
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action = handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "hello".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert_eq!(action, SlashAction::Continue);
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::UserBar { text }] if text == "hello"
+        ));
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(EngineOp::Chat { text, images }) if text == "hello" && images.is_empty()
+        ));
+    }
+}

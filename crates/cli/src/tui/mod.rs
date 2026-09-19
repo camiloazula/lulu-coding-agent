@@ -1,0 +1,558 @@
+//! Top-level inline-viewport composition: layout chunks, panel takeover,
+//! active region, working bar, input borders + line, file picker overlay,
+//! status bar.
+
+use ratatui::{
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::{Clear, Paragraph},
+};
+
+use crate::app::App;
+use crate::file_picker;
+use crate::theme::{DIM_COLOR, PRIMARY};
+
+pub(crate) mod active;
+pub(crate) mod file_picker_overlay;
+pub(crate) mod input;
+pub(crate) mod palette;
+pub(crate) mod status;
+
+use active::{active_lines, render_active};
+use file_picker_overlay::render_file_picker;
+use input::build_input_lines;
+use palette::{palette_height, render_palette};
+use status::render_status_bar;
+
+/// Max rows the multi-line input may grow to. Dynamic viewport (via our
+/// custom `runtime::terminal::Terminal::set_viewport_area`) means the chrome
+/// can grow to accommodate this; we cap at 8 to keep the input bounded.
+const INPUT_MAX_ROWS: u16 = 8;
+
+/// Max queued-message rows shown above the input. Overflow collapses
+/// into a single "+N more" row so a runaway queue can't push the
+/// conversation off-screen.
+const QUEUE_MAX_VISIBLE: usize = 5;
+
+/// The ordered chrome sections of a frame, top to bottom. This is the single
+/// source of truth for the layout: `ChromeLayout` records one `(Section,
+/// height)` entry per *present* (non-zero) section in this exact order, and
+/// `total`, the `Constraint::Length` vec, and the area back-mapping are all
+/// derived from that one list — no parallel encodings to keep in sync.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Section {
+    /// Separator row above the active region (in-flight block kind differs
+    /// from the last scrollback row's kind). 1 row when present.
+    ActiveSep,
+    /// Rendered rows of the live conversation tail. Invisible partial text
+    /// does not create this section.
+    Active,
+    /// One deduplicated blank row between live conversation content and the
+    /// Working indicator.
+    WorkingSep,
+    /// Streaming "Working" spinner row.
+    Working,
+    /// One blank row between Working and the next lower rendered item. Omitted
+    /// when Approval already supplies its leading separator.
+    WorkingTailSep,
+    /// Interactive approval prompt (blank · question · hint · blank).
+    Approval,
+    /// Queued user messages parked while a turn is in flight.
+    Queue,
+    /// Deduplicated blank row between the last rendered turn item and the
+    /// input's top border.
+    InputMargin,
+    /// Dim rule above the input (its top border).
+    SepTop,
+    /// The (multi-line) input line.
+    Input,
+    /// Dim rule below the input (its bottom border).
+    SepBot,
+    /// Slash-command palette dropdown.
+    Palette,
+    /// Overlay panel dropdown.
+    Panel,
+    /// File-picker dropdown.
+    FilePicker,
+    /// Status bar (only when no dropdown owns the footer).
+    Status,
+}
+
+/// Computed chrome layout for one frame. `events::resize_viewport` calls this
+/// to size the inline viewport before each draw (via `total`); `tui::render`
+/// reads the same `sections` list to lay out chunks inside that viewport.
+/// Keeping both off one list is what makes the dynamic chrome work without
+/// flicker.
+pub(crate) struct ChromeLayout {
+    /// The present sections in top-to-bottom order, each with its row height.
+    /// [`Section::Active`] carries the current live block's rendered row count;
+    /// it is absent when that block intentionally renders no live rows.
+    sections: Vec<(Section, u16)>,
+    /// Desired viewport height = the sum of every section's recorded height.
+    pub total: u16,
+}
+
+impl ChromeLayout {
+    /// The recorded (minimum) height of a section, or 0 when it is absent
+    /// this frame.
+    fn height_of(&self, section: Section) -> u16 {
+        self.sections
+            .iter()
+            .find(|(s, _)| *s == section)
+            .map_or(0, |(_, h)| *h)
+    }
+}
+
+/// How many rows the queued-message stack should take. Returns 0 when
+/// the queue is empty. Capped at `QUEUE_MAX_VISIBLE + 1` (the extra
+/// row is the "+N more" overflow line).
+fn queue_height(app: &App) -> u16 {
+    let n = app.turn.pending_user_msgs.len();
+    if n == 0 {
+        0
+    } else if n <= QUEUE_MAX_VISIBLE {
+        n as u16
+    } else {
+        QUEUE_MAX_VISIBLE as u16 + 1
+    }
+}
+
+/// `input_rows` is the number of *visual* (soft-wrapped + hard-newline) rows the
+/// composer occupies at the current width — computed by the caller via
+/// [`input::visual_row_count`] (or [`input::build_input_lines`]) so height,
+/// rendered rows, and cursor placement all derive from one wrap. Capped at
+/// [`INPUT_MAX_ROWS`]; beyond that the input area scrolls to keep the caret
+/// visible rather than growing without bound.
+pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> ChromeLayout {
+    let input_h = input_rows.clamp(1, INPUT_MAX_ROWS);
+    let fp_h: u16 = if app.composer.fp_entries.is_empty() {
+        0
+    } else {
+        (app.composer.fp_entries.len().min(file_picker::PICKER_PAGE) as u16) + 1
+    };
+    // Reserve one row above the active region as a section separator when
+    // the in-flight block's kind differs from the last thing pushed to
+    // scrollback — same role as `section_separator` in
+    // `scrollback::flush_pending`, just applied at the chrome edge. Without
+    // it, the active region butts directly against the last scrollback row
+    // with no margin (e.g. thinking text → tool call).
+    //
+    // But skip it when scrollback already ends in a blank line: a `UserBar`
+    // always emits a trailing blank (`block_needs_trailing_blank`), so a
+    // separator here too would double-space the gap above the active region.
+    // This mirrors `push_with_dedup`'s "collapse consecutive blanks" rule at
+    // the scrollback↔chrome seam.
+    let active_sep: u16 = u16::from(
+        active_rows > 0
+            && !app.conversation.last_pushed_was_blank
+            && app
+                .conversation
+                .active_block
+                .as_ref()
+                .zip(app.conversation.last_pushed_kind)
+                .is_some_and(|(a, k)| a.kind() != k),
+    );
+    // Working is one rendered row. Its separator is a distinct section so the
+    // layout enforces exactly one blank between rendered items without adding
+    // trailing padding below the indicator. With no active block, reuse a blank
+    // already emitted by scrollback rather than reserving a second one. Base
+    // this on rendered rows, not merely `active_block.is_some()`: streaming
+    // Text tails intentionally render through scrollback and must not count as
+    // an item or reserve an invisible row here.
+    let working_h: u16 = u16::from(app.turn.is_streaming);
+    let working_sep: u16 = u16::from(
+        app.turn.is_streaming && (active_rows > 0 || !app.conversation.last_pushed_was_blank),
+    );
+    // Interactive approval prompt. 4 rows: blank, "Allow <tool>(…)?"
+    // label, the key-hint row, blank. Sits just above the input chrome
+    // while a tool call is paused awaiting the user's y/n.
+    let approval_h: u16 = if app.turn.approval_prompt.is_some() {
+        4
+    } else {
+        0
+    };
+    // Keep Working one row away from the input chrome (or queued message). An
+    // approval prompt already starts with a blank row, so reserving this row as
+    // well would violate the same single-separator rule on that path.
+    let working_tail_sep: u16 = u16::from(app.turn.is_streaming && approval_h == 0);
+    // Queued user messages (parked while a turn is in flight). One row
+    // per message, capped at `QUEUE_MAX_VISIBLE` + 1 overflow row.
+    let queue_h = queue_height(app);
+    // The input border is also a rendered boundary, so it follows the same
+    // one-blank-row rule as turn items. WorkingTailSep already supplies the
+    // row on the normal streaming path, and Approval owns a trailing blank.
+    // A queued message comes after both, so it needs its own lower margin.
+    // When only scrollback sits above the input, reuse its trailing blank.
+    let input_margin: u16 = u16::from(
+        queue_h > 0
+            || (approval_h == 0
+                && working_tail_sep == 0
+                && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
+    );
+    let palette_h = palette_height(app);
+    let panel_h = app.panel.height();
+    // Status bar takes over the bottom row WHEN no dropdown is open. When
+    // a palette / panel / file-picker is showing, the dropdown occupies
+    // the footer slot the status bar would otherwise own — the dropdown
+    // replaces the status bar at the bottom rather than stacking on top
+    // of it. When the dropdown closes the status bar comes back.
+    let dropdown_open = palette_h > 0 || panel_h > 0 || fp_h > 0;
+    let status_h: u16 = u16::from(!dropdown_open);
+
+    // The ordered section list — the single source of truth. Listed in
+    // top-to-bottom order; zero-height sections are skipped so the list
+    // holds exactly the rows present this frame. `Active` uses the actual
+    // rendered live-row count; an in-flight block that renders no live output
+    // contributes 0 rows. The two input separators are always-present 1-row
+    // rules.
+    //
+    //   active_sep + active + working_sep + working + working_tail_sep
+    //   + approval + queue + input_margin + sep + input + sep + palette + panel
+    //   + filepicker + status?
+    let candidates = [
+        (Section::ActiveSep, active_sep),
+        (Section::Active, active_rows),
+        (Section::WorkingSep, working_sep),
+        (Section::Working, working_h),
+        (Section::WorkingTailSep, working_tail_sep),
+        (Section::Approval, approval_h),
+        (Section::Queue, queue_h),
+        (Section::InputMargin, input_margin),
+        (Section::SepTop, 1),
+        (Section::Input, input_h),
+        (Section::SepBot, 1),
+        (Section::Palette, palette_h),
+        (Section::Panel, panel_h),
+        (Section::FilePicker, fp_h),
+        (Section::Status, status_h),
+    ];
+    let sections: Vec<(Section, u16)> = candidates.into_iter().filter(|(_, h)| *h > 0).collect();
+    let total = sections.iter().map(|(_, h)| *h).sum();
+    ChromeLayout { sections, total }
+}
+
+pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
+    let area = frame.area();
+    let width = area.width as usize;
+
+    // Wipe the entire viewport every frame. Without this, layout changes —
+    // e.g. the working bar appearing/disappearing as streaming toggles, or a
+    // panel opening/closing — leave stale glyphs in cells that the new
+    // layout's widgets don't touch. (Ratatui's diff-based rendering only
+    // overwrites cells that the new frame writes to.)
+    frame.render_widget(Clear, area);
+
+    // Wrap the composer up front — the input spans the full width, so this only
+    // needs `area.width`. Its visual row count drives the reserved input height
+    // below, so height, rendered rows, and caret placement share one wrap.
+    let (input_lines, (cur_x, cur_row)) = build_input_lines(app, area.width);
+
+    let live_lines = active_lines(app, width);
+    let active_rows = u16::try_from(live_lines.len()).unwrap_or(u16::MAX);
+    let layout = compute_chrome(app, input_lines.len() as u16, active_rows);
+
+    // Chrome layout: active region above; dim rule above the input (its
+    // top border); the input row; dim rule immediately below the input
+    // (its bottom border — always pinned to the input); then either a
+    // dropdown (palette/panel/file picker) when open, or the status bar
+    // when idle. When a dropdown opens, the chrome grows DOWNWARD: input
+    // and both its borders stay put, the dropdown extends below.
+    //
+    // Both the constraint vec and the back-mapping are derived from the one
+    // ordered `layout.sections` list, so a section can never be reserved a
+    // row in the layout but missed when fetching its area (or vice-versa).
+    // `Active` gives up rows first if the complete chrome is taller than the
+    // screen; every other section takes its recorded length.
+    let active_min = layout.height_of(Section::Active);
+    let chrome = layout.total.saturating_sub(active_min);
+    let content_height = area.height.saturating_sub(chrome);
+
+    let constraints: Vec<Constraint> = layout
+        .sections
+        .iter()
+        .map(|(section, h)| {
+            Constraint::Length(if *section == Section::Active {
+                content_height
+            } else {
+                *h
+            })
+        })
+        .collect();
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .split(area);
+
+    // Back-map: chunk `i` belongs to `layout.sections[i].0`, so a lookup by
+    // section finds its rect (or `None` when absent this frame).
+    let area_of = |section: Section| -> Option<Rect> {
+        layout
+            .sections
+            .iter()
+            .position(|(s, _)| *s == section)
+            .map(|i| chunks[i])
+    };
+
+    // The two input separators and Input are added unconditionally in
+    // `compute_chrome`, so `area_of` is `Some` for them. `Active` is present
+    // only while the live block produces visible rows; otherwise it is absent
+    // and `area_of` returns `None`, so `unwrap_or_default` yields a zero rect.
+    // The separators above the active and Working
+    // regions need no rendering — the `Clear` at the start of `render` leaves
+    // them as default cells, which is exactly the blank we want.
+    let active_area = area_of(Section::Active).unwrap_or_default();
+    let working_area = area_of(Section::Working);
+    let approval_area = area_of(Section::Approval);
+    let queue_area = area_of(Section::Queue);
+    let sep_top_area = area_of(Section::SepTop).unwrap_or_default();
+    let input_area = area_of(Section::Input).unwrap_or_default();
+    let sep_bot_area = area_of(Section::SepBot).unwrap_or_default();
+    let palette_area = area_of(Section::Palette);
+    let panel_area = area_of(Section::Panel);
+    let fp_area = area_of(Section::FilePicker);
+    let status_area = area_of(Section::Status);
+
+    // ── active content (conversation stays visible even when a panel is open) ──
+    render_active(frame, active_area, live_lines);
+
+    // ── Working bar (above the input's top border) ────────────────────────────
+    // The section is exactly one row; it owns no vertical padding.
+    if let Some(a) = working_area {
+        let elapsed = app
+            .turn
+            .stream_start
+            .map(|s| {
+                let secs = s.elapsed().as_secs();
+                if secs < 60 {
+                    format!("{secs}s")
+                } else {
+                    format!("{}m{}s", secs / 60, secs % 60)
+                }
+            })
+            .unwrap_or_default();
+        let bar_row = a;
+        // Keep the short persistence/auto-maintenance tail explicit after the
+        // answer has rendered; queued work still waits for the engine's true
+        // idle boundary.
+        let label = if app.turn.turn_output_done {
+            "Finalizing"
+        } else {
+            "Working"
+        };
+        let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+        let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
+        let spinner = frames[phase % frames.len()];
+        frame.render_widget(
+            Paragraph::new(working_line(
+                spinner,
+                label,
+                &elapsed,
+                app.turn.stream_in_tokens,
+                app.turn.stream_out_tokens,
+                bar_row.width as usize,
+            )),
+            bar_row,
+        );
+    }
+
+    // ── interactive approval prompt (above the input chrome) ──────────────────
+    // 4 rows: blank, "Allow <tool>(<args>)?" label, key-hint row, blank.
+    // Rendered only while a tool call is paused awaiting the user's answer.
+    if let Some(a) = approval_area {
+        if let Some(prompt) = &app.turn.approval_prompt {
+            let label_row = Rect::new(a.x, a.y + 1, a.width, 1);
+            let hint_row = Rect::new(a.x, a.y + 2, a.width, 1);
+            let summary = crate::turn::render::approval_summary(&prompt.tool_name, &prompt.args);
+            let question = if summary.is_empty() {
+                format!("Allow {}?", prompt.tool_name)
+            } else {
+                format!("Allow {}({})?", prompt.tool_name, summary)
+            };
+            let question = crate::ui_text::truncate_to_width(
+                &question,
+                label_row.width.saturating_sub(2) as usize,
+            );
+            frame.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(
+                        question,
+                        Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                    ),
+                ])),
+                label_row,
+            );
+            frame.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled("y allow  n deny  esc deny", Style::default().fg(DIM_COLOR)),
+                ])),
+                hint_row,
+            );
+        }
+    }
+
+    // ── queued user messages (dim stack above the input) ─────────────────────
+    // Each row mirrors a parked `pending_user_msgs` entry. They drain
+    // FIFO when the engine goes idle. Rows are dim + prefixed with
+    // "↳ queued: " to read as preview, not history.
+    if let Some(a) = queue_area {
+        render_queue_stack(app, frame, a);
+    }
+
+    // ── dim rules: top border above input + bottom border above status ──────
+    let sep_style = Style::default().fg(DIM_COLOR);
+    let rule = Line::from(Span::styled("─".repeat(width), sep_style));
+    frame.render_widget(Paragraph::new(rule.clone()), sep_top_area);
+    frame.render_widget(Paragraph::new(rule), sep_bot_area);
+
+    // ── input line ─────────────────────────────────────────────────────────────
+    {
+        // The visual row count can exceed the input area's height (capped at
+        // INPUT_MAX_ROWS). Scroll the Paragraph so the caret's row stays within
+        // the visible window — keeps the caret inside the input area and its
+        // rows from spilling onto the separators/status below, instead of the
+        // old fixed-height clip that let both escape.
+        let visible = input_area.height.max(1);
+        let scroll = cur_row.saturating_sub(visible - 1);
+        frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), input_area);
+        // Place the real terminal cursor — but only when no panel owns the
+        // keyboard. An open panel renders its own input below and parks the
+        // cursor there (or hides it for list panels); leaving it pinned to
+        // the input bar here would strand the blinking cursor away from the
+        // field the user is actually typing into.
+        if !app.panel.is_open() {
+            let cur_y = cur_row.saturating_sub(scroll);
+            frame.set_cursor_position((input_area.x + cur_x, input_area.y + cur_y));
+        }
+    }
+
+    // ── slash command palette (dropdown below input) ──────────────────────────
+    if let Some(a) = palette_area {
+        render_palette(app, frame, a);
+    }
+
+    // ── panel dropdown (below input, in place of palette when open) ──────────
+    if let Some(a) = panel_area {
+        let cfg_snapshot = app.settings.config.clone();
+        let global_cfg_snapshot = app.settings.global_config.clone();
+        app.panel
+            .render(frame, a, &cfg_snapshot, &global_cfg_snapshot);
+    }
+
+    // ── file picker (under input/palette/panel) ──────────────────────────────
+    if let Some(a) = fp_area {
+        render_file_picker(app, frame, a);
+    }
+
+    if let Some(a) = status_area {
+        render_status_bar(app, frame, a, width);
+    }
+}
+
+fn working_line(
+    spinner: &str,
+    label: &str,
+    elapsed: &str,
+    in_tok: u32,
+    out_tok: u32,
+    width: usize,
+) -> Line<'static> {
+    let activity = format!("{spinner} {label}");
+    let token_text = (in_tok > 0 || out_tok > 0).then(|| format!("↑{in_tok} ↓{out_tok} tokens"));
+    let mut full_parts = Vec::new();
+    if !elapsed.is_empty() {
+        full_parts.push(elapsed.to_string());
+    }
+    if let Some(tokens) = token_text {
+        full_parts.push(tokens);
+    }
+    full_parts.push("esc to interrupt".to_string());
+
+    let mut compact_parts = Vec::new();
+    if !elapsed.is_empty() {
+        compact_parts.push(elapsed.to_string());
+    }
+    compact_parts.push("esc to interrupt".to_string());
+
+    let candidate = |parts: &[String]| {
+        Line::from(vec![
+            // Align with the input cursor at column 2 (after "❯ ").
+            Span::raw("  "),
+            Span::styled(
+                activity.clone(),
+                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(" ({})", parts.join(" · ")),
+                Style::default().fg(DIM_COLOR),
+            ),
+        ])
+    };
+    let candidates = [
+        candidate(&full_parts),
+        candidate(&compact_parts),
+        candidate(&["esc to interrupt".to_string()]),
+    ];
+    if let Some(line) = candidates
+        .into_iter()
+        .find(|line| crate::ui_text::line_width(line) <= width)
+    {
+        return line;
+    }
+
+    // At extremely small widths the progress label yields to the actionable
+    // escape hatch. Keep as much of the hint as the terminal can show.
+    crate::ui_text::fit_line_to_width(
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                "esc to interrupt",
+                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        width,
+    )
+}
+
+/// Render the dim queued-message stack. One row per parked entry,
+/// truncated to the area's width with a trailing ellipsis. When the
+/// queue exceeds `QUEUE_MAX_VISIBLE`, the final row collapses the
+/// overflow as "+N more".
+fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, area: Rect) {
+    let style = Style::default().fg(DIM_COLOR);
+    let total = app.turn.pending_user_msgs.len();
+    let visible = total.min(QUEUE_MAX_VISIBLE);
+    let usable_w = area.width.saturating_sub(2) as usize; // 2-space gutter
+
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
+    for i in 0..visible {
+        let msg = &app.turn.pending_user_msgs[i];
+        // Take the first line only — multi-line submissions render
+        // their leading line as the preview so each parked message
+        // stays one row tall.
+        let first = msg.text.lines().next().unwrap_or("");
+        let prefix = "↳ queued: ";
+        let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(prefix));
+        let body = crate::ui_text::truncate_to_width(first, body_budget);
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(format!("{prefix}{body}"), style),
+        ]));
+    }
+    if total > visible {
+        let overflow = total - visible;
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(format!("+ {overflow} more"), style),
+        ]));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+#[cfg(test)]
+mod screenshots;
+#[cfg(test)]
+mod tests;

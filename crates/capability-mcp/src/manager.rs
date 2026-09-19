@@ -1,0 +1,922 @@
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
+use std::time::Duration;
+
+use rmcp::model::{
+    ClientCapabilities, ClientInfo, Implementation, ListRootsResult, Root, RootsCapabilities,
+    ServerInfo,
+};
+use rmcp::service::{Peer, RoleClient, RunningService};
+use rmcp::ClientHandler;
+
+use super::server_config::{file_uri, parse_server_configs};
+use super::transport::{connect_client, refresh_inventory, timeout_call};
+use super::{DiscoveredTool, McpCapability, ServerConfig, MCP_CAPABILITY};
+
+#[derive(Default, Clone)]
+pub(super) struct McpState {
+    pub(super) servers: BTreeMap<String, ServerConfig>,
+    pub(super) tools: Vec<DiscoveredTool>,
+    pub(super) errors: BTreeMap<String, String>,
+    pub(super) generation: u64,
+    pub(super) refreshing: bool,
+}
+
+impl Default for McpCapability {
+    fn default() -> Self {
+        Self {
+            state: Arc::new(RwLock::new(McpState::default())),
+            manager: Arc::new(McpManager::new()),
+        }
+    }
+}
+
+pub(super) type McpClient = RunningService<RoleClient, LuluClientHandler>;
+
+pub(super) struct ClientEntry {
+    config: ServerConfig,
+    client: McpClient,
+}
+
+#[derive(Default)]
+struct RefreshControl {
+    generation: u64,
+    background: Option<BackgroundRefresh>,
+    retired: Vec<tokio::sync::oneshot::Receiver<()>>,
+    operations: BTreeMap<u64, ActiveOperation>,
+    next_operation_id: u64,
+    /// Defaults closed: stable frontend handles also exist while MCP is
+    /// disabled, and only enabled bundle configuration opens admission.
+    accepting_work: bool,
+}
+
+struct BackgroundRefresh {
+    cancel: tokio::sync::oneshot::Sender<()>,
+    done: tokio::sync::oneshot::Receiver<()>,
+}
+
+struct ActiveOperation {
+    abort: tokio::task::AbortHandle,
+    done: tokio::sync::oneshot::Receiver<()>,
+}
+
+struct OperationCompletion {
+    manager: Weak<McpManager>,
+    operation_id: u64,
+    done: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+struct AbortOnDrop {
+    abort: Option<tokio::task::AbortHandle>,
+}
+
+impl AbortOnDrop {
+    fn new(abort: tokio::task::AbortHandle) -> Self {
+        Self { abort: Some(abort) }
+    }
+
+    fn disarm(&mut self) {
+        self.abort = None;
+    }
+}
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if let Some(abort) = self.abort.take() {
+            abort.abort();
+        }
+    }
+}
+
+impl Drop for OperationCompletion {
+    fn drop(&mut self) {
+        if let Some(manager) = self.manager.upgrade() {
+            manager.finish_operation(self.operation_id);
+        }
+        // This is deliberately last: a shutdown that owns the corresponding
+        // receiver does not resume until the task has finished all lifecycle
+        // bookkeeping as well as the remote operation itself.
+        if let Some(done) = self.done.take() {
+            let _ = done.send(());
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct RefreshJob {
+    generation: u64,
+    servers: BTreeMap<String, ServerConfig>,
+}
+
+pub(super) struct McpManager {
+    runtime: OnceLock<Result<tokio::runtime::Runtime, String>>,
+    clients: Mutex<BTreeMap<String, ClientEntry>>,
+    workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
+    refresh: Mutex<RefreshControl>,
+}
+
+impl McpManager {
+    pub(super) fn new() -> Self {
+        Self {
+            runtime: OnceLock::new(),
+            clients: Mutex::new(BTreeMap::new()),
+            workspace_dirs: Arc::new(RwLock::new(Arc::from([]))),
+            refresh: Mutex::new(RefreshControl::default()),
+        }
+    }
+
+    pub(super) fn set_workspace_dirs(&self, workspace_dirs: Arc<[PathBuf]>) {
+        *self
+            .workspace_dirs
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = workspace_dirs;
+    }
+
+    pub(super) fn client_handler(&self) -> LuluClientHandler {
+        LuluClientHandler {
+            workspace_dirs: self.workspace_dirs.clone(),
+        }
+    }
+
+    pub(super) fn block_on<Fut, T>(&self, fut: Fut) -> Result<T, String>
+    where
+        Fut: Future<Output = Result<T, String>>,
+    {
+        self.runtime()?.block_on(fut)
+    }
+
+    fn spawn_background(
+        &self,
+        future: impl Future<Output = ()> + Send + 'static,
+    ) -> Result<(), String> {
+        let task = self.runtime()?.spawn(future);
+        drop(task);
+        Ok(())
+    }
+
+    fn runtime(&self) -> Result<&tokio::runtime::Runtime, String> {
+        match self.runtime.get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_name("lulu-mcp")
+                .build()
+                .map_err(|error| format!("failed to initialize MCP runtime: {error}"))
+        }) {
+            Ok(runtime) => Ok(runtime),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
+    pub(super) fn runtime_initialized(&self) -> bool {
+        self.runtime.get().is_some()
+    }
+
+    pub(super) fn begin_configure(
+        &self,
+        state_store: &RwLock<McpState>,
+        servers: BTreeMap<String, ServerConfig>,
+        enabled: bool,
+        force: bool,
+    ) -> Option<RefreshJob> {
+        // Publication and generation advancement share this lock. That makes
+        // concurrent configure/reload calls linearizable: an older caller can
+        // never publish its config after a newer generation has started.
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        refresh.accepting_work = enabled;
+        let unchanged = state_store
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .servers
+            == servers;
+        if !force && unchanged {
+            return None;
+        }
+        Some(Self::begin_refresh_locked(
+            &mut refresh,
+            state_store,
+            servers,
+        ))
+    }
+
+    fn begin_reload(
+        &self,
+        state_store: &RwLock<McpState>,
+        servers: BTreeMap<String, ServerConfig>,
+        lifecycle_epoch: u64,
+    ) -> Option<RefreshJob> {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        if !refresh.accepting_work || refresh.generation != lifecycle_epoch {
+            return None;
+        }
+        Some(Self::begin_refresh_locked(
+            &mut refresh,
+            state_store,
+            servers,
+        ))
+    }
+
+    fn work_ticket(&self) -> Option<u64> {
+        let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        refresh.accepting_work.then_some(refresh.generation)
+    }
+
+    fn begin_refresh_locked(
+        refresh: &mut RefreshControl,
+        state_store: &RwLock<McpState>,
+        servers: BTreeMap<String, ServerConfig>,
+    ) -> RefreshJob {
+        if let Some(background) = refresh.background.take() {
+            Self::retire_background(refresh, background);
+        }
+        Self::retire_operations(refresh);
+        refresh.generation = refresh.generation.wrapping_add(1).max(1);
+        let generation = refresh.generation;
+        *state_store.write().unwrap_or_else(PoisonError::into_inner) = McpState {
+            refreshing: true,
+            servers: servers.clone(),
+            tools: Vec::new(),
+            errors: BTreeMap::new(),
+            generation,
+        };
+        RefreshJob {
+            generation,
+            servers,
+        }
+    }
+
+    fn register_background(
+        &self,
+        generation: u64,
+        cancel: tokio::sync::oneshot::Sender<()>,
+        done: tokio::sync::oneshot::Receiver<()>,
+    ) -> bool {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        if refresh.generation == generation {
+            let background = BackgroundRefresh { cancel, done };
+            if let Some(previous) = refresh.background.replace(background) {
+                Self::retire_background(&mut refresh, previous);
+            }
+            true
+        } else {
+            // A newer configure won the race between spawning this task and
+            // registering its cancellation handle. Retain its completion so a
+            // later shutdown still joins this stale generation.
+            Self::retire_background(&mut refresh, BackgroundRefresh { cancel, done });
+            false
+        }
+    }
+
+    fn retire_background(refresh: &mut RefreshControl, background: BackgroundRefresh) {
+        let _ = background.cancel.send(());
+        Self::reap_retired(refresh);
+        refresh.retired.push(background.done);
+    }
+
+    fn reap_retired(refresh: &mut RefreshControl) {
+        refresh.retired.retain_mut(|completion| {
+            matches!(
+                completion.try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+            )
+        });
+    }
+
+    fn retire_operations(refresh: &mut RefreshControl) {
+        Self::reap_retired(refresh);
+        for operation in std::mem::take(&mut refresh.operations).into_values() {
+            operation.abort.abort();
+            refresh.retired.push(operation.done);
+        }
+    }
+
+    fn reserve_operation(&self) -> Result<(u64, u64), String> {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        if !refresh.accepting_work {
+            return Err("MCP capability is shut down".to_string());
+        }
+        refresh.next_operation_id = refresh.next_operation_id.wrapping_add(1).max(1);
+        Ok((refresh.generation, refresh.next_operation_id))
+    }
+
+    fn register_operation(
+        &self,
+        generation: u64,
+        operation_id: u64,
+        operation: ActiveOperation,
+    ) -> bool {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        if refresh.accepting_work && refresh.generation == generation {
+            refresh.operations.insert(operation_id, operation);
+            true
+        } else {
+            // The start gate means no MCP work has run yet. Abort the private
+            // runtime task and retain its completion until its drop guard has
+            // observed cancellation.
+            operation.abort.abort();
+            Self::reap_retired(&mut refresh);
+            refresh.retired.push(operation.done);
+            false
+        }
+    }
+
+    fn finish_operation(&self, operation_id: u64) {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        refresh.operations.remove(&operation_id);
+        Self::reap_retired(&mut refresh);
+    }
+
+    pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, f: F) -> Result<T, String>
+    where
+        F: FnOnce(Arc<McpManager>, u64) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let (generation, operation_id) = self.reserve_operation()?;
+        let (start_tx, start_rx) = tokio::sync::oneshot::channel();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        let completion = OperationCompletion {
+            manager: Arc::downgrade(&self),
+            operation_id,
+            done: Some(done_tx),
+        };
+        let worker_manager = self.clone();
+        let task = self.runtime()?.spawn(async move {
+            // Constructed before spawn, this guard is dropped even if lifecycle
+            // cancellation aborts the task before its first poll.
+            let _completion = completion;
+            start_rx
+                .await
+                .map_err(|_| "MCP operation cancelled before start".to_string())?;
+            f(worker_manager, generation).await
+        });
+        // Tokio detaches a task when its JoinHandle is dropped. A turn-level
+        // cancellation must abort the remote MCP request instead of allowing
+        // a possibly mutating call to continue until its timeout.
+        let mut abort_on_drop = AbortOnDrop::new(task.abort_handle());
+        let registered = self.register_operation(
+            generation,
+            operation_id,
+            ActiveOperation {
+                abort: task.abort_handle(),
+                done: done_rx,
+            },
+        );
+        if registered {
+            let _ = start_tx.send(());
+        }
+        let result = task.await;
+        abort_on_drop.disarm();
+        match result {
+            Ok(result) => result,
+            Err(error) if error.is_cancelled() => {
+                Err("MCP operation cancelled by lifecycle change".to_string())
+            }
+            Err(error) => Err(format!("MCP worker failed: {error}")),
+        }
+    }
+
+    fn finish_background(&self, generation: u64) {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        if refresh.generation == generation {
+            refresh.background = None;
+        }
+    }
+
+    fn cancel_refresh(
+        &self,
+        state_store: &RwLock<McpState>,
+        clear_state: bool,
+    ) -> (Vec<tokio::sync::oneshot::Receiver<()>>, Vec<ClientEntry>) {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::retire_operations(&mut refresh);
+        Self::reap_retired(&mut refresh);
+        let mut completions = std::mem::take(&mut refresh.retired);
+        if let Some(background) = refresh.background.take() {
+            let _ = background.cancel.send(());
+            completions.push(background.done);
+        }
+        if clear_state {
+            refresh.accepting_work = false;
+        }
+        refresh.generation = refresh.generation.wrapping_add(1).max(1);
+        // Detach exactly the connections owned by the generation being
+        // cancelled while the refresh gate still excludes new adoption. A
+        // non-shutdown disconnect reopens immediately at the new generation;
+        // those successor connections must not be swept up after we await old
+        // operation completion below.
+        let clients =
+            std::mem::take(&mut *self.clients.lock().unwrap_or_else(PoisonError::into_inner))
+                .into_values()
+                .collect();
+        let mut state = state_store.write().unwrap_or_else(PoisonError::into_inner);
+        if clear_state {
+            *state = McpState {
+                generation: refresh.generation,
+                ..McpState::default()
+            };
+        } else {
+            state.generation = refresh.generation;
+            state.refreshing = false;
+        }
+        (completions, clients)
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_background_refresh(&self) -> bool {
+        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::reap_retired(&mut refresh);
+        refresh.background.is_some() || !refresh.retired.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_active_operations(&self) -> bool {
+        !self
+            .refresh
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .operations
+            .is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn hold_retired_completion(&self) -> tokio::sync::oneshot::Sender<()> {
+        let (release, completion) = tokio::sync::oneshot::channel();
+        self.refresh
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retired
+            .push(completion);
+        release
+    }
+
+    pub(super) async fn discovery_peer(
+        &self,
+        server: &str,
+        cfg: &ServerConfig,
+        generation: u64,
+    ) -> Result<Peer<RoleClient>, String> {
+        self.peer_for_generation(server, cfg, generation).await
+    }
+
+    pub(super) async fn peer_for_generation(
+        &self,
+        server: &str,
+        cfg: &ServerConfig,
+        generation: u64,
+    ) -> Result<Peer<RoleClient>, String> {
+        if let Some(peer) = self.cached_peer(server, cfg, generation)? {
+            return Ok(peer);
+        }
+        // Bound the connect + MCP initialize handshake by the server's startup
+        // timeout. Without this a server that spawns but never completes
+        // initialize (a hung stdio child, a stalled HTTP endpoint) blocks
+        // forever. Startup discovery is detached from bundle construction, but
+        // explicit reload and direct tool calls still await this operation.
+        let handler = self.client_handler();
+        let client = timeout_call(cfg.startup_timeout(), connect_client(cfg, handler)).await?;
+        let peer = client.peer().clone();
+        let mut pending_client = Some(client);
+        let mut selected_peer = None;
+        let mut displaced_client = None;
+        // Generation and insertion are checked under the same control lock
+        // used by configure/shutdown. Either adoption happens first and
+        // teardown removes it, or the lifecycle epoch advances first and this
+        // stale pending service is closed below without ever entering cache.
+        {
+            let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+            if refresh.accepting_work && refresh.generation == generation {
+                let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(entry) = clients
+                    .get(server)
+                    .filter(|entry| entry.config == *cfg && !entry.client.is_closed())
+                {
+                    selected_peer = Some(entry.client.peer().clone());
+                } else if let Some(client) = pending_client.take() {
+                    displaced_client = clients.insert(
+                        server.to_string(),
+                        ClientEntry {
+                            config: cfg.clone(),
+                            client,
+                        },
+                    );
+                    selected_peer = Some(peer.clone());
+                }
+            }
+        }
+        if let Some(mut client) = pending_client {
+            let _ = client.close_with_timeout(Duration::from_secs(2)).await;
+        }
+        if let Some(mut entry) = displaced_client {
+            let _ = entry
+                .client
+                .close_with_timeout(Duration::from_secs(2))
+                .await;
+        }
+        selected_peer.ok_or_else(|| "MCP operation superseded by lifecycle change".to_string())
+    }
+
+    fn cached_peer(
+        &self,
+        server: &str,
+        cfg: &ServerConfig,
+        generation: u64,
+    ) -> Result<Option<Peer<RoleClient>>, String> {
+        let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        if !refresh.accepting_work || refresh.generation != generation {
+            return Err("MCP operation superseded by lifecycle change".to_string());
+        }
+        let clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(entry) = clients.get(server) else {
+            return Ok(None);
+        };
+        if entry.config != *cfg || entry.client.is_closed() {
+            return Ok(None);
+        }
+        Ok(Some(entry.client.peer().clone()))
+    }
+
+    pub(super) async fn reconcile(
+        &self,
+        servers: &BTreeMap<String, ServerConfig>,
+        generation: u64,
+    ) -> bool {
+        let stale: Vec<ClientEntry> = {
+            // Protect cache mutation with the same generation lock as client
+            // adoption. A cancelled old refresh must not remove connections
+            // established for a newer configuration.
+            let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+            if refresh.generation != generation {
+                return false;
+            }
+            let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+            let stale_ids: Vec<String> = clients
+                .iter()
+                .filter(|(id, entry)| {
+                    servers.get(*id) != Some(&entry.config) || entry.client.is_closed()
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            stale_ids
+                .into_iter()
+                .filter_map(|id| clients.remove(&id))
+                .collect()
+        };
+        close_entries(stale).await;
+        true
+    }
+
+    pub(super) fn connection_snapshot(&self) -> BTreeMap<String, ConnectedServer> {
+        self.clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(_, entry)| !entry.client.is_closed())
+            .map(|(id, entry)| {
+                let info = entry.client.peer().peer_info();
+                (id.clone(), ConnectedServer::from(info.as_deref()))
+            })
+            .collect()
+    }
+}
+
+impl Drop for McpManager {
+    fn drop(&mut self) {
+        // `Runtime::drop` blocks while shutting its worker threads down and
+        // therefore panics when the last controller reference is released
+        // from another Tokio runtime (the normal TUI shutdown path).
+        // Background shutdown is explicitly non-blocking and safe there.
+        if let Some(Ok(runtime)) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+async fn close_entries(entries: Vec<ClientEntry>) {
+    let mut pending = tokio::task::JoinSet::new();
+    for mut entry in entries {
+        pending.spawn(async move {
+            let _ = Box::pin(entry.client.close_with_timeout(Duration::from_secs(2))).await;
+        });
+    }
+    // Every service has its own two-second close timeout and all run together,
+    // so teardown remains below the engine's ten-second capability deadline
+    // regardless of how many MCP servers were configured.
+    while pending.join_next().await.is_some() {
+        // Join errors only mean one close worker failed; shutdown is best-effort
+        // per service and the remaining workers must still be drained.
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServerStatus {
+    pub id: String,
+    pub transport: &'static str,
+    pub trusted: bool,
+    pub connected: bool,
+    pub protocol_version: Option<String>,
+    pub implementation: Option<String>,
+    pub status: String,
+}
+
+impl McpCapability {
+    #[must_use]
+    pub fn server_statuses(&self) -> Vec<McpServerStatus> {
+        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let connected = self.manager.connection_snapshot();
+        state
+            .servers
+            .iter()
+            .map(|(id, cfg)| McpServerStatus {
+                id: id.clone(),
+                transport: cfg.transport_name(),
+                trusted: cfg.trusted(),
+                connected: connected.contains_key(id),
+                protocol_version: connected
+                    .get(id)
+                    .and_then(|server| server.protocol_version.clone()),
+                implementation: connected
+                    .get(id)
+                    .and_then(|server| server.implementation.clone()),
+                status: state
+                    .errors
+                    .get(id)
+                    .or_else(|| state.errors.get("*"))
+                    .map_or_else(
+                        || {
+                            if state.refreshing {
+                                "discovering".to_string()
+                            } else {
+                                "ok".to_string()
+                            }
+                        },
+                        |error| format!("error: {error}"),
+                    ),
+            })
+            .collect()
+    }
+
+    pub async fn reload_global(&self, cfg: config::Config) -> Result<Vec<McpServerStatus>, String> {
+        self.reload_global_with(cfg, || {
+            config::try_load_global_config().map_err(|error| error.to_string())
+        })
+        .await
+    }
+
+    pub(super) async fn reload_global_with(
+        &self,
+        cfg: config::Config,
+        load_global: impl FnOnce() -> Result<config::Config, String> + Send + 'static,
+    ) -> Result<Vec<McpServerStatus>, String> {
+        let Some(lifecycle_epoch) = self.manager.work_ticket() else {
+            return Ok(self.server_statuses());
+        };
+        let source = if cfg.capability_enabled(MCP_CAPABILITY) {
+            tokio::task::spawn_blocking(load_global)
+                .await
+                .map_err(|error| format!("MCP config reload worker failed: {error}"))??
+        } else {
+            cfg
+        };
+        refresh_mcp_state(
+            &source,
+            self.manager.clone(),
+            self.state.clone(),
+            lifecycle_epoch,
+        )
+        .await;
+        Ok(self.server_statuses())
+    }
+
+    pub async fn disconnect_all(&self) -> Result<(), String> {
+        self.disconnect_clients(false).await
+    }
+
+    pub(super) async fn shutdown_all(&self) -> Result<(), String> {
+        self.disconnect_clients(true).await
+    }
+
+    async fn disconnect_clients(&self, clear_state: bool) -> Result<(), String> {
+        let (completions, clients) = self.manager.cancel_refresh(&self.state, clear_state);
+        // Cancellation is not, by itself, a join. Drain the current refresh
+        // and every superseded generation before taking the client map,
+        // otherwise an older task can outlive shutdown with a stdio child.
+        for completion in completions {
+            let _ = completion.await;
+        }
+        if clients.is_empty() || !self.manager.runtime_initialized() {
+            return Ok(());
+        }
+        let manager = self.manager.clone();
+        tokio::task::spawn_blocking(move || {
+            manager.block_on(async move {
+                close_entries(clients).await;
+                Ok(())
+            })
+        })
+        .await
+        .map_err(|error| format!("MCP disconnect worker failed: {error}"))?
+    }
+}
+
+pub(super) fn configure_mcp_state(
+    cfg: &config::Config,
+    manager: Arc<McpManager>,
+    state_store: Arc<RwLock<McpState>>,
+    force: bool,
+) {
+    if cfg.capability_enabled(MCP_CAPABILITY) {
+        schedule_refresh(manager, state_store, parse_server_configs(cfg), true, force);
+    } else {
+        schedule_refresh(manager, state_store, BTreeMap::new(), false, force);
+    }
+}
+
+fn schedule_refresh(
+    manager: Arc<McpManager>,
+    state_store: Arc<RwLock<McpState>>,
+    servers: BTreeMap<String, ServerConfig>,
+    enabled: bool,
+    force: bool,
+) {
+    // Skip re-discovery on config-unchanged rebuilds. `Capability::configure`
+    // runs on every bundle rebuild (model switch, thinking change, ...); without
+    // this guard each one would restart background discovery. Explicit test and
+    // maintenance paths may pass `force`; `/mcp` reload uses the awaited path
+    // below so its subsequent bundle rebuild receives the completed inventory.
+    let Some(job) = manager.begin_configure(&state_store, servers, enabled, force) else {
+        return;
+    };
+    if let Ok(completed) = spawn_refresh_job(manager, state_store, job) {
+        // Configure is deliberately detached. The manager retains the
+        // cancellation handle; dropping only this observer leaves the refresh
+        // running.
+        drop(completed);
+    }
+}
+
+fn spawn_refresh_job(
+    manager: Arc<McpManager>,
+    state_store: Arc<RwLock<McpState>>,
+    job: RefreshJob,
+) -> Result<tokio::sync::oneshot::Receiver<bool>, String> {
+    let generation = job.generation;
+    let worker_manager = manager.clone();
+    let worker_state = state_store.clone();
+    let worker_job = job.clone();
+    // The start gate prevents a fast refresh (for example an invalid command)
+    // from completing before its cancellation handle has been registered. Without
+    // this ordering, completion could clear an empty slot and registration
+    // would then leave a finished task recorded as active.
+    let (start_tx, start_rx) = tokio::sync::oneshot::channel();
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    let (published_tx, published_rx) = tokio::sync::oneshot::channel();
+    let spawn_result = manager.spawn_background(async move {
+        // The receiver treats both send and sender-drop as completion. Keeping
+        // this sender in the task means aborting the task is also observable by
+        // an awaited shutdown, even if cancellation happens before first poll.
+        let _completion = done_tx;
+        if start_rx.await.is_err() {
+            return;
+        }
+        let result = refresh_inventory(
+            worker_manager.clone(),
+            worker_job.servers.clone(),
+            worker_job.generation,
+            cancel_rx,
+        )
+        .await;
+        let published = result
+            .is_some_and(|result| publish_refresh_result(&worker_state, &worker_job, Ok(result)));
+        // Clear the registered task before waking an explicit reload waiter.
+        // Sending first lets that waiter rebuild its wrapper snapshot while
+        // this completed generation is still recorded as active.
+        worker_manager.finish_background(worker_job.generation);
+        let _ = published_tx.send(published);
+    });
+    match spawn_result {
+        Ok(()) => {
+            if manager.register_background(generation, cancel_tx, done_rx) {
+                let _ = start_tx.send(());
+            }
+            Ok(published_rx)
+        }
+        Err(error) => {
+            manager.finish_background(generation);
+            publish_refresh_result(&state_store, &job, Err(error.clone()));
+            Err(error)
+        }
+    }
+}
+
+async fn refresh_mcp_state(
+    cfg: &config::Config,
+    manager: Arc<McpManager>,
+    state_store: Arc<RwLock<McpState>>,
+    lifecycle_epoch: u64,
+) {
+    let Some(job) = manager.begin_reload(&state_store, parse_server_configs(cfg), lifecycle_epoch)
+    else {
+        tracing::debug!("ignoring MCP reload after capability shutdown");
+        return;
+    };
+    if let Ok(completed) = spawn_refresh_job(manager, state_store, job) {
+        // A shutdown/configure cancellation drops the sender. Either outcome
+        // means this reload no longer owns publishable inventory.
+        let _ = completed.await;
+    }
+}
+
+pub(super) fn publish_refresh_result(
+    state_store: &RwLock<McpState>,
+    job: &RefreshJob,
+    result: Result<(Vec<DiscoveredTool>, BTreeMap<String, String>), String>,
+) -> bool {
+    let mut state = state_store.write().unwrap_or_else(PoisonError::into_inner);
+    if state.generation != job.generation || state.servers != job.servers {
+        tracing::debug!(
+            mcp.generation = job.generation,
+            "discarding stale MCP discovery result"
+        );
+        return false;
+    }
+    match result {
+        Ok((tools, errors)) => {
+            state.tools = tools;
+            state.errors = errors;
+        }
+        Err(error) => {
+            state.tools.clear();
+            state.errors = BTreeMap::from([("*".to_string(), error)]);
+        }
+    }
+    state.refreshing = false;
+    true
+}
+
+#[derive(Default, Clone)]
+pub(super) struct ConnectedServer {
+    pub(super) protocol_version: Option<String>,
+    pub(super) implementation: Option<String>,
+}
+
+impl ConnectedServer {
+    fn from(info: Option<&ServerInfo>) -> Self {
+        match info {
+            Some(info) => Self {
+                protocol_version: Some(info.protocol_version.to_string()),
+                implementation: Some(format!(
+                    "{} {}",
+                    info.server_info.name, info.server_info.version
+                )),
+            },
+            None => Self::default(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct LuluClientHandler {
+    workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
+}
+
+impl LuluClientHandler {
+    pub(super) fn roots(&self) -> Vec<Root> {
+        self.workspace_dirs
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|path| {
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map_or_else(|| path.display().to_string(), str::to_string);
+                Root::new(file_uri(path)).with_name(name)
+            })
+            .collect()
+    }
+}
+
+impl ClientHandler for LuluClientHandler {
+    fn list_roots(
+        &self,
+        _context: rmcp::service::RequestContext<RoleClient>,
+    ) -> impl Future<Output = Result<ListRootsResult, rmcp::ErrorData>>
+           + rmcp::service::MaybeSendFuture
+           + '_ {
+        std::future::ready(Ok(ListRootsResult::new(self.roots())))
+    }
+
+    fn get_info(&self) -> ClientInfo {
+        let mut capabilities = ClientCapabilities::default();
+        let mut roots = RootsCapabilities::default();
+        roots.list_changed = Some(true);
+        capabilities.roots = Some(roots);
+        ClientInfo::new(
+            capabilities,
+            Implementation::new("lulu", env!("CARGO_PKG_VERSION")),
+        )
+    }
+}

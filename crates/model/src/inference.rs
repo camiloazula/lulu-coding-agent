@@ -1,0 +1,133 @@
+//! The inference contract every LLM provider implements.
+//!
+//! [`Model`] is the polymorphic trait the agent runtime depends on.
+//! Concrete implementations live in the sibling `providers` crate
+//! (`OpenAI`, Anthropic, …). Request/response shapes and supporting
+//! types live here because they're the shared vocabulary providers and
+//! callers both speak.
+
+use crate::{
+    error::ModelError,
+    messages::Message,
+    stream::{StreamEvent, Usage},
+    tool::ToolDef,
+};
+use futures::Stream;
+use std::pin::Pin;
+
+/// Whether the model may decide about tool calls or is forced to call one.
+/// `Auto` is the provider default (the wire param is omitted); `Required` forces
+/// at least one tool call this request — the lever to break a weak model out of
+/// a no-op / "narrate instead of act" stall. Each provider maps it to its own
+/// wire value (`OpenAI` `"required"`, Anthropic `{"type":"any"}`) and omits it
+/// for `Auto` or when no tools are advertised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ToolChoice {
+    #[default]
+    Auto,
+    Required,
+}
+
+#[derive(Debug, Clone)]
+pub struct CompletionRequest {
+    pub messages: Vec<Message>,
+    pub tools: Vec<ToolDef>,
+    /// The provider-native reasoning-effort value to send (e.g. Anthropic
+    /// `low`..`max`, `OpenAI` `none`..`xhigh`), or `None` to send no effort param
+    /// at all (reasoning off). Effort values differ per provider, so this is the
+    /// provider's own value string — not a shared enum — set by the `thinking`
+    /// capability and emitted verbatim by each provider.
+    pub thinking: Option<String>,
+    pub max_tokens: Option<u32>,
+    /// Whether to force a tool call this request (see [`ToolChoice`]).
+    pub tool_choice: ToolChoice,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StopReason {
+    EndTurn,
+    ToolUse,
+    MaxTokens,
+}
+
+#[derive(Debug, Clone)]
+pub struct CompletionResponse {
+    pub message: Message,
+    pub usage: Usage,
+    pub stop_reason: StopReason,
+}
+
+pub type BoxStream = Pin<Box<dyn Stream<Item = Result<StreamEvent, ModelError>> + Send>>;
+
+/// Polymorphic model interface used by the agent runtime.
+///
+/// Decorators that wrap [`Model`] (notably `providers::InstrumentedModel`) must
+/// manually forward every default-bodied method so trait-object callers keep
+/// seeing the concrete provider's metadata and settings.
+#[async_trait::async_trait]
+pub trait Model: Send + Sync + 'static {
+    fn name(&self) -> &str;
+
+    /// Which lulu provider this live client speaks to. `None` for a test double
+    /// or an out-of-tree implementation that is neither.
+    ///
+    /// The authority for request-time, per-provider behaviour (reasoning effort,
+    /// say). Deliberately NOT derived from [`Self::name`]: a model name is the
+    /// provider's own id and may contain colons, so it cannot be parsed back into
+    /// a provider. Distinct from `ModelRef`, which is the user's *selection* — a
+    /// live client need not correspond to any configured entry.
+    fn provider(&self) -> Option<crate::Provider> {
+        None
+    }
+
+    /// The `gen_ai.system` span attribute (`OTel` `GenAI` semantic conventions).
+    /// A rendering of [`Self::provider`]; `"unknown"` when there is none, so
+    /// out-of-tree implementations still trace. Attribute VALUES are strings by
+    /// spec — that is the only reason a string appears here at all.
+    fn system(&self) -> &'static str {
+        self.provider().map_or("unknown", crate::Provider::as_str)
+    }
+
+    /// Base URL the provider posts requests to — recorded as the
+    /// `gen_ai.request.endpoint` span attribute. Defaults to empty.
+    //
+    // The `&str` return is deliberately tied to `&self`: the default body
+    // is a literal, but real implementors return `&self.base_url`, so a
+    // `&'static str` signature (what clippy suggests) would not compile.
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn endpoint(&self) -> &str {
+        ""
+    }
+
+    /// Input context window size in tokens. Drives the proactive-compact
+    /// threshold and the CLI context-utilisation gauge. `0` means unknown: a
+    /// caller must not enforce a guessed hard limit or report a percentage.
+    /// Providers should override with a discovered or authoritative value when
+    /// one is available; the default deliberately remains unknown.
+    fn context_window_tokens(&self) -> usize {
+        0
+    }
+
+    /// The model's configured [`ModelSettings`](crate::settings::ModelSettings)
+    /// (temperature, `max_tokens`, …).
+    /// Default is an empty bag (nothing sent); providers carry the per
+    /// `provider:model` config resolved at construction. Exposed on the trait so
+    /// the settings are introspectable through the `Arc<dyn Model>` the agent holds.
+    fn settings(&self) -> crate::ModelSettings {
+        crate::ModelSettings::default()
+    }
+
+    /// The reasoning-effort values this model's provider accepts, in display
+    /// order — the single source the `/thinking` picker reads so it shows only
+    /// valid levels for the active model. These are the provider's own wire
+    /// values; "off" (omit the param) is always available and deliberately NOT
+    /// listed here. Default is the cross-provider common set; each provider
+    /// overrides with its own (e.g. `OpenAI` adds `none`/`xhigh`, Anthropic `max`).
+    fn effort_levels(&self) -> &'static [&'static str] {
+        &["low", "medium", "high"]
+    }
+
+    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError>;
+
+    fn stream(&self, req: CompletionRequest) -> BoxStream;
+}

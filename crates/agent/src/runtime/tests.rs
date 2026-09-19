@@ -1,0 +1,317 @@
+//! Unit tests for the agent run-loop ([`super`]). Topic modules live in
+//! `runtime/tests/` so each behavioral area stays readable without changing
+//! the production module's visibility.
+
+use super::*;
+use model::StopReason;
+use std::sync::atomic::AtomicU32 as HookU32;
+use std::sync::atomic::Ordering as HookOrdering;
+use std::sync::Mutex;
+
+fn fake_anthropic_key() -> String {
+    ["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"].concat()
+}
+
+fn fake_password_assignment() -> String {
+    "password=fixture-secret-value".to_string()
+}
+
+fn assert_messages_byte_identical(actual: &[Message], expected: &[Message]) {
+    let actual = serde_json::to_value(actual).expect("messages serialize");
+    let expected = serde_json::to_value(expected).expect("messages serialize");
+    assert_eq!(actual, expected);
+}
+
+/// Tool spans close into the JSON log at `info` and into any OTLP sink, so
+/// their payload fields must stay empty unless `capture_payloads` is on, and
+/// even then carry only redacted text.
+#[test]
+fn tool_span_payload_is_gated_and_redacted() {
+    let before = providers::trace_payloads_enabled();
+    let args = format!(
+        r#"{{"command":"export ANTHROPIC_API_KEY={}"}}"#,
+        fake_anthropic_key()
+    );
+
+    providers::set_trace_payloads(false);
+    assert_eq!(
+        tool_calls::span_payload(&args),
+        None,
+        "payloads off: nothing but sizes may reach the span"
+    );
+
+    providers::set_trace_payloads(true);
+    let recorded = tool_calls::span_payload(&args).expect("payloads on: value recorded");
+    assert!(
+        recorded.contains("[redacted:anthropic-key]"),
+        "recorded payload must be scrubbed: {recorded}"
+    );
+    assert!(!recorded.contains("sk-ant-"), "raw key leaked: {recorded}");
+    assert!(
+        recorded.starts_with(r#"{"command":"export ANTHROPIC_API_KEY="#),
+        "non-secret text is kept verbatim: {recorded}"
+    );
+
+    providers::set_trace_payloads(before);
+}
+
+#[test]
+fn builder_reports_a_missing_model() {
+    let error = Agent::<(), String>::builder()
+        .build()
+        .err()
+        .expect("a model-less agent must not be constructed");
+
+    assert_eq!(error, AgentBuildError::MissingModel);
+}
+
+/// One assistant turn's worth of frames, replayed in order across model
+/// calls. The model also records every `CompletionRequest` it receives so
+/// a test can assert that a repair user-message was injected before the
+/// next call (the retry the model "saw").
+struct ScriptedModel {
+    turns: Mutex<std::collections::VecDeque<Vec<StreamEvent>>>,
+    calls: Arc<std::sync::atomic::AtomicU32>,
+    requests: Arc<Mutex<Vec<CompletionRequest>>>,
+    context_window: usize,
+}
+
+impl ScriptedModel {
+    fn new(turns: Vec<Vec<StreamEvent>>) -> Self {
+        Self {
+            turns: Mutex::new(turns.into_iter().collect()),
+            calls: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            requests: Arc::new(Mutex::new(Vec::new())),
+            context_window: 128_000,
+        }
+    }
+
+    fn with_context_window(mut self, context_window: usize) -> Self {
+        self.context_window = context_window;
+        self
+    }
+}
+
+#[async_trait::async_trait]
+impl Model for ScriptedModel {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "scripted-mock"
+    }
+    fn context_window_tokens(&self) -> usize {
+        self.context_window
+    }
+    async fn complete(
+        &self,
+        _req: CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        Err(model::ModelError::stream(
+            model::StreamErrorKind::Provider,
+            "unused in this test",
+            false,
+        ))
+    }
+    fn stream(&self, req: CompletionRequest) -> model::BoxStream {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        #[allow(
+            clippy::expect_used,
+            reason = "test-only mock; lock can't be poisoned here"
+        )]
+        self.requests.lock().expect("requests lock").push(req);
+        #[allow(
+            clippy::expect_used,
+            reason = "test-only mock; lock can't be poisoned here"
+        )]
+        let frames = self
+            .turns
+            .lock()
+            .expect("turns lock")
+            .pop_front()
+            // A model that's asked for more turns than scripted ends the
+            // turn cleanly with no output — the test asserts on what it
+            // expected to happen before exhaustion.
+            .unwrap_or_else(|| {
+                vec![StreamEvent::Done {
+                    usage: Usage::default(),
+                    stop: Some(StopReason::EndTurn),
+                }]
+            });
+        let events: Vec<Result<StreamEvent, model::ModelError>> =
+            frames.into_iter().map(Ok).collect();
+        Box::pin(futures::stream::iter(events))
+    }
+}
+
+fn call_turn(id: &str, name: &str, args: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::ToolCallStart {
+            id: id.into(),
+            name: name.into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: id.into(),
+            fragment: args.into(),
+        },
+        StreamEvent::ToolCallEnd { id: id.into() },
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::ToolUse),
+        },
+    ]
+}
+
+fn text_turn(text: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::TextDelta(text.into()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::EndTurn),
+        },
+    ]
+}
+
+type HookMutex<T> = Mutex<T>;
+
+fn recording_tool(seen: Arc<HookMutex<Option<serde_json::Value>>>) -> Tool<CapabilityContext> {
+    Tool::from_def(
+        ToolDef::new(
+            "do_it",
+            "does it",
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        move |_ctx: CapabilityContext, args: serde_json::Value| {
+            let seen = seen.clone();
+            async move {
+                *seen.lock().expect("seen lock") = Some(args);
+                Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
+            }
+        },
+    )
+    .read_only()
+}
+
+struct AgentWorkspaceGuard {
+    _lock: tokio::sync::OwnedMutexGuard<()>,
+    root: std::path::PathBuf,
+}
+
+impl AgentWorkspaceGuard {
+    async fn new(label: &str) -> Self {
+        static WORKSPACE_LOCK: std::sync::OnceLock<Arc<tokio::sync::Mutex<()>>> =
+            std::sync::OnceLock::new();
+        let lock = WORKSPACE_LOCK
+            .get_or_init(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+            .lock_owned()
+            .await;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root =
+            std::env::temp_dir().join(format!("lulu-agent-{label}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("create temp workspace");
+        Self { _lock: lock, root }
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.root
+    }
+}
+
+impl Drop for AgentWorkspaceGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A capability that records every lifecycle hook it receives (in order)
+/// and can be configured to deny/rewrite a tool call or retry the final
+/// output a fixed number of times. Used to assert the run loop fires the
+/// hooks at the right points.
+struct RecordingCap {
+    log: Arc<HookMutex<Vec<String>>>,
+    deny_tool: Option<&'static str>,
+    inject_arg: bool,
+    retries: Arc<HookU32>,
+}
+
+impl RecordingCap {
+    fn new(log: Arc<HookMutex<Vec<String>>>) -> Self {
+        Self {
+            log,
+            deny_tool: None,
+            inject_arg: false,
+            retries: Arc::new(HookU32::new(0)),
+        }
+    }
+    fn push(&self, s: impl Into<String>) {
+        self.log.lock().expect("log lock").push(s.into());
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for RecordingCap {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "recording"
+    }
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
+        self.push("before_turn");
+        Ok(())
+    }
+    async fn after_turn(&self, _ctx: &CapabilityContext) {
+        self.push("after_turn");
+    }
+    async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
+        self.push("before_request");
+    }
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.push(format!("before_tool:{name}"));
+        if self.inject_arg {
+            if let Some(obj) = args.as_object_mut() {
+                obj.insert("injected".to_string(), serde_json::json!(true));
+            }
+        }
+        if self.deny_tool == Some(name) {
+            return ToolGate::Deny("blocked by test".into());
+        }
+        ToolGate::Proceed
+    }
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.push(format!("after_tool:{name}"));
+    }
+    async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
+        self.push("before_finish");
+        let left = self.retries.load(HookOrdering::SeqCst);
+        if left > 0 {
+            self.retries.store(left - 1, HookOrdering::SeqCst);
+            OutputVerdict::Retry("try again".into())
+        } else {
+            OutputVerdict::Accept
+        }
+    }
+}
+
+mod auxiliary_model;
+mod finish_and_abort;
+mod gate_phases;
+mod hook_panics;
+mod lifecycle_order;
+mod recover;
+mod request_boundary;
+mod request_history;
+mod run_limits;
+mod structured_output;
+mod tool_progress;

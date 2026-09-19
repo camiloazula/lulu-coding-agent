@@ -1,0 +1,111 @@
+//! Slash command metadata and invocation outcomes.
+
+/// A user-facing slash command this capability contributes to the
+/// palette. The capability owns the handler; the CLI is just a
+/// dispatcher.
+#[derive(Debug, Clone, Copy)]
+pub struct SlashCmd {
+    /// Verb without the leading slash. e.g. `"model"` for `/model`.
+    pub name: &'static str,
+    /// One-line description shown in the palette + `/help`.
+    pub desc: &'static str,
+    /// Additional accepted verbs, without a leading slash.
+    pub aliases: &'static [&'static str],
+    /// Optional hint for the free-form text accepted after the verb.
+    pub input_hint: Option<&'static str>,
+    /// Whether a successful invocation starts a model turn. Frontends use this
+    /// to queue turn-driving commands while another turn is still streaming.
+    pub starts_model_turn: bool,
+}
+
+/// Owned command metadata used by frontends whose command set can change at
+/// runtime (for example, one command per discovered Agent Skill).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlashCommandSpec {
+    pub name: String,
+    pub description: String,
+    pub aliases: Vec<String>,
+    pub input_hint: Option<String>,
+    pub starts_model_turn: bool,
+}
+
+impl SlashCommandSpec {
+    #[must_use]
+    pub fn new(name: impl Into<String>, description: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            aliases: Vec::new(),
+            input_hint: None,
+            starts_model_turn: false,
+        }
+    }
+
+    #[must_use]
+    pub fn aliases(mut self, aliases: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.aliases = aliases.into_iter().map(Into::into).collect();
+        self
+    }
+
+    #[must_use]
+    pub fn input_hint(mut self, hint: impl Into<String>) -> Self {
+        self.input_hint = Some(hint.into());
+        self
+    }
+
+    /// Mark this command as one that translates into a model turn rather than
+    /// completing as a local/system action.
+    #[must_use]
+    pub fn model_turn(mut self) -> Self {
+        self.starts_model_turn = true;
+        self
+    }
+
+    #[must_use]
+    pub fn matches(&self, verb: &str) -> bool {
+        self.name.eq_ignore_ascii_case(verb)
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(verb))
+    }
+}
+
+impl SlashCmd {
+    #[must_use]
+    pub fn matches(&self, verb: &str) -> bool {
+        self.name.eq_ignore_ascii_case(verb)
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(verb))
+    }
+}
+
+impl From<&SlashCmd> for SlashCommandSpec {
+    fn from(command: &SlashCmd) -> Self {
+        let mut spec =
+            Self::new(command.name, command.desc).aliases(command.aliases.iter().copied());
+        if let Some(hint) = command.input_hint {
+            spec = spec.input_hint(hint);
+        }
+        if command.starts_model_turn {
+            spec = spec.model_turn();
+        }
+        spec
+    }
+}
+
+/// Result of a slash invocation. The capability returns *what it wants
+/// done* — the CLI executes the side effect. Lets capabilities live in
+/// a crate that doesn't depend on `cli` / `App`.
+#[derive(Debug)]
+pub enum SlashOutcome {
+    /// Show a system message in scrollback.
+    SysMsg(String),
+    /// Send this text to the model as a chat turn.
+    Chat(String),
+    /// This capability does not handle this verb; try the next one (or
+    /// fall through to the built-in dispatcher).
+    Unhandled,
+}

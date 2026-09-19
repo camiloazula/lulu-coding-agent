@@ -1,0 +1,29 @@
+[package]
+publish = false
+name = "providers"
+description = "Anthropic and OpenAI provider implementations for LULU - Local Coding Agent."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model        = { path = "../model" }
+config       = { path = "../config" }
+reqwest      = { workspace = true }
+serde_json   = { workspace = true }
+async-trait  = { workspace = true }
+# Wrap the provider `api_key` so it redacts in Debug and zeroes on drop — the
+# long-lived in-memory copy of the credential, exposed only at the auth header.
+secrecy      = "0.10"
+async-stream = { workspace = true }
+futures      = { workspace = true }
+tokio        = { workspace = true }
+tracing      = { workspace = true }
+# Host extraction for the cleartext-`base_url` check in the resolver.
+url          = "2"

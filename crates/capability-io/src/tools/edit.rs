@@ -1,0 +1,120 @@
+//! The `edit` tool implementation. Replaces a unique string in a file,
+//! capturing before/after for the unified-diff renderer. The schema and wiring
+//! live with the `#[tool] edit` method in `lib.rs`.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::format::sha256_hex;
+use crate::response::{capture_for_diff, EditData, ToolResponse};
+use crate::state::{err_summary, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES};
+
+pub(crate) async fn run_edit(
+    inner: &Arc<Inner>,
+    path: String,
+    old_str: String,
+    new_str: String,
+) -> ToolResponse<EditData> {
+    // Capture BEFORE so the diff renderer can show a unified diff
+    // with real line numbers and surrounding context.
+    let before_bytes = match inner.read(Path::new(&path), MAX_FILE_BYTES).await {
+        Ok(ReadOutput::File(b)) => b,
+        Ok(ReadOutput::Dir(_)) => {
+            return ToolResponse::error("path is a directory", path);
+        }
+        Ok(ReadOutput::TooLarge(size)) => {
+            return ToolResponse::error(
+                "file too large",
+                format!("{path} is {size} bytes, over the {MAX_FILE_BYTES}-byte edit ceiling"),
+            );
+        }
+        Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
+    };
+    let before_str = String::from_utf8_lossy(&before_bytes).into_owned();
+
+    if let Err(e) = inner.edit(Path::new(&path), &old_str, &new_str).await {
+        let detail = match &e {
+            SandboxError::Ambiguous(n) => {
+                format!("old_str matches {n} times in {path}; add more context to disambiguate")
+            }
+            SandboxError::PatternNotFound => {
+                let hint = nearest_lines_hint(&before_str, &old_str);
+                format!("old_str not found in {path}; no changes made{hint}")
+            }
+            _ => e.to_string(),
+        };
+        return ToolResponse::error(err_summary(&e), detail);
+    }
+    let bytes_after = match inner.read(Path::new(&path), MAX_FILE_BYTES).await {
+        Ok(ReadOutput::File(b)) => b,
+        Ok(ReadOutput::Dir(_)) => {
+            return ToolResponse::error("path is a directory", path);
+        }
+        Ok(ReadOutput::TooLarge(size)) => {
+            return ToolResponse::error("file too large", format!("{path} is {size} bytes"));
+        }
+        Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
+    };
+    let after_str = String::from_utf8_lossy(&bytes_after).into_owned();
+
+    let old_lines = old_str.lines().count().max(1);
+    let new_lines = new_str.lines().count().max(1);
+    let sha256 = sha256_hex(&bytes_after);
+
+    let (before_capture, before_truncated) = capture_for_diff(&before_str);
+    let (after_capture, after_truncated) = capture_for_diff(&after_str);
+
+    ToolResponse::ok(
+        format!("EDITED {path}: replaced {old_lines}-line block with {new_lines}-line block"),
+        EditData {
+            path,
+            sha256,
+            bytes: bytes_after.len(),
+            old_lines,
+            new_lines,
+            before: before_capture,
+            after: after_capture,
+            truncated: before_truncated || after_truncated,
+        },
+    )
+}
+
+/// Lines of the file that contain the first non-blank line of `old_str`,
+/// so a model whose pattern was almost right sees where the real text is.
+fn nearest_lines_hint(text: &str, old_str: &str) -> String {
+    let Some(probe) = old_str.lines().map(str::trim).find(|line| line.len() >= 4) else {
+        return String::new();
+    };
+    // The first identifier-like token of that line: `.min().unwrap_or(0)`
+    // probes for `min`, which is on its own line in the file.
+    let probe = probe
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .find(|token| token.len() >= 3)
+        .unwrap_or(probe);
+    let hits: Vec<String> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains(probe))
+        .take(3)
+        .map(|(index, line)| format!("{}: {}", index + 1, line.trim()))
+        .collect();
+    if hits.is_empty() {
+        String::new()
+    } else {
+        format!("; nearest lines containing `{probe}`: {}", hits.join(" | "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nearest_lines_hint;
+
+    #[test]
+    fn the_hint_points_at_the_lines_holding_the_pattern_start() {
+        let text = "fn f() {\n    v.iter()\n        .min()\n        .unwrap_or(0)\n}\n";
+        let hint = nearest_lines_hint(text, ".min().unwrap_or(0)");
+        assert!(hint.contains("3: .min()"), "{hint}");
+        assert_eq!(nearest_lines_hint(text, "zzz"), "");
+        assert_eq!(nearest_lines_hint(text, "  "), "");
+    }
+}

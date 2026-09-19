@@ -1,0 +1,987 @@
+use crate::{
+    runtime::{Agent, CapabilitySet},
+    system_prompt::effective_system_prompt,
+};
+use capabilities_core::{
+    Capability, CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer,
+    Registry,
+};
+use config::Config;
+use model::ModelRef;
+use model::Tool;
+use providers::{resolve_model, unconfigured_model};
+use std::sync::Arc;
+use thiserror::Error;
+
+/// First `(tool_name, owner_a, owner_b)` where two entries share a tool name,
+/// or `None` if every name in `tools` (a list of `(tool_name, capability_name)`)
+/// is unique. Pure so the collision logic is unit-testable without the global
+/// capability registry.
+fn find_tool_name_collision(tools: &[(String, String)]) -> Option<(String, String, String)> {
+    let mut owner: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for (name, cap) in tools {
+        if let Some(prev) = owner.insert(name.as_str(), cap.as_str()) {
+            return Some((name.clone(), prev.to_string(), cap.clone()));
+        }
+    }
+    None
+}
+
+fn ensure_unique_tool_names(tools: &[(String, String)]) -> Result<(), BuildAgentError> {
+    if let Some((tool_name, first_capability, second_capability)) = find_tool_name_collision(tools)
+    {
+        return Err(BuildAgentError::ToolNameCollision {
+            tool_name,
+            first_capability,
+            second_capability,
+        });
+    }
+    Ok(())
+}
+
+fn ensure_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), BuildAgentError> {
+    capabilities_core::check_tool_metadata(tools).map_err(BuildAgentError::InvalidToolMetadata)
+}
+
+fn ensure_singleton_resource<'a>(
+    resource: &'static str,
+    owners: impl IntoIterator<Item = &'a str>,
+) -> Result<(), BuildAgentError> {
+    let mut owners = owners.into_iter();
+    let Some(first_capability) = owners.next() else {
+        return Ok(());
+    };
+    if let Some(second_capability) = owners.next() {
+        return Err(BuildAgentError::SingletonResourceCollision {
+            resource,
+            first_capability: first_capability.to_string(),
+            second_capability: second_capability.to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Expected configuration and assembly failures returned by [`build_agent`].
+/// Programming panics from capability implementations are deliberately not
+/// folded into this type; callers can distinguish those from invalid config.
+#[derive(Debug, Error)]
+pub enum BuildAgentError {
+    // There is no `ModelResolution` variant. Routing a selection to a provider
+    // used to be a fallible parse discovered here, at build time; `ModelRef`
+    // validates the provider where it is accepted, so `resolve_model` is
+    // infallible and this whole failure mode no longer exists.
+    #[error(transparent)]
+    AgentConstruction(#[from] crate::runtime::AgentBuildError),
+    #[error("invalid tool metadata: {0}")]
+    InvalidToolMetadata(String),
+    #[error(
+        "tool name collision: '{tool_name}' is declared by both capability '{first_capability}' and capability '{second_capability}'; two coexisting capabilities must not expose the same tool name"
+    )]
+    ToolNameCollision {
+        tool_name: String,
+        first_capability: String,
+        second_capability: String,
+    },
+    #[error(
+        "singleton capability resource '{resource}' is provided by both '{first_capability}' and '{second_capability}'; make the providers mutually exclusive with a slot"
+    )]
+    SingletonResourceCollision {
+        resource: &'static str,
+        first_capability: String,
+        second_capability: String,
+    },
+}
+
+pub struct AgentBundle {
+    pub agent: Arc<Agent<CapabilityContext, String>>,
+    pub config: Arc<Config>,
+    /// The selected model, or `None` when nothing is selected yet (a real
+    /// state on a fresh install). Typed, so no `provider:model` string has to be
+    /// taken apart downstream.
+    pub model: Option<ModelRef>,
+    pub registry: Option<Arc<Registry>>,
+    workspace_dirs: Arc<[std::path::PathBuf]>,
+    code_intelligence: Option<Arc<dyn CodeIntelligence>>,
+    history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
+}
+
+impl AgentBundle {
+    pub fn capabilities(&self) -> &[Arc<dyn Capability>] {
+        self.agent.capabilities()
+    }
+
+    pub fn capability_set(&self) -> CapabilitySet {
+        self.agent.capability_set()
+    }
+
+    pub fn workspace_dirs(&self) -> Arc<[std::path::PathBuf]> {
+        self.workspace_dirs.clone()
+    }
+
+    /// The selection rendered for humans and for records that only store a label
+    /// — the `session.model` span field, `SessionMeta.model`. Empty when nothing
+    /// is selected. Never parse this back: read [`Self::model`] for logic.
+    #[must_use]
+    pub fn model_label(&self) -> String {
+        self.model
+            .as_ref()
+            .map_or_else(String::new, ToString::to_string)
+    }
+
+    /// Code-intelligence provider resolved and validated during bundle
+    /// construction. The handle is snapshotted so later reads cannot drift
+    /// from the singleton decision made at assembly time.
+    pub fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
+        self.code_intelligence.clone()
+    }
+
+    /// History maintainer resolved and validated during bundle construction.
+    pub fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+        self.history_maintainer.clone()
+    }
+
+    /// Construct a bundle around an already-built agent. Primarily useful to
+    /// embedders and tests that supply their own model implementation.
+    pub fn new(
+        agent: Arc<Agent<CapabilityContext, String>>,
+        config: Arc<Config>,
+        model: Option<ModelRef>,
+        registry: Option<Arc<Registry>>,
+        workspace_dirs: Vec<std::path::PathBuf>,
+    ) -> Result<Self, BuildAgentError> {
+        let workspace_owners: Vec<_> = agent
+            .capabilities()
+            .iter()
+            .filter(|capability| capability.workspace_dirs().is_some())
+            .map(|capability| capability.name())
+            .collect();
+        ensure_singleton_resource("workspace_dirs", workspace_owners)?;
+        let code_intelligence: Vec<_> = agent
+            .capabilities()
+            .iter()
+            .filter_map(|capability| {
+                capability
+                    .code_intelligence()
+                    .map(|service| (capability.name(), service))
+            })
+            .collect();
+        ensure_singleton_resource(
+            "code_intelligence",
+            code_intelligence.iter().map(|(owner, _)| *owner),
+        )?;
+        let history_maintainer: Vec<_> = agent
+            .capabilities()
+            .iter()
+            .filter_map(|capability| {
+                capability
+                    .history_maintainer()
+                    .map(|maintainer| (capability.name(), maintainer))
+            })
+            .collect();
+        ensure_singleton_resource(
+            "history_maintainer",
+            history_maintainer.iter().map(|(owner, _)| *owner),
+        )?;
+        let code_intelligence = code_intelligence
+            .into_iter()
+            .next()
+            .map(|(_, service)| service);
+        let history_maintainer = history_maintainer
+            .into_iter()
+            .next()
+            .map(|(_, maintainer)| maintainer);
+
+        Ok(Self {
+            agent,
+            config,
+            model,
+            registry,
+            workspace_dirs: Arc::from(workspace_dirs),
+            code_intelligence,
+            history_maintainer,
+        })
+    }
+}
+
+/// A previous bundle's config + discovered capabilities, passed into
+/// [`BuildAgentOptions::existing_capabilities`] so a rebuild can reuse the
+/// capability set instead of re-discovering it.
+pub type ExistingCapabilities = (Arc<Config>, CapabilitySet);
+
+/// Options for building lulu's single agent. There is one brain, so the only
+/// knobs are the model selection and the config; the system prompt is always
+/// composed (the base persona plus every loaded capability's instruction
+/// block) and the full discovered tool set is always attached.
+#[derive(Default)]
+pub struct BuildAgentOptions {
+    pub model: Option<ModelRef>,
+    pub config: Option<Config>,
+    /// Capability registry to discover from. Production uses the process-global
+    /// registry; tests can pass an isolated registry to avoid cross-test
+    /// pollution.
+    pub registry: Option<Arc<Registry>>,
+    /// The previous bundle's config + discovered capabilities, if any. When
+    /// `config`'s discovery-relevant fields (slot picks, enable flags) match
+    /// this config, `build_agent` reuses the capability set instead of
+    /// re-instantiating every registered factory — see
+    /// [`capabilities_core::discover_external_cached`]. `None` on the very
+    /// first build (no previous bundle to compare against).
+    pub existing_capabilities: Option<ExistingCapabilities>,
+}
+
+/// Best-effort provider metadata prefetch for a model. Callers may run this in
+/// the background: provider getters consult the endpoint-scoped cache again
+/// after construction, so a later successful probe updates live accounting.
+pub async fn preload_model_metadata(model: Option<&ModelRef>, cfg: &Config) -> Option<usize> {
+    let reference = model.or(cfg.model.as_ref())?;
+    providers::preload_model_metadata(reference, cfg).await
+}
+
+/// Build lulu's agent: a single free-text (`O = String`) capability agent with
+/// the full discovered tool set, the composed system prompt, and the approval
+/// gateway. There is no role/decision variant — one agent runs every turn.
+pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentError> {
+    let cfg = Arc::new(opts.config.unwrap_or_else(config::load_config));
+    // No selection is a real state (fresh install, or `model:` removed), and it
+    // now has its own model handle instead of an empty-string id that resolved to
+    // a live Anthropic client aimed at nothing.
+    let model_ref = opts.model.or_else(|| cfg.model.clone());
+    let model_impl = model_ref
+        .as_ref()
+        .map_or_else(unconfigured_model, |reference| {
+            resolve_model(reference, &cfg)
+        });
+    // Walk the registered capability factories and filter by config (slot
+    // picks for `Slot(_)` caps, enable/disable for `Open` caps) — reusing the
+    // previous bundle's capability set when nothing discovery-relevant
+    // changed (e.g. a plain `/model` switch).
+    let loaded_caps = match &opts.existing_capabilities {
+        Some((prev_cfg, prev_caps)) => match opts.registry.as_deref() {
+            Some(registry) => capabilities_core::discover_external_cached_with_registry(
+                &cfg,
+                Some((prev_cfg.as_ref(), prev_caps.as_ref())),
+                registry,
+            ),
+            None => capabilities_core::discover_external_cached(
+                &cfg,
+                Some((prev_cfg.as_ref(), prev_caps.as_ref())),
+            ),
+        },
+        None => match opts.registry.as_deref() {
+            Some(registry) => capabilities_core::discover_external_with_registry(&cfg, registry),
+            None => capabilities_core::discover_external(&cfg),
+        },
+    };
+
+    // Resolve singleton resources once per bundle. Registration order must not
+    // silently choose between two providers: tools already reject ambiguous
+    // names, and typed resources deserve the same fail-loud assembly rule.
+    let workspace_providers: Vec<_> = loaded_caps
+        .iter()
+        .filter_map(|capability| {
+            capability
+                .workspace_dirs()
+                .map(|roots| (capability.name(), roots))
+        })
+        .collect();
+    ensure_singleton_resource(
+        "workspace_dirs",
+        workspace_providers.iter().map(|(owner, _)| *owner),
+    )?;
+    let code_intelligence_providers: Vec<_> = loaded_caps
+        .iter()
+        .filter_map(|capability| {
+            capability
+                .code_intelligence()
+                .map(|service| (capability.name(), service))
+        })
+        .collect();
+    ensure_singleton_resource(
+        "code_intelligence",
+        code_intelligence_providers.iter().map(|(owner, _)| *owner),
+    )?;
+    let history_maintainer_providers: Vec<_> = loaded_caps
+        .iter()
+        .filter_map(|capability| {
+            capability
+                .history_maintainer()
+                .map(|maintainer| (capability.name(), maintainer))
+        })
+        .collect();
+    ensure_singleton_resource(
+        "history_maintainer",
+        history_maintainer_providers.iter().map(|(owner, _)| *owner),
+    )?;
+
+    // Validate every tool before mutating a reused capability through
+    // `bind_resources` or `configure`. If candidate assembly fails, the
+    // engine keeps its old bundle, whose shared capability Arcs must remain
+    // exactly as they were before the attempted rebuild.
+    let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
+    let mut tool_origins: Vec<(String, String)> = vec![];
+    for cap in &loaded_caps {
+        for tool in cap.tools() {
+            tool_origins.push((tool.def.name.clone(), cap.name().to_string()));
+            cap_tools.push(tool);
+        }
+    }
+    ensure_unique_tool_names(&tool_origins)?;
+    ensure_tool_metadata(&cap_tools)?;
+
+    // Resolve workspace roots once per bundle. The bundle, capability
+    // resources, and request contexts all receive this immutable snapshot, so
+    // concurrent engines cannot overwrite one another's workspace. Fall back
+    // to the process cwd only when no sandbox-style backend reports roots.
+    let workspace_roots = workspace_providers.into_iter().next().map_or_else(
+        || vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))],
+        |(_, roots)| roots,
+    );
+    let code_intelligence = code_intelligence_providers
+        .into_iter()
+        .next()
+        .map(|(_, service)| service);
+    let history_maintainer = history_maintainer_providers
+        .into_iter()
+        .next()
+        .map(|(_, maintainer)| maintainer);
+    let resources = CapabilityResources::new(code_intelligence.clone())
+        .with_workspace_dirs(workspace_roots.clone());
+    for cap in &loaded_caps {
+        cap.bind_resources(&resources);
+    }
+
+    // Let capabilities seed/refresh their live state from the merged runtime
+    // config after workspace roots are known. Rebuilds call this even when the
+    // discovery fingerprint is unchanged and `loaded_caps` were reused, so
+    // config reloads can update process-global capability state without a
+    // bespoke seeding block in the CLI.
+    for cap in &loaded_caps {
+        cap.configure(&cfg);
+    }
+
+    // Compose the system prompt: the one-line base persona plus each loaded
+    // capability's own instruction block. The agent receives all tools AND all
+    // capability features (e.g. their prompts) — there is no separate
+    // instructions doc.
+    let mut system = effective_system_prompt(&cfg);
+    let cap_instructions: Vec<String> = loaded_caps
+        .iter()
+        .filter_map(|c| c.instructions())
+        .collect();
+    if !cap_instructions.is_empty() {
+        system.push_str("\n\n# Capabilities\n\n");
+        system.push_str(&cap_instructions.join("\n\n"));
+    }
+
+    // Approval is no longer wired here: the `permission` capability owns the
+    // gate via its `before_tool` hook (it reads each tool's `read_only` bit,
+    // supplied per call by the run loop, and the active mode). The engine
+    // injects the interactive approval channel onto the per-turn
+    // `CapabilityContext`; the run loop denies any writable tool no capability
+    // authorizes (fail-safe backstop).
+
+    let mut builder = Agent::<CapabilityContext, String>::builder()
+        .model_arc(model_impl)
+        .system_prompt(system)
+        // Hand the loaded capabilities to the agent so the run loop can fire
+        // their lifecycle hooks. AgentBundle exposes this same allocation via
+        // accessors rather than keeping a second shadow list.
+        .capabilities(loaded_caps);
+    for t in cap_tools {
+        builder = builder.tool(t);
+    }
+    let agent = Arc::new(builder.build()?);
+
+    Ok(AgentBundle {
+        agent,
+        config: cfg,
+        model: model_ref,
+        registry: opts.registry,
+        workspace_dirs: Arc::from(workspace_roots),
+        code_intelligence,
+        history_maintainer,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use capabilities_core::{
+        AstSearchRequest, CodeIntelligence, DetectLanguagesRequest, HistoryMaintenanceContext,
+        HistoryMaintenanceOutcome, RepoMapRequest,
+    };
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, PoisonError,
+    };
+
+    struct CollisionCodeIntelligence;
+
+    #[async_trait::async_trait]
+    impl CodeIntelligence for CollisionCodeIntelligence {
+        async fn repo_map(&self, _request: RepoMapRequest) -> Result<serde_json::Value, String> {
+            Err("unused in singleton collision test".to_string())
+        }
+
+        async fn detect_languages(
+            &self,
+            _request: DetectLanguagesRequest,
+        ) -> Result<serde_json::Value, String> {
+            Err("unused in singleton collision test".to_string())
+        }
+
+        async fn ast_search(
+            &self,
+            _request: AstSearchRequest,
+        ) -> Result<serde_json::Value, String> {
+            Err("unused in singleton collision test".to_string())
+        }
+    }
+
+    struct CollisionHistoryMaintainer;
+
+    #[async_trait::async_trait]
+    impl HistoryMaintainer for CollisionHistoryMaintainer {
+        async fn maintain(
+            &self,
+            _ctx: &HistoryMaintenanceContext,
+            _messages: Vec<model::Message>,
+        ) -> HistoryMaintenanceOutcome {
+            HistoryMaintenanceOutcome::Unchanged
+        }
+    }
+
+    struct CodeProviderCap(&'static str);
+
+    impl Capability for CodeProviderCap {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
+            Some(Arc::new(CollisionCodeIntelligence))
+        }
+    }
+
+    struct HistoryProviderCap(&'static str);
+
+    impl Capability for HistoryProviderCap {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+            Some(Arc::new(CollisionHistoryMaintainer))
+        }
+    }
+
+    fn assert_singleton_collision(
+        error: BuildAgentError,
+        expected_resource: &'static str,
+        expected_first: &str,
+        expected_second: &str,
+    ) {
+        assert!(matches!(
+            error,
+            BuildAgentError::SingletonResourceCollision {
+                resource,
+                first_capability,
+                second_capability,
+            } if resource == expected_resource
+                && first_capability == expected_first
+                && second_capability == expected_second
+        ));
+    }
+
+    fn test_agent(capabilities: Vec<Arc<dyn Capability>>) -> Arc<Agent<CapabilityContext, String>> {
+        let config = Config::default();
+        let model = resolve_model(&"openai:test-model".parse().unwrap(), &config);
+        Arc::new(
+            Agent::<CapabilityContext, String>::builder()
+                .model_arc(model)
+                .capabilities(capabilities)
+                .build()
+                .expect("test agent builds"),
+        )
+    }
+
+    /// The tool-name collision detector returns the clashing name + both owners
+    /// when two coexisting capabilities declare the same tool, and `None` when
+    /// every name is unique. The assembly-time check turns the same collision
+    /// into a typed build error.
+    #[test]
+    fn find_tool_name_collision_flags_duplicates_only() {
+        let unique = [
+            ("read".to_string(), "io-local".to_string()),
+            ("web_fetch".to_string(), "web-fetch-direct".to_string()),
+        ];
+        assert!(find_tool_name_collision(&unique).is_none());
+
+        let clash = [
+            ("read".to_string(), "io-local".to_string()),
+            ("read".to_string(), "rogue-cap".to_string()),
+        ];
+        let (name, a, b) = find_tool_name_collision(&clash).expect("collision detected");
+        assert_eq!(name, "read");
+        assert_eq!(a, "io-local");
+        assert_eq!(b, "rogue-cap");
+
+        let error = ensure_unique_tool_names(&clash).expect_err("collision must fail assembly");
+        assert!(matches!(
+            error,
+            BuildAgentError::ToolNameCollision {
+                tool_name,
+                first_capability,
+                second_capability
+            } if tool_name == "read"
+                && first_capability == "io-local"
+                && second_capability == "rogue-cap"
+        ));
+    }
+
+    #[test]
+    fn singleton_resource_collision_names_both_providers() {
+        ensure_singleton_resource("workspace_dirs", ["io-local", "io-remote"])
+            .expect_err("two providers must be rejected");
+        let error = ensure_singleton_resource("history_maintainer", ["compact-a", "compact-b"])
+            .expect_err("two maintainers must be rejected");
+        assert!(matches!(
+            error,
+            BuildAgentError::SingletonResourceCollision {
+                resource: "history_maintainer",
+                first_capability,
+                second_capability,
+            } if first_capability == "compact-a" && second_capability == "compact-b"
+        ));
+        ensure_singleton_resource("code_intelligence", std::iter::empty())
+            .expect("an absent optional provider is valid");
+        ensure_singleton_resource("code_intelligence", ["io-local"])
+            .expect("one provider is valid");
+    }
+
+    #[test]
+    fn build_agent_rejects_ambiguous_workspace_providers() {
+        struct WorkspaceCap(&'static str);
+
+        impl Capability for WorkspaceCap {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+
+            fn workspace_dirs(&self) -> Option<Vec<std::path::PathBuf>> {
+                Some(vec![std::path::PathBuf::from(self.0)])
+            }
+        }
+
+        let registry = Arc::new(Registry::new());
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(WorkspaceCap("workspace-a")) as Arc<dyn Capability>
+        });
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(WorkspaceCap("workspace-b")) as Arc<dyn Capability>
+        });
+
+        let error = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .err()
+        .expect("ambiguous workspace providers must fail assembly");
+
+        assert!(matches!(
+            error,
+            BuildAgentError::SingletonResourceCollision {
+                resource: "workspace_dirs",
+                first_capability,
+                second_capability,
+            } if first_capability == "workspace-a" && second_capability == "workspace-b"
+        ));
+    }
+
+    #[test]
+    fn build_agent_rejects_ambiguous_code_intelligence_providers() {
+        let registry = Arc::new(Registry::new());
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(CodeProviderCap("code-a")) as Arc<dyn Capability>
+        });
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(CodeProviderCap("code-b")) as Arc<dyn Capability>
+        });
+
+        let error = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .err()
+        .expect("ambiguous code-intelligence providers must fail assembly");
+
+        assert_singleton_collision(error, "code_intelligence", "code-a", "code-b");
+    }
+
+    #[test]
+    fn build_agent_rejects_ambiguous_history_maintainers() {
+        let registry = Arc::new(Registry::new());
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(HistoryProviderCap("history-a")) as Arc<dyn Capability>
+        });
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(HistoryProviderCap("history-b")) as Arc<dyn Capability>
+        });
+
+        let error = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .err()
+        .expect("ambiguous history maintainers must fail assembly");
+
+        assert_singleton_collision(error, "history_maintainer", "history-a", "history-b");
+    }
+
+    #[test]
+    fn agent_bundle_new_rejects_ambiguous_capability_resources() {
+        let code_agent = test_agent(vec![
+            Arc::new(CodeProviderCap("code-a")),
+            Arc::new(CodeProviderCap("code-b")),
+        ]);
+        let code_error = AgentBundle::new(
+            code_agent,
+            Arc::new(Config::default()),
+            Some("openai:test-model".parse().unwrap()),
+            None,
+            Vec::new(),
+        )
+        .err()
+        .expect("public bundle constructor must reject ambiguous code providers");
+        assert_singleton_collision(code_error, "code_intelligence", "code-a", "code-b");
+
+        let history_agent = test_agent(vec![
+            Arc::new(HistoryProviderCap("history-a")),
+            Arc::new(HistoryProviderCap("history-b")),
+        ]);
+        let history_error = AgentBundle::new(
+            history_agent,
+            Arc::new(Config::default()),
+            Some("openai:test-model".parse().unwrap()),
+            None,
+            Vec::new(),
+        )
+        .err()
+        .expect("public bundle constructor must reject ambiguous history maintainers");
+        assert_singleton_collision(
+            history_error,
+            "history_maintainer",
+            "history-a",
+            "history-b",
+        );
+    }
+
+    #[test]
+    fn invalid_tool_metadata_is_a_typed_build_error() {
+        let invalid = Tool::from_def(
+            model::ToolDef::new(
+                "bad_tool",
+                "",
+                serde_json::json!({"type": "object", "properties": {}}),
+            ),
+            |_ctx: CapabilityContext, _args| async { Ok("{}".to_string()) },
+        );
+
+        let error = ensure_tool_metadata(&[invalid]).expect_err("empty description must fail");
+        assert!(matches!(
+            error,
+            BuildAgentError::InvalidToolMetadata(message)
+                if message.contains("bad_tool") && message.contains("empty description")
+        ));
+    }
+
+    /// The former `build_agent_propagates_model_resolution_errors` test is gone:
+    /// `BuildAgentOptions::model` is a `ModelRef`, so an unsupported provider
+    /// cannot reach `build_agent` at all. That rejection now lives where the
+    /// string is accepted — see `model::provider`'s `ModelRef` parse tests.
+    #[test]
+    fn build_agent_configures_reused_capabilities_on_reload() {
+        struct ConfigureCap {
+            seen: Arc<Mutex<Vec<String>>>,
+        }
+        impl Capability for ConfigureCap {
+            fn name(&self) -> &'static str {
+                "configure-test-cap"
+            }
+            fn configure(&self, cfg: &Config) {
+                self.seen
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(cfg.capability_config_str("configure-test-cap", "value", ""));
+            }
+        }
+
+        let registry = Arc::new(Registry::new());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_for_factory = seen.clone();
+        capabilities_core::register_capability_in(&registry, move |_| {
+            Arc::new(ConfigureCap {
+                seen: seen_for_factory.clone(),
+            }) as Arc<dyn Capability>
+        });
+
+        let mut cfg1 = Config::default();
+        cfg1.set_capability_config_str("configure-test-cap", "value", "first");
+        let bundle1 = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(cfg1),
+            registry: Some(registry.clone()),
+            existing_capabilities: None,
+        })
+        .expect("valid first bundle");
+
+        let mut cfg2 = (*bundle1.config).clone();
+        cfg2.set_capability_config_str("configure-test-cap", "value", "second");
+        let _bundle2 = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(cfg2),
+            registry: Some(registry),
+            existing_capabilities: Some((bundle1.config.clone(), bundle1.capability_set())),
+        })
+        .expect("valid rebuilt bundle");
+
+        let got = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(got, ["first", "second"]);
+    }
+
+    #[test]
+    fn build_agent_binds_typed_resources_before_configuration() {
+        struct TestCodeIntelligence;
+
+        #[async_trait::async_trait]
+        impl CodeIntelligence for TestCodeIntelligence {
+            async fn repo_map(
+                &self,
+                _request: RepoMapRequest,
+            ) -> Result<serde_json::Value, String> {
+                Err("unused in resource binding test".to_string())
+            }
+
+            async fn detect_languages(
+                &self,
+                _request: DetectLanguagesRequest,
+            ) -> Result<serde_json::Value, String> {
+                Err("unused in resource binding test".to_string())
+            }
+
+            async fn ast_search(
+                &self,
+                _request: AstSearchRequest,
+            ) -> Result<serde_json::Value, String> {
+                Err("unused in resource binding test".to_string())
+            }
+        }
+
+        struct ProviderCap;
+        impl Capability for ProviderCap {
+            fn name(&self) -> &'static str {
+                "resource-provider-test-cap"
+            }
+
+            fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
+                Some(Arc::new(TestCodeIntelligence))
+            }
+        }
+
+        struct ConsumerCap {
+            events: Arc<Mutex<Vec<&'static str>>>,
+        }
+        impl Capability for ConsumerCap {
+            fn name(&self) -> &'static str {
+                "resource-consumer-test-cap"
+            }
+
+            fn bind_resources(&self, resources: &CapabilityResources) {
+                if resources.code_intelligence().is_some() {
+                    self.events
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push("bind");
+                }
+            }
+
+            fn configure(&self, _cfg: &Config) {
+                self.events
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push("configure");
+            }
+        }
+
+        let registry = Arc::new(Registry::new());
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(ProviderCap) as Arc<dyn Capability>
+        });
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let consumer_events = events.clone();
+        capabilities_core::register_capability_in(&registry, move |_| {
+            Arc::new(ConsumerCap {
+                events: consumer_events.clone(),
+            }) as Arc<dyn Capability>
+        });
+
+        build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .expect("valid bundle with typed resource provider");
+
+        assert_eq!(
+            *events.lock().unwrap_or_else(PoisonError::into_inner),
+            ["bind", "configure"]
+        );
+    }
+
+    #[test]
+    fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
+        struct MutableWorkspaceCap {
+            root: Arc<Mutex<std::path::PathBuf>>,
+        }
+        impl Capability for MutableWorkspaceCap {
+            fn name(&self) -> &'static str {
+                "mutable-workspace-test-cap"
+            }
+
+            fn workspace_dirs(&self) -> Option<Vec<std::path::PathBuf>> {
+                Some(vec![self
+                    .root
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone()])
+            }
+        }
+
+        struct BindingProbeCap {
+            bindings: Arc<Mutex<Vec<std::path::PathBuf>>>,
+        }
+        impl Capability for BindingProbeCap {
+            fn name(&self) -> &'static str {
+                "binding-probe-test-cap"
+            }
+
+            fn bind_resources(&self, resources: &CapabilityResources) {
+                let workspace_dirs = resources.workspace_dirs();
+                if let Some(root) = workspace_dirs.first() {
+                    self.bindings
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(root.clone());
+                }
+            }
+        }
+
+        struct ConditionalToolCap {
+            invalid: Arc<AtomicBool>,
+        }
+        impl Capability for ConditionalToolCap {
+            fn name(&self) -> &'static str {
+                "conditional-tool-test-cap"
+            }
+
+            fn tools(&self) -> Vec<Tool<CapabilityContext>> {
+                let description = if self.invalid.load(Ordering::SeqCst) {
+                    ""
+                } else {
+                    "A valid test tool."
+                };
+                vec![Tool::from_def(
+                    model::ToolDef::new(
+                        "conditional_test_tool",
+                        description,
+                        serde_json::json!({"type": "object", "properties": {}}),
+                    ),
+                    |_ctx: CapabilityContext, _args| async { Ok("{}".to_string()) },
+                )]
+            }
+        }
+
+        let root = Arc::new(Mutex::new(std::path::PathBuf::from("old-root")));
+        let bindings = Arc::new(Mutex::new(Vec::new()));
+        let invalid = Arc::new(AtomicBool::new(false));
+        let registry = Arc::new(Registry::new());
+
+        let workspace: Arc<dyn Capability> = Arc::new(MutableWorkspaceCap { root: root.clone() });
+        let probe: Arc<dyn Capability> = Arc::new(BindingProbeCap {
+            bindings: bindings.clone(),
+        });
+        let conditional_tool: Arc<dyn Capability> = Arc::new(ConditionalToolCap {
+            invalid: invalid.clone(),
+        });
+        capabilities_core::register_capability_in(&registry, move |_| workspace.clone());
+        capabilities_core::register_capability_in(&registry, move |_| probe.clone());
+        capabilities_core::register_capability_in(&registry, move |_| conditional_tool.clone());
+
+        let bundle = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry.clone()),
+            existing_capabilities: None,
+        })
+        .expect("initial bundle should bind the original workspace");
+        assert_eq!(
+            *bindings.lock().unwrap_or_else(PoisonError::into_inner),
+            [std::path::PathBuf::from("old-root")]
+        );
+
+        *root.lock().unwrap_or_else(PoisonError::into_inner) =
+            std::path::PathBuf::from("candidate-root");
+        invalid.store(true, Ordering::SeqCst);
+        let error = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some((*bundle.config).clone()),
+            registry: Some(registry),
+            existing_capabilities: Some((bundle.config.clone(), bundle.capability_set())),
+        })
+        .err()
+        .expect("invalid candidate metadata must reject the rebuild");
+
+        assert!(matches!(error, BuildAgentError::InvalidToolMetadata(_)));
+        assert_eq!(
+            *bindings.lock().unwrap_or_else(PoisonError::into_inner),
+            [std::path::PathBuf::from("old-root")],
+            "failed candidate assembly must not rebind the live capability Arc"
+        );
+    }
+
+    #[test]
+    fn bundle_capabilities_are_agent_owned_allocation() {
+        struct MarkerCap;
+        impl Capability for MarkerCap {
+            fn name(&self) -> &'static str {
+                "marker-cap"
+            }
+        }
+
+        let registry = Arc::new(Registry::new());
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(MarkerCap) as Arc<dyn Capability>
+        });
+
+        let bundle = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .expect("valid bundle");
+
+        let bundle_set = bundle.capability_set();
+        let agent_set = bundle.agent.capability_set();
+        assert!(Arc::ptr_eq(&bundle_set, &agent_set));
+        assert_eq!(bundle.capabilities().len(), 1);
+        assert_eq!(bundle.capabilities()[0].name(), "marker-cap");
+    }
+}

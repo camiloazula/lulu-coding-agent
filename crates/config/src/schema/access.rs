@@ -1,0 +1,68 @@
+use std::collections::HashMap;
+
+use super::Config;
+use serde_json::Value;
+
+impl Config {
+    /// Active profile id, with the default folded in for display/persistence
+    /// surfaces that do not depend on the profile capability crate.
+    #[must_use]
+    pub fn profile(&self) -> &str {
+        self.profile.as_deref().unwrap_or("agents")
+    }
+
+    pub fn capability_config_str(&self, capability: &str, key: &str, fallback: &str) -> String {
+        self.capabilities
+            .get(capability)
+            .and_then(|entry| entry.configurations.get(key))
+            .and_then(|value| value.as_str())
+            .unwrap_or(fallback)
+            .to_string()
+    }
+
+    pub fn set_capability_config_str(&mut self, capability: &str, key: &str, value: &str) {
+        self.set_capability_config_value(capability, key, Value::String(value.to_string()));
+    }
+
+    #[must_use]
+    pub fn capability_config_value(&self, capability: &str, key: &str) -> Option<&Value> {
+        self.capabilities
+            .get(capability)
+            .and_then(|entry| entry.configurations.get(key))
+    }
+
+    pub fn set_capability_config_value(&mut self, capability: &str, key: &str, value: Value) {
+        self.capabilities
+            .entry(capability.to_string())
+            .or_default()
+            .configurations
+            .insert(key.to_string(), value);
+    }
+
+    pub fn remove_capability_config(&mut self, capability: &str, key: &str) {
+        if let Some(entry) = self.capabilities.get_mut(capability) {
+            entry.configurations.remove(key);
+        }
+    }
+
+    #[must_use]
+    pub fn capabilities_active(&self) -> bool {
+        self.capabilities_active.unwrap_or(true)
+    }
+
+    pub fn capability_enabled(&self, name: &str) -> bool {
+        self.capabilities_active()
+            && self
+                .capabilities
+                .get(name)
+                .is_none_or(|entry| entry.enabled)
+    }
+
+    pub fn capability_slots(&self) -> &HashMap<String, String> {
+        &self.capability_slots
+    }
+
+    pub fn set_capability_slot(&mut self, slot: impl Into<String>, name: impl Into<String>) {
+        self.capability_slots.insert(slot.into(), name.into());
+    }
+}

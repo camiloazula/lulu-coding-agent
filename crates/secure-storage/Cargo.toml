@@ -1,0 +1,16 @@
+[package]
+publish = false
+name = "secure-storage"
+description = "Owner-private atomic file persistence primitives for LULU."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,169 @@
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    System,
+    User,
+    Assistant,
+}
+
+/// `Text`/`Thinking`/`ToolResult`/`Image` payloads are `Arc<str>`, not
+/// `String`: a `Message`/`Part` history gets cloned several times per turn
+/// (compaction snapshots, context-usage estimation, the engine→agent turn
+/// handoff), and an `Arc<str>` clone is a refcount bump instead of a
+/// byte-for-byte copy. Wire format is unaffected — `Arc<str>` (de)serializes
+/// identically to `String` (the `rc` `serde` feature is enabled workspace-wide
+/// for this).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Part {
+    Text {
+        content: Arc<str>,
+    },
+    Thinking {
+        content: Arc<str>,
+        /// Anthropic extended-thinking signature. Required when the block is
+        /// replayed in a tool-use turn; empty for providers that don't sign
+        /// thinking (`OpenAI`) and for truncated/stale blocks.
+        ///
+        /// Provider replay differs: Anthropic can replay only signed thinking
+        /// blocks and drops unsigned ones before sending; `OpenAI` has no native
+        /// thinking part, so replayed thinking is ordinary prompt-side text and
+        /// is billed like any other text.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        signature: String,
+    },
+    ToolCall {
+        id: String,
+        name: String,
+        args: serde_json::Value,
+    },
+    ToolResult {
+        call_id: String,
+        content: Arc<str>,
+    },
+    Image {
+        media_type: String,
+        data: Arc<str>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Message {
+    pub role: Role,
+    pub parts: Vec<Part>,
+}
+
+impl Message {
+    pub fn system(text: impl Into<String>) -> Self {
+        Self {
+            role: Role::System,
+            parts: vec![Part::Text {
+                content: text.into().into(),
+            }],
+        }
+    }
+
+    pub fn user(text: impl Into<String>) -> Self {
+        Self {
+            role: Role::User,
+            parts: vec![Part::Text {
+                content: text.into().into(),
+            }],
+        }
+    }
+
+    /// Build a user message that carries `images` (already-encoded
+    /// [`Part::Image`] values) alongside `text`. With no images this is
+    /// byte-identical to [`Self::user`] (a single text part). A non-empty
+    /// `text` always leads; an empty `text` with images present yields an
+    /// image-only message (no empty text part, which some vision providers
+    /// reject) — the single source of truth for both the model-facing message
+    /// (agent) and the persisted transcript (engine).
+    pub fn user_with_images(text: impl Into<String>, images: Vec<Part>) -> Self {
+        let text = text.into();
+        let mut parts = Vec::with_capacity(1 + images.len());
+        if !text.is_empty() || images.is_empty() {
+            parts.push(Part::Text {
+                content: text.into(),
+            });
+        }
+        parts.extend(images);
+        Self {
+            role: Role::User,
+            parts,
+        }
+    }
+
+    pub fn assistant_text(text: impl Into<String>) -> Self {
+        Self {
+            role: Role::Assistant,
+            parts: vec![Part::Text {
+                content: text.into().into(),
+            }],
+        }
+    }
+
+    pub fn text_content(&self) -> String {
+        self.parts
+            .iter()
+            .filter_map(|p| {
+                if let Part::Text { content } = p {
+                    Some(content.as_ref())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn img() -> Part {
+        Part::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        }
+    }
+
+    #[test]
+    fn user_with_images_no_images_matches_user() {
+        let a = Message::user_with_images("hello", vec![]);
+        let b = Message::user("hello");
+        assert_eq!(a.role, Role::User);
+        assert_eq!(a.parts.len(), 1);
+        assert!(matches!(&a.parts[0], Part::Text { content } if content.as_ref() == "hello"));
+        assert_eq!(a.parts.len(), b.parts.len());
+    }
+
+    #[test]
+    fn user_with_images_text_leads_then_images() {
+        let m = Message::user_with_images("describe", vec![img(), img()]);
+        assert_eq!(m.parts.len(), 3);
+        assert!(matches!(&m.parts[0], Part::Text { content } if content.as_ref() == "describe"));
+        assert!(matches!(m.parts[1], Part::Image { .. }));
+        assert!(matches!(m.parts[2], Part::Image { .. }));
+    }
+
+    #[test]
+    fn user_with_images_empty_text_is_image_only() {
+        // No empty text part (some vision providers reject it) when only images.
+        let m = Message::user_with_images("", vec![img()]);
+        assert_eq!(m.parts.len(), 1);
+        assert!(matches!(m.parts[0], Part::Image { .. }));
+    }
+
+    #[test]
+    fn user_with_images_empty_text_no_images_keeps_text_part() {
+        let m = Message::user_with_images("", vec![]);
+        assert_eq!(m.parts.len(), 1);
+        assert!(matches!(&m.parts[0], Part::Text { content } if content.is_empty()));
+    }
+}

@@ -1,0 +1,317 @@
+use model::ModelRef;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use super::{
+    get_mode, mpsc, on_receive_dispatch, on_receive_notification, on_receive_request, util,
+    AcpState, Agent, AgentCapabilities, CancelNotification, Client, Config, ConnectionTo,
+    ContentBlock, ContentChunk, Dispatch, EngineEvent, EngineOp, Error, Implementation,
+    InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse,
+    LoadSessionRequest, LoadSessionResponse, Mode, NewSessionRequest, NewSessionResponse,
+    PromptCapabilities, PromptRequest, PromptResponse, ProtocolVersion, Result,
+    SessionCapabilities, SessionConfigOptionValue, SessionInfo, SessionListCapabilities,
+    SessionMode, SessionModeState, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
+    SetSessionModeRequest, SetSessionModeResponse, Stdio, TextContent,
+};
+
+pub(super) fn text_chunk(text: impl Into<String>) -> ContentChunk {
+    ContentChunk::new(ContentBlock::Text(TextContent::new(text.into())))
+}
+
+/// lulu's advertised agent capabilities: accepts image + embedded-resource
+/// prompt content; no `session/load`, no audio, no ACP-side MCP.
+fn agent_capabilities() -> AgentCapabilities {
+    AgentCapabilities::new()
+        .prompt_capabilities(PromptCapabilities::new().image(true).embedded_context(true))
+        // Sessions persist under `~/.lulu/sessions`: an editor can list them
+        // and reopen one, which replays its transcript (`history`).
+        .load_session(true)
+        .session_capabilities(SessionCapabilities::new().list(SessionListCapabilities::new()))
+}
+
+/// How many saved sessions `session/list` offers, newest first.
+const SESSION_LIST_LIMIT: usize = 200;
+
+/// Whether a saved session's directory is the one the editor asks about.
+fn same_directory(saved: &str, wanted: &Path) -> bool {
+    let saved = Path::new(saved);
+    match (saved.canonicalize(), wanted.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => saved == wanted,
+    }
+}
+
+/// Human `(name, description)` for a lulu permission mode.
+pub(super) fn mode_label(mode: Mode) -> (&'static str, &'static str) {
+    match mode {
+        Mode::Default => (
+            "Ask",
+            "Prompt for approval before running writable tools (edit / write / bash)",
+        ),
+        Mode::Auto => (
+            "Auto",
+            "A model classifies each writable tool call: routine actions run, risky ones prompt",
+        ),
+        Mode::Bypass => ("Full access", "Run every tool without asking for approval"),
+    }
+}
+
+/// lulu's permission modes as an ACP `SessionModeState` — an editor without
+/// config options renders these and drives `session/set_mode`. Editors that
+/// take config options get the same modes as the `mode` option instead (Zed
+/// shows only config options once an agent provides any). The current mode
+/// is the process-global one the engine's permission gate reads, so a change
+/// takes effect on the very next tool call with no rebuild.
+fn permission_mode_state() -> SessionModeState {
+    let available = Mode::ALL
+        .into_iter()
+        .map(|mode| {
+            let (name, description) = mode_label(mode);
+            SessionMode::new(mode.as_str(), name).description(description.to_string())
+        })
+        .collect();
+    SessionModeState::new(get_mode().as_str(), available)
+}
+
+/// Run the ACP agent loop over stdio until the client disconnects. `op_tx` /
+/// `event_rx` are a started engine's channels (built by the caller with the
+/// same bootstrap the TUI uses). Drives the JSON-RPC I/O to completion on the
+/// current tokio task.
+pub async fn serve(
+    op_tx: mpsc::Sender<EngineOp>,
+    event_rx: mpsc::Receiver<EngineEvent>,
+    model: Option<ModelRef>,
+    config: Arc<Config>,
+    global_config: Arc<Config>,
+) -> Result<()> {
+    let state = AcpState::new(op_tx, event_rx, model, config, global_config);
+    serve_on(Stdio::new(), state).await
+}
+
+/// [`serve`] over any transport: stdio in production, an in-memory channel
+/// in the protocol tests, which speak the same JSON-RPC to the same
+/// handlers.
+pub(crate) async fn serve_on(
+    transport: impl agent_client_protocol::ConnectTo<Agent> + 'static,
+    state: Arc<AcpState>,
+) -> Result<()> {
+    let (s_load, s_list) = (state.clone(), state.clone());
+    let (s_init, s_new, s_mode, s_prompt, s_cancel, s_config) = (
+        state.clone(),
+        state.clone(),
+        state.clone(),
+        state.clone(),
+        state.clone(),
+        state,
+    );
+
+    Agent
+        .builder()
+        .name("lulu")
+        .on_receive_request(
+            async move |init: InitializeRequest, responder, _cx: ConnectionTo<Client>| {
+                s_init
+                    .client_terminal
+                    .store(init.client_capabilities.terminal, Ordering::Relaxed);
+                // Version negotiation: echo the client's version if we support
+                // it, else our latest — never claim a version above ours.
+                let version = init.protocol_version.min(ProtocolVersion::LATEST);
+                responder.respond(
+                    InitializeResponse::new(version)
+                        .agent_capabilities(agent_capabilities())
+                        .agent_info(Implementation::new("lulu", env!("CARGO_PKG_VERSION"))),
+                )
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: NewSessionRequest, responder, cx: ConnectionTo<Client>| {
+                let (id, commands) = s_new.new_session(&req.cwd).await;
+                responder.respond(
+                    NewSessionResponse::new(id.clone())
+                        .modes(permission_mode_state())
+                        .config_options(s_new.config_options()),
+                )?;
+                s_new.activate_session(id.clone(), cx.clone());
+                s_new.advertise_commands(&cx, &id, commands)
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
+                // Reopen a saved session: the engine takes its messages as
+                // the conversation, the client gets them replayed as updates
+                // (what ACP asks of `session/load`), then the same session
+                // state a new session starts with. Spawned off the dispatch
+                // loop like a prompt, since it waits behind a running turn.
+                let state = s_load.clone();
+                let sid = req.session_id;
+                let load_cx = cx.clone();
+                cx.spawn(async move {
+                    let cx = load_cx;
+                    let _prompt = state.prompt.lock().await;
+                    let id = sid.0.to_string();
+                    // A session the editor remembers but the store never
+                    // saved (no turn happened, or the id predates persistent
+                    // ids) reopens empty under that id rather than as a dead
+                    // thread; any other failure to read it is an error.
+                    let messages = match state.store.load_session(&id).await {
+                        Ok(messages) => messages,
+                        Err(sessions::SessionError::NotFound(_)) => {
+                            tracing::info!(session = %id, "no saved session; reopening empty");
+                            if let Err(error) = state.adopt_engine_session(&id).await {
+                                return responder.respond_with_error(util::internal_error(error));
+                            }
+                            Vec::new()
+                        }
+                        Err(error) => {
+                            return responder.respond_with_error(
+                                Error::invalid_params()
+                                    .data(format!("cannot read session `{id}`: {error}")),
+                            );
+                        }
+                    };
+                    if !messages.is_empty() {
+                        if let Err(error) = state.load_engine_session(&id).await {
+                            return responder.respond_with_error(util::internal_error(error));
+                        }
+                    }
+                    state.activate_session(sid.clone(), cx.clone());
+                    state.replay_history(&cx, &sid, &messages)?;
+                    let commands = state.refresh_commands().await;
+                    state.advertise_commands(&cx, &sid, commands)?;
+                    state.refresh_live_models().await;
+                    responder.respond(
+                        LoadSessionResponse::new()
+                            .modes(permission_mode_state())
+                            .config_options(state.config_options()),
+                    )
+                })
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: ListSessionsRequest, responder, _cx: ConnectionTo<Client>| {
+                // Saved sessions, newest first, narrowed to the editor's
+                // directory when it names one. The cursor is unused: the list
+                // is short enough to send whole.
+                let sessions = s_list.store.list_sessions(SESSION_LIST_LIMIT).await;
+                let infos = sessions
+                    .into_iter()
+                    .filter(|meta| {
+                        req.cwd
+                            .as_deref()
+                            .is_none_or(|wanted| same_directory(&meta.cwd, wanted))
+                    })
+                    .map(|meta| {
+                        SessionInfo::new(meta.id, PathBuf::from(&meta.cwd))
+                            .title(meta.title)
+                            .updated_at(meta.timestamp)
+                    })
+                    .collect();
+                responder.respond(ListSessionsResponse::new(infos))
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: SetSessionModeRequest, responder, cx: ConnectionTo<Client>| {
+                // Keep the dispatch loop free while this update waits behind a
+                // concurrent settings transaction. Permission replies and
+                // session/cancel must remain routable throughout.
+                let state = s_mode.clone();
+                let requested = req.mode_id.0.to_string();
+                cx.spawn(async move {
+                    let Some(mode) = Mode::parse(&requested) else {
+                        return responder.respond_with_error(
+                            Error::invalid_params()
+                                .data(format!("unknown permission mode `{requested}`")),
+                        );
+                    };
+                    state.apply_permission_mode(mode).await;
+                    responder.respond(SetSessionModeResponse::default())
+                })
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: SetSessionConfigOptionRequest, responder, cx: ConnectionTo<Client>| {
+                let session_id = req.session_id.clone();
+                let value = match req.value {
+                    SessionConfigOptionValue::ValueId { value } => value.0.to_string(),
+                    SessionConfigOptionValue::Boolean { value } => value.to_string(),
+                    _ => String::new(),
+                };
+                let config_id = req.config_id.0.to_string();
+                let state = s_config.clone();
+                let config_cx = cx.clone();
+                // Waiting for the prompt boundary inside an `on_*` handler
+                // blocks ACP's single dispatch loop. Spawn the transaction so
+                // permission responses and cancellation remain live.
+                cx.spawn(async move {
+                    let _prompt = state.prompt.lock().await;
+                    if let Err(error) = state.set_config_option(&config_id, value).await {
+                        return responder.respond_with_error(error);
+                    }
+                    let commands = state.refresh_commands().await;
+                    state.advertise_commands(&config_cx, &session_id, commands)?;
+                    // Reply with refreshed options so a model change also swaps
+                    // the reasoning-effort choices to the new provider.
+                    responder.respond(SetSessionConfigOptionResponse::new(state.config_options()))
+                })
+            },
+            on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: PromptRequest, responder, cx: ConnectionTo<Client>| {
+                // Run the turn OFF the single serial dispatch loop. A prompt is
+                // long-running and awaits the client's `session/request_permission`
+                // responses; awaiting it inline would block the very loop that
+                // must route that response (deadlock) and starve `session/cancel`.
+                // `cx.spawn` moves the turn onto the SDK's task actor; the handler
+                // returns immediately and the spawned task replies via `responder`
+                // when the turn settles.
+                let state = s_prompt.clone();
+                let turn_cx = cx.clone();
+                cx.spawn(async move {
+                    match state.run_prompt(&req, &turn_cx).await {
+                        Ok(stop) => responder.respond(PromptResponse::new(stop)),
+                        Err(e) => responder.respond_with_error(e),
+                    }
+                })
+            },
+            on_receive_request!(),
+        )
+        .on_receive_notification(
+            async move |_notif: CancelNotification, _cx: ConnectionTo<Client>| {
+                let _ = s_cancel.op_tx.send(EngineOp::Cancel).await;
+                Ok(())
+            },
+            on_receive_notification!(),
+        )
+        .on_receive_dispatch(
+            async move |message: Dispatch, cx: ConnectionTo<Client>| {
+                match message {
+                    // The client's answer to a request lulu sent (a permission
+                    // decision, a terminal call) comes through here too: hand
+                    // it to the waiting request. Answering it with an error
+                    // instead was what turned every Allow and Reject in the
+                    // editor into "unhandled message".
+                    Dispatch::Response(result, router) => match result {
+                        Ok(value) => router.respond(value),
+                        Err(error) => router.respond_with_error(error),
+                    },
+                    Dispatch::Request(_, responder) => {
+                        responder.respond_with_error(Error::method_not_found())
+                    }
+                    Dispatch::Notification(_) => {
+                        let _ = cx;
+                        Ok(())
+                    }
+                }
+            },
+            on_receive_dispatch!(),
+        )
+        .connect_to(transport)
+        .await
+}

@@ -1,0 +1,30 @@
+[package]
+publish = false
+name = "capability-mcp"
+description = "Model Context Protocol client capability for LULU - Local Coding Agent."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+config             = { path = "../config" }
+model              = { path = "../model" }
+tool-macro         = { path = "../tool-macro" }
+async-trait        = { workspace = true }
+rmcp               = { version = "2.1.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
+schemars           = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+tokio              = { workspace = true }
+tracing            = { workspace = true }
+
+[dev-dependencies]
+rmcp       = { version = "2.1.0", default-features = false, features = ["server", "transport-io"] }
+serde_yaml = { workspace = true }

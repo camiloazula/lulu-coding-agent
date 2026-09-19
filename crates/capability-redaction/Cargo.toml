@@ -1,0 +1,28 @@
+[package]
+publish = false
+name = "capability-redaction"
+description = "Secret-redaction layer for outbound model requests and tool data."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model             = { path = "../model" }
+capabilities-core = { path = "../capabilities-core" }
+config            = { path = "../config" }
+async-trait       = { workspace = true }
+regex             = { workspace = true }
+serde_json        = { workspace = true }
+tracing           = { workspace = true }
+# Validator that gates the over-matching credit-card regex.
+luhn3             = "1"
+
+[dev-dependencies]
+tokio = { workspace = true }
+futures = { workspace = true }

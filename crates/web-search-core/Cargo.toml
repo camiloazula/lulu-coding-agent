@@ -1,0 +1,21 @@
+[package]
+publish = false
+name = "web-search-core"
+description = "Shared contract + HTTP plumbing for the keyed Slot(\"web\") search backends."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+config = { path = "../config" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+reqwest = { workspace = true }

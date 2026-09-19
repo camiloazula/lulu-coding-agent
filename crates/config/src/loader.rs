@@ -1,0 +1,241 @@
+use crate::schema::Config;
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+mod merge;
+mod writer;
+
+use merge::merge;
+pub use writer::save_config_to_path;
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{}: {source}", path.display())]
+    Yaml {
+        path: PathBuf,
+        #[source]
+        source: serde_yaml::Error,
+    },
+    #[error(
+        "{}: refusing a config write that would remove every configured provider \
+         (it would drop the stored API keys); edit the file directly if this is intentional",
+        path.display()
+    )]
+    ProviderWipe { path: PathBuf },
+    #[error(
+        "{}: refusing a config write that would clear the configured model \
+         (the next start would have no selection to recover); edit the file \
+         directly if this is intentional",
+        path.display()
+    )]
+    ModelWipe { path: PathBuf },
+}
+
+impl ConfigError {
+    fn io(path: &Path, source: std::io::Error) -> Self {
+        Self::Io {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+
+    fn yaml(path: &Path, source: serde_yaml::Error) -> Self {
+        Self::Yaml {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+}
+
+/// Find nearest .lulu/config.yaml by walking up from `start`.
+pub(crate) fn find_project_config(start: &Path) -> Option<PathBuf> {
+    let mut dir = start.to_path_buf();
+    loop {
+        let candidate = dir.join(".lulu").join("config.yaml");
+        if candidate.exists() {
+            return Some(candidate);
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    None
+}
+
+fn parse_file(path: &Path) -> Result<Config, ConfigError> {
+    let text = std::fs::read_to_string(path).map_err(|e| ConfigError::io(path, e))?;
+    let cfg: Config = serde_yaml::from_str(&text).map_err(|e| ConfigError::yaml(path, e))?;
+    Ok(cfg)
+}
+
+/// Return the path of the user-global config file (~/.lulu/config.yaml),
+/// creating the directory owner-only (`0700`) if it doesn't exist and
+/// tightening it if an older build left it world-readable: it holds the
+/// config (provider keys), session transcripts and logs.
+pub fn user_config_path() -> PathBuf {
+    let path = std::env::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".lulu")
+        .join("config.yaml");
+    if let Some(parent) = path.parent() {
+        let _ = secure_storage::ensure_private_dir(parent);
+    }
+    path
+}
+
+/// Persist `cfg` to the user-global config file. Existing fields not
+/// represented in `Config` will be lost — this is fine for our schema.
+///
+/// `cfg` is the *merged runtime* config — global ⊕ project. Writing it
+/// verbatim could bake project-owned fields into the global file. So we
+/// persist only the *global doc*: the on-disk global file is re-read and its own
+/// `instructions`/`system_prompt` are kept, while the runtime settings the
+/// user actually changed (model, providers, capabilities, …) overlay it.
+/// `parse_file` parses just the YAML — it does NOT append the `.md` files —
+/// so the disk values are exactly the global file's own fields.
+///
+/// Refuses to overwrite a config file that currently exists but fails to
+/// parse: [`load_config`] falls back to defaults on a parse error, so a
+/// blind save here would silently clobber the user's real config (API
+/// keys, providers, model) with defaults. If the existing file is broken,
+/// surface that rather than destroying it. Also refuses a write that would
+/// remove every configured provider ([`ConfigError::ProviderWipe`]) or clear the
+/// model selection ([`ConfigError::ModelWipe`]) — either from a runtime writer
+/// means lost state, never user intent.
+pub fn save_user_config(cfg: &Config) -> Result<(), ConfigError> {
+    save_config_to_path(&user_config_path(), cfg)
+}
+
+/// Load ONLY the user-global config file (`~/.lulu/config.yaml`) merged onto
+/// defaults — no project overlay, no `.md` files. This is what boot-time
+/// materialization edits and writes back, so project-local provider keys /
+/// capability picks never leak into the global file (the merged runtime view
+/// from [`load_config`] must NOT be persisted to the global doc).
+#[must_use]
+pub fn load_global_config() -> Config {
+    match try_load_global_config() {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            tracing::error!(
+                error = %e,
+                "failed to parse global config; ignoring it for this run"
+            );
+            Config::default()
+        }
+    }
+}
+
+/// Load ONLY the user-global config file, returning an error instead of
+/// falling back to defaults when the file exists but cannot be parsed.
+///
+/// The permissive [`load_global_config`] behavior is useful at startup, where
+/// lulu should still open with defaults. Live reloads use this stricter path so
+/// an unreadable or invalid config file cannot replace a working runtime
+/// config with an empty-key default.
+///
+/// Strictness here means *syntactic* strictness only: every `Config` field is
+/// optional, so an empty (or torn-write-truncated) file still parses to a
+/// providers-empty default. Callers that hot-swap a running config must apply
+/// a semantic guard on top — the reload path refuses a snapshot that would
+/// drop every configured provider, and `save_config_to_path` refuses to
+/// persist one.
+pub fn try_load_global_config() -> Result<Config, ConfigError> {
+    let mut cfg = Config::default();
+    let home_cfg = std::env::home_dir().map(|h| h.join(".lulu").join("config.yaml"));
+    if let Some(path) = home_cfg.filter(|p| p.exists()) {
+        let global = parse_file(&path)?;
+        cfg = merge(cfg, global);
+    }
+    Ok(cfg)
+}
+
+/// Load and merge config files. Resolution order:
+/// 1. ~/.lulu/config.yaml (global)
+/// 2. Nearest .lulu/config.yaml walking up from cwd (project)
+/// 3. The selected profile's project-instruction files are handled by
+///    `capability-session-context`; no project-level `SYSTEM_*` files are loaded.
+pub fn load_config() -> Config {
+    match load_config_inner(true) {
+        Ok(loaded) => loaded.merged,
+        Err(e) => {
+            tracing::error!(
+                error = %e,
+                "failed to parse config; ignoring invalid file(s) for this run"
+            );
+            load_config_lossy()
+        }
+    }
+}
+
+/// Load and merge config files, returning an error instead of ignoring an
+/// invalid global or project YAML document. Use this for live reloads, where
+/// retaining the current in-memory config is safer than replacing it with a
+/// default config after a transient parse failure. See
+/// [`try_load_global_config`] for what strictness does — and does not — cover.
+pub fn try_load_config() -> Result<Config, ConfigError> {
+    load_config_inner(true).map(|loaded| loaded.merged)
+}
+
+/// Both views a live reload needs — the merged runtime config and the
+/// global-only doc — from ONE strict pass over the config files.
+pub struct LoadedConfig {
+    /// Global ⊕ project config: what the engine runs on.
+    pub merged: Config,
+    /// The user-global doc alone: the only thing runtime saves may persist.
+    pub global: Config,
+}
+
+/// Strict variant of [`load_config`] that also returns the global-only doc.
+/// Live reload needs both views; deriving them from one pass keeps them
+/// consistent (two separate loads could straddle a concurrent file write and
+/// disagree about which snapshot they saw).
+pub fn try_load_config_pair() -> Result<LoadedConfig, ConfigError> {
+    load_config_inner(true)
+}
+
+fn load_config_lossy() -> Config {
+    // In non-strict mode the global read is lossy and the project-parse error
+    // arm logs-and-continues, so `load_config_inner(false)` has no remaining
+    // `Err` path; the fallback is defensive only.
+    load_config_inner(false).map_or_else(|_| Config::default(), |loaded| loaded.merged)
+}
+
+fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
+    // Start from the global doc (a typo there is logged, not silently dropped —
+    // see `load_global_config`), then overlay the project config.
+    let global = if strict {
+        try_load_global_config()?
+    } else {
+        load_global_config()
+    };
+    let mut cfg = global.clone();
+
+    let cwd = std::env::current_dir().unwrap_or_default();
+    if let Some(path) = find_project_config(&cwd) {
+        match parse_file(&path) {
+            Ok(project) => cfg = merge(cfg, project),
+            Err(e) if strict => return Err(e),
+            Err(e) => {
+                tracing::error!(
+                    path = %path.display(),
+                    error = %e,
+                    "failed to parse project config; ignoring it for this run"
+                );
+            }
+        }
+    }
+
+    Ok(LoadedConfig {
+        merged: cfg,
+        global,
+    })
+}
+
+#[cfg(test)]
+mod tests;

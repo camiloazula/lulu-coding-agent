@@ -1,0 +1,480 @@
+//! The ACP server driven over the wire.
+//!
+//! Every test here speaks JSON-RPC to the real handlers through an
+//! in-memory duplex transport, with a scripted engine on the other side of
+//! the op and event channels, so what an editor sends and receives is what
+//! is tested: session creation, config options, a prompt whose tool call
+//! needs the client's permission, a mention, a reopened session, and the
+//! `/clear` that must keep a thread's id. The unit tests in `tests.rs` cover
+//! the pieces; these cover the seams between them, where the bugs were.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
+
+use agent_client_protocol::schema::v1::{
+    EmbeddedResource, EmbeddedResourceResource, InitializeRequest, ListSessionsRequest,
+    LoadSessionRequest, NewSessionRequest, PromptRequest, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
+    SetSessionConfigOptionRequest, TextResourceContents,
+};
+use agent_client_protocol::{Channel, ConnectionTo};
+use model::{Message, Part, Role};
+use serde_json::json;
+use tokio::sync::mpsc;
+
+use super::server::serve_on;
+use super::*;
+
+/// The id the scripted engine reserves for a new session.
+const RESERVED_ID: &str = "20260101-000000-proto-test-0000";
+
+/// What the scripted engine saw, for the assertions.
+#[derive(Default, Debug)]
+struct Seen {
+    chats: Vec<String>,
+    approvals: Vec<bool>,
+    loaded: Vec<String>,
+    adopted: Vec<String>,
+    slashes: Vec<String>,
+}
+
+/// An engine that answers every op the way the real one would, and runs one
+/// scripted turn per `Chat`: a `bash` call that needs approval, the tool's
+/// result, a sentence, done. The permission decision it receives is what the
+/// client answered, which is the round trip the tests are about.
+fn scripted_engine(
+    mut op_rx: mpsc::Receiver<EngineOp>,
+    event_tx: mpsc::Sender<EngineEvent>,
+) -> Arc<StdMutex<Seen>> {
+    let seen = Arc::new(StdMutex::new(Seen::default()));
+    let record = seen.clone();
+    tokio::spawn(async move {
+        while let Some(op) = op_rx.recv().await {
+            match op {
+                EngineOp::ReserveSessionId { reply, .. } => {
+                    let _ = reply.send(Ok(RESERVED_ID.to_string()));
+                }
+                EngineOp::LoadSession { session_id, reply } => {
+                    record.lock().unwrap().loaded.push(session_id);
+                    let _ = reply.send(Ok(()));
+                }
+                EngineOp::AdoptSessionId { session_id, reply } => {
+                    record.lock().unwrap().adopted.push(session_id);
+                    let _ = reply.send(());
+                }
+                EngineOp::SlashCommands { reply } => {
+                    let _ = reply.send(vec![SlashCommandSpec::new(
+                        "clear",
+                        "Clear the conversation",
+                    )]);
+                }
+                EngineOp::Slash { verb, reply, .. } => {
+                    record.lock().unwrap().slashes.push(verb.clone());
+                    let _ = reply.send(Ok(SlashOutcome::SysMsg(format!("{verb} done"))));
+                }
+                EngineOp::SetModel { model, reply, .. } => {
+                    let _ = reply.send(Ok(Some(model)));
+                }
+                EngineOp::ReloadConfig { reply, .. } => {
+                    let _ = reply.send(Ok(None));
+                }
+                EngineOp::Chat { text, .. } => {
+                    record.lock().unwrap().chats.push(text);
+                    let _ = event_tx
+                        .send(EngineEvent::ApprovalRequest {
+                            approval_id: 7,
+                            tool_name: "bash".to_string(),
+                            args: json!({ "command": "echo hi" }),
+                            call_id: "call_1".to_string(),
+                        })
+                        .await;
+                    let allow = loop {
+                        match op_rx.recv().await {
+                            Some(EngineOp::ApprovalResponse { allow, .. }) => break allow,
+                            Some(EngineOp::Cancel) | None => break false,
+                            Some(_) => {}
+                        }
+                    };
+                    record.lock().unwrap().approvals.push(allow);
+                    let _ = event_tx
+                        .send(EngineEvent::ToolStart {
+                            name: "bash".to_string(),
+                            args: json!({ "command": "echo hi" }),
+                            call_id: "call_1".to_string(),
+                        })
+                        .await;
+                    let result = if allow {
+                        r#"{"summary":"exit=0: hi"}"#
+                    } else {
+                        r#"{"error":"denied"}"#
+                    };
+                    let _ = event_tx
+                        .send(EngineEvent::ToolEnd {
+                            call_id: "call_1".to_string(),
+                            result: result.to_string(),
+                        })
+                        .await;
+                    let _ = event_tx
+                        .send(EngineEvent::TextDelta {
+                            data: "The command printed hi.".to_string(),
+                        })
+                        .await;
+                    let _ = event_tx
+                        .send(EngineEvent::Done {
+                            input_tokens: 1,
+                            output_tokens: 1,
+                        })
+                        .await;
+                    let _ = event_tx.send(EngineEvent::TurnIdle).await;
+                }
+                _ => {}
+            }
+        }
+    });
+    seen
+}
+
+/// What the client side collected while a scenario ran.
+#[derive(Default)]
+struct ClientSide {
+    updates: Vec<SessionUpdate>,
+    permission_requests: Vec<RequestPermissionRequest>,
+}
+
+struct Harness {
+    seen: Arc<StdMutex<Seen>>,
+    client: Arc<StdMutex<ClientSide>>,
+    store: sessions::SessionStore,
+    dir: TempDir,
+}
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> Self {
+        let mut p = std::env::temp_dir();
+        p.push(format!(
+            "lulu-acp-proto-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Run `scenario` as the editor against a live server: the scripted engine
+/// behind it, the client's permission answers fixed to `decision`. Returns
+/// what both sides saw once the scenario has returned.
+async fn run<R: Send + 'static>(
+    decision: &'static str,
+    model: Option<&str>,
+    scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
+) -> (R, Harness) {
+    let dir = TempDir::new();
+    let store = sessions::SessionStore::new(dir.0.clone());
+    let (op_tx, op_rx) = mpsc::channel(16);
+    let (event_tx, event_rx) = mpsc::channel(16);
+    let seen = scripted_engine(op_rx, event_tx);
+    let mut cfg = Config::default();
+    let mut provider = config::schema::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), config::ModelSettings::default());
+    cfg.providers.insert(Provider::OpenAi, provider);
+    let cfg = Arc::new(cfg);
+    let state = AcpState::with_store(
+        op_tx,
+        event_rx,
+        model.map(|m| m.parse().unwrap()),
+        cfg.clone(),
+        cfg,
+        store.clone(),
+    );
+    let (agent_side, client_side) = Channel::duplex();
+    let server = tokio::spawn(serve_on(agent_side, state));
+
+    let client = Arc::new(StdMutex::new(ClientSide::default()));
+    let harness = Harness {
+        seen,
+        client: client.clone(),
+        store,
+        dir,
+    };
+    let (updates_sink, requests_sink) = (client.clone(), client.clone());
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        Client
+            .builder()
+            .on_receive_notification(
+                async move |notification: SessionNotification, _cx: ConnectionTo<Agent>| {
+                    updates_sink
+                        .lock()
+                        .unwrap()
+                        .updates
+                        .push(notification.update);
+                    Ok(())
+                },
+                on_receive_notification!(),
+            )
+            .on_receive_request(
+                async move |req: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
+                    requests_sink.lock().unwrap().permission_requests.push(req);
+                    responder.respond(RequestPermissionResponse::new(
+                        RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+                            decision,
+                        )),
+                    ))
+                },
+                on_receive_request!(),
+            )
+            .connect_with(client_side, async move |cx| {
+                let out = scenario(cx, &harness).await?;
+                Ok((out, harness))
+            }),
+    )
+    .await
+    .expect("the scenario finishes within its budget")
+    .expect("the scenario succeeds");
+    server.abort();
+    result
+}
+
+async fn initialize_and_open(cx: &ConnectionTo<Agent>, cwd: &Path) -> Result<SessionId> {
+    let init = cx
+        .send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+        .block_task()
+        .await?;
+    assert!(init.agent_capabilities.load_session);
+    let session = cx
+        .send_request(NewSessionRequest::new(cwd.to_path_buf()))
+        .block_task()
+        .await?;
+    Ok(session.session_id)
+}
+
+fn update_kinds(updates: &[SessionUpdate]) -> Vec<&'static str> {
+    updates
+        .iter()
+        .map(|update| match update {
+            SessionUpdate::UserMessageChunk(_) => "user",
+            SessionUpdate::AgentMessageChunk(_) => "agent",
+            SessionUpdate::AgentThoughtChunk(_) => "thought",
+            SessionUpdate::ToolCall(_) => "call",
+            SessionUpdate::ToolCallUpdate(_) => "call_update",
+            SessionUpdate::AvailableCommandsUpdate(_) => "commands",
+            _ => "other",
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
+    let (session, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+            .block_task()
+            .await?;
+        Ok((sid, response))
+    })
+    .await;
+    let (sid, response) = session;
+    assert_eq!(
+        sid.0.as_ref(),
+        RESERVED_ID,
+        "the id the engine will save under"
+    );
+    let ids: Vec<String> = response
+        .config_options
+        .unwrap_or_default()
+        .iter()
+        .map(|o| o.id.0.to_string())
+        .collect();
+    assert_eq!(ids, ["mode", "model", "effort", "profile"]);
+    assert!(response.modes.is_some());
+    drop(harness);
+}
+
+#[tokio::test]
+async fn the_clients_permission_answer_reaches_the_waiting_request() {
+    for (decision, allowed, status) in [("allow", true, "completed"), ("reject", false, "failed")] {
+        let (stop, harness) = run(decision, Some("openai:alpha"), async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(
+                        "run echo hi".to_string(),
+                    ))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        })
+        .await;
+        assert_eq!(stop, StopReason::EndTurn, "{decision}");
+        let seen = harness.seen.lock().unwrap();
+        assert_eq!(
+            seen.approvals,
+            [allowed],
+            "{decision}: the engine got the client's decision"
+        );
+        let client = harness.client.lock().unwrap();
+        assert_eq!(client.permission_requests.len(), 1, "{decision}");
+        let kinds = update_kinds(&client.updates);
+        assert!(
+            kinds.contains(&"call") && kinds.contains(&"call_update") && kinds.contains(&"agent"),
+            "{decision}: {kinds:?}"
+        );
+        let last_status = client.updates.iter().rev().find_map(|u| match u {
+            SessionUpdate::ToolCallUpdate(update) => update.fields.status,
+            _ => None,
+        });
+        assert_eq!(
+            serde_json::to_value(last_status).unwrap(),
+            json!(status),
+            "{decision}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_mentioned_file_reaches_the_engine_as_an_at_reference() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![
+                ContentBlock::Resource(EmbeddedResource::new(
+                    EmbeddedResourceResource::TextResourceContents(TextResourceContents::new(
+                        String::new(),
+                        "file:///proj/src/lib.rs".to_string(),
+                    )),
+                )),
+                ContentBlock::Text(TextContent::new(" explain".to_string())),
+            ],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.chats, ["@/proj/src/lib.rs\n explain"]);
+}
+
+#[tokio::test]
+async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
+    let (listed, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let cwd = harness.dir.0.clone();
+        let messages = vec![
+            Message::user("what does add return?"),
+            Message {
+                role: Role::Assistant,
+                parts: vec![Part::Text {
+                    content: "42".into(),
+                }],
+            },
+        ];
+        let id = harness
+            .store
+            .save_session(&messages, "openai:alpha", &cwd.to_string_lossy(), None)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        let listed = cx
+            .send_request(ListSessionsRequest::new().cwd(cwd.clone()))
+            .block_task()
+            .await?;
+        let loaded = cx
+            .send_request(LoadSessionRequest::new(id.clone(), cwd))
+            .block_task()
+            .await?;
+        assert!(loaded.config_options.is_some());
+        Ok((listed, id))
+    })
+    .await;
+    let (listed, id) = listed;
+    assert_eq!(listed.sessions.len(), 1);
+    assert_eq!(listed.sessions[0].session_id.0.as_ref(), id);
+    assert_eq!(
+        listed.sessions[0].title.as_deref(),
+        Some("what does add return?")
+    );
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.loaded, [id]);
+    let client = harness.client.lock().unwrap();
+    let kinds = update_kinds(&client.updates);
+    assert_eq!(
+        &kinds[..2],
+        ["user", "agent"],
+        "the transcript is replayed first: {kinds:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_session_reopens_empty_under_its_id() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        cx.send_request(LoadSessionRequest::new("lulu-1", harness.dir.0.clone()))
+            .block_task()
+            .await?;
+        Ok(())
+    })
+    .await;
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.adopted, ["lulu-1"]);
+    assert!(seen.loaded.is_empty());
+}
+
+#[tokio::test]
+async fn clear_keeps_the_threads_session_id() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new("/clear".to_string()))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.slashes, ["clear"]);
+    assert_eq!(seen.adopted, [RESERVED_ID]);
+}
+
+#[tokio::test]
+async fn config_options_change_the_engine_and_answer_with_the_refreshed_set() {
+    let (options, _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(SetSessionConfigOptionRequest::new(sid, "mode", "bypass"))
+            .block_task()
+            .await?;
+        Ok(response.config_options)
+    })
+    .await;
+    let mode = options
+        .into_iter()
+        .find(|o| o.id.0.as_ref() == "mode")
+        .expect("mode option");
+    let value = serde_json::to_value(&mode).unwrap();
+    assert_eq!(value["currentValue"], "bypass");
+    assert_eq!(get_mode(), Mode::Bypass);
+    set_mode(Mode::Default);
+}

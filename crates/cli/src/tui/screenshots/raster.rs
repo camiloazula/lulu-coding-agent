@@ -1,0 +1,395 @@
+//! A pure-Rust rasteriser for ratatui buffers: every cell becomes a
+//! background rectangle plus one glyph from the vendored `JetBrains Mono`
+//! (Regular, or Bold for `Modifier::BOLD`), honouring fg/bg colours, dim and
+//! reversed video. The five symbols the TUI uses that the font lacks (the
+//! braille spinner, `⎿`, `⏵`, `↳`, `↵`) are drawn from primitives so no frame
+//! ever shows a tofu box.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use ab_glyph::{point, Font, FontVec, Glyph, GlyphId, PxScale, ScaleFont};
+use image::{Rgb, RgbImage};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Position;
+use ratatui::style::{Color, Modifier};
+
+/// Font size in pixels (`PxScale` is the font's height, ascent to descent).
+/// At 20px `JetBrains Mono` gives a 9×20 cell, so a 100×32 screen lands at
+/// 900×640 before padding.
+const FONT_PX: f32 = 20.0;
+/// Bare margin around the screen, in pixels.
+const PADDING: u32 = 12;
+
+/// The default background: a shade darker than the TUI's own user-bar grey
+/// (`turn::render::USER_BAR_BG`, 37/38/46) so that bar still reads as a bar.
+const BG: Rgb<u8> = Rgb([24, 25, 31]);
+/// The default foreground, what a terminal renders `Color::Reset` text in.
+const FG: Rgb<u8> = Rgb([208, 212, 222]);
+/// The caret, drawn as a two-pixel beam where the frame parked the cursor.
+const CURSOR: Rgb<u8> = Rgb([255, 158, 94]);
+
+/// The 16 ANSI colours on a dark palette. The TUI paints almost everything
+/// in `Color::Rgb`; these only cover what falls through (syntax colours in
+/// code blocks, and a terminal-default here and there).
+const ANSI: [Rgb<u8>; 16] = [
+    Rgb([30, 33, 39]),    // black
+    Rgb([224, 108, 117]), // red
+    Rgb([152, 195, 121]), // green
+    Rgb([229, 192, 123]), // yellow
+    Rgb([97, 175, 239]),  // blue
+    Rgb([198, 120, 221]), // magenta
+    Rgb([86, 182, 194]),  // cyan
+    Rgb([171, 178, 191]), // gray (ANSI "white")
+    Rgb([92, 99, 112]),   // dark gray (bright black)
+    Rgb([240, 128, 136]), // light red
+    Rgb([170, 210, 140]), // light green
+    Rgb([240, 208, 140]), // light yellow
+    Rgb([120, 190, 250]), // light blue
+    Rgb([215, 140, 235]), // light magenta
+    Rgb([110, 200, 210]), // light cyan
+    Rgb([255, 255, 255]), // white
+];
+
+/// The braille spinner frames, `⠋`…`⠏`: drawn from their dot bit patterns.
+const BRAILLE_BASE: u32 = 0x2800;
+
+pub(super) struct Rasterizer {
+    regular: FontVec,
+    bold: FontVec,
+    scale: PxScale,
+    cell_w: u32,
+    cell_h: u32,
+    ascent: f32,
+}
+
+/// One captured screen: the composed cell grid and where the caret sits.
+pub(super) struct Shot {
+    pub(super) buffer: Buffer,
+    pub(super) cursor: Option<Position>,
+}
+
+impl Rasterizer {
+    /// Load Regular + Bold from `dir` (the vendored `docs/assets/fonts`).
+    pub(super) fn load(dir: &Path) -> Result<Self, String> {
+        let load = |name: &str| -> Result<FontVec, String> {
+            let path = dir.join(name);
+            let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            FontVec::try_from_vec(bytes).map_err(|e| format!("{}: {e}", path.display()))
+        };
+        let regular = load("JetBrainsMono-Regular.ttf")?;
+        let bold = load("JetBrainsMono-Bold.ttf")?;
+        let scale = PxScale::from(FONT_PX);
+        let scaled = regular.as_scaled(scale);
+        let cell_w = scaled.h_advance(regular.glyph_id('M')).round() as u32;
+        let cell_h = (scaled.ascent() - scaled.descent() + scaled.line_gap()).round() as u32;
+        Ok(Self {
+            ascent: scaled.ascent(),
+            regular,
+            bold,
+            scale,
+            cell_w,
+            cell_h,
+        })
+    }
+
+    /// Characters in `shots` that neither the font nor the primitive
+    /// fallbacks can draw — reported by the harness so a new glyph in the
+    /// TUI is noticed rather than silently blank.
+    pub(super) fn undrawable(&self, shots: &[Shot]) -> BTreeSet<char> {
+        let mut missing = BTreeSet::new();
+        for shot in shots {
+            for cell in shot.buffer.content() {
+                for ch in cell.symbol().chars() {
+                    if ch.is_whitespace() || has_fallback(ch) {
+                        continue;
+                    }
+                    if self.regular.glyph_id(ch) == GlyphId(0) {
+                        missing.insert(ch);
+                    }
+                }
+            }
+        }
+        missing
+    }
+
+    pub(super) fn render(&self, shot: &Shot) -> RgbImage {
+        let area = shot.buffer.area;
+        let width = u32::from(area.width) * self.cell_w + 2 * PADDING;
+        let height = u32::from(area.height) * self.cell_h + 2 * PADDING;
+        let mut img = RgbImage::from_pixel(width, height, BG);
+
+        // Backgrounds first, then glyphs: a glyph that overhangs its cell
+        // (ticks, arrows) must not be clipped by the neighbour's fill.
+        for y in 0..area.height {
+            for x in 0..area.width {
+                let cell = &shot.buffer[(x, y)];
+                let (_, bg) = cell_colors(cell.fg, cell.bg, cell.modifier);
+                if bg != BG {
+                    let (px, py) = self.origin(x, y);
+                    fill_rect(&mut img, px, py, self.cell_w, self.cell_h, bg);
+                }
+            }
+        }
+        for y in 0..area.height {
+            for x in 0..area.width {
+                let cell = &shot.buffer[(x, y)];
+                let symbol = cell.symbol();
+                if symbol.trim().is_empty() {
+                    continue;
+                }
+                let (fg, _) = cell_colors(cell.fg, cell.bg, cell.modifier);
+                let (px, py) = self.origin(x, y);
+                let bold = cell.modifier.contains(Modifier::BOLD);
+                for ch in symbol.chars() {
+                    self.draw_char(&mut img, ch, px, py, fg, bold);
+                }
+            }
+        }
+        if let Some(cursor) = shot.cursor {
+            let (px, py) = self.origin(cursor.x, cursor.y);
+            fill_rect(
+                &mut img,
+                px,
+                py + 2,
+                2,
+                self.cell_h.saturating_sub(4),
+                CURSOR,
+            );
+        }
+        img
+    }
+
+    fn origin(&self, x: u16, y: u16) -> (u32, u32) {
+        (
+            PADDING + u32::from(x) * self.cell_w,
+            PADDING + u32::from(y) * self.cell_h,
+        )
+    }
+
+    fn draw_char(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>, bold: bool) {
+        let font = if bold { &self.bold } else { &self.regular };
+        let id = font.glyph_id(ch);
+        if id == GlyphId(0) {
+            self.draw_fallback(img, ch, px, py, fg);
+            return;
+        }
+        let glyph: Glyph =
+            id.with_scale_and_position(self.scale, point(px as f32, py as f32 + self.ascent));
+        let Some(outline) = font.outline_glyph(glyph) else {
+            return;
+        };
+        let bounds = outline.px_bounds();
+        outline.draw(|gx, gy, coverage| {
+            let x = bounds.min.x as i64 + i64::from(gx);
+            let y = bounds.min.y as i64 + i64::from(gy);
+            blend(img, x, y, fg, coverage);
+        });
+    }
+
+    /// Primitive drawings for the symbols `JetBrains Mono` does not carry.
+    fn draw_fallback(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>) {
+        let w = self.cell_w as f32;
+        let h = self.cell_h as f32;
+        let at = |fx: f32, fy: f32| (px as f32 + w * fx, py as f32 + h * fy);
+        match ch {
+            '\u{2800}'..='\u{28FF}' => {
+                let bits = u32::from(ch) - BRAILLE_BASE;
+                // Dot k (bit k) sits at (row, column) per the braille layout.
+                let dots = [
+                    (0, 0),
+                    (1, 0),
+                    (2, 0),
+                    (0, 1),
+                    (1, 1),
+                    (2, 1),
+                    (3, 0),
+                    (3, 1),
+                ];
+                for (bit, (row, col)) in dots.iter().enumerate() {
+                    if bits & (1 << bit) != 0 {
+                        let (cx, cy) = at(0.3 + 0.4 * (*col as f32), 0.22 + 0.19 * (*row as f32));
+                        fill_disc(img, cx, cy, 1.3, fg);
+                    }
+                }
+            }
+            '⎿' => {
+                let (x, top) = at(0.35, 0.05);
+                let (right, mid) = at(0.95, 0.62);
+                line(img, x, top, x, mid, 1.4, fg);
+                line(img, x, mid, right, mid, 1.4, fg);
+            }
+            '↳' => {
+                let (x, top) = at(0.3, 0.15);
+                let (right, mid) = at(0.9, 0.6);
+                line(img, x, top, x, mid, 1.4, fg);
+                line(img, x, mid, right - 2.0, mid, 1.4, fg);
+                let (ax, _) = at(0.6, 0.0);
+                let (_, ay) = at(0.0, 0.42);
+                let (_, by) = at(0.0, 0.78);
+                triangle(img, (ax, ay), (right, mid), (ax, by), fg);
+            }
+            '↵' => {
+                let (right, top) = at(0.85, 0.2);
+                let (left, mid) = at(0.15, 0.6);
+                line(img, right, top, right, mid, 1.4, fg);
+                line(img, right, mid, left + 2.0, mid, 1.4, fg);
+                let (ax, _) = at(0.45, 0.0);
+                let (_, ay) = at(0.0, 0.42);
+                let (_, by) = at(0.0, 0.78);
+                triangle(img, (ax, ay), (left, mid), (ax, by), fg);
+            }
+            '⏵' => {
+                let (lx, ty) = at(0.2, 0.28);
+                let (rx, my) = at(0.9, 0.5);
+                let (_, by) = at(0.0, 0.72);
+                triangle(img, (lx, ty), (rx, my), (lx, by), fg);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn has_fallback(ch: char) -> bool {
+    matches!(ch, '\u{2800}'..='\u{28FF}' | '⎿' | '↳' | '↵' | '⏵')
+}
+
+/// Resolve a cell's (fg, bg) to concrete pixels: terminal defaults for
+/// `Reset`, the dark palette for indexed colours, `Rgb` straight through;
+/// then `DIM` darkens the foreground and `REVERSED` swaps the pair.
+fn cell_colors(fg: Color, bg: Color, modifier: Modifier) -> (Rgb<u8>, Rgb<u8>) {
+    let mut fg = to_rgb(fg, FG);
+    let mut bg = to_rgb(bg, BG);
+    if modifier.contains(Modifier::DIM) {
+        fg = Rgb(fg.0.map(|c| (u16::from(c) * 7 / 10) as u8));
+    }
+    if modifier.contains(Modifier::REVERSED) {
+        std::mem::swap(&mut fg, &mut bg);
+    }
+    (fg, bg)
+}
+
+fn to_rgb(color: Color, default: Rgb<u8>) -> Rgb<u8> {
+    match color {
+        Color::Reset => default,
+        Color::Rgb(r, g, b) => Rgb([r, g, b]),
+        Color::Black => ANSI[0],
+        Color::Red => ANSI[1],
+        Color::Green => ANSI[2],
+        Color::Yellow => ANSI[3],
+        Color::Blue => ANSI[4],
+        Color::Magenta => ANSI[5],
+        Color::Cyan => ANSI[6],
+        Color::Gray => ANSI[7],
+        Color::DarkGray => ANSI[8],
+        Color::LightRed => ANSI[9],
+        Color::LightGreen => ANSI[10],
+        Color::LightYellow => ANSI[11],
+        Color::LightBlue => ANSI[12],
+        Color::LightMagenta => ANSI[13],
+        Color::LightCyan => ANSI[14],
+        Color::White => ANSI[15],
+        Color::Indexed(i) => indexed(i),
+    }
+}
+
+/// The xterm 256-colour table beyond the first 16: a 6×6×6 cube, then a
+/// 24-step grey ramp.
+fn indexed(i: u8) -> Rgb<u8> {
+    match i {
+        0..=15 => ANSI[usize::from(i)],
+        16..=231 => {
+            let n = i - 16;
+            let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
+            Rgb([level(n / 36), level((n / 6) % 6), level(n % 6)])
+        }
+        232..=255 => {
+            let v = 8 + (i - 232) * 10;
+            Rgb([v, v, v])
+        }
+    }
+}
+
+fn blend(img: &mut RgbImage, x: i64, y: i64, fg: Rgb<u8>, coverage: f32) {
+    if coverage <= 0.0 || x < 0 || y < 0 {
+        return;
+    }
+    let (x, y) = (x as u32, y as u32);
+    if x >= img.width() || y >= img.height() {
+        return;
+    }
+    let a = coverage.clamp(0.0, 1.0);
+    let under = img.get_pixel(x, y).0;
+    let mixed = [0, 1, 2].map(|i| {
+        let over = f32::from(fg.0[i]);
+        let base = f32::from(under[i]);
+        (base + (over - base) * a).round() as u8
+    });
+    img.put_pixel(x, y, Rgb(mixed));
+}
+
+fn fill_rect(img: &mut RgbImage, x: u32, y: u32, w: u32, h: u32, color: Rgb<u8>) {
+    for py in y..(y + h).min(img.height()) {
+        for px in x..(x + w).min(img.width()) {
+            img.put_pixel(px, py, color);
+        }
+    }
+}
+
+fn fill_disc(img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: Rgb<u8>) {
+    let x0 = (cx - r - 1.0).floor().max(0.0) as i64;
+    let y0 = (cy - r - 1.0).floor().max(0.0) as i64;
+    let x1 = (cx + r + 1.0).ceil() as i64;
+    let y1 = (cy + r + 1.0).ceil() as i64;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let dx = x as f32 + 0.5 - cx;
+            let dy = y as f32 + 0.5 - cy;
+            let d = (dx * dx + dy * dy).sqrt();
+            blend(img, x, y, color, (r + 0.5 - d).clamp(0.0, 1.0));
+        }
+    }
+}
+
+/// An anti-aliased stroke of `thickness` pixels from (x0, y0) to (x1, y1).
+fn line(img: &mut RgbImage, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, color: Rgb<u8>) {
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let len = (dx * dx + dy * dy).sqrt().max(0.001);
+    let half = thickness / 2.0;
+    let min_x = (x0.min(x1) - half - 1.0).floor().max(0.0) as i64;
+    let max_x = (x0.max(x1) + half + 1.0).ceil() as i64;
+    let min_y = (y0.min(y1) - half - 1.0).floor().max(0.0) as i64;
+    let max_y = (y0.max(y1) + half + 1.0).ceil() as i64;
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            // Distance from the pixel centre to the segment.
+            let t = (((px - x0) * dx + (py - y0) * dy) / (len * len)).clamp(0.0, 1.0);
+            let (cx, cy) = (x0 + t * dx, y0 + t * dy);
+            let d = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+            blend(img, x, y, color, (half + 0.5 - d).clamp(0.0, 1.0));
+        }
+    }
+}
+
+/// A filled triangle, one sample per pixel centre.
+fn triangle(img: &mut RgbImage, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: Rgb<u8>) {
+    let min_x = a.0.min(b.0).min(c.0).floor().max(0.0) as i64;
+    let max_x = a.0.max(b.0).max(c.0).ceil() as i64;
+    let min_y = a.1.min(b.1).min(c.1).floor().max(0.0) as i64;
+    let max_y = a.1.max(b.1).max(c.1).ceil() as i64;
+    let edge = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let p = (x as f32 + 0.5, y as f32 + 0.5);
+            let (w0, w1, w2) = (edge(a, b, p), edge(b, c, p), edge(c, a, p));
+            let inside =
+                (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
+            if inside {
+                blend(img, x, y, color, 1.0);
+            }
+        }
+    }
+}

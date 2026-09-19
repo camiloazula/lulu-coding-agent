@@ -1,0 +1,251 @@
+use opentelemetry::trace::Status;
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use tokio::sync::mpsc;
+use tracing_opentelemetry::OpenTelemetrySpanExt;
+
+use model::Usage;
+
+use super::lifecycle::panic_message;
+use super::tool_gate::GateOutcome;
+use super::tool_recovery::tool_alias;
+use super::{Agent, AgentEvent};
+
+impl<D, O> Agent<D, O>
+where
+    D: Clone + Send + Sync + 'static,
+    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
+{
+    /// Find and run a tool by name. Returns `Ok(result_string)` or `Err(error_string)`.
+    ///
+    /// The handler runs inside `catch_unwind`: a panic in one tool would
+    /// otherwise unwind out of the spawned run-loop task, drop the event
+    /// `tx`, and the engine would read the closed channel as a *clean* end
+    /// of turn — no error surfaced (C6). Catching it turns the panic into
+    /// an ordinary tool-error result the model (and UI) can see.
+    /// Map a (possibly hallucinated) tool name to a real one. An exact match is
+    /// returned unchanged; otherwise a curated alias (e.g. `str_replace_editor`
+    /// → `edit`) is used ONLY if that target tool actually exists. Unknown names
+    /// pass through so the unknown-tool error still fires.
+    fn resolve_tool_name<'a>(&self, name: &'a str) -> &'a str {
+        if self.tools.iter().any(|t| t.def.name == name) {
+            return name;
+        }
+        match tool_alias(name) {
+            Some(canon) if self.tools.iter().any(|t| t.def.name == canon.as_str()) => {
+                canon.as_str()
+            }
+            _ => name,
+        }
+    }
+
+    /// The dependencies a tool HANDLER runs with. Built from the same
+    /// run-enriched context the lifecycle hooks get — run id, step, usage, the
+    /// live model handle, the context window — and then named with this call's
+    /// id, so a handler that makes its own model call (`describe_image`) or
+    /// runs its own approval (`use_skill`'s trust prompt) sees exactly what a
+    /// hook would. Handing the handler the caller's bare `deps` instead is the
+    /// bug this replaces: `describe_image` reached production with a context
+    /// whose `model` was `None` and reported "no live model" on every call,
+    /// while its unit tests — which set the field by hand — passed.
+    ///
+    /// Only a capability-enabled `CapabilityContext` agent installs the typed
+    /// adapter; without one the handler gets a plain clone, as before.
+    fn handler_deps(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        run_id: &str,
+        id: &str,
+    ) -> D {
+        let Some(adapter) = self.capability_adapter.as_ref() else {
+            return deps.clone();
+        };
+        let enriched = self
+            .hook_ctx(deps, iteration_n, total_usage, run_id)
+            .map_or_else(|| deps.clone(), adapter.handler_context);
+        (adapter.with_tool_call_id)(enriched, id)
+    }
+
+    async fn call_tool(
+        &self,
+        deps: D,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> Result<String, String> {
+        use futures::FutureExt;
+        // Resolve a hallucinated tool name to a real one (a weak model often
+        // emits a name from its training priors — `str_replace_editor` instead of
+        // `edit`, `grep` instead of `text_search`). Only remaps to a tool that
+        // actually exists; exact matches are untouched.
+        let name = self.resolve_tool_name(name);
+        for tool in &self.tools {
+            if tool.def.name == name {
+                let fut = (tool.handler)(deps, args.clone());
+                return match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
+                    Ok(result) => result,
+                    Err(payload) => Err(format!(
+                        "tool '{name}' panicked: {}",
+                        panic_message(&*payload)
+                    )),
+                };
+            }
+        }
+        // List the real tool names so a weak model that hallucinated a tool can
+        // correct itself instead of getting a bare, unactionable error.
+        let available = self
+            .tools
+            .iter()
+            .map(|t| t.def.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        Err(format!(
+            "unknown tool: {name}. Available tools: {available}. \
+             Call one of these exactly, or stop and answer if you already have enough."
+        ))
+    }
+
+    /// Dispatch one tool call end-to-end and return the body that enters
+    /// history paired with the hash of the RAW (pre-offload,
+    /// whitespace-normalized) result used by the result-equality guard.
+    ///
+    /// Steps, in order: phased capability gates (pure gates first and may
+    /// rewrite `args`; then interactive approval; then egress checks only after
+    /// read-only or approved writable calls; any Deny wins, else any Allow
+    /// authorizes, else a read-only tool runs and a writable one is denied —
+    /// fail-safe), panic-isolated execution, `after_tool` transforms, UI emit
+    /// (`ToolStart` fires first so its scrollback line is up during any
+    /// interactive approval), and oversized-result offload. Telemetry is
+    /// recorded on whatever `tool.call` span the caller instruments this
+    /// call with (see the `tool_span` at the call site).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "per-call run-loop state threaded explicitly; run_loop is the sole caller"
+    )]
+    pub(super) async fn dispatch_tool_call(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        id: &str,
+        name: &str,
+        args: &mut serde_json::Value,
+        tx: &mpsc::Sender<AgentEvent<O>>,
+        run_id: &str,
+    ) -> (String, u64) {
+        // Show the tool call immediately, so its scrollback line is
+        // present while any interactive approval prompt is up.
+        let _ = tx
+            .send(AgentEvent::ToolStart {
+                name: name.to_string(),
+                args: args.clone(),
+                call_id: id.to_string(),
+            })
+            .await;
+
+        // Capability gate: every capability adjudicates the call in explicit
+        // phases. Pure gates run before any prompt/network side effect and may
+        // rewrite `args`; interactive gates run only after pure gates pass;
+        // egress gates run only once the call is otherwise allowed (read-only
+        // or approved writable). Verdicts combine as: any Deny wins (first);
+        // else any explicit Allow authorizes; else (all abstain) read-only
+        // tools run and writable tools are denied for lack of an authorizing
+        // gate — fail-safe, never fail-open. The owning permission capability
+        // (a mandatory `Slot("approval")`) is the authority; the all-abstain
+        // branch only bites if it is somehow absent.
+        let read_only = self
+            .tools
+            .iter()
+            .find(|t| t.def.name.as_str() == name)
+            .is_some_and(|t| t.read_only);
+        let gate = self
+            .authorize_tool_call(
+                deps,
+                iteration_n,
+                total_usage,
+                id,
+                name,
+                read_only,
+                args,
+                run_id,
+            )
+            .await;
+
+        let (result, freshness_basis) = if let GateOutcome::Denied(reason) = gate {
+            (
+                error_result(format!("denied: {reason}")),
+                capabilities_core::spill::FreshnessBasis::Historical,
+            )
+        } else {
+            let workspace_dirs = self
+                .hook_ctx(deps, iteration_n, total_usage, run_id)
+                .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
+            let freshness_basis =
+                crate::tool_offload::capture_tool_basis_in(&workspace_dirs, name, args).await;
+            let handler_deps = self.handler_deps(deps, iteration_n, total_usage, run_id, id);
+            let result = match self.call_tool(handler_deps, name, &*args).await {
+                Ok(r) => r,
+                Err(e) => {
+                    // A tool that failed — mark the span errored
+                    // so the trace shows it, then feed the error
+                    // back to the model as JSON so it can adapt.
+                    tracing::Span::current().set_status(Status::error(e.clone()));
+                    error_result(e)
+                }
+            };
+            (result, freshness_basis)
+        };
+
+        self.finalize_tool_result(
+            deps,
+            iteration_n,
+            total_usage,
+            id,
+            name,
+            args,
+            result,
+            tx,
+            run_id,
+            freshness_basis,
+        )
+        .await
+    }
+
+    /// Emit a synthetic tool-result error for a call that never reached
+    /// dispatch (malformed args, or a repeated/no-op call short-circuited
+    /// before approval). Mirrors the `ToolStart`/`ToolEnd` event shape
+    /// [`dispatch_tool_call`] uses so the UI still shows the call and its
+    /// (error) result, then records the pairing in `tool_results`.
+    pub(super) async fn emit_synthetic_error(
+        &self,
+        tx: &mpsc::Sender<AgentEvent<O>>,
+        tool_results: &mut Vec<(String, String)>,
+        id: &str,
+        name: &str,
+        args: serde_json::Value,
+        err_result: String,
+    ) {
+        let _ = tx
+            .send(AgentEvent::ToolStart {
+                name: name.to_string(),
+                args,
+                call_id: id.to_string(),
+            })
+            .await;
+        let _ = tx
+            .send(AgentEvent::ToolEnd {
+                call_id: id.to_string(),
+                result: err_result.clone(),
+            })
+            .await;
+        tool_results.push((id.to_string(), err_result));
+    }
+}
+
+/// Serialize an error message as the `{"error": "<msg>"}` JSON envelope the
+/// model receives in place of a tool result, so a failure/refusal feeds back
+/// as structured data it can adapt to.
+pub(super) fn error_result(msg: impl Into<String>) -> String {
+    serde_json::json!({ "error": msg.into() }).to_string()
+}

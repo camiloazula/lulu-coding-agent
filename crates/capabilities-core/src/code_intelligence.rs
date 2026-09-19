@@ -1,0 +1,92 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+/// Backend-neutral request for a structural repository map.
+#[derive(Debug, Clone)]
+pub struct RepoMapRequest {
+    pub path: Option<String>,
+    pub languages: Vec<String>,
+    pub limit_per_pattern: Option<usize>,
+}
+
+/// Backend-neutral request for repository language/ecosystem detection.
+#[derive(Debug, Clone)]
+pub struct DetectLanguagesRequest {
+    pub path: Option<String>,
+}
+
+/// Backend-neutral request for structural AST search.
+#[derive(Debug, Clone)]
+pub struct AstSearchRequest {
+    pub pattern: String,
+    pub language: String,
+    pub path: Option<String>,
+    pub limit: Option<usize>,
+}
+
+/// Code-intelligence service supplied by the active I/O backend.
+///
+/// Results are the canonical serialized tool-envelope value. Keeping the
+/// backend-specific payload types behind this interface lets a local, remote,
+/// or container I/O capability implement the same model-facing tools without
+/// making `capability-code` depend on any concrete backend crate.
+#[async_trait]
+pub trait CodeIntelligence: Send + Sync + 'static {
+    async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String>;
+
+    async fn detect_languages(
+        &self,
+        request: DetectLanguagesRequest,
+    ) -> Result<serde_json::Value, String>;
+
+    async fn ast_search(&self, request: AstSearchRequest) -> Result<serde_json::Value, String>;
+
+    /// Concise repository identity for prompt surfaces. Implementations may do
+    /// blocking work; callers assembling an agent from async code must keep the
+    /// synchronous build off the reactor.
+    fn project_summary(&self) -> Option<String> {
+        None
+    }
+
+    /// Short primary-language label for status surfaces. This may do blocking
+    /// work and must be called from a blocking worker.
+    fn primary_language(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Typed resources contributed by loaded capabilities and injected into their
+/// peers during bundle assembly.
+#[derive(Clone, Default)]
+pub struct CapabilityResources {
+    code_intelligence: Option<Arc<dyn CodeIntelligence>>,
+    workspace_dirs: Arc<[PathBuf]>,
+}
+
+impl CapabilityResources {
+    #[must_use]
+    pub fn new(code_intelligence: Option<Arc<dyn CodeIntelligence>>) -> Self {
+        Self {
+            code_intelligence,
+            workspace_dirs: Arc::from([]),
+        }
+    }
+
+    #[must_use]
+    pub fn with_workspace_dirs(mut self, workspace_dirs: Vec<PathBuf>) -> Self {
+        self.workspace_dirs = Arc::from(workspace_dirs);
+        self
+    }
+
+    #[must_use]
+    pub fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
+        self.code_intelligence.clone()
+    }
+
+    #[must_use]
+    pub fn workspace_dirs(&self) -> Arc<[PathBuf]> {
+        self.workspace_dirs.clone()
+    }
+}

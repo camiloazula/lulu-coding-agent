@@ -1,0 +1,142 @@
+//! `LoggerPanel`: configure the daily-rotating file logger.
+//!
+//! Two controls in one list: an enabled toggle (row 0) and the tracing
+//! level (rows 1+). Changes persist to `~/.lulu/config.yaml` and are
+//! applied live via `telemetry::apply_logger` — no restart needed.
+
+use std::sync::Arc;
+
+use crate::config_writer::ConfigWriter;
+use crate::runtime::terminal::Frame;
+use config::Config;
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+    text::{Line, Span},
+};
+
+use super::{
+    handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
+    DIM_COLOR, PRIMARY, SECONDARY,
+};
+
+/// Tracing levels offered, ordered least → most verbose.
+const LEVELS: &[(&str, &str)] = &[
+    ("off", "No logging."),
+    ("error", "Errors only."),
+    ("warn", "Warnings and errors."),
+    ("info", "Normal operational detail. Default."),
+    ("debug", "Verbose — span open/close, internals."),
+    ("trace", "Everything. Very noisy."),
+];
+
+#[derive(Debug)]
+pub(crate) struct LoggerPanel {
+    idx: usize,
+}
+
+impl LoggerPanel {
+    pub(crate) fn new() -> Self {
+        Self { idx: 0 }
+    }
+
+    /// Row count: the enabled toggle plus one row per level.
+    fn row_count() -> usize {
+        LEVELS.len() + 1
+    }
+
+    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config) {
+        let (b, f) = split_panel(area);
+        let enabled = cfg.logger.enabled();
+        let current_level = cfg.logger.level();
+
+        let n = Self::row_count();
+        let sel = self.idx.min(n - 1);
+        render_table_list(frame, b, n, sel, |i, is_sel| {
+            if i == 0 {
+                // Enabled toggle.
+                let (val, val_color) = if enabled {
+                    ("on", PRIMARY)
+                } else {
+                    ("off", DIM_COLOR)
+                };
+                Line::from(vec![
+                    super::prefix_span(is_sel),
+                    Span::styled(
+                        pad("Enabled", 10),
+                        Style::default()
+                            .fg(if is_sel { PRIMARY } else { SECONDARY })
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        val.to_string(),
+                        Style::default().fg(val_color).add_modifier(Modifier::BOLD),
+                    ),
+                ])
+            } else {
+                // Level row.
+                let (name, desc) = LEVELS[i - 1];
+                let is_active = name == current_level;
+                let marker = if is_active { "● " } else { "  " };
+                let name_color = if !enabled {
+                    DIM_COLOR
+                } else if is_sel {
+                    PRIMARY
+                } else if is_active {
+                    SECONDARY
+                } else {
+                    DIM_COLOR
+                };
+                Line::from(vec![
+                    super::prefix_span(is_sel),
+                    Span::styled(marker.to_string(), Style::default().fg(PRIMARY)),
+                    Span::styled(
+                        pad(name, 8),
+                        Style::default().fg(name_color).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(desc.to_string(), Style::default().fg(DIM_COLOR)),
+                ])
+            }
+        });
+
+        render_hints(
+            frame,
+            f,
+            &[("↑↓", "navigate"), ("↵/space", "set"), ("esc", "close")],
+        );
+    }
+
+    pub(crate) fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let n = Self::row_count();
+        if handle_arrow_navigation(key, &mut self.idx, n) {
+            return PanelAction::None;
+        }
+
+        let pressed = key.code == KeyCode::Enter || key.code == KeyCode::Char(' ');
+        if pressed {
+            super::apply_config_change_with(
+                cfg,
+                global_cfg,
+                writer,
+                |c| {
+                    if self.idx == 0 {
+                        c.logger.enabled = Some(!c.logger.enabled());
+                    } else {
+                        let (name, _) = LEVELS[self.idx.min(n - 1) - 1];
+                        c.logger.level = Some(name.to_string());
+                    }
+                },
+                // Live-swap the file layer so the change takes effect immediately.
+                |c| telemetry::apply_logger(&c.logger),
+            );
+        }
+        PanelAction::None
+    }
+}

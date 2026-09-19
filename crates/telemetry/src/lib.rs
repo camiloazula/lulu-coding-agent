@@ -1,0 +1,538 @@
+//! Tracing + OpenTelemetry bootstrap for the `lulu` binary.
+//!
+//! Two layers, one subscriber, both live-reloadable:
+//!   1. A daily-rolling file at `~/.lulu/logs/lulu.log.YYYY-MM-DD` (JSON,
+//!      `tracing-appender` non-blocking writer over an owner-private
+//!      `PrivateDailyAppender`). Governed by [`config::LoggerSettings`]
+//!      — an on/off toggle plus a tracing level filter. The log directory and
+//!      every log file are owner-only (`0700` / `0600`) because tool payloads
+//!      can land in them.
+//!   2. `tracing-opentelemetry` layer exporting spans over OTLP/HTTP to an
+//!      OpenTelemetry sink (`MLflow`). Governed by [`config::TelemetrySettings`]
+//!      — an on/off toggle plus an endpoint. Filtered by `otlp_filter` so it
+//!      exports lulu's own spans and not the h2/hyper/mio networking internals
+//!      (which would otherwise each land as an orphan trace).
+//!
+//! No stderr layer — the TUI owns the terminal. No environment variables —
+//! every setting comes from the lulu config file. Run `tail -f
+//! ~/.lulu/logs/lulu.log` for live console output.
+//!
+//! # Lifecycle
+//!
+//! Call [`init`] once at process start with the loaded [`config::Config`] and
+//! hold the returned [`TelemetryGuard`] for the lifetime of `main()`. The
+//! `/logger` and `/telemetry` slash commands mutate the config and then call
+//! [`apply_logger`] / [`apply_telemetry`] to swap the live layers in place —
+//! no restart required.
+//!
+//! # Span hierarchy emitted by `lulu`
+//!
+//! Illustrative — span names and nesting can drift as crates evolve; the
+//! literal source of each span is the `tracing::*_span!` / `#[instrument]`
+//! call cited below, not this diagram.
+//!
+//! ```text
+//! session.turn          (engine, mlflow.spanType=AGENT)
+//!  └─ agent.iteration   (agent crate, per model→tools tick)
+//!     ├─ gen_ai.call     (providers crate, mlflow.spanType=LLM, usage + prompt/completion)
+//!     └─ tool.<name>     (each capability tool, e.g. tool.read / tool.bash / tool.web_fetch)
+//! ```
+//!
+//! # Smoke testing against `MLflow`
+//!
+//! `MLflow` 3.6+ ingests OTLP/HTTP traces at `/v1/traces` — but **only when
+//! the server runs on a database backend store**. The default file-based
+//! store does NOT support OTLP ingestion and returns HTTP 403.
+//!
+//! There is no default endpoint or experiment id — set both via the
+//! `/telemetry` command. The experiment id must be the *numeric* id (sent
+//! as the `x-mlflow-experiment-id` header); `MLflow` has no name-based
+//! header. The `Default` experiment is id `0`.
+//!
+//! ```text
+//! mlflow server --backend-store-uri sqlite:///mlflow.db \
+//!               --host 127.0.0.1 --port 5000
+//! # in lulu /telemetry:  endpoint      = http://127.0.0.1:5000/v1/traces
+//! #                      experiment id = 0
+//! ```
+//!
+//! Use `127.0.0.1`, NOT `localhost`: on macOS the `AirPlay` Receiver binds
+//! `localhost:5000` (IPv6 `::1`) and answers OTLP requests with 403, which
+//! looks exactly like an `MLflow` rejection. `127.0.0.1` forces IPv4 and
+//! reaches the real server.
+
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+use anyhow::{Context, Result};
+use config::{Config, LoggerSettings, TelemetrySettings};
+use opentelemetry::trace::TracerProvider as _;
+use opentelemetry::KeyValue;
+use opentelemetry_otlp::{Protocol, WithExportConfig, WithHttpConfig};
+use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
+use opentelemetry_sdk::Resource;
+use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
+use tracing_subscriber::fmt::format::FmtSpan;
+use tracing_subscriber::layer::Identity;
+use tracing_subscriber::prelude::*;
+use tracing_subscriber::{reload, EnvFilter, Layer, Registry};
+
+/// Service name advertised in the `OTel` `Resource`. `MLflow` displays this
+/// as the experiment / trace source name.
+const SERVICE_NAME: &str = "lulu";
+
+/// A layer erased to a trait object so the file and OTLP layers share one
+/// concrete type — required for [`reload::Handle`] to be nameable in a
+/// `static`, and for both layers to be added with `S = Registry` via a
+/// single `Vec<BoxLayer>`.
+type BoxLayer = Box<dyn Layer<Registry> + Send + Sync>;
+type ReloadHandle = reload::Handle<BoxLayer, Registry>;
+type FilterReloadHandle = reload::Handle<EnvFilter, Registry>;
+
+/// Reload handle for the file layer's filter (swapped on `/logger` changes).
+static FILE_FILTER_RELOAD: OnceLock<FilterReloadHandle> = OnceLock::new();
+/// Reload handle for the unfiltered OTLP layer (swapped on `/telemetry` changes).
+static OTEL_RELOAD: OnceLock<ReloadHandle> = OnceLock::new();
+/// The currently-installed tracer provider, kept so it can be shut down
+/// (flushed) when the endpoint changes or the process exits.
+static OTEL_PROVIDER: Mutex<Option<SdkTracerProvider>> = Mutex::new(None);
+/// Directory holding the rolling log file: `~/.lulu/logs`.
+fn log_dir() -> PathBuf {
+    std::env::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".lulu")
+        .join("logs")
+}
+
+/// File-name prefix of the daily log files: `lulu.log.YYYY-MM-DD`.
+const LOG_FILE_PREFIX: &str = "lulu.log";
+
+/// Daily-rolling log writer whose files are owner-private.
+///
+/// `tracing_appender::rolling::daily` opens each day's file with the umask
+/// default (`0644`), which left prompts, tool arguments and tool output in the
+/// JSON log readable by every local account. This keeps the same
+/// `lulu.log.YYYY-MM-DD` naming (UTC day, like the upstream appender) but
+/// opens every file through [`secure_storage::open_private_append`], so the
+/// `0600` mode is applied at creation rather than fixed up afterwards. Runs
+/// on the `non_blocking` worker thread, so the per-write day check is off the
+/// hot path.
+struct PrivateDailyAppender {
+    dir: PathBuf,
+    day: String,
+    file: Option<std::fs::File>,
+}
+
+impl PrivateDailyAppender {
+    fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            day: String::new(),
+            file: None,
+        }
+    }
+
+    fn current_day() -> String {
+        chrono::Utc::now().format("%Y-%m-%d").to_string()
+    }
+
+    /// The open handle for today's file, rolling over when the UTC day has
+    /// changed. A failed open leaves no handle, so the next write retries
+    /// instead of wedging on a stale one.
+    fn current_file(&mut self) -> std::io::Result<&mut std::fs::File> {
+        let day = Self::current_day();
+        let file = match self.file.take() {
+            Some(file) if self.day == day => file,
+            _ => {
+                let path = self.dir.join(format!("{LOG_FILE_PREFIX}.{day}"));
+                let file = secure_storage::open_private_append(&path)?;
+                self.day = day;
+                file
+            }
+        };
+        Ok(self.file.insert(file))
+    }
+}
+
+impl std::io::Write for PrivateDailyAppender {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.current_file()?.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self.file.as_mut() {
+            Some(file) => file.flush(),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Drop guard returned by [`init`]. Holds the `tracing-appender` worker guard
+/// (flushes the file on drop) and, via [`Drop`], shuts down the OTLP batch
+/// span processor so in-flight spans are flushed before the process exits.
+pub struct TelemetryGuard {
+    _file_guard: WorkerGuard,
+}
+
+impl Drop for TelemetryGuard {
+    fn drop(&mut self) {
+        if let Some(provider) = OTEL_PROVIDER
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            // Bounded by the shorter `DROP_SHUTDOWN_TIMEOUT`, not
+            // `SHUTDOWN_TIMEOUT` — this runs synchronously on process exit
+            // (it can't be detached: the whole point is flushing before the
+            // process actually ends), and an 8s hang against a degraded OTLP
+            // endpoint is far more noticeable on a `lulu -1` one-shot script
+            // than mid-session. A few lost in-flight spans is an acceptable
+            // trade for a snappier exit.
+            shutdown_provider(provider, DROP_SHUTDOWN_TIMEOUT);
+        }
+    }
+}
+
+/// OTLP per-export network timeout. Without it a dead or black-holed
+/// endpoint lets a single export hang indefinitely, which in turn makes
+/// `shutdown()` (which drains pending exports) block forever.
+const OTLP_EXPORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Upper bound on how long [`apply_telemetry`] lets the OLD provider flush
+/// before abandoning it.
+const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Shorter bound used only by [`TelemetryGuard::drop`] — see its doc comment.
+const DROP_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Flush and shut down a tracer provider, bounded by `timeout`.
+fn shutdown_provider(provider: SdkTracerProvider, timeout: std::time::Duration) {
+    if let Err(error) = provider.shutdown_with_timeout(timeout) {
+        tracing::warn!(error = %error, "failed to shut down telemetry provider cleanly");
+    }
+}
+
+/// Initialize the global `tracing` subscriber from `cfg`. Installs a
+/// rolling-file layer and an OTLP layer, both behind reload handles.
+///
+/// # Errors
+/// Returns an error if the log directory can't be created, the OTLP exporter
+/// fails to build, or a subscriber is already installed.
+pub fn init(cfg: &Config) -> Result<TelemetryGuard> {
+    let dir = log_dir();
+    secure_storage::ensure_private_dir(&dir)
+        .with_context(|| format!("creating log dir {}", dir.display()))?;
+
+    let (writer, file_guard) = tracing_appender::non_blocking(PrivateDailyAppender::new(dir));
+
+    let file_layer = build_file_layer(writer);
+    let (otel_layer, provider) = build_otel_layer(&cfg.telemetry)?;
+    *OTEL_PROVIDER.lock().unwrap_or_else(PoisonError::into_inner) = provider;
+
+    // `tracing-subscriber` assigns per-layer filter IDs only when the subscriber
+    // is built. Keep every `with_filter(...)` wrapper stable, and reload the
+    // filter or the unfiltered inner layer instead of reloading a fresh
+    // `Filtered` layer (which would have no registered FilterId and can panic).
+    let (file_filter, file_filter_handle) = reload::Layer::new(logger_filter(&cfg.logger));
+    let (otel_reload, otel_handle) = reload::Layer::new(otel_layer);
+    let file_layer = file_layer.with_filter(file_filter);
+    let otel_layer = otel_reload.with_filter(otlp_filter());
+    let _ = FILE_FILTER_RELOAD.set(file_filter_handle);
+    let _ = OTEL_RELOAD.set(otel_handle);
+
+    // Adding both layers as one `Vec<BoxLayer>` gives them a uniform
+    // `S = Registry`, which is what makes the reload handles' types
+    // nameable in `static`s above.
+    let layers: Vec<BoxLayer> = vec![Box::new(file_layer), Box::new(otel_layer)];
+
+    Registry::default()
+        .with(layers)
+        .try_init()
+        .context("installing global tracing subscriber")?;
+
+    Ok(TelemetryGuard {
+        _file_guard: file_guard,
+    })
+}
+
+/// Live-swap the file logger layer to match `settings`. Called by the
+/// `/logger` slash command after it writes the config. No-op if [`init`]
+/// hasn't run.
+pub fn apply_logger(settings: &LoggerSettings) {
+    let Some(handle) = FILE_FILTER_RELOAD.get() else {
+        return;
+    };
+    if let Err(e) = handle.reload(logger_filter(settings)) {
+        tracing::error!(error = %e, "failed to reload logger filter");
+    }
+}
+
+/// Live-swap the OTLP layer to match `settings`. Rebuilds the tracer provider
+/// when enabled (so an endpoint change takes effect), and shuts the previous
+/// provider down so its queued spans are flushed. No-op if [`init`] hasn't
+/// run.
+pub fn apply_telemetry(settings: &TelemetrySettings) {
+    let Some(handle) = OTEL_RELOAD.get() else {
+        return;
+    };
+    match build_otel_layer(settings) {
+        Ok((layer, provider)) => {
+            if let Err(e) = handle.reload(layer) {
+                tracing::error!(error = %e, "failed to reload telemetry layer");
+                return;
+            }
+            // Swap the provider and flush the old one *after* the layer is
+            // live, so no spans are dropped during the handover.
+            let old = {
+                let mut guard = OTEL_PROVIDER.lock().unwrap_or_else(PoisonError::into_inner);
+                std::mem::replace(&mut *guard, provider)
+            };
+            if let Some(old) = old {
+                // Detached so a degraded OTLP endpoint does not freeze the
+                // TUI event loop while the old provider performs its bounded
+                // flush.
+                std::thread::spawn(move || shutdown_provider(old, SHUTDOWN_TIMEOUT));
+            }
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "failed to build telemetry layer");
+        }
+    }
+}
+
+/// Build the file layer. Enable/level changes are handled by reloading the
+/// stable filter wrapped around this layer, not by swapping the filtered layer.
+fn build_file_layer(writer: NonBlocking) -> BoxLayer {
+    let layer = tracing_subscriber::fmt::layer()
+        .with_writer(writer)
+        .with_ansi(false)
+        .with_target(true)
+        .with_span_events(FmtSpan::CLOSE)
+        .json();
+    Box::new(layer)
+}
+
+fn logger_filter(settings: &LoggerSettings) -> EnvFilter {
+    if !settings.enabled() {
+        return EnvFilter::new("off");
+    }
+    EnvFilter::try_new(settings.level()).unwrap_or_else(|_| EnvFilter::new("info"))
+}
+
+/// Build the OTLP layer for the given settings. Returns a no-op
+/// [`Identity`] layer and `None` provider when telemetry is disabled OR no
+/// endpoint is set (there is no default — the user supplies it via
+/// `/telemetry`). Otherwise returns the live, unfiltered layer plus its provider.
+fn build_otel_layer(settings: &TelemetrySettings) -> Result<(BoxLayer, Option<SdkTracerProvider>)> {
+    if !settings.enabled() || settings.endpoint().trim().is_empty() {
+        return Ok((Box::new(Identity::new()), None));
+    }
+    let provider =
+        build_tracer_provider(settings.endpoint().trim(), settings.experiment_id().trim())?;
+    let tracer = provider.tracer(SERVICE_NAME);
+    let layer: BoxLayer = Box::new(tracing_opentelemetry::layer().with_tracer(tracer));
+    Ok((layer, Some(provider)))
+}
+
+/// Span-export filter for the OTLP layer. Drops dependency-internal HTTP/async
+/// plumbing spans (which would otherwise each become an orphan trace) while
+/// keeping lulu's own instrumentation. The string is constant, so the parse
+/// only fails on a programming error — fall back to a plain `info` filter.
+fn otlp_filter() -> EnvFilter {
+    EnvFilter::try_new(
+        "info,h2=off,hyper=off,hyper_util=off,reqwest=off,mio=off,tower=off,\
+         tokio_util=off,want=off,rustls=off,opentelemetry=off,opentelemetry_otlp=off,\
+         opentelemetry_sdk=off,tonic=off",
+    )
+    .unwrap_or_else(|_| EnvFilter::new("info"))
+}
+
+fn build_tracer_provider(endpoint: &str, experiment_id: &str) -> Result<SdkTracerProvider> {
+    let mut exporter = opentelemetry_otlp::SpanExporter::builder()
+        .with_http()
+        .with_protocol(Protocol::HttpBinary)
+        .with_endpoint(endpoint)
+        .with_timeout(OTLP_EXPORT_TIMEOUT);
+    if !experiment_id.is_empty() {
+        // MLflow's OTLP endpoint routes a trace to an experiment via this
+        // header — without it the server replies 403 Forbidden.
+        exporter = exporter.with_headers(std::collections::HashMap::from([(
+            "x-mlflow-experiment-id".to_string(),
+            experiment_id.to_string(),
+        )]));
+    }
+    let exporter = exporter.build().context("building OTLP span exporter")?;
+
+    let resource = Resource::builder()
+        .with_service_name(SERVICE_NAME)
+        .with_attributes([KeyValue::new("service.version", env!("CARGO_PKG_VERSION"))])
+        .build();
+
+    Ok(SdkTracerProvider::builder()
+        .with_batch_exporter(exporter)
+        .with_sampler(Sampler::AlwaysOn)
+        .with_resource(resource)
+        .build())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use config::{LoggerSettings, TelemetrySettings};
+
+    #[test]
+    fn build_file_layer_is_unfiltered() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let appender = PrivateDailyAppender::new(dir.path().to_path_buf());
+        let (writer, _guard) = tracing_appender::non_blocking(appender);
+        // Just exercising the builder path — must not panic.
+        let _layer = build_file_layer(writer);
+    }
+
+    #[test]
+    fn daily_appender_writes_todays_file_and_appends_across_writes() {
+        use std::io::Write as _;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut appender = PrivateDailyAppender::new(dir.path().to_path_buf());
+        appender.write_all(b"one\n").expect("first write");
+        appender.write_all(b"two\n").expect("second write");
+        appender.flush().expect("flush");
+
+        let expected = dir.path().join(format!(
+            "{LOG_FILE_PREFIX}.{}",
+            PrivateDailyAppender::current_day()
+        ));
+        assert_eq!(
+            std::fs::read(&expected).expect("today's log file"),
+            b"one\ntwo\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn daily_appender_creates_owner_only_log_file() {
+        use std::io::Write as _;
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut appender = PrivateDailyAppender::new(dir.path().to_path_buf());
+        appender.write_all(b"{}\n").expect("write");
+
+        let entries: Vec<_> = std::fs::read_dir(dir.path())
+            .expect("read dir")
+            .map(|entry| entry.expect("entry"))
+            .collect();
+        assert_eq!(entries.len(), 1, "exactly one log file");
+        let mode = entries[0]
+            .metadata()
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "log file must be owner-only");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn log_dir_is_created_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join(".lulu").join("logs");
+        secure_storage::ensure_private_dir(&dir).expect("create log dir");
+        for path in [root.path().join(".lulu"), dir] {
+            let mode = std::fs::metadata(&path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700, "{} must be owner-only", path.display());
+        }
+    }
+
+    #[test]
+    fn logger_filter_bad_level_falls_back() {
+        let settings = LoggerSettings {
+            enabled: Some(true),
+            level: Some("!!!not-a-level!!!".into()),
+        };
+        // An invalid directive must fall back rather than panic.
+        let _filter = logger_filter(&settings);
+    }
+
+    #[test]
+    fn reloading_inner_layer_keeps_filter_registered() {
+        let initial: BoxLayer = Box::new(Identity::new());
+        let replacement: BoxLayer = Box::new(Identity::new());
+        let (reloadable, handle) = reload::Layer::new(initial);
+        let filtered = reloadable.with_filter(EnvFilter::new("info"));
+        let subscriber = Registry::default().with(filtered);
+
+        tracing::subscriber::with_default(subscriber, || {
+            handle.reload(replacement).expect("reload inner layer");
+            tracing::info!("event after reload should not panic");
+        });
+    }
+
+    #[test]
+    fn build_otel_layer_disabled_yields_no_provider() {
+        let settings = TelemetrySettings {
+            enabled: Some(false),
+            endpoint: Some("http://127.0.0.1:5000/v1/traces".into()),
+            experiment_id: None,
+            capture_payloads: Some(true),
+        };
+        let (_layer, provider) = build_otel_layer(&settings).expect("disabled build");
+        assert!(
+            provider.is_none(),
+            "disabled telemetry must not build a provider"
+        );
+    }
+
+    #[test]
+    fn build_otel_layer_empty_endpoint_yields_no_provider() {
+        // enabled=true but no endpoint set — export must stay off rather
+        // than handing a blank URL to the OTLP exporter.
+        let settings = TelemetrySettings {
+            enabled: Some(true),
+            endpoint: None,
+            experiment_id: None,
+            capture_payloads: Some(true),
+        };
+        let (_layer, provider) = build_otel_layer(&settings).expect("empty-endpoint build");
+        assert!(
+            provider.is_none(),
+            "an empty endpoint must not build a provider"
+        );
+    }
+
+    #[test]
+    fn build_otel_layer_enabled_builds_provider() {
+        // A non-empty experiment_id exercises the x-mlflow-experiment-id
+        // header path of the exporter builder.
+        let settings = TelemetrySettings {
+            enabled: Some(true),
+            endpoint: Some("http://127.0.0.1:5000/v1/traces".into()),
+            experiment_id: Some("0".into()),
+            capture_payloads: Some(true),
+        };
+        // The HTTP exporter builds lazily — no network call here, so this
+        // succeeds even without a live MLflow.
+        let (_layer, provider) = build_otel_layer(&settings).expect("enabled build");
+        assert!(
+            provider.is_some(),
+            "enabled telemetry must build a provider"
+        );
+        // We don't call shutdown_provider(p) here because flushing spans to a non-existent
+        // endpoint adds unnecessary timeout delays. Simply dropping the provider is sufficient for the test.
+    }
+
+    #[test]
+    fn apply_helpers_are_safe_before_init() {
+        // Calling the live-reload helpers before init() must be a quiet
+        // no-op, not a panic.
+        apply_logger(&LoggerSettings::default());
+        apply_telemetry(&TelemetrySettings::default());
+    }
+}

@@ -1,0 +1,106 @@
+use serde_json::Value;
+
+use capabilities_core::SlashCommandSpec;
+
+// `EngineEvent` crosses only an in-process tokio mpsc channel (engine → CLI),
+// where it is matched by variant — it is never serialized — so it carries no
+// serde derive.
+#[derive(Debug, Clone)]
+pub enum EngineEvent {
+    TextDelta {
+        data: String,
+    },
+    ThinkingDelta {
+        data: String,
+    },
+    ToolStart {
+        name: String,
+        args: Value,
+        call_id: String,
+    },
+    ToolEnd {
+        call_id: String,
+        result: String,
+    },
+    /// Mid-stream cumulative usage. Forwarded from the model provider
+    /// when it reports incremental usage (Anthropic does this on
+    /// `message_start` and each `message_delta`; `OpenAI`'s stream
+    /// typically only reports usage in the final chunk). The CLI uses
+    /// these to keep the "Working" bar showing live token counts in
+    /// the same shape as the end-of-turn stats line.
+    UsageUpdate {
+        input_tokens: u32,
+        output_tokens: u32,
+    },
+    /// Model output is complete and token totals are final. Persistence and
+    /// automatic history maintenance may still be running; frontends should
+    /// wait for [`Self::TurnIdle`] before starting queued engine work.
+    Done {
+        input_tokens: u32,
+        output_tokens: u32,
+    },
+    /// The completed turn's persistence and automatic history maintenance have
+    /// settled. This is the safe boundary for releasing frontend prompt locks
+    /// and dispatching queued commands/turns.
+    TurnIdle,
+    Error {
+        message: String,
+        source: EngineErrorSource,
+    },
+    Compacted {
+        before: usize,
+        after: usize,
+    },
+    /// Estimated size of the next turn's request (carried history +
+    /// system prompt + tool schemas) vs. the model's input context
+    /// window. Emitted after `Compacted`, after each completed turn, after a
+    /// model swap, and after a config reload (the window can change with the
+    /// model).
+    /// Drives the CLI context-utilisation gauge. `used_tokens` is the
+    /// cheap char-based estimate (see `model::estimate`), not a true
+    /// tokenisation — err generous. `window_tokens == 0` means the endpoint did
+    /// not advertise a window, so the UI must present it as unknown.
+    ContextUsage {
+        used_tokens: usize,
+        window_tokens: usize,
+    },
+    /// The command catalog changed after a live model/config/capability
+    /// rebuild. Frontends use this to replace their advertised palette rather
+    /// than keeping the capability snapshot captured at process startup.
+    SlashCommandsUpdated {
+        commands: Vec<SlashCommandSpec>,
+    },
+    SessionSaved {
+        session_id: String,
+    },
+    /// The engine applied `EngineOp::NewSession`: history and capability
+    /// session state are now reset. The CLI uses this as the boundary for
+    /// ignoring stale events after `/clear` cancels an in-flight turn.
+    SessionCleared,
+    /// Interactive approval request emitted by the agent's approval gateway
+    /// when the current mode requires user confirmation for a tool call.
+    /// The CLI is expected to surface a prompt and send back an
+    /// `EngineOp::ApprovalResponse { approval_id, allow }`. While the
+    /// engine is awaiting the response, the chat turn is paused.
+    ///
+    /// The call's raw `args` are forwarded verbatim; how to summarize them for
+    /// a human (or map them onto a structured permission request) is the
+    /// frontend's concern, not the engine's — the engine doesn't know any
+    /// capability's argument schema.
+    ApprovalRequest {
+        approval_id: u64,
+        tool_name: String,
+        args: Value,
+        /// The id of the tool call this approval gates — lets a frontend
+        /// correlate the prompt with the exact `ToolStart`/`tool_call` it
+        /// already showed, instead of inferring "the most recent one".
+        call_id: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineErrorSource {
+    Agent,
+    Cancel,
+    Engine,
+}

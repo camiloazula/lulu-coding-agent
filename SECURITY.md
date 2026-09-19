@@ -1,0 +1,42 @@
+# Security
+
+## Reporting a vulnerability
+
+Please do not open a public issue for a security problem. Report it
+privately through GitHub's vulnerability reporting for this repository:
+
+https://github.com/camiloazula/lulu-coding-agent/security/advisories/new
+
+You will get an acknowledgement within a few days. Once a fix is ready it
+is released with notes that credit the reporter, unless they prefer
+otherwise.
+
+## What counts
+
+LULU is an agent that reads and edits files, runs shell commands, fetches
+web pages, drives a browser, calls MCP servers and sends what it gathers to
+the model endpoint you configure. A report is in scope when a file in the
+workspace, a web page, an MCP server, a skill, or the model's own output
+can make the program do something the user did not ask for: run a command
+the permission gate did not show, read or write outside the workspace,
+reach an address the fetch gate blocks, leak a key or a token, write
+escape sequences to the terminal, or hang or exhaust the machine on
+crafted input. The README section "What to know before pointing it at a
+workspace" lists what is by design.
+
+The built-in redaction pass scrubs common credential patterns before a
+request is serialised and on selected tool-data paths. It is pattern based
+and reduces accidental exposure; it cannot guarantee that every sensitive
+value in arbitrary files, prompts, command output or web content is
+removed. A pattern it misses is a welcome report, not a vulnerability.
+
+## Supported versions
+
+Fixes go to the latest release only. Install with `cargo install --locked`
+or the Homebrew tap and update by running the same command again.
+
+## Dependencies
+
+Every dependency is audited against the RustSec database with `cargo deny`
+in CI, and Dependabot opens a pull request when an advisory lands on a
+crate in `Cargo.lock`.

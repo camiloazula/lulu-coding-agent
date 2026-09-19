@@ -1,0 +1,940 @@
+use super::*;
+use crate::app::{App, PendingMsg};
+use crate::events::pending_reply;
+use crate::panels::{self, CommandResultTone};
+use crate::turn::{ToolStatus, TurnBlock};
+use capabilities_core::{SlashCommandSpec, SlashOutcome};
+use capability_permission::PermissionConfigExt;
+use capability_skills::SkillsConfigExt;
+use capability_thinking::ThinkingConfigExt;
+use engine::EngineOp;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+use super::dispatch::{apply_outcome, handle_skills_cli};
+
+fn write_project_skill(workspace: &std::path::Path, name: &str, description: &str) {
+    let dir = workspace.join(".agents/skills").join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: {description}\n---\nBody\n"),
+    )
+    .unwrap();
+}
+
+fn skills_slash_commands(workspace_dirs: &[std::path::PathBuf]) -> Vec<SlashCommandSpec> {
+    capability_skills::discover_for_config(&config::Config::default(), workspace_dirs)
+        .into_iter()
+        .map(|skill| {
+            SlashCommandSpec::new(skill.name, skill.description)
+                .input_hint("optional instructions")
+                .model_turn()
+        })
+        .collect()
+}
+
+#[test]
+fn every_builtin_palette_command_is_known() {
+    for c in COMMANDS {
+        assert!(
+            is_builtin_verb(c.name),
+            "palette verb /{} not recognized",
+            c.name
+        );
+    }
+}
+
+#[test]
+fn dispatcher_aliases_are_known() {
+    assert!(is_builtin_verb("quit"));
+    assert!(is_builtin_verb("/quit"));
+    assert!(is_builtin_verb("/exit"));
+    assert!(is_builtin_verb("tavily"));
+    assert!(is_builtin_verb("/tavily"));
+    assert!(!is_builtin_verb("tabily"));
+    assert!(is_builtin_verb("duckduckgo"));
+    assert!(is_builtin_verb("/duckduckgo"));
+    assert!(is_builtin_verb("/status"));
+    assert!(!is_builtin_verb("/doctor"));
+}
+
+#[test]
+fn aliases_match_their_canonical_palette_row() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.composer.input_buf = "/qui".to_string();
+
+    let matches = cmd_matches(&app);
+
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].name, "exit");
+    assert_eq!(matches[0].aliases, vec!["quit"]);
+}
+
+#[test]
+fn command_parser_accepts_any_whitespace_between_verb_and_argument() {
+    assert_eq!(
+        command_parts(" /model\topenai:test "),
+        ("/model", "openai:test")
+    );
+    assert_eq!(
+        command_parts("session\nload\tsession-id"),
+        ("session", "load\tsession-id")
+    );
+}
+
+#[test]
+fn recognition_is_case_insensitive() {
+    // `handle_slash` lowercases the verb, so detection must too.
+    assert!(is_builtin_verb("/Clear"));
+    assert!(is_builtin_verb("/MODEL"));
+    assert!(is_builtin_verb("/Quit"));
+}
+
+#[test]
+fn file_paths_and_non_commands_are_not_verbs() {
+    assert!(!is_builtin_verb("/Users/me/screenshot.png"));
+    assert!(!is_builtin_verb("/tmp/report.pdf"));
+    assert!(!is_builtin_verb("/notacommand"));
+    assert!(!is_builtin_verb("/"));
+    assert!(!is_builtin_verb(""));
+    assert!(!is_builtin_verb("   "));
+}
+
+#[test]
+fn known_verbs_with_args_are_recognized_by_first_word() {
+    // `handle_submit` passes only the first whitespace-delimited word.
+    assert!(is_builtin_verb("session")); // verb extracted upstream
+    assert!(is_builtin_verb("model"));
+}
+
+#[tokio::test]
+async fn help_slash_dispatch_opens_panel_without_output_block() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/help").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(matches!(app.panel, panels::ActivePanel::Help(_)));
+    assert!(app.conversation.pending_blocks.is_empty());
+}
+
+#[tokio::test]
+async fn skills_slash_dispatch_opens_panel() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        Vec::new(),
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/skills").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
+}
+
+#[tokio::test]
+async fn profile_slash_dispatch_opens_panel() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(matches!(app.panel, panels::ActivePanel::Profile(_)));
+}
+
+#[tokio::test]
+async fn profile_slash_arg_commits_after_acknowledged_reload() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile agents").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(
+        app.settings.config.profile.is_none(),
+        "profile is staged until ack"
+    );
+    let EngineOp::ReloadConfig { cfg, reply } = op_rx.recv().await.unwrap() else {
+        panic!("expected profile ReloadConfig");
+    };
+    assert_eq!(cfg.profile.as_deref(), Some("agents"));
+    reply
+        .send(Ok(Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        ))))
+        .unwrap();
+    let event = pending_rx.recv().await.unwrap();
+    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    assert_eq!(app.settings.config.profile.as_deref(), Some("agents"));
+    assert_eq!(
+        app.settings.global_config.profile.as_deref(),
+        Some("agents")
+    );
+    assert!(op_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn profile_slash_alias_commits_canonical_agents_after_ack() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile codex").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(
+        app.settings.config.profile.is_none(),
+        "profile is staged until ack"
+    );
+    let EngineOp::ReloadConfig { cfg, reply } = op_rx.recv().await.unwrap() else {
+        panic!("expected profile ReloadConfig");
+    };
+    assert_eq!(cfg.profile.as_deref(), Some("agents"));
+    reply
+        .send(Ok(Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        ))))
+        .unwrap();
+    let event = pending_rx.recv().await.unwrap();
+    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    assert_eq!(app.settings.config.profile.as_deref(), Some("agents"));
+    assert_eq!(
+        app.settings.global_config.profile.as_deref(),
+        Some("agents")
+    );
+    assert!(op_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile unknown").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(app.settings.config.profile.is_none());
+    assert!(app.settings.global_config.profile.is_none());
+    assert!(op_rx.try_recv().is_err());
+    assert!(matches!(
+        app.conversation.pending_blocks.as_slice(),
+        [TurnBlock::ToolCall {
+            name,
+            status: ToolStatus::Error,
+            result: Some(result),
+            ..
+        }] if name == "profile" && result.contains("Unknown profile")
+    ));
+}
+
+#[tokio::test]
+async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.begin_engine_reply(crate::app::PendingEngineReplyKind::ModelChange)
+        .unwrap();
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions default").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
+
+    assert!(app.settings.config.permission_mode().is_none());
+    assert_eq!(app.settings.config.thinking_effort("openai"), "low");
+    assert!(app.settings.config.profile.is_none());
+    assert!(op_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn model_argument_uses_pending_model_change_path_with_tab_separator() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/model\topenai:test-model").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(EngineOp::SetModel { model, .. }) if model.to_string() == "openai:test-model"
+    ));
+    assert!(app.pending_reply.pending.is_some());
+}
+
+#[tokio::test]
+async fn bare_model_still_opens_the_picker() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/model").await;
+
+    assert!(matches!(app.panel, panels::ActivePanel::Model(_)));
+    assert!(op_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn session_subcommands_accept_tabs_and_newlines() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/session\tload\nsession-id").await;
+
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(EngineOp::LoadSession { session_id, .. }) if session_id == "session-id"
+    ));
+}
+
+#[tokio::test]
+async fn session_subcommands_are_case_insensitive_like_acp() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/session LIST").await;
+
+    assert!(matches!(app.panel, panels::ActivePanel::Session(_)));
+}
+
+#[tokio::test]
+async fn mcp_slash_dispatch_opens_panel() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/mcp").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(matches!(app.panel, panels::ActivePanel::Mcp(_)));
+}
+
+#[tokio::test]
+async fn status_slash_dispatch_opens_result_panel() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let responder = tokio::spawn(async move {
+        let EngineOp::StatusSnapshot { reply } = op_rx.recv().await.unwrap() else {
+            panic!("expected engine status snapshot request");
+        };
+        reply
+            .send(engine::StatusReport {
+                workspace: vec![engine::StatusRow {
+                    field: "cwd".to_string(),
+                    value: "workspace".to_string(),
+                }],
+                model: Vec::new(),
+                openai: Vec::new(),
+                checks: Vec::new(),
+                warnings: Vec::new(),
+            })
+            .unwrap();
+    });
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/status").await;
+    responder.await.unwrap();
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(matches!(
+        app.panel,
+        panels::ActivePanel::CommandResult(ref panel) if panel.title() == "Status"
+    ));
+    assert!(app.conversation.pending_blocks.is_empty());
+}
+
+#[tokio::test]
+async fn unknown_slash_dispatch_emits_command_output() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/wat").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(matches!(app.panel, panels::ActivePanel::None));
+    assert!(matches!(
+        app.conversation.pending_blocks.as_slice(),
+        [TurnBlock::ToolCall {
+            name,
+            args,
+            status: ToolStatus::Error,
+            result: Some(result),
+            ..
+        }] if name == "command"
+            && args["value"] == "/wat"
+            && result.contains("Unknown command")
+    ));
+}
+
+#[tokio::test]
+async fn exit_slash_returns_quit_action() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/exit").await;
+
+    assert_eq!(action, SlashAction::Quit);
+    assert!(op_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn clear_slash_resets_view_and_requests_screen_clear() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        Some("session-1".to_string()),
+        vec![],
+    );
+    app.conversation.pending_blocks.push(TurnBlock::UserBar {
+        text: "old prompt".to_string(),
+    });
+    app.push_transcript_cell(TurnBlock::System {
+        text: "old transcript".to_string(),
+    });
+    app.conversation.active_block = Some(TurnBlock::Text {
+        text: "streaming".to_string(),
+    });
+    app.conversation.last_pushed_was_blank = false;
+    app.conversation.last_pushed_kind = Some(crate::turn::BlockKind::Text);
+    app.conversation.last_response = "old response".to_string();
+    app.turn.pending_user_msgs.push_back(PendingMsg {
+        text: "queued".to_string(),
+        images: Vec::new(),
+    });
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+
+    assert_eq!(action, SlashAction::ClearScreen);
+    assert!(matches!(op_rx.try_recv().unwrap(), EngineOp::NewSession));
+    assert!(app.conversation.transcript_cells.is_empty());
+    assert!(app.conversation.active_block.is_none());
+    assert!(app.conversation.last_pushed_was_blank);
+    assert!(app.conversation.last_pushed_kind.is_none());
+    assert!(app.conversation.last_response.is_empty());
+    assert!(app.turn.pending_user_msgs.is_empty());
+    assert!(app.session_id.is_none());
+    assert!(matches!(app.panel, panels::ActivePanel::None));
+    assert!(matches!(
+        app.conversation.pending_blocks.as_slice(),
+        [TurnBlock::ToolCall {
+            name,
+            status: ToolStatus::Done,
+            result: Some(result),
+            ..
+        }] if name == "clear" && result.contains("Conversation cleared")
+    ));
+}
+
+#[tokio::test]
+async fn clear_slash_sends_one_atomic_reset_while_streaming() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        Some("old-session".to_string()),
+        vec![],
+    );
+    app.start_stream();
+    app.conversation.active_block = Some(TurnBlock::Text {
+        text: "old answer".to_string(),
+    });
+    let (op_tx, mut op_rx) = mpsc::channel(2);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+
+    assert_eq!(action, SlashAction::ClearScreen);
+    assert!(matches!(op_rx.try_recv().unwrap(), EngineOp::NewSession));
+    assert!(op_rx.try_recv().is_err());
+    assert!(app.turn.suppress_engine_events_until_session_cleared);
+    assert!(app.turn.is_streaming);
+    assert!(app.conversation.active_block.is_none());
+    assert!(app.session_id.is_none());
+}
+
+#[tokio::test]
+async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply() {
+    let mut model_app = App::new(
+        Some("openai:old".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let generation = model_app
+        .begin_engine_reply(crate::app::PendingEngineReplyKind::ModelChange)
+        .unwrap();
+    let (op_tx, mut op_rx) = mpsc::channel(2);
+    session::clear(&mut model_app, &op_tx).await;
+    assert!(matches!(op_rx.try_recv(), Ok(EngineOp::NewSession)));
+    assert!(model_app
+        .pending_reply
+        .pending
+        .is_some_and(|pending| { pending.generation == generation && !pending.abandoned }));
+
+    let mut session_app = App::new(
+        Some("openai:old".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let generation = session_app
+        .begin_engine_reply(crate::app::PendingEngineReplyKind::SessionLoad)
+        .unwrap();
+    session::clear(&mut session_app, &op_tx).await;
+    assert!(session_app
+        .pending_reply
+        .pending
+        .is_some_and(|pending| pending.generation == generation && pending.abandoned));
+    assert_ne!(session_app.pending_reply.generation, generation);
+}
+
+#[test]
+fn informational_and_warning_outputs_keep_distinct_statuses() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+
+    command_output(
+        &mut app,
+        "info",
+        None,
+        CommandResultTone::Info,
+        "For reference.",
+    );
+    command_output(
+        &mut app,
+        "warning",
+        None,
+        CommandResultTone::Warning,
+        "Check this.",
+    );
+
+    assert!(matches!(
+        app.conversation.pending_blocks.as_slice(),
+        [
+            TurnBlock::ToolCall {
+                status: ToolStatus::Info,
+                ..
+            },
+            TurnBlock::ToolCall {
+                status: ToolStatus::Warning,
+                ..
+            }
+        ]
+    ));
+}
+
+#[test]
+fn invalid_permissions_guidance_includes_cycle() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+
+    permissions::permissions(&mut app, "unknown");
+
+    assert!(matches!(
+        app.conversation.pending_blocks.as_slice(),
+        [TurnBlock::ToolCall {
+            status: ToolStatus::Error,
+            result: Some(result),
+            ..
+        }] if result.contains("default, auto, bypass, cycle")
+    ));
+}
+
+#[tokio::test]
+async fn turn_driving_command_send_failure_finishes_with_error() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, op_rx) = mpsc::channel(1);
+    drop(op_rx);
+
+    apply_outcome(
+        &mut app,
+        &op_tx,
+        "skill-test",
+        SlashOutcome::Chat("use the skill".to_string()),
+    )
+    .await;
+
+    assert!(!app.turn.is_streaming);
+    assert!(matches!(
+        app.conversation.pending_blocks.last(),
+        Some(TurnBlock::ToolCall {
+            name,
+            status: ToolStatus::Error,
+            result: Some(result),
+            ..
+        }) if name == "skill-test" && result.contains("engine is unavailable")
+    ));
+}
+
+#[tokio::test]
+async fn web_search_provider_slash_dispatch_opens_settings_panel() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/ddg").await;
+    assert!(matches!(
+        app.panel,
+        panels::ActivePanel::CapabilitySettings(_)
+    ));
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/exa").await;
+    assert!(matches!(
+        app.panel,
+        panels::ActivePanel::CapabilitySettings(_)
+    ));
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/tavily").await;
+    assert!(matches!(
+        app.panel,
+        panels::ActivePanel::CapabilitySettings(_)
+    ));
+}
+
+#[tokio::test]
+async fn skill_slash_invocation_dispatches_as_chat() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![
+            SlashCommandSpec::new("manual-test", "Manual smoke-test skill")
+                .input_hint("optional instructions"),
+        ],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    assert!(is_known_verb(&app, "manual-test"));
+    let responder = tokio::spawn(async move {
+        match op_rx.recv().await.unwrap() {
+            EngineOp::Slash { verb, arg, reply } => {
+                assert_eq!(verb, "manual-test");
+                assert_eq!(arg, "check the support file");
+                reply
+                    .send(Ok(SlashOutcome::Chat(
+                        "Use the `manual-test` skill with these arguments:\n\ncheck the support file"
+                            .to_string(),
+                    )))
+                    .unwrap();
+            }
+            other => panic!("expected engine slash dispatch, got {other:?}"),
+        }
+        match op_rx.recv().await.unwrap() {
+            EngineOp::SlashCommands { reply } => {
+                reply.send(Vec::new()).unwrap();
+            }
+            other => panic!("expected command catalog refresh, got {other:?}"),
+        }
+        op_rx.recv().await.unwrap()
+    });
+
+    handle_slash(
+        &mut app,
+        &op_tx,
+        &pending_tx,
+        "/manual-test check the support file",
+    )
+    .await;
+
+    match responder.await.unwrap() {
+        EngineOp::Chat { text, images } => {
+            assert!(images.is_empty());
+            assert!(text.contains("Use the `manual-test` skill"));
+            assert!(text.contains("check the support file"));
+        }
+        other => panic!("expected skill slash to dispatch chat, got {other:?}"),
+    }
+    assert!(app.turn.is_streaming);
+}
+
+#[test]
+fn skill_slash_commands_appear_in_palette_when_capability_active() {
+    let workspace = tempfile::tempdir().unwrap();
+    write_project_skill(workspace.path(), "manual-test", "Manual smoke-test skill");
+    let workspace_dirs = vec![workspace.path().to_path_buf()];
+    let app = App::new_with_workspace_dirs(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        skills_slash_commands(&workspace_dirs),
+        Arc::from(workspace_dirs),
+    );
+
+    let matches = palette(&app);
+    assert!(matches
+        .iter()
+        .any(|cmd| { cmd.name == "manual-test" && cmd.desc == "Manual smoke-test skill" }));
+}
+
+#[test]
+fn skill_slash_commands_are_disabled_with_capability() {
+    let workspace = tempfile::tempdir().unwrap();
+    write_project_skill(workspace.path(), "manual-test", "Manual smoke-test skill");
+    let app = App::new_with_workspace_dirs(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        Vec::new(),
+        Arc::from(vec![workspace.path().to_path_buf()]),
+    );
+
+    assert!(!is_known_verb(&app, "manual-test"));
+    assert!(!palette(&app).iter().any(|cmd| cmd.name == "manual-test"));
+}
+
+#[tokio::test]
+async fn skills_subcommands_open_panel_without_mutating_config() {
+    let mut merged = config::Config {
+        model: Some("openai:project".parse().unwrap()),
+        ..config::Config::default()
+    };
+    merged
+        .providers
+        .entry(::model::Provider::OpenAi)
+        .or_default()
+        .base_url = Some("http://project-only.invalid/v1".to_string());
+    let global = config::Config::default();
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(merged),
+        Arc::new(global),
+        None,
+        Vec::new(),
+    );
+
+    handle_skills_cli(&mut app);
+
+    assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
+    assert!(app.settings.global_config.skills_trusted_pins().is_empty());
+    assert!(app.conversation.pending_blocks.is_empty());
+}
+
+#[test]
+fn copy_hands_the_clipboard_a_scrubbed_last_response() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    // A pasted shell line must not carry the escape sequence the TUI never
+    // showed, nor a bidi override that reverses what the user reads.
+    app.conversation.last_response = "echo hi\x1b]0;pwned\x07\n\u{202e}rm -rf /".to_string();
+    assert_eq!(session::clipboard_text(&app), "echo hi]0;pwned\nrm -rf /");
+}

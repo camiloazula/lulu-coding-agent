@@ -1,0 +1,165 @@
+[workspace.lints.rust]
+# Compiler-level lints. `unsafe_code = forbid` is enforceable here because
+# the workspace contains no `unsafe` blocks today; a crate that genuinely
+# needs unsafe must consciously downgrade this rather than slip it in.
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+elided_lifetimes_in_paths = "allow"  # part of rust_2018_idioms; pure style, very noisy, no bug value
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+# Strict-but-sensible bar across the workspace. `pedantic` catches "you
+# should know better as a Rust dev" issues; a hand-picked slice of
+# `restriction` catches leftover scaffolding (todo/dbg) and forces a
+# conscious choice around panicking APIs. We deliberately avoid enabling
+# the whole `restriction` and `nursery` groups (religious-war territory /
+# too many false positives for a stable bar). Per-lint opt-outs below are
+# the ones that produce constant noise in *application* code (as opposed
+# to library code where they often make sense).
+pedantic = { level = "warn", priority = -1 }
+# `nursery` as a group is too noisy for a stable bar (it flagged ~250
+# mostly-stylistic hits like `redundant_pub_crate`/`missing_const_for_fn`).
+# We cherry-pick the one nursery lint with clear value instead.
+redundant_clone = "warn"
+module_name_repetitions = "allow"   # `model::Model` / `agent::Agent` style is fine
+missing_errors_doc = "allow"         # we don't doc internal error variants
+missing_panics_doc = "allow"         # we don't doc internal panic conditions
+must_use_candidate = "allow"         # noisy for app code with builders
+return_self_not_must_use = "allow"   # noisy for builder methods
+cast_possible_truncation = "allow"   # we use `as u16` casts pervasively for ratatui sizes
+cast_sign_loss = "allow"             # ditto
+cast_precision_loss = "allow"        # usize → f64 in proportional sizing math
+similar_names = "allow"              # `req` / `res`, `cfg` / `ctx`, etc.
+too_many_lines = "allow"             # large render/handler fns are clearer in one place
+unused_self = "allow"                # often intentional for trait-shaped methods
+match_same_arms = "allow"            # explicit arms aid readability over fall-through
+cast_possible_wrap = "allow"         # we target 64-bit; usize→u32 wrap is moot
+struct_excessive_bools = "allow"     # config flags don't benefit from an enum
+items_after_statements = "allow"     # localised helper fns inside callers are fine
+match_wildcard_for_single_variants = "allow"  # forwards-compat against new variants
+needless_continue = "allow"          # explicit `continue` reads cleaner in long loops
+needless_pass_by_value = "allow"     # we pass owned data into builders by design
+struct_field_names = "allow"         # repeated prefixes match domain vocabulary
+
+# --- hand-picked `restriction` lints (NOT the whole group) ---
+# Leftover scaffolding that must never reach a release build.
+dbg_macro = "deny"
+todo = "warn"                        # flag but don't block work-in-progress
+unimplemented = "deny"
+# Panicking APIs: force a conscious choice. `warn` (not deny) workspace-wide
+# so existing call sites surface for triage rather than breaking the build.
+# Tests are exempt via `allow-{unwrap,expect,panic}-in-tests` in clippy.toml,
+# where these are idiomatic.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+# Misc correctness/clarity hardening with low false-positive rates.
+mem_forget = "deny"
+exit = "warn"                        # CLI has no process::exit today; keep it that way
+
+[workspace]
+resolver = "2"
+# A bare `cargo run` / `cargo build` acts on the binary.
+default-members = ["crates/cli"]
+members = [
+    "crates/model",
+    "crates/secure-storage",
+    "crates/config",
+    "crates/sessions",
+    "crates/agent",
+    "crates/engine",
+    "crates/telemetry",
+    "crates/capability-io",
+    "crates/capability-code",
+    "crates/capability-permission",
+    "crates/capability-profile",
+    "crates/capability-thinking",
+    "crates/capability-compaction",
+    "crates/capability-redaction",
+    "crates/capability-session-context",
+    "crates/capability-grounding",
+    "crates/capabilities-core",
+    "crates/providers",
+    "crates/capability-vision",
+    "crates/capability-web-search-ddg",
+    "crates/web-search-core",
+    "crates/capability-web-search-exa",
+    "crates/capability-web-search-tavily",
+    "crates/capability-web-fetch",
+    "crates/capability-tool-search",
+    "crates/capability-skills",
+    "crates/capability-mcp",
+    "crates/capability-browser",
+    "crates/tool-macro",
+    "crates/cli",
+    "crates/acp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Camilo Azula"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/camiloazula/lulu-coding-agent"
+rust-version = "1.95"
+
+[workspace.dependencies]
+# async
+# Not `full`: enumerate the feature groups the workspace actually uses so a
+# leaf crate (and the final binary) doesn't compile the whole runtime. If a
+# new tokio module is needed, add its feature here.
+tokio         = { version = "1",    features = [
+    "rt-multi-thread", "macros", "sync", "time", "fs",
+    "process", "io-util", "net", "signal",
+] }
+tokio-stream  = { version = "0.1" }
+futures       = { version = "0.3" }
+async-trait   = { version = "0.1" }
+
+# http
+reqwest       = { version = "0.13", features = ["json", "stream"] }
+bytes         = { version = "1" }
+
+# serde / schema
+serde         = { version = "1",    features = ["derive", "rc"] }
+serde_json    = { version = "1" }
+serde_yaml    = { package = "serde_norway", version = "0.9" }
+schemars      = { version = "1",    features = ["derive"] }
+
+# errors / logging
+thiserror     = { version = "2" }
+anyhow        = { version = "1" }
+tracing       = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-appender = { version = "0.2" }
+tracing-opentelemetry = { version = "0.33" }
+opentelemetry = { version = "0.32" }
+opentelemetry_sdk = { version = "0.32" }
+# OTLP exporter over HTTP/protobuf using reqwest (we already use reqwest, so this
+# avoids dragging in tonic/grpc just to ship spans to MLflow). MLflow exposes an
+# OTLP/HTTP endpoint at `/otel/v1/traces` for trace ingestion.
+opentelemetry-otlp = { version = "0.32", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"] }
+
+# TUI
+ratatui       = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
+crossterm     = { version = "0.29" }
+
+# CLI
+clap          = { version = "4",    features = ["derive", "env", "wrap_help"] }
+
+# utils
+uuid          = { version = "1",    features = ["v4"] }
+base64        = { version = "0.22" }
+arboard       = { version = "3", default-features = false }
+chrono        = { version = "0.4",  features = ["serde"] }
+async-stream  = { version = "0.3" }
+regex         = { version = "1" }
+libc          = { version = "0.2" }
+nix           = { version = "0.31", default-features = false, features = ["signal"] }
+sha2          = { version = "0.10" }
+# ripgrep's own engine, used as libraries (not the `rg` binary): `grep-searcher`
+# drives the file scan + line/context bookkeeping, `grep-regex` compiles the
+# matcher. The `ignore` walker (gitignore-respecting tree) lives in capability-io.
+grep-searcher = { version = "0.1" }
+grep-regex    = { version = "0.1" }

@@ -1,0 +1,460 @@
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use super::{
+    available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, text_chunk,
+    translate, util, AcpState, ActiveSession, AvailableCommandsUpdate, Client, ConnectionTo,
+    Content, ContentBlock, EngineErrorSource, EngineEvent, EngineOp, Error, Mode, PermissionOption,
+    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
+    Result, SessionId, SessionNotification, SessionUpdate, SlashCommandSpec, StdMutex, StopReason,
+    TextContent, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
+    ToolKind,
+};
+
+impl AcpState {
+    pub(super) fn engine_gone() -> Error {
+        util::internal_error("engine channel closed")
+    }
+
+    /// Run one prompt turn: feed the engine, forward its event stream as ACP
+    /// `session/update` notifications, bridge approvals to
+    /// `session/request_permission`, and resolve to a `StopReason` when the turn
+    /// settles. Holds the event receiver for the whole turn.
+    pub(super) async fn run_prompt(
+        &self,
+        req: &PromptRequest,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason> {
+        let _prompt = self.prompt.lock().await;
+        let sid = req.session_id.clone();
+        let (text, images) = translate::prompt_to_input(&req.prompt);
+
+        // `!cmd` is a user-authored shell escape, matching the TUI behavior:
+        // execute it directly, do not send it to the model, and do not route it
+        // through the approval-gated bash tool.
+        if let Some(cmd) = bang_shell_command(&text, !images.is_empty()) {
+            return self.run_bang_shell(&sid, cx, cmd).await;
+        }
+
+        // A bare `/verb …` invoking an advertised command runs headlessly via
+        // the engine's slash seam rather than being sent to the model.
+        if images.is_empty() {
+            if let Some((verb, arg)) = self.parse_command(&text) {
+                return self.run_command(&sid, cx, verb, arg).await;
+            }
+            if let Some((verb, _)) = command_parts(&text) {
+                let commands = self.refresh_commands().await;
+                self.advertise_commands(cx, &sid, commands)?;
+                if let Some((verb, arg)) = self.parse_command(&text) {
+                    return self.run_command(&sid, cx, verb, arg).await;
+                }
+                tracing::debug!(
+                    verb = %verb,
+                    "slash-prefixed prompt is not an advertised command; routing to the model"
+                );
+            }
+        }
+
+        self.run_engine_chat(&sid, cx, text, images).await
+    }
+
+    pub(super) async fn run_engine_chat(
+        &self,
+        sid: &SessionId,
+        cx: &ConnectionTo<Client>,
+        text: String,
+        images: Vec<model::Part>,
+    ) -> Result<StopReason> {
+        self.op_tx
+            .send(EngineOp::Chat { text, images })
+            .await
+            .map_err(|_| Self::engine_gone())?;
+
+        let mut rx = self.turn.lock().await;
+        let mut output_done = false;
+        loop {
+            let Some(event) = rx.recv().await else {
+                return Err(Self::engine_gone());
+            };
+            match event {
+                EngineEvent::TextDelta { data } => {
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentMessageChunk(text_chunk(data)),
+                        &mut rx,
+                    )
+                    .await?;
+                }
+                EngineEvent::ThinkingDelta { data } => {
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentThoughtChunk(text_chunk(data)),
+                        &mut rx,
+                    )
+                    .await?;
+                }
+                EngineEvent::ToolStart {
+                    name,
+                    args,
+                    call_id,
+                } => {
+                    let call = ToolCall::new(call_id, name.clone())
+                        .kind(translate::tool_kind(&name))
+                        .status(ToolCallStatus::InProgress)
+                        .raw_input(args);
+                    self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
+                        .await?;
+                }
+                EngineEvent::ToolEnd { call_id, result } => {
+                    let status = if capabilities_core::is_error_result(&result) {
+                        ToolCallStatus::Failed
+                    } else {
+                        ToolCallStatus::Completed
+                    };
+                    let summary = translate::tool_result_summary(&result);
+                    let raw = serde_json::from_str::<serde_json::Value>(&result).ok();
+                    let fields = ToolCallUpdateFields::new()
+                        .status(status)
+                        .content(vec![ToolCallContent::Content(Content::new(
+                            ContentBlock::Text(TextContent::new(summary)),
+                        ))])
+                        .raw_output(raw);
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields)),
+                        &mut rx,
+                    )
+                    .await?;
+                }
+                EngineEvent::ApprovalRequest {
+                    approval_id,
+                    tool_name,
+                    args,
+                    call_id,
+                } => {
+                    match wait_for_permission_or_terminal(
+                        self.request_permission(cx, sid, &tool_name, args, &call_id),
+                        &mut rx,
+                    )
+                    .await
+                    {
+                        PermissionResolution::Client(Ok(allow)) => {
+                            self.op_tx
+                                .send(EngineOp::ApprovalResponse { approval_id, allow })
+                                .await
+                                .map_err(|_| Self::engine_gone())?;
+                        }
+                        PermissionResolution::Client(Err(error)) => {
+                            // A failed/disconnected permission UI must not leave
+                            // the engine blocked on its approval oneshot. Cancel
+                            // fail-safe, then consume the terminal event so no
+                            // stale Error/Done leaks into the next prompt.
+                            let _ = self.cancel_and_drain_turn(&mut rx).await;
+                            return Err(error);
+                        }
+                        PermissionResolution::Terminal(event) => {
+                            // `session/cancel` can terminate the engine while
+                            // the editor's permission request is still open.
+                            // Returning drops that request future; the ACP SDK
+                            // auto-sends `$/cancel_request` to close its UI.
+                            return self.finish_terminal_event(cx, sid, event);
+                        }
+                        PermissionResolution::ChannelClosed => {
+                            return Err(Self::engine_gone());
+                        }
+                    }
+                }
+                EngineEvent::Done { .. } => {
+                    output_done = true;
+                }
+                EngineEvent::TurnIdle => {
+                    if !output_done {
+                        tracing::warn!("engine reported TurnIdle before Done");
+                    }
+                    return Ok(StopReason::EndTurn);
+                }
+                terminal @ EngineEvent::Error { .. } => {
+                    return self.finish_terminal_event(cx, sid, terminal);
+                }
+                // Gauge / persistence signals with no ACP equivalent.
+                _ => {}
+            }
+        }
+    }
+
+    /// Send a live, nonterminal turn update. Once the engine has accepted the
+    /// Chat, losing the ACP client cannot simply return: cancel and consume the
+    /// turn through its true idle/error boundary so its remaining events cannot
+    /// be mistaken for the next prompt's output.
+    pub(super) async fn chunk_or_cancel_turn(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        update: SessionUpdate,
+        rx: &mut mpsc::Receiver<EngineEvent>,
+    ) -> Result<()> {
+        match self.chunk(cx, sid, update) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let _ = self.cancel_and_drain_turn(rx).await;
+                Err(error)
+            }
+        }
+    }
+
+    pub(super) fn finish_terminal_event(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        event: EngineEvent,
+    ) -> Result<StopReason> {
+        match event {
+            EngineEvent::TurnIdle => Ok(StopReason::EndTurn),
+            EngineEvent::Error { source, message } => Ok(match source {
+                EngineErrorSource::Cancel => StopReason::Cancelled,
+                // No ACP "failed" stop reason — surface the error as visible
+                // agent text, then end the turn with history preserved.
+                EngineErrorSource::Agent | EngineErrorSource::Engine => {
+                    self.chunk(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentMessageChunk(text_chunk(format!("⚠ {message}"))),
+                    )?;
+                    StopReason::EndTurn
+                }
+            }),
+            _ => Err(util::internal_error("expected a terminal engine event")),
+        }
+    }
+
+    pub(super) async fn cancel_and_drain_turn(
+        &self,
+        rx: &mut mpsc::Receiver<EngineEvent>,
+    ) -> Option<EngineEvent> {
+        let _ = self.op_tx.send(EngineOp::Cancel).await;
+        while let Some(event) = rx.recv().await {
+            if is_terminal_event(&event) {
+                return Some(event);
+            }
+            // Defensive fail-safe: if a second approval somehow races the
+            // cancellation, explicitly deny it rather than waiting for input.
+            if let EngineEvent::ApprovalRequest { approval_id, .. } = event {
+                let _ = self
+                    .op_tx
+                    .send(EngineOp::ApprovalResponse {
+                        approval_id,
+                        allow: false,
+                    })
+                    .await;
+            }
+        }
+        None
+    }
+
+    pub(super) fn chunk(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        update: SessionUpdate,
+    ) -> Result<()> {
+        cx.send_notification(SessionNotification::new(sid.clone(), update))
+    }
+
+    pub(super) fn emit_agent_text(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        text: impl Into<String>,
+    ) -> Result<()> {
+        self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))
+    }
+
+    pub(super) fn next_tool_call_id(&self, prefix: &str) -> String {
+        let n = self.next_call.fetch_add(1, Ordering::Relaxed);
+        format!("lulu-{prefix}-{n}")
+    }
+
+    pub(super) fn emit_tool_text(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        title: impl Into<String>,
+        kind: ToolKind,
+        text: impl Into<String>,
+        status: ToolCallStatus,
+    ) -> Result<()> {
+        let call = ToolCall::new(self.next_tool_call_id("command"), title.into())
+            .kind(kind)
+            .status(status)
+            .content(vec![ToolCallContent::Content(Content::new(
+                ContentBlock::Text(TextContent::new(text.into())),
+            ))]);
+        self.chunk(cx, sid, SessionUpdate::ToolCall(call))
+    }
+
+    /// Ask the client to authorize a tool call. Offers allow/reject (once); lulu
+    /// approval is a boolean, so "always" options aren't offered (they'd behave
+    /// as once and mislead). Returns whether the tool may run.
+    pub(super) async fn request_permission(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        tool_name: &str,
+        args: serde_json::Value,
+        call_id: &str,
+    ) -> Result<bool> {
+        const ALLOW: &str = "allow";
+        // Reference the EXACT tool call the engine is gating (from the
+        // ApprovalRequest event) — the same id we sent in its `tool_call`
+        // update — so the editor's permission UI attaches to the right call.
+        let tool_call = ToolCallUpdate::new(
+            call_id.to_string(),
+            ToolCallUpdateFields::new()
+                .title(tool_name.to_string())
+                .kind(translate::tool_kind(tool_name))
+                .status(ToolCallStatus::Pending)
+                .raw_input(args),
+        );
+        let options = vec![
+            PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
+            PermissionOption::new("reject", "Reject", PermissionOptionKind::RejectOnce),
+        ];
+        let resp = cx
+            .send_request(RequestPermissionRequest::new(
+                sid.clone(),
+                tool_call,
+                options,
+            ))
+            .block_task()
+            .await?;
+        Ok(match resp.outcome {
+            RequestPermissionOutcome::Selected(sel) => sel.option_id.0.as_ref() == ALLOW,
+            // Cancelled or any future outcome variant → fail-safe deny.
+            _ => false,
+        })
+    }
+}
+
+pub(super) fn requested_permission_mode(value: &str, current: Mode) -> Option<Mode> {
+    if value.eq_ignore_ascii_case("cycle") {
+        let index = Mode::ALL
+            .iter()
+            .position(|mode| *mode == current)
+            .unwrap_or(0);
+        Some(Mode::ALL[(index + 1) % Mode::ALL.len()])
+    } else {
+        Mode::parse(value)
+    }
+}
+
+pub(super) enum PermissionResolution {
+    Client(Result<bool>),
+    Terminal(EngineEvent),
+    ChannelClosed,
+}
+
+/// Await the editor's permission decision and the engine terminal stream at
+/// the same time. The engine can terminate independently when `session/cancel`
+/// arrives; waiting only on the client request would otherwise wedge the ACP
+/// prompt until the permission dialog eventually answered.
+pub(super) async fn wait_for_permission_or_terminal(
+    permission: impl std::future::Future<Output = Result<bool>>,
+    rx: &mut mpsc::Receiver<EngineEvent>,
+) -> PermissionResolution {
+    tokio::pin!(permission);
+    loop {
+        tokio::select! {
+            result = &mut permission => return PermissionResolution::Client(result),
+            event = rx.recv() => match event {
+                Some(event) if is_terminal_event(&event) => {
+                    return PermissionResolution::Terminal(event);
+                }
+                Some(event) => {
+                    // The engine is blocked on this approval, so no further
+                    // turn event is expected before a decision. Keep waiting
+                    // rather than abandoning the permission future if a future
+                    // engine implementation emits an informational event here.
+                    tracing::debug!(?event, "ignoring non-terminal engine event during approval");
+                }
+                None => return PermissionResolution::ChannelClosed,
+            }
+        }
+    }
+}
+
+/// Drain the engine continuously, even when the ACP client is issuing only
+/// local commands. State-only events are applied or discarded here; turn
+/// events are forwarded to the prompt consumer. Without this pump, repeated
+/// model/config commands can fill the engine's bounded event channel before a
+/// reply is sent and deadlock both sides.
+pub(super) async fn route_engine_events(
+    mut engine_rx: mpsc::Receiver<EngineEvent>,
+    turn_tx: mpsc::Sender<EngineEvent>,
+    commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
+    active_session: Arc<StdMutex<Option<ActiveSession>>>,
+) {
+    while let Some(event) = engine_rx.recv().await {
+        if turn_tx.is_closed() {
+            break;
+        }
+        match event {
+            EngineEvent::SlashCommandsUpdated {
+                commands: engine_commands,
+            } => {
+                let merged = merge_command_lists(engine_commands);
+                if let Ok(mut known) = commands.lock() {
+                    known.clone_from(&merged);
+                }
+                advertise_live_commands(&active_session, &merged);
+            }
+            event if is_turn_event(&event) => {
+                if turn_tx.send(event).await.is_err() {
+                    break;
+                }
+            }
+            // Context gauges, session persistence, compaction notices, and
+            // session-boundary acknowledgements have no ACP wire equivalent.
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn advertise_live_commands(
+    active_session: &StdMutex<Option<ActiveSession>>,
+    commands: &[SlashCommandSpec],
+) {
+    let active = active_session.lock().ok().and_then(|active| active.clone());
+    let Some(active) = active else {
+        return;
+    };
+    let update = SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(
+        available_commands(commands),
+    ));
+    if let Err(error) = active
+        .client
+        .send_notification(SessionNotification::new(active.id, update))
+    {
+        tracing::warn!(error = %error, "failed to advertise refreshed ACP commands");
+    }
+}
+
+pub(super) fn is_turn_event(event: &EngineEvent) -> bool {
+    matches!(
+        event,
+        EngineEvent::TextDelta { .. }
+            | EngineEvent::ThinkingDelta { .. }
+            | EngineEvent::ToolStart { .. }
+            | EngineEvent::ToolEnd { .. }
+            | EngineEvent::ApprovalRequest { .. }
+            | EngineEvent::Done { .. }
+            | EngineEvent::TurnIdle
+            | EngineEvent::Error { .. }
+    )
+}
+
+pub(super) fn is_terminal_event(event: &EngineEvent) -> bool {
+    matches!(event, EngineEvent::TurnIdle | EngineEvent::Error { .. })
+}

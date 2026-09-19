@@ -1,0 +1,758 @@
+use super::*;
+use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOptions};
+use capabilities_core::{Capability, CapabilitySetting};
+use model::Provider;
+
+const SEARCH_SETTINGS: &[CapabilitySetting] = &[
+    CapabilitySetting::text("api_key", "API key", "", true),
+    CapabilitySetting::positive_integer("max_results", "Max results per search", 10),
+];
+
+struct SearchSettingsCapability;
+
+impl Capability for SearchSettingsCapability {
+    fn name(&self) -> &'static str {
+        "search-test"
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        SEARCH_SETTINGS
+    }
+}
+
+struct PendingPermission {
+    dropped: Arc<AtomicBool>,
+}
+
+impl std::future::Future for PendingPermission {
+    type Output = Result<bool>;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        std::task::Poll::Pending
+    }
+}
+
+impl Drop for PendingPermission {
+    fn drop(&mut self) {
+        self.dropped.store(true, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn bang_shell_command_trims_and_strips_marker() {
+    assert_eq!(bang_shell_command("!pwd", false), Some("pwd"));
+    assert_eq!(bang_shell_command("  !printf hi", false), Some("printf hi"));
+    assert_eq!(bang_shell_command("hello", false), None);
+}
+
+#[test]
+fn capability_setting_rows_use_descriptor_keys_and_hide_secrets() {
+    let mut cfg = Config::default();
+    cfg.set_capability_config_str("search-test", "api_key", "secret");
+    cfg.set_capability_config_str("search-test", "result_limit", "99");
+    cfg.set_capability_config_str("search-test", "max_results", "17");
+
+    let rows = presentation::capability_setting_rows(&cfg, &SearchSettingsCapability);
+    assert_eq!(
+        rows,
+        vec![
+            vec!["API key".to_string(), "set".to_string()],
+            vec!["Max results per search".to_string(), "17".to_string()],
+        ]
+    );
+    assert!(rows.iter().flatten().all(|cell| cell != "secret"));
+    assert!(rows.iter().flatten().all(|cell| cell != "99"));
+}
+
+#[test]
+fn bang_shell_with_images_stays_in_the_model_path() {
+    assert_eq!(
+        bang_shell_command("!describe this image", true),
+        None,
+        "an attached image must keep bang-prefixed text in the model turn"
+    );
+}
+
+#[test]
+fn command_parts_parse_bare_slash_command() {
+    assert_eq!(
+        command_parts("  /status now "),
+        Some(("status".to_string(), "now".to_string()))
+    );
+    assert_eq!(command_parts("/"), None);
+    assert_eq!(command_parts("hello"), None);
+}
+
+#[test]
+fn permission_cycle_matches_the_tui_command() {
+    // The full cycle, in increasing-autonomy order with wrap-around.
+    assert_eq!(
+        requested_permission_mode("cycle", Mode::Default),
+        Some(Mode::Auto)
+    );
+    assert_eq!(
+        requested_permission_mode("cycle", Mode::Auto),
+        Some(Mode::Bypass)
+    );
+    assert_eq!(
+        requested_permission_mode("cycle", Mode::Bypass),
+        Some(Mode::Default)
+    );
+    // The new mode is directly addressable too.
+    assert_eq!(
+        requested_permission_mode("auto", Mode::Default),
+        Some(Mode::Auto)
+    );
+    assert_eq!(
+        requested_permission_mode("default", Mode::Bypass),
+        Some(Mode::Default)
+    );
+}
+
+#[test]
+fn merge_command_lists_adds_acp_local_commands_once() {
+    let merged = merge_command_lists(vec![
+        SlashCommandSpec::new("clear", "Clear"),
+        SlashCommandSpec::new("model", "Engine duplicate"),
+        SlashCommandSpec::new("status", "Status"),
+    ]);
+    let names = merged
+        .iter()
+        .map(|command| command.name.as_str())
+        .collect::<Vec<_>>();
+
+    assert!(names.contains(&"clear"));
+    assert!(names.contains(&"model"));
+    assert!(names.contains(&"permissions"));
+    assert!(names.contains(&"thinking"));
+    assert_eq!(names.iter().filter(|name| **name == "model").count(), 1);
+    let model = merged
+        .iter()
+        .find(|command| command.name == "model")
+        .expect("model command exists");
+    assert_eq!(model.description, "Show or switch the active model");
+    assert_eq!(model.input_hint.as_deref(), Some("provider:model"));
+}
+
+#[test]
+fn command_help_is_sectioned_not_a_table() {
+    let help = format_command_help(&[
+        SlashCommandSpec::new("status", "Status"),
+        SlashCommandSpec::new("model", "Model").input_hint("provider:model"),
+        SlashCommandSpec::new("browser", "Browser"),
+        SlashCommandSpec::new("exa", "Exa"),
+        SlashCommandSpec::new("custom", "Custom"),
+    ]);
+
+    assert!(help.starts_with("**Commands**"));
+    assert!(help.contains("**Common**"));
+    assert!(help.contains("- `/status` - Status"));
+    assert!(help.contains("**Configure**"));
+    assert!(help.contains("`provider:model`"));
+    assert!(help.contains("**Capabilities**"));
+    assert!(help.contains("**Web**"));
+    assert!(help.contains("**Skills**"));
+    assert!(help.contains("**Input**"));
+    assert!(!help.contains("| Command |"));
+}
+
+#[test]
+fn available_commands_expose_hints_and_aliases() {
+    let commands = merge_command_lists(Vec::new());
+    let available = available_commands(&commands);
+
+    let model = available
+        .iter()
+        .find(|command| command.name == "model")
+        .expect("model is advertised");
+    assert!(matches!(
+        model.input,
+        Some(AvailableCommandInput::Unstructured(ref input))
+            if input.hint == "provider:model"
+    ));
+    let quit = available
+        .iter()
+        .find(|command| command.name == "quit")
+        .expect("exit alias is advertised");
+    assert!(quit.description.starts_with("Alias for /exit"));
+}
+
+#[tokio::test]
+async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts() {
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+    );
+    *state.commands.lock().unwrap() = merge_command_lists(Vec::new());
+
+    assert_eq!(
+        state.parse_command("/quit"),
+        Some(("exit".to_string(), String::new()))
+    );
+    assert_eq!(
+        state.parse_command("/duckduckgo"),
+        Some(("ddg".to_string(), String::new()))
+    );
+    assert_eq!(state.parse_command("/tmp/report.pdf"), None);
+    assert_eq!(state.parse_command("/not-a-command explain this"), None);
+    tokio::task::yield_now().await;
+}
+
+#[tokio::test]
+async fn invalid_config_selections_return_protocol_errors_without_engine_ops() {
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some("anthropic:test".parse().unwrap()),
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+    );
+
+    assert!(state
+        .set_config_option("model", "openai:".to_string())
+        .await
+        .is_err());
+    assert!(state
+        .set_config_option("profile", "not-a-profile".to_string())
+        .await
+        .is_err());
+    assert!(state
+        .set_config_option("unknown", "value".to_string())
+        .await
+        .is_err());
+    assert!(matches!(
+        op_rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+}
+
+#[tokio::test]
+async fn unset_model_hides_and_rejects_reasoning_effort() {
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+    );
+
+    assert!(state
+        .config_options()
+        .iter()
+        .all(|option| option.id.0.as_ref() != "effort"));
+    assert!(state
+        .set_config_option("effort", "low".to_string())
+        .await
+        .is_err());
+    assert!(matches!(
+        op_rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+}
+
+#[tokio::test]
+async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
+    let mut cfg = Config::default();
+    let mut provider = config::schema::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), config::ModelSettings::default());
+    provider
+        .models
+        .insert("beta".to_string(), config::ModelSettings::default());
+    cfg.providers.insert(Provider::OpenAi, provider);
+
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(cfg),
+        Arc::new(Config::default()),
+    );
+
+    let option = state
+        .config_options()
+        .into_iter()
+        .find(|option| option.id.0.as_ref() == "model")
+        .expect("multiple configured models advertise a selector");
+    let SessionConfigKind::Select(select) = option.kind else {
+        panic!("model config must be a select option");
+    };
+    let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
+        panic!("model choices must be ungrouped");
+    };
+
+    assert_eq!(select.current_value.0.as_ref(), "");
+    assert_eq!(choices[0].value.0.as_ref(), "");
+    assert_eq!(choices[0].name, "Choose a model…");
+    assert!(choices
+        .iter()
+        .any(|choice| choice.value == select.current_value));
+    assert_eq!(
+        choices
+            .iter()
+            .map(|choice| choice.value.0.as_ref())
+            .collect::<Vec<_>>(),
+        vec!["", "openai:alpha", "openai:beta"]
+    );
+}
+
+#[tokio::test]
+async fn unset_model_with_one_configured_model_still_advertises_selector() {
+    let mut cfg = Config::default();
+    let mut provider = config::schema::ProviderConfig::default();
+    provider
+        .models
+        .insert("only".to_string(), config::ModelSettings::default());
+    cfg.providers.insert(Provider::OpenAi, provider);
+
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(cfg),
+        Arc::new(Config::default()),
+    );
+
+    let option = state
+        .config_options()
+        .into_iter()
+        .find(|option| option.id.0.as_ref() == "model")
+        .expect("an unset model must expose its sole configured choice");
+    let SessionConfigKind::Select(select) = option.kind else {
+        panic!("model config must be a select option");
+    };
+    let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
+        panic!("model choices must be ungrouped");
+    };
+
+    assert_eq!(select.current_value.0.as_ref(), "");
+    assert_eq!(
+        choices
+            .iter()
+            .map(|choice| choice.value.0.as_ref())
+            .collect::<Vec<_>>(),
+        vec!["", "openai:only"]
+    );
+    assert!(choices
+        .iter()
+        .any(|choice| choice.value == select.current_value));
+}
+
+#[tokio::test]
+async fn local_command_failures_are_marked_without_marking_information() {
+    let (op_tx, op_rx) = mpsc::channel(1);
+    drop(op_rx);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+    );
+
+    let (profile_info, _) = state.profile_command("").await;
+    let (profile_error, _) = state.profile_command("not-a-profile").await;
+    let (profile_failure, _) = state
+        .profile_command(capability_profile::Profile::ALL[0].as_str())
+        .await;
+    assert!(!profile_info.starts_with('⚠'));
+    assert!(profile_error.starts_with("⚠ Unknown profile"));
+    assert!(profile_failure.starts_with("⚠ Profile change failed"));
+
+    assert!(!state.model_command("").await.starts_with('⚠'));
+    assert!(state
+        .model_command("openai:test")
+        .await
+        .starts_with("⚠ Model switch failed"));
+
+    assert!(!state.permissions_command("").await.starts_with('⚠'));
+    assert!(state
+        .permissions_command("unsafe")
+        .await
+        .starts_with("⚠ Unknown permission mode"));
+
+    assert!(state
+        .thinking_command("")
+        .await
+        .starts_with("⚠ Assign a model"));
+    *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
+    assert!(!state.thinking_command("").await.starts_with('⚠'));
+    assert!(state
+        .thinking_command("impossible")
+        .await
+        .starts_with("⚠ Unknown thinking effort"));
+    assert!(state
+        .thinking_command("low")
+        .await
+        .starts_with("⚠ Thinking change failed"));
+
+    assert!(state.session_command("load").await.starts_with("⚠ Usage:"));
+    assert!(state
+        .session_command("load missing")
+        .await
+        .starts_with("⚠ Session load failed"));
+    assert!(state
+        .session_command("delete")
+        .await
+        .starts_with("⚠ Usage:"));
+    assert!(state
+        .session_command("unknown")
+        .await
+        .starts_with("⚠ Unknown session subcommand"));
+}
+
+#[tokio::test]
+async fn event_router_drains_state_updates_and_refreshes_commands() {
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (event_tx, event_rx) = mpsc::channel(8);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+    );
+
+    // More state events than the source channel can hold proves the pump
+    // runs independently of a model chat consumer.
+    for used_tokens in 0..32 {
+        event_tx
+            .send(EngineEvent::ContextUsage {
+                used_tokens,
+                window_tokens: 100,
+            })
+            .await
+            .unwrap();
+    }
+    event_tx
+        .send(EngineEvent::SlashCommandsUpdated {
+            commands: vec![SlashCommandSpec::new("fresh-skill", "Fresh skill")],
+        })
+        .await
+        .unwrap();
+    event_tx
+        .send(EngineEvent::TextDelta {
+            data: "turn marker".to_string(),
+        })
+        .await
+        .unwrap();
+
+    let event = tokio::time::timeout(Duration::from_secs(2), async {
+        state.turn.lock().await.recv().await
+    })
+    .await
+    .expect("turn event should not be blocked behind state updates")
+    .expect("turn router should stay open");
+    assert!(matches!(
+        event,
+        EngineEvent::TextDelta { ref data } if data == "turn marker"
+    ));
+    assert_eq!(
+        state.parse_command("/fresh-skill details"),
+        Some(("fresh-skill".to_string(), "details".to_string()))
+    );
+}
+
+#[tokio::test]
+async fn engine_cancel_interrupts_and_drops_an_outstanding_permission_request() {
+    let (event_tx, mut event_rx) = mpsc::channel(1);
+    event_tx
+        .send(EngineEvent::Error {
+            source: EngineErrorSource::Cancel,
+            message: "cancelled".to_string(),
+        })
+        .await
+        .unwrap();
+    let dropped = Arc::new(AtomicBool::new(false));
+
+    let resolution = wait_for_permission_or_terminal(
+        PendingPermission {
+            dropped: Arc::clone(&dropped),
+        },
+        &mut event_rx,
+    )
+    .await;
+
+    assert!(matches!(
+        resolution,
+        PermissionResolution::Terminal(EngineEvent::Error {
+            source: EngineErrorSource::Cancel,
+            ..
+        })
+    ));
+    assert!(
+        dropped.load(Ordering::SeqCst),
+        "dropping the ACP request future auto-cancels the client permission dialog"
+    );
+}
+
+#[tokio::test]
+async fn permission_failure_cancels_the_engine_and_drains_its_terminal_event() {
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+    );
+    let drain_state = Arc::clone(&state);
+    let drain = tokio::spawn(async move {
+        let mut rx = drain_state.turn.lock().await;
+        drain_state.cancel_and_drain_turn(&mut rx).await
+    });
+
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), op_rx.recv())
+            .await
+            .expect("cancel op should not hang"),
+        Some(EngineOp::Cancel)
+    ));
+    event_tx
+        .send(EngineEvent::Error {
+            source: EngineErrorSource::Cancel,
+            message: "cancelled".to_string(),
+        })
+        .await
+        .unwrap();
+
+    let terminal = tokio::time::timeout(Duration::from_secs(2), drain)
+        .await
+        .expect("terminal drain should not hang")
+        .expect("drain task should not panic");
+    assert!(matches!(
+        terminal,
+        Some(EngineEvent::Error {
+            source: EngineErrorSource::Cancel,
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
+async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
+    // Build a real SDK connection, then close its peer and drive one send
+    // through the connection actor. Subsequent session notifications fail
+    // synchronously, matching an editor disconnect during a live stream.
+    let (transport, peer) = agent_client_protocol::Channel::duplex();
+    let (connection_tx, connection_rx) = oneshot::channel();
+    let connection = tokio::spawn(async move {
+        Agent
+            .builder()
+            .connect_with(transport, async move |cx| {
+                let _ = connection_tx.send(cx.clone());
+                std::future::pending::<Result<()>>().await
+            })
+            .await
+    });
+    let cx = tokio::time::timeout(Duration::from_secs(2), connection_rx)
+        .await
+        .expect("connection should start")
+        .expect("connection should be published");
+    drop(peer);
+    let _ = cx.send_notification(SessionNotification::new(
+        SessionId::from("disconnect-probe"),
+        SessionUpdate::AgentMessageChunk(text_chunk("probe")),
+    ));
+    let connection_result = tokio::time::timeout(Duration::from_secs(2), connection)
+        .await
+        .expect("closed connection should settle")
+        .expect("connection task should not panic");
+    assert!(connection_result.is_err());
+
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (event_tx, event_rx) = mpsc::channel(4);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+    );
+    let failed_state = Arc::clone(&state);
+    let failed = tokio::spawn(async move {
+        let mut rx = failed_state.turn.lock().await;
+        failed_state
+            .chunk_or_cancel_turn(
+                &cx,
+                &SessionId::from("lulu-test"),
+                SessionUpdate::AgentThoughtChunk(text_chunk("still working")),
+                &mut rx,
+            )
+            .await
+    });
+
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), op_rx.recv())
+            .await
+            .expect("notification failure should send cancel"),
+        Some(EngineOp::Cancel)
+    ));
+    // Done is output completion only. The failure path must continue
+    // draining until the engine's true TurnIdle boundary.
+    event_tx
+        .send(EngineEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        })
+        .await
+        .unwrap();
+    event_tx.send(EngineEvent::TurnIdle).await.unwrap();
+
+    let failure = tokio::time::timeout(Duration::from_secs(2), failed)
+        .await
+        .expect("failure drain should not hang")
+        .expect("failure task should not panic");
+    assert!(failure.is_err());
+    assert!(matches!(
+        state.turn.lock().await.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+}
+
+#[test]
+fn output_done_is_not_the_engine_idle_boundary() {
+    let done = EngineEvent::Done {
+        input_tokens: 1,
+        output_tokens: 1,
+    };
+    assert!(is_turn_event(&done));
+    assert!(!is_terminal_event(&done));
+    assert!(is_turn_event(&EngineEvent::TurnIdle));
+    assert!(is_terminal_event(&EngineEvent::TurnIdle));
+}
+
+#[test]
+fn argument_parts_accept_general_whitespace() {
+    assert_eq!(
+        argument_parts("LOAD\t session-id "),
+        ("load".to_string(), "session-id".to_string())
+    );
+}
+
+#[tokio::test]
+async fn local_shell_executes_directly() {
+    let output = run_local_shell("printf acp-bang").await;
+    assert_eq!(output.text, "acp-bang");
+    assert!(output.success);
+}
+
+#[tokio::test]
+async fn local_shell_marks_nonzero_as_failed() {
+    let output = run_local_shell("exit 7").await;
+    assert_eq!(
+        output.text,
+        "Command exited with status 7 and produced no output."
+    );
+    assert!(!output.success);
+}
+
+/// Zed renders config options in place of `modes` once an agent provides
+/// any, so the permission mode is an option too, and every option carries
+/// the category the editor places it by. A single configured model is still
+/// shown: the picker is where a user looks to see what is answering.
+#[tokio::test]
+async fn config_options_carry_mode_model_and_effort_with_categories() {
+    use crate::SessionConfigOptionCategory as Category;
+    let mut cfg = Config::default();
+    let mut provider = config::schema::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), config::ModelSettings::default());
+    cfg.providers.insert(Provider::OpenAi, provider);
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some("openai:alpha".parse().unwrap()),
+        Arc::new(cfg),
+        Arc::new(Config::default()),
+    );
+    let options = state.config_options();
+    let ids: Vec<&str> = options.iter().map(|o| o.id.0.as_ref()).collect();
+    assert_eq!(ids, ["mode", "model", "effort", "profile"]);
+    let category = |id: &str| {
+        options
+            .iter()
+            .find(|o| o.id.0.as_ref() == id)
+            .and_then(|o| o.category.clone())
+    };
+    assert_eq!(category("mode"), Some(Category::Mode));
+    assert_eq!(category("model"), Some(Category::Model));
+    assert_eq!(category("effort"), Some(Category::ThoughtLevel));
+    assert_eq!(category("profile"), None);
+    let SessionConfigKind::Select(mode) = options[0].kind.clone() else {
+        panic!("mode is a select");
+    };
+    assert_eq!(mode.current_value.0.as_ref(), get_mode().as_str());
+    assert!(state
+        .set_config_option("mode", "not-a-mode".to_string())
+        .await
+        .is_err());
+}
+
+/// The picker lists what the endpoint offers, not only the config's entries:
+/// the live list, the configured models and the selection merge, deduped.
+#[tokio::test]
+async fn the_model_picker_merges_the_live_list_with_the_config() {
+    let mut cfg = Config::default();
+    let mut provider = config::schema::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), config::ModelSettings::default());
+    cfg.providers.insert(Provider::OpenAi, provider);
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some("openai:alpha".parse().unwrap()),
+        Arc::new(cfg),
+        Arc::new(Config::default()),
+    );
+    state.set_live_models(
+        Provider::OpenAi,
+        vec![
+            "qwen3:latest".to_string(),
+            "alpha".to_string(),
+            "beta".to_string(),
+        ],
+    );
+    let option = state
+        .config_options()
+        .into_iter()
+        .find(|option| option.id.0.as_ref() == "model")
+        .expect("model option");
+    let SessionConfigKind::Select(select) = option.kind else {
+        panic!("model config must be a select option");
+    };
+    let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
+        panic!("model choices must be ungrouped");
+    };
+    let values: Vec<&str> = choices.iter().map(|c| c.value.0.as_ref()).collect();
+    assert_eq!(
+        values,
+        ["openai:alpha", "openai:beta", "openai:qwen3:latest"]
+    );
+    assert_eq!(select.current_value.0.as_ref(), "openai:alpha");
+}

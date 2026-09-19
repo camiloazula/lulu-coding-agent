@@ -1,0 +1,133 @@
+use crate::schema::{CapabilityEntry, Config, LoggerSettings, ProviderConfig, TelemetrySettings};
+use model::Provider;
+use std::collections::{BTreeMap, HashMap};
+
+/// Append `text` as a new block to an optional instructions buffer,
+/// seeding it when empty and inserting a blank-line separator when it
+/// already holds content. No-op for empty `text` so missing files don't
+/// leave stray separators.
+pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    match dst {
+        Some(existing) => {
+            existing.push_str("\n\n");
+            existing.push_str(text);
+        }
+        None => *dst = Some(text.to_string()),
+    }
+}
+
+pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
+    let Config {
+        model,
+        profile,
+        providers,
+        logger,
+        telemetry,
+        capabilities_active,
+        capabilities,
+        capability_slots,
+        instructions,
+        system_prompt,
+    } = overlay;
+
+    // Scalars: overlay wins if set.
+    if model.is_some() {
+        base.model = model;
+    }
+    if profile.is_some() {
+        base.profile = profile;
+    }
+    if system_prompt.is_some() {
+        base.system_prompt = system_prompt;
+    }
+
+    merge_providers(&mut base, providers);
+    merge_capabilities(&mut base, capabilities);
+
+    if let Some(extra) = instructions {
+        append_instructions(&mut base.instructions, &extra);
+    }
+
+    merge_runtime_flags(
+        &mut base,
+        logger,
+        telemetry,
+        capabilities_active,
+        capability_slots,
+    );
+    base
+}
+
+fn merge_providers(base: &mut Config, overlay: BTreeMap<Provider, ProviderConfig>) {
+    // Overlay scalars win when set; model settings are field-merged per model
+    // so tweaking one model does not drop the base's other configured models.
+    for (name, ov) in overlay {
+        let entry = base.providers.entry(name).or_default();
+        if ov.api_key.is_some() {
+            entry.api_key = ov.api_key;
+        }
+        if ov.base_url.is_some() {
+            entry.base_url = ov.base_url;
+        }
+        if ov.constrain_tools.is_some() {
+            entry.constrain_tools = ov.constrain_tools;
+        }
+        if ov.extra_body.is_some() {
+            entry.extra_body = ov.extra_body;
+        }
+        for (model, settings) in ov.models {
+            entry.models.entry(model).or_default().merge_from(settings);
+        }
+    }
+}
+
+fn merge_capabilities(base: &mut Config, overlay: HashMap<String, CapabilityEntry>) {
+    // A shallow insert replaced the whole entry, so overlays that only restated
+    // `enabled` wiped persisted configuration such as permission mode.
+    for (name, entry) in overlay {
+        if let Some(existing) = base.capabilities.get_mut(&name) {
+            existing.enabled = entry.enabled;
+            existing.configurations.extend(entry.configurations);
+        } else {
+            base.capabilities.insert(name, entry);
+        }
+    }
+}
+
+fn merge_runtime_flags(
+    base: &mut Config,
+    logger: LoggerSettings,
+    telemetry: TelemetrySettings,
+    capabilities_active: Option<bool>,
+    capability_slots: HashMap<String, String>,
+) {
+    // These sub-fields are `Option`, so presence means "the overlay intended
+    // this value" even when that value equals the effective default.
+    if logger.enabled.is_some() {
+        base.logger.enabled = logger.enabled;
+    }
+    if logger.level.is_some() {
+        base.logger.level = logger.level;
+    }
+    if telemetry.enabled.is_some() {
+        base.telemetry.enabled = telemetry.enabled;
+    }
+    if telemetry.endpoint.is_some() {
+        base.telemetry.endpoint = telemetry.endpoint;
+    }
+    if telemetry.experiment_id.is_some() {
+        base.telemetry.experiment_id = telemetry.experiment_id;
+    }
+    if telemetry.capture_payloads.is_some() {
+        base.telemetry.capture_payloads = telemetry.capture_payloads;
+    }
+    if capabilities_active.is_some() {
+        base.capabilities_active = capabilities_active;
+    }
+    for (slot, name) in capability_slots {
+        base.capability_slots.insert(slot, name);
+    }
+}

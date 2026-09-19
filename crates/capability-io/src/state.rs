@@ -1,0 +1,432 @@
+//! Internal sandbox state + OS operations.
+//!
+//! `Inner` holds immutable workspace roots plus the actual filesystem/shell
+//! methods. Lives behind an `Arc` in `LocalIo` so the tool closures the agent
+//! invokes can capture it cheaply. Mutable per-session state, such as bash cwd,
+//! is stored on `CapabilityContext::session_state`.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use capabilities_core::process::{read_capped, MAX_STREAM_BYTES};
+use capabilities_core::CapabilityContext;
+
+pub(crate) const CWD_MARKER: &str = "__LULU_CWD__:";
+const STATE_OWNER: &str = "io-local";
+const BASH_CWD_KEY: &str = "bash-cwd";
+
+/// Largest file `read` returns whole when no line range is given. Above it
+/// the tool asks for a range instead of loading the file, so the check is
+/// made on the file's size before any byte is read.
+pub(crate) const MAX_UNRANGED_READ_BYTES: u64 = 1_000_000;
+
+/// Hard ceiling on the bytes any single file read buffers, ranged reads and
+/// `edit`/`write` pre-reads included. A ranged read still needs the whole
+/// file to count lines; this keeps "the whole file" bounded.
+pub(crate) const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+
+const PROCESS_REAP_TIMEOUT: Duration = Duration::from_secs(2);
+
+async fn terminate_and_reap(child: &mut tokio::process::Child, process_group_id: Option<i32>) {
+    #[cfg(unix)]
+    if let Some(process_group_id) = process_group_id {
+        let _ = nix::sys::signal::killpg(
+            nix::unistd::Pid::from_raw(process_group_id),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+    }
+    #[cfg(not(unix))]
+    let _ = process_group_id;
+
+    // The group signal handles descendants; this is the direct-child fallback
+    // and explicit reap. `kill_on_drop` remains a final guard if reaping itself
+    // cannot complete within the cleanup bound.
+    let _ = child.start_kill();
+    let _ = tokio::time::timeout(PROCESS_REAP_TIMEOUT, child.wait()).await;
+}
+
+pub(crate) struct Inner {
+    /// Absolute, frozen-per-session workspace roots. First entry is the
+    /// primary root that relative paths resolve against.
+    pub(crate) workspace: Vec<PathBuf>,
+}
+
+#[derive(Debug)]
+pub(crate) enum ReadOutput {
+    File(Vec<u8>),
+    Dir(Vec<String>),
+    /// A regular file larger than the caller's byte limit; carries its size.
+    /// Nothing was read.
+    TooLarge(u64),
+}
+
+#[derive(Debug)]
+pub(crate) struct BashOutput {
+    pub(crate) exit_code: i32,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SandboxError {
+    #[error("not found")]
+    NotFound,
+    #[error("path is a directory")]
+    IsDir,
+    #[error("file is too large ({0} bytes)")]
+    TooLarge(u64),
+    #[error("pattern matches {0} times — disambiguate")]
+    Ambiguous(usize),
+    #[error("pattern not found in file")]
+    PatternNotFound,
+    #[error("timeout after {0:?}")]
+    Timeout(Duration),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("utf-8: {0}")]
+    Utf8(#[from] std::string::FromUtf8Error),
+}
+
+/// The byte span of `old` in `text` when it occurs exactly once.
+///
+/// An exact match wins. Failing that, both sides are compared with all
+/// whitespace removed: a model that re-types a method chain on one line
+/// (`.min().unwrap_or(0)`) still finds the two-line original, and the span it
+/// gets back is the original text, so the replacement lands where the model
+/// meant it. Ambiguity and absence are reported the same way in both modes.
+pub(crate) fn locate_unique(text: &str, old: &str) -> SandboxResult<(usize, usize)> {
+    match text
+        .match_indices(old)
+        .map(|(at, _)| at)
+        .collect::<Vec<_>>()[..]
+    {
+        [] => {}
+        [at] => return Ok((at, at + old.len())),
+        ref many => return Err(SandboxError::Ambiguous(many.len())),
+    }
+    let (dense, offsets) = strip_whitespace(text);
+    let needle = strip_whitespace(old).0;
+    if needle.is_empty() {
+        return Err(SandboxError::PatternNotFound);
+    }
+    let hits: Vec<usize> = dense.match_indices(&needle).map(|(at, _)| at).collect();
+    match hits[..] {
+        [] => Err(SandboxError::PatternNotFound),
+        [at] => {
+            let start = offsets[at];
+            let last = offsets[at + needle.len() - 1];
+            Ok((start, last + char_len_at(text, last)))
+        }
+        ref many => Err(SandboxError::Ambiguous(many.len())),
+    }
+}
+
+/// `text` without any whitespace, plus, for every byte of the result, the
+/// byte offset in `text` of the character it came from.
+fn strip_whitespace(text: &str) -> (String, Vec<usize>) {
+    let mut dense = String::with_capacity(text.len());
+    let mut offsets = Vec::with_capacity(text.len());
+    for (at, ch) in text.char_indices() {
+        if !ch.is_whitespace() {
+            dense.push(ch);
+            for _ in 0..ch.len_utf8() {
+                offsets.push(at);
+            }
+        }
+    }
+    (dense, offsets)
+}
+
+fn char_len_at(text: &str, at: usize) -> usize {
+    text[at..].chars().next().map_or(1, char::len_utf8)
+}
+
+pub(crate) type SandboxResult<T> = Result<T, SandboxError>;
+
+impl Inner {
+    /// Apply the workspace-relative resolution rule: absolute paths
+    /// stay absolute, relative paths join against `workspace[0]`.
+    /// Lexical `..` / `.` normalization in both cases.
+    pub(crate) fn resolve(&self, path: &Path) -> PathBuf {
+        let abs = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.workspace[0].join(path)
+        };
+        capabilities_core::workspace_fs::normalize_absolute(&abs)
+    }
+
+    /// Read a file (at most `max_bytes`; larger files come back as
+    /// [`ReadOutput::TooLarge`] without being read) or list a directory.
+    pub(crate) async fn read(&self, path: &Path, max_bytes: u64) -> SandboxResult<ReadOutput> {
+        let p = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_existing(&self.workspace, Some(&p))
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    SandboxError::NotFound
+                } else {
+                    SandboxError::Io(error)
+                }
+            })?;
+        let metadata = capabilities_core::workspace_fs::metadata_nofollow(&resolved.path, "io")?;
+        let path = resolved.path;
+        tokio::task::spawn_blocking(move || {
+            if metadata.is_dir() {
+                let options = capabilities_core::workspace_fs::WalkOptions {
+                    max_depth: Some(1),
+                    standard_filters: false,
+                    include_hidden: true,
+                    ..capabilities_core::workspace_fs::WalkOptions::default()
+                };
+                let mut entries = capabilities_core::workspace_fs::walk_nofollow(&path, &options)?
+                    .filter_map(Result::ok)
+                    .filter(|entry| !entry.relative.as_os_str().is_empty())
+                    .map(|entry| {
+                        let name = entry
+                            .path
+                            .file_name()
+                            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                        if entry.kind == capabilities_core::workspace_fs::WalkEntryKind::Directory {
+                            format!("{name}/")
+                        } else {
+                            name
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                entries.sort();
+                Ok(ReadOutput::Dir(entries))
+            } else if metadata.is_file() {
+                use std::io::Read as _;
+                // Size first, then a bounded read: the file may grow between
+                // the two, so the read takes one byte past the limit and
+                // treats overshoot the same as an oversized size.
+                if metadata.len() > max_bytes {
+                    return Ok(ReadOutput::TooLarge(metadata.len()));
+                }
+                let file = capabilities_core::workspace_fs::open_nofollow(
+                    &path, true, false, false, false,
+                )?;
+                let mut bytes = Vec::new();
+                file.take(max_bytes.saturating_add(1))
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > max_bytes {
+                    return Ok(ReadOutput::TooLarge(bytes.len() as u64));
+                }
+                Ok(ReadOutput::File(bytes))
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "workspace target is neither a regular file nor a directory",
+                ))
+            }
+        })
+        .await
+        .map_err(|error| SandboxError::Io(std::io::Error::other(error.to_string())))?
+        .map_err(SandboxError::Io)
+    }
+
+    /// Whether an existing directory the shell reported as its cwd lies under
+    /// one of the workspace roots. Both sides are compared in canonical form:
+    /// the shell reports the real path (`/private/var/...` for a macOS temp
+    /// dir), which a lexical check against a non-canonical root would miss.
+    fn contains_dir(&self, dir: &Path) -> bool {
+        let Ok(canonical) = dir.canonicalize() else {
+            return false;
+        };
+        let roots: Vec<PathBuf> = self
+            .workspace
+            .iter()
+            .filter_map(|root| root.canonicalize().ok())
+            .collect();
+        capabilities_core::workspace_fs::workspace_root_for(&roots, &canonical).is_ok()
+    }
+
+    pub(crate) async fn write(&self, path: &Path, content: &[u8]) -> SandboxResult<()> {
+        let p = self.resolve(path);
+        let resolved =
+            capabilities_core::workspace_fs::resolve_workspace_candidate(&self.workspace, &p)?;
+        let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
+            SandboxError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "workspace target has no containing root",
+            ))
+        })?;
+        let root = resolved.root;
+        let relative = relative.to_path_buf();
+        let content = content.to_vec();
+        tokio::task::spawn_blocking(move || {
+            capabilities_core::workspace_fs::write_workspace_file_atomic_nofollow(
+                &root, &relative, &content, "io",
+            )
+        })
+        .await
+        .map_err(|error| SandboxError::Io(std::io::Error::other(error.to_string())))??;
+        Ok(())
+    }
+
+    pub(crate) async fn edit(&self, path: &Path, old: &str, new: &str) -> SandboxResult<()> {
+        let bytes = match self.read(path, MAX_FILE_BYTES).await? {
+            ReadOutput::File(b) => b,
+            ReadOutput::Dir(_) => return Err(SandboxError::IsDir),
+            ReadOutput::TooLarge(size) => return Err(SandboxError::TooLarge(size)),
+        };
+        let text = String::from_utf8(bytes)?;
+        let (start, end) = locate_unique(&text, old)?;
+        let mut new_text = String::with_capacity(text.len() + new.len());
+        new_text.push_str(&text[..start]);
+        new_text.push_str(new);
+        new_text.push_str(&text[end..]);
+        self.write(path, new_text.as_bytes()).await
+    }
+
+    pub(crate) async fn bash(
+        &self,
+        ctx: &CapabilityContext,
+        command: &str,
+        timeout: Duration,
+    ) -> SandboxResult<BashOutput> {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+        let bash_cwd = ctx
+            .session_state
+            .get_or_insert_with(STATE_OWNER, BASH_CWD_KEY, || {
+                Mutex::new(self.workspace[0].clone())
+            });
+        let cwd = bash_cwd
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+
+        let wrapped = format!(
+            "{command}\n__rc__=$?\nprintf \"\\n{CWD_MARKER}%s\\n\" \"$(pwd)\"\nexit $__rc__"
+        );
+
+        let mut cmd = tokio::process::Command::new(&shell);
+        cmd.arg("-c")
+            .arg(&wrapped)
+            .current_dir(&cwd)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            // If this future is dropped (e.g. the whole turn is cancelled),
+            // reap the shell instead of orphaning it.
+            .kill_on_drop(true);
+        // The child inherits lulu's environment for PATH, HOME, locale and
+        // the like — but not the provider/search credentials, which a
+        // model-written `env` or `printenv` would otherwise read straight
+        // back into the transcript.
+        for variable in config::SECRET_ENV_VARS {
+            cmd.env_remove(variable);
+        }
+        // Put the shell in its own process group so a timeout can signal the
+        // entire tree — backgrounded children included — not just the shell.
+        // unix-only: on non-unix targets there is no process-group kill, so a
+        // timeout only `kill_on_drop`s the shell itself — any of its
+        // background children (`cmd &`) survive the timeout. No Windows Job
+        // Object equivalent is implemented; this is a known gap there.
+        #[cfg(unix)]
+        cmd.process_group(0);
+
+        let mut child = cmd.spawn().map_err(SandboxError::Io)?;
+        let process_group_id = child.id().and_then(|id| i32::try_from(id).ok());
+        // Read stdout/stderr ourselves (capped — see `read_capped`) instead
+        // of `wait_with_output`, which buffers both streams with no size
+        // bound; only `timeout` below would otherwise guard memory. `take()`
+        // cannot be `None`: stdout/stderr were both just set to `piped()`
+        // above, and tokio always populates the matching `Child` field for a
+        // successful spawn with that Stdio kind.
+        #[allow(
+            clippy::expect_used,
+            reason = "stdout/stderr are unconditionally piped() above, so Child always has both for a successful spawn"
+        )]
+        let stdout_pipe = child.stdout.take().expect("stdout is piped");
+        #[allow(
+            clippy::expect_used,
+            reason = "stdout/stderr are unconditionally piped() above, so Child always has both for a successful spawn"
+        )]
+        let stderr_pipe = child.stderr.take().expect("stderr is piped");
+
+        // Drain both pipes while waiting for the child. Waiting for EOF first
+        // can deadlock when a process is blocked on a full pipe. `wait` only
+        // borrows the child, so dropping this future at the timeout boundary
+        // releases the borrow and leaves the handle available for cleanup.
+        // Boxing keeps the two 8 KiB read buffers out of `bash()`'s main
+        // future, so callers do not pay that stack cost while doing other work.
+        let wait = child.wait();
+        let run = Box::pin(async move {
+            let (status, stdout, stderr) = tokio::join!(
+                wait,
+                read_capped(stdout_pipe, MAX_STREAM_BYTES),
+                read_capped(stderr_pipe, MAX_STREAM_BYTES),
+            );
+            status.map(|status| (status, stdout, stderr))
+        });
+
+        let (status, stdout_bytes, stderr_bytes) = match tokio::time::timeout(timeout, run).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) => {
+                terminate_and_reap(&mut child, process_group_id).await;
+                return Err(SandboxError::Io(error));
+            }
+            Err(_) => {
+                // Kill the whole group first so background children holding a
+                // pipe cannot survive their shell. Keep the direct child
+                // handle outside the timed future, then explicitly kill and
+                // reap it instead of relying on drop order.
+                terminate_and_reap(&mut child, process_group_id).await;
+                return Err(SandboxError::Timeout(timeout));
+            }
+        };
+
+        let stdout_raw = String::from_utf8_lossy(&stdout_bytes).into_owned();
+        let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
+
+        let mut stdout_lines: Vec<&str> = Vec::new();
+        for line in stdout_raw.lines() {
+            if let Some(new_dir) = line.strip_prefix(CWD_MARKER) {
+                // A `cd` that left the workspace is not remembered: the next
+                // command starts where the previous one did. Files elsewhere
+                // stay reachable by absolute path within that one command,
+                // but the shell's home cannot drift outside the roots.
+                let new_path = PathBuf::from(new_dir.trim());
+                if self.contains_dir(&new_path) {
+                    *bash_cwd.lock().unwrap_or_else(PoisonError::into_inner) = new_path;
+                }
+            } else {
+                stdout_lines.push(line);
+            }
+        }
+        let stdout = stdout_lines.join("\n");
+
+        Ok(BashOutput {
+            exit_code: status.code().unwrap_or(-1),
+            stdout,
+            stderr,
+        })
+    }
+}
+
+/// Lexical `..` / `.` normalization. Does NOT require the path to
+/// exist (no `canonicalize`). Symlinks are NOT followed.
+#[cfg(test)]
+pub(crate) fn normalize_path(path: &Path) -> PathBuf {
+    capabilities_core::workspace_fs::normalize_absolute(path)
+}
+
+/// Summarize a [`SandboxError`] into a short, stable code for the tool
+/// response. Shared by every filesystem/shell adapter.
+pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
+    match e {
+        SandboxError::NotFound => "file not found",
+        SandboxError::IsDir => "path is a directory",
+        SandboxError::TooLarge(_) => "file too large",
+        SandboxError::Ambiguous(_) => "ambiguous match",
+        SandboxError::PatternNotFound => "pattern not found",
+        SandboxError::Timeout(_) => "timeout",
+        SandboxError::Io(_) => "io error",
+        SandboxError::Utf8(_) => "utf-8 decode error",
+    }
+}
+
+#[cfg(test)]
+mod tests;

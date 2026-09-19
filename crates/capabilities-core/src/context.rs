@@ -1,0 +1,180 @@
+//! Runtime state passed to capability tools, commands, and hooks.
+
+use crate::{DeniedApproval, SessionState};
+use model::{ApprovalProvider, Model, Provider, StopReason, Usage};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Run-scoped registry for asynchronous cleanup that has to be spawned from a
+/// synchronous `Drop` path. The engine retains a clone and awaits every
+/// registered completion before it tears down capability resources.
+#[derive(Clone, Default)]
+pub struct AsyncCleanupTracker {
+    state: Arc<AsyncCleanupState>,
+}
+
+struct AsyncCleanupState {
+    active: Mutex<usize>,
+    changed: tokio::sync::watch::Sender<usize>,
+}
+
+impl Default for AsyncCleanupState {
+    fn default() -> Self {
+        let (changed, _receiver) = tokio::sync::watch::channel(0);
+        Self {
+            active: Mutex::new(0),
+            changed,
+        }
+    }
+}
+
+struct CleanupCompletion(Arc<AsyncCleanupState>);
+
+impl Drop for CleanupCompletion {
+    fn drop(&mut self) {
+        let mut active = self.0.active.lock().unwrap_or_else(PoisonError::into_inner);
+        *active = active.saturating_sub(1);
+        self.0.changed.send_replace(*active);
+    }
+}
+
+impl AsyncCleanupTracker {
+    pub fn spawn(&self, cleanup: impl std::future::Future<Output = ()> + Send + 'static) {
+        let mut active = self
+            .state
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *active = active.saturating_add(1);
+        self.state.changed.send_replace(*active);
+        drop(active);
+
+        let completion = CleanupCompletion(self.state.clone());
+        tokio::spawn(async move {
+            // The guard reports completion on normal return, panic, or task
+            // cancellation without transferring wait ownership to a waiter.
+            let _completion = completion;
+            cleanup.await;
+        });
+    }
+
+    pub async fn wait(&self) {
+        let mut changed = self.state.changed.subscribe();
+        loop {
+            if *changed.borrow_and_update() == 0 {
+                return;
+            }
+            if changed.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// Live run state threaded to every capability tool/slash handler and lifecycle
+/// hook. Cheap to clone (the run loop clones it once per tool dispatch). The
+/// always-present run-scoped fields are owned/`Arc`; per-call details
+/// (tool name, args, `read_only`) are passed as hook *parameters* rather than
+/// stored here, so the struct needs no lifetime and the
+/// `Tool<CapabilityContext>` / `Agent<CapabilityContext, _>` call sites are
+/// unchanged.
+#[derive(Clone)]
+pub struct CapabilityContext {
+    /// Stable identity of the active conversation/session. Empty only for
+    /// detached, out-of-turn contexts.
+    pub session_id: Arc<str>,
+    /// Unique identity for the active agent run. Empty only for detached,
+    /// out-of-turn contexts.
+    pub run_id: Arc<str>,
+    /// The active model's name. A BARE name (no `provider:` prefix) — and one
+    /// that may itself contain a colon, as local-server model ids routinely do
+    /// (`qwen2.5-14b-instruct-generic-gpu:4`). Never parse a provider out of
+    /// this; use [`Self::provider`], which the model reports authoritatively.
+    pub model_name: Arc<str>,
+    /// The provider serving this run, as reported by the model itself
+    /// (`Model::system`) rather than guessed from [`Self::model_name`].
+    /// `None` only when the provider is unknown — an out-of-turn/detached
+    /// context, or an out-of-tree model whose `system()` isn't a lulu provider.
+    /// A capability that keys per-provider state off this must do nothing when
+    /// it is `None` rather than assume a default.
+    pub provider: Option<Provider>,
+    /// The live inference client for this run — the SAME handle the agent
+    /// sends its requests through (instrumented, settings-resolved), for
+    /// capabilities that need an auxiliary model call of their own (the
+    /// permission gate's `auto` classifier). A raw completion client: calling
+    /// it runs no tools and re-enters no agent loop. `None` for detached and
+    /// dry-run contexts — a capability must degrade (for the permission gate,
+    /// degrade to ASKING), never buffer work until a model appears.
+    pub model: Option<Arc<dyn Model>>,
+    /// The effective context window (tokens) for this run — the model's window
+    /// (which already incorporates its per-model `context_window` config). `0`
+    /// when the window is unknown, including detached/out-of-turn contexts.
+    pub context_window: usize,
+    /// Cumulative token usage so far this run (a snapshot, refreshed per fire).
+    pub usage: Usage,
+    /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
+    pub step: u32,
+    /// Why the model's most recent generation stopped, when known. Only
+    /// populated for [`crate::Capability::before_finish`] (the one hook that fires
+    /// after a generation completes); `None` everywhere else and out-of-turn.
+    /// `Some(StopReason::MaxTokens)` lets a grounding/abstention validator tell a
+    /// truncated, likely-incomplete answer from a natural stop before trusting
+    /// (or bouncing) it.
+    pub stop_reason: Option<StopReason>,
+    /// The interactive "ask the user" channel a gate delegates to when it needs
+    /// confirmation. Defaults to a fail-safe [`DeniedApproval`] until a real
+    /// provider is injected.
+    pub approval: Arc<dyn ApprovalProvider>,
+    /// The id of the tool call currently being gated, set by the run loop for
+    /// the `before_tool*` phases so an approval gate can name the exact call it
+    /// is authorizing (e.g. to correlate an ACP `session/request_permission`
+    /// with its `tool_call`). Empty outside a tool-gate context.
+    pub tool_call_id: Arc<str>,
+    /// Per-session capability state owned by the engine and cleared on session
+    /// boundaries. Detached contexts get an empty private store.
+    pub session_state: SessionState,
+    /// Immutable workspace roots owned by the active agent bundle. Relative
+    /// paths resolve against the first root; additional roots accept explicit
+    /// absolute paths without consulting process-global mutable state.
+    pub workspace_dirs: Arc<[PathBuf]>,
+    /// True when the runtime is previewing the next request for accounting or
+    /// display. Hooks should still edit the request copy, but skip publishing
+    /// durable/live state.
+    pub dry_run: bool,
+    cleanup_tracker: AsyncCleanupTracker,
+}
+
+impl CapabilityContext {
+    /// A context for out-of-turn handlers (slash commands, tests) that don't run
+    /// inside the agent loop: no live run state, and a fail-safe deny-all
+    /// approval channel.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self {
+            session_id: Arc::from(""),
+            run_id: Arc::from(""),
+            model_name: Arc::from(""),
+            provider: None,
+            model: None,
+            context_window: 0,
+            usage: Usage::default(),
+            step: 0,
+            stop_reason: None,
+            approval: Arc::new(DeniedApproval),
+            tool_call_id: Arc::from(""),
+            session_state: SessionState::new(),
+            workspace_dirs: Arc::from([]),
+            dry_run: false,
+            cleanup_tracker: AsyncCleanupTracker::default(),
+        }
+    }
+
+    pub fn set_cleanup_tracker(&mut self, tracker: AsyncCleanupTracker) {
+        self.cleanup_tracker = tracker;
+    }
+
+    #[must_use]
+    pub fn cleanup_tracker(&self) -> AsyncCleanupTracker {
+        self.cleanup_tracker.clone()
+    }
+}

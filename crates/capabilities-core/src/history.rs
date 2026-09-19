@@ -1,0 +1,419 @@
+//! Session execution journal and deterministic task-state rendering.
+//!
+//! The global transcript remains the human conversation. This journal records
+//! environment facts that are safer to preserve mechanically: user requests,
+//! tools that ran, files touched, commands that passed or failed, and cancelled
+//! runs that may have left side effects in the workspace.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::workspace_fs;
+use crate::{spill, ToolCode, ToolIdentity, ToolResponse};
+
+const JOURNAL_MAX_BYTES: u64 = 512 * 1024;
+const JOURNAL_READ_MAX_BYTES: u64 = 768 * 1024;
+const JOURNAL_KEEP_LINES: usize = 400;
+const JOURNAL_LOCK_TIMEOUT: Duration = Duration::from_millis(250);
+const JOURNAL_LOCK_RETRY: Duration = Duration::from_millis(10);
+const HISTORY_EVENT_VERSION: u32 = 2;
+const DELIVERABLE_LINEAGE_MAX: usize = 64;
+
+static HISTORY_RECORD_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Workspace-relative path of one session's execution journal.
+#[must_use]
+pub fn journal_rel_path(session_id: &str) -> Option<PathBuf> {
+    spill::session_root(session_id).map(|root| root.join("events.jsonl"))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryKind {
+    UserRequest,
+    ToolCompleted,
+    TurnCompleted,
+    TurnErrored,
+    TurnCancelled,
+}
+
+/// One observed event. Most fields are optional because tool families differ;
+/// the task-state derivation uses the stable subset it understands.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryEvent {
+    /// JSONL schema version. Missing in legacy journals; new writes stamp the
+    /// current version so future migrations can distinguish shapes.
+    #[serde(default = "legacy_history_event_version")]
+    pub version: u32,
+    /// Unique append identity used by derived artifact provenance. Empty only
+    /// for journals written before lineage tracking existed.
+    #[serde(default)]
+    pub record_id: String,
+    pub timestamp_ms: u128,
+    pub session_id: String,
+    pub run_id: String,
+    pub step: u32,
+    pub kind: HistoryKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i64>,
+    /// Generation-time input/content fingerprints for this observation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<spill::SpillProvenance>,
+}
+
+impl HistoryEvent {
+    #[must_use]
+    pub fn new(session_id: &str, run_id: &str, step: u32, kind: HistoryKind) -> Self {
+        Self {
+            version: HISTORY_EVENT_VERSION,
+            record_id: history_record_id(),
+            timestamp_ms: now_ms(),
+            session_id: session_id.to_string(),
+            run_id: run_id.to_string(),
+            step,
+            kind,
+            tool: None,
+            target: None,
+            status: None,
+            summary: None,
+            path: None,
+            command: None,
+            exit_code: None,
+            provenance: None,
+        }
+    }
+}
+
+fn legacy_history_event_version() -> u32 {
+    1
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_millis())
+}
+
+fn history_record_id() -> String {
+    let timestamp = now_ms();
+    let sequence = HISTORY_RECORD_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{timestamp:x}-{:x}-{sequence:x}", std::process::id())
+}
+
+/// Conservative evidence inherited by an assistant deliverable. The journal
+/// cannot prove which observations contributed to each sentence, so retained
+/// dependencies are useful stale detectors but explicitly incomplete: an
+/// unchanged set evaluates `Unknown`, never falsely `Fresh`.
+#[must_use]
+pub fn deliverable_evidence(events: &[HistoryEvent]) -> (spill::FreshnessBasis, Vec<String>) {
+    let mut snapshots: BTreeMap<(usize, String, bool), spill::DependencySnapshot> = BTreeMap::new();
+    let mut lineage = Vec::new();
+    for event in events {
+        let Some(provenance) = &event.provenance else {
+            continue;
+        };
+        if let spill::FreshnessBasis::Dependencies {
+            snapshots: observed,
+            ..
+        } = &provenance.basis
+        {
+            for snapshot in observed {
+                snapshots.insert(
+                    (
+                        snapshot.root_index,
+                        snapshot.path.clone(),
+                        snapshot.include_ignored,
+                    ),
+                    snapshot.clone(),
+                );
+            }
+        }
+        let identity = if event.record_id.is_empty() {
+            format!(
+                "legacy:{}:{}:{}",
+                event.run_id, event.step, event.timestamp_ms
+            )
+        } else {
+            event.record_id.clone()
+        };
+        if lineage.last() != Some(&identity) {
+            lineage.push(identity);
+        }
+    }
+    if lineage.len() > DELIVERABLE_LINEAGE_MAX {
+        lineage.drain(..lineage.len() - DELIVERABLE_LINEAGE_MAX);
+    }
+    let snapshots: Vec<_> = snapshots.into_values().collect();
+    let basis = if snapshots.is_empty() {
+        spill::FreshnessBasis::Historical
+    } else {
+        spill::FreshnessBasis::Dependencies {
+            snapshots,
+            complete: false,
+        }
+    };
+    (basis, lineage)
+}
+
+/// Extract the model-useful facts from a tool envelope into a journal event.
+#[must_use]
+pub fn tool_event_from_result(
+    session_id: &str,
+    run_id: &str,
+    step: u32,
+    tool: &str,
+    args: &Value,
+    result: &str,
+) -> HistoryEvent {
+    let mut event = HistoryEvent::new(session_id, run_id, step, HistoryKind::ToolCompleted);
+    event.tool = Some(tool.to_string());
+    event.status = Some("ok".to_string());
+    event.summary = Some(truncate(summary_from_result(result), 180));
+    event.target = target_from_args(tool, args);
+
+    let tool_id = ToolIdentity::parse(tool);
+    let raw_value = serde_json::from_str::<Value>(result).ok();
+
+    if let Some(envelope) = parse_tool_response(result) {
+        if envelope.error.is_some() || envelope.code == ToolCode::Error {
+            event.status = Some("error".to_string());
+        }
+        if envelope.code == ToolCode::Truncated {
+            event.status = Some("truncated".to_string());
+        }
+        fill_event_from_data(
+            &mut event,
+            tool,
+            tool_id,
+            envelope.data.as_ref().unwrap_or(&Value::Null),
+            args,
+        );
+    } else if let Some(value) = raw_value.as_ref() {
+        if value.get("error").is_some() {
+            event.status = Some("error".to_string());
+        }
+        if value
+            .get("code")
+            .and_then(Value::as_str)
+            .is_some_and(|code| code == "truncated")
+        {
+            event.status = Some("truncated".to_string());
+        }
+        fill_event_from_data(
+            &mut event,
+            tool,
+            tool_id,
+            value.get("data").unwrap_or(&Value::Null),
+            args,
+        );
+    }
+
+    event
+}
+
+fn fill_event_from_data(
+    event: &mut HistoryEvent,
+    tool: &str,
+    tool_id: Option<ToolIdentity>,
+    data: &Value,
+    args: &Value,
+) {
+    event.path = data
+        .get("path")
+        .and_then(Value::as_str)
+        .or_else(|| path_from_args(tool, args))
+        .map(str::to_string);
+    event.command = data
+        .get("command")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            (tool_id == Some(ToolIdentity::Bash))
+                .then(|| args.get("command").and_then(Value::as_str))
+                .flatten()
+        })
+        .map(str::to_string);
+    event.exit_code = data
+        .get("exit_code")
+        .and_then(Value::as_i64)
+        .or_else(|| data.get("exit").and_then(Value::as_i64))
+        .or_else(|| data.get("code").and_then(Value::as_i64));
+}
+
+fn target_from_args(tool: &str, args: &Value) -> Option<String> {
+    match ToolIdentity::parse(tool)? {
+        ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit | ToolIdentity::RepoMap => {
+            path_from_args(tool, args).map(|s| truncate(s.to_string(), 160))
+        }
+        ToolIdentity::TextSearch | ToolIdentity::AstSearch => args
+            .get("pattern")
+            .and_then(Value::as_str)
+            .map(|s| truncate(s.to_string(), 160)),
+        ToolIdentity::Bash => args
+            .get("command")
+            .and_then(Value::as_str)
+            .map(|s| truncate(s.to_string(), 160)),
+        _ => None,
+    }
+}
+
+fn path_from_args<'a>(tool: &str, args: &'a Value) -> Option<&'a str> {
+    let tool = ToolIdentity::parse(tool)?;
+    if tool.uses_path_arg() {
+        args.get("path").and_then(Value::as_str)
+    } else {
+        None
+    }
+}
+
+fn summary_from_result(result: &str) -> String {
+    if let Some(envelope) = parse_tool_response(result) {
+        if !envelope.summary.is_empty() {
+            return envelope.summary;
+        }
+        return envelope
+            .error
+            .unwrap_or_else(|| format!("{:?}", envelope.code).to_ascii_lowercase());
+    }
+    let Ok(value) = serde_json::from_str::<Value>(result) else {
+        return result.lines().next().unwrap_or("").to_string();
+    };
+    value
+        .get("summary")
+        .and_then(Value::as_str)
+        .or_else(|| value.get("error").and_then(Value::as_str))
+        .or_else(|| value.get("code").and_then(Value::as_str))
+        .unwrap_or("ok")
+        .to_string()
+}
+
+fn parse_tool_response(result: &str) -> Option<ToolResponse<Value>> {
+    serde_json::from_str(result).ok()
+}
+
+fn truncate(mut s: String, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s;
+    }
+    s = s.chars().take(max.saturating_sub(1)).collect();
+    s.push_str("...");
+    s
+}
+
+/// Append an event with no-follow path checks and bounded journal retention.
+pub fn append_event_nofollow(workspace: &Path, event: &HistoryEvent) -> std::io::Result<()> {
+    if !spill::is_safe_session_id(&event.session_id) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invalid history session id",
+        ));
+    }
+    let session_dir = ensure_session_dir_nofollow(workspace, &event.session_id)?;
+    let journal = session_dir.join("events.jsonl");
+    append_history_event_locked(&journal, event)
+}
+
+/// Read one session's journal through the no-follow workspace boundary.
+pub fn read_events_nofollow(
+    workspace: &Path,
+    session_id: &str,
+) -> std::io::Result<Vec<HistoryEvent>> {
+    let relative = journal_rel_path(session_id).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invalid history session id",
+        )
+    })?;
+    let file = workspace_fs::open_file_nofollow(workspace, &relative, "history-read")?;
+    if file.metadata()?.len() > JOURNAL_READ_MAX_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "history journal exceeds the read limit",
+        ));
+    }
+    let mut contents = String::new();
+    file.take(JOURNAL_READ_MAX_BYTES + 1)
+        .read_to_string(&mut contents)?;
+    Ok(parse_events(&contents, session_id))
+}
+
+#[must_use]
+pub fn parse_events(contents: &str, session_id: &str) -> Vec<HistoryEvent> {
+    let mut invalid = 0usize;
+    let events = contents
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() {
+                return None;
+            }
+            if let Ok(event) = serde_json::from_str::<HistoryEvent>(line) {
+                Some(event)
+            } else {
+                invalid += 1;
+                None
+            }
+        })
+        .filter(|event| event.session_id == session_id)
+        .collect();
+    if invalid > 0 {
+        tracing::warn!(invalid, "skipped unparseable history journal lines");
+    }
+    events
+}
+
+mod state;
+
+pub use state::{lookup, render_task_state, task_state_from_events, TaskState};
+
+fn ensure_session_dir_nofollow(workspace: &Path, session_id: &str) -> std::io::Result<PathBuf> {
+    let relative = spill::session_root(session_id).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invalid history session id",
+        )
+    })?;
+    workspace_fs::ensure_dir_nofollow(workspace, &relative, "history")
+}
+
+fn append_history_event_locked(path: &Path, event: &HistoryEvent) -> std::io::Result<()> {
+    let line = serde_json::to_string(event)?;
+    let options = workspace_fs::LockedJsonlOptions {
+        lock_file_name: "events.lock",
+        max_bytes: JOURNAL_MAX_BYTES,
+        tail_read_bytes: JOURNAL_READ_MAX_BYTES,
+        keep_lines: JOURNAL_KEEP_LINES,
+        lock_timeout: JOURNAL_LOCK_TIMEOUT,
+        retry_interval: JOURNAL_LOCK_RETRY,
+    };
+    match workspace_fs::append_jsonl_locked(path, &line, &options)? {
+        workspace_fs::LockedJsonlOutcome::Appended => Ok(()),
+        workspace_fs::LockedJsonlOutcome::LockTimeout => {
+            tracing::warn!(
+                path = %path.display(),
+                timeout_ms = JOURNAL_LOCK_TIMEOUT.as_millis(),
+                "history journal append skipped because the lock is busy"
+            );
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

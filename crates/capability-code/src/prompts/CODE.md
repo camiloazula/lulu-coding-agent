@@ -1,0 +1,1 @@
+`repo_map` lists the public symbols of the workspace by file; use it to find where something is defined. `ast_search` finds code by structure with an ast-grep pattern such as `fn $NAME($$$) { $$$ }`. For plain text or symbol references use `text_search`.

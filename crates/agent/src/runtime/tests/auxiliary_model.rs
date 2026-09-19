@@ -1,0 +1,161 @@
+use super::*;
+use capabilities_core::CapabilityContext;
+use model::{CompletionRequest, CompletionResponse, ToolChoice};
+
+/// Records every `complete` request; the run loop itself is never driven here.
+struct CapturingModel {
+    seen: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+#[async_trait::async_trait]
+impl Model for CapturingModel {
+    fn name(&self) -> &'static str {
+        "capturing"
+    }
+    fn provider(&self) -> Option<model::Provider> {
+        Some(model::Provider::Anthropic)
+    }
+    async fn complete(
+        &self,
+        req: CompletionRequest,
+    ) -> Result<CompletionResponse, model::ModelError> {
+        self.seen.lock().unwrap().push(req);
+        Ok(CompletionResponse {
+            message: Message::assistant_text(""),
+            usage: Usage::default(),
+            stop_reason: StopReason::EndTurn,
+        })
+    }
+    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        unreachable!("this test only completes")
+    }
+}
+
+/// The model a capability is handed through `CapabilityContext::model` is
+/// the redaction pass around the live client. This pins the seam itself, not
+/// the decorator: a request built by a capability and sent through the handle
+/// — the `auto` classifier's, `describe_image`'s — reaches the client scrubbed,
+/// and the handle still reports the client's own provider.
+#[tokio::test]
+async fn the_capability_model_handle_scrubs_what_it_forwards() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let agent: Agent<CapabilityContext, String> = Agent::builder()
+        .model(CapturingModel { seen: seen.clone() })
+        .system_prompt("sys")
+        .capabilities(Vec::new())
+        .build()
+        .expect("test agent has a model");
+
+    let ctx = agent
+        .hook_ctx_with_window(
+            &CapabilityContext::detached(),
+            1,
+            &Usage::default(),
+            "run",
+            0,
+        )
+        .expect("a production adapter yields a context");
+    let handle = ctx.model.expect("the run's model is on the context");
+    assert_eq!(
+        handle.provider(),
+        Some(model::Provider::Anthropic),
+        "the wrapped handle reports the client's provider"
+    );
+
+    let key = fake_anthropic_key();
+    handle
+        .complete(CompletionRequest {
+            messages: vec![Message::user(format!(
+                "Arguments: {{\"content\":\"{key}\"}}"
+            ))],
+            tools: Vec::new(),
+            thinking: None,
+            max_tokens: None,
+            tool_choice: ToolChoice::Auto,
+        })
+        .await
+        .unwrap();
+
+    let seen = seen.lock().unwrap();
+    let text = seen[0].messages[0].text_content();
+    assert!(
+        !text.contains(&key),
+        "the secret reached the client: {text}"
+    );
+    assert!(text.contains("[redacted:anthropic-key]"), "{text}");
+}
+
+/// The context a tool HANDLER receives carries the live run state — the model
+/// handle above all, plus run id, step and model name — not just the caller's
+/// bare context with a call id stamped on. This drives a real tool call
+/// through the run loop, because the unit tests that set `ctx.model` by hand
+/// let `describe_image` ship with `model: None` in production.
+#[tokio::test]
+async fn a_tool_handler_receives_the_run_enriched_context() {
+    #[derive(Debug, Clone, PartialEq)]
+    struct Seen {
+        has_model: bool,
+        model_name: String,
+        provider: Option<model::Provider>,
+        run_id_set: bool,
+        step: u32,
+        tool_call_id: String,
+    }
+    let seen: Arc<Mutex<Option<Seen>>> = Arc::new(Mutex::new(None));
+    let seen_for_tool = seen.clone();
+    let tool = Tool::from_def(
+        ToolDef::new(
+            "peek",
+            "records its context",
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        move |ctx: CapabilityContext, _args: serde_json::Value| {
+            let seen = seen_for_tool.clone();
+            async move {
+                *seen.lock().expect("seen lock") = Some(Seen {
+                    has_model: ctx.model.is_some(),
+                    model_name: ctx.model_name.to_string(),
+                    provider: ctx.provider,
+                    run_id_set: !ctx.run_id.is_empty(),
+                    step: ctx.step,
+                    tool_call_id: ctx.tool_call_id.to_string(),
+                });
+                Ok::<String, String>("{}".to_string())
+            }
+        },
+    )
+    .read_only();
+
+    let model = ScriptedModel::new(vec![call_turn("c1", "peek", "{}"), text_turn("done")]);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(tool)
+            .capabilities(Vec::new())
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run succeeds");
+
+    let seen = seen
+        .lock()
+        .expect("seen lock")
+        .clone()
+        .expect("the tool ran");
+    assert_eq!(
+        seen,
+        Seen {
+            has_model: true,
+            model_name: "scripted-mock".to_string(),
+            provider: None,
+            run_id_set: true,
+            step: 1,
+            tool_call_id: "c1".to_string(),
+        }
+    );
+}

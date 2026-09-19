@@ -1,0 +1,431 @@
+use super::*;
+
+#[test]
+fn tool_metadata_is_complete() {
+    use capabilities_core::Capability;
+    capabilities_core::check_tool_metadata(&WebFetchCapability.tools()).unwrap();
+}
+
+#[test]
+fn rejects_file_scheme() {
+    let u = url::Url::parse("file:///etc/passwd").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::BadScheme(_))));
+}
+
+#[test]
+fn rejects_gopher_scheme() {
+    let u = url::Url::parse("gopher://example.com/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::BadScheme(_))));
+}
+
+#[test]
+fn rejects_localhost() {
+    let u = url::Url::parse("http://localhost/x").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn rejects_127_loopback() {
+    let u = url::Url::parse("http://127.0.0.1/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn rejects_rfc1918_10() {
+    let u = url::Url::parse("http://10.0.0.5/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn rejects_rfc1918_192_168() {
+    let u = url::Url::parse("http://192.168.1.1/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn rejects_link_local() {
+    let u = url::Url::parse("http://169.254.169.254/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn rejects_ipv6_loopback() {
+    let u = url::Url::parse("http://[::1]/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn rejects_ipv4_mapped_link_local() {
+    // H3: `::ffff:169.254.169.254` is the cloud-metadata SSRF wrapped
+    // as an IPv4-mapped IPv6 literal — must be blocked, not just the
+    // bare v4 form.
+    let u = url::Url::parse("http://[::ffff:169.254.169.254]/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn rejects_ipv4_mapped_rfc1918() {
+    let u = url::Url::parse("http://[::ffff:10.0.0.1]/").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn accepts_ipv4_mapped_public() {
+    // A mapped *public* v4 stays allowed — the fix re-checks the
+    // embedded v4, it doesn't blanket-block every mapped address.
+    let u = url::Url::parse("http://[::ffff:8.8.8.8]/").unwrap();
+    assert!(validate_url(&u).is_ok());
+}
+
+#[test]
+fn rejects_this_network_multicast_and_reserved_v4() {
+    // 0.0.0.0/8 connects land on the local host; 224/4 (multicast) and
+    // 240/4 (reserved, incl. broadcast) are never a web origin.
+    for host in [
+        "0.0.0.0",
+        "0.1.2.3",
+        "224.0.0.1",
+        "239.255.255.250",
+        "240.0.0.1",
+        "255.255.255.255",
+    ] {
+        let u = url::Url::parse(&format!("http://{host}/")).unwrap();
+        assert!(
+            matches!(validate_url(&u), Err(FetchError::Blocked(_))),
+            "{host} must be blocked"
+        );
+    }
+    // The neighbours just outside those ranges stay public.
+    for host in ["1.0.0.1", "223.255.255.254"] {
+        let u = url::Url::parse(&format!("http://{host}/")).unwrap();
+        assert!(validate_url(&u).is_ok(), "{host} is public");
+    }
+}
+
+#[test]
+fn rejects_ipv6_multicast_and_nat64() {
+    for host in [
+        "[ff02::1]",
+        "[ff0e::1]",
+        // NAT64 64:ff9b::/96 carrying 10.0.0.1 and a public address alike:
+        // the translator, not the embedded address, decides where it lands.
+        "[64:ff9b::a00:1]",
+        "[64:ff9b::808:808]",
+    ] {
+        let u = url::Url::parse(&format!("http://{host}/")).unwrap();
+        assert!(
+            matches!(validate_url(&u), Err(FetchError::Blocked(_))),
+            "{host} must be blocked"
+        );
+    }
+    // A public global-unicast v6 literal stays allowed.
+    let u = url::Url::parse("http://[2606:4700::1111]/").unwrap();
+    assert!(validate_url(&u).is_ok());
+}
+
+#[test]
+fn rejects_dot_local_hostname() {
+    let u = url::Url::parse("http://printer.local/x").unwrap();
+    assert!(matches!(validate_url(&u), Err(FetchError::Blocked(_))));
+}
+
+#[test]
+fn accepts_public_https() {
+    let u = url::Url::parse("https://example.com/x").unwrap();
+    assert!(validate_url(&u).is_ok());
+}
+
+#[test]
+fn accepts_public_ip() {
+    let u = url::Url::parse("https://8.8.8.8/").unwrap();
+    assert!(validate_url(&u).is_ok());
+}
+
+#[test]
+fn cap_truncates_long_text_and_flags_typed_truncated() {
+    // Zero-trust (M1): an over-cap body is capped to the head AND the
+    // truncation is reported as the TYPED flag (no prose suffix), so the
+    // model can't read the cut-off tail as absent from the source.
+    let long = "a".repeat(DEFAULT_MAX_CHARS + 100);
+    let (content, truncated) = cap_and_clean(&long);
+    assert!(truncated, "over-cap body must flag truncated");
+    assert_eq!(
+        content.chars().count(),
+        DEFAULT_MAX_CHARS,
+        "capped to the head"
+    );
+}
+
+#[test]
+fn cap_under_limit_is_not_truncated() {
+    let (content, truncated) = cap_and_clean("short");
+    assert!(!truncated);
+    assert_eq!(content, "short");
+}
+
+#[test]
+fn truncated_data_carries_typed_cap() {
+    // The envelope a truncated fetch produces must carry the typed cap so
+    // the model knows the source is longer than what it received.
+    let data = WebFetchData {
+        content: "head".to_string(),
+        truncated: true,
+        truncated_at_chars: Some(DEFAULT_MAX_CHARS),
+        final_url: "https://example.com/".to_string(),
+        content_type: "text/html".to_string(),
+    };
+    let env = ToolResponse::truncated("capped", data);
+    let json = env.to_json();
+    let back: ToolResponse<WebFetchData> = serde_json::from_str(&json).unwrap();
+    let d = back.data.expect("truncated envelope carries data");
+    assert!(d.truncated);
+    assert_eq!(d.truncated_at_chars, Some(DEFAULT_MAX_CHARS));
+}
+
+#[test]
+fn cap_collapses_excessive_newlines() {
+    let (content, truncated) = cap_and_clean("a\n\n\n\n\nb");
+    assert_eq!(content, "a\n\nb");
+    assert!(!truncated);
+}
+
+#[test]
+fn strip_removes_script_blocks() {
+    let html = "<p>hi</p><script>alert(1)</script><style>.x{}</style><p>bye</p>";
+    let out = strip_blocks(html);
+    assert!(!out.contains("alert"));
+    assert!(!out.contains(".x{}"));
+    assert!(out.contains("hi"));
+    assert!(out.contains("bye"));
+}
+
+#[test]
+fn dispatch_json() {
+    let (out, truncated) = dispatch("application/json", br#"{"k":1}"#).unwrap();
+    assert!(out.contains("```json"));
+    assert!(out.contains(r#"{"k":1}"#));
+    assert!(!truncated);
+}
+
+#[test]
+fn dispatch_plain_text() {
+    let (out, _truncated) = dispatch("text/plain; charset=utf-8", b"hello world").unwrap();
+    assert_eq!(out.trim(), "hello world");
+}
+
+#[test]
+fn dispatch_rejects_binary() {
+    let err = dispatch("image/png", &[0x89, 0x50, 0x4e, 0x47]).unwrap_err();
+    assert!(matches!(err, FetchError::UnsupportedContentType(_)));
+}
+
+/// A one-shot HTTP server on the loopback interface: answers the first
+/// request with `response` (status line, headers and body as given) and
+/// returns the request line it received.
+mod fixture {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    pub(super) async fn serve_once(response: String) -> (String, tokio::task::JoinHandle<String>) {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = socket.read(&mut buf).await.unwrap();
+            let request = String::from_utf8_lossy(&buf[..n])
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            socket.write_all(response.as_bytes()).await.unwrap();
+            socket.shutdown().await.ok();
+            request
+        });
+        (format!("http://{addr}"), task)
+    }
+
+    pub(super) fn text_response(status: &str, content_type: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    /// A `Transfer-Encoding: chunked` text response with no Content-Length:
+    /// `body` is sent as `chunk_len`-byte chunks followed by the terminator.
+    pub(super) fn chunked_response(content_type: &str, body: &str, chunk_len: usize) -> String {
+        let mut out = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        );
+        for chunk in body.as_bytes().chunks(chunk_len) {
+            use std::fmt::Write as _;
+            let _ = write!(out, "{:x}\r\n", chunk.len());
+            out.push_str(std::str::from_utf8(chunk).unwrap());
+            out.push_str("\r\n");
+        }
+        out.push_str("0\r\n\r\n");
+        out
+    }
+}
+
+fn allow_loopback() {
+    ssrf::ALLOW_LOOPBACK_FOR_TESTS.with(|allow| allow.set(true));
+}
+
+#[tokio::test]
+async fn the_gate_refuses_before_any_request_goes_out() {
+    assert!(matches!(
+        fetch::fetch("not a url").await,
+        Err(FetchError::InvalidUrl(_))
+    ));
+    assert!(matches!(
+        fetch::fetch("ftp://example.com/x").await,
+        Err(FetchError::BadScheme(_))
+    ));
+    assert!(matches!(
+        fetch::fetch("http://localhost/x").await,
+        Err(FetchError::Blocked("local hostname"))
+    ));
+    assert!(matches!(
+        fetch::fetch("http://10.0.0.1/x").await,
+        Err(FetchError::Blocked("private/loopback ip"))
+    ));
+    assert!(matches!(
+        fetch::fetch("http://169.254.169.254/latest/meta-data").await,
+        Err(FetchError::Blocked(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_text_page_is_fetched_and_typed() {
+    allow_loopback();
+    let (base, server) = fixture::serve_once(fixture::text_response(
+        "200 OK",
+        "text/plain; charset=utf-8",
+        "hello from the fixture",
+    ))
+    .await;
+    let ok = fetch::fetch(&format!("{base}/page.txt"))
+        .await
+        .expect("fetch succeeds");
+    assert_eq!(ok.content.trim(), "hello from the fixture");
+    assert!(!ok.truncated);
+    assert!(ok.content_type.starts_with("text/plain"));
+    assert_eq!(ok.final_url, format!("{base}/page.txt"));
+    let request_line = server.await.unwrap();
+    assert!(request_line.starts_with("GET /page.txt "), "{request_line}");
+}
+
+#[tokio::test]
+async fn a_redirect_is_followed_through_the_gate_and_reported_as_the_final_url() {
+    allow_loopback();
+    let (target, target_server) = fixture::serve_once(fixture::text_response(
+        "200 OK",
+        "text/markdown",
+        "# landed",
+    ))
+    .await;
+    let (start, start_server) = fixture::serve_once(format!(
+        "HTTP/1.1 302 Found\r\nLocation: {target}/landing.md\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )).await;
+    let ok = fetch::fetch(&format!("{start}/go"))
+        .await
+        .expect("redirect is followed");
+    assert_eq!(ok.final_url, format!("{target}/landing.md"));
+    assert!(ok.content.contains("landed"));
+    start_server.await.unwrap();
+    target_server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_redirect_to_a_blocked_host_is_refused_at_the_hop() {
+    allow_loopback();
+    let (start, server) = fixture::serve_once(
+        "HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+    ).await;
+    assert!(matches!(
+        fetch::fetch(&format!("{start}/go")).await,
+        Err(FetchError::Blocked(_))
+    ));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_error_status_carries_a_body_preview_and_a_binary_type_is_refused() {
+    allow_loopback();
+    let (base, server) = fixture::serve_once(fixture::text_response(
+        "503 Service Unavailable",
+        "text/plain",
+        "try later",
+    ))
+    .await;
+    match fetch::fetch(&format!("{base}/x")).await {
+        Err(FetchError::Http { status, body }) => {
+            assert_eq!(status, 503);
+            assert_eq!(body, "try later");
+        }
+        Ok(_) => panic!("expected an http error, got a page"),
+        Err(other) => panic!("expected an http error, got {other}"),
+    }
+    server.await.unwrap();
+    let (base, server) = fixture::serve_once(fixture::text_response(
+        "200 OK",
+        "application/octet-stream",
+        "\u{0}binary",
+    ))
+    .await;
+    assert!(matches!(
+        fetch::fetch(&format!("{base}/blob")).await,
+        Err(FetchError::UnsupportedContentType(_))
+    ));
+    server.await.unwrap();
+}
+
+/// With no Content-Length to pre-check, the body is streamed against a
+/// running total and cut off at the cap; a chunked body under the cap is
+/// decoded whole.
+#[tokio::test]
+async fn a_chunked_body_is_streamed_and_cut_off_at_the_cap() {
+    allow_loopback();
+    let (base, server) = fixture::serve_once(fixture::chunked_response(
+        "text/plain",
+        "chunked but small",
+        5,
+    ))
+    .await;
+    let ok = fetch::fetch(&format!("{base}/small"))
+        .await
+        .expect("a chunked body under the cap is fine");
+    assert_eq!(ok.content.trim(), "chunked but small");
+    server.await.unwrap();
+
+    let oversized = "y".repeat(9 * 1024 * 1024);
+    let (base, server) = fixture::serve_once(fixture::chunked_response(
+        "text/plain",
+        &oversized,
+        64 * 1024,
+    ))
+    .await;
+    assert!(matches!(
+        fetch::fetch(&format!("{base}/big")).await,
+        Err(FetchError::Blocked("response too large"))
+    ));
+    // The fixture may still be mid-write when the client hangs up.
+    server.abort();
+}
+
+#[tokio::test]
+async fn an_oversized_body_is_refused_before_download() {
+    allow_loopback();
+    let (base, server) = fixture::serve_once(format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        9 * 1024 * 1024
+    )).await;
+    assert!(matches!(
+        fetch::fetch(&format!("{base}/big")).await,
+        Err(FetchError::Blocked("response too large"))
+    ));
+    server.abort();
+}

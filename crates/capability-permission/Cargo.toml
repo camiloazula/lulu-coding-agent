@@ -1,0 +1,26 @@
+[package]
+publish = false
+name = "capability-permission"
+description = "Permission-gating capability and approval modes for tool execution."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model             = { path = "../model" }
+config            = { path = "../config" }
+capabilities-core = { path = "../capabilities-core" }
+async-trait       = { workspace = true }
+serde_json        = { workspace = true }
+# `time` is production code here: the auto-mode classifier bounds its model call
+# with a timeout so a stalled local endpoint degrades to asking the user.
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }

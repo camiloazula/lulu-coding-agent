@@ -1,0 +1,29 @@
+[package]
+publish = false
+name = "capability-vision"
+description = "Image attachment and vision-message capability support."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model = { path = "../model" }
+capabilities-core = { path = "../capabilities-core" }
+tool-macro = { path = "../tool-macro" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+# `time` is production code here: the vision call is bounded by a timeout so a
+# stalled endpoint reports a failure instead of hanging the tool.
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }

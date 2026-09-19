@@ -1,0 +1,353 @@
+//! The `App` struct: all transient TUI state. Methods that mutate this state
+//! live in `state.rs`.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
+use config::Config;
+use engine::SlashCommandSpec;
+use model::Part;
+
+use crate::config_writer::ConfigWriter;
+use crate::file_picker;
+use crate::panels::ActivePanel;
+
+/// An image attached in the composer via drag-drop. Held as structured state
+/// (not text) so the path never has to be re-parsed out of the input: the
+/// buffer shows a `[Image #id]` chip, and on submit the matching attachments
+/// become real `Part::Image` content parts. Numbering is monotonic (ids are
+/// never reused), so a chip's `[Image #id]` stays a stable, unambiguous handle.
+pub(crate) struct Attachment {
+    pub(crate) id: usize,
+    /// The encoded image (`Part::Image`).
+    pub(crate) part: Part,
+}
+
+impl Attachment {
+    /// The breadcrumb shown in the input buffer and matched on submit.
+    pub(crate) fn chip(&self) -> String {
+        format!("[Image #{}]", self.id)
+    }
+}
+
+/// A composed user message parked in the send queue while a turn streams.
+/// Carries its attachments so a drop made mid-stream isn't lost.
+pub(crate) struct PendingMsg {
+    pub(crate) text: String,
+    pub(crate) images: Vec<Part>,
+}
+
+pub(crate) mod reflow;
+pub(crate) mod state;
+
+use reflow::ReflowState;
+
+/// How long an armed Ctrl+C quit stays live before it disarms. Long enough
+/// for a deliberate double-press, short enough that a forgotten first press
+/// can't quit the session minutes later.
+pub(crate) const CTRL_C_QUIT_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Durable conversation and scrollback state.
+pub(crate) struct ConversationState {
+    pub(crate) pending_blocks: Vec<crate::turn::TurnBlock>,
+    pub(crate) transcript_cells: Vec<crate::turn::TranscriptCell>,
+    pub(crate) active_block: Option<crate::turn::TurnBlock>,
+    pub(crate) last_pushed_was_blank: bool,
+    pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
+    pub(crate) last_response: String,
+    pub(crate) reflow: ReflowState,
+}
+
+/// Composer, history, command-palette, and file-picker state.
+pub(crate) struct ComposerState {
+    pub(crate) input_buf: String,
+    pub(crate) cursor_pos: usize,
+    pub(crate) attachments: Vec<Attachment>,
+    pub(crate) next_attachment_id: usize,
+    pub(crate) input_history: Vec<String>,
+    pub(crate) history_idx: i32,
+    pub(crate) palette_idx: i32,
+    pub(crate) file_index: Option<Vec<file_picker::FileEntry>>,
+    pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<Vec<file_picker::FileEntry>>>,
+    pub(crate) fp_entries: Vec<file_picker::FileEntry>,
+    pub(crate) fp_idx: usize,
+    pub(crate) fp_at_char: Option<usize>,
+    pub(crate) fp_last_query: String,
+}
+
+/// State that exists only while coordinating a model turn.
+pub(crate) struct TurnState {
+    pub(crate) is_streaming: bool,
+    pub(crate) turn_output_done: bool,
+    pub(crate) ctrl_c_armed_at: Option<Instant>,
+    pub(crate) pending_user_msgs: VecDeque<PendingMsg>,
+    pub(crate) stream_start: Option<Instant>,
+    pub(crate) stream_in_tokens: u32,
+    pub(crate) stream_out_tokens: u32,
+    pub(crate) context_used_tokens: usize,
+    pub(crate) context_window_tokens: usize,
+    pub(crate) thinking_started_at: Option<Instant>,
+    pub(crate) tool_started_at: Option<Instant>,
+    pub(crate) thinking_expanded: bool,
+    pub(crate) approval_prompt: Option<ApprovalPrompt>,
+    pub(crate) suppress_engine_events_until_session_cleared: bool,
+}
+
+/// Bundle-owned capability controllers that the TUI can operate directly.
+///
+/// These are the same instances registered with the capability registry, so
+/// panel actions and model tools always observe one browser/MCP state rather
+/// than consulting process-global fallbacks.
+#[derive(Clone)]
+pub(crate) struct CapabilityHandles {
+    pub(crate) browser: Arc<capability_browser::BrowserCapability>,
+    pub(crate) mcp: Arc<capability_mcp::McpCapability>,
+}
+
+impl CapabilityHandles {
+    pub(crate) fn new(
+        browser: Arc<capability_browser::BrowserCapability>,
+        mcp: Arc<capability_mcp::McpCapability>,
+    ) -> Self {
+        Self { browser, mcp }
+    }
+}
+
+impl Default for CapabilityHandles {
+    fn default() -> Self {
+        Self::new(capability_browser::register(), capability_mcp::register())
+    }
+}
+
+/// Runtime settings and the engine-authoritative command/model catalog.
+pub(crate) struct ConfigState {
+    pub(crate) model: Option<model::ModelRef>,
+    pub(crate) config: Arc<Config>,
+    pub(crate) global_config: Arc<Config>,
+    /// Workspace roots owned by the active agent bundle. Frontend-only
+    /// discovery (file mentions and the skills panel) must use this snapshot
+    /// instead of process-global workspace state.
+    pub(crate) workspace_dirs: Arc<[PathBuf]>,
+    pub(crate) capabilities: CapabilityHandles,
+    pub(crate) config_writer: ConfigWriter,
+    pub(crate) slash_commands: Vec<SlashCommandSpec>,
+    pub(crate) config_mtime: Option<SystemTime>,
+}
+
+/// Generation-guarded reply operation currently awaiting engine acknowledgement.
+pub(crate) struct PendingReplyState {
+    pub(crate) pending: Option<PendingEngineReply>,
+    pub(crate) generation: u64,
+}
+
+/// Aggregate root for transient TUI state.
+pub(crate) struct App {
+    pub(crate) conversation: ConversationState,
+    pub(crate) composer: ComposerState,
+    pub(crate) turn: TurnState,
+    pub(crate) settings: ConfigState,
+    pub(crate) pending_reply: PendingReplyState,
+    pub(crate) session_id: Option<String>,
+    pub(crate) panel: ActivePanel,
+    pub(crate) app_start: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ApprovalPrompt {
+    pub(crate) approval_id: u64,
+    pub(crate) tool_name: String,
+    /// The tool call's raw arguments, forwarded verbatim from the engine. The
+    /// CLI owns turning these into a human summary (see
+    /// `turn::render::approval_summary`) — the engine does not know any
+    /// capability's argument schema.
+    pub(crate) args: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PendingEngineReplyKind {
+    ModelChange,
+    ConfigReload,
+    ProfileChange,
+    McpReload,
+    SessionLoad,
+    Compact,
+    ContextReport,
+}
+
+impl PendingEngineReplyKind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::ModelChange => "model change",
+            Self::ConfigReload => "config reload",
+            Self::ProfileChange => "profile change",
+            Self::McpReload => "MCP reload",
+            Self::SessionLoad => "session load",
+            Self::Compact => "compaction",
+            Self::ContextReport => "context report",
+        }
+    }
+
+    /// The slash command this operation was started by, so notices about it
+    /// (busy, stale, abandoned) render as that command's `name` row.
+    pub(crate) fn command_name(self) -> &'static str {
+        use crate::slash::BuiltinHandler;
+        match self {
+            Self::ModelChange => BuiltinHandler::Model.command_name(),
+            // Not catalog builtins: `/profile` is routed before the catalog and
+            // a config reload comes from a panel save or the file watcher.
+            Self::ConfigReload => "config",
+            Self::ProfileChange => "profile",
+            Self::McpReload => BuiltinHandler::Mcp.command_name(),
+            Self::SessionLoad => BuiltinHandler::Session.command_name(),
+            Self::Compact => BuiltinHandler::Compact.command_name(),
+            Self::ContextReport => BuiltinHandler::Context.command_name(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PendingEngineReply {
+    pub(crate) generation: u64,
+    pub(crate) kind: PendingEngineReplyKind,
+    pub(crate) abandoned: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PendingReplyResolution {
+    Active,
+    Abandoned,
+    Stale,
+}
+
+impl App {
+    #[cfg(test)]
+    pub(crate) fn new(
+        model: Option<model::ModelRef>,
+        config: Arc<Config>,
+        global_config: Arc<Config>,
+        session_id: Option<String>,
+        slash_commands: Vec<SlashCommandSpec>,
+    ) -> Self {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Self::new_with_workspace_dirs(
+            model,
+            config,
+            global_config,
+            session_id,
+            slash_commands,
+            Arc::from(vec![cwd]),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_with_workspace_dirs(
+        model: Option<model::ModelRef>,
+        config: Arc<Config>,
+        global_config: Arc<Config>,
+        session_id: Option<String>,
+        slash_commands: Vec<SlashCommandSpec>,
+        workspace_dirs: Arc<[PathBuf]>,
+    ) -> Self {
+        Self::new_with_runtime_capabilities(
+            model,
+            config,
+            global_config,
+            session_id,
+            slash_commands,
+            workspace_dirs,
+            CapabilityHandles::default(),
+        )
+    }
+
+    pub(crate) fn new_with_runtime_capabilities(
+        model: Option<model::ModelRef>,
+        config: Arc<Config>,
+        global_config: Arc<Config>,
+        session_id: Option<String>,
+        slash_commands: Vec<SlashCommandSpec>,
+        workspace_dirs: Arc<[PathBuf]>,
+        capabilities: CapabilityHandles,
+    ) -> Self {
+        let (file_index_tx, file_index_rx) = std::sync::mpsc::channel();
+        let scan_workspace_dirs = workspace_dirs.clone();
+        std::thread::spawn(move || {
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let root = file_picker::resolve_scan_root(&scan_workspace_dirs, &cwd);
+            let _ = file_index_tx.send(file_picker::scan_files(&root));
+        });
+        let config_mtime = file_mtime(&config::user_config_path());
+
+        Self {
+            conversation: ConversationState {
+                pending_blocks: Vec::new(),
+                transcript_cells: Vec::new(),
+                active_block: None,
+                last_pushed_was_blank: true,
+                last_pushed_kind: None,
+                last_response: String::new(),
+                reflow: ReflowState::default(),
+            },
+            composer: ComposerState {
+                input_buf: String::new(),
+                cursor_pos: 0,
+                attachments: Vec::new(),
+                next_attachment_id: 1,
+                input_history: Vec::new(),
+                history_idx: -1,
+                palette_idx: 0,
+                file_index: None,
+                file_index_rx: Some(file_index_rx),
+                fp_entries: Vec::new(),
+                fp_idx: 0,
+                fp_at_char: None,
+                fp_last_query: String::new(),
+            },
+            turn: TurnState {
+                is_streaming: false,
+                turn_output_done: false,
+                ctrl_c_armed_at: None,
+                pending_user_msgs: VecDeque::new(),
+                stream_start: None,
+                stream_in_tokens: 0,
+                stream_out_tokens: 0,
+                context_used_tokens: 0,
+                context_window_tokens: 0,
+                thinking_started_at: None,
+                tool_started_at: None,
+                thinking_expanded: false,
+                approval_prompt: None,
+                suppress_engine_events_until_session_cleared: false,
+            },
+            settings: ConfigState {
+                model,
+                config,
+                global_config,
+                workspace_dirs,
+                capabilities,
+                #[cfg(not(test))]
+                config_writer: ConfigWriter::user(),
+                #[cfg(test)]
+                config_writer: ConfigWriter::test_sink(),
+                slash_commands,
+                config_mtime,
+            },
+            pending_reply: PendingReplyState {
+                pending: None,
+                generation: 0,
+            },
+            session_id,
+            panel: ActivePanel::None,
+            app_start: Instant::now(),
+        }
+    }
+}
+
+/// Read the mtime of a config file, swallowing any IO errors (missing
+/// file, permission denied, …) by returning None. The polling loop
+/// treats None as "not yet sampled" and uses the next successful read
+/// as the new baseline.
+pub(crate) fn file_mtime(path: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+}

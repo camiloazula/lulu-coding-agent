@@ -1,0 +1,18 @@
+[package]
+publish = false
+name = "capability-profile"
+description = "Agent convention profile capability for project instructions and skills."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../capabilities-core" }
+config            = { path = "../config" }
+async-trait       = { workspace = true }

@@ -1,0 +1,73 @@
+# cargo-deny configuration. Enforced locally by `just deny` and in CI.
+#
+# Policy: every dependency must offer a permissive licence (MIT, Apache-2.0,
+# BSD, ISC, Zlib or a public-domain-style dedication). No GPL, LGPL, AGPL,
+# MPL or source-available licence is in the build. cargo-deny parses full
+# SPDX expressions, so a crate offered under a choice of licences passes via
+# its permissive branch. Crates come from crates.io only, and every advisory
+# in the RustSec database fails the check.
+#
+# History: the original `html2md` (GPL-3.0) dependency was replaced with
+# `htmd` (Apache-2.0) before the first public release; this gate exists so a
+# future `cargo update` or new dependency cannot silently reintroduce a
+# copyleft-only crate.
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    # Permissive licences outside the classic set. All OSI-approved or
+    # public-domain dedications with no copyleft and no use restriction.
+    "Unicode-3.0",          # unicode-ident (via proc-macro2/syn), icu_* (via idna/url)
+    "CC0-1.0",              # notify, tiny-keccak
+    "0BSD",
+    "MIT-0",
+    "Unlicense",
+    "CDLA-Permissive-2.0",  # webpki-roots (Mozilla's root store data)
+]
+# Per-crate exceptions. Keep this list empty unless a line is justified.
+exceptions = []
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"   # transitive duplicates are upstream's call
+wildcards = "deny"
+allow-wildcard-paths = true   # internal path deps in [workspace.dependencies]
+highlight = "all"
+deny = [
+    # TLS is rustls everywhere; never link OpenSSL.
+    { crate = "openssl-sys", reason = "use rustls" },
+    { crate = "native-tls", reason = "use rustls" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[advisories]
+version = 2
+db-path = "$CARGO_HOME/advisory-dbs"
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+# Unmaintained or unfixable advisories that cannot be removed from the tree
+# go here, one line each with the reason.
+ignore = [
+    # `ttf-parser` (via `ab_glyph` -> `owned_ttf_parser`) is a dev-only
+    # dependency of the screenshot harness (`crates/cli/src/tui/screenshots`):
+    # it parses the two vendored OFL font files under `docs/assets/fonts` and
+    # nothing else, and never links into the `lulu` binary. Informational
+    # "unmaintained" notice, not a vulnerability.
+    { id = "RUSTSEC-2026-0192", reason = "dev-only font parser for the screenshot harness" },
+]

@@ -1,0 +1,323 @@
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use tokio::sync::mpsc;
+
+use model::{Message, StopReason, ToolChoice, Usage};
+
+use super::tool_recovery::looks_like_tool_call;
+use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
+use super::{Agent, AgentError, AgentEvent, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT};
+
+/// What [`Agent::handle_terminal_text`] decided for a turn that ended with no
+/// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
+/// loop (a repair/nudge/veto already pushed its messages), `Finish` breaks out
+/// after a final answer, and `Abort` breaks out after surfacing an error.
+pub(super) enum TerminalAction {
+    /// Re-enter the loop: a repair message / nudge / veto was pushed.
+    Continue,
+    /// End the turn successfully: `FinalOutput` + `Done` were already sent.
+    Finish,
+    /// End the turn with an error event already sent.
+    Abort(AgentError),
+}
+
+/// What [`Agent::handle_return_output`] decided for an assistant turn that
+/// called the terminal `_return_output` tool. The loop dispatches on it:
+/// `Continue` re-enters the loop (a repair/veto pairing was pushed), `Finish`
+/// ends the run successfully (the `FinalOutput`/`Done` events were already
+/// sent), `Abort` ends it with an `OutputParse` error (the `Error` event was
+/// already sent). Both terminal arms still need the loop to run the `after_turn`
+/// teardown guard before returning.
+pub(super) enum ReturnAction {
+    /// Re-enter the loop: a repair/veto message pair was pushed.
+    Continue,
+    /// Success terminal: `FinalOutput` + `Done` already sent; return `Ok`.
+    Finish,
+    /// Error terminal: `Error` already sent; return `Err` with this error.
+    Abort(AgentError),
+}
+
+impl<D, O> Agent<D, O>
+where
+    D: Clone + Send + Sync + 'static,
+    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
+{
+    /// Handle a terminal turn that ended with NO tool calls — the four
+    /// free-text terminal-end policies, collapsed onto a small returned enum:
+    /// structured-no-call repair, malformed-tool retry, empty-turn nudge,
+    /// `before_finish` veto, then the final decode. Each retry path backfills a
+    /// placeholder and pushes its nudge before signalling
+    /// [`TerminalAction::Continue`]; the accept/error paths emit their events
+    /// and return [`TerminalAction::Finish`] or [`TerminalAction::Abort`].
+    /// PRESERVES every `history.push` and the role-alternation invariants from
+    /// the inline version.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "terminal-turn state threaded explicitly; run_loop is the sole caller"
+    )]
+    pub(super) async fn handle_terminal_text(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        last_stop: Option<StopReason>,
+        history: &mut TurnHistory,
+        tx: &mpsc::Sender<AgentEvent<O>>,
+        use_structured: bool,
+        finish_tool: &str,
+        repair_left: &mut u32,
+        malformed_tool_retries: &mut u32,
+        empty_turn_nudges: &mut u32,
+        finish_retries: &mut u32,
+        next_tool_choice: &mut ToolChoice,
+        run_id: &str,
+    ) -> TerminalAction {
+        if use_structured {
+            // Structured output expected but the model didn't call
+            // `_return_output`. With repair budget left, nudge it to
+            // call the tool and retry; otherwise keep legacy behavior
+            // (surface the error and end the turn).
+            if *repair_left > 0 {
+                *repair_left -= 1;
+                // An empty assistant turn breaks role alternation on
+                // some providers (400). Give the just-pushed message a
+                // placeholder so the transcript replays cleanly.
+                backfill_placeholder(history);
+                history.push(Message::user(format!(
+                    "You must call the `{finish_tool}` tool with your final \
+                     structured output."
+                )));
+                return TerminalAction::Continue;
+            }
+            let err = AgentError::OutputParse(format!("model did not call {finish_tool}"));
+            let _ = tx.send(AgentEvent::Error(err)).await;
+            return TerminalAction::Abort(AgentError::OutputParse(format!(
+                "model did not call {finish_tool}"
+            )));
+        }
+        // O = String: wrap accumulated text as a JSON string value
+        let text = history
+            .last()
+            .map(Message::text_content)
+            .unwrap_or_default();
+
+        // The text LOOKS like a tool call but recovery couldn't turn it
+        // into one (a dialect we don't parse, or an unknown/typo'd tool
+        // name): tell the model its call was malformed and have it
+        // re-issue a real one — rather than accepting the markup as the
+        // answer. The format-agnostic backstop behind `recover_tool_call`;
+        // bounded, and forces a tool call on the retry.
+        if *malformed_tool_retries < MALFORMED_TOOL_RETRY_LIMIT && looks_like_tool_call(&text) {
+            *malformed_tool_retries += 1;
+            *next_tool_choice = ToolChoice::Required;
+            let available = self
+                .tools
+                .iter()
+                .map(|t| t.def.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            history.push(Message::user(format!(
+                "Your last message looks like a tool call but was not issued through \
+                 the tool interface (wrong format or unknown tool), so nothing ran. \
+                 Re-issue it as a real tool call — not as plain text — using one of \
+                 these exact tools: {available}."
+            )));
+            return TerminalAction::Continue;
+        }
+
+        // Terminal turn with nothing in it: nudge once for a real
+        // answer rather than accepting an empty output that would abort
+        // the workflow node downstream.
+        if text.trim().is_empty() && *empty_turn_nudges < 1 {
+            *empty_turn_nudges += 1;
+            // Force a tool call on the retry so a stalled weak model
+            // acts. The provider omits the constraint if no tools are
+            // advertised, so this is safe even with an empty tool set.
+            *next_tool_choice = ToolChoice::Required;
+            // The assistant turn we just pushed has empty parts, which
+            // some providers reject (breaks role alternation / 400).
+            // Give it a placeholder so the transcript stays valid.
+            backfill_placeholder(history);
+            history.push(Message::user(
+                "You ended your turn without producing any output. Provide your \
+                 complete final answer now, as plain text.",
+            ));
+            return TerminalAction::Continue;
+        }
+
+        // Capability before_finish: let a capability veto the final
+        // answer and send the model back for another pass. Bounded by
+        // FINISH_RETRY_LIMIT so a validator can't loop the turn forever.
+        if *finish_retries < FINISH_RETRY_LIMIT {
+            if let Some(msg) = self
+                .run_before_finish(deps, iteration_n, total_usage, last_stop, &text, run_id)
+                .await
+            {
+                *finish_retries += 1;
+                // Same guard as the empty-turn-nudge and structured
+                // repair paths: on a 2nd+ empty terminal turn the
+                // just-pushed assistant message has empty parts, and an
+                // empty-parts assistant immediately followed by a user
+                // message breaks role alternation on some providers
+                // (400). Backfill a placeholder before the nudge. (A
+                // normal terminal turn carries answer text, so this is a
+                // no-op there.)
+                backfill_placeholder(history);
+                history.push(Message::user(msg));
+                return TerminalAction::Continue;
+            }
+        }
+
+        match serde_json::from_value::<O>(serde_json::Value::String(text)) {
+            Ok(output) => {
+                let _ = tx.send(AgentEvent::FinalOutput(output)).await;
+                let _ = tx
+                    .send(AgentEvent::Done {
+                        usage: total_usage.clone(),
+                    })
+                    .await;
+                TerminalAction::Finish
+            }
+            Err(e) => {
+                let err = AgentError::OutputParse(format!("output parse: {e}"));
+                let _ = tx
+                    .send(AgentEvent::Error(AgentError::OutputParse(format!(
+                        "output parse: {e}"
+                    ))))
+                    .await;
+                TerminalAction::Abort(err)
+            }
+        }
+    }
+
+    /// Handle an assistant turn that called the terminal `_return_output` tool
+    /// (possibly alongside real tools): the decode + repair ladder. Coerces the
+    /// finish args to the schema, decodes to `O`, fires the shared
+    /// `before_finish` veto, and on success emits `FinalOutput`/`Done`. On an
+    /// invalid output (or a veto) with repair budget left, it pairs EVERY
+    /// just-pushed `ToolCall` (the finish call carries the reason; siblings are
+    /// superseded) so the transcript stays valid, pushes the retry nudge, and
+    /// returns [`ReturnAction::Continue`]. `ret_id` is the id of the
+    /// `_return_output` call located by the caller.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "terminal _return_output state threaded explicitly; run_loop is the sole caller"
+    )]
+    pub(super) async fn handle_return_output(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        last_stop: Option<StopReason>,
+        history: &mut TurnHistory,
+        tx: &mpsc::Sender<AgentEvent<O>>,
+        finish_tool: &str,
+        finish_schema: Option<&serde_json::Value>,
+        ret_id: &str,
+        tc_order: &[String],
+        tc_args: &std::collections::HashMap<String, String>,
+        repair_left: &mut u32,
+        finish_retries: &mut u32,
+        run_id: &str,
+    ) -> ReturnAction {
+        let args_str = &tc_args[ret_id];
+        let trimmed = args_str.trim();
+        let mut value = if trimmed.is_empty() {
+            serde_json::Value::Object(serde_json::Map::new())
+        } else {
+            // Malformed args collapse to an empty object so the schema
+            // mismatch surfaces through the same parse path below.
+            serde_json::from_str(trimmed)
+                .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()))
+        };
+        // Coerce weak-model-style loose values (a stringified array/
+        // object, `"false"`, `"None"`, …) to the schema's declared types
+        // before the strict decode, so a model that emits valid content
+        // in a loose encoding isn't bounced into a needless repair.
+        if let Some(schema) = finish_schema {
+            value = model::coerce_loose_args(value, schema);
+        }
+        // A string view of the (coerced) structured output for the
+        // finish-time validators, captured before `from_value` consumes
+        // `value`.
+        let value_str = value.to_string();
+        match serde_json::from_value::<O>(value) {
+            Ok(output) => {
+                // before_finish gates the structured terminal path too
+                // (the free-text path fires it above), so a grounding /
+                // abstention validator's verdict applies whatever the
+                // output type. Bounded by the same FINISH_RETRY_LIMIT.
+                // Pair EVERY just-pushed ToolCall before the retry or the
+                // assistant turn carries orphaned tool_use parts (400) —
+                // mirroring the schema-repair branch below.
+                if *finish_retries < FINISH_RETRY_LIMIT {
+                    if let Some(msg) = self
+                        .run_before_finish(
+                            deps,
+                            iteration_n,
+                            total_usage,
+                            last_stop,
+                            &value_str,
+                            run_id,
+                        )
+                        .await
+                    {
+                        *finish_retries += 1;
+                        history.push(pair_superseded(
+                            tc_order,
+                            ret_id,
+                            &format!("output rejected: {msg}"),
+                            finish_tool,
+                        ));
+                        history.push(Message::user(msg));
+                        return ReturnAction::Continue;
+                    }
+                }
+                // SUCCESS is terminal — we return and end the run, so
+                // sibling tool_use parts left unpaired are harmless.
+                let _ = tx.send(AgentEvent::FinalOutput(output)).await;
+                let _ = tx
+                    .send(AgentEvent::Done {
+                        usage: total_usage.clone(),
+                    })
+                    .await;
+                ReturnAction::Finish
+            }
+            Err(e) => {
+                // Invalid final output. With repair budget left, feed
+                // the exact serde error back and let the model retry.
+                if *repair_left > 0 {
+                    *repair_left -= 1;
+                    // Pair EVERY ToolCall in the just-pushed assistant
+                    // turn so the transcript stays valid for the retry:
+                    // the `_return_output` call carries the serde error;
+                    // siblings are short-circuited as superseded.
+                    history.push(pair_superseded(
+                        tc_order,
+                        ret_id,
+                        &format!("invalid structured output: {e}"),
+                        finish_tool,
+                    ));
+                    history.push(Message::user(format!(
+                        "Your `{finish_tool}` call did not match the required JSON \
+                         schema. The exact error was: {e}. Call `{finish_tool}` ONE more \
+                         time with ALL fields in a SINGLE call: include every REQUIRED \
+                         field (e.g. `summary`), put array/object fields as real JSON \
+                         arrays/objects (not strings), and match the `{finish_tool}` JSON \
+                         schema exactly."
+                    )));
+                    return ReturnAction::Continue;
+                }
+                // No budget → legacy behavior: surface the parse error
+                // and abort with OutputParse, no retry.
+                let err = AgentError::OutputParse(format!("output parse: {e}"));
+                let _ = tx
+                    .send(AgentEvent::Error(AgentError::OutputParse(format!(
+                        "output parse: {e}"
+                    ))))
+                    .await;
+                ReturnAction::Abort(err)
+            }
+        }
+    }
+}

@@ -1,0 +1,278 @@
+use model::{Message, ModelError, ModelSettings, Part, Provider, Role, ToolDef, Usage};
+use secrecy::{ExposeSecret, SecretString};
+use serde_json::{json, Value};
+
+/// The reasoning-effort values Anthropic's `output_config.effort` accepts, in
+/// display order — the single source for both [`AnthropicModel::effort_levels`]
+/// and the `/thinking` picker. "off" (omit the param) is universal and not
+/// listed here; `xhigh`/`max` are Anthropic-only. Sent verbatim.
+pub(crate) const ANTHROPIC_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
+mod stream_decoder;
+
+pub struct AnthropicModel {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: SecretString,
+    model_name: String,
+    official_cloud: bool,
+    /// Per `provider:model` settings (temperature, `max_tokens`, …), resolved from
+    /// config — the single source of truth. Emitted as-is in [`Self::stream`]
+    /// (Anthropic-supported subset); an empty bag sends nothing but the required
+    /// `max_tokens` wire floor.
+    settings: ModelSettings,
+}
+
+/// Connection to the Anthropic Messages API (or a compatible endpoint).
+/// Owns auth, base URL, and HTTP client. Produces [`AnthropicModel`]
+/// handles via [`Self::model`] and exposes [`Self::list_models`].
+#[derive(Clone)]
+pub struct AnthropicProvider {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: SecretString,
+    official_cloud: bool,
+}
+
+impl AnthropicProvider {
+    /// Connect to the standard `api.anthropic.com` endpoint.
+    pub fn anthropic(api_key: impl Into<SecretString>) -> Self {
+        Self::with_base_url_and_official_cloud("https://api.anthropic.com", api_key, true)
+    }
+
+    /// Connect to a custom endpoint. `base_url` is the host without the
+    /// `/v1` suffix; the trailing slash is stripped.
+    pub fn with_base_url(base_url: impl Into<String>, api_key: impl Into<SecretString>) -> Self {
+        Self::with_base_url_and_official_cloud(base_url, api_key, false)
+    }
+
+    pub(crate) fn with_base_url_and_official_cloud(
+        base_url: impl Into<String>,
+        api_key: impl Into<SecretString>,
+        official_cloud: bool,
+    ) -> Self {
+        Self {
+            client: crate::http::build_client(),
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            api_key: api_key.into(),
+            official_cloud,
+        }
+    }
+
+    /// Build a [`Model`](model::Model) handle for inference against
+    /// the named model.
+    pub fn model(&self, model_name: impl Into<String>) -> AnthropicModel {
+        AnthropicModel {
+            client: self.client.clone(),
+            base_url: self.base_url.clone(),
+            api_key: self.api_key.clone(),
+            model_name: model_name.into(),
+            official_cloud: self.official_cloud,
+            settings: ModelSettings::default(),
+        }
+    }
+
+    /// `GET {base_url}/v1/models` — list available Claude models, preserving
+    /// any context-window metadata the endpoint advertises.
+    pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
+        let url = format!("{}/v1/models", self.base_url);
+        // Route through the shared retry/backoff wrapper so a transient 429 or
+        // 5xx on the model-list endpoint is retried rather than surfaced as an
+        // immediate hard failure (M17).
+        let raw = crate::http::send_with_retry(|| {
+            self.client
+                .get(&url)
+                .header("x-api-key", self.api_key.expose_secret())
+                .header("anthropic-version", "2023-06-01")
+                .send()
+        })
+        .await?;
+        let raw = crate::http::ensure_success(raw).await?;
+        let value: Value = raw.json().await.map_err(crate::http::request_error)?;
+        let infos = crate::context_window::parse_model_infos(&value);
+        crate::context_window::remember_model_infos(Provider::Anthropic, &self.base_url, &infos);
+        Ok(infos)
+    }
+
+    /// `GET {base_url}/v1/models` — list available Claude models.
+    /// Returns bare model identifiers (the part the agent uses after
+    /// `anthropic:`).
+    pub async fn list_models(&self) -> Result<Vec<String>, ModelError> {
+        Ok(self
+            .list_model_infos()
+            .await?
+            .into_iter()
+            .map(|info| info.id)
+            .collect())
+    }
+}
+
+impl AnthropicModel {
+    /// Set the [`ModelSettings`] this model sends — the per `provider:model`
+    /// config bag, the single source of truth. An empty bag emits nothing beyond
+    /// the required `max_tokens` wire floor. Driven from config via `resolve_model`.
+    pub fn with_settings(mut self, settings: ModelSettings) -> Self {
+        self.settings = settings;
+        self
+    }
+
+    fn build_messages(&self, msgs: &[Message]) -> (Option<String>, Vec<Value>) {
+        let mut system: Option<String> = None;
+        let mut out: Vec<Value> = Vec::new();
+
+        for msg in msgs {
+            match msg.role {
+                Role::System => {
+                    let text = msg.text_content();
+                    system = Some(match system {
+                        Some(s) => format!("{s}\n\n{text}"),
+                        None => text,
+                    });
+                }
+                Role::User | Role::Assistant => {
+                    let role_str = if msg.role == Role::User {
+                        "user"
+                    } else {
+                        "assistant"
+                    };
+                    let content = self.parts_to_anthropic_content(&msg.parts);
+                    if !content.is_empty() {
+                        out.push(json!({ "role": role_str, "content": content }));
+                    }
+                }
+            }
+        }
+        (system, out)
+    }
+
+    fn parts_to_anthropic_content(&self, parts: &[Part]) -> Vec<Value> {
+        let mut out = Vec::new();
+        for part in parts {
+            match part {
+                Part::Text { content } if !content.is_empty() => {
+                    out.push(json!({ "type": "text", "text": content }));
+                }
+                Part::Thinking { content, signature } if !signature.is_empty() => {
+                    out.push(json!({
+                        "type": "thinking",
+                        "thinking": content,
+                        "signature": signature,
+                    }));
+                }
+                Part::ToolCall { id, name, args } => {
+                    out.push(json!({
+                        "type": "tool_use",
+                        "id": id,
+                        "name": name,
+                        "input": args,
+                    }));
+                }
+                Part::ToolResult { call_id, content } => {
+                    out.push(json!({
+                        "type": "tool_result",
+                        "tool_use_id": call_id,
+                        "content": content,
+                    }));
+                }
+                Part::Image { media_type, data } => {
+                    out.push(json!({
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": media_type,
+                            "data": data,
+                        }
+                    }));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn build_tools(&self, tools: &[ToolDef]) -> Vec<Value> {
+        tools
+            .iter()
+            .map(|t| {
+                json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.parameters,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Write the Anthropic-supported subset of [`ModelSettings`] onto a request
+/// body. Single source of truth: only configured (`Some`) keys are written.
+/// `max_tokens` is handled separately by the caller (it's a required wire field
+/// that also interacts with the thinking budget). `seed`/penalties are
+/// OpenAI-only and intentionally omitted.
+fn apply_anthropic_settings(body: &mut Value, settings: &ModelSettings) {
+    if let Some(t) = settings.temperature {
+        body["temperature"] = json!(t);
+    }
+    if let Some(p) = settings.top_p {
+        body["top_p"] = json!(p);
+    }
+    if let Some(k) = settings.top_k {
+        body["top_k"] = json!(k);
+    }
+    if let Some(stop) = &settings.stop_sequences {
+        if !stop.is_empty() {
+            body["stop_sequences"] = json!(stop);
+        }
+    }
+}
+
+/// Emit Anthropic's `tool_choice` when a tool call is forced. `{"type":"any"}` =
+/// "must use a tool"; only with tools present, and `Auto` omits it (the default).
+fn apply_tool_choice(body: &mut Value, choice: model::ToolChoice, has_tools: bool) {
+    if has_tools && choice == model::ToolChoice::Required {
+        body["tool_choice"] = json!({ "type": "any" });
+    }
+}
+
+fn parse_anthropic_usage(usage: &Value) -> Usage {
+    let native_input = crate::http::u64_to_u32(
+        usage
+            .get("input_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    );
+    let cache_read_tokens = crate::http::u64_to_u32(
+        usage
+            .get("cache_read_input_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    );
+    let cache_creation_tokens = crate::http::u64_to_u32(
+        usage
+            .get("cache_creation_input_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    );
+    let output_tokens = crate::http::u64_to_u32(
+        usage
+            .get("output_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    );
+    Usage {
+        input_tokens: native_input
+            .saturating_add(cache_read_tokens)
+            .saturating_add(cache_creation_tokens),
+        output_tokens,
+        cache_read_tokens,
+        cache_creation_tokens,
+    }
+}
+
+fn has_prompt_usage(usage: &Usage) -> bool {
+    usage.input_tokens > 0 || usage.cache_read_tokens > 0 || usage.cache_creation_tokens > 0
+}
+
+mod model_impl;
+#[cfg(test)]
+mod tests;

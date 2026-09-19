@@ -1,0 +1,30 @@
+[package]
+publish = false
+name = "engine"
+description = "Turn orchestration layer between the TUI and agent runtime."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model = { path = "../model" }
+sessions = { path = "../sessions" }
+agent = { path = "../agent" }
+config = { path = "../config" }
+capabilities-core = { path = "../capabilities-core" }
+capability-thinking = { path = "../capability-thinking" }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+regex = { workspace = true }
+
+[dev-dependencies]
+base64 = { workspace = true }

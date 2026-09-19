@@ -1,0 +1,527 @@
+use crate::{AnthropicProvider, InstrumentedModel, OpenAIProvider};
+use config::Config;
+use model::{Model, ModelRef, ModelSettings, Provider};
+use secrecy::SecretString;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// `max_tokens` floor sent to a CUSTOM (local) `OpenAI`-compatible endpoint when
+/// the user configured none. Some local servers default to a tiny cap (every
+/// response truncates) or to none (a generation can run away); a generous floor
+/// avoids both. Cloud `OpenAI` is left unset so the account default applies, and
+/// any truncation at this cap is handled by the grounding capability's
+/// refuse-on-truncation check (R8).
+const LOCAL_DEFAULT_MAX_TOKENS: u32 = 8192;
+
+/// Apply lulu's agentic-coding defaults to a per-model settings bag: a low
+/// [`temperature`](config::AGENT_DEFAULT_TEMPERATURE) when the user set no
+/// override (a model's chat-tuned default is too hot for tool-calling on weak
+/// local models). Every other field stays as the user left it — `None` = don't
+/// send. This is the one place lulu injects a sampling value; `ModelSettings`
+/// itself stays a faithful projection of config.
+fn with_agent_defaults(mut settings: ModelSettings) -> ModelSettings {
+    if settings.temperature.is_none() {
+        settings.temperature = Some(config::AGENT_DEFAULT_TEMPERATURE);
+    }
+    settings
+}
+
+/// Wrap any concrete provider in [`InstrumentedModel`] so every model
+/// call goes through `gen_ai.call` telemetry — the agent runtime and
+/// any future caller all benefit automatically. This is the *only*
+/// place models become
+/// `Arc<dyn Model>`, so it's the natural choke-point for cross-cutting
+/// concerns like telemetry, retries, or rate limiting.
+fn wrap<M: Model>(m: M) -> Arc<dyn Model> {
+    Arc::new(InstrumentedModel::new(m))
+}
+
+/// Refuse a plain-`http` `base_url` to a host outside loopback and private
+/// networks unless the user opted in with `allow_insecure_http: true`.
+///
+/// The provider key travels as a bearer/`x-api-key` header; over cleartext to
+/// a public host anyone on the path reads it. Loopback (`localhost`,
+/// `127.0.0.0/8`, `::1`) and RFC 1918 / unique-local addresses stay allowed
+/// with no opt-in: a LAN box running Ollama or llama.cpp over `http` is the
+/// documented local use. Hostnames other than `localhost` are judged by name
+/// only — no DNS here — so a LAN server reached by hostname needs `https` or
+/// the opt-in.
+pub fn check_base_url_transport(
+    provider: Provider,
+    base_url: &str,
+    allow_insecure_http: bool,
+) -> Result<(), String> {
+    let parsed = url::Url::parse(base_url).map_err(|error| {
+        format!("providers.{provider}.base_url `{base_url}` is invalid: {error}")
+    })?;
+    if parsed.scheme() != "http" || allow_insecure_http {
+        return Ok(());
+    }
+    let local = match parsed.host() {
+        Some(url::Host::Domain(name)) => {
+            let name = name.to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(v4)) => v4.is_loopback() || v4.is_private(),
+        Some(url::Host::Ipv6(v6)) => {
+            v6.is_loopback()
+                // unique-local fc00::/7
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_private())
+        }
+        None => false,
+    };
+    if local {
+        return Ok(());
+    }
+    Err(format!(
+        "providers.{provider}.base_url `{base_url}` sends the API key over cleartext http to a \
+         non-local host. Use an `https://` URL, or set `providers.{provider}.allow_insecure_http: \
+         true` in ~/.lulu/config.yaml to accept that."
+    ))
+}
+
+/// The transport check for a provider's *configured* endpoint, as the
+/// resolver and the model-list paths apply it.
+fn check_configured_transport(provider: Provider, cfg: &Config) -> Result<(), String> {
+    match cfg.provider_base_url(provider) {
+        Some(base_url) => {
+            check_base_url_transport(provider, &base_url, cfg.allow_insecure_http(provider))
+        }
+        None => Ok(()),
+    }
+}
+
+/// Ensure an `OpenAI`-compatible base URL ends in `/v1` (the path segment the
+/// `OpenAI` client expects). Idempotent — a URL already ending in `/v1` or
+/// `/v1/` is returned unchanged. Shared so the resolver and the model picker
+/// normalize identically.
+pub fn normalize_openai_base_url(url: String) -> String {
+    if url.ends_with("/v1") || url.ends_with("/v1/") {
+        url
+    } else {
+        format!("{}/v1", url.trim_end_matches('/'))
+    }
+}
+
+/// Best-effort async metadata probe for the selected model. This keeps network
+/// I/O out of the synchronous `Model::context_window_tokens()` getter while
+/// still letting local/OpenAI-compatible endpoints advertise their true active
+/// window (`max_model_len`, `max_input_tokens`, etc.). Callers run it as tracked
+/// background work so bundle construction remains offline-first; successful
+/// completion updates the dynamic cache and triggers fresh engine accounting.
+/// Failure is non-fatal; official providers use their known model-family facts,
+/// while an undiscovered custom endpoint remains unknown.
+pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Option<usize> {
+    let (provider, model_name) = (reference.provider, reference.id.as_str());
+    // An explicit per-model setting is authoritative, including `0` to force
+    // unknown/defer-to-provider behavior. Do not delay a model swap with a
+    // metadata request whose answer cannot win.
+    //
+    // Same plausibility check the model impls apply, so both paths agree about
+    // what a configured window means. Without it this short-circuit accepted a
+    // value `Model::context_window_tokens` would reject, and the two disagreed
+    // about the same config key.
+    if let Some(window) = cfg
+        .model_settings(reference)
+        .context_window
+        .and_then(crate::context_window::plausible_context_window)
+    {
+        return Some(window);
+    }
+    let api_key = cfg
+        .api_key(provider)
+        .unwrap_or_else(|| SecretString::from(""));
+    let base_url = resolved_base_url(provider, cfg);
+    // Opening the model panel already fetches model metadata. Reuse that
+    // endpoint-scoped value during selection instead of immediately fetching
+    // the same model list again.
+    if let Some(window) =
+        crate::context_window::cached_context_window(provider, &base_url, model_name)
+    {
+        return Some(window);
+    }
+    if let Err(error) = check_configured_transport(provider, cfg) {
+        tracing::debug!(%provider, model = model_name, %error, "model metadata probe skipped");
+        return None;
+    }
+
+    let fetch = async {
+        match provider {
+            Provider::Anthropic => {
+                AnthropicProvider::with_base_url(&base_url, api_key)
+                    .list_model_infos()
+                    .await
+            }
+            Provider::OpenAi => {
+                OpenAIProvider::with_base_url(&base_url, api_key)
+                    .list_model_infos()
+                    .await
+            }
+        }
+    };
+
+    let infos = match tokio::time::timeout(Duration::from_secs(4), fetch).await {
+        Ok(Ok(infos)) => infos,
+        Ok(Err(error)) => {
+            tracing::debug!(%provider, model = model_name, %error, "model metadata probe failed");
+            return None;
+        }
+        Err(_) => {
+            tracing::debug!(%provider, model = model_name, "model metadata probe timed out");
+            return None;
+        }
+    };
+
+    infos
+        .into_iter()
+        .find(|info| info.id == model_name)
+        .and_then(|info| info.context_window)
+}
+
+/// The endpoint a provider's requests go to: the configured `base_url`
+/// (normalised for `OpenAI`, which needs its `/v1`), else the vendor's own.
+#[must_use]
+pub fn resolved_base_url(provider: Provider, cfg: &Config) -> String {
+    let custom = cfg.provider_base_url(provider);
+    match provider {
+        Provider::Anthropic => custom.unwrap_or_else(|| "https://api.anthropic.com".to_string()),
+        Provider::OpenAi => custom.map_or_else(
+            || "https://api.openai.com/v1".to_string(),
+            normalize_openai_base_url,
+        ),
+    }
+}
+
+/// The models a provider's endpoint offers right now, as their bare ids.
+/// What the `/model` panel and the ACP model picker both list, so a local
+/// server's whole catalogue shows up without being named in the config.
+/// Needs a key (a local server accepts any); `timeout` bounds the request,
+/// which for a localhost endpoint also probes several native metadata paths
+/// in series and can stall for minutes on a server that accepts the
+/// connection and then hangs.
+pub async fn list_models(
+    provider: Provider,
+    cfg: &Config,
+    timeout: Duration,
+) -> Result<Vec<String>, String> {
+    let Some(api_key) = cfg.api_key(provider) else {
+        return Err(format!("no api key configured for {provider}"));
+    };
+    check_configured_transport(provider, cfg)?;
+    let base_url = resolved_base_url(provider, cfg);
+    let fetch = async {
+        match provider {
+            Provider::OpenAi => {
+                OpenAIProvider::with_base_url(&base_url, api_key)
+                    .list_models()
+                    .await
+            }
+            Provider::Anthropic => {
+                AnthropicProvider::with_base_url(&base_url, api_key)
+                    .list_models()
+                    .await
+            }
+        }
+    };
+    match tokio::time::timeout(timeout, fetch).await {
+        Ok(Ok(ids)) => Ok(ids),
+        Ok(Err(error)) => Err(format!("failed to list models: {error}")),
+        Err(_) => Err(format!(
+            "timed out after {}s listing models — is {base_url} reachable?",
+            timeout.as_secs()
+        )),
+    }
+}
+
+/// Build the live `Arc<dyn Model>` for a selection.
+///
+/// INFALLIBLE. It used to return a `ResolveModelError` because it had to parse a
+/// `provider:model` string first, and an unroutable provider was discovered here
+/// — deep in the runtime, long after the user typed it. [`ModelRef`] makes the
+/// provider a validated enum at the boundary that accepts it (config
+/// deserialization, `FromStr` on the `-m` flag / ACP wire), so by the time a
+/// selection reaches this function there is nothing left to reject.
+///
+/// Each provider honors an optional `base_url`, so a local or proxied
+/// OpenAI/Anthropic-compatible endpoint works by setting `base_url` on
+/// `openai`/`anthropic`.
+pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
+    let model_name = reference.id.as_str();
+    // A cleartext endpoint outside the local network is the one configuration
+    // this function refuses: the handle it returns fails every request with
+    // the fix, so the key never leaves the process over plain http.
+    if let Err(error) = check_configured_transport(reference.provider, cfg) {
+        return crate::unconfigured::misconfigured_model(error);
+    }
+    match reference.provider {
+        Provider::Anthropic => {
+            let api_key = cfg
+                .api_key(Provider::Anthropic)
+                .unwrap_or_else(|| SecretString::from(""));
+            let custom = cfg.provider_base_url(Provider::Anthropic);
+            let official_cloud = custom.is_none();
+            let base_url = custom.unwrap_or_else(|| "https://api.anthropic.com".to_string());
+            let provider = AnthropicProvider::with_base_url_and_official_cloud(
+                base_url,
+                api_key,
+                official_cloud,
+            );
+            wrap(
+                provider
+                    .model(model_name)
+                    .with_settings(with_agent_defaults(cfg.model_settings(reference))),
+            )
+        }
+        Provider::OpenAi => {
+            let api_key = cfg
+                .api_key(Provider::OpenAi)
+                .unwrap_or_else(|| SecretString::from(""));
+            let custom = cfg.provider_base_url(Provider::OpenAi);
+            // Strict-tools default: ON for the cloud endpoint, OFF for a custom
+            // (local) one that may not support OpenAI's strict schema mode. The
+            // per-provider `constrain_tools` flag (provider-edit panel toggle)
+            // overrides it — that's how a weak local model opts into
+            // schema-constrained tool arguments.
+            let is_local = custom.is_some();
+            let official_cloud = custom.is_none();
+            let strict = cfg
+                .constrain_tools(Provider::OpenAi)
+                .unwrap_or(custom.is_none());
+            let base_url = custom.map_or_else(
+                || "https://api.openai.com/v1".to_string(),
+                normalize_openai_base_url,
+            );
+            let model =
+                OpenAIProvider::with_base_url_and_official_cloud(base_url, api_key, official_cloud)
+                    .model(model_name);
+            let mut settings = with_agent_defaults(cfg.model_settings(reference));
+            // Floor max_tokens for an unconfigured LOCAL endpoint (see the const).
+            if is_local && settings.max_tokens.is_none() {
+                settings.max_tokens = Some(LOCAL_DEFAULT_MAX_TOKENS);
+            }
+            wrap(
+                model
+                    .with_strict_tools(strict)
+                    .with_extra_body(
+                        cfg.provider_extra_body(Provider::OpenAi)
+                            .unwrap_or_default(),
+                    )
+                    .with_settings(settings),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use config::Config;
+
+    /// The former `unsupported_provider_returns_useful_error` test is gone.
+    /// `resolve_model` takes a `ModelRef`, so an unsupported provider cannot be
+    /// constructed to hand it — the rejection lives in `ModelRef`'s parse.
+    /// Both supported providers resolve without panicking. (There is no
+    /// "bare model name" case any more — that spelling used to silently mean
+    /// Anthropic and is now rejected at the parse.)
+    #[test]
+    fn supported_providers_resolve() {
+        let cfg = Config::default();
+        for id in ["anthropic:claude-x", "openai:gpt-x"] {
+            let _ = resolve_model(&id.parse().unwrap(), &cfg);
+        }
+    }
+
+    /// The per `provider:model` settings from config reach the resolved model
+    /// (through the `InstrumentedModel` wrapper, which forwards `settings()`).
+    #[test]
+    fn resolve_model_applies_configured_settings() {
+        let mut cfg = Config::default();
+        cfg.set_model_settings(
+            &"openai:m".parse().unwrap(),
+            ModelSettings {
+                temperature: Some(0.42),
+                ..ModelSettings::default()
+            },
+        );
+        // A user-set temperature is preserved (the agent default only fills an
+        // unset one).
+        assert_eq!(
+            resolve_model(&"openai:m".parse().unwrap(), &cfg)
+                .settings()
+                .temperature,
+            Some(0.42)
+        );
+        // An unconfigured model id gets ONLY lulu's agent default temperature
+        // (0.2); every other field stays unset.
+        let s = resolve_model(&"openai:other".parse().unwrap(), &cfg).settings();
+        assert_eq!(
+            s,
+            ModelSettings {
+                temperature: Some(config::AGENT_DEFAULT_TEMPERATURE),
+                ..ModelSettings::default()
+            }
+        );
+    }
+
+    /// A custom (local) `OpenAI` endpoint with no configured `max_tokens` gets
+    /// the floor; the cloud endpoint is left unset (account default applies).
+    #[test]
+    fn local_openai_gets_max_tokens_floor() {
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            Provider::OpenAi,
+            config::schema::ProviderConfig {
+                base_url: Some("http://localhost:8000".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            resolve_model(&"openai:m".parse().unwrap(), &cfg)
+                .settings()
+                .max_tokens,
+            Some(LOCAL_DEFAULT_MAX_TOKENS)
+        );
+        // cloud OpenAI (no base_url) leaves max_tokens unset
+        assert_eq!(
+            resolve_model(&"openai:m".parse().unwrap(), &Config::default())
+                .settings()
+                .max_tokens,
+            None
+        );
+    }
+
+    /// Plain `http` is fine for loopback and private-network endpoints (the
+    /// documented local-server use) and for any `https` URL; a public host
+    /// over cleartext is refused with the fix named, unless opted in.
+    #[test]
+    fn cleartext_base_url_is_allowed_locally_and_refused_publicly() {
+        let ok = |url: &str| check_base_url_transport(Provider::OpenAi, url, false).is_ok();
+        for url in [
+            "http://localhost:11434/v1",
+            "http://LOCALHOST:11434",
+            "http://ollama.localhost/v1",
+            "http://127.0.0.1:8000",
+            "http://127.9.9.9",
+            "http://10.0.0.7:8080/v1",
+            "http://172.16.4.4",
+            "http://192.168.1.20:11434/v1",
+            "http://[::1]:8000",
+            "http://[fd12::1]:8000",
+            "http://[::ffff:192.168.1.20]:8000",
+            "https://proxy.example.com/v1",
+            "https://8.8.8.8",
+        ] {
+            assert!(ok(url), "{url} should be accepted");
+        }
+        for url in [
+            "http://proxy.example.com/v1",
+            "http://8.8.8.8/v1",
+            "http://172.32.0.1",
+            "http://[2001:db8::1]",
+            "http://ollama.lan",
+        ] {
+            let error = check_base_url_transport(Provider::Anthropic, url, false)
+                .expect_err(&format!("{url} must be refused"));
+            assert!(error.contains("https://"), "{error}");
+            assert!(
+                error.contains("providers.anthropic.allow_insecure_http"),
+                "{error}"
+            );
+            // The documented opt-in lifts the refusal.
+            assert!(check_base_url_transport(Provider::Anthropic, url, true).is_ok());
+        }
+        assert!(check_base_url_transport(Provider::OpenAi, "not a url", true).is_err());
+    }
+
+    /// A refused endpoint resolves to a handle whose every request carries the
+    /// configuration error — the key never goes out over cleartext.
+    #[tokio::test]
+    async fn resolve_model_refuses_a_public_cleartext_endpoint() {
+        use futures::StreamExt as _;
+        let request = || model::CompletionRequest {
+            messages: vec![model::Message::user("hi")],
+            tools: Vec::new(),
+            thinking: None,
+            max_tokens: None,
+            tool_choice: model::ToolChoice::Auto,
+        };
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            Provider::OpenAi,
+            config::schema::ProviderConfig {
+                api_key: Some(SecretString::from("k")),
+                base_url: Some("http://proxy.example.com/v1".into()),
+                ..Default::default()
+            },
+        );
+        let model = resolve_model(&"openai:m".parse().unwrap(), &cfg);
+        let error = model.complete(request()).await.unwrap_err().to_string();
+        assert!(error.contains("allow_insecure_http"), "{error}");
+        let error = model
+            .stream(request())
+            .next()
+            .await
+            .expect("one event")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("allow_insecure_http"), "{error}");
+        assert!(
+            list_models(Provider::OpenAi, &cfg, Duration::from_secs(1))
+                .await
+                .unwrap_err()
+                .contains("allow_insecure_http"),
+            "the model list goes through the same gate"
+        );
+
+        // The opt-in resolves a real provider handle (named after the model).
+        cfg.providers
+            .get_mut(&Provider::OpenAi)
+            .expect("provider entry")
+            .allow_insecure_http = Some(true);
+        assert_eq!(
+            resolve_model(&"openai:m".parse().unwrap(), &cfg).name(),
+            "m"
+        );
+    }
+
+    #[tokio::test]
+    async fn metadata_preload_reuses_configured_and_cached_windows() {
+        let configured_model: ModelRef = "openai:configured-window".parse().unwrap();
+        let mut configured = Config::default();
+        configured.set_model_settings(
+            &configured_model,
+            ModelSettings {
+                context_window: Some(65_536),
+                ..ModelSettings::default()
+            },
+        );
+        assert_eq!(
+            preload_model_metadata(&configured_model, &configured).await,
+            Some(65_536)
+        );
+
+        let cached_model = "cached-window";
+        let endpoint = "http://cached-context-window.test/v1";
+        let mut cached = Config::default();
+        cached.providers.insert(
+            Provider::OpenAi,
+            config::schema::ProviderConfig {
+                base_url: Some(endpoint.to_string()),
+                ..config::schema::ProviderConfig::default()
+            },
+        );
+        crate::context_window::remember_context_window(
+            Provider::OpenAi,
+            endpoint,
+            cached_model,
+            32_768,
+        );
+        assert_eq!(
+            preload_model_metadata(&ModelRef::new(Provider::OpenAi, cached_model), &cached).await,
+            Some(32_768)
+        );
+    }
+}

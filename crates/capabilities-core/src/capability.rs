@@ -1,0 +1,529 @@
+//! Capability contract and metadata validation.
+
+use crate::{
+    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, OutputVerdict,
+    RequestEdit, SlashCmd, SlashCommandSpec, SlashOutcome, ToolGate,
+};
+use async_trait::async_trait;
+use config::Config;
+use model::Tool;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Capability typing: capabilities of the same `Slot(s)` are
+/// mutually-exclusive — exactly one is loaded per session (the user
+/// picks via `/capabilities`). `Open` capabilities coexist freely, while
+/// `Mandatory` capabilities are loaded regardless of user toggles.
+///
+/// Slot identifiers are `&'static str` for now — all slots are known at
+/// compile time. Widen to `String` if a plugin system arrives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CapabilityKind {
+    /// Always loaded; not affected by `capabilities_active` or per-capability
+    /// toggles. Use only for structural safety barriers.
+    Mandatory,
+    /// Mutex slot. e.g. `Slot("sandbox")` — one sandbox backend active
+    /// per session: local, docker, remote, etc.
+    Slot(&'static str),
+    /// No mutex; coexists with everything. Default for most capabilities.
+    Open,
+}
+
+/// The editor shape and validation rule for a capability-owned setting.
+///
+/// Settings remain serialized as JSON in [`Config`], but frontends consume
+/// this type instead of guessing a key's meaning from its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapabilitySettingKind {
+    Text,
+    PositiveInteger,
+    Boolean,
+}
+
+/// A typed default value for a [`CapabilitySetting`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapabilitySettingDefault {
+    Text(&'static str),
+    PositiveInteger(u64),
+    Boolean(bool),
+}
+
+impl CapabilitySettingDefault {
+    #[must_use]
+    pub fn to_json(self) -> Value {
+        match self {
+            Self::Text(value) => Value::String(value.to_string()),
+            Self::PositiveInteger(value) => Value::Number(value.into()),
+            Self::Boolean(value) => Value::Bool(value),
+        }
+    }
+
+    #[must_use]
+    pub fn display(self) -> String {
+        match self {
+            Self::Text(value) => value.to_string(),
+            Self::PositiveInteger(value) => value.to_string(),
+            Self::Boolean(value) => value.to_string(),
+        }
+    }
+}
+
+/// Frontend-neutral metadata for one capability configuration value.
+///
+/// The descriptor owns the canonical key, type, default, sensitivity, and
+/// label. Capability UIs should enumerate these descriptors rather than
+/// duplicating configuration keys or deciding how values are parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CapabilitySetting {
+    key: &'static str,
+    label: &'static str,
+    kind: CapabilitySettingKind,
+    default: CapabilitySettingDefault,
+    sensitive: bool,
+    materialize_empty: bool,
+}
+
+impl CapabilitySetting {
+    #[must_use]
+    pub const fn text(
+        key: &'static str,
+        label: &'static str,
+        default: &'static str,
+        sensitive: bool,
+    ) -> Self {
+        Self {
+            key,
+            label,
+            kind: CapabilitySettingKind::Text,
+            default: CapabilitySettingDefault::Text(default),
+            sensitive,
+            materialize_empty: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn positive_integer(key: &'static str, label: &'static str, default: u64) -> Self {
+        Self {
+            key,
+            label,
+            kind: CapabilitySettingKind::PositiveInteger,
+            default: CapabilitySettingDefault::PositiveInteger(default),
+            sensitive: false,
+            materialize_empty: false,
+        }
+    }
+
+    /// A positive integer whose absence means "use the logical default".
+    /// Default materialization preserves that distinction with an empty config
+    /// value, matching optional numeric settings in existing config files.
+    #[must_use]
+    pub const fn optional_positive_integer(
+        key: &'static str,
+        label: &'static str,
+        default: u64,
+    ) -> Self {
+        Self {
+            key,
+            label,
+            kind: CapabilitySettingKind::PositiveInteger,
+            default: CapabilitySettingDefault::PositiveInteger(default),
+            sensitive: false,
+            materialize_empty: true,
+        }
+    }
+
+    #[must_use]
+    pub const fn boolean(key: &'static str, label: &'static str, default: bool) -> Self {
+        Self {
+            key,
+            label,
+            kind: CapabilitySettingKind::Boolean,
+            default: CapabilitySettingDefault::Boolean(default),
+            sensitive: false,
+            materialize_empty: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        self.key
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        self.label
+    }
+
+    #[must_use]
+    pub const fn kind(self) -> CapabilitySettingKind {
+        self.kind
+    }
+
+    #[must_use]
+    pub const fn default(self) -> CapabilitySettingDefault {
+        self.default
+    }
+
+    #[must_use]
+    pub const fn sensitive(self) -> bool {
+        self.sensitive
+    }
+
+    #[must_use]
+    pub fn default_config_value(self) -> Value {
+        if self.materialize_empty {
+            Value::String(String::new())
+        } else {
+            self.default.to_json()
+        }
+    }
+
+    /// Normalize a stored JSON value for display/editing. Invalid values are
+    /// treated as absent so the declared default remains effective.
+    #[must_use]
+    pub fn value_text(self, value: &Value) -> Option<String> {
+        match self.kind {
+            CapabilitySettingKind::Text => value.as_str().map(ToString::to_string),
+            CapabilitySettingKind::PositiveInteger => match value {
+                Value::Number(number) => number.as_u64().filter(|value| *value > 0),
+                Value::String(value) => value.trim().parse::<u64>().ok().filter(|value| *value > 0),
+                _ => None,
+            }
+            .map(|value| value.to_string()),
+            CapabilitySettingKind::Boolean => match value {
+                Value::Bool(value) => Some(value.to_string()),
+                Value::String(value) if value.eq_ignore_ascii_case("true") => {
+                    Some("true".to_string())
+                }
+                Value::String(value) if value.eq_ignore_ascii_case("false") => {
+                    Some("false".to_string())
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// Normalize text entered by a frontend into the setting's JSON type.
+    /// `None` resets a non-text setting to its declared default.
+    #[must_use]
+    pub fn normalize_input(self, input: &str) -> Option<Value> {
+        let input = input.trim();
+        match self.kind {
+            CapabilitySettingKind::Text => Some(Value::String(input.to_string())),
+            CapabilitySettingKind::PositiveInteger => input
+                .parse::<u64>()
+                .ok()
+                .filter(|value| *value > 0)
+                .map(|value| Value::Number(value.into())),
+            CapabilitySettingKind::Boolean => {
+                if input.eq_ignore_ascii_case("true") {
+                    Some(Value::Bool(true))
+                } else if input.eq_ignore_ascii_case("false") {
+                    Some(Value::Bool(false))
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
+
+/// A capability can add tools, modify requests, react to responses,
+/// and contribute slash commands.
+#[async_trait]
+pub trait Capability: Send + Sync + 'static {
+    fn name(&self) -> &str;
+
+    /// The capability's kind — defaults to `Open` (coexists freely).
+    /// Override to `Slot(name)` for swappable backends.
+    fn kind(&self) -> CapabilityKind {
+        CapabilityKind::Open
+    }
+
+    fn description(&self) -> &'static str {
+        ""
+    }
+
+    /// Locked capabilities are always loaded and are shown as non-actionable in
+    /// capability-management UIs.
+    fn locked(&self) -> bool {
+        matches!(self.kind(), CapabilityKind::Mandatory)
+    }
+
+    /// Apply the current merged runtime config to any live state this
+    /// capability owns. Called by the framework after discovery on initial
+    /// build and every config-driven rebuild. Live switch paths may still call
+    /// capability-specific setters directly between rebuilds.
+    ///
+    /// Only loaded capabilities are configured. When a rebuild removes one,
+    /// the engine releases its resources through [`Capability::shutdown`].
+    /// This synchronous method must not block on network/process startup; it
+    /// may schedule tracked, generation-guarded background discovery. Never
+    /// spawn untracked teardown work from this method.
+    fn configure(&self, _cfg: &Config) {}
+
+    /// Reset per-session process state when the engine starts or loads a
+    /// session. The engine awaits every reset up to its bounded lifecycle
+    /// deadline before publishing the session boundary. A timeout is logged and
+    /// the boundary proceeds, so implementations must synchronously disarm new
+    /// work before any potentially slow await. Default no-op for stateless
+    /// capabilities.
+    async fn reset_session(&self) {}
+
+    /// Release long-lived resources owned by this capability. The engine calls
+    /// this when a rebuild removes the capability and again during engine
+    /// shutdown, with a bounded engine-side deadline. A timed-out hook is
+    /// cancelled and teardown proceeds best-effort; implementations must disarm
+    /// new work before slow cleanup and must be idempotent. Keeping teardown
+    /// separate from synchronous [`Capability::configure`] lets subprocess,
+    /// browser, and network resources close deterministically without blocking
+    /// a bundle construction thread or spawning an untracked cleanup task.
+    async fn shutdown(&self) {}
+
+    /// Optional instruction text contributed to the agent's system prompt —
+    /// usage guidance for this capability's tools that spans more than any
+    /// single tool description. `None` when the tool descriptions suffice.
+    fn instructions(&self) -> Option<String> {
+        None
+    }
+
+    /// Workspace roots this capability anchors, when it is the active
+    /// sandbox-style backend. Bundle assembly rejects more than one loaded
+    /// contributor, then injects the sole value into [`CapabilityResources`].
+    /// Capability constructors must remain side-effect-free because discovery
+    /// also runs for listings and rebuild candidates.
+    fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {
+        None
+    }
+
+    /// Code-intelligence implementation supplied by this capability. The
+    /// active I/O backend contributes it; peer capabilities consume it through
+    /// [`Capability::bind_resources`] instead of depending on that backend's
+    /// concrete crate.
+    fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
+        None
+    }
+
+    /// Inject typed resources collected from the complete loaded capability
+    /// set. Called during bundle assembly before [`Capability::configure`].
+    /// Stateless capabilities can keep the default no-op.
+    fn bind_resources(&self, _resources: &CapabilityResources) {}
+
+    /// Tools this capability contributes. Each [`Tool`] carries its own schema
+    /// (name + description + parameters) alongside its Rust handler. Built by
+    /// hand or, more usually, via the `#[tool]` macro.
+    fn tools(&self) -> Vec<Tool<CapabilityContext>> {
+        vec![]
+    }
+
+    /// Slash commands this capability contributes to the palette. The
+    /// CLI merges these with the built-in commands; the same capability
+    /// receives the invocation via `handle_slash`.
+    fn slash_commands(&self) -> &[SlashCmd] {
+        &[]
+    }
+
+    /// Runtime command metadata in addition to [`Self::slash_commands`]. Use
+    /// this for command names discovered after startup. Frontends refresh this
+    /// list whenever their command menus are rebuilt.
+    fn dynamic_slash_commands(&self) -> Vec<SlashCommandSpec> {
+        Vec::new()
+    }
+
+    /// Handle a slash invocation. `verb` is the bare verb (no leading
+    /// slash). Default returns `Unhandled` so capabilities only need to
+    /// override if they claimed verbs via `slash_commands`.
+    async fn handle_slash(
+        &self,
+        _verb: &str,
+        _arg: &str,
+        _ctx: &CapabilityContext,
+    ) -> SlashOutcome {
+        SlashOutcome::Unhandled
+    }
+
+    // --- Lifecycle hooks ---------------------------------------------------
+    //
+    // The agent run loop fires these over every loaded capability, in
+    // discovery order, at fixed points in a turn. Each is defaulted so an
+    // existing capability that doesn't care is unaffected. The naming is a
+    // strict `before_`/`after_` convention keyed to the three nested scopes
+    // (turn → request → tool), so a hook's position in the turn is unambiguous.
+
+    /// Open per-turn resources before the first model request of the turn
+    /// (a network/MCP/sandbox session, an HTTP pool). Returning `Err` aborts
+    /// the turn cleanly instead of letting every tool error lazily. Paired with
+    /// [`Capability::after_turn`]. Default: no-op.
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Tear down what [`Capability::before_turn`] opened. Runs on EVERY
+    /// turn-exit path — normal completion, error, and task cancellation — so it
+    /// must be idempotent and safe to run at most once. Cancellation registers
+    /// the hook with the run's cleanup tracker; the engine awaits that boundary
+    /// before starting another turn or shutting capabilities down. Scope
+    /// per-turn resources by the supplied turn/session identity. Default:
+    /// no-op.
+    async fn after_turn(&self, _ctx: &CapabilityContext) {}
+
+    /// Edit the messages / system text / tool list sent to the model for THIS
+    /// request, through the bounded [`RequestEdit`] facade — a throwaway
+    /// per-request working copy, never the durable history. Runs before every
+    /// model request, so it is re-evaluated each iteration: the home for
+    /// per-turn prompt injection, per-step tool filtering, transient
+    /// request-copy trimming, and outgoing redaction.
+    ///
+    /// Durable compaction — rewriting the *stored* conversation — is NOT done
+    /// here (edits to the working copy are discarded after the request). It goes
+    /// through the capability-owned [`Capability::history_maintainer`] API,
+    /// which the engine commits transactionally. Keeping this hook request-only
+    /// is also what makes a dry run (e.g. `/context`) safe. Default: no-op.
+    async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {}
+
+    /// Pure gate phase for a tool call before it is dispatched: inspect it,
+    /// rewrite its `args` in place, or veto it without prompting or making
+    /// network calls. Every capability sees every call (it self-filters by
+    /// `name`); the run loop combines the [`ToolGate`] verdicts. Receives the
+    /// tool's `read_only` bit so a gate can decide without its own tool registry.
+    /// Default: [`ToolGate::Proceed`] (abstain).
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut Value,
+    ) -> ToolGate {
+        ToolGate::Proceed
+    }
+
+    /// Interactive approval gate phase. Runs only after every pure gate has
+    /// abstained or allowed, so deterministic denies can block a call before
+    /// the user is prompted. Default: [`ToolGate::Proceed`] (abstain).
+    async fn before_tool_interactive(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut Value,
+    ) -> ToolGate {
+        ToolGate::Proceed
+    }
+
+    /// Egress gate phase. Runs after a read-only call has passed pure gates, or
+    /// after a writable call has been authorized by the interactive phase.
+    /// Network-backed checks that should never preempt deterministic local
+    /// denies belong here. Default: [`ToolGate::Proceed`] (abstain).
+    async fn before_tool_egress(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut Value,
+    ) -> ToolGate {
+        ToolGate::Proceed
+    }
+
+    /// Transform or observe a tool's result before it enters history and the
+    /// model's next turn (redact secrets, attach provenance, summarize a large
+    /// body, or accumulate an evidence ledger of what the run has observed).
+    /// Receives the *effective* `args` the tool ran with (after any
+    /// `before_tool` rewrite) so a grounding/observation hook can correlate the
+    /// call's inputs with its result without re-parsing the envelope. Mutate
+    /// `result` in place to annotate it; this hook cannot veto (use
+    /// [`Capability::before_tool`] to block, [`Capability::before_finish`] to
+    /// bounce the final answer). Default: no-op.
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _args: &Value,
+        _result: &mut String,
+    ) {
+    }
+
+    /// Validate the final answer before the turn is allowed to finish.
+    /// [`OutputVerdict::Retry`] sends the model back for another pass (bounded
+    /// by a per-run budget in the loop). Default: [`OutputVerdict::Accept`].
+    async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
+        OutputVerdict::Accept
+    }
+
+    /// Contribute a [`HistoryMaintainer`] the engine installs to rewrite the
+    /// durable conversation when it grows too long — a typed-resource
+    /// contributor, exactly parallel to [`Capability::workspace_dirs`]. The
+    /// bundle rejects more than one loaded contributor, and the engine drives
+    /// the sole value at safe lifecycle points (manual `/compact`, and after a
+    /// settled turn). All compaction
+    /// policy — the auto-threshold, result acceptance, failure wording, and
+    /// no-op behavior — lives in the maintainer, not the engine. Default:
+    /// `None`.
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+        None
+    }
+
+    /// Typed setting metadata consumed by configuration frontends. Keeping
+    /// this beside the capability prevents labels, config keys, defaults, and
+    /// sensitivity rules from drifting between ACP and the TUI.
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        &[]
+    }
+
+    /// This capability's own config keys + default values, materialized into
+    /// `capabilities.<name>.configurations` at boot (see [`crate::materialize_defaults`]).
+    /// Default: no config. A capability that owns settings (e.g. permission's
+    /// `mode`, thinking's `depth`/`display`) returns them here so the defaults
+    /// live with the capability rather than scattered as hard-coded fallbacks.
+    fn default_config(&self) -> serde_json::Map<String, Value> {
+        self.settings()
+            .iter()
+            .map(|setting| (setting.key().to_string(), setting.default_config_value()))
+            .collect()
+    }
+}
+
+// A discovered capability is just its trait object — `Arc<dyn Capability>`.
+// There is no separate "loaded" wrapper: the trait already provides name/kind/
+// description/tools/etc., and capability construction is infallible today, so
+// nothing needs to model a failed load. (If a fallible backend — docker/remote/
+// MCP — ever lands, model that as a `Result` at the discovery boundary, not a
+// snapshot wrapper.)
+
+/// Validate that every tool carries a non-empty description and that every
+/// JSON-schema parameter does too. The `#[tool]` macro enforces the *tool*-level
+/// name + description at compile time, but it can't see inside the args struct —
+/// so a field added without a doc-comment (or `#[schemars(description = ...)]`)
+/// would silently ship an undocumented parameter to the model. Agent assembly
+/// also debug-asserts this over the final loaded tool set; the per-crate tests
+/// remain because they point the failure at the owning capability before a full
+/// bundle is assembled. Returns the first problem found, or `Ok(())` when all
+/// tool + parameter descriptions are present.
+pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
+    for t in tools {
+        if t.def.description.trim().is_empty() {
+            return Err(format!("tool '{}' has an empty description", t.def.name));
+        }
+        let Some(props) = t
+            .def
+            .parameters
+            .get("properties")
+            .and_then(|v| v.as_object())
+        else {
+            continue;
+        };
+        for (field, schema) in props {
+            let has_desc = schema
+                .get("description")
+                .and_then(|d| d.as_str())
+                .is_some_and(|s| !s.trim().is_empty());
+            if !has_desc {
+                return Err(format!(
+                    "tool '{}' parameter '{}' has no description",
+                    t.def.name, field
+                ));
+            }
+        }
+    }
+    Ok(())
+}
