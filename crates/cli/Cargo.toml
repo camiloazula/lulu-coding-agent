@@ -35,7 +35,6 @@ tokio        = { workspace = true }
 serde_json   = { workspace = true }
 tracing      = { workspace = true }
 anyhow       = { workspace = true }
-futures      = { workspace = true }
 unicode-width = "0.2"
 textwrap     = "0.16"
 arboard      = { workspace = true }

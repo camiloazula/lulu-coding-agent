@@ -21,8 +21,6 @@ mod turn_flow;
 
 use support::{build_main_agent_options, CompactOutcome, TurnFlow};
 
-const CAPABILITY_LIFECYCLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
-
 /// Awaitable engine task with an out-of-band shutdown lane.
 ///
 /// Ordinary [`EngineOp`] traffic is intentionally bounded, but process
@@ -225,64 +223,11 @@ impl Engine {
         }
     }
 
+    /// Session boundary: fresh per-session state, then every capability's
+    /// bounded `reset_session` through the bundle.
     async fn reset_capability_session_state(&mut self) {
         self.session_state = capabilities_core::SessionState::new();
-        futures::future::join_all(self.bundle.capabilities().iter().cloned().map(
-            |capability| async move {
-                use futures::FutureExt as _;
-                let name = capability.name();
-                let reset = std::panic::AssertUnwindSafe(capability.reset_session()).catch_unwind();
-                match tokio::time::timeout(CAPABILITY_LIFECYCLE_TIMEOUT, reset).await {
-                    Err(_) => warn!(
-                        capability = name,
-                        timeout_seconds = CAPABILITY_LIFECYCLE_TIMEOUT.as_secs(),
-                        "capability session reset timed out"
-                    ),
-                    Ok(Err(payload)) => warn!(
-                        capability = name,
-                        panic = %panic_payload_message(payload.as_ref()),
-                        "capability session reset panicked"
-                    ),
-                    Ok(Ok(())) => {}
-                }
-            },
-        ))
-        .await;
-    }
-
-    async fn shutdown_capabilities(&self) {
-        futures::future::join_all(
-            self.bundle
-                .capabilities()
-                .iter()
-                .cloned()
-                .map(|capability| Self::shutdown_capability(capability, "engine shutdown")),
-        )
-        .await;
-    }
-
-    async fn shutdown_capability(
-        capability: Arc<dyn capabilities_core::Capability>,
-        boundary: &'static str,
-    ) {
-        use futures::FutureExt as _;
-        let name = capability.name();
-        let shutdown = std::panic::AssertUnwindSafe(capability.shutdown()).catch_unwind();
-        match tokio::time::timeout(CAPABILITY_LIFECYCLE_TIMEOUT, shutdown).await {
-            Err(_) => warn!(
-                capability = name,
-                lifecycle.boundary = boundary,
-                timeout_seconds = CAPABILITY_LIFECYCLE_TIMEOUT.as_secs(),
-                "capability shutdown timed out"
-            ),
-            Ok(Err(payload)) => warn!(
-                capability = name,
-                lifecycle.boundary = boundary,
-                panic = %panic_payload_message(payload.as_ref()),
-                "capability shutdown panicked"
-            ),
-            Ok(Ok(())) => {}
-        }
+        self.bundle.reset_session().await;
     }
 
     // `level = "debug"`: this runs once at startup with no parent span, so at
@@ -361,24 +306,9 @@ impl Engine {
                     .as_ref()
                     .ok_or_else(|| format!("{label}: candidate tracking failed"))?;
                 let resolved = candidate.model.clone();
-                let retired: Vec<_> = self
-                    .bundle
-                    .capabilities()
-                    .iter()
-                    .filter(|capability| {
-                        !candidate
-                            .capabilities()
-                            .iter()
-                            .any(|next| Arc::ptr_eq(next, capability))
-                    })
-                    .cloned()
-                    .collect();
-                futures::future::join_all(
-                    retired
-                        .into_iter()
-                        .map(|capability| Self::shutdown_capability(capability, "bundle rebuild")),
-                )
-                .await;
+                self.bundle
+                    .shutdown_retired(candidate, "bundle rebuild")
+                    .await;
                 // The compactor is taken from the bundle's capabilities on
                 // demand and the model is passed per call, so a model swap
                 // needs no compactor rebuild here.
@@ -421,12 +351,7 @@ impl Engine {
             // candidate-owned async resources. Retire every candidate before
             // shutting down the live bundle; hooks are idempotent for shared
             // Arcs present in both.
-            futures::future::join_all(
-                candidate.capabilities().iter().cloned().map(|capability| {
-                    Self::shutdown_capability(capability, "cancelled bundle build")
-                }),
-            )
-            .await;
+            candidate.shutdown("cancelled bundle build").await;
         }
     }
 
@@ -462,7 +387,8 @@ impl Engine {
         crate::status_report::status_report(
             &self.bundle.config,
             self.bundle.model.as_ref(),
-            self.bundle.capabilities().len(),
+            self.bundle.capability_count(),
+            self.bundle.status_rows(&self.detached_context("status")),
             self.bundle.code_intelligence(),
             self.bundle.workspace_dirs().first().cloned(),
         )
@@ -512,7 +438,7 @@ impl Engine {
         self.settle_cancelled_turn().await;
         self.retire_cancelled_build().await;
         self.stop_model_metadata_preload().await;
-        self.shutdown_capabilities().await;
+        self.bundle.shutdown("engine shutdown").await;
     }
 
     async fn run_reactor(

@@ -104,7 +104,7 @@ Size: S under a day, M a few days, L about a week, each including tests.
   that both edit the request and asserts the order; a test asserts
   `after_turn` reverse order. Check 5 passes.
 
-- [ ] **PR 2. Lifecycle behind the bundle.** (M)
+- [x] **PR 2. Lifecycle behind the bundle.** (M)
   `AgentBundle` exposes `reset_session`, `shutdown`, `slash_commands`,
   `handle_slash`, and `status_rows` (a new hook with a default; the thinking
   capability contributes its effort row). The engine calls those and nothing

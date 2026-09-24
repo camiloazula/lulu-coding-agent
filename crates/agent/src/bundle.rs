@@ -3,8 +3,8 @@ use crate::{
     system_prompt::effective_system_prompt,
 };
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer,
-    Registry,
+    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, Registry,
+    SlashCommandSpec, SlashOutcome, StatusRow,
 };
 use config::Config;
 use model::ModelRef;
@@ -106,16 +106,64 @@ pub struct AgentBundle {
 }
 
 impl AgentBundle {
-    /// Raw view of the loaded capabilities. Transitional: the engine and cli
-    /// still fan lifecycle hooks out through this until they call the bundle
-    /// instead (roadmap PR 2). New hook dispatch goes through
-    /// [`CapabilitySet`], never through this slice.
-    pub fn capabilities(&self) -> &[Arc<dyn Capability>] {
-        self.agent.capability_set().as_slice()
-    }
-
+    /// The capability dispatcher, shared with the agent. Handed to a rebuild
+    /// ([`BuildAgentOptions::existing_capabilities`]) so discovery can reuse
+    /// live instances. Callers fire hooks through the methods below, never
+    /// by iterating capabilities.
     pub fn capability_set(&self) -> CapabilitySet {
         self.agent.capability_set().clone()
+    }
+
+    /// How many capabilities this bundle loaded.
+    #[must_use]
+    pub fn capability_count(&self) -> usize {
+        self.agent.capability_set().len()
+    }
+
+    /// Session boundary: every capability's `reset_session`, concurrent and
+    /// bounded (see [`CapabilitySet::reset_session`]).
+    pub async fn reset_session(&self) {
+        self.agent.capability_set().reset_session().await;
+    }
+
+    /// Release every capability's resources, concurrent and bounded (see
+    /// [`CapabilitySet::shutdown`]). `boundary` names the reason in the log.
+    pub async fn shutdown(&self, boundary: &'static str) {
+        self.agent.capability_set().shutdown(boundary).await;
+    }
+
+    /// Release the capabilities this bundle has that `successor` does not
+    /// reuse, when `successor` replaces it after a rebuild.
+    pub async fn shutdown_retired(&self, successor: &Self, boundary: &'static str) {
+        self.agent
+            .capability_set()
+            .shutdown_retired(successor.agent.capability_set(), boundary)
+            .await;
+    }
+
+    /// Every capability-contributed slash command, in routing precedence.
+    #[must_use]
+    pub fn slash_commands(&self) -> Vec<SlashCommandSpec> {
+        self.agent.capability_set().slash_commands()
+    }
+
+    /// Run a capability slash command through its single owner.
+    pub async fn handle_slash(
+        &self,
+        verb: &str,
+        arg: &str,
+        ctx: &CapabilityContext,
+    ) -> Result<SlashOutcome, String> {
+        self.agent
+            .capability_set()
+            .handle_slash(verb, arg, ctx)
+            .await
+    }
+
+    /// Capability-contributed `/status` rows, in registration order.
+    #[must_use]
+    pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
+        self.agent.capability_set().status_rows(ctx)
     }
 
     pub fn workspace_dirs(&self) -> Arc<[std::path::PathBuf]> {
@@ -409,8 +457,8 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
 mod tests {
     use super::*;
     use capabilities_core::{
-        AstSearchRequest, CodeIntelligence, DetectLanguagesRequest, HistoryMaintenanceContext,
-        HistoryMaintenanceOutcome, RepoMapRequest,
+        AstSearchRequest, Capability, CodeIntelligence, DetectLanguagesRequest,
+        HistoryMaintenanceContext, HistoryMaintenanceOutcome, RepoMapRequest,
     };
     use std::sync::{
         atomic::{AtomicBool, Ordering},
@@ -986,7 +1034,7 @@ mod tests {
             bundle_set.as_slice().as_ptr(),
             agent_set.as_slice().as_ptr()
         ));
-        assert_eq!(bundle.capabilities().len(), 1);
-        assert_eq!(bundle.capabilities()[0].name(), "marker-cap");
+        assert_eq!(bundle.capability_count(), 1);
+        assert_eq!(bundle_set.as_slice()[0].name(), "marker-cap");
     }
 }

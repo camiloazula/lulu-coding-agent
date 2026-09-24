@@ -2,7 +2,7 @@
 
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, OutputVerdict,
-    RequestEdit, SlashCmd, SlashCommandSpec, SlashOutcome, ToolGate,
+    RequestEdit, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -250,6 +250,7 @@ impl CapabilitySetting {
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only | no-op |
 /// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | not caught |
+/// | [`status_rows`](Self::status_rows) | registration | concatenated into one `/status` section | no rows |
 #[async_trait]
 pub trait Capability: Send + Sync + 'static {
     fn name(&self) -> &str;
@@ -276,25 +277,25 @@ pub trait Capability: Send + Sync + 'static {
     /// capability-specific setters directly between rebuilds.
     ///
     /// Only loaded capabilities are configured. When a rebuild removes one,
-    /// the engine releases its resources through [`Capability::shutdown`].
+    /// the bundle releases its resources through [`Capability::shutdown`].
     /// This synchronous method must not block on network/process startup; it
     /// may schedule tracked, generation-guarded background discovery. Never
     /// spawn untracked teardown work from this method.
     fn configure(&self, _cfg: &Config) {}
 
     /// Reset per-session process state when the engine starts or loads a
-    /// session. Resets run concurrently across capabilities. The engine awaits
-    /// every reset up to its bounded lifecycle deadline (20 s per capability)
-    /// before publishing the session boundary. A timeout is logged and
+    /// session. Resets run concurrently across capabilities. The bundle's
+    /// dispatcher awaits every reset up to its bounded lifecycle deadline
+    /// (20 s per capability) before the session boundary is published. A timeout is logged and
     /// the boundary proceeds, so implementations must synchronously disarm new
     /// work before any potentially slow await. Default no-op for stateless
     /// capabilities.
     async fn reset_session(&self) {}
 
-    /// Release long-lived resources owned by this capability. The engine calls
-    /// this when a rebuild removes the capability and again during engine
-    /// shutdown, concurrently across capabilities, with a bounded engine-side
-    /// deadline (20 s per capability). A timed-out hook is
+    /// Release long-lived resources owned by this capability. The bundle's
+    /// dispatcher calls this when a rebuild removes the capability and again
+    /// during process shutdown, concurrently across capabilities, with a
+    /// bounded deadline (20 s per capability). A timed-out hook is
     /// cancelled and teardown proceeds best-effort; implementations must disarm
     /// new work before slow cleanup and must be idempotent. Keeping teardown
     /// separate from synchronous [`Capability::configure`] lets subprocess,
@@ -349,6 +350,14 @@ pub trait Capability: Send + Sync + 'static {
     /// this for command names discovered after startup. Frontends refresh this
     /// list whenever their command menus are rebuilt.
     fn dynamic_slash_commands(&self) -> Vec<SlashCommandSpec> {
+        Vec::new()
+    }
+
+    /// Rows this capability contributes to the `/status` report, shown under
+    /// one "Capabilities" section. `ctx` is a detached, out-of-turn context
+    /// carrying the live model, provider, session id, and session state.
+    /// Must be cheap and must not block: `/status` is answered mid-turn.
+    fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
         Vec::new()
     }
 

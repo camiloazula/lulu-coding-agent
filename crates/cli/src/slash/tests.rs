@@ -457,6 +457,7 @@ async fn status_slash_dispatch_opens_result_panel() {
                 }],
                 model: Vec::new(),
                 openai: Vec::new(),
+                capabilities: Vec::new(),
                 checks: Vec::new(),
                 warnings: Vec::new(),
             })

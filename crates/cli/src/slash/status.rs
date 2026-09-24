@@ -29,6 +29,9 @@ pub(crate) async fn status(app: &mut App, op_tx: &mpsc::Sender<EngineOp>) {
     if !report.openai.is_empty() {
         panel = panel.with_section("OpenAI", rows(report.openai));
     }
+    if !report.capabilities.is_empty() {
+        panel = panel.with_section("Capabilities", rows(report.capabilities));
+    }
     panel = panel.with_section("Checks", rows(report.checks));
     if report.warnings.is_empty() {
         panel = panel.with_note("No warnings - setup looks sound for this model.");
