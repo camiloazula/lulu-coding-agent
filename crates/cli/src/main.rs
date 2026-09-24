@@ -212,7 +212,7 @@ async fn main() -> Result<std::process::ExitCode> {
         register_capability(|_cfg| capability_thinking::register());
         register_capability(|_cfg| capability_compaction::register());
         register_capability(|_cfg| capability_redaction::register());
-        register_capability(|_cfg| capability_session_context::register());
+        register_capability(|_cfg| capability_workspace_context::register());
         register_capability(|_cfg| capability_grounding::register());
         register_capability(|_cfg| capability_web_search_ddg::register());
         register_capability(|_cfg| capability_web_search_exa::register());

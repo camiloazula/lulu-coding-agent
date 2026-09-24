@@ -242,10 +242,10 @@ async fn offload_if_large_to_for_run_with_basis(
         |p| p.display().to_string(),
     );
 
-    // Record the spill in the manifest so it stays reachable even after
-    // compaction summarizes the in-history marker away (session-context
-    // re-surfaces manifest entries per-request; grounding checks answers
-    // against them). Best-effort, like the spill itself.
+    // Record the spill in the manifest so it stays indexed on disk even after
+    // compaction summarizes the in-history marker away (grounding checks
+    // answers against it; per-request recall of it moves to
+    // `capability-memory`, roadmap PR 4). Best-effort, like the spill itself.
     spill::record_spill(
         workspace,
         spill::SpillRecord {

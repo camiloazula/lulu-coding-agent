@@ -56,8 +56,8 @@ pub struct LanguagesData {
 
 impl LanguagesData {
     /// A one-line, context-injectable summary of the repo's languages +
-    /// ecosystems. Used as the tool's `summary` AND as the per-session
-    /// project-identity line `session-context` injects.
+    /// ecosystems. Used as the tool's `summary` AND as the per-request
+    /// project-identity line `workspace-context` injects.
     #[must_use]
     pub fn summary_line(&self) -> String {
         let langs = self

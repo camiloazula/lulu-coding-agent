@@ -108,7 +108,7 @@ pub(crate) fn encode_messages(msgs: &[Message], replay: ThinkingReplay) -> Vec<V
 /// Merge each run of adjacent `text` parts into a single part.
 ///
 /// Capabilities append transient per-request context as an *extra* text part
-/// rather than editing the existing one (`session-context`'s tail block, the
+/// rather than editing the existing one (`workspace-context`'s tail block, the
 /// work ledger), so a plain one-line prompt reaches this encoder as two text
 /// parts and `content` goes out as a parts array. Strict OpenAI-compatible
 /// servers read `content` with a bare string getter and hard-fail on an

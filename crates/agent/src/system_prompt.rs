@@ -10,7 +10,7 @@ pub const SYSTEM_INSTRUCTIONS: &str = include_str!("prompts/SYSTEM_INSTRUCTIONS.
 ///
 /// Both layers are overridable from config: `cfg.system_prompt` replaces the
 /// definition and `cfg.instructions` replaces the instructions. Project
-/// convention files such as `AGENTS.md` are injected by the session-context
+/// convention files such as `AGENTS.md` are injected by the workspace-context
 /// capability instead of replacing the agent's own system prompt. Each loaded
 /// capability's own instruction block is composed on top of this in
 /// [`crate::bundle::build_agent`], so the agent receives all tools and all

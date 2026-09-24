@@ -159,7 +159,7 @@ pub fn try_load_global_config() -> Result<Config, ConfigError> {
 /// 1. ~/.lulu/config.yaml (global)
 /// 2. Nearest .lulu/config.yaml walking up from cwd (project)
 /// 3. The selected profile's project-instruction files are handled by
-///    `capability-session-context`; no project-level `SYSTEM_*` files are loaded.
+///    `capability-workspace-context`; no project-level `SYSTEM_*` files are loaded.
 pub fn load_config() -> Config {
     match load_config_inner(true) {
         Ok(loaded) => loaded.merged,

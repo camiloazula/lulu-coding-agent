@@ -17,13 +17,13 @@ pub(crate) struct ProjectContext {
 
 /// Resources and discovered project context owned by one capability instance.
 #[derive(Default)]
-pub(crate) struct SessionContextState {
+pub(crate) struct WorkspaceContextState {
     code_intelligence: RwLock<Option<Arc<dyn CodeIntelligence>>>,
     workspace_dirs: RwLock<Arc<[PathBuf]>>,
     project: RwLock<ProjectContext>,
 }
 
-impl SessionContextState {
+impl WorkspaceContextState {
     pub(crate) fn bind_resources(&self, resources: &CapabilityResources) {
         *self
             .code_intelligence

@@ -79,7 +79,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `grounding` | Tracks tool observations and rejects unverified final claims. | Prevents "I did X" answers when X was not observed. |
 | `profile` | Selects agent conventions for project instructions and skill roots. | Configure with `/profile` or ACP session settings. |
 | `redaction` | Scrubs common secrets from tool results and model-bound requests. | Mandatory serialization-boundary pass. |
-| `session-context` | Injects workspace and session context and exposes history lookup. | Recovers prior commands, failures and touched files. |
+| `workspace-context` | Injects the date, working directory, git branch, project languages and project guide into each request. | Rebuilt every request, so the values stay current. |
 | `compaction` | Summarises long conversations when context grows. | Available through `/compact`. |
 | `thinking` | Applies per-provider reasoning effort controls. | Configure per provider from the TUI. |
 | `tool-search` | Keeps deferred tools hidden until the model asks for them. | Reduces the active tool surface. |

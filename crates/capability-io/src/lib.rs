@@ -38,7 +38,7 @@ pub use tools::detect_languages::{
 pub use tools::repo_map::{run_repo_map, RepoMapData};
 
 /// One-line repo language/ecosystem summary for the workspace root — the
-/// project-identity line `session-context` injects each session so the agent
+/// project-identity line `workspace-context` injects each request so the agent
 /// grounds "what is this project" in its code, not incidental tooling config.
 /// `None` if detection errored. Cheap (a gitignore-aware extension scan).
 #[must_use]
