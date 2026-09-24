@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use capabilities_core::{history, ToolIdentity};
 use model::Usage;
 
-use super::lifecycle::{append_history_event, catch_hook};
+use super::lifecycle::append_history_event;
 use super::{Agent, AgentEvent};
 
 impl<D, O> Agent<D, O>
@@ -37,14 +37,9 @@ where
     ) -> (String, u64) {
         let context = self.hook_ctx(deps, iteration, usage, run_id);
         let provenance = if let Some(context) = &context {
-            for capability in self.capabilities.iter() {
-                catch_hook(
-                    capability.after_tool(context, name, args, &mut result),
-                    capability.name(),
-                    "after_tool",
-                )
+            self.capabilities
+                .after_tool(context, name, args, &mut result)
                 .await;
-            }
             let after = match &freshness_basis {
                 capabilities_core::spill::FreshnessBasis::Dependencies { .. } => {
                     crate::tool_offload::capture_tool_basis_in(&context.workspace_dirs, name, args)

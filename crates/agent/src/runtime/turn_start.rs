@@ -5,7 +5,8 @@ use tokio::sync::mpsc;
 use capabilities_core::history;
 use model::{Message, Part, Usage};
 
-use super::lifecycle::{append_history_event, catch_hook, truncate_for_history, AfterTurnGuard};
+use super::capability_set::BeforeTurnAbort;
+use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
 use super::turn_history::TurnHistory;
 use super::{Agent, AgentError, AgentEvent};
 
@@ -64,33 +65,27 @@ where
         // (treated as a failed start, fail-safe) — aborts the turn cleanly (the
         // Error event makes the caller surface it).
         if let Some(ctx) = self.hook_ctx(deps, 0, &Usage::default(), run_id) {
-            for cap in self.capabilities.iter() {
-                let started = catch_hook(cap.before_turn(&ctx), cap.name(), "before_turn").await;
-                let abort = match started {
-                    Some(Ok(())) => None,
-                    Some(Err(e)) => Some(e),
-                    None => Some("hook panicked".to_string()),
-                };
-                if let Some(e) = abort {
-                    let err = AgentError::Capability(format!(
-                        "capability '{}' could not start the turn: {e}",
-                        cap.name()
+            if let Err(BeforeTurnAbort { capability, reason }) =
+                self.capabilities.before_turn(&ctx).await
+            {
+                let err = AgentError::Capability(format!(
+                    "capability '{capability}' could not start the turn: {reason}"
+                ));
+                let _ = tx.send(AgentEvent::Error(err)).await;
+                if let Some(ctx) = self.hook_ctx(deps, 0, &Usage::default(), run_id) {
+                    let mut event = history::HistoryEvent::new(
+                        &ctx.session_id,
+                        &ctx.run_id,
+                        ctx.step,
+                        history::HistoryKind::TurnErrored,
+                    );
+                    event.summary = Some(format!(
+                        "capability '{capability}' could not start: {reason}"
                     ));
-                    let _ = tx.send(AgentEvent::Error(err)).await;
-                    if let Some(ctx) = self.hook_ctx(deps, 0, &Usage::default(), run_id) {
-                        let mut event = history::HistoryEvent::new(
-                            &ctx.session_id,
-                            &ctx.run_id,
-                            ctx.step,
-                            history::HistoryKind::TurnErrored,
-                        );
-                        event.summary =
-                            Some(format!("capability '{}' could not start: {e}", cap.name()));
-                        append_history_event(&ctx, event).await;
-                    }
-                    after_turn_guard.run().await;
-                    return TurnStart::Aborted(history.to_vec());
+                    append_history_event(&ctx, event).await;
                 }
+                after_turn_guard.run().await;
+                return TurnStart::Aborted(history.to_vec());
             }
         }
 

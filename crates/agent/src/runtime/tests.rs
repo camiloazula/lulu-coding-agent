@@ -305,6 +305,7 @@ impl Capability for RecordingCap {
 }
 
 mod auxiliary_model;
+mod dispatch_order;
 mod finish_and_abort;
 mod gate_phases;
 mod hook_panics;

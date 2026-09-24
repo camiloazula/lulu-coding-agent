@@ -3,9 +3,9 @@
 //! themselves are methods on [`crate::Capability`]; this module defines the
 //! values they exchange with the agent run loop.
 //!
-//! The run loop fires these over every loaded capability, in discovery order,
-//! at fixed points in a turn (see the `Capability` trait docs). Each is
-//! defaulted to a no-op so existing capabilities are unaffected.
+//! The run loop fires these at fixed points in a turn, in the order and with
+//! the combining rules tabled under "Hook ordering" on [`crate::Capability`].
+//! Each is defaulted to a no-op so existing capabilities are unaffected.
 
 use async_trait::async_trait;
 use model::{ApprovalDecision, ApprovalProvider, Message, ToolDef};
@@ -40,7 +40,8 @@ pub struct RequestEdit<'a> {
 
 /// A capability's verdict on a tool call from [`crate::Capability::before_tool`].
 ///
-/// The run loop combines verdicts across all capabilities: any [`ToolGate::Deny`]
+/// The run loop combines verdicts across all capabilities (phase by phase, see
+/// "Hook ordering" on [`crate::Capability`]): any [`ToolGate::Deny`]
 /// short-circuits (first wins); otherwise any [`ToolGate::Allow`] authorizes the
 /// call; otherwise (all [`ToolGate::Proceed`]) a read-only tool runs and a
 /// writable tool is denied for lack of an authorizing gate (fail-safe).

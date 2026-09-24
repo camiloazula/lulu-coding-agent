@@ -5,7 +5,9 @@ use std::{marker::PhantomData, sync::Arc};
 use capabilities_core::{Capability, CapabilityContext};
 use model::{Model, Tool};
 
-use super::{Agent, AgentBuildError, AgentBuilder, CapabilityAdapter, DEFAULT_MAX_ITERATIONS};
+use super::{
+    Agent, AgentBuildError, AgentBuilder, CapabilityAdapter, CapabilitySet, DEFAULT_MAX_ITERATIONS,
+};
 
 impl<
         D: Clone + Send + Sync + 'static,
@@ -70,7 +72,7 @@ impl<
             model: self.model.ok_or(AgentBuildError::MissingModel)?,
             system_prompt: self.system_prompt,
             tools: self.tools,
-            capabilities: Arc::from(self.capabilities.into_boxed_slice()),
+            capabilities: CapabilitySet::from(self.capabilities),
             capability_adapter: self.capability_adapter,
             max_iterations: self.max_iterations,
             max_repair_attempts: self.max_repair_attempts,

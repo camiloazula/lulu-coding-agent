@@ -4,7 +4,6 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
-use capabilities_core::Capability;
 use model::{Message, Model, Part, Usage};
 
 use super::{Agent, AgentBuilder, AgentError, AgentEvent, AgentResult, AgentStream, CapabilitySet};
@@ -26,12 +25,10 @@ where
         &self.system_prompt
     }
 
-    pub fn capabilities(&self) -> &[Arc<dyn Capability>] {
+    /// The capability dispatcher. Hooks are fired through its methods; there
+    /// is deliberately no raw slice accessor on the agent.
+    pub fn capability_set(&self) -> &CapabilitySet {
         &self.capabilities
-    }
-
-    pub fn capability_set(&self) -> CapabilitySet {
-        self.capabilities.clone()
     }
 
     /// Full streaming run. Returns a channel receiver + background task handle.

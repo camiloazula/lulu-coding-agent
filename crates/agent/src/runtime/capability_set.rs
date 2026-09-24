@@ -1,0 +1,400 @@
+//! The one seam through which every capability hook is fired.
+//!
+//! [`CapabilitySet`] owns the loaded capabilities in registration order and
+//! exposes one method per hook. Each method carries that hook's dispatch
+//! policy (order, how verdicts combine, what a panic means, concurrency and
+//! deadlines), so no caller iterates capabilities itself. The same rules are
+//! documented on [`capabilities_core::Capability`].
+
+use std::{fmt, future::Future, sync::Arc, time::Duration};
+
+use capabilities_core::{
+    Capability, CapabilityContext, OutputVerdict, RequestEdit, SlashCommandSpec, ToolGate,
+};
+use futures::FutureExt as _;
+
+/// Deadline each capability gets for [`Capability::reset_session`] and
+/// [`Capability::shutdown`]. A hook that overruns it is cancelled and logged,
+/// so one broken capability cannot wedge a session boundary or process exit.
+pub const CAPABILITY_LIFECYCLE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The loaded capabilities, in registration order, with one dispatch method
+/// per hook. Cloning shares the same allocation.
+#[derive(Clone, Default)]
+pub struct CapabilitySet {
+    caps: Arc<[Arc<dyn Capability>]>,
+}
+
+impl From<Vec<Arc<dyn Capability>>> for CapabilitySet {
+    fn from(caps: Vec<Arc<dyn Capability>>) -> Self {
+        Self {
+            caps: Arc::from(caps.into_boxed_slice()),
+        }
+    }
+}
+
+impl fmt::Debug for CapabilitySet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries(self.caps.iter().map(|cap| cap.name()))
+            .finish()
+    }
+}
+
+/// Why a turn could not start: the first capability whose
+/// [`Capability::before_turn`] failed or panicked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BeforeTurnAbort {
+    pub(crate) capability: String,
+    pub(crate) reason: String,
+}
+
+/// The combined verdict of the three tool-gate phases.
+pub(crate) enum GateOutcome {
+    Allowed,
+    Denied(String),
+}
+
+/// The capability that owns a slash verb, and the verb's canonical name (not
+/// the alias the user typed).
+#[derive(Clone)]
+pub struct SlashTarget {
+    pub capability: Arc<dyn Capability>,
+    pub name: String,
+}
+
+impl fmt::Debug for SlashTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SlashTarget")
+            .field("capability", &self.capability.name())
+            .field("name", &self.name)
+            .finish()
+    }
+}
+
+impl CapabilitySet {
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.caps.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.caps.is_empty()
+    }
+
+    /// Transitional raw view for bundle assembly and
+    /// `AgentBundle::capabilities()`, which the engine still reads until the
+    /// lifecycle moves behind the bundle (roadmap PR 2). Hook dispatch must go
+    /// through the methods on this type, never through this slice.
+    pub(crate) fn as_slice(&self) -> &[Arc<dyn Capability>] {
+        &self.caps
+    }
+
+    /// [`Capability::before_turn`] in registration order. The first `Err` or
+    /// panic stops the walk: later capabilities are not started and the turn
+    /// aborts. Teardown of every capability still happens via `after_turn`.
+    pub(crate) async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), BeforeTurnAbort> {
+        for cap in self.caps.iter() {
+            let reason = match catch_hook(cap.before_turn(ctx), cap.name(), "before_turn").await {
+                Some(Ok(())) => continue,
+                Some(Err(reason)) => reason,
+                None => "hook panicked".to_string(),
+            };
+            return Err(BeforeTurnAbort {
+                capability: cap.name().to_string(),
+                reason,
+            });
+        }
+        Ok(())
+    }
+
+    /// [`Capability::before_request`] as an ordered pipeline: every
+    /// capability edits the same working copy in registration order, so a
+    /// later capability sees an earlier one's edits. A panic is a no-op.
+    pub(crate) async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        for cap in self.caps.iter() {
+            catch_hook(cap.before_request(ctx, edit), cap.name(), "before_request").await;
+        }
+    }
+
+    /// The three tool-gate phases, in control-flow order: every capability's
+    /// pure [`Capability::before_tool`], then every
+    /// [`Capability::before_tool_interactive`], then every
+    /// [`Capability::before_tool_egress`]. Within and across phases the first
+    /// `Deny` wins and stops the walk. `Allow` authorizes; `Proceed` (and a
+    /// panic) abstains. Egress runs only for a read-only call or an authorized
+    /// writable one. If nobody adjudicated, a read-only tool runs and a
+    /// writable tool is denied (fail-safe).
+    pub(crate) async fn gate(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        read_only: bool,
+        args: &mut serde_json::Value,
+    ) -> GateOutcome {
+        let mut verdict: Option<bool> = None;
+        let mut deny_reason = String::new();
+
+        for cap in self.caps.iter() {
+            let gate = catch_hook(
+                cap.before_tool(ctx, name, read_only, args),
+                cap.name(),
+                "before_tool",
+            )
+            .await
+            .unwrap_or(ToolGate::Proceed);
+            apply_verdict(gate, &mut verdict, &mut deny_reason);
+            if verdict == Some(false) {
+                break;
+            }
+        }
+
+        if verdict != Some(false) {
+            for cap in self.caps.iter() {
+                let gate = catch_hook(
+                    cap.before_tool_interactive(ctx, name, read_only, args),
+                    cap.name(),
+                    "before_tool_interactive",
+                )
+                .await
+                .unwrap_or(ToolGate::Proceed);
+                apply_verdict(gate, &mut verdict, &mut deny_reason);
+                if verdict == Some(false) {
+                    break;
+                }
+            }
+        }
+
+        if verdict != Some(false) && (read_only || verdict == Some(true)) {
+            for cap in self.caps.iter() {
+                let gate = catch_hook(
+                    cap.before_tool_egress(ctx, name, read_only, args),
+                    cap.name(),
+                    "before_tool_egress",
+                )
+                .await
+                .unwrap_or(ToolGate::Proceed);
+                apply_verdict(gate, &mut verdict, &mut deny_reason);
+                if verdict == Some(false) {
+                    break;
+                }
+            }
+        }
+
+        match verdict {
+            Some(false) => GateOutcome::Denied(deny_reason),
+            Some(true) => GateOutcome::Allowed,
+            None if read_only => GateOutcome::Allowed,
+            None => GateOutcome::Denied(
+                "no approval gate authorized this writable tool (fail-safe deny)".to_string(),
+            ),
+        }
+    }
+
+    /// [`Capability::after_tool`] in registration order; each capability sees
+    /// the result as the previous one left it. A panic is a no-op.
+    pub(crate) async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        args: &serde_json::Value,
+        result: &mut String,
+    ) {
+        for cap in self.caps.iter() {
+            catch_hook(
+                cap.after_tool(ctx, name, args, result),
+                cap.name(),
+                "after_tool",
+            )
+            .await;
+        }
+    }
+
+    /// [`Capability::before_finish`] in registration order. The first
+    /// `Retry` wins and its feedback is returned; later validators are not
+    /// asked. A panic counts as `Accept`. `None` means accept.
+    pub(crate) async fn before_finish(
+        &self,
+        ctx: &CapabilityContext,
+        output: &str,
+    ) -> Option<String> {
+        for cap in self.caps.iter() {
+            let verdict = catch_hook(cap.before_finish(ctx, output), cap.name(), "before_finish")
+                .await
+                .unwrap_or(OutputVerdict::Accept);
+            if let OutputVerdict::Retry(feedback) = verdict {
+                return Some(feedback);
+            }
+        }
+        None
+    }
+
+    /// [`Capability::after_turn`] in REVERSE registration order, so teardown
+    /// mirrors `before_turn`. Every capability runs even if a later one
+    /// panicked. Exactly-once delivery is the caller's job (`AfterTurnGuard`).
+    pub(crate) async fn after_turn(&self, ctx: &CapabilityContext, label: &'static str) {
+        for cap in self.caps.iter().rev() {
+            catch_hook(cap.after_turn(ctx), cap.name(), label).await;
+        }
+    }
+
+    /// [`Capability::reset_session`] on every capability concurrently, each
+    /// bounded by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. A timeout cancels that
+    /// hook; a timeout or panic is logged and the others still complete.
+    pub async fn reset_session(&self) {
+        self.reset_session_with_timeout(CAPABILITY_LIFECYCLE_TIMEOUT)
+            .await;
+    }
+
+    pub(crate) async fn reset_session_with_timeout(&self, timeout: Duration) {
+        futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
+            let name = capability.name();
+            let reset = std::panic::AssertUnwindSafe(capability.reset_session()).catch_unwind();
+            match tokio::time::timeout(timeout, reset).await {
+                Err(_) => tracing::warn!(
+                    capability = name,
+                    timeout_seconds = timeout.as_secs(),
+                    "capability session reset timed out"
+                ),
+                Ok(Err(payload)) => tracing::warn!(
+                    capability = name,
+                    panic = %panic_message(payload.as_ref()),
+                    "capability session reset panicked"
+                ),
+                Ok(Ok(())) => {}
+            }
+        }))
+        .await;
+    }
+
+    /// [`Capability::shutdown`] on every capability concurrently, each bounded
+    /// by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. `boundary` names the reason in the
+    /// log. A timeout cancels that hook; a timeout or panic is logged and the
+    /// others still complete.
+    pub async fn shutdown(&self, boundary: &'static str) {
+        self.shutdown_with_timeout(boundary, CAPABILITY_LIFECYCLE_TIMEOUT)
+            .await;
+    }
+
+    pub(crate) async fn shutdown_with_timeout(&self, boundary: &'static str, timeout: Duration) {
+        futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
+            let name = capability.name();
+            let shutdown = std::panic::AssertUnwindSafe(capability.shutdown()).catch_unwind();
+            match tokio::time::timeout(timeout, shutdown).await {
+                Err(_) => tracing::warn!(
+                    capability = name,
+                    lifecycle.boundary = boundary,
+                    timeout_seconds = timeout.as_secs(),
+                    "capability shutdown timed out"
+                ),
+                Ok(Err(payload)) => tracing::warn!(
+                    capability = name,
+                    lifecycle.boundary = boundary,
+                    panic = %panic_message(payload.as_ref()),
+                    "capability shutdown panicked"
+                ),
+                Ok(Ok(())) => {}
+            }
+        }))
+        .await;
+    }
+
+    /// Every capability-contributed slash command in routing precedence:
+    /// static [`Capability::slash_commands`] of all capabilities in
+    /// registration order, then [`Capability::dynamic_slash_commands`] in the
+    /// same order. Duplicates are kept; the first entry is the one
+    /// [`Self::resolve_slash`] routes to.
+    #[must_use]
+    pub fn slash_commands(&self) -> Vec<SlashCommandSpec> {
+        let mut out: Vec<SlashCommandSpec> = self
+            .caps
+            .iter()
+            .flat_map(|cap| cap.slash_commands().iter().map(SlashCommandSpec::from))
+            .collect();
+        out.extend(
+            self.caps
+                .iter()
+                .flat_map(|cap| cap.dynamic_slash_commands()),
+        );
+        out
+    }
+
+    /// The single capability a slash verb routes to. A static verb on any
+    /// capability beats every dynamic verb; within each kind the first
+    /// capability in registration order wins. Matching is case-insensitive
+    /// on name or alias; the target carries the canonical name.
+    #[must_use]
+    pub fn resolve_slash(&self, verb: &str) -> Option<SlashTarget> {
+        let static_hit = self.caps.iter().find_map(|cap| {
+            cap.slash_commands()
+                .iter()
+                .find(|command| command.matches(verb))
+                .map(|command| SlashTarget {
+                    capability: Arc::clone(cap),
+                    name: command.name.to_string(),
+                })
+        });
+        static_hit.or_else(|| {
+            self.caps.iter().find_map(|cap| {
+                cap.dynamic_slash_commands()
+                    .into_iter()
+                    .find(|command| command.matches(verb))
+                    .map(|command| SlashTarget {
+                        capability: Arc::clone(cap),
+                        name: command.name,
+                    })
+            })
+        })
+    }
+}
+
+fn apply_verdict(gate: ToolGate, verdict: &mut Option<bool>, deny_reason: &mut String) {
+    match gate {
+        ToolGate::Deny(reason) => {
+            *verdict = Some(false);
+            *deny_reason = reason;
+        }
+        ToolGate::Allow => *verdict = Some(true),
+        ToolGate::Proceed => {}
+    }
+}
+
+/// Run a capability lifecycle-hook future, isolating a panic. The hooks run
+/// outside [`super::Agent`]'s tool-call `catch_unwind`, so without this a
+/// panicking hook would unwind the run-loop task, drop the event channel, and
+/// surface as a *clean* end-of-turn with no error. Here a panic is
+/// warn-logged and the hook treated as a no-op: `Some(output)` on success,
+/// `None` on panic. Each dispatch method picks the fail-safe default for
+/// `None` (a gate abstains, a validator accepts, a `before_turn` aborts).
+pub(super) async fn catch_hook<T>(
+    fut: impl Future<Output = T>,
+    cap_name: &str,
+    hook: &str,
+) -> Option<T> {
+    match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
+        Ok(v) => Some(v),
+        Err(p) => {
+            tracing::warn!(
+                capability = cap_name,
+                hook,
+                panic = %panic_message(&*p),
+                "capability lifecycle hook panicked; treating as no-op"
+            );
+            None
+        }
+    }
+}
+
+/// Best-effort extraction of a human-readable message from a caught panic
+/// payload. `panic!("…")` and `assert!`/`unwrap` produce either `&str` or
+/// `String`; anything else we can't render, so report the type opaquely.
+pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "non-string panic payload".to_string()
+    }
+}

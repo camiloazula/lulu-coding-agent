@@ -106,12 +106,16 @@ pub struct AgentBundle {
 }
 
 impl AgentBundle {
+    /// Raw view of the loaded capabilities. Transitional: the engine and cli
+    /// still fan lifecycle hooks out through this until they call the bundle
+    /// instead (roadmap PR 2). New hook dispatch goes through
+    /// [`CapabilitySet`], never through this slice.
     pub fn capabilities(&self) -> &[Arc<dyn Capability>] {
-        self.agent.capabilities()
+        self.agent.capability_set().as_slice()
     }
 
     pub fn capability_set(&self) -> CapabilitySet {
-        self.agent.capability_set()
+        self.agent.capability_set().clone()
     }
 
     pub fn workspace_dirs(&self) -> Arc<[std::path::PathBuf]> {
@@ -149,15 +153,14 @@ impl AgentBundle {
         registry: Option<Arc<Registry>>,
         workspace_dirs: Vec<std::path::PathBuf>,
     ) -> Result<Self, BuildAgentError> {
-        let workspace_owners: Vec<_> = agent
-            .capabilities()
+        let capabilities = agent.capability_set().as_slice();
+        let workspace_owners: Vec<_> = capabilities
             .iter()
             .filter(|capability| capability.workspace_dirs().is_some())
             .map(|capability| capability.name())
             .collect();
         ensure_singleton_resource("workspace_dirs", workspace_owners)?;
-        let code_intelligence: Vec<_> = agent
-            .capabilities()
+        let code_intelligence: Vec<_> = capabilities
             .iter()
             .filter_map(|capability| {
                 capability
@@ -169,8 +172,7 @@ impl AgentBundle {
             "code_intelligence",
             code_intelligence.iter().map(|(owner, _)| *owner),
         )?;
-        let history_maintainer: Vec<_> = agent
-            .capabilities()
+        let history_maintainer: Vec<_> = capabilities
             .iter()
             .filter_map(|capability| {
                 capability
@@ -259,12 +261,12 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         Some((prev_cfg, prev_caps)) => match opts.registry.as_deref() {
             Some(registry) => capabilities_core::discover_external_cached_with_registry(
                 &cfg,
-                Some((prev_cfg.as_ref(), prev_caps.as_ref())),
+                Some((prev_cfg.as_ref(), prev_caps.as_slice())),
                 registry,
             ),
             None => capabilities_core::discover_external_cached(
                 &cfg,
-                Some((prev_cfg.as_ref(), prev_caps.as_ref())),
+                Some((prev_cfg.as_ref(), prev_caps.as_slice())),
             ),
         },
         None => match opts.registry.as_deref() {
@@ -980,7 +982,10 @@ mod tests {
 
         let bundle_set = bundle.capability_set();
         let agent_set = bundle.agent.capability_set();
-        assert!(Arc::ptr_eq(&bundle_set, &agent_set));
+        assert!(std::ptr::eq(
+            bundle_set.as_slice().as_ptr(),
+            agent_set.as_slice().as_ptr()
+        ));
         assert_eq!(bundle.capabilities().len(), 1);
         assert_eq!(bundle.capabilities()[0].name(), "marker-cap");
     }

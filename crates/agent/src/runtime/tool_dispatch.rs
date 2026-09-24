@@ -6,8 +6,7 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use model::Usage;
 
-use super::lifecycle::panic_message;
-use super::tool_gate::GateOutcome;
+use super::capability_set::{panic_message, GateOutcome};
 use super::tool_recovery::tool_alias;
 use super::{Agent, AgentEvent};
 

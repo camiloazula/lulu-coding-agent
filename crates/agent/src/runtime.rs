@@ -27,6 +27,7 @@ use thiserror::Error;
 
 mod api;
 mod builder;
+mod capability_set;
 mod context;
 mod finish;
 mod iteration;
@@ -262,7 +263,7 @@ pub type AgentStream<O> = (
     tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
 );
 
-pub type CapabilitySet = Arc<[Arc<dyn Capability>]>;
+pub use capability_set::{CapabilitySet, SlashTarget, CAPABILITY_LIFECYCLE_TIMEOUT};
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///
