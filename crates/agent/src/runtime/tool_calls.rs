@@ -8,7 +8,7 @@ use model::Usage;
 use super::tool_dispatch::error_result;
 use super::work_ledger::WorkLedger;
 use super::{
-    is_gathering_tool, Agent, AgentEvent, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
+    is_gathering_call, Agent, AgentEvent, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
     REPEATED_TOOL_CALL_LIMIT,
 };
 
@@ -102,7 +102,13 @@ where
             // progress. Once it's been issued too many times, skip the
             // approval + dispatch and feed back an error telling the
             // model to stop repeating and try something else.
-            let call_sig = format!("{name}\u{0}{}", args_str.trim());
+            // Keyed on the PARSED arguments re-serialized, not on the raw
+            // text: `{"command": "ls"}` and `{"command":"ls"}` are the same
+            // call, and a weak model varies whitespace freely between them.
+            let call_sig = format!("{name}\u{0}{args}");
+            // Decided here, while `args` is still whole (dispatch takes it
+            // `&mut` and may edit it), and applied after the dispatch below.
+            let gathering = is_gathering_call(name, &args);
             let seen = call_counts.entry(call_sig).or_insert(0);
             *seen += 1;
             if *seen >= REPEATED_TOOL_CALL_LIMIT {
@@ -219,7 +225,7 @@ where
             // reached for a call that was actually dispatched (the
             // malformed-args and repeated-call short-circuits `continue`
             // before here), so this reflects real read/search volume.
-            if is_gathering_tool(name) {
+            if gathering {
                 *gathering_calls += 1;
             }
         }

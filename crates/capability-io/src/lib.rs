@@ -330,8 +330,11 @@ impl LocalIo {
 
     #[tool(
         name = "bash",
-        description = "Run a shell command in the workspace, for example `cargo test`. Returns the exit \
-                       code and the command's output."
+        description = "Run a command in the workspace, such as a build, test, or script (for example \
+                       `cargo test`). Returns the exit code, the output (clamped to its head and tail \
+                       when long), and the key error lines. Not for reading or searching: use `read` \
+                       for a file or directory, `text_search` to find text, and `repo_map` for an \
+                       overview. They return complete results; shell output does not."
     )]
     #[tracing::instrument(name = "tool.bash", skip_all, fields(tool.command = %format::truncate_chars(&args.command, 200)))]
     async fn bash(

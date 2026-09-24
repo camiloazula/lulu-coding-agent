@@ -39,15 +39,6 @@ impl CodeBlockFrame {
     }
 
     pub(crate) fn render(self, width: u16) -> Vec<Line<'static>> {
-        // Mermaid flowcharts render as inline box-art; on any unsupported
-        // diagram type or parse failure this returns None and we fall through
-        // to the normal framed-code rendering of the raw source.
-        if self.lang.as_deref() == Some("mermaid") {
-            if let Some(lines) = crate::markdown::mermaid::render_mermaid(self.body.trim(), width) {
-                return lines;
-            }
-        }
-
         let rule_width = (width as usize).clamp(8, 80).saturating_sub(2);
         let mut lines: Vec<Line<'static>> = Vec::new();
 

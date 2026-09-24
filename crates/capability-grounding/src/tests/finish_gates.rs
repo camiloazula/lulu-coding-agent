@@ -64,8 +64,7 @@ async fn before_finish_bounces_unverified_success() {
     ));
     // a failing test recorded → re-injects the diagnostic
     let mut r =
-        r#"{"code":"ok","data":{"exit":1,"key_lines":["FAILED: 1 test"],"stdout_tail":""}}"#
-            .to_string();
+        r#"{"code":"ok","data":{"exit":1,"key_lines":["FAILED: 1 test"],"output":""}}"#.to_string();
     cap.after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut r)
         .await;
     match cap.before_finish(&ctx, "All tests pass now.").await {

@@ -59,20 +59,31 @@ fn transient_context_empty_is_noop() {
 }
 
 #[test]
-fn gathering_tool_filter_comes_from_tool_identity_enum() {
+fn gathering_call_filter_comes_from_tool_identity_enum() {
+    let no_args = serde_json::json!({});
     for tool in ToolIdentity::GATHERING {
-        assert!(is_gathering_tool(tool.as_str()), "{tool:?}");
+        assert!(is_gathering_call(tool.as_str(), &no_args), "{tool:?}");
     }
     for tool in ToolIdentity::ALL
         .iter()
         .copied()
         .filter(|tool| !ToolIdentity::GATHERING.contains(tool))
     {
-        assert!(!is_gathering_tool(tool.as_str()), "{tool:?}");
+        assert!(!is_gathering_call(tool.as_str(), &no_args), "{tool:?}");
     }
-    assert!(!is_gathering_tool("write"));
-    assert!(!is_gathering_tool("detect_languages"));
-    assert!(!is_gathering_tool("unknown_tool"));
+    assert!(!is_gathering_call("write", &no_args));
+    assert!(!is_gathering_call("detect_languages", &no_args));
+    assert!(!is_gathering_call("unknown_tool", &no_args));
+    // The one argument-dependent case: reading through the shell gathers,
+    // running something does not.
+    assert!(is_gathering_call(
+        "bash",
+        &serde_json::json!({"command": "grep -rn memory crates/"})
+    ));
+    assert!(!is_gathering_call(
+        "bash",
+        &serde_json::json!({"command": "cargo test"})
+    ));
 }
 
 #[test]

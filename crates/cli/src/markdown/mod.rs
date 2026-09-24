@@ -20,7 +20,6 @@
 
 mod code_block;
 pub(crate) mod highlighter;
-mod mermaid;
 mod renderer;
 mod table;
 

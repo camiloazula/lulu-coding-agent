@@ -45,9 +45,16 @@ pub(crate) const MAX_EXCERPT_CHARS: usize = 12_000;
 const EXCERPT_HEAD_CHARS: usize = 9_000;
 const EXCERPT_TAIL_CHARS: usize = 3_000;
 
-/// Clamp an excerpt to [`MAX_EXCERPT_CHARS`] by keeping its head and tail with
-/// an omitted-middle marker. Returns the text unchanged when it already fits.
+/// Clamp a `read` excerpt to [`MAX_EXCERPT_CHARS`] by keeping its head and tail
+/// with an omitted-middle marker. Returns the text unchanged when it already fits.
 pub(crate) fn clamp_excerpt_chars(s: &str) -> String {
+    clamp_chars_with_hint(s, "narrow start_line/end_line to see more")
+}
+
+/// The clamp behind [`clamp_excerpt_chars`], with a caller-supplied hint on how
+/// to see the omitted middle (a `read` narrows by line range; a `bash` output
+/// narrows by re-running through `head`/`grep`).
+pub(crate) fn clamp_chars_with_hint(s: &str, narrow_hint: &str) -> String {
     let total = s.chars().count();
     if total <= MAX_EXCERPT_CHARS {
         return s.to_string();
@@ -57,7 +64,7 @@ pub(crate) fn clamp_excerpt_chars(s: &str) -> String {
     let omitted = total - EXCERPT_HEAD_CHARS - EXCERPT_TAIL_CHARS;
     format!(
         "{head}\n…[{omitted} chars omitted — region is very large or a single long line; \
-         narrow start_line/end_line to see more]…\n{tail}"
+         {narrow_hint}]…\n{tail}"
     )
 }
 

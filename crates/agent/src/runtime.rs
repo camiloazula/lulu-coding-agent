@@ -224,10 +224,12 @@ const PROACTIVE_KEEP_RECENT: usize = 3;
 /// a slow local model.
 const CONVERGENCE_NUDGE_THRESHOLD: u32 = 8;
 
-/// Whether `name` is a gathering (read/search-type) tool for convergence
-/// accounting.
-fn is_gathering_tool(name: &str) -> bool {
-    ToolIdentity::parse(name).is_some_and(ToolIdentity::is_gathering)
+/// Whether the call `name(args)` gathers context, for convergence accounting:
+/// a read/search-type tool, or a `bash` call that only inspects files (`cat`,
+/// `grep`, `ls`, …) — the shell route a weak model takes around
+/// `read`/`text_search`, which must count toward the same volume bound.
+fn is_gathering_call(name: &str, args: &serde_json::Value) -> bool {
+    ToolIdentity::parse(name).is_some_and(|tool| tool.is_gathering_call(args))
 }
 
 /// Maximum number of distinct prior actions the per-run work ledger keeps (see

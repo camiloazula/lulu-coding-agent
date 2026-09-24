@@ -101,6 +101,24 @@ impl ToolIdentity {
         )
     }
 
+    /// Whether the call `self(args)` gathers context, for the run loop's
+    /// convergence accounting: every [`Self::is_gathering`] tool, plus a `bash`
+    /// call whose command only inspects files (see
+    /// [`is_shell_inspection_command`]). A weak model that explores with
+    /// `cat`/`grep` instead of `read`/`text_search` must trip the same volume
+    /// bound, or it never trips it at all.
+    #[must_use]
+    pub fn is_gathering_call(self, args: &serde_json::Value) -> bool {
+        if self.is_gathering() {
+            return true;
+        }
+        matches!(self, Self::Bash)
+            && args
+                .get("command")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(is_shell_inspection_command)
+    }
+
     #[must_use]
     pub const fn is_search(self) -> bool {
         matches!(self, Self::TextSearch | Self::AstSearch)
@@ -134,9 +152,44 @@ impl ToolIdentity {
     }
 }
 
+/// Shell commands that only inspect the tree or file contents (`ls`, `cat`,
+/// `grep`, …). A `bash` call whose command starts with one of these is the
+/// model reaching for the shell to *read*, which the structured tools do
+/// better: `read` returns numbered lines, `text_search` every match with
+/// `file:line`, while shell output comes back clamped. One list serves the io
+/// capability's redirect hint and the run loop's convergence accounting, so
+/// both agree on what "reading through the shell" means.
+pub const SHELL_INSPECTION_COMMANDS: &[&str] = &[
+    "ls", "find", "tree", "cat", "pwd", "dir", "du", "stat", "head", "tail", "wc", "grep", "rg",
+    "file", "less", "more", "bat", "fd",
+];
+
+/// Whether `command`'s first word is one of [`SHELL_INSPECTION_COMMANDS`]. A
+/// leading `cd <dir> &&` (or `cd <dir>;`) is skipped so `cd crates && ls`
+/// still counts. Pipelines and compound commands are judged by their first
+/// command only: `cat f | wc -l` counts, `cargo test | tail` does not.
+#[must_use]
+pub fn is_shell_inspection_command(command: &str) -> bool {
+    let mut tokens = command.split_whitespace();
+    let Some(mut first) = tokens.next() else {
+        return false;
+    };
+    if first == "cd" {
+        let rest: Vec<&str> = tokens.collect();
+        let Some(pos) = rest.iter().position(|t| *t == "&&" || t.ends_with(';')) else {
+            return false;
+        };
+        match rest.get(pos + 1) {
+            Some(next) => first = next,
+            None => return false,
+        }
+    }
+    SHELL_INSPECTION_COMMANDS.contains(&first)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ToolIdentity;
+    use super::{is_shell_inspection_command, ToolIdentity};
 
     #[test]
     fn parses_every_canonical_name_round_trip() {
@@ -170,5 +223,38 @@ mod tests {
                 "{tool:?}"
             );
         }
+    }
+
+    #[test]
+    fn shell_inspection_is_judged_by_the_first_command() {
+        assert!(is_shell_inspection_command("cat Cargo.toml"));
+        assert!(is_shell_inspection_command("grep -r memory crates/"));
+        assert!(is_shell_inspection_command("ls -la"));
+        assert!(is_shell_inspection_command("  head -100 GUIDELINES.md"));
+        assert!(is_shell_inspection_command("cat f | wc -l"));
+        assert!(is_shell_inspection_command("cd crates && ls"));
+        assert!(is_shell_inspection_command("cd crates; ls"));
+        // Running things is what bash is for.
+        assert!(!is_shell_inspection_command("cargo test"));
+        assert!(!is_shell_inspection_command("cargo test | tail -20"));
+        assert!(!is_shell_inspection_command("cd crates && cargo build"));
+        assert!(!is_shell_inspection_command("cd crates"));
+        assert!(!is_shell_inspection_command(""));
+        // A shell loop is opaque to a first-token check — documented, not caught.
+        assert!(!is_shell_inspection_command(
+            "for d in crates/*/; do cat $d/Cargo.toml; done"
+        ));
+    }
+
+    #[test]
+    fn a_bash_inspection_call_counts_as_gathering() {
+        let cat = serde_json::json!({"command": "cat Cargo.toml"});
+        let test = serde_json::json!({"command": "cargo test"});
+        assert!(ToolIdentity::Bash.is_gathering_call(&cat));
+        assert!(!ToolIdentity::Bash.is_gathering_call(&test));
+        assert!(!ToolIdentity::Bash.is_gathering_call(&serde_json::json!({})));
+        // Read/search tools gather regardless of arguments; writers never do.
+        assert!(ToolIdentity::Read.is_gathering_call(&serde_json::json!({})));
+        assert!(!ToolIdentity::Edit.is_gathering_call(&cat));
     }
 }

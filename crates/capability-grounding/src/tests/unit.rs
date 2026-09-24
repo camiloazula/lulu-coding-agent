@@ -101,13 +101,13 @@ fn envelope_ok_reads_the_code() {
 #[test]
 fn parse_bash_extracts_exit_and_diagnostic() {
     let (exit, diag) = parse_bash(
-        r#"{"code":"ok","data":{"exit":1,"key_lines":["error[E0382]: borrow","note: x"],"stdout_tail":"..."}}"#,
+        r#"{"code":"ok","data":{"exit":1,"key_lines":["error[E0382]: borrow","note: x"],"output":"..."}}"#,
     );
     assert_eq!(exit, Some(1));
     assert_eq!(diag.as_deref(), Some("error[E0382]: borrow\nnote: x"));
-    // falls back to stdout_tail when key_lines is empty
+    // falls back to output when key_lines is empty
     let (_, diag2) =
-        parse_bash(r#"{"code":"ok","data":{"exit":0,"key_lines":[],"stdout_tail":"all good"}}"#);
+        parse_bash(r#"{"code":"ok","data":{"exit":0,"key_lines":[],"output":"all good"}}"#);
     assert_eq!(diag2.as_deref(), Some("all good"));
 }
 

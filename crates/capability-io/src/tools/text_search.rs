@@ -73,18 +73,15 @@ pub(crate) struct TextSearchData {
     pub shell_command_hint: Option<String>,
 }
 
-/// Shell commands a weak model reaches for when it actually wants to list or
-/// inspect the tree. `text_search` searches file *contents*, so a `pattern`
-/// whose first token is one of these is almost always a tool mix-up.
-const SHELL_COMMANDS: &[&str] = &[
-    "ls", "find", "tree", "cat", "pwd", "dir", "du", "stat", "head", "tail", "wc", "grep", "rg",
-    "sed", "awk",
-];
-
 /// A redirect hint when `pattern`'s first token is a shell command, else `None`.
+/// `text_search` searches file *contents*, so a pattern that starts with one
+/// of the shared inspection commands (plus the two stream editors a model
+/// types when it means "search and transform") is almost always a tool mix-up.
 fn shell_command_hint(pattern: &str) -> Option<String> {
     let first = pattern.split_whitespace().next()?;
-    SHELL_COMMANDS.contains(&first).then(|| {
+    let looks_like_shell = capabilities_core::SHELL_INSPECTION_COMMANDS.contains(&first)
+        || matches!(first, "sed" | "awk");
+    looks_like_shell.then(|| {
         "this pattern looks like a shell command, but text_search searches file CONTENTS, not \
          the shell. To list a directory's files, call the `read` tool with a directory path; \
          to find text, pass only the search term."

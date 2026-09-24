@@ -24,8 +24,8 @@ pub(super) fn envelope_ok(result: &str) -> bool {
 }
 
 /// Pull `(exit, diagnostic)` from a `bash` result envelope's `data` payload
-/// (`{exit, key_lines, stdout_tail}`). The diagnostic prefers the key error
-/// lines and falls back to the stdout tail.
+/// (`{exit, key_lines, output, …}`). The diagnostic prefers the key error
+/// lines and falls back to the command's output.
 pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
     let Some(envelope) = parse_tool_response(result) else {
         return (None, None);
@@ -46,7 +46,7 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
         })
         .unwrap_or_default();
     let diagnostic = if key_lines.is_empty() {
-        data.and_then(|d| d.get("stdout_tail"))
+        data.and_then(|d| d.get("output"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(|s| truncate(s, MAX_DIAGNOSTIC_LEN))

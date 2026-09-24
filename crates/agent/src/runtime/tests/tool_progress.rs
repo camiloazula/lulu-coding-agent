@@ -256,3 +256,186 @@ async fn convergence_nudge_injected_once_after_threshold_gathering_calls() {
         "convergence nudge must be injected exactly once after the threshold"
     );
 }
+
+/// A `bash` turn, scripted the way a weak model explores: `cat` after `cat`
+/// with a fresh path each time, so neither dedup guard trips.
+fn bash_turn(call_id: &str, command: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::ToolCallStart {
+            id: call_id.into(),
+            name: "bash".into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: call_id.into(),
+            fragment: serde_json::json!({ "command": command }).to_string(),
+        },
+        StreamEvent::ToolCallEnd { id: call_id.into() },
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::ToolUse),
+        },
+    ]
+}
+
+fn echo_bash_tool() -> Tool<Arc<std::sync::atomic::AtomicU32>> {
+    use std::sync::atomic::Ordering;
+    Tool::from_def(
+        ToolDef::new("bash", "test bash", serde_json::json!({"type": "object"})),
+        |deps: Arc<std::sync::atomic::AtomicU32>, args| {
+            Box::pin(async move {
+                deps.fetch_add(1, Ordering::SeqCst);
+                let command = args
+                    .get("command")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("?")
+                    .to_string();
+                Ok(format!("output of {command}"))
+            })
+        },
+    )
+    // Marked read-only so the fail-safe approval gate (no capability context
+    // in these tests) lets it dispatch; the real tool's mutability is not
+    // what these tests exercise.
+    .read_only()
+}
+
+fn nudges_in_last_request(requests: &Arc<Mutex<Vec<CompletionRequest>>>) -> usize {
+    let reqs = requests
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    reqs.last().map_or(0, |r| {
+        r.messages
+            .iter()
+            .filter(|m| {
+                matches!(m.role, Role::User) && m.text_content().contains("Stop gathering now")
+            })
+            .count()
+    })
+}
+
+#[tokio::test]
+async fn reading_through_bash_counts_toward_the_convergence_nudge() {
+    use std::sync::atomic::AtomicU32;
+
+    // The observed failure: ~30 `cat`/`grep`/`ls` calls through `bash` and
+    // the nudge never fired, because only read/search TOOLS were counted.
+    // Inspection commands through the shell must count the same.
+    let turns: Vec<Vec<StreamEvent>> = (0..CONVERGENCE_NUDGE_THRESHOLD)
+        .map(|i| bash_turn(&format!("call-{i}"), &format!("cat f{i}.rs")))
+        .collect();
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+
+    let agent = Arc::new(
+        Agent::<Arc<AtomicU32>, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(echo_bash_tool())
+            .max_iterations(50)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(Arc::new(AtomicU32::new(0)), "go", vec![]);
+    while rx.recv().await.is_some() {}
+    let _ = handle.await;
+
+    assert_eq!(nudges_in_last_request(&requests), 1);
+}
+
+#[tokio::test]
+async fn running_things_through_bash_does_not_count_as_gathering() {
+    use std::sync::atomic::AtomicU32;
+
+    // The same volume of `cargo test`-style calls is real work, not
+    // re-gathering: no nudge.
+    let turns: Vec<Vec<StreamEvent>> = (0..CONVERGENCE_NUDGE_THRESHOLD)
+        .map(|i| bash_turn(&format!("call-{i}"), &format!("cargo test -p crate{i}")))
+        .collect();
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+
+    let agent = Arc::new(
+        Agent::<Arc<AtomicU32>, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(echo_bash_tool())
+            .max_iterations(50)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(Arc::new(AtomicU32::new(0)), "go", vec![]);
+    while rx.recv().await.is_some() {}
+    let _ = handle.await;
+
+    assert_eq!(nudges_in_last_request(&requests), 0);
+}
+
+#[tokio::test]
+async fn argument_whitespace_does_not_evade_the_repeat_guard() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    // The same `cat Cargo.toml` emitted with different JSON whitespace each
+    // time. Keyed on the raw text these were four distinct signatures and the
+    // command ran four times; keyed on the parsed value they are one call.
+    let variants = [
+        r#"{"command":"cat Cargo.toml"}"#,
+        r#"{ "command": "cat Cargo.toml" }"#,
+        r#"{"command" : "cat Cargo.toml"}"#,
+        "{\n  \"command\": \"cat Cargo.toml\"\n}",
+    ];
+    let turns: Vec<Vec<StreamEvent>> = variants
+        .iter()
+        .enumerate()
+        .map(|(i, args)| {
+            vec![
+                StreamEvent::ToolCallStart {
+                    id: format!("call-{i}"),
+                    name: "bash".into(),
+                },
+                StreamEvent::ToolCallArgsDelta {
+                    id: format!("call-{i}"),
+                    fragment: (*args).to_string(),
+                },
+                StreamEvent::ToolCallEnd {
+                    id: format!("call-{i}"),
+                },
+                StreamEvent::Done {
+                    usage: Usage::default(),
+                    stop: Some(StopReason::ToolUse),
+                },
+            ]
+        })
+        .collect();
+    let model = ScriptedModel::new(turns);
+
+    let calls = Arc::new(AtomicU32::new(0));
+    let agent = Arc::new(
+        Agent::<Arc<AtomicU32>, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(echo_bash_tool())
+            .max_iterations(20)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(calls.clone(), "go", vec![]);
+    let mut refused = 0;
+    while let Some(event) = rx.recv().await {
+        if let AgentEvent::ToolEnd { result, .. } = event {
+            if result.contains("repeated tool call") {
+                refused += 1;
+            }
+        }
+    }
+    let _ = handle.await;
+
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        REPEATED_TOOL_CALL_LIMIT - 1,
+        "the command must execute once regardless of argument whitespace"
+    );
+    assert!(
+        refused >= 1,
+        "later whitespace variants must be refused as repeats"
+    );
+}
