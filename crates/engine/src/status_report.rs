@@ -7,30 +7,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use capabilities_core::CodeIntelligence;
-use capability_thinking::ThinkingConfigExt;
+pub use capabilities_core::StatusRow;
 use config::Config;
 use model::{ModelRef, Provider};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StatusRow {
-    pub field: String,
-    pub value: String,
-}
-
-impl StatusRow {
-    fn new(field: impl Into<String>, value: impl Into<String>) -> Self {
-        Self {
-            field: field.into(),
-            value: value.into(),
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusReport {
     pub workspace: Vec<StatusRow>,
     pub model: Vec<StatusRow>,
     pub openai: Vec<StatusRow>,
+    /// Rows the loaded capabilities contribute through
+    /// `Capability::status_rows`, in registration order (for example the
+    /// thinking capability's `reasoning` level).
+    pub capabilities: Vec<StatusRow>,
     pub checks: Vec<StatusRow>,
     pub warnings: Vec<String>,
 }
@@ -39,6 +28,7 @@ pub async fn format_status_report(
     cfg: &Config,
     selected: Option<&ModelRef>,
     loaded_capabilities: usize,
+    capability_rows: Vec<StatusRow>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     workspace: Option<PathBuf>,
 ) -> String {
@@ -46,6 +36,7 @@ pub async fn format_status_report(
         cfg,
         selected,
         loaded_capabilities,
+        capability_rows,
         code_intelligence,
         workspace,
     )
@@ -57,6 +48,7 @@ pub async fn status_report(
     cfg: &Config,
     selected: Option<&ModelRef>,
     loaded_capabilities: usize,
+    capability_rows: Vec<StatusRow>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     workspace: Option<PathBuf>,
 ) -> StatusReport {
@@ -71,7 +63,6 @@ pub async fn status_report(
         .map(|reference| cfg.model_settings(reference))
         .unwrap_or_default();
     let grounding_on = cfg.capability_enabled("grounding");
-    let effort = provider.map(|provider| cfg.thinking_effort(provider.as_str()));
     let temp = settings
         .temperature
         .unwrap_or(config::AGENT_DEFAULT_TEMPERATURE);
@@ -117,7 +108,6 @@ pub async fn status_report(
                 "api key",
                 provider.map_or("n/a", |_| if has_key { "set" } else { "not set" }),
             ),
-            StatusRow::new("reasoning", effort.as_deref().unwrap_or("n/a")),
             StatusRow::new("temperature", temp_label),
             StatusRow::new("max tokens", max_tokens),
         ]
@@ -128,7 +118,6 @@ pub async fn status_report(
             StatusRow::new("model", "unset"),
             StatusRow::new("endpoint", "n/a"),
             StatusRow::new("api key", "n/a"),
-            StatusRow::new("reasoning", "n/a"),
             StatusRow::new("temperature", "n/a"),
             StatusRow::new("max tokens", "n/a"),
         ]
@@ -159,6 +148,7 @@ pub async fn status_report(
         workspace: workspace_rows,
         model: model_rows,
         openai: openai_rows,
+        capabilities: capability_rows,
         checks: checks_rows,
         warnings,
     }
@@ -180,6 +170,15 @@ impl StatusReport {
             lines.extend([
                 String::new(),
                 markdown_rows(&["OpenAI setting", "Value"], &self.openai),
+            ]);
+        }
+
+        if !self.capabilities.is_empty() {
+            lines.extend([
+                String::new(),
+                "## Capabilities".to_string(),
+                String::new(),
+                markdown_rows(&["Field", "Value"], &self.capabilities),
             ]);
         }
 
@@ -423,6 +422,7 @@ mod tests {
             &cfg,
             Some(&"openai:test-model".parse().unwrap()),
             7,
+            Vec::new(),
             None,
             None,
         )
@@ -437,7 +437,7 @@ mod tests {
 
     #[tokio::test]
     async fn unset_model_does_not_invent_an_anthropic_configuration() {
-        let report = status_report(&Config::default(), None, 3, None, None).await;
+        let report = status_report(&Config::default(), None, 3, Vec::new(), None, None).await;
         let row = |field: &str| {
             report
                 .model
@@ -450,7 +450,12 @@ mod tests {
         assert_eq!(row("provider"), Some("n/a"));
         assert_eq!(row("endpoint"), Some("n/a"));
         assert_eq!(row("api key"), Some("n/a"));
-        assert_eq!(row("reasoning"), Some("n/a"));
+        assert_eq!(
+            row("reasoning"),
+            None,
+            "reasoning is the thinking capability's row"
+        );
+        assert!(report.capabilities.is_empty());
         assert!(report.openai.is_empty());
         assert!(report
             .warnings
@@ -464,6 +469,28 @@ mod tests {
         let markdown = report.to_markdown();
         assert!(markdown.contains("| provider | n/a |"));
         assert!(!markdown.contains("anthropic cloud"));
+    }
+
+    #[tokio::test]
+    async fn capability_rows_render_under_their_own_heading() {
+        let with_rows = format_status_report(
+            &Config::default(),
+            None,
+            1,
+            vec![StatusRow::new("reasoning", "high")],
+            None,
+            None,
+        )
+        .await;
+        assert!(with_rows.contains("## Capabilities"));
+        assert!(with_rows.contains("| reasoning | high |"));
+        let capabilities = with_rows.find("## Capabilities").unwrap();
+        assert!(with_rows.find("## Model").unwrap() < capabilities);
+        assert!(capabilities < with_rows.find("## Checks").unwrap());
+
+        let without_rows =
+            format_status_report(&Config::default(), None, 1, Vec::new(), None, None).await;
+        assert!(!without_rows.contains("## Capabilities"));
     }
 
     #[test]
@@ -485,8 +512,15 @@ mod tests {
             thread: detector_thread.clone(),
         });
 
-        let report =
-            status_report(&Config::default(), None, 0, Some(code_intelligence), None).await;
+        let report = status_report(
+            &Config::default(),
+            None,
+            0,
+            Vec::new(),
+            Some(code_intelligence),
+            None,
+        )
+        .await;
 
         assert_eq!(
             report

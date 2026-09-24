@@ -18,7 +18,6 @@ sessions = { path = "../sessions" }
 agent = { path = "../agent" }
 config = { path = "../config" }
 capabilities-core = { path = "../capabilities-core" }
-capability-thinking = { path = "../capability-thinking" }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }

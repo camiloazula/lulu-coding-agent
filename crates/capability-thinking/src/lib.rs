@@ -19,7 +19,7 @@ pub use effort::{current_effort, current_level, set_level};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, CapabilityContext, RequestEdit};
+use capabilities_core::{Capability, CapabilityContext, RequestEdit, StatusRow};
 use model::Provider;
 
 /// The reasoning-effort capability. Stateless: the per-provider level lives in
@@ -73,6 +73,14 @@ impl Capability for ThinkingCapability {
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         *edit.thinking = ctx.provider.and_then(current_effort);
     }
+
+    /// The live level for the active provider (what `/thinking` last set),
+    /// which is what `before_request` will send. No provider, no row.
+    fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
+        ctx.provider
+            .map(|provider| vec![StatusRow::new("reasoning", current_level(provider))])
+            .unwrap_or_default()
+    }
 }
 
 /// Build the thinking capability for the registry.
@@ -87,6 +95,24 @@ pub fn register() -> Arc<dyn Capability> {
 #[allow(clippy::await_holding_lock)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_row_reports_the_live_level_for_the_active_provider() {
+        let _g = effort::LEVEL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        set_level(Provider::OpenAi, "high");
+        let mut ctx = CapabilityContext::detached();
+        ctx.provider = Some(Provider::OpenAi);
+        assert_eq!(
+            ThinkingCapability.status_rows(&ctx),
+            vec![StatusRow::new("reasoning", "high")]
+        );
+
+        ctx.provider = None;
+        assert!(ThinkingCapability.status_rows(&ctx).is_empty());
+        set_level(Provider::OpenAi, "low"); // restore
+    }
 
     #[tokio::test]
     async fn before_request_sets_effort_from_provider_level() {

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::runtime::capability_set::GateOutcome;
-use capabilities_core::{SlashCmd, SlashCommandSpec};
+use capabilities_core::{SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
@@ -481,4 +481,145 @@ fn slash_static_beats_dynamic_then_first_registered_wins() {
         listed,
         vec!["x:static x", "x:dyn-first", "y:dyn-first", "y:dyn-second"]
     );
+}
+
+/// Answers every slash verb it owns with `"{tag}:{verb}:{arg}"`, except a
+/// verb named `decline`, which it leaves `Unhandled`.
+struct AnsweringCap {
+    tag: &'static str,
+    statics: &'static [SlashCmd],
+}
+
+#[async_trait::async_trait]
+impl Capability for AnsweringCap {
+    fn name(&self) -> &str {
+        self.tag
+    }
+    fn slash_commands(&self) -> &[SlashCmd] {
+        self.statics
+    }
+    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
+        if verb == "decline" {
+            SlashOutcome::Unhandled
+        } else {
+            SlashOutcome::SysMsg(format!("{}:{verb}:{arg}", self.tag))
+        }
+    }
+}
+
+static ANSWER_COMMANDS: &[SlashCmd] = &[
+    SlashCmd {
+        name: "x",
+        desc: "answered x",
+        aliases: &["ex"],
+        input_hint: None,
+        starts_model_turn: false,
+    },
+    SlashCmd {
+        name: "decline",
+        desc: "never handled",
+        aliases: &[],
+        input_hint: None,
+        starts_model_turn: false,
+    },
+];
+
+#[tokio::test]
+async fn handle_slash_routes_to_the_resolved_target_and_reports_unknown_and_unhandled() {
+    let set = CapabilitySet::from(vec![
+        Arc::new(AnsweringCap {
+            tag: "first",
+            statics: ANSWER_COMMANDS,
+        }) as Arc<dyn Capability>,
+        Arc::new(AnsweringCap {
+            tag: "second",
+            statics: ANSWER_COMMANDS,
+        }),
+    ]);
+    let ctx = CapabilityContext::detached();
+
+    // The alias resolves to the canonical verb on the first registered owner.
+    match set.handle_slash("EX", "arg", &ctx).await {
+        Ok(SlashOutcome::SysMsg(text)) => assert_eq!(text, "first:x:arg"),
+        other => panic!("expected the first owner to answer, got {other:?}"),
+    }
+    assert_eq!(
+        set.handle_slash("nope", "", &ctx).await.unwrap_err(),
+        "Unknown command: /nope"
+    );
+    assert_eq!(
+        set.handle_slash("decline", "", &ctx).await.unwrap_err(),
+        "Capability 'first' did not handle /decline"
+    );
+}
+
+/// Contributes one row per entry in `rows`, or panics when `rows` is empty.
+struct StatusCap {
+    tag: &'static str,
+    rows: &'static [&'static str],
+}
+
+impl Capability for StatusCap {
+    fn name(&self) -> &str {
+        self.tag
+    }
+    fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
+        assert!(!self.rows.is_empty(), "status hook panic");
+        self.rows
+            .iter()
+            .map(|value| StatusRow::new(self.tag, *value))
+            .collect()
+    }
+}
+
+#[test]
+fn status_rows_concatenate_in_registration_order_and_a_panic_drops_only_its_rows() {
+    let set = CapabilitySet::from(vec![
+        Arc::new(StatusCap {
+            tag: "a",
+            rows: &["1", "2"],
+        }) as Arc<dyn Capability>,
+        Arc::new(StatusCap {
+            tag: "boom",
+            rows: &[],
+        }),
+        Arc::new(StatusCap {
+            tag: "b",
+            rows: &["3"],
+        }),
+    ]);
+    let rows: Vec<_> = set
+        .status_rows(&CapabilityContext::detached())
+        .into_iter()
+        .map(|row| format!("{}={}", row.field, row.value))
+        .collect();
+    assert_eq!(rows, vec!["a=1", "a=2", "b=3"]);
+}
+
+struct CountingShutdownCap(Arc<AtomicUsize>);
+
+#[async_trait::async_trait]
+impl Capability for CountingShutdownCap {
+    fn name(&self) -> &'static str {
+        "counting-shutdown"
+    }
+    async fn shutdown(&self) {
+        self.0.fetch_add(1, HookOrdering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn shutdown_retired_skips_capabilities_shared_with_the_successor() {
+    let kept_count = Arc::new(AtomicUsize::new(0));
+    let retired_count = Arc::new(AtomicUsize::new(0));
+    let kept: Arc<dyn Capability> = Arc::new(CountingShutdownCap(kept_count.clone()));
+    let retired: Arc<dyn Capability> = Arc::new(CountingShutdownCap(retired_count.clone()));
+    let added: Arc<dyn Capability> = Arc::new(CountingShutdownCap(Arc::new(AtomicUsize::new(0))));
+
+    let previous = CapabilitySet::from(vec![kept.clone(), retired]);
+    let successor = CapabilitySet::from(vec![kept, added]);
+    previous.shutdown_retired(&successor, "test").await;
+
+    assert_eq!(kept_count.load(HookOrdering::SeqCst), 0);
+    assert_eq!(retired_count.load(HookOrdering::SeqCst), 1);
 }

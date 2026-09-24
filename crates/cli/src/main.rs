@@ -272,7 +272,7 @@ async fn main() -> Result<std::process::ExitCode> {
             return Err(anyhow!("agent build task stopped unexpectedly: {error}"));
         }
         Err(signal) => {
-            let cleanup = await_startup_build_cleanup(
+            await_startup_build_cleanup(
                 build_result,
                 &browser_capability,
                 &mcp_capability,
@@ -280,7 +280,6 @@ async fn main() -> Result<std::process::ExitCode> {
                 signal,
             )
             .await;
-            log_cleanup_error(cleanup);
             hard_exit(signal.exit_code());
         }
     };
@@ -487,13 +486,11 @@ async fn await_application_shutdown(
         };
         let frontend_cleanup = async {
             if let Some((browser, mcp)) = frontend_capabilities {
-                await_frontend_capability_shutdown(browser, mcp).await
-            } else {
-                Ok(())
+                await_frontend_capability_shutdown(browser, mcp).await;
             }
         };
-        let (engine_result, frontend_result) = tokio::join!(engine_cleanup, frontend_cleanup);
-        combine_cleanup_results(engine_result, frontend_result)
+        let (engine_result, ()) = tokio::join!(engine_cleanup, frontend_cleanup);
+        engine_result
     };
     tokio::pin!(cleanup);
 
@@ -524,16 +521,6 @@ const fn application_shutdown_timeout_exit_code(
     }
 }
 
-fn combine_cleanup_results(primary: Result<()>, secondary: Result<()>) -> Result<()> {
-    match (primary, secondary) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
-        (Err(primary), Err(secondary)) => Err(anyhow!(
-            "multiple cleanup failures: primary: {primary}; secondary: {secondary}"
-        )),
-    }
-}
-
 #[allow(
     clippy::exit,
     reason = "a repeated signal or expired hard shutdown deadline must bypass Tokio runtime Drop"
@@ -548,7 +535,7 @@ async fn await_startup_build_cleanup(
     mcp: &std::sync::Arc<capability_mcp::McpCapability>,
     termination: &mut runtime::terminal::TerminationSignals,
     initial_signal: runtime::terminal::TerminationSignal,
-) -> Result<()> {
+) {
     let cleanup = async {
         let candidate = match build_result.await {
             Ok(StartupBuildResult::Finished(Ok(bundle))) => Some(bundle),
@@ -567,45 +554,22 @@ async fn await_startup_build_cleanup(
         };
         let candidate_cleanup = async {
             if let Some(bundle) = candidate {
-                shutdown_bundle_capabilities(&bundle).await
-            } else {
-                Ok(())
+                bundle.shutdown("startup cleanup").await;
             }
         };
-        let (candidate_result, frontend_result) = tokio::join!(
+        tokio::join!(
             candidate_cleanup,
             await_frontend_capability_shutdown(browser, mcp),
         );
-        combine_cleanup_results(candidate_result, frontend_result)
     };
     tokio::pin!(cleanup);
     tokio::select! {
         biased;
-        result = &mut cleanup => result,
+        () = &mut cleanup => {}
         _ = termination.recv() => hard_exit(initial_signal.exit_code()),
         () = tokio::time::sleep(APPLICATION_SHUTDOWN_TIMEOUT) => {
             hard_exit(initial_signal.exit_code())
         }
-    }
-}
-
-async fn shutdown_bundle_capabilities(bundle: &agent::AgentBundle) -> Result<()> {
-    let results = futures::future::join_all(bundle.capabilities().iter().cloned().map(
-        |capability| async move {
-            shutdown_capability_handle(capability.as_ref(), "startup cleanup")
-                .await
-                .map_err(|error| error.to_string())
-        },
-    ))
-    .await;
-    let failures = results
-        .into_iter()
-        .filter_map(Result::err)
-        .collect::<Vec<_>>();
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(anyhow!(failures.join("; ")))
     }
 }
 
@@ -642,31 +606,17 @@ async fn run_headless_until_termination<T>(
 async fn await_frontend_capability_shutdown(
     browser: &std::sync::Arc<capability_browser::BrowserCapability>,
     mcp: &std::sync::Arc<capability_mcp::McpCapability>,
-) -> Result<()> {
+) {
     // These stable handles also power local panels when their capabilities are
     // disabled and therefore absent from the engine bundle. Always tear them
-    // down explicitly so a panel-started browser/MCP operation cannot outlive
-    // the TUI. Hooks are idempotent when the engine already shut the same Arc.
-    let (browser_result, mcp_result) = tokio::join!(
-        shutdown_capability_handle(browser.as_ref(), "frontend cleanup"),
-        shutdown_capability_handle(mcp.as_ref(), "frontend cleanup"),
-    );
-    combine_cleanup_results(browser_result, mcp_result)
-}
-
-async fn shutdown_capability_handle(
-    capability: &dyn capabilities_core::Capability,
-    boundary: &'static str,
-) -> Result<()> {
-    use futures::FutureExt as _;
-
-    let name = capability.name();
-    let shutdown = std::panic::AssertUnwindSafe(capability.shutdown()).catch_unwind();
-    match tokio::time::timeout(std::time::Duration::from_secs(20), shutdown).await {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(_)) => Err(anyhow!("capability `{name}` panicked during {boundary}")),
-        Err(_) => Err(anyhow!("capability `{name}` timed out during {boundary}")),
-    }
+    // down so a panel-started browser/MCP operation cannot outlive the TUI.
+    // The agent's dispatcher owns the timeout and panic policy; hooks are
+    // idempotent when the engine already shut the same Arc.
+    let handles: Vec<std::sync::Arc<dyn capabilities_core::Capability>> =
+        vec![browser.clone(), mcp.clone()];
+    agent::CapabilitySet::from(handles)
+        .shutdown("frontend cleanup")
+        .await;
 }
 
 async fn run_one_shot(

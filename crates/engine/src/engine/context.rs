@@ -24,21 +24,30 @@ impl Engine {
     /// hook run state it owns — session id, model, window, session state, and
     /// the dry-run flag — via a detached [`CapabilityContext`].
     async fn preview_next_request(&self) -> (Vec<Message>, Vec<ToolDef>) {
-        let mut ctx = CoreCapabilityContext::detached();
-        ctx.session_id = Arc::from(self.session_id.as_deref().unwrap_or(""));
-        ctx.run_id = Arc::from("context-preview");
-        ctx.model_name = Arc::from(self.bundle.agent.model().name().to_string());
-        ctx.provider = self.bundle.agent.model().provider();
-        ctx.context_window = self.context_window();
+        let mut ctx = self.detached_context("context-preview");
         ctx.step = 1;
-        ctx.session_state = self.session_state.clone();
-        ctx.workspace_dirs = self.bundle.workspace_dirs();
         ctx.dry_run = true;
 
         self.bundle
             .agent
             .preview_request(&ctx, &self.messages)
             .await
+    }
+
+    /// An out-of-turn [`CoreCapabilityContext`] carrying the engine-owned
+    /// state a capability may read outside a run: session id and state, the
+    /// live model, provider, and window, and the workspace roots. Used for
+    /// the `/context` dry run, headless slash commands, and `/status` rows.
+    pub(super) fn detached_context(&self, run_id: &str) -> CoreCapabilityContext {
+        let mut ctx = CoreCapabilityContext::detached();
+        ctx.session_id = Arc::from(self.session_id.as_deref().unwrap_or(""));
+        ctx.run_id = Arc::from(run_id);
+        ctx.model_name = Arc::from(self.bundle.agent.model().name().to_string());
+        ctx.provider = self.bundle.agent.model().provider();
+        ctx.context_window = self.context_window();
+        ctx.session_state = self.session_state.clone();
+        ctx.workspace_dirs = self.bundle.workspace_dirs();
+        ctx
     }
 
     /// `/context`-style breakdown of the next request after dry-running the

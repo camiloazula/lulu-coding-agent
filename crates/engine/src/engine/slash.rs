@@ -5,15 +5,11 @@
 //! driving `App` panels. The CLI's own dispatch is untouched: interactive
 //! commands (model picker, capability toggles, …) stay in the TUI; this path
 //! only covers what has a meaningful headless form — the engine's built-in
-//! verbs plus every capability's `handle_slash`.
+//! verbs plus every capability verb, routed through the bundle.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
-use capabilities_core::{
-    Capability, CapabilityContext, HistoryMaintenanceTrigger, SlashCmd, SlashCommandSpec,
-    SlashOutcome,
-};
+use capabilities_core::{HistoryMaintenanceTrigger, SlashCmd, SlashCommandSpec, SlashOutcome};
 use tokio::sync::mpsc;
 
 use crate::{context_report::ContextBreakdown, events::EngineEvent, ops::EngineOp};
@@ -70,17 +66,11 @@ impl Engine {
             push_command(&mut out, &mut claimed, SlashCommandSpec::from(command));
         }
 
-        // Static capability verbs take precedence over runtime-generated ones,
-        // matching the TUI's collision rules for per-skill commands.
-        for cap in self.bundle.capabilities() {
-            for cmd in cap.slash_commands() {
-                push_command(&mut out, &mut claimed, SlashCommandSpec::from(cmd));
-            }
-        }
-        for cap in self.bundle.capabilities() {
-            for command in cap.dynamic_slash_commands() {
-                push_command(&mut out, &mut claimed, command);
-            }
+        // The bundle lists capability verbs in routing precedence (static
+        // before dynamic, then registration order), so the first claim here
+        // is also the capability `run_slash` routes to.
+        for command in self.bundle.slash_commands() {
+            push_command(&mut out, &mut claimed, command);
         }
         out.sort_by(|left, right| left.name.cmp(&right.name));
         out
@@ -88,7 +78,7 @@ impl Engine {
 
     /// Execute a slash command headlessly, returning display text (`Ok`) or an
     /// error message (`Err`). Built-in verbs run against engine state; anything
-    /// else is offered to each capability's `handle_slash`.
+    /// else goes to its one owning capability through the bundle.
     pub(super) async fn run_slash(
         &mut self,
         verb: &str,
@@ -138,53 +128,11 @@ impl Engine {
                 .join("\n"),
             "status" => self.status_snapshot().await.to_markdown(),
             _ => {
-                let mut ctx = CapabilityContext::detached();
-                ctx.session_id = Arc::from(self.session_id.as_deref().unwrap_or(""));
-                ctx.session_state = self.session_state.clone();
-                ctx.workspace_dirs = self.bundle.workspace_dirs();
-
-                // A static capability verb wins over every dynamic verb, even
-                // if a discovered skill happens to use the same name.
-                for cap in self.bundle.capabilities() {
-                    if let Some(command) = cap
-                        .slash_commands()
-                        .iter()
-                        .find(|command| command.matches(&verb))
-                    {
-                        return handle_capability_slash(cap.as_ref(), command.name, arg, &ctx)
-                            .await;
-                    }
-                }
-
-                for cap in self.bundle.capabilities() {
-                    if let Some(command) = cap
-                        .dynamic_slash_commands()
-                        .into_iter()
-                        .find(|command| command.matches(&verb))
-                    {
-                        return handle_capability_slash(cap.as_ref(), &command.name, arg, &ctx)
-                            .await;
-                    }
-                }
-                return Err(format!("Unknown command: /{verb}"));
+                let ctx = self.detached_context("");
+                return self.bundle.handle_slash(&verb, arg, &ctx).await;
             }
         };
         Ok(SlashOutcome::SysMsg(message))
-    }
-}
-
-async fn handle_capability_slash(
-    capability: &dyn Capability,
-    verb: &str,
-    arg: &str,
-    ctx: &CapabilityContext,
-) -> Result<SlashOutcome, String> {
-    match capability.handle_slash(verb, arg, ctx).await {
-        SlashOutcome::Unhandled => Err(format!(
-            "Capability '{}' did not handle /{verb}",
-            capability.name()
-        )),
-        outcome => Ok(outcome),
     }
 }
 

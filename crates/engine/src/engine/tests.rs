@@ -694,6 +694,40 @@ async fn status_snapshot_op_reads_the_live_bundle_workspace_and_model() {
     std::fs::remove_dir_all(root).ok();
 }
 
+/// Reports the provider the engine's detached context carried, proving
+/// `/status` rows come from the bundle with live run state.
+struct StatusRowCap;
+
+impl capabilities_core::Capability for StatusRowCap {
+    fn name(&self) -> &'static str {
+        "status-row-test"
+    }
+
+    fn status_rows(
+        &self,
+        ctx: &capabilities_core::CapabilityContext,
+    ) -> Vec<capabilities_core::StatusRow> {
+        vec![capabilities_core::StatusRow::new(
+            "seen provider",
+            ctx.provider.map_or("none", |provider| provider.as_str()),
+        )]
+    }
+}
+
+#[tokio::test]
+async fn status_snapshot_includes_capability_rows_from_the_bundle() {
+    let engine = test_engine_with_capability(Arc::new(StatusRowCap));
+    let report = engine.status_snapshot().await;
+
+    assert_eq!(
+        report.capabilities,
+        vec![capabilities_core::StatusRow::new("seen provider", "none")]
+    );
+    let markdown = report.to_markdown();
+    assert!(markdown.contains("## Capabilities"));
+    assert!(markdown.contains("| seen provider | none |"));
+}
+
 const MOCK_SLASH: &[capabilities_core::SlashCmd] = &[capabilities_core::SlashCmd {
     name: "mock",
     desc: "Run the mock command",

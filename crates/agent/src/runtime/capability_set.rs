@@ -9,7 +9,8 @@
 use std::{fmt, future::Future, sync::Arc, time::Duration};
 
 use capabilities_core::{
-    Capability, CapabilityContext, OutputVerdict, RequestEdit, SlashCommandSpec, ToolGate,
+    Capability, CapabilityContext, OutputVerdict, RequestEdit, SlashCommandSpec, SlashOutcome,
+    StatusRow, ToolGate,
 };
 use futures::FutureExt as _;
 
@@ -83,10 +84,9 @@ impl CapabilitySet {
         self.caps.is_empty()
     }
 
-    /// Transitional raw view for bundle assembly and
-    /// `AgentBundle::capabilities()`, which the engine still reads until the
-    /// lifecycle moves behind the bundle (roadmap PR 2). Hook dispatch must go
-    /// through the methods on this type, never through this slice.
+    /// Raw view for bundle assembly (singleton-resource checks and
+    /// discovery reuse) inside this crate. Hook dispatch must go through the
+    /// methods on this type, never through this slice.
     pub(crate) fn as_slice(&self) -> &[Arc<dyn Capability>] {
         &self.caps
     }
@@ -278,26 +278,64 @@ impl CapabilitySet {
     }
 
     pub(crate) async fn shutdown_with_timeout(&self, boundary: &'static str, timeout: Duration) {
-        futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
-            let name = capability.name();
-            let shutdown = std::panic::AssertUnwindSafe(capability.shutdown()).catch_unwind();
-            match tokio::time::timeout(timeout, shutdown).await {
-                Err(_) => tracing::warn!(
-                    capability = name,
-                    lifecycle.boundary = boundary,
-                    timeout_seconds = timeout.as_secs(),
-                    "capability shutdown timed out"
-                ),
-                Ok(Err(payload)) => tracing::warn!(
-                    capability = name,
-                    lifecycle.boundary = boundary,
-                    panic = %panic_message(payload.as_ref()),
-                    "capability shutdown panicked"
-                ),
-                Ok(Ok(())) => {}
-            }
-        }))
-        .await;
+        shutdown_all(self.caps.iter().cloned(), boundary, timeout).await;
+    }
+
+    /// [`Self::shutdown`] for only the capabilities that `successor` does not
+    /// share (by `Arc` identity): the ones a rebuild is retiring. A capability
+    /// reused by the successor keeps running.
+    pub async fn shutdown_retired(&self, successor: &Self, boundary: &'static str) {
+        let retired = self.caps.iter().filter(|capability| {
+            !successor
+                .caps
+                .iter()
+                .any(|next| Arc::ptr_eq(next, capability))
+        });
+        shutdown_all(retired.cloned(), boundary, CAPABILITY_LIFECYCLE_TIMEOUT).await;
+    }
+
+    /// [`Capability::status_rows`] in registration order, concatenated. A
+    /// panicking capability is logged and contributes no rows.
+    #[must_use]
+    pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
+        self.caps
+            .iter()
+            .flat_map(|cap| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cap.status_rows(ctx)))
+                    .unwrap_or_else(|payload| {
+                        tracing::warn!(
+                            capability = cap.name(),
+                            hook = "status_rows",
+                            panic = %panic_message(payload.as_ref()),
+                            "capability status hook panicked; dropping its rows"
+                        );
+                        Vec::new()
+                    })
+            })
+            .collect()
+    }
+
+    /// Route a slash verb to its one owner ([`Self::resolve_slash`]) and run
+    /// that capability's [`Capability::handle_slash`] under the canonical
+    /// verb name. `Err` carries display text: no owner, or an owner that
+    /// answered `Unhandled`.
+    pub async fn handle_slash(
+        &self,
+        verb: &str,
+        arg: &str,
+        ctx: &CapabilityContext,
+    ) -> Result<SlashOutcome, String> {
+        let Some(target) = self.resolve_slash(verb) else {
+            return Err(format!("Unknown command: /{verb}"));
+        };
+        match target.capability.handle_slash(&target.name, arg, ctx).await {
+            SlashOutcome::Unhandled => Err(format!(
+                "Capability '{}' did not handle /{}",
+                target.capability.name(),
+                target.name
+            )),
+            outcome => Ok(outcome),
+        }
     }
 
     /// Every capability-contributed slash command in routing precedence:
@@ -347,6 +385,36 @@ impl CapabilitySet {
             })
         })
     }
+}
+
+/// Concurrent, bounded, panic-isolated [`Capability::shutdown`] over `caps`.
+/// The one implementation of the shutdown policy; every shutdown entry point
+/// on [`CapabilitySet`] funnels here.
+async fn shutdown_all(
+    caps: impl Iterator<Item = Arc<dyn Capability>>,
+    boundary: &'static str,
+    timeout: Duration,
+) {
+    futures::future::join_all(caps.map(|capability| async move {
+        let name = capability.name();
+        let shutdown = std::panic::AssertUnwindSafe(capability.shutdown()).catch_unwind();
+        match tokio::time::timeout(timeout, shutdown).await {
+            Err(_) => tracing::warn!(
+                capability = name,
+                lifecycle.boundary = boundary,
+                timeout_seconds = timeout.as_secs(),
+                "capability shutdown timed out"
+            ),
+            Ok(Err(payload)) => tracing::warn!(
+                capability = name,
+                lifecycle.boundary = boundary,
+                panic = %panic_message(payload.as_ref()),
+                "capability shutdown panicked"
+            ),
+            Ok(Ok(())) => {}
+        }
+    }))
+    .await;
 }
 
 fn apply_verdict(gate: ToolGate, verdict: &mut Option<bool>, deny_reason: &mut String) {
