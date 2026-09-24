@@ -190,6 +190,7 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
         None,
         Arc::new(Config::default()),
         Arc::new(Config::default()),
+        test_memory(),
     );
     *state.commands.lock().unwrap() = merge_command_lists(Vec::new());
 
@@ -216,6 +217,7 @@ async fn invalid_config_selections_return_protocol_errors_without_engine_ops() {
         Some("anthropic:test".parse().unwrap()),
         Arc::new(Config::default()),
         Arc::new(Config::default()),
+        test_memory(),
     );
 
     assert!(state
@@ -246,6 +248,7 @@ async fn unset_model_hides_and_rejects_reasoning_effort() {
         None,
         Arc::new(Config::default()),
         Arc::new(Config::default()),
+        test_memory(),
     );
 
     assert!(state
@@ -282,6 +285,7 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
         None,
         Arc::new(cfg),
         Arc::new(Config::default()),
+        test_memory(),
     );
 
     let option = state
@@ -328,6 +332,7 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
         None,
         Arc::new(cfg),
         Arc::new(Config::default()),
+        test_memory(),
     );
 
     let option = state
@@ -366,6 +371,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         None,
         Arc::new(Config::default()),
         Arc::new(Config::default()),
+        test_memory(),
     );
 
     let (profile_info, _) = state.profile_command("").await;
@@ -429,6 +435,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         None,
         Arc::new(Config::default()),
         Arc::new(Config::default()),
+        test_memory(),
     );
 
     // More state events than the source channel can hold proves the pump
@@ -514,6 +521,7 @@ async fn permission_failure_cancels_the_engine_and_drains_its_terminal_event() {
         None,
         Arc::new(Config::default()),
         Arc::new(Config::default()),
+        test_memory(),
     );
     let drain_state = Arc::clone(&state);
     let drain = tokio::spawn(async move {
@@ -587,6 +595,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         None,
         Arc::new(Config::default()),
         Arc::new(Config::default()),
+        test_memory(),
     );
     let failed_state = Arc::clone(&state);
     let failed = tokio::spawn(async move {
@@ -687,6 +696,7 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
         Some("openai:alpha".parse().unwrap()),
         Arc::new(cfg),
         Arc::new(Config::default()),
+        test_memory(),
     );
     let options = state.config_options();
     let ids: Vec<&str> = options.iter().map(|o| o.id.0.as_ref()).collect();
@@ -729,6 +739,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
         Some("openai:alpha".parse().unwrap()),
         Arc::new(cfg),
         Arc::new(Config::default()),
+        test_memory(),
     );
     state.set_live_models(
         Provider::OpenAi,
@@ -755,4 +766,12 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
         ["openai:alpha", "openai:beta", "openai:qwen3:latest"]
     );
     assert_eq!(select.current_value.0.as_ref(), "openai:alpha");
+}
+
+/// Session memory on a directory that is never created unless a test saves:
+/// these tests must never touch the user's `~/.lulu/sessions`.
+fn test_memory() -> Arc<dyn capabilities_core::SessionMemory> {
+    Arc::new(capability_memory::FileMemory::at(
+        std::env::temp_dir().join(format!("lulu-acp-tests-unused-{}", std::process::id())),
+    ))
 }

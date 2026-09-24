@@ -141,14 +141,6 @@ where
         Some(ctx)
     }
 
-    /// Stable conversation identity carried by production capability deps.
-    /// Generic test agents use the empty scope.
-    pub(super) fn session_id<'a>(&self, deps: &'a D) -> &'a str {
-        self.capability_adapter
-            .as_ref()
-            .map_or("", |adapter| (adapter.session_id)(deps))
-    }
-
     /// Fire `before_finish` over every capability for a terminal answer and
     /// return the first [`OutputVerdict::Retry`] feedback (or `None` to accept).
     /// Threads the generation's `stop` reason onto the context so a

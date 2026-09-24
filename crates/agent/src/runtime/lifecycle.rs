@@ -11,12 +11,14 @@ use super::CapabilitySet;
 /// typed capability adapter was installed, so generic test agents incur
 /// nothing.
 pub(super) struct AfterTurnGuard {
-    state: Option<(CapabilitySet, CapabilityContext)>,
+    /// Boxed: the context is large, and the guard travels inside the
+    /// turn-start result by value.
+    state: Option<Box<(CapabilitySet, CapabilityContext)>>,
 }
 
 impl AfterTurnGuard {
     pub(super) fn new(caps: CapabilitySet, ctx: CapabilityContext) -> Self {
-        let state = (!caps.is_empty()).then_some((caps, ctx));
+        let state = (!caps.is_empty()).then(|| Box::new((caps, ctx)));
         Self { state }
     }
 
@@ -29,7 +31,8 @@ impl AfterTurnGuard {
     /// if already run or disarmed. A panicking teardown is isolated (logged) so
     /// one bad capability can't unwind the run-loop task.
     pub(super) async fn run(&mut self) {
-        if let Some((caps, ctx)) = self.state.take() {
+        if let Some(state) = self.state.take() {
+            let (caps, ctx) = *state;
             let tracker = ctx.cleanup_tracker();
             tracker.spawn(async move {
                 caps.after_turn(&ctx, "after_turn").await;
@@ -47,7 +50,8 @@ impl Drop for AfterTurnGuard {
         // Only reached on the cancellation path (normal paths call `run` first,
         // which disarms). `Drop` can't await, so register the future with the
         // tracker the engine retains across task cancellation.
-        if let Some((caps, ctx)) = self.state.take() {
+        if let Some(state) = self.state.take() {
+            let (caps, ctx) = *state;
             let mut event = history::HistoryEvent::new(
                 &ctx.session_id,
                 &ctx.run_id,
@@ -66,15 +70,18 @@ impl Drop for AfterTurnGuard {
     }
 }
 
+/// Append `event` to the session's events journal, where the session-memory
+/// resource lays it out. Skipped without a session, a memory resource, or a
+/// workspace.
 pub(super) async fn append_history_event(ctx: &CapabilityContext, event: history::HistoryEvent) {
-    if event.session_id.is_empty() {
+    let Some(layout) = ctx.session_layout() else {
         return;
-    }
+    };
     let Some(workspace) = ctx.workspace_dirs.first().cloned() else {
         return;
     };
     let _ = tokio::task::spawn_blocking(move || {
-        if let Err(error) = history::append_event_nofollow(&workspace, &event) {
+        if let Err(error) = history::append_event_nofollow(&workspace, &layout, &event) {
             tracing::warn!(error = %error, "failed to append session history event");
         }
     })

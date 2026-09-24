@@ -100,11 +100,11 @@ pub(crate) async fn session(
             // Open interactive session picker. Loading the list is
             // fast (file metadata only) so we block the slash command
             // briefly rather than splitting load + render.
-            let list = sessions::list_sessions(50).await;
+            let list = app.settings.capabilities.memory.list_sessions(50).await;
             app.panel = ActivePanel::Session(panels::SessionPanel::new(list));
         }
         "list" => {
-            let sessions_list = sessions::list_sessions(20).await;
+            let sessions_list = app.settings.capabilities.memory.list_sessions(20).await;
             app.panel = ActivePanel::Session(panels::SessionPanel::new(sessions_list));
         }
         "load" => {
@@ -131,29 +131,7 @@ pub(crate) async fn session(
                     "Usage: /session delete <id>",
                 );
             } else {
-                match sessions::delete_session(sub_arg).await {
-                    Ok(true) => command_output(
-                        app,
-                        "session",
-                        Some(sub_arg),
-                        CommandResultTone::Success,
-                        format!("Session deleted: {sub_arg}"),
-                    ),
-                    Ok(false) => command_output(
-                        app,
-                        "session",
-                        Some(sub_arg),
-                        CommandResultTone::Warning,
-                        format!("Session not found: {sub_arg}"),
-                    ),
-                    Err(e) => command_output(
-                        app,
-                        "session",
-                        Some(sub_arg),
-                        CommandResultTone::Error,
-                        format!("Delete failed: {e}"),
-                    ),
-                }
+                delete_session(app, sub_arg).await;
             }
         }
         _ => command_output(
@@ -162,6 +140,41 @@ pub(crate) async fn session(
             Some(sub),
             CommandResultTone::Error,
             format!("Unknown session sub-command: {sub}. Use list | load <id> | delete <id>."),
+        ),
+    }
+}
+
+/// Delete a saved session through the bundle's session memory — its
+/// transcript and its workspace directory — and report the outcome. Shared by
+/// `/session delete <id>` and the picker's `d` key.
+pub(crate) async fn delete_session(app: &mut App, session_id: &str) {
+    let result = app
+        .settings
+        .capabilities
+        .memory
+        .delete_session(session_id)
+        .await;
+    match result {
+        Ok(true) => command_output(
+            app,
+            "session",
+            Some(session_id),
+            CommandResultTone::Success,
+            format!("Session deleted: {session_id}"),
+        ),
+        Ok(false) => command_output(
+            app,
+            "session",
+            Some(session_id),
+            CommandResultTone::Warning,
+            format!("Session not found: {session_id}"),
+        ),
+        Err(e) => command_output(
+            app,
+            "session",
+            Some(session_id),
+            CommandResultTone::Error,
+            format!("Delete failed: {e}"),
         ),
     }
 }

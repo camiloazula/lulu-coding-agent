@@ -47,6 +47,7 @@ impl Engine {
         ctx.context_window = self.context_window();
         ctx.session_state = self.session_state.clone();
         ctx.workspace_dirs = self.bundle.workspace_dirs();
+        ctx.session_memory = self.bundle.session_memory();
         ctx
     }
 

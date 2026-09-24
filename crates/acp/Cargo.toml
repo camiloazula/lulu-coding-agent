@@ -18,7 +18,6 @@ agent-client-protocol = "1.2"
 engine = { path = "../engine" }
 model = { path = "../model" }
 config = { path = "../config" }
-sessions = { path = "../sessions" }
 capabilities-core = { path = "../capabilities-core" }
 providers = { path = "../providers" }
 capability-permission = { path = "../capability-permission" }
@@ -27,3 +26,6 @@ capability-thinking = { path = "../capability-thinking" }
 tokio = { workspace = true, features = ["io-std"] }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+capability-memory = { path = "../capability-memory" }

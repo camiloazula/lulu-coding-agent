@@ -49,19 +49,40 @@ impl<T> Drop for AbortOnDropTask<T> {
 }
 
 impl Engine {
-    pub(super) async fn save_current_session(
+    /// Save the durable history through the bundle's session memory, under
+    /// the active session id. `None` when there is nothing to save under: no
+    /// session id, or no memory capability loaded. On success yields the id.
+    pub(super) async fn persist_transcript(
         &self,
-        model: &str,
         cwd: &str,
-    ) -> Result<String, sessions::SessionError> {
-        if let Some(reservation) = self.session_reservation.as_ref() {
-            self.session_store
-                .save_reserved_session(&self.messages, model, cwd, reservation)
+    ) -> Option<Result<String, capabilities_core::MemoryError>> {
+        let memory = self.bundle.session_memory()?;
+        let session_id = self.session_id.clone()?;
+        let model = self.bundle.model_label();
+        Some(
+            memory
+                .save_transcript(&session_id, &self.messages, &model, cwd)
                 .await
-        } else {
-            self.session_store
-                .save_session(&self.messages, model, cwd, self.session_id.as_deref())
-                .await
+                .map(|()| session_id),
+        )
+    }
+
+    /// Record a persistence result on the turn span and tell the frontend.
+    async fn report_persisted(
+        saved: Option<Result<String, capabilities_core::MemoryError>>,
+        turn_span: &tracing::Span,
+        event_tx: &mpsc::Sender<EngineEvent>,
+        context: &'static str,
+    ) {
+        match saved {
+            Some(Ok(id)) => {
+                turn_span.record("session.id", id.as_str());
+                let _ = event_tx
+                    .send(EngineEvent::SessionSaved { session_id: id })
+                    .await;
+            }
+            Some(Err(error)) => warn!(error = %error, "{context}"),
+            None => {}
         }
     }
 
@@ -186,7 +207,12 @@ impl Engine {
         let window =
             capabilities_core::budget::effective_window(self.bundle.agent.model().as_ref());
         let threshold = agent::tool_offload::deliverable_offload_budget(window);
-        let Some(session_id) = self.session_id.as_deref() else {
+        let Some(layout) = self
+            .session_id
+            .as_deref()
+            .zip(self.bundle.session_memory())
+            .and_then(|(session_id, memory)| memory.layout(session_id))
+        else {
             return response.to_string();
         };
         let workspace_dirs = self.bundle.workspace_dirs();
@@ -197,9 +223,9 @@ impl Engine {
             )
         };
         let evidence = if let Some(workspace) = workspace_dirs.first().cloned() {
-            let session_id = session_id.to_string();
+            let journal_layout = layout.clone();
             tokio::task::spawn_blocking(move || {
-                capabilities_core::history::read_events_nofollow(&workspace, &session_id)
+                capabilities_core::history::read_events_nofollow(&workspace, &journal_layout)
                     .map(|events| capabilities_core::history::deliverable_evidence(&events))
             })
             .await
@@ -214,7 +240,7 @@ impl Engine {
             workspace_dirs: &workspace_dirs,
             text: response,
             threshold,
-            session_id,
+            layout: &layout,
             run_id: &artifact_run_id,
             basis: evidence.0,
             derived_from: evidence.1,
@@ -242,25 +268,18 @@ The previous assistant turn was cancelled by the user before completion. The use
             .push(Message::assistant_text(CANCELLED_TURN_MARKER));
         self.emit_context_usage(event_tx).await;
 
-        let model = self.bundle.model_label();
         let cwd_str = cwd.to_string_lossy().to_string();
-        match self
-            .save_current_session(&model, &cwd_str)
+        let saved = self
+            .persist_transcript(&cwd_str)
             .instrument(turn_span.clone())
-            .await
-        {
-            Ok(id) => {
-                turn_span.record("session.id", id.as_str());
-                self.session_id = Some(id.clone());
-                self.session_reservation = None;
-                let _ = event_tx
-                    .send(EngineEvent::SessionSaved { session_id: id })
-                    .await;
-            }
-            Err(e) => {
-                warn!(error = %e, "save_session failed after cancelled turn");
-            }
-        }
+            .await;
+        Self::report_persisted(
+            saved,
+            turn_span,
+            event_tx,
+            "saving the transcript failed after a cancelled turn",
+        )
+        .await;
     }
 
     /// Record a settled turn into the engine's durable state: append the
@@ -326,27 +345,16 @@ The previous assistant turn was cancelled by the user before completion. The use
             })
             .await;
 
-        let model = self.bundle.model_label();
         let cwd_str = cwd.to_string_lossy().to_string();
-        // Instrument with `turn_span` so the save is a child of the turn, not a
-        // separate orphan trace.
-        match self
-            .save_current_session(&model, &cwd_str)
+        // Persistence goes through the bundle's session memory. It is invoked
+        // here, after the durable pair is reconstructed, until the turn result
+        // carries its new messages (roadmap PR 6). Instrument with
+        // `turn_span` so the save is a child of the turn, not an orphan trace.
+        let saved = self
+            .persist_transcript(&cwd_str)
             .instrument(turn_span.clone())
-            .await
-        {
-            Ok(id) => {
-                turn_span.record("session.id", id.as_str());
-                self.session_id = Some(id.clone());
-                self.session_reservation = None;
-                let _ = event_tx
-                    .send(EngineEvent::SessionSaved { session_id: id })
-                    .await;
-            }
-            Err(e) => {
-                warn!(error = %e, "save_session failed");
-            }
-        }
+            .await;
+        Self::report_persisted(saved, turn_span, event_tx, "saving the transcript failed").await;
 
         // Proactive auto-maintenance: at this idle boundary (turn done), hand
         // the recorded conversation to the compaction capability, which decides
@@ -410,14 +418,13 @@ The previous assistant turn was cancelled by the user before completion. The use
 
         // Ensure a stable, exclusively claimed session id up front: the run
         // tree, history/spill artifacts, and trailing save all key off the same
-        // identity. Keep the claim until that first transcript is durably
-        // published; this closes even a hypothetical UUID collision instead of
-        // relying on probability to protect another session.
-        if self.session_id.is_none() {
-            match self.session_store.reserve_session_id(&cwd).await {
-                Ok(reservation) => {
-                    self.session_id = Some(reservation.id().to_string());
-                    self.session_reservation = Some(reservation);
+        // identity. Session memory keeps the claim until that first transcript
+        // is durably published. Without a memory capability the turn still
+        // runs, with no identity and nothing persisted.
+        if let (None, Some(memory)) = (self.session_id.as_ref(), self.bundle.session_memory()) {
+            match memory.reserve_session_id(&cwd).await {
+                Ok(session_id) => {
+                    self.session_id = Some(session_id);
                 }
                 Err(error) => {
                     return Self::fail_turn(
@@ -453,6 +460,7 @@ The previous assistant turn was cancelled by the user before completion. The use
             session_id: self.session_id.clone().unwrap_or_default(),
             session_state: self.session_state.clone(),
             workspace_dirs,
+            session_memory: self.bundle.session_memory(),
             cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
         };
 

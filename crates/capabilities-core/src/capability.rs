@@ -2,7 +2,7 @@
 
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, OutputVerdict,
-    RequestEdit, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
+    RequestEdit, SessionMemory, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -324,6 +324,15 @@ pub trait Capability: Send + Sync + 'static {
     /// [`Capability::bind_resources`] instead of depending on that backend's
     /// concrete crate.
     fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
+        None
+    }
+
+    /// Session memory supplied by this capability: session identity, the
+    /// transcript store, and the on-disk session layout. The memory capability
+    /// contributes it; bundle assembly rejects a second contributor, and peers
+    /// reach it through [`CapabilityResources`] or
+    /// [`CapabilityContext::session_memory`].
+    fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
         None
     }
 

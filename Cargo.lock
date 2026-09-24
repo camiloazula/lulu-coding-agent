@@ -24,6 +24,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "capabilities-core",
+ "capability-memory",
  "capability-permission",
  "capability-profile",
  "capability-thinking",
@@ -33,7 +34,6 @@ dependencies = [
  "model",
  "providers",
  "serde_json",
- "sessions",
  "tokio",
  "tracing",
 ]
@@ -50,6 +50,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "capabilities-core",
+ "capability-memory",
  "capability-redaction",
  "config",
  "futures",
@@ -748,6 +749,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "capability-memory"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "capabilities-core",
+ "chrono",
+ "config",
+ "model",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sessions",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "capability-permission"
 version = "0.1.0"
 dependencies = [
@@ -928,7 +948,6 @@ dependencies = [
  "capability-profile",
  "chrono",
  "config",
- "model",
  "tempfile",
  "tokio",
 ]
@@ -1534,12 +1553,12 @@ dependencies = [
  "async-trait",
  "base64",
  "capabilities-core",
+ "capability-memory",
  "config",
  "futures",
  "model",
  "regex",
  "serde_json",
- "sessions",
  "tokio",
  "tracing",
 ]
@@ -2544,6 +2563,7 @@ dependencies = [
  "capability-grounding",
  "capability-io",
  "capability-mcp",
+ "capability-memory",
  "capability-permission",
  "capability-profile",
  "capability-redaction",
@@ -2567,7 +2587,6 @@ dependencies = [
  "ratatui",
  "serde_json",
  "serde_norway",
- "sessions",
  "similar",
  "telemetry",
  "tempfile",
@@ -4301,7 +4320,6 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
- "uuid",
 ]
 
 [[package]]

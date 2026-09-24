@@ -27,7 +27,7 @@ async fn small_output_passes_through_unchanged() {
     // No file written.
     assert!(!dir
         .path()
-        .join(spill::cache_subdir("test-session").unwrap())
+        .join(test_layout("test-session").tool_cache)
         .join(spill_filename("test-run", "call-1"))
         .exists());
 }
@@ -65,7 +65,7 @@ async fn large_output_is_truncated_and_spilled() {
     // Spill file exists and has the original content.
     let spill = dir
         .path()
-        .join(spill::cache_subdir("test-session").unwrap())
+        .join(test_layout("test-session").tool_cache)
         .join(spill_filename("test-run", "call-3"));
     assert!(spill.exists(), "spill file must be written");
     let written = std::fs::read_to_string(&spill).unwrap();

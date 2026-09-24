@@ -8,9 +8,7 @@ async fn spill_records_a_manifest_entry() {
     let huge = format!("first line of output\n{}", "y".repeat(9000));
     let _ = offload_if_large_to(dir.path(), "call-m1", "bash", huge, OFFLOAD_THRESHOLD).await;
 
-    let manifest = dir
-        .path()
-        .join(spill::manifest_rel_path("test-session").unwrap());
+    let manifest = dir.path().join(test_layout("test-session").manifest);
     let contents = std::fs::read_to_string(&manifest).unwrap();
     let entries = spill::parse_manifest(&contents);
     assert_eq!(entries.len(), 1);
@@ -61,11 +59,8 @@ async fn manifest_appends_accumulate_and_small_results_add_nothing() {
     )
     .await;
 
-    let contents = std::fs::read_to_string(
-        dir.path()
-            .join(spill::manifest_rel_path("test-session").unwrap()),
-    )
-    .unwrap();
+    let contents =
+        std::fs::read_to_string(dir.path().join(test_layout("test-session").manifest)).unwrap();
     let entries = spill::parse_manifest(&contents);
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].call_id, "call-m2");
@@ -100,18 +95,10 @@ async fn sessions_have_independent_manifests_and_spill_files() {
     .await;
 
     let first_entries = spill::parse_manifest(
-        &std::fs::read_to_string(
-            dir.path()
-                .join(spill::manifest_rel_path("session-a").unwrap()),
-        )
-        .unwrap(),
+        &std::fs::read_to_string(dir.path().join(test_layout("session-a").manifest)).unwrap(),
     );
     let second_entries = spill::parse_manifest(
-        &std::fs::read_to_string(
-            dir.path()
-                .join(spill::manifest_rel_path("session-b").unwrap()),
-        )
-        .unwrap(),
+        &std::fs::read_to_string(dir.path().join(test_layout("session-b").manifest)).unwrap(),
     );
     assert_eq!(first_entries.len(), 1);
     assert_eq!(second_entries.len(), 1);
@@ -129,9 +116,7 @@ async fn sessions_have_independent_manifests_and_spill_files() {
 #[tokio::test]
 async fn oversized_manifest_is_pruned_to_newest_lines() {
     let dir = TempDir::new().unwrap();
-    let manifest = dir
-        .path()
-        .join(spill::manifest_rel_path("test-session").unwrap());
+    let manifest = dir.path().join(test_layout("test-session").manifest);
     std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
     // A manifest well over the byte cap, with recognizable line ordering.
     let filler = "x".repeat(1500);
@@ -181,9 +166,7 @@ async fn oversized_manifest_is_pruned_to_newest_lines() {
 #[tokio::test]
 async fn concurrent_prune_and_appends_keep_every_new_record() {
     let dir = TempDir::new().unwrap();
-    let manifest = dir
-        .path()
-        .join(spill::manifest_rel_path("test-session").unwrap());
+    let manifest = dir.path().join(test_layout("test-session").manifest);
     std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
     let filler = "x".repeat(1500);
     let old: Vec<String> = (0..300)
@@ -270,9 +253,7 @@ async fn concurrent_prune_and_appends_keep_every_new_record() {
 #[tokio::test]
 async fn concurrent_offloads_append_best_effort_without_corruption() {
     let dir = TempDir::new().unwrap();
-    let manifest = dir
-        .path()
-        .join(spill::manifest_rel_path("test-session").unwrap());
+    let manifest = dir.path().join(test_layout("test-session").manifest);
     let workspace = dir.path().to_path_buf();
     let writes = (0..12).map(|i| {
         let workspace = workspace.clone();

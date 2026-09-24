@@ -125,7 +125,7 @@ Size: S under a day, M a few days, L about a week, each including tests.
   so it was removed with the two blocks; PR 4 rebuilds all three in memory.
   *Accept:* the crate has no reference to session IDs or spill paths.
 
-- [ ] **PR 4. `capability-memory`.** (L)
+- [x] **PR 4. `capability-memory`.** (L)
   A mandatory-kind capability with a selectable backend that owns: session
   identity (minting and reservation, moved from `sessions`); the transcript
   store (`sessions` becomes the file backend behind it); the on-disk layout
@@ -139,6 +139,10 @@ Size: S under a day, M a few days, L about a week, each including tests.
   *Accept:* check 4 passes; `grep -rn "sessions::" crates/cli crates/acp
   crates/engine` returns nothing; deleting a session in the picker leaves no
   directory under `.lulu/sessions/` for that ID.
+  *As built:* persistence goes through memory's resource but is still invoked
+  by the engine's record step (`persist_transcript`), because `after_turn`
+  sees no messages and runs before the durable pair exists; PR 6 moves the
+  call once the turn result carries `new_messages`.
 
 - [ ] **PR 5. Compaction on memory's store.** (M)
   `capability-compaction` reads and writes history through memory's resource

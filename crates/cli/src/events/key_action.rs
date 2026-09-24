@@ -188,6 +188,9 @@ async fn dispatch_panel_action(
         | PanelAction::Close
         | PanelAction::Message(_)
         | PanelAction::RunSlashCommand(_) => {}
+        PanelAction::DeleteSession(session_id) => {
+            crate::slash::session::delete_session(app, &session_id).await;
+        }
         PanelAction::LoadSession(session_id) => {
             // Close the panel, then dispatch the load as a pending reply. The
             // event loop remains live while the engine reads the session.

@@ -1,3 +1,4 @@
+use capabilities_core::SessionMeta;
 use chrono::Utc;
 use model::{normalize_messages_default, Message};
 use serde::{Deserialize, Serialize};
@@ -6,7 +7,6 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::time::SystemTime;
 use thiserror::Error;
-use uuid::Uuid;
 
 #[derive(Debug, Error)]
 pub enum SessionError {
@@ -18,24 +18,13 @@ pub enum SessionError {
     NotFound(String),
     #[error("invalid session id: {0}")]
     InvalidId(String),
-    #[error("session id reservation belongs to a different transcript store")]
-    ReservationStoreMismatch,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SessionMeta {
-    pub id: String,
-    pub timestamp: String,
-    pub model: String,
-    pub cwd: String,
-    pub turns: usize,
-    /// The first line of the first user message, for a session list.
-    pub title: Option<String>,
+    #[error("session claim does not match this store and id")]
+    ClaimMismatch,
 }
 
 /// Current session-file schema version. Bump when the persisted shape of
 /// [`model::Message`] (or this envelope) changes incompatibly, and handle the
-/// older number in [`load_session`]. Files written before versioning existed
+/// older number in [`SessionStore::load`]. Files written before versioning existed
 /// deserialize as `0` via the `default`.
 const SESSION_FILE_VERSION: u32 = 1;
 
@@ -51,7 +40,7 @@ struct SessionFile {
 }
 
 /// Write-side projection of a session that serializes the message slice by
-/// reference. `save_session` used to build a throwaway `Vec<serde_json::Value>`
+/// reference. Saving used to build a throwaway `Vec<serde_json::Value>`
 /// DOM of the whole history every turn (`to_value` per message, then
 /// re-serialize the tree) purely to fit [`SessionFile`]'s read-side field type;
 /// serializing `&[Message]` directly produces byte-identical output with no
@@ -66,7 +55,7 @@ struct SessionFileRef<'a> {
     messages: &'a [Message],
 }
 
-/// Light projection of a session file for `list_sessions`. Deserializing
+/// Light projection of a session file for [`SessionStore::list`]. Deserializing
 /// each message as just its `role` (serde skips the rest of every message
 /// object) avoids building the full `Vec<serde_json::Value>` — and the
 /// nested part/tool-call trees inside it — only to count user turns and
@@ -135,34 +124,41 @@ fn sessions_dir() -> PathBuf {
         .join("sessions")
 }
 
-/// Session transcript storage rooted at an explicit directory.
+/// Transcript files rooted at one directory: `<dir>/<id>.json`, owner-only.
 ///
-/// Production callers normally use the module-level helpers, which target the
-/// user's `~/.lulu/sessions` directory. An explicit store keeps embedders and
-/// tests isolated from that process-global location.
+/// This is the file backend of the memory capability, which owns session
+/// identity and the workspace-local layout. The store knows nothing about
+/// workspaces: it keeps transcripts, the exclusive-create claims that protect
+/// a fresh id, and a size bound on how many transcripts it keeps.
 #[derive(Clone, Debug)]
 pub struct SessionStore {
     dir: PathBuf,
 }
 
-/// Exclusive create-new claim for a session id minted before its first save.
-///
-/// The engine needs a stable id while a turn is running so tracing, history,
-/// and spill artifacts all use the same identity as the eventual transcript.
-/// Holding this non-cloneable token prevents another automatic creator from
-/// claiming that id until the first save succeeds or the engine abandons it.
+/// Exclusive create-new claim on one id, held until its first transcript is
+/// published. A sidecar `.<id>.reserve` file carries the claim across
+/// processes; dropping the claim removes it.
 #[derive(Debug)]
-pub struct SessionIdReservation {
+pub struct SessionClaim {
     id: String,
     dir: PathBuf,
-    claim: Arc<ReservationFile>,
+    file: Arc<ReservationFile>,
 }
 
-impl SessionIdReservation {
+impl SessionClaim {
     #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
+}
+
+/// A transcript removed from the store. `cwd` is the workspace root recorded
+/// in it, present only when the file named the id it was stored under, so a
+/// caller never cleans up another session's workspace state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedTranscript {
+    pub id: String,
+    pub cwd: Option<String>,
 }
 
 impl SessionStore {
@@ -171,42 +167,47 @@ impl SessionStore {
         Self { dir }
     }
 
-    pub async fn save_session(
-        &self,
-        messages: &[Message],
-        model_name: &str,
-        cwd: &str,
-        session_id: Option<&str>,
-    ) -> Result<String, SessionError> {
-        save_session_in(&self.dir, messages, model_name, cwd, session_id).await
+    /// The directory holding the transcripts.
+    #[must_use]
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
-    /// Mint and exclusively claim a new id without publishing an empty
-    /// transcript. The returned token must be supplied to
-    /// [`SessionStore::save_reserved_session`] for the first durable save.
-    pub async fn reserve_session_id(
-        &self,
-        cwd: &Path,
-    ) -> Result<SessionIdReservation, SessionError> {
+    /// Claim `session_id` for a first save. `None` when another creator holds
+    /// the claim or a transcript is already saved under it.
+    pub async fn claim_id(&self, session_id: &str) -> Result<Option<SessionClaim>, SessionError> {
         prepare_session_dir(&self.dir).await?;
-        let (id, claim) = mint_reserved_session_id(&self.dir, cwd).await?;
-        Ok(SessionIdReservation {
-            id,
-            dir: self.dir.clone(),
-            claim,
-        })
+        Ok(reserve_session_id(&self.dir, session_id)
+            .await?
+            .map(|file| SessionClaim {
+                id: session_id.to_string(),
+                dir: self.dir.clone(),
+                file,
+            }))
     }
 
-    /// Publish the first transcript for an id claimed by this store.
-    pub async fn save_reserved_session(
+    /// Save `messages` as the transcript of `session_id`, replacing an earlier
+    /// save. Pass the id's claim for its first save; the claim stays valid
+    /// until the caller drops it.
+    #[tracing::instrument(
+        skip(self, messages, claim),
+        fields(
+            session.model = %model_name,
+            session.message_count = messages.len(),
+        ),
+    )]
+    pub async fn save(
         &self,
         messages: &[Message],
         model_name: &str,
         cwd: &str,
-        reservation: &SessionIdReservation,
-    ) -> Result<String, SessionError> {
-        if reservation.dir != self.dir {
-            return Err(SessionError::ReservationStoreMismatch);
+        session_id: &str,
+        claim: Option<&SessionClaim>,
+    ) -> Result<(), SessionError> {
+        if let Some(claim) = claim {
+            if claim.dir != self.dir || claim.id != session_id {
+                return Err(SessionError::ClaimMismatch);
+            }
         }
         prepare_session_dir(&self.dir).await?;
         write_session_in(
@@ -214,22 +215,57 @@ impl SessionStore {
             messages,
             model_name,
             cwd,
-            reservation.id(),
-            Some(reservation.claim.clone()),
+            session_id,
+            claim.map(|claim| claim.file.clone()),
         )
         .await
     }
 
-    pub async fn list_sessions(&self, limit: usize) -> Vec<SessionMeta> {
+    /// Saved transcripts, most recently saved first, at most `limit`.
+    pub async fn list(&self, limit: usize) -> Vec<SessionMeta> {
         list_sessions_in(&self.dir, limit).await
     }
 
-    pub async fn load_session(&self, session_id: &str) -> Result<Vec<Message>, SessionError> {
+    // `level = "debug"`: load runs at startup / on session-switch, outside any
+    // `session.turn` span, so at info it would surface as its own orphan root
+    // trace in the OTLP backend.
+    #[tracing::instrument(
+        level = "debug",
+        skip(self),
+        fields(
+            session.id = %session_id,
+            session.message_count = tracing::field::Empty,
+        ),
+    )]
+    pub async fn load(&self, session_id: &str) -> Result<Vec<Message>, SessionError> {
         load_session_in(&self.dir, session_id).await
     }
 
-    pub async fn delete_session(&self, session_id: &str) -> Result<bool, SessionError> {
-        delete_session_in(&self.dir, session_id).await
+    /// Remove the transcript of `session_id`. `None` when there was none.
+    pub async fn delete(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<RemovedTranscript>, SessionError> {
+        let path = session_file_path_in(&self.dir, session_id)?;
+        if path.exists() {
+            Ok(Some(delete_session_record(&path, session_id).await?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Whether a transcript is saved under `session_id`. Synchronous so a
+    /// blocking sweep can ask it.
+    #[must_use]
+    pub fn contains(&self, session_id: &str) -> bool {
+        session_file_path_in(&self.dir, session_id).is_ok_and(|path| path.exists())
+    }
+
+    /// Keep only the newest transcripts, removing the rest. Returns what was
+    /// removed so the caller can remove the matching workspace state.
+    /// Best-effort: failures are skipped, never reported.
+    pub async fn prune(&self) -> Vec<RemovedTranscript> {
+        prune_sessions(&self.dir).await
     }
 }
 
@@ -278,13 +314,11 @@ async fn write_atomic(
 
 mod retention;
 
-pub use retention::sweep_workspace_orphans_background;
 use retention::{delete_session_record, prune_sessions, scan_sessions_by_mtime};
 
 /// Build the on-disk path for a session id, rejecting anything that could
-/// escape the sessions directory. Internally generated ids are
-/// `<timestamp>-<slug>-<uuid>` (alnum/`-`/`_` only), but `load`/`delete`/resume
-/// can be handed an id from the CLI or another session file, so a `..` or
+/// escape the sessions directory. Minted ids are alnum/`-`/`_` only, but
+/// `load`/`delete`/resume can be handed an id from the CLI or another session file, so a `..` or
 /// `/` in the id must never be joined into a path verbatim.
 fn session_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
     if !is_valid_session_id(session_id) {
@@ -305,68 +339,14 @@ fn is_valid_session_id(session_id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn slugify(text: &str, max_len: usize) -> String {
-    let slug: String = text
-        .chars()
-        .map(|c| {
-            // ASCII-only, matching `is_valid_session_id`: a session id built
-            // from this slug must pass that gate, so a non-ASCII directory name
-            // (e.g. `café`) has to collapse to `-` rather than keep a codepoint
-            // the id validator would later reject.
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let slug = slug.trim_matches('-').to_string();
-    // Collapse multiple dashes
-    let mut result = String::new();
-    let mut prev_dash = false;
-    for c in slug.chars() {
-        if c == '-' {
-            if !prev_dash {
-                result.push(c);
-            }
-            prev_dash = true;
-        } else {
-            result.push(c);
-            prev_dash = false;
-        }
-    }
-    if result.is_empty() {
-        "session".into()
-    } else {
-        result.chars().take(max_len).collect()
-    }
-}
-
-/// Mint a fresh `<timestamp>-<slug>-<uuid>` session id from `cwd`'s directory
-/// name. The readable prefix makes files recognizable to people while the UUID
-/// keeps sessions created in the same project and second distinct, including
-/// across processes. This is the single owner of the id shape: a caller that
-/// needs a stable id up front (e.g. the engine, to key a turn's tracing span
-/// and its spill artifacts before the first save) gets one that `save_session`
-/// accepts verbatim.
-#[must_use]
-pub fn mint_session_id(cwd: &Path) -> String {
-    let ts = Utc::now().format("%Y%m%d-%H%M%S");
-    let name = cwd.file_name().map_or_else(
-        || "session".to_string(),
-        |n| n.to_string_lossy().to_string(),
-    );
-    format!("{ts}-{}-{}", slugify(&name, 24), Uuid::new_v4().simple())
-}
-
-/// Exclusive create-new claim for one automatically minted id.
+/// The sidecar behind a [`SessionClaim`].
 ///
 /// UUID collisions are already vanishingly unlikely, but persistence must not
-/// rely on probability to avoid overwriting an unrelated transcript. All
-/// automatic creators claim this sidecar before publishing the JSON file. A
-/// competing creator either sees the sidecar or the already-published JSON and
-/// mints another id. Explicit `session_id` saves intentionally skip this path:
-/// those are updates to a known session and must replace its prior transcript.
+/// rely on probability to avoid overwriting an unrelated transcript. Every
+/// creator of a fresh id claims this sidecar before publishing the JSON file.
+/// A competing creator either sees the sidecar or the already-published JSON
+/// and mints another id. Saves of a known session skip it: those are updates
+/// and must replace the prior transcript.
 #[derive(Debug)]
 struct ReservationFile {
     path: PathBuf,
@@ -424,54 +404,6 @@ async fn reserve_session_id(
     }
 }
 
-async fn mint_reserved_session_id(
-    dir: &Path,
-    cwd: &Path,
-) -> Result<(String, Arc<ReservationFile>), SessionError> {
-    loop {
-        let session_id = mint_session_id(cwd);
-        if let Some(reservation) = reserve_session_id(dir, &session_id).await? {
-            return Ok((session_id, reservation));
-        }
-    }
-}
-
-#[tracing::instrument(
-    skip(messages),
-    fields(
-        session.id = tracing::field::Empty,
-        session.model = %model_name,
-        session.message_count = messages.len(),
-    ),
-)]
-pub async fn save_session(
-    messages: &[Message],
-    model_name: &str,
-    cwd: &str,
-    session_id: Option<&str>,
-) -> Result<String, SessionError> {
-    SessionStore::default()
-        .save_session(messages, model_name, cwd, session_id)
-        .await
-}
-
-async fn save_session_in(
-    dir: &Path,
-    messages: &[Message],
-    model_name: &str,
-    cwd: &str,
-    session_id: Option<&str>,
-) -> Result<String, SessionError> {
-    prepare_session_dir(dir).await?;
-    let (sid, reservation) = if let Some(session_id) = session_id {
-        (session_id.to_string(), None)
-    } else {
-        let (session_id, reservation) = mint_reserved_session_id(dir, Path::new(cwd)).await?;
-        (session_id, Some(reservation))
-    };
-    write_session_in(dir, messages, model_name, cwd, &sid, reservation).await
-}
-
 async fn prepare_session_dir(dir: &Path) -> Result<(), SessionError> {
     tokio::fs::create_dir_all(dir).await?;
     // Lock the dir down on every save/reservation so a dir created by an older
@@ -487,9 +419,8 @@ async fn write_session_in(
     cwd: &str,
     sid: &str,
     reservation: Option<Arc<ReservationFile>>,
-) -> Result<String, SessionError> {
+) -> Result<(), SessionError> {
     let now = Utc::now();
-    tracing::Span::current().record("session.id", sid);
 
     // Serialize the message slice by reference — no intermediate `Vec<Value>`
     // DOM. Serializing a plain `Message` is infallible in practice; a genuine
@@ -512,13 +443,7 @@ async fn write_session_in(
     // The shared helper also locks the file to 0600 before the rename.
     let final_path = session_file_path_in(dir, sid)?;
     write_atomic(final_path, content, reservation).await?;
-
-    prune_sessions(dir).await;
-    Ok(sid.to_string())
-}
-
-pub async fn list_sessions(limit: usize) -> Vec<SessionMeta> {
-    SessionStore::default().list_sessions(limit).await
+    Ok(())
 }
 
 async fn list_sessions_in(dir: &Path, limit: usize) -> Vec<SessionMeta> {
@@ -543,21 +468,6 @@ async fn list_sessions_in(dir: &Path, limit: usize) -> Vec<SessionMeta> {
         }
     }
     out
-}
-
-// `level = "debug"`: load runs at startup / on session-switch, outside any
-// `session.turn` span, so at info it would surface as its own orphan root trace
-// in the OTLP backend (see `Engine::with_session`). Save stays at info — it runs
-// inside the turn and nests correctly.
-#[tracing::instrument(
-    level = "debug",
-    fields(
-        session.id = %session_id,
-        session.message_count = tracing::field::Empty,
-    ),
-)]
-pub async fn load_session(session_id: &str) -> Result<Vec<Message>, SessionError> {
-    SessionStore::default().load_session(session_id).await
 }
 
 async fn load_session_in(dir: &Path, session_id: &str) -> Result<Vec<Message>, SessionError> {
@@ -602,20 +512,6 @@ fn decode_session_messages(session_id: &str, file: SessionFile) -> Vec<Message> 
         );
     }
     normalize_messages_default(messages)
-}
-
-pub async fn delete_session(session_id: &str) -> Result<bool, SessionError> {
-    SessionStore::default().delete_session(session_id).await
-}
-
-async fn delete_session_in(dir: &Path, session_id: &str) -> Result<bool, SessionError> {
-    let path = session_file_path_in(dir, session_id)?;
-    if path.exists() {
-        delete_session_record(&path, session_id).await?;
-        Ok(true)
-    } else {
-        Ok(false)
-    }
 }
 
 #[cfg(test)]

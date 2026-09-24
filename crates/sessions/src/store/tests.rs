@@ -1,10 +1,4 @@
-use super::retention::{
-    remove_workspace_spills, sweep_workspace_orphans_with_records_dir, WORKSPACE_ORPHAN_MIN_AGE,
-};
 use super::*;
-use std::collections::HashSet;
-use std::sync::{Arc, Barrier};
-use std::time::Duration;
 
 #[test]
 fn session_file_path_rejects_traversal() {
@@ -14,71 +8,6 @@ fn session_file_path_rejects_traversal() {
             "expected {bad:?} to be rejected"
         );
     }
-}
-
-/// `mint_session_id` must always produce an id that `is_valid_session_id`
-/// accepts — including for a directory name with spaces or non-ASCII
-/// codepoints, which `slugify` collapses to ASCII (else a `café` project would
-/// mint an id that `save_session` then rejects).
-#[test]
-fn mint_session_id_is_always_valid() {
-    for dir in [
-        "/tmp/plain-project",
-        "/tmp/with spaces",
-        "/tmp/café-résumé",
-        "/tmp/日本語",
-        "/tmp/....",
-        "/",
-    ] {
-        let id = mint_session_id(Path::new(dir));
-        assert!(
-            is_valid_session_id(&id),
-            "minted id {id:?} for {dir:?} must pass id validation"
-        );
-        assert!(
-            session_file_path(&id).is_ok(),
-            "minted id {id:?} for {dir:?} must resolve to a session path"
-        );
-        let (_, uuid) = id.rsplit_once('-').expect("minted id has UUID suffix");
-        assert!(
-            Uuid::parse_str(uuid).is_ok(),
-            "minted id {id:?} must end in a UUID"
-        );
-    }
-}
-
-#[test]
-fn repeatedly_minted_session_ids_do_not_collide() {
-    const SAMPLE_SIZE: usize = 4_096;
-    let ids: HashSet<_> = (0..SAMPLE_SIZE)
-        .map(|_| mint_session_id(Path::new("/tmp/same-project")))
-        .collect();
-
-    assert_eq!(ids.len(), SAMPLE_SIZE);
-}
-
-#[test]
-fn concurrently_minted_session_ids_do_not_collide() {
-    const WORKERS: usize = 8;
-    const IDS_PER_WORKER: usize = 512;
-    let start = Arc::new(Barrier::new(WORKERS));
-    let workers: Vec<_> = (0..WORKERS)
-        .map(|_| {
-            let start = Arc::clone(&start);
-            std::thread::spawn(move || {
-                start.wait();
-                (0..IDS_PER_WORKER)
-                    .map(|_| mint_session_id(Path::new("/tmp/same-project")))
-                    .collect::<Vec<_>>()
-            })
-        })
-        .collect();
-    let ids: HashSet<_> = workers
-        .into_iter()
-        .flat_map(|worker| worker.join().expect("mint worker completes"))
-        .collect();
-
-    assert_eq!(ids.len(), WORKERS * IDS_PER_WORKER);
 }
 
 #[tokio::test]
@@ -113,64 +42,6 @@ async fn session_id_reservation_excludes_competing_creators() {
     assert!(
         !reservation_path.exists(),
         "failed claims must clean up their sidecar"
-    );
-}
-
-#[tokio::test]
-async fn pre_minted_reservation_publishes_the_claimed_session_id() {
-    let sessions = tempfile::TempDir::new().unwrap();
-    let store = SessionStore::new(sessions.path().to_path_buf());
-    let reservation = store
-        .reserve_session_id(Path::new("/tmp/same-project"))
-        .await
-        .expect("engine-style reservation succeeds");
-    let session_id = reservation.id().to_string();
-    let reservation_path = sessions.path().join(format!(".{session_id}.reserve"));
-    assert!(reservation_path.exists());
-    assert!(!sessions.path().join(format!("{session_id}.json")).exists());
-
-    let saved = store
-        .save_reserved_session(
-            &[Message::user("hello")],
-            "test-model",
-            "/tmp/same-project",
-            &reservation,
-        )
-        .await
-        .expect("first transcript publishes under the claimed id");
-    assert_eq!(saved, session_id);
-    assert!(sessions.path().join(format!("{session_id}.json")).exists());
-
-    drop(reservation);
-    assert!(!reservation_path.exists());
-}
-
-#[tokio::test]
-async fn concurrent_automatic_saves_publish_distinct_transcripts() {
-    const SESSION_COUNT: usize = 32;
-    let sessions = tempfile::TempDir::new().unwrap();
-    let store = SessionStore::new(sessions.path().to_path_buf());
-    let mut saves = tokio::task::JoinSet::new();
-
-    for index in 0..SESSION_COUNT {
-        let store = store.clone();
-        saves.spawn(async move {
-            let message = Message::user(format!("message {index}"));
-            store
-                .save_session(&[message], "test-model", "/tmp/same-project", None)
-                .await
-        });
-    }
-
-    let mut ids = HashSet::new();
-    while let Some(save) = saves.join_next().await {
-        ids.insert(save.expect("save task completes").expect("save succeeds"));
-    }
-
-    assert_eq!(ids.len(), SESSION_COUNT);
-    assert_eq!(
-        store.list_sessions(SESSION_COUNT + 1).await.len(),
-        SESSION_COUNT
     );
 }
 
@@ -226,48 +97,109 @@ fn session_file_path_accepts_generated_ids() {
 }
 
 #[tokio::test]
-async fn deleting_transcript_removes_its_workspace_spills() {
-    let workspace = tempfile::TempDir::new().unwrap();
-    let records = tempfile::TempDir::new().unwrap();
-    let session_id = "20260702-120000-cleanup";
-    let spill_root = workspace
-        .path()
-        .join(".lulu")
-        .join("sessions")
-        .join(session_id);
-    tokio::fs::create_dir_all(spill_root.join("tool-cache"))
+async fn claimed_id_publishes_under_its_claim_and_releases_on_drop() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    let session_id = "20260719-120000-claimed";
+    let claim = store
+        .claim_id(session_id)
         .await
-        .unwrap();
-    tokio::fs::write(spill_root.join("tool-cache").join("result.txt"), "large")
+        .unwrap()
+        .expect("a fresh id can be claimed");
+    let sidecar = sessions.path().join(format!(".{session_id}.reserve"));
+    assert!(sidecar.exists());
+
+    store
+        .save(
+            &[Message::user("hello")],
+            "test-model",
+            "/tmp/same-project",
+            session_id,
+            Some(&claim),
+        )
         .await
-        .unwrap();
+        .expect("first transcript publishes under the claimed id");
+    assert!(store.contains(session_id));
+    assert_eq!(store.load(session_id).await.unwrap().len(), 1);
 
-    let record = records.path().join(format!("{session_id}.json"));
-    let content = serde_json::json!({
-        "id": session_id,
-        "cwd": workspace.path(),
-    });
-    tokio::fs::write(&record, content.to_string())
-        .await
-        .unwrap();
-
-    delete_session_record(&record, session_id).await.unwrap();
-
-    assert!(!record.exists());
-    assert!(!spill_root.exists());
+    drop(claim);
+    assert!(!sidecar.exists());
 }
 
 #[tokio::test]
-async fn mismatched_transcript_id_cannot_delete_another_spill_tree() {
+async fn a_claim_only_publishes_its_own_id_in_its_own_store() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let other = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    let foreign = SessionStore::new(other.path().to_path_buf());
+    let claim = store.claim_id("claimed-a").await.unwrap().unwrap();
+
+    for (target, id) in [(&store, "claimed-b"), (&foreign, "claimed-a")] {
+        assert!(matches!(
+            target
+                .save(&[], "m", "/", id, Some(&claim))
+                .await
+                .unwrap_err(),
+            SessionError::ClaimMismatch
+        ));
+    }
+}
+
+#[tokio::test]
+async fn list_reports_titles_and_turns_newest_first() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("first")], "m", "/w", "older", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let prompt = "what does add return?\n\nContext for this request:\n\n# Workspace";
+    store
+        .save(
+            &[Message::user(prompt), Message::assistant_text("42")],
+            "m",
+            "/w",
+            "newer",
+            None,
+        )
+        .await
+        .unwrap();
+
+    let listed = store.list(10).await;
+    assert_eq!(
+        listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["newer", "older"]
+    );
+    assert_eq!(listed[0].title.as_deref(), Some("what does add return?"));
+    assert_eq!(listed[0].turns, 1);
+    assert_eq!(store.list(1).await.len(), 1);
+}
+
+#[tokio::test]
+async fn delete_reports_the_recorded_workspace_and_removes_only_the_transcript() {
+    let records = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(records.path().to_path_buf());
+    store
+        .save(&[Message::user("hi")], "m", "/work/space", "gone", None)
+        .await
+        .unwrap();
+
+    let removed = store.delete("gone").await.unwrap().expect("was saved");
+    assert_eq!(removed.cwd.as_deref(), Some("/work/space"));
+    assert!(!store.contains("gone"));
+    assert!(store.delete("gone").await.unwrap().is_none());
+    assert!(matches!(
+        store.load("gone").await.unwrap_err(),
+        SessionError::NotFound(_)
+    ));
+}
+
+#[tokio::test]
+async fn mismatched_transcript_id_reports_no_workspace() {
     let workspace = tempfile::TempDir::new().unwrap();
     let records = tempfile::TempDir::new().unwrap();
     let session_id = "20260702-120000-expected";
-    let spill_root = workspace
-        .path()
-        .join(".lulu")
-        .join("sessions")
-        .join(session_id);
-    tokio::fs::create_dir_all(&spill_root).await.unwrap();
 
     let record = records.path().join(format!("{session_id}.json"));
     let content = serde_json::json!({
@@ -278,116 +210,17 @@ async fn mismatched_transcript_id_cannot_delete_another_spill_tree() {
         .await
         .unwrap();
 
-    delete_session_record(&record, session_id).await.unwrap();
+    let removed = delete_session_record(&record, session_id).await.unwrap();
 
     assert!(!record.exists());
-    assert!(spill_root.exists());
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn spill_cleanup_rejects_symlinked_parents() {
-    use std::os::unix::fs::symlink;
-
-    let workspace = tempfile::TempDir::new().unwrap();
-    let outside = tempfile::TempDir::new().unwrap();
-    let session_id = "20260702-120000-symlink";
-    tokio::fs::create_dir_all(workspace.path().join(".lulu"))
-        .await
-        .unwrap();
-    tokio::fs::create_dir_all(outside.path().join(session_id))
-        .await
-        .unwrap();
-    symlink(
-        outside.path(),
-        workspace.path().join(".lulu").join("sessions"),
-    )
-    .unwrap();
-
-    let error = remove_workspace_spills(workspace.path().to_str().unwrap(), session_id)
-        .await
-        .unwrap_err();
-
-    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
-    assert!(outside.path().join(session_id).exists());
-}
-
-#[tokio::test]
-async fn orphan_sweep_deletes_old_recordless_tree() {
-    let workspace = tempfile::TempDir::new().unwrap();
-    let records = tempfile::TempDir::new().unwrap();
-    let session_id = "old-orphan";
-    let session_dir = workspace
-        .path()
-        .join(".lulu")
-        .join("sessions")
-        .join(session_id);
-    tokio::fs::create_dir_all(session_dir.join("tool-cache"))
-        .await
-        .unwrap();
-    tokio::fs::write(session_dir.join("tool-cache").join("spill.txt"), "spill")
-        .await
-        .unwrap();
-
-    let deleted =
-        sweep_workspace_orphans_with_records_dir(workspace.path(), records.path(), Duration::ZERO)
-            .await
-            .unwrap();
-
-    assert_eq!(deleted, 1);
-    assert!(!session_dir.exists());
-}
-
-#[tokio::test]
-async fn orphan_sweep_keeps_tree_with_home_record() {
-    let workspace = tempfile::TempDir::new().unwrap();
-    let records = tempfile::TempDir::new().unwrap();
-    let session_id = "live-record";
-    let session_dir = workspace
-        .path()
-        .join(".lulu")
-        .join("sessions")
-        .join(session_id);
-    tokio::fs::create_dir_all(&session_dir).await.unwrap();
-    tokio::fs::write(records.path().join(format!("{session_id}.json")), "{}")
-        .await
-        .unwrap();
-
-    let deleted =
-        sweep_workspace_orphans_with_records_dir(workspace.path(), records.path(), Duration::ZERO)
-            .await
-            .unwrap();
-
-    assert_eq!(deleted, 0);
-    assert!(session_dir.exists());
-}
-
-#[tokio::test]
-async fn orphan_sweep_keeps_young_recordless_tree() {
-    let workspace = tempfile::TempDir::new().unwrap();
-    let records = tempfile::TempDir::new().unwrap();
-    let session_id = "young-orphan";
-    let session_dir = workspace
-        .path()
-        .join(".lulu")
-        .join("sessions")
-        .join(session_id);
-    tokio::fs::create_dir_all(&session_dir).await.unwrap();
-
-    let deleted = sweep_workspace_orphans_with_records_dir(
-        workspace.path(),
-        records.path(),
-        WORKSPACE_ORPHAN_MIN_AGE,
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(deleted, 0);
-    assert!(session_dir.exists());
+    assert_eq!(
+        removed.cwd, None,
+        "another session's workspace is never named"
+    );
 }
 
 /// H4: session transcripts must not be world-readable. `set_mode` is the
-/// mechanism `save_session` uses to lock the dir (0700) and files (0600).
+/// mechanism a save uses to lock the dir (0700) and files (0600).
 #[cfg(unix)]
 #[tokio::test]
 async fn set_mode_tightens_permissions() {

@@ -279,7 +279,6 @@ struct CapabilityAdapter<D> {
     /// so a tool handler sees the SAME live-run state a lifecycle hook does.
     handler_context: fn(CapabilityContext) -> D,
     with_tool_call_id: fn(D, &str) -> D,
-    session_id: for<'a> fn(&'a D) -> &'a str,
 }
 
 impl CapabilityAdapter<CapabilityContext> {
@@ -291,7 +290,6 @@ impl CapabilityAdapter<CapabilityContext> {
                 ctx.tool_call_id = Arc::from(id);
                 ctx
             },
-            session_id: |ctx| &ctx.session_id,
         }
     }
 }

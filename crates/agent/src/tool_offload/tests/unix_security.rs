@@ -32,7 +32,7 @@ async fn symlinked_spill_and_manifest_targets_are_not_followed() {
     let outside = TempDir::new().unwrap();
     let cache = workspace
         .path()
-        .join(spill::cache_subdir("test-session").unwrap());
+        .join(test_layout("test-session").tool_cache);
     std::fs::create_dir_all(&cache).unwrap();
 
     let spill_victim = outside.path().join("spill-victim.txt");
@@ -62,9 +62,7 @@ async fn symlinked_spill_and_manifest_targets_are_not_followed() {
         spill::manifest_write_options(std::time::Duration::from_millis(250)).max_bytes;
     let original = "M".repeat(max_manifest_bytes as usize + 1);
     std::fs::write(&manifest_victim, &original).unwrap();
-    let session_root = workspace
-        .path()
-        .join(spill::session_root("test-session").unwrap());
+    let session_root = workspace.path().join(test_layout("test-session").root);
     symlink(&manifest_victim, session_root.join("manifest.jsonl")).unwrap();
     let _ = offload_if_large_to(
         workspace.path(),
@@ -84,9 +82,7 @@ async fn symlinked_artifacts_component_is_rejected() {
 
     let workspace = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
-    let session_root = workspace
-        .path()
-        .join(spill::session_root("test-session").unwrap());
+    let session_root = workspace.path().join(test_layout("test-session").root);
     std::fs::create_dir_all(&session_root).unwrap();
     symlink(outside.path(), session_root.join("artifacts")).unwrap();
     let answer = "report ".repeat(OFFLOAD_THRESHOLD);
@@ -106,9 +102,7 @@ async fn symlinked_manifest_lock_is_not_followed() {
 
     let workspace = TempDir::new().unwrap();
     let outside = TempDir::new().unwrap();
-    let session_root = workspace
-        .path()
-        .join(spill::session_root("test-session").unwrap());
+    let session_root = workspace.path().join(test_layout("test-session").root);
     std::fs::create_dir_all(&session_root).unwrap();
     let victim = outside.path().join("lock-victim.txt");
     std::fs::write(&victim, "KEEP LOCK").unwrap();

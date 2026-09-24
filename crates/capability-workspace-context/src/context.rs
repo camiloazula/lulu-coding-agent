@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use capabilities_core::CodeIntelligence;
-use model::{Message, Part, Role};
 
 use crate::state::{ProjectContext, ProjectGuide};
 
@@ -93,22 +92,6 @@ pub(crate) fn truncate_guide(s: &str) -> String {
     }
     out.push_str("… (truncated)");
     out
-}
-
-pub(crate) fn merge_tail_user_context(messages: &mut Vec<Message>, block: &str) {
-    if block.trim().is_empty() {
-        return;
-    }
-    let content = format!("Context for this request:\n\n{block}");
-    if let Some(last) = messages.last_mut() {
-        if last.role == Role::User {
-            last.parts.push(Part::Text {
-                content: format!("\n\n{content}").into(),
-            });
-            return;
-        }
-    }
-    messages.push(Message::user(content));
 }
 
 /// Render the context block appended near the request tail.

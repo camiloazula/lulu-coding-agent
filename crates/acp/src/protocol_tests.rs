@@ -145,7 +145,7 @@ struct ClientSide {
 struct Harness {
     seen: Arc<StdMutex<Seen>>,
     client: Arc<StdMutex<ClientSide>>,
-    store: sessions::SessionStore,
+    store: Arc<dyn capabilities_core::SessionMemory>,
     dir: TempDir,
 }
 
@@ -180,7 +180,9 @@ async fn run<R: Send + 'static>(
     scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
 ) -> (R, Harness) {
     let dir = TempDir::new();
-    let store = sessions::SessionStore::new(dir.0.clone());
+    let store: Arc<dyn capabilities_core::SessionMemory> = Arc::new(
+        capability_memory::FileMemory::at(dir.0.join("session-records")),
+    );
     let (op_tx, op_rx) = mpsc::channel(16);
     let (event_tx, event_rx) = mpsc::channel(16);
     let seen = scripted_engine(op_rx, event_tx);
@@ -191,7 +193,7 @@ async fn run<R: Send + 'static>(
         .insert("alpha".to_string(), config::ModelSettings::default());
     cfg.providers.insert(Provider::OpenAi, provider);
     let cfg = Arc::new(cfg);
-    let state = AcpState::with_store(
+    let state = AcpState::new(
         op_tx,
         event_rx,
         model.map(|m| m.parse().unwrap()),
@@ -387,7 +389,12 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
         ];
         let id = harness
             .store
-            .save_session(&messages, "openai:alpha", &cwd.to_string_lossy(), None)
+            .reserve_session_id(&cwd)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
             .await
             .map_err(|e| util::internal_error(e.to_string()))?;
         cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))

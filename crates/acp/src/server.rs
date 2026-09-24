@@ -84,8 +84,9 @@ pub async fn serve(
     model: Option<ModelRef>,
     config: Arc<Config>,
     global_config: Arc<Config>,
+    memory: Arc<dyn capabilities_core::SessionMemory>,
 ) -> Result<()> {
-    let state = AcpState::new(op_tx, event_rx, model, config, global_config);
+    let state = AcpState::new(op_tx, event_rx, model, config, global_config, memory);
     serve_on(Stdio::new(), state).await
 }
 
@@ -156,9 +157,9 @@ pub(crate) async fn serve_on(
                     // saved (no turn happened, or the id predates persistent
                     // ids) reopens empty under that id rather than as a dead
                     // thread; any other failure to read it is an error.
-                    let messages = match state.store.load_session(&id).await {
+                    let messages = match state.memory.load_transcript(&id).await {
                         Ok(messages) => messages,
-                        Err(sessions::SessionError::NotFound(_)) => {
+                        Err(capabilities_core::MemoryError::NotFound(_)) => {
                             tracing::info!(session = %id, "no saved session; reopening empty");
                             if let Err(error) = state.adopt_engine_session(&id).await {
                                 return responder.respond_with_error(util::internal_error(error));
@@ -196,7 +197,7 @@ pub(crate) async fn serve_on(
                 // Saved sessions, newest first, narrowed to the editor's
                 // directory when it names one. The cursor is unused: the list
                 // is short enough to send whole.
-                let sessions = s_list.store.list_sessions(SESSION_LIST_LIMIT).await;
+                let sessions = s_list.memory.list_sessions(SESSION_LIST_LIMIT).await;
                 let infos = sessions
                     .into_iter()
                     .filter(|meta| {

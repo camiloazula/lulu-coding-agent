@@ -14,7 +14,6 @@ workspace = true
 
 [dependencies]
 model = { path = "../model" }
-sessions = { path = "../sessions" }
 agent = { path = "../agent" }
 config = { path = "../config" }
 capabilities-core = { path = "../capabilities-core" }
@@ -26,4 +25,5 @@ futures = { workspace = true }
 regex = { workspace = true }
 
 [dev-dependencies]
+capability-memory = { path = "../capability-memory" }
 base64 = { workspace = true }

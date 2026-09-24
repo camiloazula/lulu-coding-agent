@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::ToolIdentity;
+use crate::{SessionLayout, ToolIdentity};
 
 use super::{HistoryEvent, HistoryKind};
 
@@ -19,7 +19,7 @@ pub struct TaskState {
 }
 
 #[must_use]
-pub fn task_state_from_events(events: &[HistoryEvent]) -> TaskState {
+pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -> TaskState {
     let mut state = TaskState::default();
     let mut inspected = Vec::new();
     let mut modified = Vec::new();
@@ -68,7 +68,7 @@ pub fn task_state_from_events(events: &[HistoryEvent]) -> TaskState {
                     }
                 }
                 if let Some(path) = &event.path {
-                    if path.starts_with(".lulu/sessions/") {
+                    if layout.is_session_state_path(path) {
                         push_latest_unique(&mut artifacts, path.clone());
                     }
                 }

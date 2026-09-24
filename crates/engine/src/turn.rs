@@ -58,6 +58,8 @@ pub(crate) struct AgentTurn {
     pub session_state: capabilities_core::SessionState,
     /// Immutable workspace roots from the bundle that owns this turn.
     pub workspace_dirs: Arc<[std::path::PathBuf]>,
+    /// The bundle's session memory: where this session's files live.
+    pub session_memory: Option<Arc<dyn capabilities_core::SessionMemory>>,
     /// Completion registry for cancellation-only async lifecycle hooks.
     pub cleanup_tracker: capabilities_core::AsyncCleanupTracker,
 }
@@ -76,6 +78,7 @@ impl AgentTurn {
         ctx.session_id = Arc::from(self.session_id);
         ctx.session_state = self.session_state.clone();
         ctx.workspace_dirs = self.workspace_dirs.clone();
+        ctx.session_memory = self.session_memory.clone();
         ctx.set_cleanup_tracker(self.cleanup_tracker.clone());
 
         // The agent's run-loop emits `AgentEvent<String>`; a forwarding future
@@ -232,6 +235,7 @@ mod tests {
             session_id: "test-session".to_string(),
             session_state: capabilities_core::SessionState::new(),
             workspace_dirs: Arc::from([]),
+            session_memory: None,
             cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
         };
 

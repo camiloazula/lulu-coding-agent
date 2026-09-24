@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::workspace_fs;
-use crate::{spill, ToolCode, ToolIdentity, ToolResponse};
+use crate::{spill, SessionLayout, ToolCode, ToolIdentity, ToolResponse};
 
 const JOURNAL_MAX_BYTES: u64 = 512 * 1024;
 const JOURNAL_READ_MAX_BYTES: u64 = 768 * 1024;
@@ -25,12 +25,6 @@ const HISTORY_EVENT_VERSION: u32 = 2;
 const DELIVERABLE_LINEAGE_MAX: usize = 64;
 
 static HISTORY_RECORD_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// Workspace-relative path of one session's execution journal.
-#[must_use]
-pub fn journal_rel_path(session_id: &str) -> Option<PathBuf> {
-    spill::session_root(session_id).map(|root| root.join("events.jsonl"))
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -316,31 +310,30 @@ fn truncate(mut s: String, max: usize) -> String {
     s
 }
 
-/// Append an event with no-follow path checks and bounded journal retention.
-pub fn append_event_nofollow(workspace: &Path, event: &HistoryEvent) -> std::io::Result<()> {
-    if !spill::is_safe_session_id(&event.session_id) {
+/// Append an event to `layout`'s journal with no-follow path checks and
+/// bounded journal retention. The event must belong to that session.
+pub fn append_event_nofollow(
+    workspace: &Path,
+    layout: &SessionLayout,
+    event: &HistoryEvent,
+) -> std::io::Result<()> {
+    if event.session_id != layout.session_id {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "invalid history session id",
+            "history event belongs to another session",
         ));
     }
-    let session_dir = ensure_session_dir_nofollow(workspace, &event.session_id)?;
-    let journal = session_dir.join("events.jsonl");
+    let journal_dir = ensure_journal_dir_nofollow(workspace, layout)?;
+    let journal = journal_dir.join(journal_file_name(layout)?);
     append_history_event_locked(&journal, event)
 }
 
-/// Read one session's journal through the no-follow workspace boundary.
+/// Read `layout`'s journal through the no-follow workspace boundary.
 pub fn read_events_nofollow(
     workspace: &Path,
-    session_id: &str,
+    layout: &SessionLayout,
 ) -> std::io::Result<Vec<HistoryEvent>> {
-    let relative = journal_rel_path(session_id).ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "invalid history session id",
-        )
-    })?;
-    let file = workspace_fs::open_file_nofollow(workspace, &relative, "history-read")?;
+    let file = workspace_fs::open_file_nofollow(workspace, &layout.journal, "history-read")?;
     if file.metadata()?.len() > JOURNAL_READ_MAX_BYTES {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -350,7 +343,7 @@ pub fn read_events_nofollow(
     let mut contents = String::new();
     file.take(JOURNAL_READ_MAX_BYTES + 1)
         .read_to_string(&mut contents)?;
-    Ok(parse_events(&contents, session_id))
+    Ok(parse_events(&contents, &layout.session_id))
 }
 
 #[must_use]
@@ -382,14 +375,23 @@ mod state;
 
 pub use state::{lookup, render_task_state, task_state_from_events, TaskState};
 
-fn ensure_session_dir_nofollow(workspace: &Path, session_id: &str) -> std::io::Result<PathBuf> {
-    let relative = spill::session_root(session_id).ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "invalid history session id",
-        )
-    })?;
-    workspace_fs::ensure_dir_nofollow(workspace, &relative, "history")
+fn invalid_journal_path() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        "invalid history journal path",
+    )
+}
+
+fn journal_file_name(layout: &SessionLayout) -> std::io::Result<&std::ffi::OsStr> {
+    layout.journal.file_name().ok_or_else(invalid_journal_path)
+}
+
+fn ensure_journal_dir_nofollow(
+    workspace: &Path,
+    layout: &SessionLayout,
+) -> std::io::Result<PathBuf> {
+    let relative = layout.journal.parent().ok_or_else(invalid_journal_path)?;
+    workspace_fs::ensure_dir_nofollow(workspace, relative, "history")
 }
 
 fn append_history_event_locked(path: &Path, event: &HistoryEvent) -> std::io::Result<()> {

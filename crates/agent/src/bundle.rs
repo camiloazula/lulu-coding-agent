@@ -4,7 +4,7 @@ use crate::{
 };
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, Registry,
-    SlashCommandSpec, SlashOutcome, StatusRow,
+    SessionMemory, SlashCommandSpec, SlashOutcome, StatusRow,
 };
 use config::Config;
 use model::ModelRef;
@@ -103,6 +103,7 @@ pub struct AgentBundle {
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
+    session_memory: Option<Arc<dyn SessionMemory>>,
 }
 
 impl AgentBundle {
@@ -192,6 +193,13 @@ impl AgentBundle {
         self.history_maintainer.clone()
     }
 
+    /// Session memory resolved and validated during bundle construction: the
+    /// one place session identity, transcripts, and the session layout live.
+    /// `None` only when no memory capability is loaded (some tests).
+    pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
+        self.session_memory.clone()
+    }
+
     /// Construct a bundle around an already-built agent. Primarily useful to
     /// embedders and tests that supply their own model implementation.
     pub fn new(
@@ -232,6 +240,18 @@ impl AgentBundle {
             "history_maintainer",
             history_maintainer.iter().map(|(owner, _)| *owner),
         )?;
+        let session_memory: Vec<_> = capabilities
+            .iter()
+            .filter_map(|capability| {
+                capability
+                    .session_memory()
+                    .map(|memory| (capability.name(), memory))
+            })
+            .collect();
+        ensure_singleton_resource(
+            "session_memory",
+            session_memory.iter().map(|(owner, _)| *owner),
+        )?;
         let code_intelligence = code_intelligence
             .into_iter()
             .next()
@@ -240,6 +260,7 @@ impl AgentBundle {
             .into_iter()
             .next()
             .map(|(_, maintainer)| maintainer);
+        let session_memory = session_memory.into_iter().next().map(|(_, memory)| memory);
 
         Ok(Self {
             agent,
@@ -249,6 +270,7 @@ impl AgentBundle {
             workspace_dirs: Arc::from(workspace_dirs),
             code_intelligence,
             history_maintainer,
+            session_memory,
         })
     }
 }
@@ -362,6 +384,18 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         "history_maintainer",
         history_maintainer_providers.iter().map(|(owner, _)| *owner),
     )?;
+    let session_memory_providers: Vec<_> = loaded_caps
+        .iter()
+        .filter_map(|capability| {
+            capability
+                .session_memory()
+                .map(|memory| (capability.name(), memory))
+        })
+        .collect();
+    ensure_singleton_resource(
+        "session_memory",
+        session_memory_providers.iter().map(|(owner, _)| *owner),
+    )?;
 
     // Validate every tool before mutating a reused capability through
     // `bind_resources` or `configure`. If candidate assembly fails, the
@@ -394,8 +428,13 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .into_iter()
         .next()
         .map(|(_, maintainer)| maintainer);
+    let session_memory = session_memory_providers
+        .into_iter()
+        .next()
+        .map(|(_, memory)| memory);
     let resources = CapabilityResources::new(code_intelligence.clone())
-        .with_workspace_dirs(workspace_roots.clone());
+        .with_workspace_dirs(workspace_roots.clone())
+        .with_session_memory(session_memory.clone());
     for cap in &loaded_caps {
         cap.bind_resources(&resources);
     }
@@ -450,6 +489,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         workspace_dirs: Arc::from(workspace_roots),
         code_intelligence,
         history_maintainer,
+        session_memory,
     })
 }
 
@@ -730,6 +770,71 @@ mod tests {
             "history-a",
             "history-b",
         );
+    }
+
+    #[test]
+    fn build_agent_rejects_ambiguous_session_memory_and_binds_the_sole_one() {
+        struct MemoryCap(&'static str, Arc<dyn SessionMemory>);
+
+        impl Capability for MemoryCap {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+
+            fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
+                Some(self.1.clone())
+            }
+        }
+
+        struct Probe(Arc<Mutex<bool>>);
+
+        impl Capability for Probe {
+            fn name(&self) -> &'static str {
+                "memory-probe"
+            }
+
+            fn bind_resources(&self, resources: &CapabilityResources) {
+                *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+                    resources.session_memory().is_some();
+            }
+        }
+
+        let home = tempfile::TempDir::new().unwrap();
+        let memory: Arc<dyn SessionMemory> =
+            Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+        let registry = Arc::new(Registry::new());
+        let first = memory.clone();
+        capabilities_core::register_capability_in(&registry, move |_| {
+            Arc::new(MemoryCap("memory-a", first.clone())) as Arc<dyn Capability>
+        });
+        let bound = Arc::new(Mutex::new(false));
+        let probe_bound = bound.clone();
+        capabilities_core::register_capability_in(&registry, move |_| {
+            Arc::new(Probe(probe_bound.clone())) as Arc<dyn Capability>
+        });
+        let bundle = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry.clone()),
+            existing_capabilities: None,
+        })
+        .expect("one memory provider is valid");
+        assert!(bundle.session_memory().is_some());
+        assert!(*bound.lock().unwrap_or_else(PoisonError::into_inner));
+
+        let second = memory.clone();
+        capabilities_core::register_capability_in(&registry, move |_| {
+            Arc::new(MemoryCap("memory-b", second.clone())) as Arc<dyn Capability>
+        });
+        let error = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .err()
+        .expect("two memory providers must fail assembly");
+        assert_singleton_collision(error, "session_memory", "memory-a", "memory-b");
     }
 
     #[test]

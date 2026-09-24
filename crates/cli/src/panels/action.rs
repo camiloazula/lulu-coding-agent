@@ -11,6 +11,10 @@ pub(crate) enum PanelAction {
     /// tracks it as a pending reply, then surfaces the result without freezing
     /// the event loop.
     LoadSession(String),
+    /// Delete a saved session by id, through the bundle's session memory,
+    /// which removes its transcript and its workspace directory. The panel has
+    /// already dropped the row; the CLI reports the outcome.
+    DeleteSession(String),
     /// Activate a model: persist it and hot-swap the engine, keeping the panel
     /// open so the user stays on the list (the active marker just moves). The
     /// CLI handles the oneshot reply through pending-reply state.

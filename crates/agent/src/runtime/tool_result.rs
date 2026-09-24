@@ -93,6 +93,9 @@ where
             let workspace_dirs = context
                 .as_ref()
                 .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
+            let layout = context
+                .as_ref()
+                .and_then(capabilities_core::CapabilityContext::session_layout);
             crate::tool_offload::offload_if_large_in(
                 crate::tool_offload::ToolOffloadRequest {
                     workspace_dirs: &workspace_dirs,
@@ -100,7 +103,7 @@ where
                     tool: name,
                     args,
                     threshold,
-                    session_id: self.session_id(deps),
+                    layout: layout.as_ref(),
                     run_id,
                     provenance,
                 },

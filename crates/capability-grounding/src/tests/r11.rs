@@ -5,6 +5,10 @@ use crate::r11::norm_at;
 
 pub(super) const R11_SESSION: &str = "session-r11";
 
+pub(super) fn r11_layout() -> capabilities_core::SessionLayout {
+    capabilities_core::SessionLayout::under(Path::new(".lulu/sessions"), R11_SESSION).unwrap()
+}
+
 async fn r11_feedback(
     output: &str,
     baseline: &std::collections::HashSet<String>,
@@ -18,7 +22,7 @@ async fn r11_feedback(
         baseline,
         read_norm,
         read_excerpts,
-        R11_SESSION,
+        &r11_layout(),
         run_id,
         workspace,
     )
@@ -34,7 +38,7 @@ pub(super) fn spill_workspace(
 ) -> (tempfile::TempDir, String) {
     let dir = tempfile::TempDir::new().unwrap();
     let rel = ".lulu/sessions/session-r11/tool-cache/call-r11.txt".to_string();
-    std::fs::create_dir_all(dir.path().join(spill::cache_subdir(R11_SESSION).unwrap())).unwrap();
+    std::fs::create_dir_all(dir.path().join(r11_layout().tool_cache)).unwrap();
     std::fs::write(dir.path().join(&rel), content).unwrap();
     let entry = spill::SpillEntry {
         version: 1,
@@ -51,8 +55,7 @@ pub(super) fn spill_workspace(
         provenance: None,
     };
     std::fs::write(
-        dir.path()
-            .join(spill::manifest_rel_path(R11_SESSION).unwrap()),
+        dir.path().join(r11_layout().manifest),
         format!("{}\n", entry.to_line().unwrap()),
     )
     .unwrap();
@@ -105,7 +108,7 @@ async fn r11_ignores_entries_before_the_turn_baseline() {
     let (ws, rel) = spill_workspace(&"x".repeat(500), 100, 50);
     let out = format!("See {rel} from an earlier turn.");
     let empty = std::collections::HashSet::new();
-    let baseline = manifest_entry_keys(ws.path(), R11_SESSION).await;
+    let baseline = manifest_entry_keys(ws.path(), &r11_layout()).await;
     assert!(r11_feedback(
         &out,
         &baseline,
@@ -145,7 +148,7 @@ async fn r11_still_checks_new_entries_after_manifest_pruning() {
 #[tokio::test]
 async fn r11_ignores_spills_from_an_overlapping_run() {
     let (ws, rel) = spill_workspace(&"x".repeat(500), 100, 50);
-    let manifest = spill::manifest_rel_path(R11_SESSION).unwrap();
+    let manifest = r11_layout().manifest;
     let raw = std::fs::read_to_string(ws.path().join(&manifest)).unwrap();
     let mut entry = spill::parse_manifest(&raw).pop().unwrap();
     entry.run_id = "other-run".into();
@@ -178,9 +181,7 @@ async fn r11b_prioritizes_the_newest_spills_when_capped() {
     let secret = "NEWEST_SPILL_middle_quote_that_must_be_checked_0123456789";
     let (ws, _) = spill_workspace(&"old".repeat(200), 20, 10);
     use std::io::Write as _;
-    let manifest_path = ws
-        .path()
-        .join(spill::manifest_rel_path(R11_SESSION).unwrap());
+    let manifest_path = ws.path().join(r11_layout().manifest);
     for i in 1..=5 {
         let rel = format!(".lulu/sessions/session-r11/tool-cache/call-r11-{i}.txt");
         let content = if i == 5 {
@@ -303,10 +304,7 @@ async fn r11b_accepts_a_span_visible_in_any_spill_excerpt() {
     writeln!(
         std::fs::OpenOptions::new()
             .append(true)
-            .open(
-                ws.path()
-                    .join(spill::manifest_rel_path(R11_SESSION).unwrap()),
-            )
+            .open(ws.path().join(r11_layout().manifest),)
             .unwrap(),
         "{}",
         visible.to_line().unwrap()
