@@ -10,6 +10,7 @@ mod defaults;
 pub mod history;
 mod history_maintenance;
 mod hooks;
+pub mod memory;
 pub mod process;
 mod registry;
 mod session_state;
@@ -33,7 +34,8 @@ pub use history_maintenance::{
     HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger,
 };
-pub use hooks::{DeniedApproval, OutputVerdict, RequestEdit, ToolGate};
+pub use hooks::{DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER};
+pub use memory::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
 pub use registry::{
     capability_statuses, capability_statuses_from, capability_statuses_with_registry,
     discover_external, discover_external_cached, discover_external_cached_with_registry,

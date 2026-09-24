@@ -214,7 +214,7 @@ impl AcpState {
         let (subcommand, value) = argument_parts(arg);
         match subcommand.as_str() {
             "" | "list" => {
-                let sessions = self.store.list_sessions(20).await;
+                let sessions = self.memory.list_sessions(20).await;
                 if sessions.is_empty() {
                     return "No saved sessions found.".to_string();
                 }
@@ -237,7 +237,7 @@ impl AcpState {
                 Err(error) => command_failure(format!("Session load failed: {error}")),
             },
             "delete" if value.is_empty() => command_failure("Usage: /session delete <id>"),
-            "delete" => match self.store.delete_session(&value).await {
+            "delete" => match self.memory.delete_session(&value).await {
                 Ok(true) => format!("Session deleted: `{value}`."),
                 Ok(false) => command_failure(format!("Session not found: `{value}`.")),
                 Err(error) => command_failure(format!("Session delete failed: {error}")),

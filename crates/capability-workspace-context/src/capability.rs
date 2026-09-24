@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, RequestEdit};
 
-use crate::context::{discover_project_context, merge_tail_user_context, render_context};
+use crate::context::{discover_project_context, render_context};
 use crate::state::WorkspaceContextState;
 
 /// The workspace-context capability.
@@ -41,6 +41,6 @@ impl Capability for WorkspaceContextCapability {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
         let project = self.state.project();
         let block = render_context(&workspace_dirs, &project).await;
-        merge_tail_user_context(edit.messages, &block);
+        edit.append_tail_context(&block);
     }
 }

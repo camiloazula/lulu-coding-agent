@@ -239,9 +239,12 @@ async fn applied_persists_session_and_refreshes_gauge() {
     capabilities_core::register_capability_in(&registry, move |_cfg| {
         Arc::new(TestWorkspaceCap(workspace_root.clone())) as Arc<dyn Capability>
     });
+    let memory = workspace.memory();
+    let store = memory.handle();
+    capabilities_core::register_capability_in(&registry, move |_cfg| {
+        memory.clone() as Arc<dyn Capability>
+    });
     let mut engine = test_engine_with_window_and_registry(1, Some(registry));
-    let store = workspace.session_store();
-    engine.session_store = store.clone();
     engine.session_id = Some(session_id.into());
     engine.messages = (0..8).map(|i| Message::user(format!("m{i}"))).collect();
 
@@ -259,7 +262,7 @@ async fn applied_persists_session_and_refreshes_gauge() {
 
     // Persisted: the durable session on disk is the COMPACTED history.
     let saved = store
-        .load_session(session_id)
+        .load_transcript(session_id)
         .await
         .expect("compacted session must be persisted");
     assert_eq!(saved.len(), 2, "the persisted history is the compacted one");
@@ -277,8 +280,6 @@ async fn applied_persists_session_and_refreshes_gauge() {
     }
     assert!(got_compacted, "a Compacted event must be emitted");
     assert!(got_usage, "the gauge must be refreshed via ContextUsage");
-
-    let _ = store.delete_session(session_id).await;
 }
 
 /// A `Replace` from the maintainer is committed: `self.messages` is swapped

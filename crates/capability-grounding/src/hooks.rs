@@ -40,15 +40,16 @@ impl Capability for GroundingCapability {
         // attribute entries to this turn even if an append prunes old lines.
         // Best-effort: no workspace or unreadable manifest is an empty set.
         let workspace = ctx.workspace_dirs.first().cloned();
-        let baseline = match workspace.as_ref() {
-            Some(ws) => manifest_entry_keys(ws, &ctx.session_id).await,
-            None => std::collections::HashSet::new(),
+        let session_layout = ctx.session_layout();
+        let baseline = match (workspace.as_ref(), session_layout.as_ref()) {
+            (Some(ws), Some(layout)) => manifest_entry_keys(ws, layout).await,
+            _ => std::collections::HashSet::new(),
         };
         let mut ledger = self.lock();
         *ledger = Ledger::default();
         ledger.workspace = workspace.unwrap_or_default();
         ledger.manifest_baseline = baseline;
-        ledger.session_id = ctx.session_id.to_string();
+        ledger.session_layout = session_layout;
         ledger.run_id = ctx.run_id.to_string();
         Ok(())
     }
@@ -295,23 +296,23 @@ impl Capability for GroundingCapability {
         // only exists in a spill file's unseen middle. Snapshot the ledger
         // state first (guards are never held across an await), then do the
         // file I/O. Abstains on any I/O trouble — R7's philosophy.
-        let (baseline, read_norm, read_excerpts, session_id, run_id) = {
+        let (baseline, read_norm, read_excerpts, session_layout, run_id) = {
             let l = self.lock();
             (
                 l.manifest_baseline.clone(),
                 l.read_norm.clone(),
                 l.read_excerpts.clone(),
-                l.session_id.clone(),
+                l.session_layout.clone(),
                 l.run_id.clone(),
             )
         };
-        if let Some(ws) = ctx.workspace_dirs.first() {
+        if let (Some(ws), Some(layout)) = (ctx.workspace_dirs.first(), session_layout.as_ref()) {
             if let Some(feedback) = r11_feedback(
                 output,
                 &baseline,
                 &read_norm,
                 &read_excerpts,
-                &session_id,
+                layout,
                 &run_id,
                 ws,
             )

@@ -602,6 +602,17 @@ fn test_engine_with_text_model_in(
     context_window: usize,
     workspace_dirs: Vec<std::path::PathBuf>,
 ) -> Engine {
+    test_engine_with_text_model_and_capabilities(text, context_window, workspace_dirs, Vec::new())
+}
+
+/// A text-model engine whose bundle loads `capabilities`, e.g. a memory
+/// capability on a temporary transcript directory.
+fn test_engine_with_text_model_and_capabilities(
+    text: impl Into<String>,
+    context_window: usize,
+    workspace_dirs: Vec<std::path::PathBuf>,
+    capabilities: Vec<Arc<dyn capabilities_core::Capability>>,
+) -> Engine {
     let model = Arc::new(TextModel {
         text: text.into(),
         context_window,
@@ -610,6 +621,7 @@ fn test_engine_with_text_model_in(
         agent::Agent::<agent::CapabilityContext, String>::builder()
             .model_arc(model)
             .system_prompt("sys")
+            .capabilities(capabilities)
             .build()
             .expect("test agent has a model"),
     );
@@ -1063,8 +1075,29 @@ impl WorkspaceGuard {
         &self.root
     }
 
-    fn session_store(&self) -> sessions::SessionStore {
-        sessions::SessionStore::new(self.root.join("session-records"))
+    /// The memory capability on this workspace's private transcript
+    /// directory, never the user's home.
+    fn memory(&self) -> Arc<capability_memory::MemoryCapability> {
+        Arc::new(capability_memory::MemoryCapability::with_file_backend(
+            self.root.join("session-records"),
+        ))
+    }
+
+    /// A text-model engine on this workspace whose bundle loads its memory.
+    fn engine_with_memory(
+        &self,
+        text: impl Into<String>,
+        context_window: usize,
+    ) -> (Engine, Arc<dyn capabilities_core::SessionMemory>) {
+        let memory = self.memory();
+        let handle = memory.handle();
+        let engine = test_engine_with_text_model_and_capabilities(
+            text,
+            context_window,
+            vec![self.root.clone()],
+            vec![memory],
+        );
+        (engine, handle)
     }
 }
 

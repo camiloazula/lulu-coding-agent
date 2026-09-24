@@ -15,9 +15,9 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use crate::workspace_fs::{self, WalkEntryKind, WalkOptions};
-use crate::ToolIdentity;
+use crate::{SessionLayout, ToolIdentity};
 
-use super::{is_safe_spill_path, SpillEntry};
+use super::SpillEntry;
 
 /// A bounded snapshot must never turn prompt assembly into an unbounded scan
 /// of a generated/vendor tree. Exceeding either ceiling yields `Unknown`
@@ -186,19 +186,22 @@ pub fn finish_provenance_with_lineage(
     }
 }
 
-/// Per-request evaluator. It caches current dependency snapshots so ten recent
-/// spills over the same repository cause one tree scan, not ten.
+/// Per-request evaluator for one session's spills. It caches current
+/// dependency snapshots so ten recent spills over the same repository cause one
+/// tree scan, not ten.
 pub struct FreshnessEvaluator<'a> {
     workspace_dirs: &'a [PathBuf],
+    layout: &'a SessionLayout,
     current: HashMap<(usize, String, bool), Option<DependencySnapshot>>,
     budget: SnapshotBudget,
 }
 
 impl<'a> FreshnessEvaluator<'a> {
     #[must_use]
-    pub fn new(workspace_dirs: &'a [PathBuf]) -> Self {
+    pub fn new(workspace_dirs: &'a [PathBuf], layout: &'a SessionLayout) -> Self {
         Self {
             workspace_dirs,
+            layout,
             current: HashMap::new(),
             budget: SnapshotBudget::default(),
         }
@@ -212,13 +215,15 @@ impl<'a> FreshnessEvaluator<'a> {
         let Some(provenance) = &entry.provenance else {
             return FreshnessStatus::Unknown;
         };
-        let Ok(content_len) = super::spill_file_len_nofollow(primary_workspace, &entry.path) else {
+        let Ok(content_len) =
+            super::spill_file_len_nofollow(primary_workspace, self.layout, &entry.path)
+        else {
             return FreshnessStatus::Corrupt;
         };
         if content_len > SPILL_INTEGRITY_MAX_BYTES {
             return FreshnessStatus::Unknown;
         }
-        let Ok(content_sha256) = spill_sha256(primary_workspace, &entry.path) else {
+        let Ok(content_sha256) = spill_sha256(primary_workspace, self.layout, &entry.path) else {
             return FreshnessStatus::Corrupt;
         };
         if content_sha256 != provenance.content_sha256 {
@@ -490,8 +495,12 @@ pub fn content_sha256(content: &str) -> String {
     sha256(content.as_bytes())
 }
 
-fn spill_sha256(workspace: &Path, relative: &str) -> std::io::Result<String> {
-    if !is_safe_spill_path(relative) {
+fn spill_sha256(
+    workspace: &Path,
+    layout: &SessionLayout,
+    relative: &str,
+) -> std::io::Result<String> {
+    if !layout.is_spill_path(relative) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "invalid spill path",
@@ -557,9 +566,12 @@ mod tests {
     const SESSION: &str = "freshness-test";
     const SPILL_PATH: &str = ".lulu/sessions/freshness-test/tool-cache/run-call.txt";
 
+    fn layout() -> SessionLayout {
+        SessionLayout::under(Path::new(".lulu/sessions"), SESSION).unwrap()
+    }
+
     fn write_spill(workspace: &Path, content: &str) {
-        std::fs::create_dir_all(workspace.join(super::super::cache_subdir(SESSION).unwrap()))
-            .unwrap();
+        std::fs::create_dir_all(workspace.join(layout().tool_cache)).unwrap();
         std::fs::write(workspace.join(SPILL_PATH), content).unwrap();
     }
 
@@ -596,7 +608,8 @@ mod tests {
             finish_provenance(before, after, Some(&args), content),
         );
 
-        let mut evaluator = FreshnessEvaluator::new(&roots);
+        let layout = layout();
+        let mut evaluator = FreshnessEvaluator::new(&roots, &layout);
         assert_eq!(evaluator.evaluate(&entry), FreshnessStatus::Fresh);
 
         let mut partial = entry.clone();
@@ -608,23 +621,23 @@ mod tests {
             panic!("test entry should have dependency provenance");
         };
         *complete = false;
-        let mut evaluator = FreshnessEvaluator::new(&roots);
+        let mut evaluator = FreshnessEvaluator::new(&roots, &layout);
         assert_eq!(evaluator.evaluate(&partial), FreshnessStatus::Unknown);
 
         std::fs::write(workspace.path().join("src/lib.rs"), "pub fn two() {}").unwrap();
-        let mut evaluator = FreshnessEvaluator::new(&roots);
+        let mut evaluator = FreshnessEvaluator::new(&roots, &layout);
         assert!(matches!(
             evaluator.evaluate(&entry),
             FreshnessStatus::Stale { changed_paths } if changed_paths == ["src"]
         ));
-        let mut evaluator = FreshnessEvaluator::new(&roots);
+        let mut evaluator = FreshnessEvaluator::new(&roots, &layout);
         assert!(matches!(
             evaluator.evaluate(&partial),
             FreshnessStatus::Stale { .. }
         ));
 
         std::fs::write(workspace.path().join(SPILL_PATH), "tampered").unwrap();
-        let mut evaluator = FreshnessEvaluator::new(&roots);
+        let mut evaluator = FreshnessEvaluator::new(&roots, &layout);
         assert_eq!(evaluator.evaluate(&entry), FreshnessStatus::Corrupt);
     }
 

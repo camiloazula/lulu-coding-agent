@@ -1,0 +1,259 @@
+//! The file backend: transcripts in `~/.lulu/sessions/<id>.json` (through the
+//! `sessions` crate), workspace-local state in `<workspace>/.lulu/sessions/<id>/`.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use async_trait::async_trait;
+use capabilities_core::{workspace_fs, MemoryError, SessionLayout, SessionMemory, SessionMeta};
+use model::Message;
+use sessions::{RemovedTranscript, SessionClaim, SessionError, SessionStore};
+
+use super::MemoryBackend;
+use crate::identity::mint_session_id;
+
+/// Workspace-relative directory holding every session's local state.
+pub const WORKSPACE_SESSIONS_DIR: &str = ".lulu/sessions";
+
+/// A workspace session directory with no transcript is removed by the sweep
+/// once it is at least this old: a first turn that failed before its first
+/// save, or a crash, leaves one behind.
+pub const WORKSPACE_ORPHAN_MIN_AGE: Duration = Duration::from_hours(7 * 24);
+
+/// Session memory on the local file system.
+pub struct FileMemory {
+    store: SessionStore,
+    sessions_root: PathBuf,
+    /// Ids reserved in this process whose first transcript is not saved yet.
+    claims: Mutex<HashMap<String, SessionClaim>>,
+}
+
+impl Default for FileMemory {
+    /// Transcripts under the user's `~/.lulu/sessions`.
+    fn default() -> Self {
+        Self::with_store(SessionStore::default())
+    }
+}
+
+impl FileMemory {
+    /// Transcripts under `transcripts_dir` instead of the user's home. Tests
+    /// and embedders use this to stay isolated from the user's sessions.
+    #[must_use]
+    pub fn at(transcripts_dir: PathBuf) -> Self {
+        Self::with_store(SessionStore::new(transcripts_dir))
+    }
+
+    fn with_store(store: SessionStore) -> Self {
+        Self {
+            store,
+            sessions_root: PathBuf::from(WORKSPACE_SESSIONS_DIR),
+            claims: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn claims(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionClaim>> {
+        self.claims.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Remove the workspace-local state of a removed transcript, when the
+    /// transcript named its workspace. Failures are logged: the transcript is
+    /// already gone and the orphan sweep retries later.
+    async fn remove_workspace_state(&self, removed: &RemovedTranscript) {
+        let Some(cwd) = removed.cwd.as_deref() else {
+            return;
+        };
+        let Some(layout) = self.layout(&removed.id) else {
+            return;
+        };
+        if let Err(error) = remove_workspace_tree(Path::new(cwd), &layout).await {
+            tracing::warn!(
+                session.id = %removed.id,
+                workspace = %cwd,
+                error = %error,
+                "session transcript deleted but workspace state cleanup failed"
+            );
+        }
+    }
+
+    /// Remove session directories in `workspace` that have no transcript and
+    /// are at least `min_age` old. Returns how many were removed.
+    fn sweep_workspace_sync(&self, workspace: &Path, min_age: Duration) -> std::io::Result<usize> {
+        let session_dirs =
+            match workspace_fs::list_dir_nofollow(workspace, &self.sessions_root, "session") {
+                Ok(dirs) => dirs,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+                Err(error) => return Err(error),
+            };
+        let now = SystemTime::now();
+        let mut deleted = 0usize;
+        for session_dir in session_dirs {
+            let session_id = session_dir
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            let Some(layout) = self.layout(&session_id) else {
+                continue;
+            };
+            let metadata = match workspace_fs::metadata_nofollow(&session_dir, "session") {
+                Ok(metadata) if metadata.is_dir() => metadata,
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            if self.store.contains(&session_id) || self.claims().contains_key(&session_id) {
+                continue;
+            }
+            let age = metadata
+                .modified()
+                .ok()
+                .and_then(|modified| now.duration_since(modified).ok())
+                .unwrap_or_default();
+            if age < min_age {
+                continue;
+            }
+            workspace_fs::remove_dir_all_nofollow(workspace, &layout.root, "session")?;
+            deleted += 1;
+        }
+        Ok(deleted)
+    }
+
+    /// [`Self::sweep_workspace_sync`] for each workspace, off the reactor.
+    pub(crate) async fn sweep_workspaces(
+        self: std::sync::Arc<Self>,
+        workspaces: Vec<PathBuf>,
+        min_age: Duration,
+    ) -> usize {
+        let mut total = 0usize;
+        for workspace in workspaces {
+            let memory = self.clone();
+            let swept = workspace.clone();
+            let result =
+                tokio::task::spawn_blocking(move || memory.sweep_workspace_sync(&swept, min_age))
+                    .await
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+                    .and_then(|result| result);
+            match result {
+                Ok(deleted) => total += deleted,
+                Err(error) => tracing::warn!(
+                    workspace = %workspace.display(),
+                    error = %error,
+                    "workspace session orphan sweep failed"
+                ),
+            }
+        }
+        total
+    }
+}
+
+/// Remove `layout.root` under `workspace` without following symlinks, then the
+/// now-empty parents it created (`.lulu/sessions`, `.lulu`). Project-owned
+/// content in those parents is left alone.
+pub(crate) async fn remove_workspace_tree(
+    workspace: &Path,
+    layout: &SessionLayout,
+) -> std::io::Result<()> {
+    workspace_fs::remove_dir_all_nofollow_async(workspace, &layout.root, "session").await?;
+    for parent in layout.root.ancestors().skip(1) {
+        if parent.as_os_str().is_empty() {
+            break;
+        }
+        if tokio::fs::remove_dir(workspace.join(parent)).await.is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn backend_error(error: SessionError) -> MemoryError {
+    match error {
+        SessionError::NotFound(id) => MemoryError::NotFound(id),
+        SessionError::InvalidId(id) => MemoryError::InvalidId(id),
+        other => MemoryError::Backend(other.to_string()),
+    }
+}
+
+#[async_trait]
+impl SessionMemory for FileMemory {
+    async fn reserve_session_id(&self, cwd: &Path) -> Result<String, MemoryError> {
+        loop {
+            let session_id = mint_session_id(cwd);
+            if let Some(claim) = self
+                .store
+                .claim_id(&session_id)
+                .await
+                .map_err(backend_error)?
+            {
+                self.claims().insert(session_id.clone(), claim);
+                return Ok(session_id);
+            }
+        }
+    }
+
+    async fn save_transcript(
+        &self,
+        session_id: &str,
+        messages: &[Message],
+        model: &str,
+        cwd: &str,
+    ) -> Result<(), MemoryError> {
+        // Hold the claim outside the map across the await (a std lock cannot
+        // be held there). A failed first save puts it back for the retry.
+        let claim = self.claims().remove(session_id);
+        let saved = self
+            .store
+            .save(messages, model, cwd, session_id, claim.as_ref())
+            .await;
+        if let Err(error) = saved {
+            if let Some(claim) = claim {
+                self.claims().insert(session_id.to_string(), claim);
+            }
+            return Err(backend_error(error));
+        }
+        drop(claim);
+        for removed in self.store.prune().await {
+            self.remove_workspace_state(&removed).await;
+        }
+        Ok(())
+    }
+
+    async fn list_sessions(&self, limit: usize) -> Vec<SessionMeta> {
+        self.store.list(limit).await
+    }
+
+    async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
+        self.store.load(session_id).await.map_err(backend_error)
+    }
+
+    async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError> {
+        self.claims().remove(session_id);
+        let Some(removed) = self.store.delete(session_id).await.map_err(backend_error)? else {
+            return Ok(false);
+        };
+        self.remove_workspace_state(&removed).await;
+        Ok(true)
+    }
+
+    fn layout(&self, session_id: &str) -> Option<SessionLayout> {
+        SessionLayout::under(&self.sessions_root, session_id)
+    }
+}
+
+#[async_trait]
+impl MemoryBackend for FileMemory {
+    fn release_claims(&self) {
+        self.claims().clear();
+    }
+
+    fn held_claims(&self) -> usize {
+        self.claims().len()
+    }
+
+    async fn sweep_orphans(
+        self: std::sync::Arc<Self>,
+        workspaces: Vec<PathBuf>,
+        min_age: Duration,
+    ) -> usize {
+        self.sweep_workspaces(workspaces, min_age).await
+    }
+}

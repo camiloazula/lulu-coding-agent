@@ -228,9 +228,14 @@ async fn run_with_events_waits_for_error_teardown_and_journal() {
             .build()
             .expect("test agent has a model"),
     );
+    let home = tempfile::TempDir::new().unwrap();
+    let memory: Arc<dyn capabilities_core::SessionMemory> =
+        Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    let layout = memory.layout(session_id).expect("valid test session id");
     let mut ctx = CapabilityContext::detached();
     ctx.session_id = Arc::from(session_id);
     ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
+    ctx.session_memory = Some(memory);
 
     let Err(err) = agent.run(ctx, "go", &[]).await else {
         panic!("before_turn failure should surface as the existing error");
@@ -244,7 +249,7 @@ async fn run_with_events_waits_for_error_teardown_and_journal() {
         "run_with_events must wait for awaited after_turn before returning Err"
     );
 
-    let events = history::read_events_nofollow(workspace.path(), session_id)
+    let events = history::read_events_nofollow(workspace.path(), &layout)
         .expect("journal should be readable");
     assert!(
         events.iter().any(|event| {

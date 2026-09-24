@@ -26,7 +26,6 @@ capability-io            = { path = "../capability-io" }
 capability-code          = { path = "../capability-code" }
 providers    = { path = "../providers" }
 config       = { path = "../config" }
-sessions     = { path = "../sessions" }
 telemetry    = { path = "../telemetry" }
 ratatui      = { workspace = true }
 crossterm    = { workspace = true, features = ["event-stream"] }
@@ -54,6 +53,7 @@ capability-thinking      = { path = "../capability-thinking" }
 capability-compaction    = { path = "../capability-compaction" }
 capability-redaction     = { path = "../capability-redaction" }
 capability-workspace-context = { path = "../capability-workspace-context" }
+capability-memory        = { path = "../capability-memory" }
 capability-grounding     = { path = "../capability-grounding" }
 capability-web-search-ddg = { path = "../capability-web-search-ddg" }
 capability-web-search-exa = { path = "../capability-web-search-exa" }

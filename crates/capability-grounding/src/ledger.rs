@@ -62,8 +62,9 @@ pub(super) struct Ledger {
     /// started. R11 checks only identities absent from this snapshot, so
     /// manifest compaction cannot invalidate a positional/count baseline.
     pub(super) manifest_baseline: std::collections::HashSet<String>,
-    /// Session namespace containing this run's spill manifest.
-    pub(super) session_id: String,
+    /// Where this run's session keeps its spill manifest; `None` without a
+    /// session or a memory resource, which disables R11.
+    pub(super) session_layout: Option<capabilities_core::SessionLayout>,
     /// Explicit owner of spills created by this agent run.
     pub(super) run_id: String,
 }

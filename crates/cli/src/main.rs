@@ -152,12 +152,15 @@ async fn main() -> Result<std::process::ExitCode> {
     // on awaited Engine teardown instead of taking the OS default exit path.
     let mut termination = runtime::terminal::TerminationSignals::install();
 
-    // Fail before telemetry, model probing, or terminal setup when an explicit
-    // session cannot be resumed. `Engine::with_session` deliberately remains a
-    // forgiving library API; the CLI promise made by `--session` is stricter.
+    // The memory capability owns every session. One instance serves the
+    // bundle and the frontends, so it is built first: an explicit `--session`
+    // must fail before telemetry, model probing, or terminal setup when the
+    // session cannot be resumed.
+    let memory_capability = capability_memory::register();
     let loaded_session = if let Some(session_id) = cli.session.as_deref() {
+        let memory = memory_capability.handle();
         let loaded =
-            run_headless_until_termination(sessions::load_session(session_id), termination.recv())
+            run_headless_until_termination(memory.load_transcript(session_id), termination.recv())
                 .await;
         match loaded {
             Ok(result) => Some((
@@ -213,6 +216,8 @@ async fn main() -> Result<std::process::ExitCode> {
         register_capability(|_cfg| capability_compaction::register());
         register_capability(|_cfg| capability_redaction::register());
         register_capability(|_cfg| capability_workspace_context::register());
+        let registered_memory = memory_capability.clone();
+        register_capability(move |_cfg| registered_memory.clone() as Arc<dyn Capability>);
         register_capability(|_cfg| capability_grounding::register());
         register_capability(|_cfg| capability_web_search_ddg::register());
         register_capability(|_cfg| capability_web_search_exa::register());
@@ -287,7 +292,11 @@ async fn main() -> Result<std::process::ExitCode> {
     let model = bundle.model.clone();
     let cfg = bundle.config.clone();
     let workspace_dirs = bundle.workspace_dirs();
-    sessions::sweep_workspace_orphans_background(workspace_dirs.to_vec());
+    // Frontends list, load, and delete sessions through the bundle's session
+    // memory (the registered memory capability's handle).
+    let session_memory = bundle
+        .session_memory()
+        .unwrap_or_else(|| memory_capability.handle());
 
     let engine = if let Some((session_id, messages)) = loaded_session {
         Engine::new(bundle).with_loaded_session(session_id, messages)
@@ -308,6 +317,7 @@ async fn main() -> Result<std::process::ExitCode> {
                 model.clone(),
                 cfg.clone(),
                 std::sync::Arc::new(global_cfg.clone()),
+                session_memory.clone(),
             ),
             termination.recv(),
         )
@@ -424,6 +434,7 @@ async fn main() -> Result<std::process::ExitCode> {
             capabilities: app::CapabilityHandles::new(
                 browser_capability.clone(),
                 mcp_capability.clone(),
+                session_memory.clone(),
             ),
         },
         cli.session,

@@ -2,37 +2,10 @@
 
 use super::*;
 
-#[test]
-fn mint_session_id_caps_and_sanitizes_project_slug() {
-    // The engine delegates id minting to the sessions crate (single owner of
-    // the `<timestamp>-<slug>-<uuid>` shape); this exercises the value the
-    // engine fixes up front for a turn.
-    let path =
-        std::path::Path::new("/tmp/a very-long-project-name-that-would-overflow-a-path-component");
-    let id = sessions::mint_session_id(path);
-    let (readable, uniqueness) = id.rsplit_once('-').unwrap();
-    let slug = readable.splitn(3, '-').nth(2).unwrap();
-    assert!(slug.len() <= 24);
-    assert_eq!(uniqueness.len(), 32);
-    assert!(uniqueness.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    assert!(id
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)));
-
-    let prefixed = sessions::mint_session_id(std::path::Path::new(
-        "/tmp/........................still-a-project",
-    ));
-    let (readable, _) = prefixed.rsplit_once('-').unwrap();
-    assert!(readable.ends_with("-still-a-project"));
-}
-
 #[tokio::test]
 async fn turn_idle_follows_output_and_session_persistence() {
     let workspace = WorkspaceGuard::new("turn-idle");
-    let store = workspace.session_store();
-    let mut engine =
-        test_engine_with_text_model_in("finished", 128_000, vec![workspace.path().to_path_buf()]);
-    engine.session_store = store.clone();
+    let (engine, store) = workspace.engine_with_memory("finished", 128_000);
     let (op_tx, mut event_rx, _engine_task) = engine.start();
     op_tx
         .send(EngineOp::Chat {
@@ -71,24 +44,23 @@ async fn turn_idle_follows_output_and_session_persistence() {
     }
 
     op_tx.send(EngineOp::Shutdown).await.unwrap();
-    if let Some(session_id) = saved_session {
-        let _ = store.delete_session(&session_id).await;
-    }
+    let session_id = saved_session.expect("the turn was saved");
+    assert_eq!(store.load_transcript(&session_id).await.unwrap().len(), 2);
 }
 
 #[tokio::test]
 async fn engine_holds_an_exclusive_session_claim_until_first_persistence() {
     let workspace = WorkspaceGuard::new("reserved-id");
     let sessions_dir = workspace.path().join("session-records");
-    let store = workspace.session_store();
     let agent = Arc::new(
         agent::Agent::<agent::CapabilityContext, String>::builder()
             .model_arc(Arc::new(PendingModel))
             .system_prompt("sys")
+            .capabilities(vec![workspace.memory()])
             .build()
             .expect("test agent has a model"),
     );
-    let mut engine = Engine::new(
+    let engine = Engine::new(
         AgentBundle::new(
             agent,
             Arc::new(config::Config::default()),
@@ -98,7 +70,6 @@ async fn engine_holds_an_exclusive_session_claim_until_first_persistence() {
         )
         .expect("test bundle is valid"),
     );
-    engine.session_store = store.clone();
     let (op_tx, mut event_rx, engine_task) = engine.start();
     assert!(matches!(
         event_rx.recv().await,
@@ -188,10 +159,8 @@ async fn engine_holds_an_exclusive_session_claim_until_first_persistence() {
 async fn record_and_persist_spills_oversized_assistant_answer() {
     let workspace = WorkspaceGuard::new("spill");
     let session_id = "20260702-f4-spill";
-    let mut engine =
-        test_engine_with_text_model_in("", 4_096, vec![workspace.path().to_path_buf()]);
-    let store = workspace.session_store();
-    engine.session_store = store.clone();
+    let (mut engine, store) = workspace.engine_with_memory("", 4_096);
+    let layout = store.layout(session_id).expect("valid test session id");
     engine.session_id = Some(session_id.into());
     let huge = format!("# Big answer\n{}", "detail ".repeat(3_000));
     std::fs::write(workspace.path().join("source.rs"), "fn observed() {}").unwrap();
@@ -214,7 +183,8 @@ async fn record_and_persist_spills_oversized_assistant_answer() {
     );
     observation.provenance = Some(provenance);
     let observation_id = observation.record_id.clone();
-    capabilities_core::history::append_event_nofollow(workspace.path(), &observation).unwrap();
+    capabilities_core::history::append_event_nofollow(workspace.path(), &layout, &observation)
+        .unwrap();
 
     let (_op_tx, mut op_rx) = mpsc::channel::<EngineOp>(4);
     let (event_tx, _event_rx) = mpsc::channel::<EngineEvent>(16);
@@ -244,16 +214,11 @@ async fn record_and_persist_spills_oversized_assistant_answer() {
     );
 
     let saved = store
-        .load_session(session_id)
+        .load_transcript(session_id)
         .await
         .expect("saved session should load");
     assert_eq!(saved[1].text_content(), durable);
-    let manifest = std::fs::read_to_string(
-        workspace
-            .path()
-            .join(capabilities_core::spill::manifest_rel_path(session_id).unwrap()),
-    )
-    .unwrap();
+    let manifest = std::fs::read_to_string(workspace.path().join(&layout.manifest)).unwrap();
     let artifact = capabilities_core::spill::parse_manifest(&manifest)
         .pop()
         .unwrap();
@@ -266,17 +231,13 @@ async fn record_and_persist_spills_oversized_assistant_answer() {
             ..
         }
     ));
-    let _ = store.delete_session(session_id).await;
 }
 
 #[tokio::test]
 async fn cancelled_turn_is_saved_as_interrupted_pair() {
     let workspace = WorkspaceGuard::new("cancelled");
     let session_id = "20260708-cancelled-turn";
-    let mut engine =
-        test_engine_with_text_model_in("", 4_096, vec![workspace.path().to_path_buf()]);
-    let store = workspace.session_store();
-    engine.session_store = store.clone();
+    let (mut engine, store) = workspace.engine_with_memory("", 4_096);
     engine.session_id = Some(session_id.into());
 
     let (event_tx, event_rx) = mpsc::channel::<EngineEvent>(16);
@@ -302,14 +263,12 @@ async fn cancelled_turn_is_saved_as_interrupted_pair() {
     assert!(marker.contains("no assistant answer was completed or saved"));
 
     let saved = store
-        .load_session(session_id)
+        .load_transcript(session_id)
         .await
         .expect("cancelled turn session should load");
     assert_eq!(saved.len(), 2);
     assert_eq!(saved[0].text_content(), "please refactor the parser");
     assert!(saved[1].text_content().contains("<turn_cancelled>"));
-
-    let _ = store.delete_session(session_id).await;
 }
 
 #[tokio::test]
@@ -381,10 +340,11 @@ async fn reset_capability_session_state_clears_store() {
 #[tokio::test]
 async fn load_session_resets_capability_session_state() {
     let workspace = WorkspaceGuard::new("load-reset");
-    let store = workspace.session_store();
+    let memory = workspace.memory();
+    let store = memory.handle();
     let session_id = "20260702-f14-load-reset";
     store
-        .save_session(&[], "text-test-model", ".", Some(session_id))
+        .save_transcript(session_id, &[], "text-test-model", ".")
         .await
         .expect("save session");
 
@@ -399,11 +359,11 @@ async fn load_session_resets_capability_session_state() {
                 context_window: 128_000,
             }))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![cap, memory])
             .build()
             .expect("test agent has a model"),
     );
-    let mut engine = Engine::new(
+    let engine = Engine::new(
         AgentBundle::new(
             agent,
             Arc::new(config::Config::default()),
@@ -413,7 +373,6 @@ async fn load_session_resets_capability_session_state() {
         )
         .expect("test bundle has unambiguous singleton resources"),
     );
-    engine.session_store = store.clone();
     let (op_tx, op_rx) = mpsc::channel::<EngineOp>(4);
     let (event_tx, _event_rx) = mpsc::channel::<EngineEvent>(4);
     let (_shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -432,7 +391,6 @@ async fn load_session_resets_capability_session_state() {
     handle.await.unwrap();
 
     assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 2);
-    let _ = store.delete_session(session_id).await;
 }
 
 #[tokio::test]
@@ -440,10 +398,7 @@ async fn chat_turn_persists_expanded_at_file_text() {
     let workspace = WorkspaceGuard::new("at-file");
     std::fs::write(workspace.path().join("note.txt"), "EXPANDED_NOTE_CONTENT")
         .expect("write @ file");
-    let mut engine =
-        test_engine_with_text_model_in("ok", 128_000, vec![workspace.path().to_path_buf()]);
-    let store = workspace.session_store();
-    engine.session_store = store.clone();
+    let (mut engine, store) = workspace.engine_with_memory("ok", 128_000);
 
     let (_op_tx, mut op_rx) = mpsc::channel::<EngineOp>(4);
     let (event_tx, _event_rx) = mpsc::channel::<EngineEvent>(32);
@@ -461,7 +416,139 @@ async fn chat_turn_persists_expanded_at_file_text() {
     assert!(persisted_user.contains("[file: note.txt]"));
     assert!(persisted_user.contains("EXPANDED_NOTE_CONTENT"));
     assert_ne!(persisted_user, "please inspect @note.txt");
-    if let Some(id) = engine.session_id.clone() {
-        let _ = store.delete_session(&id).await;
-    }
+    let id = engine.session_id.clone().expect("the turn minted an id");
+    let saved = store.load_transcript(&id).await.unwrap();
+    assert!(saved[0].text_content().contains("EXPANDED_NOTE_CONTENT"));
+}
+
+#[tokio::test]
+async fn reserved_id_is_the_id_the_first_turn_saves_under() {
+    let workspace = WorkspaceGuard::new("reserve-op");
+    let (engine, store) = workspace.engine_with_memory("ok", 128_000);
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(EngineOp::ReserveSessionId {
+            cwd: workspace.path().to_string_lossy().to_string(),
+            reply: reply_tx,
+        })
+        .await
+        .unwrap();
+    let reserved = reply_rx.await.unwrap().expect("memory reserves an id");
+    op_tx
+        .send(EngineOp::Chat {
+            text: "hello".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let saved = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let Some(EngineEvent::SessionSaved { session_id }) = event_rx.recv().await {
+                return session_id;
+            }
+        }
+    })
+    .await
+    .expect("the turn is saved");
+    assert_eq!(saved, reserved);
+    assert_eq!(store.list_sessions(10).await.len(), 1);
+    engine_task.request_shutdown();
+    engine_task.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_fresh_engine_resumes_a_session_by_id() {
+    let workspace = WorkspaceGuard::new("resume");
+    let (engine, _) = workspace.engine_with_memory("first answer", 128_000);
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+    op_tx
+        .send(EngineOp::Chat {
+            text: "first question".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let id = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let Some(EngineEvent::SessionSaved { session_id }) = event_rx.recv().await {
+                return session_id;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    engine_task.request_shutdown();
+    engine_task.await.unwrap();
+
+    // A new engine and a new memory backend on the same directory: nothing is
+    // carried in process.
+    let (engine, _) = workspace.engine_with_memory("second answer", 128_000);
+    let (op_tx, _event_rx, engine_task) = engine.start();
+    let used_tokens = || async {
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        op_tx
+            .send(EngineOp::ContextReport { reply: reply_tx })
+            .await
+            .unwrap();
+        reply_rx.await.unwrap().used_tokens
+    };
+    let empty = used_tokens().await;
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(EngineOp::LoadSession {
+            session_id: id.clone(),
+            reply: reply_tx,
+        })
+        .await
+        .unwrap();
+    assert_eq!(reply_rx.await.unwrap(), Ok(()));
+    assert!(
+        used_tokens().await > empty,
+        "the loaded history is part of the next request"
+    );
+    engine_task.request_shutdown();
+    engine_task.await.unwrap();
+}
+
+#[tokio::test]
+async fn without_a_memory_capability_turns_run_but_nothing_is_saved() {
+    let workspace = WorkspaceGuard::new("no-memory");
+    let engine =
+        test_engine_with_text_model_in("ok", 128_000, vec![workspace.path().to_path_buf()]);
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+    op_tx
+        .send(EngineOp::Chat {
+            text: "hello".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match event_rx.recv().await {
+                Some(EngineEvent::SessionSaved { .. }) => panic!("nothing can be saved"),
+                Some(EngineEvent::TurnIdle) => return,
+                Some(_) => {}
+                None => panic!("engine closed early"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(EngineOp::LoadSession {
+            session_id: "anything".into(),
+            reply: reply_tx,
+        })
+        .await
+        .unwrap();
+    assert!(reply_rx
+        .await
+        .unwrap()
+        .unwrap_err()
+        .contains("no memory capability"));
+    engine_task.request_shutdown();
+    engine_task.await.unwrap();
 }

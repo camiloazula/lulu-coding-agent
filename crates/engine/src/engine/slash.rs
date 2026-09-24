@@ -115,7 +115,6 @@ impl Engine {
             "clear" => {
                 self.messages.clear();
                 self.session_id = None;
-                self.session_reservation = None;
                 self.reset_capability_session_state().await;
                 let _ = event_tx.send(EngineEvent::SessionCleared).await;
                 "Conversation history cleared.".to_string()

@@ -73,3 +73,68 @@ fn queued_turn_waits_for_deferred_config_rebuild_reply() {
     assert_eq!(resolution, crate::app::PendingReplyResolution::Active);
     assert!(can_dispatch_queued_turn(&app));
 }
+
+/// An app whose session memory is a private temporary store.
+fn app_with_memory(memory: Arc<dyn capabilities_core::SessionMemory>) -> App {
+    App::new_with_runtime_capabilities(
+        None,
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+        Arc::from([]),
+        crate::app::CapabilityHandles::new(
+            capability_browser::register(),
+            capability_mcp::register(),
+            memory,
+        ),
+    )
+}
+
+#[tokio::test]
+async fn session_panel_delete_leaves_no_workspace_directory() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let home = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
+    let memory: Arc<dyn capabilities_core::SessionMemory> =
+        Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    let id = memory.reserve_session_id(workspace.path()).await.unwrap();
+    let layout = memory.layout(&id).unwrap();
+    std::fs::create_dir_all(workspace.path().join(&layout.tool_cache)).unwrap();
+    std::fs::write(workspace.path().join(&layout.tool_cache).join("a.txt"), "x").unwrap();
+    memory
+        .save_transcript(
+            &id,
+            &[Message::user("spilled work")],
+            "openai:test",
+            &workspace.path().to_string_lossy(),
+        )
+        .await
+        .unwrap();
+
+    let mut app = app_with_memory(memory.clone());
+    let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
+    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::slash::handle_slash(&mut app, &op_tx, &pending_tx, "/session").await;
+    assert!(matches!(app.panel, crate::panels::ActivePanel::Session(_)));
+
+    let action = super::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+    );
+    let crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(deleted)) =
+        action
+    else {
+        panic!("`d` in the picker asks to delete the selected session: {action:?}");
+    };
+    assert_eq!(deleted, id);
+    crate::slash::session::delete_session(&mut app, &deleted).await;
+
+    assert!(memory.list_sessions(10).await.is_empty());
+    assert!(!home.path().join(format!("{id}.json")).exists());
+    assert!(
+        !workspace.path().join(".lulu/sessions").join(&id).exists(),
+        "no directory under .lulu/sessions may survive for a deleted session"
+    );
+}

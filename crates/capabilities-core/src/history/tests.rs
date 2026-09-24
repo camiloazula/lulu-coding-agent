@@ -1,5 +1,9 @@
 use super::*;
 
+fn layout(session_id: &str) -> SessionLayout {
+    SessionLayout::under(Path::new(".lulu/sessions"), session_id).unwrap()
+}
+
 #[test]
 fn task_state_derives_observed_facts() {
     let mut events = Vec::new();
@@ -30,7 +34,7 @@ fn task_state_derives_observed_facts() {
         &serde_json::json!({"command":"cargo test"}),
         r#"{"summary":"passed","data":{"command":"cargo test","exit_code":0}}"#,
     ));
-    let state = task_state_from_events(&events);
+    let state = task_state_from_events(&events, &layout("s1"));
     assert_eq!(state.latest_user_request.as_deref(), Some("fix history"));
     assert_eq!(state.inspected_files, vec!["src/lib.rs"]);
     assert_eq!(state.modified_files, vec!["src/lib.rs"]);
@@ -50,7 +54,7 @@ fn search_patterns_are_not_reported_as_inspected_files() {
         &serde_json::json!({"pattern":"fn important_symbol"}),
         r#"{"summary":"0 hits","data":{"count":0,"files_scanned":10}}"#,
     )];
-    let state = task_state_from_events(&events);
+    let state = task_state_from_events(&events, &layout("s1"));
     assert!(state.inspected_files.is_empty());
     assert_eq!(events[0].target.as_deref(), Some("fn important_symbol"));
     assert_eq!(
@@ -81,7 +85,7 @@ fn cancelled_effects_only_include_the_cancelled_run() {
         ),
         HistoryEvent::new("s1", "cancelled-run", 2, HistoryKind::TurnCancelled),
     ];
-    let state = task_state_from_events(&events);
+    let state = task_state_from_events(&events, &layout("s1"));
     assert_eq!(state.cancelled_effects, vec!["src/partial.rs"]);
     assert_eq!(
         state.modified_files,
@@ -102,7 +106,7 @@ fn failed_write_or_edit_is_not_reported_as_modified() {
         ),
         HistoryEvent::new("s1", "failed-run", 2, HistoryKind::TurnCancelled),
     ];
-    let state = task_state_from_events(&events);
+    let state = task_state_from_events(&events, &layout("s1"));
     assert!(state.modified_files.is_empty());
     assert!(state.cancelled_effects.is_empty());
     assert!(
@@ -197,8 +201,9 @@ fn journal_round_trips() {
     let workspace = dir.path().canonicalize().unwrap();
     let mut event = HistoryEvent::new("session-test", "run-test", 1, HistoryKind::UserRequest);
     event.summary = Some("hello".into());
-    append_event_nofollow(&workspace, &event).unwrap();
-    let loaded = read_events_nofollow(&workspace, "session-test").unwrap();
+    let layout = layout("session-test");
+    append_event_nofollow(&workspace, &layout, &event).unwrap();
+    let loaded = read_events_nofollow(&workspace, &layout).unwrap();
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].summary.as_deref(), Some("hello"));
 }
@@ -210,12 +215,38 @@ fn journal_rejects_symlinked_file_targets() {
 
     let dir = tempfile::TempDir::new().unwrap();
     let workspace = dir.path().canonicalize().unwrap();
-    let session_dir = ensure_session_dir_nofollow(&workspace, "session-symlink").unwrap();
+    let layout = layout("session-symlink");
+    let session_dir = ensure_journal_dir_nofollow(&workspace, &layout).unwrap();
     let outside = dir.path().join("outside.jsonl");
     std::fs::write(&outside, "").unwrap();
     symlink(outside, session_dir.join("events.jsonl")).unwrap();
 
     let event = HistoryEvent::new("session-symlink", "run-test", 1, HistoryKind::UserRequest);
-    assert!(append_event_nofollow(&workspace, &event).is_err());
-    assert!(read_events_nofollow(&workspace, "session-symlink").is_err());
+    assert!(append_event_nofollow(&workspace, &layout, &event).is_err());
+    assert!(read_events_nofollow(&workspace, &layout).is_err());
+}
+
+#[test]
+fn journal_rejects_events_of_another_session() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let event = HistoryEvent::new("session-a", "run", 1, HistoryKind::UserRequest);
+    let error = append_event_nofollow(dir.path(), &layout("session-b"), &event).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn session_artifacts_are_reported_as_recoverable() {
+    let events = vec![tool_event_from_result(
+        "s1",
+        "r1",
+        1,
+        "read",
+        &serde_json::json!({"path":".lulu/sessions/s1/artifacts/answer-1.md"}),
+        r#"{"summary":"read","data":{"path":".lulu/sessions/s1/artifacts/answer-1.md"}}"#,
+    )];
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert_eq!(
+        state.artifacts,
+        vec![".lulu/sessions/s1/artifacts/answer-1.md"]
+    );
 }

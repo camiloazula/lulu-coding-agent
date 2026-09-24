@@ -4,8 +4,9 @@
 //!
 //! When a tool returns more than [`OFFLOAD_THRESHOLD`] chars, we:
 //!
-//! 1. Write the full output verbatim to
-//!    `{workspace}/.lulu/sessions/{session_id}/tool-cache/{call_id}.txt`.
+//! 1. Write the full output verbatim into the session's tool cache (the
+//!    [`SessionLayout`] the memory capability hands out; with the file backend
+//!    `{workspace}/.lulu/sessions/{session_id}/tool-cache/{run}-{call}.txt`).
 //! 2. Replace the in-context body with a head + marker + tail so the
 //!    model sees the most-likely-useful bytes (start + end of the
 //!    output) and a note pointing at the spill file.
@@ -25,7 +26,7 @@
 use std::path::{Path, PathBuf};
 
 pub use capabilities_core::spill::new_run_id;
-use capabilities_core::{spill, workspace_fs};
+use capabilities_core::{spill, workspace_fs, SessionLayout};
 use tracing::warn;
 
 /// Capture dependency fingerprints off the async worker before a tool runs.
@@ -108,7 +109,9 @@ pub struct ToolOffloadRequest<'a> {
     pub tool: &'a str,
     pub args: &'a serde_json::Value,
     pub threshold: usize,
-    pub session_id: &'a str,
+    /// Where the owning session keeps its spills. `None` (no session, or no
+    /// memory capability loaded) means nothing is offloaded.
+    pub layout: Option<&'a SessionLayout>,
     pub run_id: &'a str,
     pub provenance: spill::SpillProvenance,
 }
@@ -128,9 +131,17 @@ pub async fn offload_if_large_in(request: ToolOffloadRequest<'_>, result: String
     offload_if_large_to_for_run_with_basis(request, &workspace, result).await
 }
 
-/// Same policy as [`offload_if_large_in`] with one explicit workspace root.
-/// Used by tests and any caller that needs to override the location.
-pub async fn offload_if_large_to(
+/// The session layout the test-facing helpers write under.
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "test sessions use fixed, valid ids")]
+fn test_layout(session_id: &str) -> SessionLayout {
+    SessionLayout::under(Path::new(".lulu/sessions"), session_id).expect("valid test session id")
+}
+
+/// Same policy as [`offload_if_large_in`] with one explicit workspace root,
+/// under the `test-session` layout.
+#[cfg(test)]
+pub(crate) async fn offload_if_large_to(
     workspace: &Path,
     call_id: &str,
     tool: &str,
@@ -148,7 +159,7 @@ pub async fn offload_if_large_to(
             tool,
             args: &args,
             threshold,
-            session_id: "test-session",
+            layout: Some(&test_layout("test-session")),
             run_id: "test-run",
             provenance,
         },
@@ -179,7 +190,7 @@ async fn offload_if_large_to_for_run(
             tool,
             args: &args,
             threshold,
-            session_id,
+            layout: Some(&test_layout(session_id)),
             run_id,
             provenance,
         },
@@ -198,19 +209,20 @@ async fn offload_if_large_to_for_run_with_basis(
         return result;
     }
 
-    let Some(cache_subdir) = spill::cache_subdir(request.session_id) else {
-        warn!(
-            session_id = request.session_id,
-            "invalid spill session id; offloading skipped"
-        );
+    let Some(layout) = request.layout else {
+        warn!("no session layout for this run; offloading skipped");
         return result;
     };
-    let cache_dir = match workspace_fs::ensure_dir_nofollow_async(workspace, &cache_subdir, "spill")
-        .await
+    let cache_dir = match workspace_fs::ensure_dir_nofollow_async(
+        workspace,
+        &layout.tool_cache,
+        "spill",
+    )
+    .await
     {
         Ok(dir) => dir,
         Err(e) => {
-            warn!(error = %e, path = %cache_subdir.display(), "unsafe tool-cache path; offloading skipped");
+            warn!(error = %e, path = %layout.tool_cache.display(), "unsafe tool-cache path; offloading skipped");
             return result;
         }
     };
@@ -244,12 +256,12 @@ async fn offload_if_large_to_for_run_with_basis(
 
     // Record the spill in the manifest so it stays indexed on disk even after
     // compaction summarizes the in-history marker away (grounding checks
-    // answers against it; per-request recall of it moves to
-    // `capability-memory`, roadmap PR 4). Best-effort, like the spill itself.
+    // answers against it; the memory capability recalls it every request).
+    // Best-effort, like the spill itself.
     spill::record_spill(
         workspace,
+        layout,
         spill::SpillRecord {
-            session_id: request.session_id,
             run_id: request.run_id,
             call_id: request.call_id,
             tool: request.tool,
@@ -278,7 +290,8 @@ pub struct DeliverableOffloadRequest<'a> {
     pub workspace_dirs: &'a [PathBuf],
     pub text: &'a str,
     pub threshold: usize,
-    pub session_id: &'a str,
+    /// Where the owning session keeps its artifacts.
+    pub layout: &'a SessionLayout,
     pub run_id: &'a str,
     pub basis: spill::FreshnessBasis,
     pub derived_from: Vec<String>,
@@ -289,20 +302,23 @@ pub async fn spill_deliverable_in(request: DeliverableOffloadRequest<'_>) -> Opt
     spill_deliverable_to_for_run(request, &workspace).await
 }
 
-/// Same policy as [`spill_deliverable_in`] with one explicit workspace root.
-pub async fn spill_deliverable_to(
+/// Same policy as [`spill_deliverable_in`] with one explicit workspace root,
+/// under the `test-session` layout.
+#[cfg(test)]
+pub(crate) async fn spill_deliverable_to(
     workspace: &Path,
     text: &str,
     threshold: usize,
 ) -> Option<String> {
     let workspace_dirs = vec![workspace.to_path_buf()];
     let basis = capture_deliverable_basis_in(&workspace_dirs);
+    let layout = test_layout("test-session");
     spill_deliverable_to_for_run(
         DeliverableOffloadRequest {
             workspace_dirs: &workspace_dirs,
             text,
             threshold,
-            session_id: "test-session",
+            layout: &layout,
             run_id: "test-run",
             basis,
             derived_from: Vec::new(),
@@ -320,13 +336,11 @@ async fn spill_deliverable_to_for_run(
         return None;
     }
 
-    let artifacts_subdir = spill::artifacts_subdir(request.session_id)?;
-    let dir = match workspace_fs::ensure_dir_nofollow_async(workspace, &artifacts_subdir, "spill")
-        .await
-    {
+    let artifacts = &request.layout.artifacts;
+    let dir = match workspace_fs::ensure_dir_nofollow_async(workspace, artifacts, "spill").await {
         Ok(dir) => dir,
         Err(e) => {
-            warn!(error = %e, path = %artifacts_subdir.display(), "unsafe artifacts path; spill skipped");
+            warn!(error = %e, path = %artifacts.display(), "unsafe artifacts path; spill skipped");
             return None;
         }
     };
@@ -353,8 +367,8 @@ async fn spill_deliverable_to_for_run(
     );
     spill::record_spill(
         workspace,
+        request.layout,
         spill::SpillRecord {
-            session_id: request.session_id,
             run_id: request.run_id,
             call_id: &stem,
             tool: spill::DELIVERABLE_TOOL,

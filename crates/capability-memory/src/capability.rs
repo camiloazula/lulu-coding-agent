@@ -1,0 +1,189 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
+
+use async_trait::async_trait;
+use capabilities_core::{
+    Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting,
+    RequestEdit, SessionMemory,
+};
+use model::Tool;
+
+use crate::backend::file::WORKSPACE_ORPHAN_MIN_AGE;
+use crate::backend::{BackendKind, FileMemory, MemoryBackend, MemoryHandle, CONFIG_BACKEND};
+use crate::recall::recall_block;
+
+/// The capability's registered name.
+pub const CAPABILITY_NAME: &str = "memory";
+
+static SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::text(
+    CONFIG_BACKEND,
+    "Storage backend",
+    BackendKind::DEFAULT.as_str(),
+    false,
+)];
+
+/// State shared by the capability, its tool, and every clone.
+pub(crate) struct MemoryInner {
+    pub(crate) handle: Arc<MemoryHandle>,
+    workspace_dirs: RwLock<Arc<[PathBuf]>>,
+    swept: AtomicBool,
+}
+
+impl MemoryInner {
+    pub(crate) fn workspace_dirs_for(&self, ctx: &CapabilityContext) -> Arc<[PathBuf]> {
+        if ctx.workspace_dirs.is_empty() {
+            self.workspace_dirs
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        } else {
+            ctx.workspace_dirs.clone()
+        }
+    }
+}
+
+/// Session memory as a capability: it owns session identity, the transcript
+/// store, and the workspace-local session layout, contributes them to the
+/// bundle as the [`SessionMemory`] resource, and re-surfaces the session's
+/// spills and task state on every request.
+#[derive(Clone)]
+pub struct MemoryCapability {
+    inner: Arc<MemoryInner>,
+}
+
+impl Default for MemoryCapability {
+    /// The file backend on the user's `~/.lulu/sessions`.
+    fn default() -> Self {
+        Self::with_backend(BackendKind::File, Arc::new(FileMemory::default()))
+    }
+}
+
+impl MemoryCapability {
+    /// The file backend with transcripts under `transcripts_dir` instead of
+    /// the user's home. Tests and embedders use this for isolation.
+    #[must_use]
+    pub fn with_file_backend(transcripts_dir: PathBuf) -> Self {
+        Self::with_backend(BackendKind::File, Arc::new(FileMemory::at(transcripts_dir)))
+    }
+
+    fn with_backend(kind: BackendKind, backend: Arc<dyn MemoryBackend>) -> Self {
+        Self {
+            inner: Arc::new(MemoryInner {
+                handle: Arc::new(MemoryHandle::new(kind, backend)),
+                workspace_dirs: RwLock::new(Arc::from([])),
+                swept: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    /// The session-memory handle frontends list, load, and delete through.
+    /// It stays valid across backend switches and bundle rebuilds.
+    #[must_use]
+    pub fn handle(&self) -> Arc<dyn SessionMemory> {
+        self.inner.handle.clone()
+    }
+
+    /// The selected backend.
+    #[must_use]
+    pub fn backend_kind(&self) -> BackendKind {
+        self.inner.handle.kind()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inner_workspace_dirs_for_test(&self, ctx: &CapabilityContext) -> Arc<[PathBuf]> {
+        self.inner.workspace_dirs_for(ctx)
+    }
+
+    /// Ids reserved but not yet saved.
+    #[must_use]
+    pub fn unsaved_claims(&self) -> usize {
+        self.inner.handle.backend().held_claims()
+    }
+}
+
+#[async_trait]
+impl Capability for MemoryCapability {
+    fn name(&self) -> &'static str {
+        CAPABILITY_NAME
+    }
+
+    fn kind(&self) -> CapabilityKind {
+        CapabilityKind::Mandatory
+    }
+
+    fn description(&self) -> &'static str {
+        "Session identity, transcripts, and recall of spills and task state."
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        &SETTINGS
+    }
+
+    fn configure(&self, cfg: &config::Config) {
+        let configured = cfg.capability_config_str(
+            CAPABILITY_NAME,
+            CONFIG_BACKEND,
+            BackendKind::DEFAULT.as_str(),
+        );
+        if let Some(kind) = BackendKind::parse(&configured) {
+            self.inner.handle.select(kind);
+        } else {
+            tracing::warn!(
+                capability = CAPABILITY_NAME,
+                backend = %configured,
+                kept = self.inner.handle.kind().as_str(),
+                "unknown memory backend; keeping the current one"
+            );
+        }
+    }
+
+    fn bind_resources(&self, resources: &CapabilityResources) {
+        *self
+            .inner
+            .workspace_dirs
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
+    }
+
+    fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
+        Some(self.handle())
+    }
+
+    fn tools(&self) -> Vec<Tool<CapabilityContext>> {
+        vec![crate::lookup::history_lookup_tool(self.inner.clone())]
+    }
+
+    /// A new episode: claims on ids that were never saved are dropped. The
+    /// first boundary also starts a background sweep of old workspace session
+    /// directories that have no transcript.
+    async fn reset_session(&self) {
+        let backend = self.inner.handle.backend();
+        backend.release_claims();
+        if !self.inner.swept.swap(true, Ordering::SeqCst) {
+            let workspaces = self
+                .inner
+                .workspace_dirs
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .to_vec();
+            if !workspaces.is_empty() {
+                tokio::spawn(backend.sweep_orphans(workspaces, WORKSPACE_ORPHAN_MIN_AGE));
+            }
+        }
+    }
+
+    async fn shutdown(&self) {
+        self.inner.handle.backend().release_claims();
+    }
+
+    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        let Some(layout) = self.inner.handle.layout(&ctx.session_id) else {
+            return;
+        };
+        let workspace_dirs = self.inner.workspace_dirs_for(ctx);
+        if let Some(block) = recall_block(&workspace_dirs, &layout, ctx.context_window).await {
+            edit.append_tail_context(&block);
+        }
+    }
+}

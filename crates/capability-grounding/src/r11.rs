@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-use capabilities_core::spill;
+use capabilities_core::{spill, SessionLayout};
 
 use super::spill_evidence::verbatim_spans;
 
@@ -18,19 +18,18 @@ const R11_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 pub(super) async fn manifest_entry_keys(
     workspace: &Path,
-    session_id: &str,
+    layout: &SessionLayout,
 ) -> std::collections::HashSet<String> {
     let workspace = workspace.to_path_buf();
-    let session_id = session_id.to_string();
-    let manifest_session_id = session_id.clone();
+    let manifest_layout = layout.clone();
     match tokio::task::spawn_blocking(move || {
-        spill::read_manifest_nofollow(&workspace, &manifest_session_id)
+        spill::read_manifest_nofollow(&workspace, &manifest_layout)
     })
     .await
     {
         Ok(Ok(raw)) => spill::parse_manifest(&raw)
             .iter()
-            .filter(|entry| spill::is_safe_spill_path_for_session(&entry.path, &session_id))
+            .filter(|entry| layout.is_spill_path(&entry.path))
             .map(manifest_entry_key)
             .collect(),
         _ => std::collections::HashSet::new(),
@@ -62,14 +61,14 @@ pub(super) async fn r11_feedback(
     baseline: &std::collections::HashSet<String>,
     read_norm: &std::collections::HashSet<String>,
     read_excerpts: &std::collections::HashMap<String, Vec<String>>,
-    session_id: &str,
+    layout: &SessionLayout,
     run_id: &str,
     workspace: &Path,
 ) -> Option<String> {
     let manifest_workspace = workspace.to_path_buf();
-    let manifest_session_id = session_id.to_string();
+    let manifest_layout = layout.clone();
     let raw = tokio::task::spawn_blocking(move || {
-        spill::read_manifest_nofollow(&manifest_workspace, &manifest_session_id)
+        spill::read_manifest_nofollow(&manifest_workspace, &manifest_layout)
     })
     .await
     .ok()?
@@ -77,8 +76,8 @@ pub(super) async fn r11_feedback(
     let entries = spill::parse_manifest(&raw);
     let current: Vec<&spill::SpillEntry> = entries
         .iter()
-        .filter(|e| spill::is_safe_spill_path_for_session(&e.path, session_id))
-        .filter(|e| e.session_id == session_id)
+        .filter(|e| layout.is_spill_path(&e.path))
+        .filter(|e| e.session_id == layout.session_id)
         .filter(|e| {
             if e.run_id.is_empty() {
                 !baseline.contains(&manifest_entry_key(e))
@@ -114,9 +113,10 @@ pub(super) async fn r11_feedback(
     // from the front silently skipped them once a run produced more than the cap.
     for e in current.iter().rev().take(R11_MAX_FILES) {
         let spill_workspace = workspace.to_path_buf();
+        let spill_layout = layout.clone();
         let spill_path = e.path.clone();
         let Ok(Ok(len)) = tokio::task::spawn_blocking(move || {
-            spill::spill_file_len_nofollow(&spill_workspace, &spill_path)
+            spill::spill_file_len_nofollow(&spill_workspace, &spill_layout, &spill_path)
         })
         .await
         else {
@@ -126,9 +126,10 @@ pub(super) async fn r11_feedback(
             continue; // too big to scan cheaply → abstain for this file
         }
         let spill_workspace = workspace.to_path_buf();
+        let spill_layout = layout.clone();
         let spill_path = e.path.clone();
         let Ok(Ok(content)) = tokio::task::spawn_blocking(move || {
-            spill::read_spill_nofollow(&spill_workspace, &spill_path)
+            spill::read_spill_nofollow(&spill_workspace, &spill_layout, &spill_path)
         })
         .await
         else {

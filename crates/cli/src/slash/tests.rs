@@ -392,7 +392,8 @@ async fn session_subcommands_accept_tabs_and_newlines() {
 
 #[tokio::test]
 async fn session_subcommands_are_case_insensitive_like_acp() {
-    let mut app = App::new(
+    let home = tempfile::TempDir::new().unwrap();
+    let mut app = App::new_with_runtime_capabilities(
         Some(::model::ModelRef::new(
             ::model::Provider::OpenAi,
             "test-model",
@@ -401,6 +402,12 @@ async fn session_subcommands_are_case_insensitive_like_acp() {
         Arc::new(config::Config::default()),
         None,
         vec![],
+        Arc::from([]),
+        crate::app::CapabilityHandles::new(
+            capability_browser::register(),
+            capability_mcp::register(),
+            Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf())),
+        ),
     );
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();

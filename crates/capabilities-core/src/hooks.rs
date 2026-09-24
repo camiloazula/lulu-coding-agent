@@ -8,7 +8,7 @@
 //! Each is defaulted to a no-op so existing capabilities are unaffected.
 
 use async_trait::async_trait;
-use model::{ApprovalDecision, ApprovalProvider, Message, ToolDef};
+use model::{ApprovalDecision, ApprovalProvider, Message, Part, Role, ToolDef};
 use serde_json::Value;
 
 /// Bounded edit surface handed to [`crate::Capability::before_request`]. It
@@ -36,6 +36,39 @@ pub struct RequestEdit<'a> {
     /// sets it in `before_request`; the run loop forwards it onto the
     /// `CompletionRequest`.
     pub thinking: &'a mut Option<String>,
+}
+
+/// Header opening the per-request context appended to the last user message.
+pub const TAIL_CONTEXT_HEADER: &str = "Context for this request:";
+
+impl RequestEdit<'_> {
+    /// Append `block` to this request's tail context: text attached to the
+    /// last user message under one [`TAIL_CONTEXT_HEADER`], or a new user
+    /// message when the request does not end with one. Several capabilities
+    /// may call this in one request; later blocks join the same header in
+    /// registration order. A blank block is ignored.
+    pub fn append_tail_context(&mut self, block: &str) {
+        if block.trim().is_empty() {
+            return;
+        }
+        let opening = format!("\n\n{TAIL_CONTEXT_HEADER}\n\n");
+        if let Some(last) = self.messages.last_mut() {
+            if last.role == Role::User {
+                if let Some(Part::Text { content }) = last.parts.last_mut() {
+                    if content.starts_with(&opening) {
+                        *content = format!("{content}\n\n{block}").into();
+                        return;
+                    }
+                }
+                last.parts.push(Part::Text {
+                    content: format!("{opening}{block}").into(),
+                });
+                return;
+            }
+        }
+        self.messages
+            .push(Message::user(format!("{TAIL_CONTEXT_HEADER}\n\n{block}")));
+    }
 }
 
 /// A capability's verdict on a tool call from [`crate::Capability::before_tool`].

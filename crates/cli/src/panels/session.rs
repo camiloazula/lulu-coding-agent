@@ -18,12 +18,12 @@ use super::{
 
 #[derive(Debug)]
 pub(crate) struct SessionPanel {
-    sessions: Vec<sessions::SessionMeta>,
+    sessions: Vec<capabilities_core::SessionMeta>,
     idx: usize,
 }
 
 impl SessionPanel {
-    pub(crate) fn new(sessions: Vec<sessions::SessionMeta>) -> Self {
+    pub(crate) fn new(sessions: Vec<capabilities_core::SessionMeta>) -> Self {
         Self { sessions, idx: 0 }
     }
 
@@ -73,18 +73,14 @@ impl SessionPanel {
             return PanelAction::LoadSession(session_id);
         }
         if key.code == KeyCode::Char('d') && !self.sessions.is_empty() {
-            // Pop the entry locally; the actual delete fires on tokio block — but
-            // the panel handler is sync. We surface the delete via a message and
-            // let the CLI's panel-dispatcher handle the async work.
+            // Pop the entry locally; the panel handler is sync, so the delete
+            // itself is handed to the CLI's panel dispatcher, which runs it
+            // through session memory and reports the outcome.
             let removed = self.sessions.remove(self.idx.min(n - 1));
             if self.idx >= self.sessions.len() && self.idx > 0 {
                 self.idx -= 1;
             }
-            // Schedule the actual disk delete on a detached task — best-effort.
-            tokio::spawn(async move {
-                let _ = sessions::delete_session(&removed.id).await;
-            });
-            return PanelAction::None;
+            return PanelAction::DeleteSession(removed.id);
         }
         PanelAction::None
     }

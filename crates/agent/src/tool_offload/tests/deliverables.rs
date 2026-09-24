@@ -16,11 +16,8 @@ async fn deliverable_spill_writes_artifact_and_manifest() {
 
     // The artifact holds the full answer.
     let entry = {
-        let contents = std::fs::read_to_string(
-            dir.path()
-                .join(spill::manifest_rel_path("test-session").unwrap()),
-        )
-        .unwrap();
+        let contents =
+            std::fs::read_to_string(dir.path().join(test_layout("test-session").manifest)).unwrap();
         spill::parse_manifest(&contents).pop().unwrap()
     };
     assert_eq!(entry.tool, spill::DELIVERABLE_TOOL);
@@ -52,12 +49,10 @@ async fn deliverable_spill_is_content_addressed_and_size_gated() {
         .await
         .unwrap();
     assert_eq!(v1, v2);
-    let artifacts: Vec<_> = std::fs::read_dir(
-        dir.path()
-            .join(spill::artifacts_subdir("test-session").unwrap()),
-    )
-    .unwrap()
-    .collect();
+    let artifacts: Vec<_> =
+        std::fs::read_dir(dir.path().join(test_layout("test-session").artifacts))
+            .unwrap()
+            .collect();
     assert_eq!(artifacts.len(), 1, "content-addressed name must dedup");
 }
 

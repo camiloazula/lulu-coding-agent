@@ -111,11 +111,9 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
 pub struct Engine {
     bundle: Arc<AgentBundle>,
     messages: Vec<Message>,
+    /// Identity of the active conversation. Minted and claimed by the bundle's
+    /// session memory, which also stores the transcript under it.
     session_id: Option<String>,
-    /// Exclusive claim held from the first turn's pre-minted identity until
-    /// its transcript is durably published. Loaded/previously-saved sessions
-    /// update by explicit id and keep this empty.
-    session_reservation: Option<sessions::SessionIdReservation>,
     /// Pending interactive-approval slots. The agent's approval gateway
     /// inserts a `oneshot::Sender<bool>` under a fresh id, then awaits
     /// the receiver. When the CLI responds with an `ApprovalResponse`
@@ -134,9 +132,6 @@ pub struct Engine {
     /// Session-scoped capability state. Cloned into every `CapabilityContext`
     /// and replaced on session boundaries so absent state always means default.
     session_state: capabilities_core::SessionState,
-    /// Injectable transcript store. Production uses the user-global default;
-    /// tests use an explicit temporary directory.
-    session_store: sessions::SessionStore,
     /// Generation and tracked task for optional model metadata discovery.
     /// Discovery never blocks construction; completion comes back through the
     /// normal op queue so only the live bundle may refresh context accounting.
@@ -164,12 +159,10 @@ impl Engine {
             bundle: Arc::new(bundle),
             messages: Vec::new(),
             session_id: None,
-            session_reservation: None,
             approval_pending: Arc::new(Mutex::new(HashMap::new())),
             approval_next_id: Arc::new(AtomicU64::new(1)),
             deferred: VecDeque::new(),
             session_state: capabilities_core::SessionState::new(),
-            session_store: sessions::SessionStore::default(),
             metadata_generation: 0,
             metadata_task: None,
             internal_op_tx: None,
@@ -223,31 +216,18 @@ impl Engine {
         }
     }
 
+    /// The bundle's session memory, or the reason there is none.
+    fn session_memory(&self) -> Result<Arc<dyn capabilities_core::SessionMemory>, String> {
+        self.bundle
+            .session_memory()
+            .ok_or_else(|| "session memory is unavailable: no memory capability is loaded".into())
+    }
+
     /// Session boundary: fresh per-session state, then every capability's
     /// bounded `reset_session` through the bundle.
     async fn reset_capability_session_state(&mut self) {
         self.session_state = capabilities_core::SessionState::new();
         self.bundle.reset_session().await;
-    }
-
-    // `level = "debug"`: this runs once at startup with no parent span, so at
-    // info it surfaces in the trace backend as its own standalone root trace
-    // (null request/response) next to the real `session.turn` — noise. Demoting
-    // keeps it in the local debug log but below the OTLP export's info floor.
-    #[tracing::instrument(skip(self), fields(session.id = ?session_id), level = "debug")]
-    pub async fn with_session(mut self, session_id: Option<String>) -> Self {
-        if let Some(ref id) = session_id {
-            match self.session_store.load_session(id).await {
-                Ok(msgs) => {
-                    self.messages = msgs;
-                    self.session_id = Some(id.clone());
-                }
-                Err(e) => {
-                    warn!(session.id = %id, error = %e, "failed to load session");
-                }
-            }
-        }
-        self
     }
 
     /// Install a session that the caller already loaded and validated. This is
@@ -485,29 +465,29 @@ impl Engine {
                 EngineOp::NewSession => {
                     self.messages.clear();
                     self.session_id = None;
-                    self.session_reservation = None;
                     self.reset_capability_session_state().await;
                     debug!("session cleared");
                     let _ = event_tx.send(EngineEvent::SessionCleared).await;
                 }
 
                 EngineOp::ReserveSessionId { cwd, reply } => {
+                    // The reserved id becomes the conversation's id right away,
+                    // so the first turn saves under the id the caller was
+                    // handed instead of reserving a second one.
                     let result = if let Some(id) = self.session_id.clone() {
                         Ok(id)
-                    } else if let Some(reservation) = self.session_reservation.as_ref() {
-                        Ok(reservation.id().to_string())
                     } else {
-                        match self
-                            .session_store
-                            .reserve_session_id(std::path::Path::new(&cwd))
-                            .await
-                        {
-                            Ok(reservation) => {
-                                let id = reservation.id().to_string();
-                                self.session_reservation = Some(reservation);
-                                Ok(id)
+                        match self.session_memory() {
+                            Ok(memory) => {
+                                match memory.reserve_session_id(std::path::Path::new(&cwd)).await {
+                                    Ok(id) => {
+                                        self.session_id = Some(id.clone());
+                                        Ok(id)
+                                    }
+                                    Err(error) => Err(error.to_string()),
+                                }
                             }
-                            Err(error) => Err(error.to_string()),
+                            Err(error) => Err(error),
                         }
                     };
                     let _ = reply.send(result);
@@ -516,22 +496,27 @@ impl Engine {
                 EngineOp::AdoptSessionId { session_id, reply } => {
                     self.messages.clear();
                     self.session_id = Some(session_id);
-                    self.session_reservation = None;
                     self.reset_capability_session_state().await;
                     let _ = reply.send(());
                 }
 
                 EngineOp::LoadSession { session_id, reply } => {
-                    match self.session_store.load_session(&session_id).await {
+                    let loaded = match self.session_memory() {
+                        Ok(memory) => memory
+                            .load_transcript(&session_id)
+                            .await
+                            .map_err(|error| error.to_string()),
+                        Err(error) => Err(error),
+                    };
+                    match loaded {
                         Ok(msgs) => {
                             self.messages = msgs;
                             self.session_id = Some(session_id);
-                            self.session_reservation = None;
                             self.reset_capability_session_state().await;
                             let _ = reply.send(Ok(()));
                         }
-                        Err(e) => {
-                            let _ = reply.send(Err(e.to_string()));
+                        Err(error) => {
+                            let _ = reply.send(Err(error));
                         }
                     }
                 }

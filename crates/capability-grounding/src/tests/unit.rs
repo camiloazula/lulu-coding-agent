@@ -1,4 +1,4 @@
-use super::r11::{spill_workspace, R11_SESSION};
+use super::r11::{r11_layout, spill_workspace};
 use super::*;
 use crate::hooks::extract_target;
 use crate::r11::{R11_MAX_SPANS, R11_MIN_SPAN_CHARS};
@@ -46,10 +46,10 @@ fn read_excerpt_evidence_keeps_display_and_exact_source_lines() {
 #[tokio::test]
 async fn manifest_entry_keys_reads_parsed_entries() {
     let (ws, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
-    let keys = manifest_entry_keys(ws.path(), R11_SESSION).await;
+    let keys = manifest_entry_keys(ws.path(), &r11_layout()).await;
     assert!(keys.contains("record-r11"));
     let bare = tempfile::TempDir::new().unwrap();
-    assert!(manifest_entry_keys(bare.path(), R11_SESSION)
+    assert!(manifest_entry_keys(bare.path(), &r11_layout())
         .await
         .is_empty());
 }

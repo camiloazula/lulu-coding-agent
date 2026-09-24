@@ -193,8 +193,10 @@ pub(crate) async fn start_session_load(
         return;
     }
     let pending_tx = pending_tx.clone();
+    let memory = app.settings.capabilities.memory.clone();
     tokio::spawn(async move {
-        let prompts = sessions::load_session(&session_id)
+        let prompts = memory
+            .load_transcript(&session_id)
             .await
             .map(|msgs| session_user_prompts(&msgs))
             .unwrap_or_default();

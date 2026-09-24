@@ -122,9 +122,6 @@ impl Engine {
     /// failure is logged, not surfaced (the in-memory history is already
     /// updated and the next settled turn will persist again).
     async fn persist_maintained_session(&mut self) {
-        let Some(session_id) = self.session_id.clone() else {
-            return;
-        };
         let cwd = self
             .bundle
             .workspace_dirs()
@@ -132,16 +129,13 @@ impl Engine {
             .next()
             .cloned()
             .unwrap_or_else(|| std::path::PathBuf::from("."));
-        let model = self.bundle.model_label();
         let cwd = cwd.to_string_lossy().to_string();
-        match self.save_current_session(&model, &cwd).await {
-            Ok(saved_id) => {
-                self.session_id = Some(saved_id);
-                self.session_reservation = None;
-            }
-            Err(error) => {
-                warn!(session.id = %session_id, %error, "failed to persist compacted session");
-            }
+        if let Some(Err(error)) = self.persist_transcript(&cwd).await {
+            warn!(
+                session.id = ?self.session_id,
+                %error,
+                "failed to persist compacted session"
+            );
         }
     }
 }

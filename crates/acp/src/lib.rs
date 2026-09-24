@@ -122,10 +122,10 @@ struct AcpState {
     /// a local server's whole catalogue is selectable. Fetched at session
     /// start and again when the selection moves to another provider.
     live_models: StdMutex<BTreeMap<Provider, Vec<String>>>,
-    /// Where saved sessions are read from for `session/load`, `session/list`
-    /// and the `/session` command: the user's store, or a scratch one in
-    /// tests.
-    store: sessions::SessionStore,
+    /// The bundle's session memory: where `session/load`, `session/list` and
+    /// the `/session` command list, load, and delete saved sessions. The
+    /// user's store in production, a scratch one in tests.
+    memory: Arc<dyn capabilities_core::SessionMemory>,
     /// The runtime config, used to enumerate the configured models for the
     /// model dropdown.
     config: StdMutex<Config>,
@@ -141,24 +141,7 @@ impl AcpState {
         model: Option<ModelRef>,
         config: Arc<Config>,
         global_config: Arc<Config>,
-    ) -> Arc<Self> {
-        Self::with_store(
-            op_tx,
-            event_rx,
-            model,
-            config,
-            global_config,
-            sessions::SessionStore::default(),
-        )
-    }
-
-    fn with_store(
-        op_tx: mpsc::Sender<EngineOp>,
-        event_rx: mpsc::Receiver<EngineEvent>,
-        model: Option<ModelRef>,
-        config: Arc<Config>,
-        global_config: Arc<Config>,
-        store: sessions::SessionStore,
+        memory: Arc<dyn capabilities_core::SessionMemory>,
     ) -> Arc<Self> {
         let commands = Arc::new(StdMutex::new(Vec::new()));
         let active_session = Arc::new(StdMutex::new(None));
@@ -175,7 +158,7 @@ impl AcpState {
             active_session: Arc::clone(&active_session),
             model: StdMutex::new(model),
             live_models: StdMutex::new(BTreeMap::new()),
-            store,
+            memory,
             config: StdMutex::new((*config).clone()),
             global_config: StdMutex::new((*global_config).clone()),
         });

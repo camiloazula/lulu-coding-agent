@@ -99,25 +99,36 @@ pub(crate) struct TurnState {
 ///
 /// These are the same instances registered with the capability registry, so
 /// panel actions and model tools always observe one browser/MCP state rather
-/// than consulting process-global fallbacks.
+/// than consulting process-global fallbacks. `memory` is the bundle's session
+/// memory: the session picker lists, loads, and deletes through it.
 #[derive(Clone)]
 pub(crate) struct CapabilityHandles {
     pub(crate) browser: Arc<capability_browser::BrowserCapability>,
     pub(crate) mcp: Arc<capability_mcp::McpCapability>,
+    pub(crate) memory: Arc<dyn capabilities_core::SessionMemory>,
 }
 
 impl CapabilityHandles {
     pub(crate) fn new(
         browser: Arc<capability_browser::BrowserCapability>,
         mcp: Arc<capability_mcp::McpCapability>,
+        memory: Arc<dyn capabilities_core::SessionMemory>,
     ) -> Self {
-        Self { browser, mcp }
+        Self {
+            browser,
+            mcp,
+            memory,
+        }
     }
 }
 
 impl Default for CapabilityHandles {
     fn default() -> Self {
-        Self::new(capability_browser::register(), capability_mcp::register())
+        Self::new(
+            capability_browser::register(),
+            capability_mcp::register(),
+            capability_memory::register().handle(),
+        )
     }
 }
 

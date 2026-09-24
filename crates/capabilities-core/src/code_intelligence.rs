@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::SessionMemory;
+
 /// Backend-neutral request for a structural repository map.
 #[derive(Debug, Clone)]
 pub struct RepoMapRequest {
@@ -63,6 +65,7 @@ pub trait CodeIntelligence: Send + Sync + 'static {
 pub struct CapabilityResources {
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     workspace_dirs: Arc<[PathBuf]>,
+    session_memory: Option<Arc<dyn SessionMemory>>,
 }
 
 impl CapabilityResources {
@@ -71,12 +74,19 @@ impl CapabilityResources {
         Self {
             code_intelligence,
             workspace_dirs: Arc::from([]),
+            session_memory: None,
         }
     }
 
     #[must_use]
     pub fn with_workspace_dirs(mut self, workspace_dirs: Vec<PathBuf>) -> Self {
         self.workspace_dirs = Arc::from(workspace_dirs);
+        self
+    }
+
+    #[must_use]
+    pub fn with_session_memory(mut self, session_memory: Option<Arc<dyn SessionMemory>>) -> Self {
+        self.session_memory = session_memory;
         self
     }
 
@@ -88,5 +98,10 @@ impl CapabilityResources {
     #[must_use]
     pub fn workspace_dirs(&self) -> Arc<[PathBuf]> {
         self.workspace_dirs.clone()
+    }
+
+    #[must_use]
+    pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
+        self.session_memory.clone()
     }
 }

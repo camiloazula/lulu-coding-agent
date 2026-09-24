@@ -1,6 +1,6 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
-use crate::{DeniedApproval, SessionState};
+use crate::{DeniedApproval, SessionLayout, SessionMemory, SessionState};
 use model::{ApprovalProvider, Model, Provider, StopReason, Usage};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -137,6 +137,10 @@ pub struct CapabilityContext {
     /// paths resolve against the first root; additional roots accept explicit
     /// absolute paths without consulting process-global mutable state.
     pub workspace_dirs: Arc<[PathBuf]>,
+    /// The session-memory resource of the active bundle, for capabilities and
+    /// the run loop to find this session's files. `None` for detached contexts
+    /// and bundles that load no memory capability.
+    pub session_memory: Option<Arc<dyn SessionMemory>>,
     /// True when the runtime is previewing the next request for accounting or
     /// display. Hooks should still edit the request copy, but skip publishing
     /// durable/live state.
@@ -164,9 +168,21 @@ impl CapabilityContext {
             tool_call_id: Arc::from(""),
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),
+            session_memory: None,
             dry_run: false,
             cleanup_tracker: AsyncCleanupTracker::default(),
         }
+    }
+
+    /// Where this session's workspace-local state lives. `None` without a
+    /// session id or a memory resource: callers then skip session files, the
+    /// same as for a detached context.
+    #[must_use]
+    pub fn session_layout(&self) -> Option<SessionLayout> {
+        if self.session_id.is_empty() {
+            return None;
+        }
+        self.session_memory.as_ref()?.layout(&self.session_id)
     }
 
     pub fn set_cleanup_tracker(&mut self, tracker: AsyncCleanupTracker) {

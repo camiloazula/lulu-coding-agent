@@ -78,6 +78,7 @@ members = [
     "crates/capability-compaction",
     "crates/capability-redaction",
     "crates/capability-workspace-context",
+    "crates/capability-memory",
     "crates/capability-grounding",
     "crates/capabilities-core",
     "crates/providers",

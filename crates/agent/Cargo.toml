@@ -32,3 +32,4 @@ thiserror          = { workspace = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
 tempfile = "3"
+capability-memory = { path = "../capability-memory" }
