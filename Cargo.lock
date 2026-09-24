@@ -785,23 +785,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "capability-session-context"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "capabilities-core",
- "capability-profile",
- "chrono",
- "config",
- "model",
- "schemars 1.2.1",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "capability-skills"
 version = "0.1.0"
 dependencies = [
@@ -934,6 +917,20 @@ dependencies = [
  "tool-macro",
  "tracing",
  "web-search-core",
+]
+
+[[package]]
+name = "capability-workspace-context"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "capabilities-core",
+ "capability-profile",
+ "chrono",
+ "config",
+ "model",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -2550,7 +2547,6 @@ dependencies = [
  "capability-permission",
  "capability-profile",
  "capability-redaction",
- "capability-session-context",
  "capability-skills",
  "capability-thinking",
  "capability-tool-search",
@@ -2559,6 +2555,7 @@ dependencies = [
  "capability-web-search-ddg",
  "capability-web-search-exa",
  "capability-web-search-tavily",
+ "capability-workspace-context",
  "clap",
  "config",
  "crossterm",

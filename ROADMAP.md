@@ -117,11 +117,12 @@ Size: S under a day, M a few days, L about a week, each including tests.
 
 ### Phase 2. Memory owns the session
 
-- [ ] **PR 3. Rename to workspace-context.** (S)
+- [x] **PR 3. Rename to workspace-context.** (S)
   `capability-session-context` becomes `capability-workspace-context` and
   keeps date, cwd, branch, languages, and guide. The spill manifest and task
   state blocks move out (into PR 4). Update the crate description and
-  `GUIDELINES.md`.
+  `GUIDELINES.md`. The `history_lookup` tool read the same session journal,
+  so it was removed with the two blocks; PR 4 rebuilds all three in memory.
   *Accept:* the crate has no reference to session IDs or spill paths.
 
 - [ ] **PR 4. `capability-memory`.** (L)

@@ -53,7 +53,7 @@ capability-profile       = { path = "../capability-profile" }
 capability-thinking      = { path = "../capability-thinking" }
 capability-compaction    = { path = "../capability-compaction" }
 capability-redaction     = { path = "../capability-redaction" }
-capability-session-context = { path = "../capability-session-context" }
+capability-workspace-context = { path = "../capability-workspace-context" }
 capability-grounding     = { path = "../capability-grounding" }
 capability-web-search-ddg = { path = "../capability-web-search-ddg" }
 capability-web-search-exa = { path = "../capability-web-search-exa" }

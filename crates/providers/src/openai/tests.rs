@@ -223,7 +223,7 @@ mod chunk_usage_tests {
     }
 
     /// Capabilities append transient per-request context as an EXTRA text part
-    /// (session-context's tail block, the work ledger), so even a one-word
+    /// (workspace-context's tail block, the work ledger), so even a one-word
     /// prompt reaches the encoder as two text parts. Those must leave as ONE
     /// string: strict OpenAI-compatible servers read `content` with a plain
     /// string getter, and one local server was measured folding the parts

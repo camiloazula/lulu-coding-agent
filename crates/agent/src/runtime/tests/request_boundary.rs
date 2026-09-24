@@ -123,7 +123,7 @@ async fn request_boundary_redacts_hook_messages_and_system_suffix() {
         .join("\n");
     assert!(
         !wire_text.contains(&fake_anthropic_key()),
-        "session-context-style injected message secret leaked to request"
+        "workspace-context-style injected message secret leaked to request"
     );
     assert!(
         !wire_text.contains("fixture-secret-value"),

@@ -39,7 +39,7 @@ Cargo workspace under `crates/`. The seam to understand first is
 - `agent` - the run loop. `runtime.rs` = `Agent`/`AgentBuilder` + `run_loop` (turn loop, tool dispatch, structured-output repair); `bundle.rs` assembles agent + capabilities.
 - `engine` - turn orchestration (`AgentTurn`) driving `agent` per turn.
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, the `Slot` exclusivity mechanism, `CapabilityContext`, the global registry. **Must not depend on `agent`.**
-- `capability-*` - pluggable features: `permission` (`Slot("approval")`, the gate authority), `profile` (agent convention selection for instructions + skills), `io` (`Slot("io")` - local FS/shell backend; also hosts the search engines), `code` (thin repo_map/ast_search surface over `io`), `browser`, `web-search-{ddg,exa,tavily}` (`Slot("web-search")` - one search backend active; pick in `/capabilities`), `web-fetch`, `thinking`, `compaction`, `redaction`, `session-context`, `vision`, `skills`, `mcp`, `tool-search`, `grounding`.
+- `capability-*` - pluggable features: `permission` (`Slot("approval")`, the gate authority), `profile` (agent convention selection for instructions + skills), `io` (`Slot("io")` - local FS/shell backend; also hosts the search engines), `code` (thin repo_map/ast_search surface over `io`), `browser`, `web-search-{ddg,exa,tavily}` (`Slot("web-search")` - one search backend active; pick in `/capabilities`), `web-fetch`, `thinking`, `compaction`, `redaction`, `workspace-context`, `vision`, `skills`, `mcp`, `tool-search`, `grounding`.
 - `cli` - the `lulu` TUI (ratatui/crossterm); `main.rs` registers every capability.
 - `tool-macro` - the `#[tool]` proc macro. `telemetry` - OTLP -> MLflow tracing.
 

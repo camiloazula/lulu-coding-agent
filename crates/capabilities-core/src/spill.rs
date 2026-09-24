@@ -5,10 +5,11 @@
 //! pointer marker in context. Several parties must agree on that pointer's
 //! exact shape: the agent writes it (`agent::tool_offload`), the budget
 //! shedder preserves its path when stubbing stale results
-//! ([`crate::budget::shed_stale_tool_results`]), capability-session-context
-//! re-surfaces spilled entries each request (so compaction can never strand
-//! an artifact on disk with no in-context pointer), and capability-grounding
-//! checks final answers against what was actually seen vs. spilled.
+//! ([`crate::budget::shed_stale_tool_results`]), the session manifest keeps
+//! every spill indexed on disk so a recall capability can re-surface it after
+//! compaction (per-request recall moves to `capability-memory`, roadmap PR 4),
+//! and capability-grounding checks final answers against what was actually
+//! seen vs. spilled.
 //!
 //! This module is that single source of truth: the marker text, the spill
 //! locations, and the manifest line format.
