@@ -24,16 +24,15 @@ impl AfterTurnGuard {
         Self { state: None }
     }
 
-    /// Fire `after_turn` for every capability and disarm, so a later `Drop`
-    /// does nothing. A no-op if already run or disarmed. A panicking teardown is
-    /// isolated (logged) so one bad capability can't unwind the run-loop task.
+    /// Fire `after_turn` for every capability (reverse registration order, see
+    /// [`CapabilitySet`]) and disarm, so a later `Drop` does nothing. A no-op
+    /// if already run or disarmed. A panicking teardown is isolated (logged) so
+    /// one bad capability can't unwind the run-loop task.
     pub(super) async fn run(&mut self) {
         if let Some((caps, ctx)) = self.state.take() {
             let tracker = ctx.cleanup_tracker();
             tracker.spawn(async move {
-                for cap in caps.iter() {
-                    catch_hook(cap.after_turn(&ctx), cap.name(), "after_turn").await;
-                }
+                caps.after_turn(&ctx, "after_turn").await;
             });
             // Register before awaiting, so cancellation of this method leaves
             // an engine-visible completion rather than dropping the remaining
@@ -57,13 +56,11 @@ impl Drop for AfterTurnGuard {
             );
             event.summary = Some("turn cancelled before completion".to_string());
             let tracker = ctx.cleanup_tracker();
-            // Each capability's teardown is panic-isolated so one bad cap can't
-            // skip the others' cleanup; `catch_hook` also warn-logs the panic.
+            // Each capability's teardown is panic-isolated by the dispatcher so
+            // one bad cap can't skip the others' cleanup.
             tracker.spawn(async move {
                 append_history_event(&ctx, event).await;
-                for cap in caps.iter() {
-                    catch_hook(cap.after_turn(&ctx), cap.name(), "after_turn (cancel)").await;
-                }
+                caps.after_turn(&ctx, "after_turn (cancel)").await;
             });
         }
     }
@@ -91,45 +88,4 @@ pub(super) fn truncate_for_history(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max.saturating_sub(3)).collect();
     out.push_str("...");
     out
-}
-
-/// Run a capability lifecycle-hook future, isolating a panic. The hooks run
-/// outside [`Agent::call_tool`]'s `catch_unwind`, so without this a panicking
-/// hook would unwind the run-loop task, drop the event channel, and surface as
-/// a *clean* end-of-turn with no error (the C6 hazard `call_tool` already
-/// guards against). Here a panic is warn-logged and the hook treated as a
-/// no-op: `Some(output)` on success, `None` on panic. Callers pick a fail-safe
-/// default for `None` (a gate abstains → the writable-tool backstop denies; a
-/// validator accepts; a `before_turn` aborts the turn).
-pub(super) async fn catch_hook<T>(
-    fut: impl std::future::Future<Output = T>,
-    cap_name: &str,
-    hook: &str,
-) -> Option<T> {
-    use futures::FutureExt;
-    match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
-        Ok(v) => Some(v),
-        Err(p) => {
-            tracing::warn!(
-                capability = cap_name,
-                hook,
-                panic = %panic_message(&*p),
-                "capability lifecycle hook panicked; treating as no-op"
-            );
-            None
-        }
-    }
-}
-
-/// Best-effort extraction of a human-readable message from a caught panic
-/// payload. `panic!("…")` and `assert!`/`unwrap` produce either `&str` or
-/// `String`; anything else we can't render, so report the type opaquely.
-pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "non-string panic payload".to_string()
-    }
 }

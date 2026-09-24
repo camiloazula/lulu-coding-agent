@@ -5,7 +5,6 @@ use tokio::sync::mpsc;
 use capabilities_core::{history, RequestEdit};
 use model::{CompletionRequest, ToolChoice, ToolDef, Usage};
 
-use super::lifecycle::catch_hook;
 use super::request::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
     validate_and_repair_request_working_copy,
@@ -117,14 +116,7 @@ where
                     tool_defs: &mut req_tools,
                     thinking: &mut req_thinking,
                 };
-                for cap in self.capabilities.iter() {
-                    catch_hook(
-                        cap.before_request(ctx, &mut edit),
-                        cap.name(),
-                        "before_request",
-                    )
-                    .await;
-                }
+                self.capabilities.before_request(ctx, &mut edit).await;
             }
             if !system_suffix.is_empty() {
                 fold_system_suffix(&mut req_messages, &system_suffix);

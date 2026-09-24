@@ -231,6 +231,25 @@ impl CapabilitySetting {
 
 /// A capability can add tools, modify requests, react to responses,
 /// and contribute slash commands.
+///
+/// # Hook ordering
+///
+/// Every hook is fired by one dispatcher (`agent::CapabilitySet`), which
+/// owns the policy below. Registration order (the order capabilities are
+/// discovered and handed to the agent) is the only order; no capability can
+/// reorder itself or its peers. A panicking hook is caught, logged, and
+/// treated as the fail-safe value in the last column.
+///
+/// | Hook | Order | How results combine | A panic counts as |
+/// |---|---|---|---|
+/// | [`before_turn`](Self::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
+/// | [`before_request`](Self::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
+/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; first `Deny` wins and stops every phase; `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied | `Proceed` |
+/// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
+/// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
+/// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
+/// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only | no-op |
+/// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | not caught |
 #[async_trait]
 pub trait Capability: Send + Sync + 'static {
     fn name(&self) -> &str;
@@ -264,8 +283,9 @@ pub trait Capability: Send + Sync + 'static {
     fn configure(&self, _cfg: &Config) {}
 
     /// Reset per-session process state when the engine starts or loads a
-    /// session. The engine awaits every reset up to its bounded lifecycle
-    /// deadline before publishing the session boundary. A timeout is logged and
+    /// session. Resets run concurrently across capabilities. The engine awaits
+    /// every reset up to its bounded lifecycle deadline (20 s per capability)
+    /// before publishing the session boundary. A timeout is logged and
     /// the boundary proceeds, so implementations must synchronously disarm new
     /// work before any potentially slow await. Default no-op for stateless
     /// capabilities.
@@ -273,7 +293,8 @@ pub trait Capability: Send + Sync + 'static {
 
     /// Release long-lived resources owned by this capability. The engine calls
     /// this when a rebuild removes the capability and again during engine
-    /// shutdown, with a bounded engine-side deadline. A timed-out hook is
+    /// shutdown, concurrently across capabilities, with a bounded engine-side
+    /// deadline (20 s per capability). A timed-out hook is
     /// cancelled and teardown proceeds best-effort; implementations must disarm
     /// new work before slow cleanup and must be idempotent. Keeping teardown
     /// separate from synchronous [`Capability::configure`] lets subprocess,
@@ -345,8 +366,8 @@ pub trait Capability: Send + Sync + 'static {
 
     // --- Lifecycle hooks ---------------------------------------------------
     //
-    // The agent run loop fires these over every loaded capability, in
-    // discovery order, at fixed points in a turn. Each is defaulted so an
+    // The agent run loop fires these at fixed points in a turn, in the order
+    // documented under "Hook ordering" on this trait. Each is defaulted so an
     // existing capability that doesn't care is unaffected. The naming is a
     // strict `before_`/`after_` convention keyed to the three nested scopes
     // (turn → request → tool), so a hook's position in the turn is unambiguous.
@@ -359,7 +380,8 @@ pub trait Capability: Send + Sync + 'static {
         Ok(())
     }
 
-    /// Tear down what [`Capability::before_turn`] opened. Runs on EVERY
+    /// Tear down what [`Capability::before_turn`] opened. Capabilities are torn
+    /// down in reverse registration order, mirroring `before_turn`. Runs on EVERY
     /// turn-exit path — normal completion, error, and task cancellation — so it
     /// must be idempotent and safe to run at most once. Cancellation registers
     /// the hook with the run's cleanup tracker; the engine awaits that boundary

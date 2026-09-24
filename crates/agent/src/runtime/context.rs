@@ -2,10 +2,9 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 
-use capabilities_core::{CapabilityContext, OutputVerdict, RequestEdit};
+use capabilities_core::{CapabilityContext, RequestEdit};
 use model::{Message, StopReason, ToolDef, Usage};
 
-use super::lifecycle::catch_hook;
 use super::request::{fold_system_suffix, request_messages};
 use super::Agent;
 
@@ -71,14 +70,7 @@ where
                 tool_defs: &mut tools,
                 thinking: &mut thinking,
             };
-            for cap in self.capabilities.iter() {
-                catch_hook(
-                    cap.before_request(ctx, &mut edit),
-                    cap.name(),
-                    "before_request (preview)",
-                )
-                .await;
-            }
+            self.capabilities.before_request(ctx, &mut edit).await;
         }
         if !system_suffix.is_empty() {
             fold_system_suffix(&mut messages, &system_suffix);
@@ -177,14 +169,6 @@ where
     ) -> Option<String> {
         let mut ctx = self.hook_ctx(deps, step, usage, run_id)?;
         ctx.stop_reason = stop;
-        for cap in self.capabilities.iter() {
-            let verdict = catch_hook(cap.before_finish(&ctx, output), cap.name(), "before_finish")
-                .await
-                .unwrap_or(OutputVerdict::Accept);
-            if let OutputVerdict::Retry(msg) = verdict {
-                return Some(msg);
-            }
-        }
-        None
+        self.capabilities.before_finish(&ctx, output).await
     }
 }

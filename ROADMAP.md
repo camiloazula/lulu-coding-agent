@@ -90,7 +90,7 @@ Size: S under a day, M a few days, L about a week, each including tests.
 
 ### Phase 1. One seam for capabilities
 
-- [ ] **PR 1. Capability dispatcher.** (M)
+- [x] **PR 1. Capability dispatcher.** (M)
   Turn `CapabilitySet` into a struct in `crates/agent/src/runtime/` with one
   method per hook and the policy written into each: `before_request` ordered
   pipeline; `gate` three phases, first deny wins, no opinion on a writable

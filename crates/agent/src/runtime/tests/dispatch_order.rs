@@ -1,0 +1,484 @@
+//! Pins the dispatch policy of [`CapabilitySet`]: the order capabilities
+//! receive each hook, how verdicts combine, and how session boundaries fan
+//! out. Registration order is the only order; these tests are what make
+//! that a contract rather than an accident.
+
+use super::*;
+use crate::runtime::capability_set::GateOutcome;
+use capabilities_core::{SlashCmd, SlashCommandSpec};
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::time::Duration;
+
+type Log = Arc<HookMutex<Vec<String>>>;
+
+/// A capability named by `tag` that logs `"{tag}:{hook}"` for every turn hook
+/// and appends `[tag]` to the request's system suffix.
+struct OrderCap {
+    tag: &'static str,
+    log: Log,
+}
+
+impl OrderCap {
+    fn arc(tag: &'static str, log: &Log) -> Arc<dyn Capability> {
+        Arc::new(Self {
+            tag,
+            log: log.clone(),
+        })
+    }
+    fn push(&self, hook: &str) {
+        self.log
+            .lock()
+            .expect("log lock")
+            .push(format!("{}:{hook}", self.tag));
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for OrderCap {
+    fn name(&self) -> &str {
+        self.tag
+    }
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
+        self.push("before_turn");
+        Ok(())
+    }
+    async fn after_turn(&self, _ctx: &CapabilityContext) {
+        self.push("after_turn");
+    }
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        self.push("before_request");
+        if !edit.system_suffix.is_empty() {
+            edit.system_suffix.push(' ');
+        }
+        edit.system_suffix.push('[');
+        edit.system_suffix.push_str(self.tag);
+        edit.system_suffix.push(']');
+    }
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.push("before_tool");
+        ToolGate::Proceed
+    }
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.push("after_tool");
+    }
+    async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
+        self.push("before_finish");
+        OutputVerdict::Accept
+    }
+}
+
+fn system_text(messages: &[Message]) -> String {
+    let first = messages.first().expect("request has a system message");
+    assert_eq!(first.role, Role::System);
+    first.text_content()
+}
+
+#[tokio::test]
+async fn before_request_edits_apply_in_registration_order() {
+    let log: Log = Arc::default();
+    let model = ScriptedModel::new(vec![text_turn("done")]);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![OrderCap::arc("a", &log), OrderCap::arc("b", &log)])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let (preview, _tools) = agent
+        .preview_request(&CapabilityContext::detached(), &[])
+        .await;
+    assert!(
+        system_text(&preview).ends_with("[a] [b]"),
+        "preview: b must see a's edit, got {:?}",
+        system_text(&preview)
+    );
+
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run succeeds");
+    let sent = requests.lock().expect("requests lock");
+    assert!(
+        system_text(&sent[0].messages).ends_with("[a] [b]"),
+        "live request: b must see a's edit, got {:?}",
+        system_text(&sent[0].messages)
+    );
+}
+
+#[tokio::test]
+async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
+    let log: Log = Arc::default();
+    let seen = Arc::new(HookMutex::new(None));
+    let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(recording_tool(seen))
+            .capabilities(vec![OrderCap::arc("a", &log), OrderCap::arc("b", &log)])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run succeeds");
+
+    assert_eq!(
+        *log.lock().expect("log lock"),
+        vec![
+            "a:before_turn",
+            "b:before_turn",
+            "a:before_request",
+            "b:before_request",
+            "a:before_tool",
+            "b:before_tool",
+            "a:after_tool",
+            "b:after_tool",
+            "a:before_request",
+            "b:before_request",
+            "a:before_finish",
+            "b:before_finish",
+            "b:after_turn",
+            "a:after_turn",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn after_turn_is_reverse_order_and_a_panic_does_not_skip_peers() {
+    struct PanicAfterTurn;
+    #[async_trait::async_trait]
+    impl Capability for PanicAfterTurn {
+        fn name(&self) -> &'static str {
+            "panics"
+        }
+        async fn after_turn(&self, _ctx: &CapabilityContext) {
+            panic!("boom");
+        }
+    }
+
+    let log: Log = Arc::default();
+    let set = CapabilitySet::from(vec![
+        OrderCap::arc("a", &log),
+        OrderCap::arc("b", &log),
+        Arc::new(PanicAfterTurn),
+    ]);
+    set.after_turn(&CapabilityContext::detached(), "after_turn")
+        .await;
+    assert_eq!(
+        *log.lock().expect("log lock"),
+        vec!["b:after_turn", "a:after_turn"]
+    );
+}
+
+#[tokio::test]
+async fn before_turn_stops_at_the_first_failure_and_names_it() {
+    struct FailStart;
+    #[async_trait::async_trait]
+    impl Capability for FailStart {
+        fn name(&self) -> &'static str {
+            "fails"
+        }
+        async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
+            Err("no socket".into())
+        }
+    }
+
+    let log: Log = Arc::default();
+    let set = CapabilitySet::from(vec![
+        OrderCap::arc("a", &log),
+        Arc::new(FailStart),
+        OrderCap::arc("b", &log),
+    ]);
+    let abort = set
+        .before_turn(&CapabilityContext::detached())
+        .await
+        .expect_err("the failing capability aborts the turn");
+    assert_eq!(abort.capability, "fails");
+    assert_eq!(abort.reason, "no socket");
+    assert_eq!(*log.lock().expect("log lock"), vec!["a:before_turn"]);
+}
+
+/// A gate capability with a fixed answer per phase that counts its calls.
+struct PhaseCap {
+    pure: ToolGate,
+    interactive: ToolGate,
+    egress: ToolGate,
+    calls: Arc<AtomicUsize>,
+}
+
+impl PhaseCap {
+    fn arc(
+        pure: ToolGate,
+        interactive: ToolGate,
+        egress: ToolGate,
+    ) -> (Arc<dyn Capability>, Arc<AtomicUsize>) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let cap = Arc::new(Self {
+            pure,
+            interactive,
+            egress,
+            calls: calls.clone(),
+        });
+        (cap, calls)
+    }
+    fn answer(&self, gate: &ToolGate) -> ToolGate {
+        self.calls.fetch_add(1, HookOrdering::SeqCst);
+        gate.clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for PhaseCap {
+    fn name(&self) -> &'static str {
+        "phase"
+    }
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.answer(&self.pure)
+    }
+    async fn before_tool_interactive(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.answer(&self.interactive)
+    }
+    async fn before_tool_egress(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.answer(&self.egress)
+    }
+}
+
+async fn gate(set: &CapabilitySet, read_only: bool) -> GateOutcome {
+    set.gate(
+        &CapabilityContext::detached(),
+        "do_it",
+        read_only,
+        &mut serde_json::json!({}),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn gate_first_deny_wins_and_later_capabilities_are_not_asked() {
+    use ToolGate::{Allow, Deny, Proceed};
+    let (deny, _) = PhaseCap::arc(Deny("first".into()), Proceed, Proceed);
+    let (later, later_calls) = PhaseCap::arc(Allow, Allow, Allow);
+    let outcome = gate(&CapabilitySet::from(vec![deny, later]), true).await;
+    assert!(matches!(outcome, GateOutcome::Denied(reason) if reason == "first"));
+    assert_eq!(later_calls.load(HookOrdering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn gate_egress_runs_after_authorization_and_can_still_deny() {
+    use ToolGate::{Allow, Deny, Proceed};
+    let (approver, _) = PhaseCap::arc(Proceed, Allow, Proceed);
+    let (egress, egress_calls) = PhaseCap::arc(Proceed, Proceed, Deny("egress".into()));
+    let outcome = gate(&CapabilitySet::from(vec![approver, egress]), false).await;
+    assert!(matches!(outcome, GateOutcome::Denied(reason) if reason == "egress"));
+    assert_eq!(
+        egress_calls.load(HookOrdering::SeqCst),
+        3,
+        "the egress capability saw all three phases"
+    );
+}
+
+#[tokio::test]
+async fn gate_no_opinion_allows_read_only_and_denies_writable() {
+    use ToolGate::Proceed;
+    let (abstain, _) = PhaseCap::arc(Proceed, Proceed, Proceed);
+    let set = CapabilitySet::from(vec![abstain]);
+    assert!(matches!(gate(&set, true).await, GateOutcome::Allowed));
+    assert!(matches!(
+        gate(&set, false).await,
+        GateOutcome::Denied(reason) if reason.contains("fail-safe deny")
+    ));
+    assert!(matches!(
+        gate(&CapabilitySet::default(), false).await,
+        GateOutcome::Denied(_)
+    ));
+}
+
+/// Session-boundary behaviours for the fan-out tests.
+enum Boundary {
+    Hang,
+    Panic,
+    Rendezvous(Arc<tokio::sync::Barrier>, Arc<AtomicBool>),
+}
+
+struct BoundaryCap(Boundary);
+
+impl BoundaryCap {
+    async fn act(&self) {
+        match &self.0 {
+            Boundary::Hang => std::future::pending::<()>().await,
+            Boundary::Panic => panic!("boom"),
+            Boundary::Rendezvous(barrier, done) => {
+                barrier.wait().await;
+                done.store(true, HookOrdering::SeqCst);
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for BoundaryCap {
+    fn name(&self) -> &'static str {
+        "boundary"
+    }
+    async fn reset_session(&self) {
+        self.act().await;
+    }
+    async fn shutdown(&self) {
+        self.act().await;
+    }
+}
+
+/// A hanging capability, a panicking one, and two that only finish if they
+/// run at the same time (they meet at a barrier). Sequential dispatch would
+/// time the first of the pair out; concurrent dispatch completes both.
+fn boundary_set() -> (CapabilitySet, [Arc<AtomicBool>; 2]) {
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let done = [
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    ];
+    let set = CapabilitySet::from(vec![
+        Arc::new(BoundaryCap(Boundary::Hang)) as Arc<dyn Capability>,
+        Arc::new(BoundaryCap(Boundary::Rendezvous(
+            barrier.clone(),
+            done[0].clone(),
+        ))),
+        Arc::new(BoundaryCap(Boundary::Panic)),
+        Arc::new(BoundaryCap(Boundary::Rendezvous(barrier, done[1].clone()))),
+    ]);
+    (set, done)
+}
+
+const BOUNDARY_TEST_TIMEOUT: Duration = Duration::from_millis(200);
+
+#[tokio::test]
+async fn reset_session_is_concurrent_bounded_and_panic_isolated() {
+    let (set, done) = boundary_set();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        set.reset_session_with_timeout(BOUNDARY_TEST_TIMEOUT),
+    )
+    .await
+    .expect("a hanging capability must not wedge the boundary");
+    assert!(done.iter().all(|flag| flag.load(HookOrdering::SeqCst)));
+}
+
+#[tokio::test]
+async fn shutdown_is_concurrent_bounded_and_panic_isolated() {
+    let (set, done) = boundary_set();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        set.shutdown_with_timeout("test", BOUNDARY_TEST_TIMEOUT),
+    )
+    .await
+    .expect("a hanging capability must not wedge shutdown");
+    assert!(done.iter().all(|flag| flag.load(HookOrdering::SeqCst)));
+}
+
+static X_COMMANDS: &[SlashCmd] = &[SlashCmd {
+    name: "x",
+    desc: "static x",
+    aliases: &["ex"],
+    input_hint: None,
+    starts_model_turn: false,
+}];
+
+struct SlashCap {
+    tag: &'static str,
+    statics: &'static [SlashCmd],
+    dynamic: &'static [&'static str],
+}
+
+#[async_trait::async_trait]
+impl Capability for SlashCap {
+    fn name(&self) -> &str {
+        self.tag
+    }
+    fn slash_commands(&self) -> &[SlashCmd] {
+        self.statics
+    }
+    fn dynamic_slash_commands(&self) -> Vec<SlashCommandSpec> {
+        self.dynamic
+            .iter()
+            .map(|verb| SlashCommandSpec::new(*verb, self.tag))
+            .collect()
+    }
+}
+
+fn slash_set() -> CapabilitySet {
+    CapabilitySet::from(vec![
+        Arc::new(SlashCap {
+            tag: "dyn-first",
+            statics: &[],
+            dynamic: &["x", "y"],
+        }) as Arc<dyn Capability>,
+        Arc::new(SlashCap {
+            tag: "static",
+            statics: X_COMMANDS,
+            dynamic: &[],
+        }),
+        Arc::new(SlashCap {
+            tag: "dyn-second",
+            statics: &[],
+            dynamic: &["y"],
+        }),
+    ])
+}
+
+#[test]
+fn slash_static_beats_dynamic_then_first_registered_wins() {
+    let set = slash_set();
+    let owner = |verb: &str| {
+        set.resolve_slash(verb)
+            .map(|target| (target.capability.name().to_string(), target.name))
+    };
+    assert_eq!(owner("x"), Some(("static".into(), "x".into())));
+    assert_eq!(owner("EX"), Some(("static".into(), "x".into())));
+    assert_eq!(owner("y"), Some(("dyn-first".into(), "y".into())));
+    assert_eq!(owner("nope"), None);
+
+    let listed: Vec<_> = set
+        .slash_commands()
+        .into_iter()
+        .map(|spec| format!("{}:{}", spec.name, spec.description))
+        .collect();
+    assert_eq!(
+        listed,
+        vec!["x:static x", "x:dyn-first", "y:dyn-first", "y:dyn-second"]
+    );
+}
