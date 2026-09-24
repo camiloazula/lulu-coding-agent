@@ -1,0 +1,234 @@
+# Architecture roadmap
+
+Agreed 2026-09-24 after a review of the crate structure, the capability
+lifecycle, session ownership, and a comparison with Pydantic AI v2. This file
+is a plan, not a description of the code; `GUIDELINES.md` remains the
+authority for how the code works today. Update the status boxes as PRs land,
+and delete a section once its acceptance test is part of CI.
+
+The interactive crate map that motivated this plan is `docs/crates-tree.html`
+(three views: Cargo dependencies, runtime channels, one turn step by step).
+
+## The goal, as tests
+
+The target is not a rating but seven checks that can be run or observed.
+
+1. **Third frontend.** A new client (for example a web UI over server-sent
+   events) is written against the `agent` crate alone. It never imports
+   `engine`.
+2. **New capability.** A capability with tools, hooks, per-session state, and
+   persistence adds code in its own crate plus one registration line in
+   `crates/cli/src/main.rs`. Nothing else changes.
+3. **Model swap.** Changing provider or model touches nothing above
+   `providers`. A scripted bad-model suite (repeated calls, text-shaped tool
+   calls, whitespace-varied arguments, fabricated counts) passes in CI.
+4. **Session.** One owner. Deleting a session removes every trace on disk.
+   Any host can resume a session by ID with no in-process state.
+5. **Ordering.** The order in which capabilities receive each hook is written
+   on the `Capability` trait and pinned by a test. Registration order in
+   `main.rs` no longer changes behaviour.
+6. **Naming.** Every crate description is one true sentence, and a newcomer
+   can place each crate on the map from its name alone.
+7. **Dogfood.** Lulu, running the local 3B-active model on this repository,
+   answers "what is the crate for memory management" correctly, naming the
+   context budget in `capabilities-core` and the compaction capability.
+
+## Ground rules
+
+- `main` is PR-only. One PR per row below, each leaving `just verify` green
+  and the coverage floor intact.
+- Phases run in order. Phase 4 (merging engine into agent) is deliberately
+  last: done earlier it would move the leaks inside one crate where they
+  hide. Done after phases 1 to 3 it is mechanical renaming.
+- Prefer harness mechanisms (guards, result shapes, injected context) over
+  prompt wording. The target model ignores prompt rules; it cannot ignore
+  structure.
+
+## Findings this plan answers
+
+Each is verified against the code as of 2026-09-24. File references point
+at the code that exhibits the finding.
+
+- **Hook dispatch is scattered.** Eleven `for cap in capabilities` loops in
+  `crates/agent/src/runtime/` (turn_start, request_cycle, context x2,
+  tool_gate x3, tool_result, lifecycle x2) plus three in `bundle.rs`, plus
+  the engine's own fan-out. Each loop carries its own policy: gates
+  short-circuit on first deny, `before_request` is an ordered pipeline,
+  `after_turn` runs in registration order (not reverse), `reset_session` and
+  `shutdown` fan out concurrently. None of this is written down.
+  `CapabilitySet` (`runtime.rs:265`) is a bare type alias.
+- **The engine speaks the `Capability` trait directly.** `reset_session` and
+  `shutdown` fan-out (`crates/engine/src/engine.rs:234`, `:270`), slash
+  routing (`engine/slash.rs:182`), and a `capability-thinking` import for one
+  `/status` row (`status_report.rs:10`). The cli also calls `shutdown` on
+  browser and mcp directly (`crates/cli/src/main.rs:664`).
+- **A session has no owner.** Transcript in `~/.lulu/sessions/<id>.json`
+  (crate `sessions`); spills, artifacts, and the events journal in
+  `<workspace>/.lulu/sessions/<id>/` (laid out by `capabilities-core::spill`
+  and `::history`); cross-turn history and `SessionState` held in the engine;
+  recall injected by `capability-session-context`. Delete removes only the
+  transcript.
+- **`capability-session-context` is misnamed.** Five of its seven injected
+  blocks (date, cwd, git branch, languages, project guide) are workspace
+  facts. Only spills and task state are session facts.
+- **Approvals are in-process.** The permission gate awaits a oneshot parked
+  in `crates/engine/src/approval.rs`. A run cannot be resumed by a client
+  that is not co-located.
+- **The project guide never reaches the model.** Session-context injects
+  `CLAUDE.md` or `AGENTS.md`, both of which are pointers to `GUIDELINES.md`,
+  and the guide cap is 4 KB (`capability-session-context/src/context.rs:11`)
+  while the guidelines are about 8 KB.
+- **Stale descriptions.** `engine`'s Cargo description says "between the TUI
+  and agent runtime"; it also serves `acp` and owns sessions, approvals, and
+  control operations.
+- **One flaky test.** `acp::protocol_tests::a_saved_session_is_listed_and_reopens_with_its_transcript`
+  failed once in a full run and passed on rerun and in isolation.
+
+## Phases and PRs
+
+Size: S under a day, M a few days, L about a week, each including tests.
+
+### Phase 1. One seam for capabilities
+
+- [ ] **PR 1. Capability dispatcher.** (M)
+  Turn `CapabilitySet` into a struct in `crates/agent/src/runtime/` with one
+  method per hook and the policy written into each: `before_request` ordered
+  pipeline; `gate` three phases, first deny wins, no opinion on a writable
+  tool is a deny; `after_tool`, `before_finish`, `before_turn` ordered;
+  `after_turn` reverse order, panic-isolated, exactly once; `reset_session`
+  and `shutdown` concurrent with the per-capability timeout that currently
+  lives in the engine; `slash` verb lookup to one target. Remove the raw
+  slice accessor so no new loop can appear. Document the ordering on the
+  trait in `capabilities-core`.
+  *Accept:* the eleven runtime loops are gone; a test builds two capabilities
+  that both edit the request and asserts the order; a test asserts
+  `after_turn` reverse order. Check 5 passes.
+
+- [ ] **PR 2. Lifecycle behind the bundle.** (M)
+  `AgentBundle` exposes `reset_session`, `shutdown`, `slash_commands`,
+  `handle_slash`, and `status_rows` (a new hook with a default; the thinking
+  capability contributes its effort row). The engine calls those and nothing
+  else. Delete the engine's `capability-thinking` import and the cli's
+  second `shutdown` path. Update `GUIDELINES.md` where it says the engine
+  cancels a timed-out hook (it becomes the bundle).
+  *Accept:* `crates/engine/Cargo.toml` lists no `capability-*` dependency;
+  `cargo metadata` shows `engine -> agent, capabilities-core (value types
+  only), config, model, sessions`.
+
+### Phase 2. Memory owns the session
+
+- [ ] **PR 3. Rename to workspace-context.** (S)
+  `capability-session-context` becomes `capability-workspace-context` and
+  keeps date, cwd, branch, languages, and guide. The spill manifest and task
+  state blocks move out (into PR 4). Update the crate description and
+  `GUIDELINES.md`.
+  *Accept:* the crate has no reference to session IDs or spill paths.
+
+- [ ] **PR 4. `capability-memory`.** (L)
+  A mandatory-kind capability with a selectable backend that owns: session
+  identity (minting and reservation, moved from `sessions`); the transcript
+  store (`sessions` becomes the file backend behind it); the on-disk layout
+  for both roots (spill, artifacts, events journal take their paths from
+  memory's resource, not from constants in `capabilities-core`); recall
+  injection of spills and task state in `before_request`; persistence in
+  `after_turn`; new-episode handling in `reset_session`. Frontends list,
+  load, and delete through the bundle. Delete removes both roots. The engine
+  loses `session_store`, `session_reservation`, and the save-after-turn
+  code; it keeps only the in-flight turn.
+  *Accept:* check 4 passes; `grep -rn "sessions::" crates/cli crates/acp
+  crates/engine` returns nothing; deleting a session in the picker leaves no
+  directory under `.lulu/sessions/` for that ID.
+
+- [ ] **PR 5. Compaction on memory's store.** (M)
+  `capability-compaction` reads and writes history through memory's resource
+  instead of the engine's message vector. Decide then whether it folds into
+  memory as its consolidation strategy or stays a sibling; either way there
+  is one store.
+  *Accept:* the engine no longer holds cross-turn history at all.
+
+### Phase 3. Request-shaped runs
+
+- [ ] **PR 6. IDs and new messages on every turn.** (M)
+  Every message carries `run_id` and `conversation_id`. The turn result
+  carries `new_messages`. `EngineOp::Chat` carries the session ID; the
+  engine's `session_id` and `session_state` fields go, and the bundle
+  derives per-turn context from the ID on the op.
+  *Accept:* the engine struct has no session fields; a test resumes a
+  conversation by sending a second op with the same ID after a fresh engine
+  is constructed.
+
+- [ ] **PR 7. Approvals as data.** (L)
+  A run may end with a deferred-requests result listing the tool calls that
+  need decisions. A follow-up run accepts decisions (approve, approve with
+  edited arguments, deny with reason) alongside the history and re-executes
+  against the original call IDs. The inline oneshot channel stays as the
+  terminal's fast path; both routes go through the same permission gate.
+  *Accept:* a test drives an approval round trip with no `ApprovalProvider`
+  installed, purely through two runs.
+
+### Phase 4. Engine becomes the adapter base
+
+- [ ] **PR 8. Slim the engine.** (M)
+  What remains: the operation queue, cancellation, event encoding, approval
+  mapping for the inline route, model and config switching, shutdown
+  ordering. Rewrite the crate description to say exactly that.
+  *Accept:* `crates/engine/src` production lines drop by at least a third
+  from 3,938; no function in it reads or writes conversation history.
+
+- [ ] **PR 9. Merge and rename.** (L)
+  Fold the slimmed engine into the `agent` crate as its session layer. The
+  public type frontends talk to is `agent::Agent` (ops in, events out). The
+  inner turn loop's `Agent<D, O>` becomes `Runner<D, O>`; `AgentEvent`
+  becomes `RunEvent`; `EngineOp` and `EngineEvent` become `AgentOp` and
+  `AgentEvent`. Purely mechanical after PRs 1 to 8. Rename the io
+  capability's internal `engine` module to `search` at the same time.
+  *Accept:* `cargo metadata` shows `lulu -> agent` and `acp -> agent` with no
+  `engine` crate; `GUIDELINES.md` architecture section rewritten; check 6
+  passes.
+
+### Phase 5. The harness for weak models
+
+- [ ] **PR 10. Guide injection that works.** (S)
+  When the guide file is short and names another markdown file in the
+  workspace root, follow one hop and inject that file. Scale the cap with the
+  model's context window, floor 4 KB. Add a ten-line architecture summary to
+  this repository's `CLAUDE.md` and `AGENTS.md` above the pointer.
+  *Accept:* a test with a pointer guide sees the target's content; on this
+  repo the injected block contains the word "compaction".
+
+- [ ] **PR 11. Bad-model suite and dogfood gate.** (M)
+  A scripted-model test suite covering: identical calls with varied
+  whitespace, text-shaped tool calls in the XML and fenced dialects, reading
+  through `bash` instead of `read`, a claimed count that contradicts a tool
+  result, thirty gathering calls. A dogfood script that runs the
+  memory-management question against a configured local model and checks
+  the answer names both crates; run manually and recorded in the PR, not in
+  CI (needs a model).
+  *Accept:* checks 3 and 7 pass.
+
+### Phase 6. Proof
+
+- [ ] **PR 12. A stateless example host.** (M)
+  `examples/http-host/`: a minimal server that accepts a message plus
+  history, runs one turn through `agent` alone, streams events, ends with
+  either text or deferred approvals, and resumes on the next request. No
+  `engine` import (no such crate by then), no session state in the process.
+  *Accept:* check 1 passes, built by reading only the `agent` crate docs.
+
+### Alongside, any time
+
+- [ ] Fix the flaky ACP session-listing test (race between save and list in
+  the harness).
+- [ ] Refresh every crate's Cargo description to one true sentence.
+- [ ] Add the hook-ordering rules to `GUIDELINES.md` once PR 1 defines them.
+
+## What is deliberately not in this plan
+
+- Multi-agent orchestration. Lulu is one agent; the turn module says so and
+  Pydantic's guidance agrees for this class of tool.
+- Long-term memory (facts across conversations). `capability-memory` is the
+  natural home later, but nothing here depends on it.
+- A pydantic-graph style explicit node graph inside a run. `agent.iter()`
+  is the one feature worth borrowing if a frontend ever needs to pause
+  between the model step and the tool step; it is a change to the run loop,
+  not to this plan.
