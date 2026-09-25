@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-vision"
-description = "Image attachment and vision-message capability support."
+description = "Lets the model read an image file with describe_image, which makes its own vision call."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

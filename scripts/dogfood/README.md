@@ -1,8 +1,11 @@
 # Dogfood gate
 
 Roadmap check 7: lulu, running the local model on this repository, answers
-"what is the crate for memory management" by naming both the context
-budget in `capabilities-core` and the compaction capability. It needs a
+"which crates keep a long conversation within the model's context window"
+by naming both the context budget in `capabilities-core` and the compaction
+capability. (The question used to ask for "the crate for memory
+management"; since `capability-memory` owns sessions, that question has a
+different right answer.) It needs a
 model, so it runs by hand and its output goes in the pull request, not in
 CI.
 

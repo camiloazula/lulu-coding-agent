@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-thinking"
-description = "Thinking-effort capability and model reasoning configuration."
+description = "Sets the per-provider reasoning effort on each model request and switches it live with /thinking."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

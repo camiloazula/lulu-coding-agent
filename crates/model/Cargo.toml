@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "model"
-description = "Provider-agnostic model messages, tools, streaming, and settings."
+description = "Defines the provider-agnostic model interface: messages, tools, streaming, and request settings."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

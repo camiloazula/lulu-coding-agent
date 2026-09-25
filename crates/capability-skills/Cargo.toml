@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-skills"
-description = "Agent Skills capability for reusable SKILL.md procedural guides."
+description = "Discovers SKILL.md procedural guides and lets the model load one with the use_skill tool."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

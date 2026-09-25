@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "telemetry"
-description = "Local logging and optional OTLP telemetry support."
+description = "Sets up local rolling file logs and optional OTLP trace export for the lulu binary."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

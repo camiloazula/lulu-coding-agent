@@ -170,14 +170,19 @@ struct Harness {
 struct TempDir(PathBuf);
 impl TempDir {
     fn new() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // The clock alone is not unique: macOS reports microseconds, so
+        // two tests starting together would share (and delete) one dir.
+        static SEQ: AtomicU64 = AtomicU64::new(0);
         let mut p = std::env::temp_dir();
         p.push(format!(
-            "lulu-acp-proto-{}-{}",
+            "lulu-acp-proto-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&p).unwrap();
         Self(p)

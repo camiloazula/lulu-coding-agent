@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Roadmap check 7: ask lulu, on this repository and the configured model,
-# which crate manages memory, and pass only when the answer names both the
-# context budget's crate (capabilities-core) and the compaction capability.
+# which crates keep a long conversation within the context window, and pass
+# only when the answer names both the context budget's crate
+# (capabilities-core) and the compaction capability.
 #
 #   scripts/dogfood/run.sh [RUNS]
 #
@@ -11,7 +12,7 @@
 set -euo pipefail
 
 runs="${1:-1}"
-question="what is the crate for memory management"
+question="which crates keep a long conversation within the model's context window"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 

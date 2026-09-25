@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-profile"
-description = "Agent convention profile capability for project instructions and skills."
+description = "Selects the agent convention profile (AGENTS.md or CLAUDE.md) that sets which instruction files and skill roots are read."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

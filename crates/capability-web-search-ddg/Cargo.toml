@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-web-search-ddg"
-description = "DuckDuckGo-backed web search capability."
+description = "Provides web search through DuckDuckGo as a keyless web-search slot backend."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
