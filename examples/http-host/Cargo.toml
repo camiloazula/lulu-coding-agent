@@ -1,0 +1,29 @@
+[package]
+publish = false
+name = "http-host"
+description = "An example HTTP host that runs one agent turn per request and keeps no session in the process."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+agent                 = { path = "../../crates/agent" }
+capability-io         = { path = "../../crates/capability-io" }
+capability-permission = { path = "../../crates/capability-permission" }
+tokio      = { workspace = true }
+serde      = { workspace = true }
+serde_json = { workspace = true }
+anyhow     = { workspace = true }
+
+[dev-dependencies]
+model       = { path = "../../crates/model" }
+config      = { path = "../../crates/config" }
+async-trait = { workspace = true }
+futures     = { workspace = true }
+tempfile    = "3"

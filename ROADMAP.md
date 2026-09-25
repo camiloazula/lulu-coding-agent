@@ -322,12 +322,35 @@ Size: S under a day, M a few days, L about a week, each including tests.
 
 ### Phase 6. Proof
 
-- [ ] **PR 12. A stateless example host.** (M)
+- [x] **PR 12. A stateless example host.** (M)
   `examples/http-host/`: a minimal server that accepts a message plus
   history, runs one turn through `agent` alone, streams events, ends with
   either text or deferred approvals, and resumes on the next request. No
   `engine` import (no such crate by then), no session state in the process.
   *Accept:* check 1 passes, built by reading only the `agent` crate docs.
+  *As built:* `http-host` is a workspace member with no new third-party
+  dependencies: hand-written HTTP/1.1 and SSE on a tokio `TcpListener`.
+  `POST /turn` takes `{history, message}` or `{history, decisions}`. It
+  streams progress frames and ends with exactly one `output`, `deferred`, or
+  `error` frame; `output` and `deferred` carry `AgentResult::messages` as
+  the history to send back.
+  - **Dependencies.** The host imports only `agent` plus the capabilities it
+    registers (`capability-io` and `capability-permission`), just as `cli`'s
+    `main.rs` registers its own.
+  - **What `agent` gained.**
+    - `//!` crate docs that describe the three ways in, with a compiled
+      `no_run` example of the stateless path.
+    - Re-exports of `Message`, `Part`, `Role`, `Usage`, `ModelRef`, and
+      `Registry`, so the host needs no `model` or `capabilities-core`
+      import.
+    - `AgentBundle::stateless_context`, whose capability state is fresh and
+      never registered. `session_context("")` would have kept state under
+      the empty id for the life of the process.
+  - **Acceptance test.**
+    `tests::a_deferred_write_resumes_on_a_freshly_started_host` defers a real
+    `write` on one host and resumes it with an approval on a second,
+    separately built host.
+  - **Not updated.** `docs/crates-tree.html` does not show the example.
 
 ### Alongside, any time
 

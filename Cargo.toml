@@ -94,6 +94,7 @@ members = [
     "crates/tool-macro",
     "crates/cli",
     "crates/acp",
+    "examples/http-host",
 ]
 
 [workspace.package]

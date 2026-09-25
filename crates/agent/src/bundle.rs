@@ -6,7 +6,7 @@ use crate::{
 };
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, Registry,
-    SessionMemory, SlashCommandSpec, SlashOutcome, StatusRow,
+    SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
 };
 use config::Config;
 use model::ModelRef;
@@ -150,10 +150,27 @@ impl AgentBundle {
     /// `/context` dry run) set what they need on top.
     #[must_use]
     pub fn session_context(&self, session_id: &str) -> CapabilityContext {
+        self.context_with(session_id, self.session_states.get(session_id))
+    }
+
+    /// The capability context for a run whose conversation lives with the
+    /// caller, not in memory's store: a host that sends the history on every
+    /// request and keeps nothing between them. Like
+    /// [`Self::session_context`] with no session id, except that the
+    /// capability state is fresh and never registered, so nothing a
+    /// capability records survives the run. The approval channel is the
+    /// detached default, which defers: a writable call ends the run
+    /// [`RunEnd::Deferred`](crate::RunEnd::Deferred) for the caller to decide.
+    #[must_use]
+    pub fn stateless_context(&self) -> CapabilityContext {
+        self.context_with("", SessionState::default())
+    }
+
+    fn context_with(&self, session_id: &str, session_state: SessionState) -> CapabilityContext {
         let model = self.runner.model();
         let mut ctx = CapabilityContext::detached();
         ctx.session_id = Arc::from(session_id);
-        ctx.session_state = self.session_states.get(session_id);
+        ctx.session_state = session_state;
         ctx.model_name = Arc::from(model.name().to_string());
         ctx.provider = model.provider();
         ctx.context_window = model.context_window_tokens();
@@ -1249,6 +1266,23 @@ mod tests {
             .session_state
             .get::<u32>("cap", "key")
             .is_none());
+    }
+
+    #[test]
+    fn a_stateless_context_keeps_nothing_between_runs() {
+        let bundle = plain_bundle(Arc::new(Registry::new()));
+        let first = bundle.stateless_context();
+        first.session_state.set("cap", "key", 1_u32);
+
+        let second = bundle.stateless_context();
+        assert!(second.session_state.get::<u32>("cap", "key").is_none());
+        assert!(bundle
+            .session_context("")
+            .session_state
+            .get::<u32>("cap", "key")
+            .is_none());
+        assert!(second.session_id.is_empty());
+        assert_eq!(second.workspace_dirs, bundle.workspace_dirs());
     }
 
     #[test]
