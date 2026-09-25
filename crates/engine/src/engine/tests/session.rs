@@ -717,3 +717,58 @@ async fn two_turns_on_one_engine_carry_history_through_the_store() {
     engine_task.request_shutdown();
     engine_task.await.unwrap();
 }
+
+/// A headless frontend keeps naming the same id after `/clear` (an editor
+/// thread's id is fixed). The clear deletes what is saved under it, so the
+/// next turn starts from an empty conversation instead of reloading the old
+/// one.
+#[tokio::test]
+async fn headless_clear_empties_the_named_session_before_its_next_turn() {
+    let workspace = WorkspaceGuard::new("headless-clear");
+    let (engine, store) = workspace.engine_with_memory("an answer", 128_000);
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let id = reserve(&op_tx, workspace.path()).await;
+    chat_until_idle(&op_tx, &mut event_rx, &id, "before clear").await;
+    let layout = store.layout(&id).expect("valid id");
+    assert!(
+        workspace.path().join(&layout.root).exists(),
+        "the first turn wrote session state to the workspace"
+    );
+
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(EngineOp::Slash {
+            session_id: id.clone(),
+            verb: "clear".into(),
+            arg: String::new(),
+            reply: reply_tx,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        reply_rx.await.unwrap(),
+        Ok(capabilities_core::SlashOutcome::SysMsg(_))
+    ));
+    assert!(matches!(
+        store.load_transcript(&id).await,
+        Err(capabilities_core::MemoryError::NotFound(_))
+    ));
+    assert!(!workspace.path().join(&layout.root).exists());
+
+    let saved = chat_until_idle(&op_tx, &mut event_rx, &id, "after clear").await;
+    assert_eq!(
+        saved.as_deref(),
+        Some(id.as_str()),
+        "the thread keeps its id"
+    );
+    let texts: Vec<String> = store
+        .load_transcript(&id)
+        .await
+        .unwrap()
+        .iter()
+        .map(Message::text_content)
+        .collect();
+    assert_eq!(texts, ["after clear", "an answer"]);
+    engine_task.request_shutdown();
+    engine_task.await.unwrap();
+}

@@ -44,8 +44,9 @@ impl AcpState {
             })
             .await
             .map_err(|_| Self::engine_gone())?;
-        // Every engine op names the thread's conversation, so a cleared
-        // thread keeps its id with nothing to re-adopt.
+        // Every engine op names the thread's conversation. The engine's
+        // `/clear` deletes what is saved under it, so a cleared thread keeps
+        // its id and its next turn starts empty.
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => {

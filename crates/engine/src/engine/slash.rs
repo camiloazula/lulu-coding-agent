@@ -120,8 +120,13 @@ impl Engine {
             },
             "context" => format_context(&self.breakdown(session_id).await),
             "clear" => {
-                // The session boundary. The frontend decides which id its
-                // next turn names.
+                // A headless frontend keeps naming the same id after a clear
+                // (an editor thread's id is fixed), so clearing must empty
+                // what is saved under it: the transcript and the session's
+                // workspace state (spills, task journal), or the next turn
+                // would reload and recall the pre-clear conversation. Then
+                // the session boundary.
+                self.forget_session(session_id).await?;
                 self.bundle.reset_session().await;
                 let _ = event_tx.send(EngineEvent::SessionCleared).await;
                 "Conversation history cleared.".to_string()
@@ -139,6 +144,25 @@ impl Engine {
             }
         };
         Ok(SlashOutcome::SysMsg(message))
+    }
+}
+
+impl Engine {
+    /// Delete everything session memory holds for `session_id`. Nothing to do
+    /// for an empty id or without a memory capability; a session that was
+    /// never saved is already empty.
+    async fn forget_session(&self, session_id: &str) -> Result<(), String> {
+        if session_id.is_empty() {
+            return Ok(());
+        }
+        let Some(memory) = self.bundle.session_memory() else {
+            return Ok(());
+        };
+        memory
+            .delete_session(session_id)
+            .await
+            .map(|_| ())
+            .map_err(|error| format!("Could not clear the saved conversation: {error}"))
     }
 }
 

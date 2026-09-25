@@ -183,7 +183,10 @@ Size: S under a day, M a few days, L about a week, each including tests.
   derives the context. The record step still saves in the engine, now taking
   the durable pair from `new_messages` (see PR 4's note). The TUI reserves an
   id through memory before its first turn; ACP keeps a per-thread
-  conversation id so `/session load` still redirects the thread.
+  conversation id so `/session load` still redirects the thread. Because an
+  editor thread keeps its id, the engine's headless `/clear` now deletes the
+  named session; before, the next turn reloaded the pre-clear transcript
+  (a regression from PR 5).
   `a_fresh_engine_resumes_a_conversation_from_the_id_on_the_op` is the
   acceptance test.
 
