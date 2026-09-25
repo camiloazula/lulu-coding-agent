@@ -7,6 +7,7 @@ mod events;
 mod file_picker;
 mod markdown;
 mod panels;
+mod registration;
 mod runtime;
 mod sanitize;
 mod scrollback;
@@ -202,40 +203,17 @@ async fn main() -> Result<std::process::ExitCode> {
 
     // Register all capability crates before building the agent. Each call
     // stores a factory; nothing is constructed until discovery runs with a
-    // config. Order defines slot fallbacks and peer hook order; mandatory
-    // redaction also runs as a final request-boundary pass, independent of
-    // this list.
-    {
-        use capabilities_core::{register_capability, Capability};
-        use capability_io::LocalIo;
-        use std::sync::Arc;
-
-        register_capability(|_cfg| Arc::new(LocalIo::new()) as Arc<dyn Capability>);
-        register_capability(|_cfg| capability_code::register());
-        register_capability(|_cfg| capability_permission::register());
-        register_capability(|_cfg| capability_profile::register());
-        register_capability(|_cfg| capability_thinking::register());
-        register_capability(|_cfg| capability_compaction::register());
-        register_capability(|_cfg| capability_redaction::register());
-        register_capability(|_cfg| capability_workspace_context::register());
-        let registered_memory = memory_capability.clone();
-        register_capability(move |_cfg| registered_memory.clone() as Arc<dyn Capability>);
-        register_capability(|_cfg| capability_grounding::register());
-        register_capability(|_cfg| capability_web_search_ddg::register());
-        register_capability(|_cfg| capability_web_search_exa::register());
-        register_capability(|_cfg| capability_web_search_tavily::register());
-        register_capability(|_cfg| capability_web_fetch::register());
-        register_capability(|_cfg| capability_tool_search::register());
-        register_capability(|_cfg| capability_skills::register());
-        let registered_mcp = mcp_capability.clone();
-        register_capability(move |_cfg| registered_mcp.clone() as Arc<dyn Capability>);
-        register_capability(|_cfg| capability_vision::register());
-        // Browser control drives the user's installed Chrome. Its tools are
-        // deferred (loaded on demand via search_tools); toggle the whole
-        // capability at runtime via /capabilities, like every other one.
-        let registered_browser = browser_capability.clone();
-        register_capability(move |_cfg| registered_browser.clone() as Arc<dyn Capability>);
-    }
+    // config. Order defines slot fallbacks and peer hook order, and two
+    // dependencies on it are pinned by `registration`'s tests: redaction
+    // masks a tool result before grounding records it as evidence (both in
+    // `after_tool`), and `web-search-ddg` is the default `web-search` pick
+    // because it is the first candidate registered. Mandatory redaction also
+    // runs as a final request-boundary pass, independent of this list.
+    registration::register_capabilities(
+        memory_capability.clone(),
+        mcp_capability.clone(),
+        browser_capability.clone(),
+    );
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }

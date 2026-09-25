@@ -173,8 +173,9 @@ async fn before_finish_accepts_an_unrelated_zero_claim_in_a_different_sentence()
     ));
 }
 
-/// A search that ran to completion and the answer that reports its count.
-async fn searched(pattern: &str, count: usize, truncated: bool) -> GroundingCapability {
+/// Grounding after one `tool` search for `pattern` that found `count` hits,
+/// `truncated` when it stopped at its limit.
+async fn searched(tool: &str, pattern: &str, count: usize, truncated: bool) -> GroundingCapability {
     let cap = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     let mut r = json!({
@@ -182,14 +183,14 @@ async fn searched(pattern: &str, count: usize, truncated: bool) -> GroundingCapa
         "data": {"count": count, "truncated": truncated, "hits": [], "files_scanned": 4}
     })
     .to_string();
-    cap.after_tool(&ctx, "text_search", &json!({"pattern": pattern}), &mut r)
+    cap.after_tool(&ctx, tool, &json!({"pattern": pattern}), &mut r)
         .await;
     cap
 }
 
 #[tokio::test]
 async fn before_finish_bounces_a_fabricated_nonzero_count() {
-    let cap = searched("needle", 3, false).await;
+    let cap = searched("text_search", "needle", 3, false).await;
     let ctx = CapabilityContext::detached();
     match cap
         .before_finish(&ctx, "I found 12 matches of `needle` in the workspace.")
@@ -205,7 +206,7 @@ async fn before_finish_bounces_a_fabricated_nonzero_count() {
 
 #[tokio::test]
 async fn before_finish_accepts_the_real_nonzero_count() {
-    let cap = searched("needle", 3, false).await;
+    let cap = searched("text_search", "needle", 3, false).await;
     let ctx = CapabilityContext::detached();
     for answer in [
         "`needle` appears 3 times.",
@@ -223,7 +224,7 @@ async fn before_finish_accepts_the_real_nonzero_count() {
 async fn before_finish_takes_a_capped_count_as_a_floor() {
     // The search stopped at its limit of 200: the total is at least 200, so
     // a larger claim may be true, and a smaller one cannot be.
-    let cap = searched("unwrap(", 200, true).await;
+    let cap = searched("text_search", "unwrap(", 200, true).await;
     let ctx = CapabilityContext::detached();
     assert!(matches!(
         cap.before_finish(&ctx, "There are 344 unwrap( calls.")
@@ -237,9 +238,46 @@ async fn before_finish_takes_a_capped_count_as_a_floor() {
     ));
 }
 
+/// `ast_search` counts are checked like `text_search` ones: a complete
+/// structural search that found 3 contradicts a claim of 12.
+#[tokio::test]
+async fn before_finish_bounces_an_inflated_ast_search_count() {
+    let cap = searched("ast_search", "fn $NAME() {}", 3, false).await;
+    let ctx = CapabilityContext::detached();
+    match cap
+        .before_finish(
+            &ctx,
+            "There are 12 matches of `fn $NAME() {}` in the crate.",
+        )
+        .await
+    {
+        OutputVerdict::Retry(msg) => {
+            assert!(msg.contains("12"), "{msg}");
+            assert!(msg.contains("found 3 hit(s)"), "{msg}");
+        }
+        OutputVerdict::Accept => panic!("expected retry on an inflated ast_search count"),
+    }
+}
+
+/// An `ast_search` that stopped at its limit gives a floor, not a total, so a
+/// larger claim may be true.
+#[tokio::test]
+async fn before_finish_takes_a_capped_ast_search_count_as_a_floor() {
+    let cap = searched("ast_search", "fn $NAME() {}", 50, true).await;
+    let ctx = CapabilityContext::detached();
+    assert!(matches!(
+        cap.before_finish(
+            &ctx,
+            "There are 120 matches of `fn $NAME() {}` in the crate."
+        )
+        .await,
+        OutputVerdict::Accept
+    ));
+}
+
 #[tokio::test]
 async fn before_finish_does_not_read_ten_as_zero() {
-    let cap = searched("unwrap(", 10, false).await;
+    let cap = searched("text_search", "unwrap(", 10, false).await;
     let ctx = CapabilityContext::detached();
     assert!(matches!(
         cap.before_finish(&ctx, "Found 10 unwrap( calls in the crate.")

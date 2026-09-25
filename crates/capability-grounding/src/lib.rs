@@ -33,13 +33,16 @@
 //!   code at all) — a categorically different signal than a command that ran and
 //!   reported a real failure (which R6 already handles, and must keep handling,
 //!   since a disclosed failing test is a legitimate finding, not a violation).
-//! - **R10 — search-contradicted zero claim.** [`Capability::before_finish`]
-//!   bounces a sentence that asserts zero/none of something a `text_search` or
-//!   `ast_search` THIS TURN actually found matches for — e.g. claiming "0
-//!   `.unwrap()` calls" right after a search for `unwrap(` returned hits. Only
-//!   fires on a direct contradiction against this turn's own tool result, never
-//!   on an unverified claim with no matching search to check it against (that
-//!   would be a much fuzzier, higher-false-positive check).
+//! - **R10 — search-contradicted count claim.** [`Capability::before_finish`]
+//!   bounces a sentence that claims a count, zero or nonzero, for a pattern
+//!   that a `text_search` or `ast_search` THIS TURN contradicts — e.g. "0
+//!   `.unwrap()` calls" right after a search for `unwrap(` returned hits, or
+//!   "12 matches" when it found 3. A search that stopped at its limit (its
+//!   result says `truncated`, or does not say) gives a floor, not a total: it
+//!   contradicts a smaller claim, never a larger one. Only fires on a direct
+//!   contradiction against this turn's own tool result, never on an unverified
+//!   claim with no matching search to check it against (that would be a much
+//!   fuzzier, higher-false-positive check).
 //! - **R11 — cited spilled content that was never read.** Oversized tool
 //!   results are spilled to disk with only a head+tail excerpt in context (see
 //!   `capabilities_core::spill`). [`Capability::before_finish`] bounces an

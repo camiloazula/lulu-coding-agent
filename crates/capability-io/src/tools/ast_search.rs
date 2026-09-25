@@ -48,6 +48,10 @@ pub enum AstZeroReason {
 pub struct AstSearchData {
     pub hits: Vec<AstSearchHit>,
     pub count: usize,
+    /// Whether the search stopped at its hit limit, so `count` is a floor
+    /// rather than the total. Always present: a checker such as grounding's
+    /// count claim test needs to know the count is complete.
+    pub truncated: bool,
     pub files_scanned: usize,
     /// The language searched and the resolved root — echoed so a zero-hit
     /// result carries the inputs that actually decided it.
@@ -97,19 +101,21 @@ pub fn run_ast_search(
         Ok(r) => r,
         Err(e) => return ToolResponse::error("ast_search path error", e),
     };
+    let limit = limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS);
     let opts = SearchOptions {
         text_budget: 256,
-        limit: Some(limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS)),
+        limit: Some(limit),
         ..SearchOptions::default()
     };
     let outcome = search(&query, &root, &opts);
-    format_hits_json(&outcome, &root, language_str)
+    format_hits_json(&outcome, &root, language_str, limit)
 }
 
 fn format_hits_json(
     outcome: &SearchOutcome,
     root: &Path,
     language: &str,
+    limit: usize,
 ) -> ToolResponse<AstSearchData> {
     // Cache the first-`#[cfg(test)]` line per file so a file is read at most
     // once across all its hits (rule 3 of the shared test-context check).
@@ -139,10 +145,14 @@ fn format_hits_json(
     });
 
     let count = hits.len();
+    // The same rule as `text_search`: a search that filled its limit may have
+    // stopped early, so its count is only a floor.
+    let truncated = count >= limit;
     let summary = format!("{count} hit(s) across {} file(s)", outcome.files_scanned);
     let data = AstSearchData {
         hits,
         count,
+        truncated,
         files_scanned: outcome.files_scanned,
         language: language.to_string(),
         scanned_root: root.to_string_lossy().into_owned(),
@@ -231,6 +241,38 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
         }
     }
 
+    /// A search that stops at its limit says so, so a checker (grounding's
+    /// count claim test) never takes the capped count for the total; one that
+    /// ends early says it is complete. The field is always serialized.
+    #[test]
+    fn a_search_stopped_at_its_limit_is_marked_truncated() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("fixture.rs"),
+            "fn one() {}\nfn two() {}\nfn three() {}\n",
+        )
+        .unwrap();
+        let workspace = vec![tmp.path().to_path_buf()];
+        let data = |limit: Option<usize>| -> Value {
+            let out = run_ast_search(&workspace, "fn $NAME() {}", "rust", None, limit).to_json();
+            let parsed: Value = serde_json::from_str(&out).unwrap();
+            parsed["data"].clone()
+        };
+
+        let capped = data(Some(2));
+        assert_eq!(capped["count"], json!(2), "{capped}");
+        assert_eq!(capped["truncated"], json!(true), "{capped}");
+
+        let whole = data(None);
+        assert_eq!(whole["count"], json!(3), "{whole}");
+        assert_eq!(whole["truncated"], json!(false), "{whole}");
+
+        let none = run_ast_search(&workspace, "struct $NAME;", "rust", None, None).to_json();
+        let none: Value = serde_json::from_str(&none).unwrap();
+        assert_eq!(none["data"]["count"], json!(0), "{none}");
+        assert_eq!(none["data"]["truncated"], json!(false), "{none}");
+    }
+
     #[test]
     fn hits_are_annotated_with_in_test() {
         // Two hits over this crate's own `src/format.rs` (which has a
@@ -257,7 +299,7 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             hits: vec![hit(rel, cfg + 1), hit(rel, 1), hit("tests/it.rs", 1)],
             files_scanned: 2,
         };
-        let out = format_hits_json(&outcome, root, "rust").to_json();
+        let out = format_hits_json(&outcome, root, "rust", DEFAULT_HITS).to_json();
         let parsed: Value = serde_json::from_str(&out).unwrap();
         let hits = parsed["data"]["hits"].as_array().unwrap();
         assert_eq!(
@@ -286,7 +328,7 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             hits: Vec::new(),
             files_scanned: 7,
         };
-        let out = format_hits_json(&outcome, Path::new("/ws"), "rust").to_json();
+        let out = format_hits_json(&outcome, Path::new("/ws"), "rust", DEFAULT_HITS).to_json();
         let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
         let data = env.data.expect("ok envelope carries data");
         assert_eq!(data.count, 0);
@@ -315,7 +357,7 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             hits: Vec::new(),
             files_scanned: 0,
         };
-        let out = format_hits_json(&outcome, Path::new("/ws"), "python").to_json();
+        let out = format_hits_json(&outcome, Path::new("/ws"), "python", DEFAULT_HITS).to_json();
         let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
         let data = env.data.expect("ok envelope carries data");
         assert_eq!(data.language, "python");

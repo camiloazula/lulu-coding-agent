@@ -40,11 +40,21 @@ const OUTPUT_RESERVE_FRACTION: f64 = 0.20;
 const OUTPUT_RESERVE_MIN_TOKENS: usize = 512;
 
 /// Fraction of the window the injected project guide may take, so a larger
-/// model reads more of a long guide while a small one keeps its room.
-const GUIDE_FRACTION: f64 = 0.0625;
+/// model reads more of a long guide while a small one keeps its room. At a
+/// 32k-token window this is ~19.6 KB: a pointer guide plus a ~16 KB guide it
+/// names, with room to spare for the framing around both.
+const GUIDE_FRACTION: f64 = 0.15;
 
-/// The guide cap never drops below this, including for an unknown window.
+/// The guide cap never drops below this for a known window.
 const GUIDE_FLOOR_BYTES: usize = 4096;
+
+/// The guide cap for an unknown window (`0`). An unknown window is common for
+/// a local server that does not report one, and it is not a small window:
+/// `Model::context_window_tokens` tells callers not to enforce a guessed
+/// limit, so the guide is not squeezed to the floor either. It gets a fixed
+/// allowance that holds a whole ordinary guide (~8k tokens at the estimator's
+/// ratio), which even a modest local window can afford.
+const GUIDE_UNKNOWN_BYTES: usize = 32 * 1024;
 
 /// Placeholder swapped in for a shed tool-result body that was NOT spilled
 /// to disk — re-running the tool is the only recovery. A body that carries
@@ -141,8 +151,13 @@ impl BudgetLadder {
 
     /// Bytes of project guide injected per request: `GUIDE_FRACTION` of the
     /// window at the estimator's char/token ratio, never below
-    /// `GUIDE_FLOOR_BYTES`. An unknown window (`0`) gets the floor.
+    /// `GUIDE_FLOOR_BYTES`. An unknown window (`0`) gets
+    /// `GUIDE_UNKNOWN_BYTES`. The cap covers the guide text, truncation marker
+    /// included; the few lines of framing around each guide are outside it.
     pub fn guide_bytes(self) -> usize {
+        if !self.is_bounded() {
+            return GUIDE_UNKNOWN_BYTES;
+        }
         let scaled = (self.window.saturating_mul(estimate::CHARS_PER_TOKEN) as f64 * GUIDE_FRACTION)
             as usize;
         scaled.max(GUIDE_FLOOR_BYTES)
@@ -291,10 +306,16 @@ mod tests {
 
     #[test]
     fn guide_bytes_scale_with_the_window_above_a_floor() {
-        assert_eq!(BudgetLadder::new(0).guide_bytes(), 4096);
-        assert_eq!(BudgetLadder::new(8_000).guide_bytes(), 4096);
-        assert_eq!(BudgetLadder::new(32_768).guide_bytes(), 8192);
-        assert_eq!(BudgetLadder::new(200_000).guide_bytes(), 50_000);
+        // Unknown window: a fixed allowance, not the floor, so a local model
+        // whose window was never discovered still reads a whole guide.
+        assert_eq!(BudgetLadder::new(0).guide_bytes(), 32 * 1024);
+        // A tiny window bottoms out at the floor.
+        assert_eq!(BudgetLadder::new(1_000).guide_bytes(), 4096);
+        assert_eq!(BudgetLadder::new(8_000).guide_bytes(), 4800);
+        // 32k tokens: enough for this repository's pointer, its whole
+        // GUIDELINES.md (~15.8 KB), and the framing around both.
+        assert_eq!(BudgetLadder::new(32_768).guide_bytes(), 19_660);
+        assert_eq!(BudgetLadder::new(200_000).guide_bytes(), 120_000);
     }
 
     #[test]
