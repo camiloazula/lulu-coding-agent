@@ -247,6 +247,9 @@ just coverage   # line coverage with the floor CI enforces
 just screenshots # regenerate docs/tour.gif and the stills from the headless UI tests
 ```
 
+`just deny` and `just coverage` need a few extra tools; the install
+commands are in [CONTRIBUTING.md](CONTRIBUTING.md#building-and-testing).
+
 Architecture and conventions are in [GUIDELINES.md](GUIDELINES.md); how to
 contribute is in [CONTRIBUTING.md](CONTRIBUTING.md); how to report a
 vulnerability is in [SECURITY.md](SECURITY.md).

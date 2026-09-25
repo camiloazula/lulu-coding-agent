@@ -123,11 +123,11 @@ mod tests {
         assert_eq!(effective_timeout(Some(5)), Duration::from_secs(5));
         assert_eq!(
             effective_timeout(Some(MAX_BASH_TIMEOUT_SECS)),
-            Duration::from_secs(600)
+            Duration::from_mins(10)
         );
         // A model asking for an hour, or for u32::MAX, gets the ceiling.
-        assert_eq!(effective_timeout(Some(3_600)), Duration::from_secs(600));
-        assert_eq!(effective_timeout(Some(u32::MAX)), Duration::from_secs(600));
+        assert_eq!(effective_timeout(Some(3_600)), Duration::from_mins(10));
+        assert_eq!(effective_timeout(Some(u32::MAX)), Duration::from_mins(10));
     }
 
     #[test]
