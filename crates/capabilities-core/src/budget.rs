@@ -39,6 +39,13 @@ const OUTPUT_RESERVE_FRACTION: f64 = 0.20;
 /// Minimum output reserve kept out of post-hook request input budget.
 const OUTPUT_RESERVE_MIN_TOKENS: usize = 512;
 
+/// Fraction of the window the injected project guide may take, so a larger
+/// model reads more of a long guide while a small one keeps its room.
+const GUIDE_FRACTION: f64 = 0.0625;
+
+/// The guide cap never drops below this, including for an unknown window.
+const GUIDE_FLOOR_BYTES: usize = 4096;
+
 /// Placeholder swapped in for a shed tool-result body that was NOT spilled
 /// to disk — re-running the tool is the only recovery. A body that carries
 /// an offload marker gets `shed_stub_for`'s path-preserving stub instead:
@@ -130,6 +137,15 @@ impl BudgetLadder {
 
     pub fn is_bounded(self) -> bool {
         self.window != 0
+    }
+
+    /// Bytes of project guide injected per request: `GUIDE_FRACTION` of the
+    /// window at the estimator's char/token ratio, never below
+    /// `GUIDE_FLOOR_BYTES`. An unknown window (`0`) gets the floor.
+    pub fn guide_bytes(self) -> usize {
+        let scaled = (self.window.saturating_mul(estimate::CHARS_PER_TOKEN) as f64 * GUIDE_FRACTION)
+            as usize;
+        scaled.max(GUIDE_FLOOR_BYTES)
     }
 }
 
@@ -271,6 +287,14 @@ mod tests {
         assert!(
             matches!(&h[2].parts[0], Part::ToolResult { content, .. } if content.len() == 5000)
         );
+    }
+
+    #[test]
+    fn guide_bytes_scale_with_the_window_above_a_floor() {
+        assert_eq!(BudgetLadder::new(0).guide_bytes(), 4096);
+        assert_eq!(BudgetLadder::new(8_000).guide_bytes(), 4096);
+        assert_eq!(BudgetLadder::new(32_768).guide_bytes(), 8192);
+        assert_eq!(BudgetLadder::new(200_000).guide_bytes(), 50_000);
     }
 
     #[test]

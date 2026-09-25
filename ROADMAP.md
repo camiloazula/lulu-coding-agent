@@ -268,13 +268,24 @@ Size: S under a day, M a few days, L about a week, each including tests.
 
 ### Phase 5. The harness for weak models
 
-- [ ] **PR 10. Guide injection that works.** (S)
+- [x] **PR 10. Guide injection that works.** (S)
   When the guide file is short and names another markdown file in the
   workspace root, follow one hop and inject that file. Scale the cap with the
   model's context window, floor 4 KB. Add a ten-line architecture summary to
   this repository's `CLAUDE.md` and `AGENTS.md` above the pointer.
   *Accept:* a test with a pointer guide sees the target's content; on this
   repo the injected block contains the word "compaction".
+  *As built:* a guide of at most 2 KB is a pointer; the first bare `*.md`
+  name it mentions (other than itself) that reads from the workspace root,
+  through `workspace_fs`, is followed. Both are injected, each in its own
+  framed section: the pointer keeps the summary, the target follows. The cap
+  is `BudgetLadder::guide_bytes` (1/16 of the window at the estimator's
+  4 chars per token, floor 4 KB, no ceiling), applied per request from
+  `CapabilityContext::context_window`; `configure` now stores guides whole.
+  The pointer is capped first and the target gets the rest. `model`'s
+  `CHARS_PER_TOKEN` became public for the conversion.
+  `a_pointer_guide_injects_the_file_it_names` and
+  `this_repository_injects_its_guidelines` are the acceptance tests.
 
 - [ ] **PR 11. Bad-model suite and dogfood gate.** (M)
   A scripted-model test suite covering: identical calls with varied

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use capabilities_core::budget::BudgetLadder;
 use capabilities_core::{Capability, CapabilityContext, RequestEdit};
 
 use crate::context::{discover_project_context, render_context};
@@ -40,7 +41,8 @@ impl Capability for WorkspaceContextCapability {
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
         let project = self.state.project();
-        let block = render_context(&workspace_dirs, &project).await;
+        let guide_bytes = BudgetLadder::new(ctx.context_window).guide_bytes();
+        let block = render_context(&workspace_dirs, &project, guide_bytes).await;
         edit.append_tail_context(&block);
     }
 }

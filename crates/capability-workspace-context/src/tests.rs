@@ -1,14 +1,36 @@
 use capabilities_core::Capability;
 
-use crate::context::{parse_head, render_context, truncate_guide, GUIDE_MAX_BYTES};
+use std::path::{Path, PathBuf};
+
+use capabilities_core::budget::BudgetLadder;
+
+use crate::context::{
+    discover_project_context, parse_head, render_context, truncate_guide, POINTER_MAX_BYTES,
+};
 use crate::state::ProjectContext;
 use crate::WorkspaceContextCapability;
 
 const TEST_GUIDE_FILE: &str = "AGENTS.md";
 
+/// The guide cap for an unknown window: the floor.
+fn floor_bytes() -> usize {
+    BudgetLadder::new(0).guide_bytes()
+}
+
+/// Render the block `configure` would produce for `root` under `profile`.
+async fn rendered_block(
+    root: &Path,
+    profile: capability_profile::Profile,
+    window: usize,
+) -> String {
+    let dirs = [root.to_path_buf()];
+    let project = discover_project_context(&dirs, None, profile);
+    render_context(&dirs, &project, BudgetLadder::new(window).guide_bytes()).await
+}
+
 #[tokio::test]
 async fn context_block_has_date_header() {
-    let block = render_context(&[], &ProjectContext::default()).await;
+    let block = render_context(&[], &ProjectContext::default(), floor_bytes()).await;
     assert!(block.starts_with("# Workspace context"));
     assert!(block.contains("- Today's date: "));
     // The date is YYYY-MM-DD (10 chars after the label).
@@ -46,7 +68,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
     );
     cap.configure(&config::Config::default());
     let first_project = cap.state.project();
-    let first = render_context(&[one.path().to_path_buf()], &first_project).await;
+    let first = render_context(&[one.path().to_path_buf()], &first_project, floor_bytes()).await;
     assert!(first.contains("guide-one"));
 
     cap.bind_resources(
@@ -55,7 +77,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
     );
     cap.configure(&config::Config::default());
     let second_project = cap.state.project();
-    let second = render_context(&[two.path().to_path_buf()], &second_project).await;
+    let second = render_context(&[two.path().to_path_buf()], &second_project, floor_bytes()).await;
     assert!(second.contains("guide-two"));
     assert!(
         !second.contains("guide-one"),
@@ -67,13 +89,13 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
 fn truncate_guide_caps_on_line_boundary() {
     // A short guide is returned verbatim.
     let short = "# Project\nLocal coding agent conventions.";
-    assert_eq!(truncate_guide(short), short);
+    assert_eq!(truncate_guide(short, 4096), short);
     // An over-long guide is cut on a line boundary with a marker, and never
     // exceeds the cap by more than the marker.
-    let long = "line\n".repeat(2000); // ~10 KB, well over GUIDE_MAX_BYTES
-    let out = truncate_guide(&long);
+    let long = "line\n".repeat(2000); // ~10 KB, well over the cap
+    let out = truncate_guide(&long, 4096);
     assert!(out.ends_with("… (truncated)"));
-    assert!(out.len() <= GUIDE_MAX_BYTES + "… (truncated)".len() + 1);
+    assert!(out.len() <= 4096 + "… (truncated)".len() + 1);
     assert!(out.lines().all(|l| l == "line" || l.starts_with('…')));
 }
 
@@ -112,8 +134,9 @@ async fn the_project_guide_is_framed_as_workspace_content() {
     let project = ProjectContext {
         summary: None,
         guide: Some(guide.clone()),
+        linked: None,
     };
-    let block = render_context(&[], &project).await;
+    let block = render_context(&[], &project, floor_bytes()).await;
 
     let framed = frame_guide(&guide);
     assert!(block.contains(&framed), "{block}");
@@ -131,10 +154,147 @@ async fn the_project_guide_is_framed_as_workspace_content() {
     );
     assert!(framed.ends_with("--- end CLAUDE.md ---"));
     // Framing never lifts the body cap: an over-long guide is still cut.
-    let long = ProjectGuide {
-        file: "AGENTS.md".to_string(),
-        body: truncate_guide(&"line\n".repeat(2000)),
+    let long = ProjectContext {
+        summary: None,
+        guide: Some(ProjectGuide {
+            file: "AGENTS.md".to_string(),
+            body: "line\n".repeat(2000),
+        }),
+        linked: None,
     };
-    assert!(long.body.len() <= GUIDE_MAX_BYTES + "… (truncated)".len() + 1);
-    assert!(frame_guide(&long).contains("… (truncated)\n--- end AGENTS.md ---"));
+    let block = render_context(&[], &long, floor_bytes()).await;
+    assert!(
+        block.contains("… (truncated)\n--- end AGENTS.md ---"),
+        "{block}"
+    );
+}
+
+#[tokio::test]
+async fn a_pointer_guide_injects_the_file_it_names() {
+    let ws = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        ws.path().join("CLAUDE.md"),
+        "# CLAUDE.md\n\nProject instructions are centralized in `TARGET.md`.",
+    )
+    .unwrap();
+    std::fs::write(ws.path().join("TARGET.md"), "Target conventions: tabs.").unwrap();
+
+    let block = rendered_block(ws.path(), capability_profile::Profile::Claude, 0).await;
+
+    // The pointer keeps its own section, and the target follows in its own.
+    assert!(block.contains("--- begin CLAUDE.md ---"), "{block}");
+    let begin = block.find("--- begin TARGET.md ---\n").unwrap();
+    let end = block.find("\n--- end TARGET.md ---").unwrap();
+    assert_eq!(
+        &block[begin + "--- begin TARGET.md ---\n".len()..end],
+        "Target conventions: tabs."
+    );
+    assert!(block.contains("# Project conventions from TARGET.md"));
+    assert!(block.find("--- end CLAUDE.md ---").unwrap() < begin);
+}
+
+#[test]
+fn linked_guide_names_are_bare_markdown_files_in_order() {
+    use crate::context::linked_guide_names;
+
+    let body = "# CLAUDE.md\nSee `GUIDELINES.md`, [the plan](ROADMAP.md) and docs/DEEP.md.\n\
+                Also GUIDELINES.md again, notes.txt, and README.md.";
+    assert_eq!(
+        linked_guide_names(body, "CLAUDE.md"),
+        ["GUIDELINES.md", "ROADMAP.md", "README.md"]
+    );
+    assert!(linked_guide_names("Nothing to follow here.", "CLAUDE.md").is_empty());
+}
+
+#[tokio::test]
+async fn a_missing_link_falls_through_to_the_next_one() {
+    let ws = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        ws.path().join("AGENTS.md"),
+        "See `MISSING.md`, then `REAL.md`.",
+    )
+    .unwrap();
+    std::fs::write(ws.path().join("REAL.md"), "real guide").unwrap();
+
+    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    assert!(
+        block.contains("--- begin REAL.md ---\nreal guide\n"),
+        "{block}"
+    );
+    assert!(!block.contains("MISSING.md ---"));
+}
+
+#[tokio::test]
+async fn only_a_short_guide_is_followed_and_only_one_hop() {
+    let ws = tempfile::TempDir::new().unwrap();
+    std::fs::write(ws.path().join("TARGET.md"), "See `SECOND.md`.").unwrap();
+    std::fs::write(ws.path().join("SECOND.md"), "second hop").unwrap();
+
+    // A long guide is the conventions themselves: its links are not followed.
+    let long = format!("{}\nSee `TARGET.md`.", "x".repeat(POINTER_MAX_BYTES));
+    std::fs::write(ws.path().join("AGENTS.md"), long).unwrap();
+    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    assert!(!block.contains("begin TARGET.md"), "{block}");
+
+    // A pointer is followed once; the target's own link is not.
+    std::fs::write(ws.path().join("AGENTS.md"), "See `TARGET.md`.").unwrap();
+    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    assert!(block.contains("--- begin TARGET.md ---"), "{block}");
+    assert!(!block.contains("second hop"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_link_target_is_not_followed() {
+    let ws = tempfile::TempDir::new().unwrap();
+    let outside = tempfile::TempDir::new().unwrap();
+    std::fs::write(outside.path().join("SECRET.md"), "outside the workspace").unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("SECRET.md"),
+        ws.path().join("TARGET.md"),
+    )
+    .unwrap();
+    std::fs::write(ws.path().join("AGENTS.md"), "See `TARGET.md`.").unwrap();
+
+    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    assert!(!block.contains("outside the workspace"), "{block}");
+    assert!(!block.contains("begin TARGET.md"));
+}
+
+#[tokio::test]
+async fn the_guide_cap_scales_with_the_model_window() {
+    let ws = tempfile::TempDir::new().unwrap();
+    std::fs::write(ws.path().join("AGENTS.md"), "See `TARGET.md`.").unwrap();
+    let target = "rule\n".repeat(4000); // 20 KB
+    std::fs::write(ws.path().join("TARGET.md"), &target).unwrap();
+
+    // Unknown window: the floor, so the target is cut.
+    let small = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    assert!(
+        small.contains("… (truncated)\n--- end TARGET.md ---"),
+        "{small}"
+    );
+    assert!(small.len() < floor_bytes() * 2);
+
+    // A 200k-token window has room for all of it.
+    let large = rendered_block(ws.path(), capability_profile::Profile::Agents, 200_000).await;
+    assert!(!large.contains("… (truncated)"));
+    assert!(large.contains(target.trim()));
+}
+
+/// This repository's guides are pointers to its guidelines. Whichever profile
+/// is active, the model sees the architecture, compaction included, even at
+/// the floor.
+#[tokio::test]
+async fn this_repository_injects_its_guidelines() {
+    let root: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
+    let root = root.canonicalize().unwrap();
+    for profile in [
+        capability_profile::Profile::Claude,
+        capability_profile::Profile::Agents,
+    ] {
+        let block = rendered_block(&root, profile, 0).await;
+        assert!(block.contains("--- begin GUIDELINES.md ---"), "{block}");
+        assert!(block.contains("compaction"), "{block}");
+    }
 }
