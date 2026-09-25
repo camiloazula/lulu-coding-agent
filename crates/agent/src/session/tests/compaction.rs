@@ -10,9 +10,9 @@ use super::*;
 // --- Test maintainer doubles ------------------------------------------------
 //
 // Each exercises one branch of `run_history_maintenance` without a real model
-// call. The engine owns neither compaction policy nor the conversation, so
+// call. The agent owns neither compaction policy nor the conversation, so
 // these doubles stand in for the capability's decisions (Replaced / Unchanged
-// / Failed / slow-and-cancellable) and let us assert the engine's part: the
+// / Failed / slow-and-cancellable) and let us assert the agent's part: the
 // context it hands over, event emission, and cancel/shutdown responsiveness.
 
 /// Rewrites the stored conversation to its first two messages, as a real
@@ -114,7 +114,7 @@ impl Capability for BlockingCap {
     }
 }
 
-/// Records the context the engine built, then declines — proves the engine
+/// Records the context the agent built, then declines — proves the agent
 /// hands the maintainer the run state its policy and store access need.
 #[derive(Clone)]
 struct Captured {
@@ -165,11 +165,11 @@ impl Capability for CapturingCap {
 
 const SESSION: &str = "20260925-compaction-store";
 
-/// A window-1 engine on a temp workspace whose session memory holds 8 short
+/// A window-1 agent on a temp workspace whose session memory holds 8 short
 /// messages under [`SESSION`], the id every pass names. The guard owns the directory, so it must live
 /// as long as the test.
 struct Fixture {
-    engine: Engine,
+    agent: Agent,
     store: Arc<dyn SessionMemory>,
     _workspace: WorkspaceGuard,
 }
@@ -208,29 +208,29 @@ async fn fixture(maintainer: Option<Arc<dyn Capability>>, with_memory: bool) -> 
         .save_transcript(SESSION, &seeded, "test-model", ".")
         .await
         .expect("seed the conversation");
-    let engine = test_engine_with_window_and_registry(1, Some(registry));
+    let agent = test_agent_with_window_and_registry(1, Some(registry));
     Fixture {
-        engine,
+        agent,
         store,
         _workspace: workspace,
     }
 }
 
 fn channels() -> (
-    mpsc::Sender<EngineOp>,
-    mpsc::Receiver<EngineOp>,
-    mpsc::Sender<EngineEvent>,
-    mpsc::Receiver<EngineEvent>,
+    mpsc::Sender<AgentOp>,
+    mpsc::Receiver<AgentOp>,
+    mpsc::Sender<AgentEvent>,
+    mpsc::Receiver<AgentEvent>,
 ) {
-    let (op_tx, op_rx) = mpsc::channel::<EngineOp>(8);
-    let (event_tx, event_rx) = mpsc::channel::<EngineEvent>(32);
+    let (op_tx, op_rx) = mpsc::channel::<AgentOp>(8);
+    let (event_tx, event_rx) = mpsc::channel::<AgentEvent>(32);
     (op_tx, op_rx, event_tx, event_rx)
 }
 
-fn saw_compacted(rx: &mut mpsc::Receiver<EngineEvent>) -> bool {
+fn saw_compacted(rx: &mut mpsc::Receiver<AgentEvent>) -> bool {
     let mut seen = false;
     while let Ok(ev) = rx.try_recv() {
-        if matches!(ev, EngineEvent::Compacted { .. }) {
+        if matches!(ev, AgentEvent::Compacted { .. }) {
             seen = true;
         }
     }
@@ -240,7 +240,7 @@ fn saw_compacted(rx: &mut mpsc::Receiver<EngineEvent>) -> bool {
 // --- Tests ------------------------------------------------------------------
 
 /// A `Replaced` from the maintainer is relayed: the store holds the rewrite
-/// (written by the maintainer, not the engine), and the engine emits
+/// (written by the maintainer, not the agent), and the agent emits
 /// `Compacted` plus a `ContextUsage` gauge refresh measured against the store.
 /// Same path for the auto and manual triggers, so we assert both.
 #[tokio::test]
@@ -253,7 +253,7 @@ async fn replaced_is_relayed_and_the_store_holds_the_rewrite() {
         let (_op_tx, mut op_rx, event_tx, mut event_rx) = channels();
 
         let outcome = fixture
-            .engine
+            .agent
             .run_history_maintenance(SESSION, trigger, &mut op_rx, &event_tx)
             .await;
 
@@ -273,8 +273,8 @@ async fn replaced_is_relayed_and_the_store_holds_the_rewrite() {
         let mut got_usage = false;
         while let Ok(ev) = event_rx.try_recv() {
             match ev {
-                EngineEvent::Compacted { .. } => got_compacted = true,
-                EngineEvent::ContextUsage { .. } => got_usage = true,
+                AgentEvent::Compacted { .. } => got_compacted = true,
+                AgentEvent::ContextUsage { .. } => got_usage = true,
                 _ => {}
             }
         }
@@ -294,7 +294,7 @@ async fn unavailable_without_capability() {
     let (_op_tx, mut op_rx, event_tx, mut event_rx) = channels();
 
     let outcome = fixture
-        .engine
+        .agent
         .run_history_maintenance(
             SESSION,
             HistoryMaintenanceTrigger::Manual,
@@ -309,7 +309,7 @@ async fn unavailable_without_capability() {
 }
 
 /// A maintainer with no session memory has no conversation to compact: the
-/// engine reports a failure naming the missing store instead of calling it.
+/// agent reports a failure naming the missing store instead of calling it.
 #[tokio::test]
 async fn without_session_memory_maintenance_fails_before_the_maintainer_runs() {
     let captured: Arc<Mutex<Option<Captured>>> = Arc::new(Mutex::new(None));
@@ -323,7 +323,7 @@ async fn without_session_memory_maintenance_fails_before_the_maintainer_runs() {
     let (_op_tx, mut op_rx, event_tx, mut event_rx) = channels();
 
     let outcome = fixture
-        .engine
+        .agent
         .run_history_maintenance(
             SESSION,
             HistoryMaintenanceTrigger::Manual,
@@ -354,7 +354,7 @@ async fn unchanged_leaves_history_and_emits_no_event() {
     let (_op_tx, mut op_rx, event_tx, mut event_rx) = channels();
 
     let outcome = fixture
-        .engine
+        .agent
         .run_history_maintenance(
             SESSION,
             HistoryMaintenanceTrigger::AutoAfterTurn,
@@ -368,7 +368,7 @@ async fn unchanged_leaves_history_and_emits_no_event() {
     assert!(!saw_compacted(&mut event_rx), "no Compacted event");
 }
 
-/// A maintainer `Failed` is passed through verbatim (the engine surfaces the
+/// A maintainer `Failed` is passed through verbatim (the agent surfaces the
 /// maintainer's own wording); history is untouched.
 #[tokio::test]
 async fn failed_passes_through_reason() {
@@ -376,7 +376,7 @@ async fn failed_passes_through_reason() {
     let (_op_tx, mut op_rx, event_tx, mut event_rx) = channels();
 
     let outcome = fixture
-        .engine
+        .agent
         .run_history_maintenance(
             SESSION,
             HistoryMaintenanceTrigger::Manual,
@@ -402,10 +402,10 @@ async fn cancel_leaves_history_untouched() {
 
     // Queue the Cancel first; the biased busy-loop polls ops before the future,
     // so the never-resolving maintainer is interrupted rather than awaited.
-    op_tx.send(EngineOp::Cancel).await.expect("send cancel op");
+    op_tx.send(AgentOp::Cancel).await.expect("send cancel op");
 
     let outcome = fixture
-        .engine
+        .agent
         .run_history_maintenance(
             SESSION,
             HistoryMaintenanceTrigger::AutoAfterTurn,
@@ -427,12 +427,12 @@ async fn shutdown_leaves_history_untouched() {
     let (op_tx, mut op_rx, event_tx, mut event_rx) = channels();
 
     op_tx
-        .send(EngineOp::Shutdown)
+        .send(AgentOp::Shutdown)
         .await
         .expect("send shutdown op");
 
     let outcome = fixture
-        .engine
+        .agent
         .run_history_maintenance(
             SESSION,
             HistoryMaintenanceTrigger::Manual,
@@ -446,12 +446,12 @@ async fn shutdown_leaves_history_untouched() {
     assert!(!saw_compacted(&mut event_rx), "no Compacted event");
 }
 
-/// The engine hands the maintainer the run state its policy needs — the
+/// The agent hands the maintainer the run state its policy needs — the
 /// trigger, the authoritative window, a request-shaped `used_tokens` measured
 /// against the store — plus the session id and the store itself, so the
-/// maintainer reads the conversation from memory rather than from the engine.
+/// maintainer reads the conversation from memory rather than from the agent.
 #[tokio::test]
-async fn engine_populates_maintenance_context() {
+async fn agent_populates_maintenance_context() {
     let captured: Arc<Mutex<Option<Captured>>> = Arc::new(Mutex::new(None));
     let mut fixture = fixture(
         Some(Arc::new(CapturingCap {
@@ -463,7 +463,7 @@ async fn engine_populates_maintenance_context() {
     let (_op_tx, mut op_rx, event_tx, _event_rx) = channels();
 
     let outcome = fixture
-        .engine
+        .agent
         .run_history_maintenance(
             SESSION,
             HistoryMaintenanceTrigger::AutoAfterTurn,
@@ -481,8 +481,8 @@ async fn engine_populates_maintenance_context() {
     assert_eq!(seen.trigger, HistoryMaintenanceTrigger::AutoAfterTurn);
     assert_eq!(&*seen.session_id, SESSION);
     assert_eq!(&*seen.model_label, "openai:test-model");
-    assert_eq!(seen.stored_messages, 8, "the store the engine hands over");
-    assert_eq!(seen.context_window, 1, "the engine's authoritative window");
+    assert_eq!(seen.stored_messages, 8, "the store the agent hands over");
+    assert_eq!(seen.context_window, 1, "the agent's authoritative window");
     assert!(
         seen.used_tokens > 0,
         "a request-shaped estimate of the 8 stored messages",

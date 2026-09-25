@@ -1,18 +1,18 @@
 //! Durable history-maintenance capability API.
 //!
 //! Compaction — rewriting the *durable* conversation when it grows too long —
-//! is owned by a capability, not the engine. A capability contributes a
+//! is owned by a capability, not the agent. A capability contributes a
 //! [`HistoryMaintainer`] via [`crate::Capability::history_maintainer`] (a
 //! typed-resource contributor, like [`crate::Capability::workspace_dirs`]);
-//! bundle assembly enforces a single contributor, which the engine triggers at
+//! bundle assembly enforces a single contributor, which the agent triggers at
 //! safe lifecycle points (manual `/compact`, and after a settled turn).
 //!
 //! Unlike [`crate::RequestEdit`] — which edits a throwaway per-request working
 //! copy and never the durable history — this API rewrites the authoritative
 //! conversation. That conversation lives in one place: the session-memory
 //! store ([`crate::SessionMemory`]). The maintainer reads the transcript from
-//! that store, rewrites it, and saves it back; the engine holds no copy. The
-//! engine only builds the [`HistoryMaintenanceContext`], keeps cancel/shutdown
+//! that store, rewrites it, and saves it back; the agent holds no copy. The
+//! agent only builds the [`HistoryMaintenanceContext`], keeps cancel/shutdown
 //! responsive while the pass runs, and relays the outcome to frontends. Every
 //! *policy* decision lives in the maintainer:
 //!
@@ -50,15 +50,15 @@ pub enum HistoryMaintenanceTrigger {
     // request-only shaping already goes through `before_request`/`RequestEdit`.
 }
 
-/// Run state the engine hands a [`HistoryMaintainer`]. It carries everything a
+/// Run state the agent hands a [`HistoryMaintainer`]. It carries everything a
 /// maintainer needs to decide and perform a pass without reaching into the
-/// engine: what triggered it, which session to maintain and the store that
+/// agent: what triggered it, which session to maintain and the store that
 /// holds it, the model (for summarization), the authoritative context window,
-/// and the engine's request-shaped estimate of current usage (the `/context`
+/// and the agent's request-shaped estimate of current usage (the `/context`
 /// gauge's `used_tokens`), against which an auto-threshold is measured.
 ///
 /// Every field is owned, so the maintenance future borrows this context and
-/// never the engine.
+/// never the agent.
 pub struct HistoryMaintenanceContext {
     /// What prompted this pass.
     pub trigger: HistoryMaintenanceTrigger,
@@ -76,12 +76,12 @@ pub struct HistoryMaintenanceContext {
     /// The active model — used for LLM summarization. Supplied per call so the
     /// maintainer holds no model and needs no rebuild on a `/model` swap.
     pub model: Arc<dyn Model>,
-    /// The effective context window (tokens) the engine budgets against — the
+    /// The effective context window (tokens) the agent budgets against — the
     /// model's window, already incorporating any per-model `context_window`
     /// config. `0` when unbounded/unknown; the maintainer must treat that as
     /// "no auto-threshold" (never fire on an unbounded window).
     pub context_window: usize,
-    /// The engine's request-shaped estimate of what the next turn will consume
+    /// The agent's request-shaped estimate of what the next turn will consume
     /// (carried history + system prompt + tool schemas) — the same number the
     /// `/context` gauge shows. An [`HistoryMaintenanceTrigger::AutoAfterTurn`]
     /// threshold is measured against this, not against the raw history size.
@@ -103,7 +103,7 @@ pub enum HistoryMaintenanceOutcome {
     /// pairing, the recent tail).
     Replaced { before: usize, after: usize },
     /// This capability cannot perform maintenance right now (e.g. disabled by
-    /// config). Distinct from [`Self::Unchanged`] so the engine can tell
+    /// config). Distinct from [`Self::Unchanged`] so the agent can tell
     /// "declined to act" from "nothing to do".
     Unavailable,
     /// A pass was attempted but failed, or produced an unacceptable result; the
@@ -114,18 +114,18 @@ pub enum HistoryMaintenanceOutcome {
 /// A durable history-maintenance strategy contributed by a capability. Owns all
 /// compaction policy — the auto-threshold, whether a result is acceptable, the
 /// wording of a failure, and no-op behavior — and the read-modify-write against
-/// the session-memory store. The engine drives it multiplexed against its
+/// the session-memory store. The agent drives it multiplexed against its
 /// control ops (so a long summarization stays cancellable) and relays the
 /// outcome.
 ///
-/// Lives in `capabilities-core`, not the engine, so both the engine and the
+/// Lives in `capabilities-core`, not `agent`, so both the agent and the
 /// compaction capability can name it without a dependency cycle.
 #[async_trait]
 pub trait HistoryMaintainer: Send + Sync {
     /// Decide and perform a maintenance pass over the conversation saved under
     /// `ctx.session_id` in `ctx.memory`. A pass that is accepted saves the
     /// rewrite to the store before returning
-    /// [`HistoryMaintenanceOutcome::Replaced`]. The engine may drop this future
+    /// [`HistoryMaintenanceOutcome::Replaced`]. The agent may drop this future
     /// on cancel or shutdown, so an implementation must never leave a partly
     /// written transcript: save once, with the store's atomic replace.
     async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome;

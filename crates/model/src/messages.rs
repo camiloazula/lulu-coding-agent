@@ -12,7 +12,7 @@ pub enum Role {
 
 /// `Text`/`Thinking`/`ToolResult`/`Image` payloads are `Arc<str>`, not
 /// `String`: a `Message`/`Part` history gets cloned several times per turn
-/// (compaction snapshots, context-usage estimation, the engine→agent turn
+/// (compaction snapshots, context-usage estimation, the session layer→runner turn
 /// handoff), and an `Arc<str>` clone is a refcount bump instead of a
 /// byte-for-byte copy. Wire format is unaffected — `Arc<str>` (de)serializes
 /// identically to `String` (the `rc` `serde` feature is enabled workspace-wide
@@ -124,7 +124,7 @@ impl Message {
     /// `text` always leads; an empty `text` with images present yields an
     /// image-only message (no empty text part, which some vision providers
     /// reject) — the single source of truth for both the model-facing message
-    /// (agent) and the persisted transcript (engine).
+    /// (the run loop) and the persisted transcript (the conversation layer).
     pub fn user_with_images(text: impl Into<String>, images: Vec<Part>) -> Self {
         let text = text.into();
         let mut parts = Vec::with_capacity(1 + images.len());

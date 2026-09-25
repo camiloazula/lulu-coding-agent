@@ -200,7 +200,7 @@ impl App {
     /// buffer in place of the raw path. Returns `None` when the paste isn't a
     /// lone image (the caller then inserts it as ordinary text). Decoding lives
     /// in `capabilities_core::attach::load_dropped_image` — the single source of
-    /// truth for "path string -> `Part::Image`", shared with the engine's
+    /// truth for "path string -> `Part::Image`", shared with the agent's
     /// `@`-expansion rather than reached for through the orchestrator crate.
     pub(crate) fn try_attach_dropped_image(&mut self, pasted: &str) -> Option<String> {
         let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));

@@ -1,10 +1,10 @@
 //! Headless slash-command execution — the non-TUI sibling of the CLI's
 //! interactive dispatch. A frontend without a terminal (e.g. the ACP adapter)
-//! lists commands via [`Engine::slash_command_list`] and runs one via
-//! [`Engine::run_slash`], which returns display TEXT (or an error) instead of
+//! lists commands via [`Agent::slash_command_list`] and runs one via
+//! [`Agent::run_slash`], which returns display TEXT (or an error) instead of
 //! driving `App` panels. The CLI's own dispatch is untouched: interactive
 //! commands (model picker, capability toggles, …) stay in the TUI; this path
-//! only covers what has a meaningful headless form — the engine's built-in
+//! only covers what has a meaningful headless form — the agent's built-in
 //! verbs plus every capability verb, routed through the bundle.
 
 use std::collections::HashSet;
@@ -12,12 +12,12 @@ use std::collections::HashSet;
 use capabilities_core::{HistoryMaintenanceTrigger, SlashCmd, SlashCommandSpec, SlashOutcome};
 use tokio::sync::mpsc;
 
-use crate::{events::EngineEvent, ops::EngineOp};
+use super::{events::AgentEvent, ops::AgentOp};
 
-use super::{support::CompactOutcome, Engine};
+use super::{support::CompactOutcome, Agent};
 
-/// Engine-owned headless verbs. Kept as one table so
-/// [`Engine::slash_command_list`] and [`Engine::run_slash`] can't drift.
+/// Agent-owned headless verbs. Kept as one table so
+/// [`Agent::slash_command_list`] and [`Agent::run_slash`] can't drift.
 const BUILTINS: &[SlashCmd] = &[
     SlashCmd {
         name: "compact",
@@ -56,8 +56,8 @@ const BUILTINS: &[SlashCmd] = &[
     },
 ];
 
-impl Engine {
-    /// The slash commands a headless frontend can run: the engine built-ins
+impl Agent {
+    /// The slash commands a headless frontend can run: the agent built-ins
     /// plus every loaded capability's contributed commands.
     pub(super) fn slash_command_list(&self) -> Vec<SlashCommandSpec> {
         let mut out = Vec::new();
@@ -85,8 +85,8 @@ impl Engine {
         session_id: &str,
         verb: &str,
         arg: &str,
-        op_rx: &mut mpsc::Receiver<EngineOp>,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &mpsc::Sender<AgentEvent>,
     ) -> Result<SlashOutcome, String> {
         let verb = verb.trim().trim_start_matches('/').to_lowercase();
         let canonical = BUILTINS
@@ -132,7 +132,7 @@ impl Engine {
                 // the session boundary.
                 self.bundle.clear_session(session_id).await?;
                 self.bundle.reset_session().await;
-                let _ = event_tx.send(EngineEvent::SessionCleared).await;
+                let _ = event_tx.send(AgentEvent::SessionCleared).await;
                 "Conversation history cleared.".to_string()
             }
             "help" => self

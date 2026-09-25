@@ -8,9 +8,9 @@ use capabilities_core::{history, ToolIdentity};
 use model::Usage;
 
 use super::lifecycle::append_history_event;
-use super::{Agent, AgentEvent};
+use super::{RunEvent, Runner};
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -31,7 +31,7 @@ where
         name: &str,
         args: &serde_json::Value,
         mut result: String,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
         run_id: &str,
         freshness_basis: capabilities_core::spill::FreshnessBasis,
     ) -> (String, u64) {
@@ -78,7 +78,7 @@ where
             tracing::Span::current().record("tool.result", body.as_str());
         }
         let _ = tx
-            .send(AgentEvent::ToolEnd {
+            .send(RunEvent::ToolEnd {
                 call_id: call_id.to_string(),
                 result: display_envelope(&result),
             })

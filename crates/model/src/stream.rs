@@ -19,7 +19,7 @@ pub struct Usage {
 }
 
 /// Raw provider-level event emitted during streaming. Higher-level
-/// `AgentEvent` (turn-aware events from the agent run-loop) lives in
+/// `RunEvent` (turn-aware events from the agent run-loop) lives in
 /// the `agent` crate.
 #[derive(Debug, Clone)]
 pub enum StreamEvent {

@@ -100,7 +100,7 @@ impl Capability for McpCapability {
         // Publish the configured servers immediately and discover their
         // inventory in the background. A rebuild with unchanged config keeps
         // the completed inventory; `/mcp` reload explicitly waits for a fresh
-        // discovery before asking the engine to rebuild again.
+        // discovery before asking the agent to rebuild again.
         configure_mcp_state(&global, self.manager.clone(), self.state.clone(), false);
     }
 

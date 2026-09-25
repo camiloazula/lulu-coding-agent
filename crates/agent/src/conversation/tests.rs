@@ -4,7 +4,7 @@ use capabilities_core::{Capability, SessionMemory};
 use model::{ModelRef, Provider};
 
 use super::*;
-use crate::Agent;
+use crate::Runner;
 
 /// Answers every request with one fixed text.
 struct TextModel {
@@ -63,7 +63,7 @@ fn fixture(text: &str, context_window: usize, extra: Vec<Arc<dyn Capability>>) -
     let mut capabilities: Vec<Arc<dyn Capability>> = vec![memory];
     capabilities.extend(extra);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(TextModel {
                 text: text.to_string(),
                 context_window,

@@ -238,7 +238,7 @@ Size: S under a day, M a few days, L about a week, each including tests.
   under `crates/engine/src` minus `tests.rs` files and `tests/`
   directories), 2,086 without inline test modules.
 
-- [ ] **PR 9. Merge and rename.** (L)
+- [x] **PR 9. Merge and rename.** (L)
   Fold the slimmed engine into the `agent` crate as its session layer. The
   public type frontends talk to is `agent::Agent` (ops in, events out). The
   inner turn loop's `Agent<D, O>` becomes `Runner<D, O>`; `AgentEvent`
@@ -248,6 +248,23 @@ Size: S under a day, M a few days, L about a week, each including tests.
   *Accept:* `cargo metadata` shows `lulu -> agent` and `acp -> agent` with no
   `engine` crate; `GUIDELINES.md` architecture section rewritten; check 6
   passes.
+  *As built:* the session layer is `agent::session` (`session.rs` plus
+  `session/`), moved with `git mv`. The rest of the engine's surface was
+  renamed with it: `EngineTask` to `AgentTask`, and `EngineErrorSource` to
+  `AgentErrorSource`, whose variants are remapped by meaning (run-loop error
+  `Agent` to `Run`, load or panic `Engine` to `Agent`, `Cancel` kept). Names
+  that said "Agent" but meant the runner follow it: `AgentBuilder` to
+  `RunnerBuilder`, `AgentBuildError` to `RunnerBuildError`, `AgentStream` to
+  `RunStream`, and the bundle's `agent` field to `runner`. `AgentError`,
+  `AgentResult`, `AgentBundle`, and `build_agent` keep their names. The
+  engine's tests run as `agent::session::tests` (the old `tests/session.rs`
+  is `tests/turns.rs`); test names say "agent" except PR 6's acceptance
+  test, which keeps the name its note cites. Frontend vocabulary follows: the cli's
+  `events/engine.rs` is `events/agent_events.rs`, and helpers, test names,
+  and user-visible messages in `cli` and `acp` say "agent". `agent` and
+  `acp` got new one-sentence descriptions; the other crates' descriptions
+  are the alongside row's. `docs/crates-tree.html` has no `engine` node and
+  its dependency data was regenerated from `cargo metadata`.
 
 ### Phase 5. The harness for weak models
 

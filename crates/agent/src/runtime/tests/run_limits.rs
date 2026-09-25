@@ -114,7 +114,7 @@ async fn empty_terminal_turn_is_nudged_and_recovers() {
 
     let calls = Arc::new(AtomicU32::new(0));
     let agent = Arc::new(
-        Agent::<(), String>::builder()
+        Runner::<(), String>::builder()
             .model_arc(Arc::new(EmptyThenTextModel(calls.clone())))
             .system_prompt("sys")
             .max_iterations(20)
@@ -136,7 +136,7 @@ async fn too_small_window_fails_fast_without_calling_model() {
 
     let streamed = Arc::new(AtomicBool::new(false));
     let agent = Arc::new(
-        Agent::<(), String>::builder()
+        Runner::<(), String>::builder()
             .model_arc(Arc::new(TinyWindowModel(streamed.clone())))
             // System prompt alone dwarfs the 1-token window, so even with
             // empty history the request is irreducibly over budget.
@@ -149,7 +149,7 @@ async fn too_small_window_fails_fast_without_calling_model() {
     let (mut rx, handle) = agent.run_stream((), "go", vec![]);
     let mut saw_window_error = false;
     while let Some(ev) = rx.recv().await {
-        if let AgentEvent::Error(e) = ev {
+        if let RunEvent::Error(e) = ev {
             if matches!(e, AgentError::Budget(_))
                 && e.to_string().contains("context window too small")
             {
@@ -171,7 +171,7 @@ async fn unknown_window_does_not_trigger_a_guessed_local_limit() {
     let model = ScriptedModel::new(vec![text_turn("accepted")]).with_context_window(0);
     let calls = model.calls.clone();
     let agent = Arc::new(
-        Agent::<(), String>::builder()
+        Runner::<(), String>::builder()
             .model_arc(Arc::new(model))
             // Deliberately exceeds the former custom-endpoint 4k guess.
             .system_prompt("x".repeat(20_000))
@@ -191,7 +191,7 @@ async fn unknown_window_does_not_trigger_a_guessed_local_limit() {
 #[tokio::test]
 async fn iteration_cap_surfaces_typed_error_with_legacy_text() {
     let agent = Arc::new(
-        Agent::<(), String>::builder()
+        Runner::<(), String>::builder()
             .model_arc(Arc::new(TinyWindowModel(Arc::new(
                 std::sync::atomic::AtomicBool::new(false),
             ))))
@@ -231,7 +231,7 @@ async fn repeated_identical_tool_call_stops_executing() {
     .read_only();
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(RepeatingToolModel))
             .system_prompt("sys")
             .tool(noop)
@@ -272,7 +272,7 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
     .read_only();
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(RepeatingToolModel))
             .system_prompt("sys")
             .tool(noop)
@@ -286,14 +286,14 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
     let mut refused_results = 0;
     while let Some(event) = rx.recv().await {
         match event {
-            AgentEvent::Error(AgentError::RepeatLoop { streak }) => {
+            RunEvent::Error(AgentError::RepeatLoop { streak }) => {
                 assert_eq!(streak, REFUSED_CALL_STREAK_LIMIT);
                 stopped_for_repeat = true;
             }
-            AgentEvent::Error(AgentError::IterationCap { .. }) => {
+            RunEvent::Error(AgentError::IterationCap { .. }) => {
                 panic!("the refusal streak must stop the run before the iteration cap")
             }
-            AgentEvent::ToolEnd { result, .. } if result.contains("repeated tool call") => {
+            RunEvent::ToolEnd { result, .. } if result.contains("repeated tool call") => {
                 refused_results += 1;
             }
             _ => {}
@@ -362,7 +362,7 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
         text_turn("done"),
     ]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(noop)
@@ -376,7 +376,7 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
     let (mut rx, handle) = agent.run_stream(CapabilityContext::detached(), "go", vec![]);
     let mut refused = 0;
     while let Some(event) = rx.recv().await {
-        if let AgentEvent::ToolEnd { result, .. } = event {
+        if let RunEvent::ToolEnd { result, .. } = event {
             if result.contains("repeated tool call") {
                 refused += 1;
             }

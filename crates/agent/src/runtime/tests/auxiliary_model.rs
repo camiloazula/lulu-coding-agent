@@ -39,7 +39,7 @@ impl Model for CapturingModel {
 #[tokio::test]
 async fn the_capability_model_handle_scrubs_what_it_forwards() {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let agent: Agent<CapabilityContext, String> = Agent::builder()
+    let agent: Runner<CapabilityContext, String> = Runner::builder()
         .model(CapturingModel { seen: seen.clone() })
         .system_prompt("sys")
         .capabilities(Vec::new())
@@ -128,7 +128,7 @@ async fn a_tool_handler_receives_the_run_enriched_context() {
 
     let model = ScriptedModel::new(vec![call_turn("c1", "peek", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(tool)

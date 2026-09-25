@@ -1,6 +1,6 @@
 //! The `text_search` tool implementation. Plain text/regex content search
 //! powered by ripgrep's engine (`grep-searcher` + `grep-regex`) over
-//! [`crate::engine`], respecting .gitignore. The schema and wiring live with
+//! [`crate::search`], respecting .gitignore. The schema and wiring live with
 //! the `#[tool] text_search` method in `lib.rs`.
 
 use schemars::JsonSchema;
@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use std::path::Path;
 
-use crate::engine::{text_search, TextSearchOptions, TextSearchOutcome};
 use crate::response::ToolResponse;
+use crate::search::{text_search, TextSearchOptions, TextSearchOutcome};
 
 /// One context line (a `before`/`after` line surrounding a match).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -207,7 +207,7 @@ fn zero_hit_scope(root: &Path, opts: &TextSearchOptions, sub_path: bool) -> Text
     }
 }
 
-fn context_lines(lines: &[crate::engine::ContextLine]) -> Vec<TextSearchContextLine> {
+fn context_lines(lines: &[crate::search::ContextLine]) -> Vec<TextSearchContextLine> {
     lines
         .iter()
         .map(|c| TextSearchContextLine {
@@ -387,14 +387,14 @@ mod tests {
 
         let outcome = TextSearchOutcome {
             hits: vec![
-                crate::engine::TextSearchHit {
+                crate::search::TextSearchHit {
                     file: rel.to_string(),
                     line: cfg + 1,
                     text: "in a test module".to_string(),
                     before: Vec::new(),
                     after: Vec::new(),
                 },
-                crate::engine::TextSearchHit {
+                crate::search::TextSearchHit {
                     file: rel.to_string(),
                     line: 1,
                     text: "module doc comment".to_string(),
@@ -426,7 +426,7 @@ mod tests {
         // a non-existent file still gets in_test:true.
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let outcome = TextSearchOutcome {
-            hits: vec![crate::engine::TextSearchHit {
+            hits: vec![crate::search::TextSearchHit {
                 file: "tests/integration.rs".to_string(),
                 line: 1,
                 text: "fn it_works() {}".to_string(),

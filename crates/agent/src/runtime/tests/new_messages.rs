@@ -14,7 +14,7 @@ async fn new_messages_are_the_stamped_tail_and_the_prefix_is_untouched() {
     let seen = Arc::new(HookMutex::new(None));
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen))
@@ -58,7 +58,7 @@ async fn new_messages_are_the_stamped_tail_and_the_prefix_is_untouched() {
 async fn each_run_gets_its_own_run_id() {
     let model = ScriptedModel::new(vec![text_turn("one"), text_turn("two")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .capabilities(Vec::new())
@@ -79,7 +79,7 @@ async fn each_run_gets_its_own_run_id() {
 async fn a_run_outside_a_conversation_has_no_conversation_id() {
     let model = ScriptedModel::new(vec![text_turn("ok")]);
     let agent = Arc::new(
-        Agent::<(), String>::builder()
+        Runner::<(), String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .build()

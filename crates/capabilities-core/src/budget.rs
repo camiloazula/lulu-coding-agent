@@ -28,7 +28,7 @@ const POST_HOOK_SOFT_INPUT_FRACTION: f64 = 0.70;
 /// window, leaving headroom for the model's own reply.
 const PROACTIVE_FRACTION: f64 = 0.80;
 
-/// Fraction of the context window where the engine auto-compacts recorded
+/// Fraction of the context window where the agent auto-compacts recorded
 /// history. Above the proactive shed threshold so compaction only trails
 /// request-body shedding.
 const COMPACT_TRIGGER_FRACTION: f64 = 0.90;
@@ -139,7 +139,7 @@ pub fn effective_ladder(model: &dyn Model) -> BudgetLadder {
 
 /// Generous estimate of the tokens a request will cost: system prompt + every
 /// message + the tool schemas (which are re-sent each call). Delegates to the
-/// shared [`model::estimate`] so this threshold and the engine's compaction
+/// shared [`model::estimate`] so this threshold and the agent's compaction
 /// trigger budget with the same numbers.
 pub fn estimate_request_tokens(
     system_prompt: &str,

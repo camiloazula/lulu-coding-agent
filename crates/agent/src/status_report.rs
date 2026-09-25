@@ -52,7 +52,7 @@ pub async fn status_report(
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     workspace: Option<PathBuf>,
 ) -> StatusReport {
-    // The live selection wins; fall back to config when the engine has none.
+    // The live selection wins; fall back to config when the agent has none.
     let selected = selected.or(cfg.model.as_ref());
     let provider = selected.map(|reference| reference.provider);
 

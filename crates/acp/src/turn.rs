@@ -3,20 +3,20 @@ use std::sync::Arc;
 
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, text_chunk,
-    translate, util, AcpState, ActiveSession, AvailableCommandsUpdate, Client, ConnectionTo,
-    Content, ContentBlock, EngineErrorSource, EngineEvent, EngineOp, Error, Mode, PermissionOption,
-    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    Result, SessionId, SessionNotification, SessionUpdate, SlashCommandSpec, StdMutex, StopReason,
-    TextContent, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
-    ToolKind,
+    translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
+    AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error, Mode,
+    PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
+    RequestPermissionRequest, Result, SessionId, SessionNotification, SessionUpdate,
+    SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent, ToolCallStatus,
+    ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 
 impl AcpState {
-    pub(super) fn engine_gone() -> Error {
-        util::internal_error("engine channel closed")
+    pub(super) fn agent_gone() -> Error {
+        util::internal_error("agent channel closed")
     }
 
-    /// Run one prompt turn: feed the engine, forward its event stream as ACP
+    /// Run one prompt turn: feed the agent, forward its event stream as ACP
     /// `session/update` notifications, bridge approvals to
     /// `session/request_permission`, and resolve to a `StopReason` when the turn
     /// settles. Holds the event receiver for the whole turn.
@@ -37,7 +37,7 @@ impl AcpState {
         }
 
         // A bare `/verb …` invoking an advertised command runs headlessly via
-        // the engine's slash seam rather than being sent to the model.
+        // the agent's slash seam rather than being sent to the model.
         if images.is_empty() {
             if let Some((verb, arg)) = self.parse_command(&text) {
                 return self.run_command(&sid, cx, verb, arg).await;
@@ -55,10 +55,10 @@ impl AcpState {
             }
         }
 
-        self.run_engine_chat(&sid, cx, text, images).await
+        self.run_agent_chat(&sid, cx, text, images).await
     }
 
-    pub(super) async fn run_engine_chat(
+    pub(super) async fn run_agent_chat(
         &self,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
@@ -66,22 +66,22 @@ impl AcpState {
         images: Vec<model::Part>,
     ) -> Result<StopReason> {
         self.op_tx
-            .send(EngineOp::Chat {
+            .send(AgentOp::Chat {
                 session_id: self.conversation_for(sid),
                 text,
                 images,
             })
             .await
-            .map_err(|_| Self::engine_gone())?;
+            .map_err(|_| Self::agent_gone())?;
 
         let mut rx = self.turn.lock().await;
         let mut output_done = false;
         loop {
             let Some(event) = rx.recv().await else {
-                return Err(Self::engine_gone());
+                return Err(Self::agent_gone());
             };
             match event {
-                EngineEvent::TextDelta { data } => {
+                AgentEvent::TextDelta { data } => {
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -90,7 +90,7 @@ impl AcpState {
                     )
                     .await?;
                 }
-                EngineEvent::ThinkingDelta { data } => {
+                AgentEvent::ThinkingDelta { data } => {
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -99,7 +99,7 @@ impl AcpState {
                     )
                     .await?;
                 }
-                EngineEvent::ToolStart {
+                AgentEvent::ToolStart {
                     name,
                     args,
                     call_id,
@@ -111,7 +111,7 @@ impl AcpState {
                     self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
                         .await?;
                 }
-                EngineEvent::ToolEnd { call_id, result } => {
+                AgentEvent::ToolEnd { call_id, result } => {
                     let status = if capabilities_core::is_error_result(&result) {
                         ToolCallStatus::Failed
                     } else {
@@ -133,7 +133,7 @@ impl AcpState {
                     )
                     .await?;
                 }
-                EngineEvent::ApprovalRequest {
+                AgentEvent::ApprovalRequest {
                     approval_id,
                     tool_name,
                     args,
@@ -147,40 +147,40 @@ impl AcpState {
                     {
                         PermissionResolution::Client(Ok(allow)) => {
                             self.op_tx
-                                .send(EngineOp::ApprovalResponse { approval_id, allow })
+                                .send(AgentOp::ApprovalResponse { approval_id, allow })
                                 .await
-                                .map_err(|_| Self::engine_gone())?;
+                                .map_err(|_| Self::agent_gone())?;
                         }
                         PermissionResolution::Client(Err(error)) => {
                             // A failed/disconnected permission UI must not leave
-                            // the engine blocked on its approval oneshot. Cancel
+                            // the agent blocked on its approval oneshot. Cancel
                             // fail-safe, then consume the terminal event so no
                             // stale Error/Done leaks into the next prompt.
                             let _ = self.cancel_and_drain_turn(&mut rx).await;
                             return Err(error);
                         }
                         PermissionResolution::Terminal(event) => {
-                            // `session/cancel` can terminate the engine while
+                            // `session/cancel` can terminate the agent while
                             // the editor's permission request is still open.
                             // Returning drops that request future; the ACP SDK
                             // auto-sends `$/cancel_request` to close its UI.
                             return self.finish_terminal_event(cx, sid, event);
                         }
                         PermissionResolution::ChannelClosed => {
-                            return Err(Self::engine_gone());
+                            return Err(Self::agent_gone());
                         }
                     }
                 }
-                EngineEvent::Done { .. } => {
+                AgentEvent::Done { .. } => {
                     output_done = true;
                 }
-                EngineEvent::TurnIdle => {
+                AgentEvent::TurnIdle => {
                     if !output_done {
-                        tracing::warn!("engine reported TurnIdle before Done");
+                        tracing::warn!("agent reported TurnIdle before Done");
                     }
                     return Ok(StopReason::EndTurn);
                 }
-                terminal @ EngineEvent::Error { .. } => {
+                terminal @ AgentEvent::Error { .. } => {
                     return self.finish_terminal_event(cx, sid, terminal);
                 }
                 // Gauge / persistence signals with no ACP equivalent.
@@ -189,7 +189,7 @@ impl AcpState {
         }
     }
 
-    /// Send a live, nonterminal turn update. Once the engine has accepted the
+    /// Send a live, nonterminal turn update. Once the agent has accepted the
     /// Chat, losing the ACP client cannot simply return: cancel and consume the
     /// turn through its true idle/error boundary so its remaining events cannot
     /// be mistaken for the next prompt's output.
@@ -198,7 +198,7 @@ impl AcpState {
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
         update: SessionUpdate,
-        rx: &mut mpsc::Receiver<EngineEvent>,
+        rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
         match self.chunk(cx, sid, update) {
             Ok(()) => Ok(()),
@@ -213,15 +213,15 @@ impl AcpState {
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        event: EngineEvent,
+        event: AgentEvent,
     ) -> Result<StopReason> {
         match event {
-            EngineEvent::TurnIdle => Ok(StopReason::EndTurn),
-            EngineEvent::Error { source, message } => Ok(match source {
-                EngineErrorSource::Cancel => StopReason::Cancelled,
+            AgentEvent::TurnIdle => Ok(StopReason::EndTurn),
+            AgentEvent::Error { source, message } => Ok(match source {
+                AgentErrorSource::Cancel => StopReason::Cancelled,
                 // No ACP "failed" stop reason — surface the error as visible
                 // agent text, then end the turn with history preserved.
-                EngineErrorSource::Agent | EngineErrorSource::Engine => {
+                AgentErrorSource::Run | AgentErrorSource::Agent => {
                     self.chunk(
                         cx,
                         sid,
@@ -230,25 +230,25 @@ impl AcpState {
                     StopReason::EndTurn
                 }
             }),
-            _ => Err(util::internal_error("expected a terminal engine event")),
+            _ => Err(util::internal_error("expected a terminal agent event")),
         }
     }
 
     pub(super) async fn cancel_and_drain_turn(
         &self,
-        rx: &mut mpsc::Receiver<EngineEvent>,
-    ) -> Option<EngineEvent> {
-        let _ = self.op_tx.send(EngineOp::Cancel).await;
+        rx: &mut mpsc::Receiver<AgentEvent>,
+    ) -> Option<AgentEvent> {
+        let _ = self.op_tx.send(AgentOp::Cancel).await;
         while let Some(event) = rx.recv().await {
             if is_terminal_event(&event) {
                 return Some(event);
             }
             // Defensive fail-safe: if a second approval somehow races the
             // cancellation, explicitly deny it rather than waiting for input.
-            if let EngineEvent::ApprovalRequest { approval_id, .. } = event {
+            if let AgentEvent::ApprovalRequest { approval_id, .. } = event {
                 let _ = self
                     .op_tx
-                    .send(EngineOp::ApprovalResponse {
+                    .send(AgentOp::ApprovalResponse {
                         approval_id,
                         allow: false,
                     })
@@ -311,7 +311,7 @@ impl AcpState {
         call_id: &str,
     ) -> Result<bool> {
         const ALLOW: &str = "allow";
-        // Reference the EXACT tool call the engine is gating (from the
+        // Reference the EXACT tool call the agent is gating (from the
         // ApprovalRequest event) — the same id we sent in its `tool_call`
         // update — so the editor's permission UI attaches to the right call.
         let tool_call = ToolCallUpdate::new(
@@ -356,17 +356,17 @@ pub(super) fn requested_permission_mode(value: &str, current: Mode) -> Option<Mo
 
 pub(super) enum PermissionResolution {
     Client(Result<bool>),
-    Terminal(EngineEvent),
+    Terminal(AgentEvent),
     ChannelClosed,
 }
 
-/// Await the editor's permission decision and the engine terminal stream at
-/// the same time. The engine can terminate independently when `session/cancel`
+/// Await the editor's permission decision and the agent terminal stream at
+/// the same time. The agent can terminate independently when `session/cancel`
 /// arrives; waiting only on the client request would otherwise wedge the ACP
 /// prompt until the permission dialog eventually answered.
 pub(super) async fn wait_for_permission_or_terminal(
     permission: impl std::future::Future<Output = Result<bool>>,
-    rx: &mut mpsc::Receiver<EngineEvent>,
+    rx: &mut mpsc::Receiver<AgentEvent>,
 ) -> PermissionResolution {
     tokio::pin!(permission);
     loop {
@@ -377,11 +377,11 @@ pub(super) async fn wait_for_permission_or_terminal(
                     return PermissionResolution::Terminal(event);
                 }
                 Some(event) => {
-                    // The engine is blocked on this approval, so no further
+                    // The agent is blocked on this approval, so no further
                     // turn event is expected before a decision. Keep waiting
                     // rather than abandoning the permission future if a future
-                    // engine implementation emits an informational event here.
-                    tracing::debug!(?event, "ignoring non-terminal engine event during approval");
+                    // agent implementation emits an informational event here.
+                    tracing::debug!(?event, "ignoring non-terminal agent event during approval");
                 }
                 None => return PermissionResolution::ChannelClosed,
             }
@@ -389,26 +389,26 @@ pub(super) async fn wait_for_permission_or_terminal(
     }
 }
 
-/// Drain the engine continuously, even when the ACP client is issuing only
+/// Drain the agent continuously, even when the ACP client is issuing only
 /// local commands. State-only events are applied or discarded here; turn
 /// events are forwarded to the prompt consumer. Without this pump, repeated
-/// model/config commands can fill the engine's bounded event channel before a
+/// model/config commands can fill the agent's bounded event channel before a
 /// reply is sent and deadlock both sides.
-pub(super) async fn route_engine_events(
-    mut engine_rx: mpsc::Receiver<EngineEvent>,
-    turn_tx: mpsc::Sender<EngineEvent>,
+pub(super) async fn route_agent_events(
+    mut agent_rx: mpsc::Receiver<AgentEvent>,
+    turn_tx: mpsc::Sender<AgentEvent>,
     commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
     active_session: Arc<StdMutex<Option<ActiveSession>>>,
 ) {
-    while let Some(event) = engine_rx.recv().await {
+    while let Some(event) = agent_rx.recv().await {
         if turn_tx.is_closed() {
             break;
         }
         match event {
-            EngineEvent::SlashCommandsUpdated {
-                commands: engine_commands,
+            AgentEvent::SlashCommandsUpdated {
+                commands: agent_commands,
             } => {
-                let merged = merge_command_lists(engine_commands);
+                let merged = merge_command_lists(agent_commands);
                 if let Ok(mut known) = commands.lock() {
                     known.clone_from(&merged);
                 }
@@ -445,20 +445,20 @@ pub(super) fn advertise_live_commands(
     }
 }
 
-pub(super) fn is_turn_event(event: &EngineEvent) -> bool {
+pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
     matches!(
         event,
-        EngineEvent::TextDelta { .. }
-            | EngineEvent::ThinkingDelta { .. }
-            | EngineEvent::ToolStart { .. }
-            | EngineEvent::ToolEnd { .. }
-            | EngineEvent::ApprovalRequest { .. }
-            | EngineEvent::Done { .. }
-            | EngineEvent::TurnIdle
-            | EngineEvent::Error { .. }
+        AgentEvent::TextDelta { .. }
+            | AgentEvent::ThinkingDelta { .. }
+            | AgentEvent::ToolStart { .. }
+            | AgentEvent::ToolEnd { .. }
+            | AgentEvent::ApprovalRequest { .. }
+            | AgentEvent::Done { .. }
+            | AgentEvent::TurnIdle
+            | AgentEvent::Error { .. }
     )
 }
 
-pub(super) fn is_terminal_event(event: &EngineEvent) -> bool {
-    matches!(event, EngineEvent::TurnIdle | EngineEvent::Error { .. })
+pub(super) fn is_terminal_event(event: &AgentEvent) -> bool {
+    matches!(event, AgentEvent::TurnIdle | AgentEvent::Error { .. })
 }

@@ -6,7 +6,7 @@ use super::CapabilitySet;
 /// path the turn ends. Normal exits call [`AfterTurnGuard::run`] (awaited, so
 /// teardown completes deterministically before the turn returns); if the run
 /// loop's task is dropped mid-await (cancellation), `Drop` registers the async
-/// teardown with the run-scoped cleanup tracker. The engine awaits that tracker
+/// teardown with the run-scoped cleanup tracker. The agent awaits that tracker
 /// before its next boundary or capability shutdown. Disarmed (empty) when no
 /// typed capability adapter was installed, so generic test agents incur
 /// nothing.
@@ -38,7 +38,7 @@ impl AfterTurnGuard {
                 caps.after_turn(&ctx, "after_turn").await;
             });
             // Register before awaiting, so cancellation of this method leaves
-            // an engine-visible completion rather than dropping the remaining
+            // an agent-visible completion rather than dropping the remaining
             // after_turn hooks.
             tracker.wait().await;
         }
@@ -49,7 +49,7 @@ impl Drop for AfterTurnGuard {
     fn drop(&mut self) {
         // Only reached on the cancellation path (normal paths call `run` first,
         // which disarms). `Drop` can't await, so register the future with the
-        // tracker the engine retains across task cancellation.
+        // tracker the agent retains across task cancellation.
         if let Some(state) = self.state.take() {
             let (caps, ctx) = *state;
             let mut event = history::HistoryEvent::new(

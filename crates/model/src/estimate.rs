@@ -1,7 +1,7 @@
 //! Generous char-based token estimation.
 //!
 //! Single estimator shared by every layer that budgets context — the
-//! engine's proactive-compaction trigger and `/context` report, and the
+//! agent's proactive-compaction trigger and `/context` report, and the
 //! agent run-loop's tool-result shedding — so their thresholds cannot
 //! drift apart silently.
 //!

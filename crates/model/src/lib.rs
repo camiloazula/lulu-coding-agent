@@ -3,7 +3,7 @@
 //!
 //! Concrete provider implementations (`OpenAI`, Anthropic, …) live in the
 //! `providers` crate. The agent run-loop, builder, and per-turn types
-//! (`Agent`, `AgentBuilder`, `AgentResult`, `AgentEvent`, `AgentError`)
+//! (`Runner`, `RunnerBuilder`, `AgentResult`, `RunEvent`, `AgentError`)
 //! live in the `agent` crate.
 
 pub mod approval;

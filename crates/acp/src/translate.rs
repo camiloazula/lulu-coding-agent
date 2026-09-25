@@ -1,12 +1,12 @@
-//! Pure translation between ACP wire types and lulu's engine types. No I/O,
-//! no engine handles — just value mapping, so it is unit-testable in isolation.
+//! Pure translation between ACP wire types and lulu's agent types. No I/O,
+//! no agent handles — just value mapping, so it is unit-testable in isolation.
 
 use agent_client_protocol::schema::v1::{ContentBlock, EmbeddedResourceResource, ToolKind};
 use capabilities_core::ToolIdentity;
 use model::Part;
 
 /// Turn an ACP prompt (a list of content blocks) into lulu's `(text, images)`
-/// input for `EngineOp::Chat`. Text blocks concatenate; image blocks become
+/// input for `AgentOp::Chat`. Text blocks concatenate; image blocks become
 /// `Part::Image`; a file the editor mentions becomes the `@path` reference
 /// lulu expands itself (Zed sends an `@file` mention as a resource block
 /// whose text is empty, so the path is all there is to pass on), and a

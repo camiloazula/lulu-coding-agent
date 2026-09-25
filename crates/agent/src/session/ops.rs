@@ -4,27 +4,27 @@ use tokio::sync::oneshot;
 
 use crate::{ContextBreakdown, SlashCommandSpec, StatusReport};
 
-/// An operation for the engine.
+/// An operation for the agent.
 ///
-/// The engine holds no session. Every op that reads or changes a conversation
+/// The agent holds no session. Every op that reads or changes a conversation
 /// names it by `session_id`, the id session memory saves it under; an empty
 /// id is a conversation that is neither loaded nor saved. The frontend owns
 /// which session it is talking to (it reserves ids with
-/// [`EngineOp::ReserveSessionId`]) and the bundle derives each turn's
+/// [`AgentOp::ReserveSessionId`]) and the bundle derives each turn's
 /// capability context from the id on the op.
 #[derive(Debug)]
-pub enum EngineOp {
-    /// A user turn in `session_id`. The engine loads that conversation from
+pub enum AgentOp {
+    /// A user turn in `session_id`. The agent loads that conversation from
     /// session memory, runs it as one plain agent loop (the main bundle's
     /// agent, full tools, model→tools→model until done), and saves the
-    /// settled pair back under the same id. Two engines that are sent the
+    /// settled pair back under the same id. Two agents that are sent the
     /// same id continue the same conversation.
     Chat {
         session_id: String,
         text: String,
         /// Images attached in the composer (drag-drop / `[Image #N]` chips),
         /// already encoded as [`Part::Image`]. Merged with any images the
-        /// engine inlines from `@path` mentions in `text`. Empty for a plain
+        /// agent inlines from `@path` mentions in `text`. Empty for a plain
         /// text turn.
         images: Vec<Part>,
     },
@@ -44,15 +44,15 @@ pub enum EngineOp {
         reply: oneshot::Sender<Result<String, String>>,
     },
     /// Switch to a saved session: check its transcript can be read, run the
-    /// session boundary, and publish its context gauge. The engine stores
+    /// session boundary, and publish its context gauge. The agent stores
     /// nothing; later ops name the id themselves.
     LoadSession {
         session_id: String,
         reply: oneshot::Sender<Result<(), String>>,
     },
-    /// Request cancellation of the active chat turn. The engine aborts the
+    /// Request cancellation of the active chat turn. The agent aborts the
     /// spawned turn task (`chat_handle.abort()`); the resulting cancelled
-    /// `JoinError` is handled by emitting an `Error` with `EngineErrorSource::Cancel`
+    /// `JoinError` is handled by emitting an `Error` with `AgentErrorSource::Cancel`
     /// and preserving the pre-turn conversation history unchanged — the
     /// partial turn is discarded, not recorded.
     Cancel,
@@ -63,7 +63,7 @@ pub enum EngineOp {
     /// When `cfg` is `Some`, the bundle is rebuilt against that config —
     /// the CLI passes its freshest `Arc<Config>` here so `api_key` /
     /// `base_url` edits land in the new bundle along with the model
-    /// swap. `None` keeps the engine's current bundle config (legacy
+    /// swap. `None` keeps the agent's current bundle config (legacy
     /// callers).
     ///
     /// `session_id` names the conversation whose context gauge is republished
@@ -74,10 +74,10 @@ pub enum EngineOp {
         session_id: String,
         reply: oneshot::Sender<Result<Option<ModelRef>, String>>,
     },
-    /// Apply a fresh config to the running engine — rebuilds the agent
+    /// Apply a fresh config to the running agent — rebuilds the agent
     /// bundle so `api_key`, `base_url`, capability slots, etc. take
     /// effect without a restart. Keeps the current model selection (or
-    /// falls back to `cfg.model` if the engine has no model yet, which
+    /// falls back to `cfg.model` if the agent has no model yet, which
     /// happens when the app launched with no config file).
     /// `session_id` is the conversation whose gauge is republished.
     ReloadConfig {
@@ -117,7 +117,7 @@ pub enum EngineOp {
         reply: oneshot::Sender<StatusReport>,
     },
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run
-    /// headlessly: the engine's built-in text/action verbs plus every loaded
+    /// headlessly: the agent's built-in text/action verbs plus every loaded
     /// capability's contributed commands, including aliases and input hints. The
     /// TUI's own interactive command set is unaffected.
     SlashCommands {
@@ -133,7 +133,7 @@ pub enum EngineOp {
         arg: String,
         reply: oneshot::Sender<Result<capabilities_core::SlashOutcome, String>>,
     },
-    /// Answer to an in-flight `EngineEvent::ApprovalRequest`. Identified by
+    /// Answer to an in-flight `AgentEvent::ApprovalRequest`. Identified by
     /// the matching `approval_id`. The CLI sends one of these for every
     /// approval prompt it surfaces.
     ApprovalResponse {

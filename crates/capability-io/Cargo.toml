@@ -28,7 +28,7 @@ serde_json         = { workspace = true }
 schemars           = { workspace = true }
 regex              = { workspace = true }
 sha2               = { workspace = true }
-# Local code-search engine (merged-in `engine` module): ast-grep for
+# Local code search (the `search` module): ast-grep for
 # structural search and ripgrep's matcher over capabilities-core's canonical
 # gitignore-aware workspace walker.
 grep-searcher      = { workspace = true }

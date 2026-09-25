@@ -190,7 +190,7 @@ pub(crate) fn is_test_context(
         .or_insert_with(|| {
             // Resolve against the same base hit paths are relative to: when the
             // search root is a single file the hit paths strip to its parent,
-            // otherwise the dir root is used as-is (mirrors `engine::strip_base`).
+            // otherwise the dir root is used as-is (mirrors `search::strip_base`).
             let base = if capabilities_core::workspace_fs::metadata_nofollow(root, "search")
                 .is_ok_and(|metadata| metadata.is_file())
             {

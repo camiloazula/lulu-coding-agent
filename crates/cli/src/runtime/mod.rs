@@ -5,9 +5,9 @@ use std::io::stdout;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use agent::{AgentEvent, AgentOp};
 use anyhow::Result;
 use config::Config;
-use engine::{EngineEvent, EngineOp};
 use tokio::sync::mpsc;
 
 use crate::app::{App, CapabilityHandles};
@@ -39,12 +39,12 @@ impl RunOutcome {
 }
 
 pub(crate) async fn run(
-    op_tx: mpsc::Sender<EngineOp>,
-    mut event_rx: mpsc::Receiver<EngineEvent>,
+    op_tx: mpsc::Sender<AgentOp>,
+    mut event_rx: mpsc::Receiver<AgentEvent>,
     model: Option<model::ModelRef>,
     config: RunConfig,
     initial_session: Option<String>,
-    slash_commands: Vec<engine::SlashCommandSpec>,
+    slash_commands: Vec<agent::SlashCommandSpec>,
     termination: impl Future<Output = terminal::TerminationSignal>,
 ) -> Result<RunOutcome> {
     // Restore the terminal on panic before the default hook prints — a

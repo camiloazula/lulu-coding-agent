@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Run-scoped registry for asynchronous cleanup that has to be spawned from a
-/// synchronous `Drop` path. The engine retains a clone and awaits every
+/// synchronous `Drop` path. The agent retains a clone and awaits every
 /// registered completion before it tears down capability resources.
 #[derive(Clone, Default)]
 pub struct AsyncCleanupTracker {
@@ -76,7 +76,7 @@ impl AsyncCleanupTracker {
 /// always-present run-scoped fields are owned/`Arc`; per-call details
 /// (tool name, args, `read_only`) are passed as hook *parameters* rather than
 /// stored here, so the struct needs no lifetime and the
-/// `Tool<CapabilityContext>` / `Agent<CapabilityContext, _>` call sites are
+/// `Tool<CapabilityContext>` / `Runner<CapabilityContext, _>` call sites are
 /// unchanged.
 #[derive(Clone)]
 pub struct CapabilityContext {
@@ -132,7 +132,7 @@ pub struct CapabilityContext {
     pub tool_call_id: Arc<str>,
     /// The caller's decision for the call named by [`Self::tool_call_id`],
     /// set by the run loop for the `before_tool*` phases of a resumed run
-    /// (see `agent::Agent::resume`). `None` for every call the caller has
+    /// (see `agent::Runner::resume`). `None` for every call the caller has
     /// not answered, and outside a tool-gate context. The approval gate
     /// honours it before any mode logic.
     pub call_decision: Option<Decision>,

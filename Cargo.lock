@@ -22,6 +22,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 name = "acp"
 version = "0.1.0"
 dependencies = [
+ "agent",
  "agent-client-protocol",
  "capabilities-core",
  "capability-memory",
@@ -29,7 +30,6 @@ dependencies = [
  "capability-profile",
  "capability-thinking",
  "config",
- "engine",
  "futures",
  "model",
  "providers",
@@ -1549,22 +1549,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "engine"
-version = "0.1.0"
-dependencies = [
- "agent",
- "async-trait",
- "capabilities-core",
- "capability-memory",
- "config",
- "futures",
- "model",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2580,7 +2564,6 @@ dependencies = [
  "clap",
  "config",
  "crossterm",
- "engine",
  "image",
  "model",
  "providers",

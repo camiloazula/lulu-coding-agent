@@ -49,7 +49,7 @@ pub(super) fn tool_alias(name: &str) -> Option<ToolIdentity> {
 
 /// Parse a bare JSON array of calls, `[{"name": …, "arguments": …}, …]`: the
 /// Mistral family's call syntax with its `[TOOL_CALLS]` marker missing, which
-/// the engine then does not parse. The first element naming a known tool is
+/// the agent then does not parse. The first element naming a known tool is
 /// recovered; the whole trimmed turn must be the array.
 fn parse_call_array(
     text: &str,
@@ -67,7 +67,7 @@ fn parse_call_array(
 
 /// Parse the Mistral-family shape `NAME{...}`: a known tool name immediately
 /// followed by its JSON arguments, and nothing else in the turn. That is what
-/// remains once the engine strips the `[TOOL_CALLS]` marker from a model that
+/// remains once the agent strips the `[TOOL_CALLS]` marker from a model that
 /// did not wrap the call in an array. Requires the whole trimmed text to be
 /// the call so ordinary prose with a brace in it is never hijacked.
 fn parse_name_then_object(

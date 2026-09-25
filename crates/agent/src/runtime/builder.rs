@@ -6,13 +6,14 @@ use capabilities_core::{Capability, CapabilityContext};
 use model::{Model, Tool};
 
 use super::{
-    Agent, AgentBuildError, AgentBuilder, CapabilityAdapter, CapabilitySet, DEFAULT_MAX_ITERATIONS,
+    CapabilityAdapter, CapabilitySet, Runner, RunnerBuildError, RunnerBuilder,
+    DEFAULT_MAX_ITERATIONS,
 };
 
 impl<
         D: Clone + Send + Sync + 'static,
         O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-    > AgentBuilder<D, O>
+    > RunnerBuilder<D, O>
 {
     pub fn new() -> Self {
         Self {
@@ -67,9 +68,9 @@ impl<
         self
     }
 
-    pub fn build(self) -> Result<Agent<D, O>, AgentBuildError> {
-        Ok(Agent {
-            model: self.model.ok_or(AgentBuildError::MissingModel)?,
+    pub fn build(self) -> Result<Runner<D, O>, RunnerBuildError> {
+        Ok(Runner {
+            model: self.model.ok_or(RunnerBuildError::MissingModel)?,
             system_prompt: self.system_prompt,
             tools: self.tools,
             capabilities: CapabilitySet::from(self.capabilities),
@@ -82,7 +83,7 @@ impl<
     }
 }
 
-impl<O> AgentBuilder<CapabilityContext, O>
+impl<O> RunnerBuilder<CapabilityContext, O>
 where
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
@@ -98,7 +99,7 @@ where
     }
 }
 
-impl<D, O> Default for AgentBuilder<D, O>
+impl<D, O> Default for RunnerBuilder<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,

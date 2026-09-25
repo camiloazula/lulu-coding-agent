@@ -15,7 +15,7 @@ use super::stream::StreamOutcome;
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::RunMessages;
 use super::turn_start::{TurnOpening, TurnStart};
-use super::{Agent, AgentError, AgentEvent, RECOVERED_CALL_LIMIT};
+use super::{AgentError, RunEvent, Runner, RECOVERED_CALL_LIMIT};
 
 /// What a run is asked to do.
 pub(super) enum RunInput {
@@ -26,7 +26,7 @@ pub(super) enum RunInput {
     Resume(Vec<CallDecision>),
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -36,7 +36,7 @@ where
         deps: D,
         input: RunInput,
         history: Vec<Message>,
-        tx: mpsc::Sender<AgentEvent<O>>,
+        tx: mpsc::Sender<RunEvent<O>>,
     ) -> Result<RunMessages, AgentError> {
         // A resume is checked against the history before anything starts: an
         // invalid one fires no hook and appends nothing.
@@ -119,7 +119,7 @@ where
             // so the caller/UI sees why it stopped.
             if iteration_n > self.max_iterations {
                 let _ = tx
-                    .send(AgentEvent::Error(AgentError::IterationCap {
+                    .send(RunEvent::Error(AgentError::IterationCap {
                         max_iterations: self.max_iterations,
                     }))
                     .await;

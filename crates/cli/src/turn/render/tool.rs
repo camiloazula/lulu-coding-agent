@@ -48,7 +48,7 @@ fn tool_summary(name: &str, args: &Value) -> String {
 
 /// Short, human-readable summary of a tool call's arguments for the
 /// interactive approval prompt (`Allow bash("rm -rf …")?`). This is the CLI's
-/// own presentation of a call — the engine forwards raw `args` and knows no
+/// own presentation of a call — the agent forwards raw `args` and knows no
 /// capability's argument schema, so the schema knowledge (which key names carry
 /// the human-meaningful value) lives here, in the frontend. Quotes values so
 /// the prompt reads as a distinct thing being authorized, and special-cases

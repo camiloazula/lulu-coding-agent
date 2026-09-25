@@ -5,10 +5,10 @@ use tracing::Instrument;
 
 use model::{CompletionRequest, StopReason, StreamEvent, Usage};
 
-use super::{Agent, AgentError, AgentEvent};
+use super::{AgentError, RunEvent, Runner};
 
 /// The accumulated state of one consumed model-completion stream, returned by
-/// [`Agent::consume_stream`] so the run loop can assemble the assistant message
+/// [`Runner::consume_stream`] so the run loop can assemble the assistant message
 /// and decide how the turn ends. Holds the stream's text/thinking/tool-call
 /// buffers plus the usage and stop bookkeeping the loop folds into the turn
 /// total.
@@ -37,7 +37,7 @@ pub(super) struct StreamOutcome {
     pub(super) usage_delta: Usage,
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -54,7 +54,7 @@ where
         &self,
         req: CompletionRequest,
         iter_span: &tracing::Span,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
     ) -> StreamOutcome {
         use futures::StreamExt;
 
@@ -91,7 +91,7 @@ where
             while let Some(event) = stream.next().await {
                 match event.map_err(AgentError::Model)? {
                     StreamEvent::TextDelta(d) => {
-                        let _ = tx.send(AgentEvent::TextDelta(d.clone())).await;
+                        let _ = tx.send(RunEvent::TextDelta(d.clone())).await;
                         text_buf.push_str(&d);
                     }
                     StreamEvent::ThinkingDelta(d) => {
@@ -104,7 +104,7 @@ where
                                 std::mem::take(&mut cur_sig),
                             ));
                         }
-                        let _ = tx.send(AgentEvent::ThinkingDelta(d.clone())).await;
+                        let _ = tx.send(RunEvent::ThinkingDelta(d.clone())).await;
                         cur_think.push_str(&d);
                     }
                     StreamEvent::SignatureDelta(d) => {
@@ -129,7 +129,7 @@ where
                     StreamEvent::ToolCallEnd { .. } => {}
                     StreamEvent::UsageUpdate { input, output } => {
                         last_stream_usage = Some((input, output));
-                        let _ = tx.send(AgentEvent::UsageUpdate { input, output }).await;
+                        let _ = tx.send(RunEvent::UsageUpdate { input, output }).await;
                     }
                     StreamEvent::Done { usage, stop } => {
                         usage_delta.input_tokens += usage.input_tokens;

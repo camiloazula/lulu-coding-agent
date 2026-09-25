@@ -283,7 +283,7 @@ pub trait Capability: Send + Sync + 'static {
     /// spawn untracked teardown work from this method.
     fn configure(&self, _cfg: &Config) {}
 
-    /// Reset per-session process state when the engine starts or loads a
+    /// Reset per-session process state when the agent starts or loads a
     /// session. Resets run concurrently across capabilities. The bundle's
     /// dispatcher awaits every reset up to its bounded lifecycle deadline
     /// (20 s per capability) before the session boundary is published. A timeout is logged and
@@ -402,7 +402,7 @@ pub trait Capability: Send + Sync + 'static {
     /// down in reverse registration order, mirroring `before_turn`. Runs on EVERY
     /// turn-exit path — normal completion, error, and task cancellation — so it
     /// must be idempotent and safe to run at most once. Cancellation registers
-    /// the hook with the run's cleanup tracker; the engine awaits that boundary
+    /// the hook with the run's cleanup tracker; the agent awaits that boundary
     /// before starting another turn or shutting capabilities down. Scope
     /// per-turn resources by the supplied turn/session identity. Default:
     /// no-op.
@@ -497,11 +497,11 @@ pub trait Capability: Send + Sync + 'static {
     /// conversation in the session-memory store when it grows too long — a
     /// typed-resource contributor, exactly parallel to
     /// [`Capability::workspace_dirs`]. The bundle rejects more than one loaded
-    /// contributor, and the engine triggers the sole value at safe lifecycle
+    /// contributor, and the agent triggers the sole value at safe lifecycle
     /// points (manual `/compact`, and after a settled turn). All compaction
     /// policy — the auto-threshold, result acceptance, failure wording, and
     /// no-op behavior — and the store read-modify-write live in the
-    /// maintainer, not the engine. Default: `None`.
+    /// maintainer, not the agent. Default: `None`.
     fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
         None
     }

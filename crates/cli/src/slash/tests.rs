@@ -3,11 +3,11 @@ use crate::app::{App, PendingMsg};
 use crate::events::pending_reply;
 use crate::panels::{self, CommandResultTone};
 use crate::turn::{ToolStatus, TurnBlock};
+use agent::AgentOp;
 use capabilities_core::{SlashCommandSpec, SlashOutcome};
 use capability_permission::PermissionConfigExt;
 use capability_skills::SkillsConfigExt;
 use capability_thinking::ThinkingConfigExt;
-use engine::EngineOp;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -203,7 +203,7 @@ async fn profile_slash_arg_commits_after_acknowledged_reload() {
         app.settings.config.profile.is_none(),
         "profile is staged until ack"
     );
-    let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
+    let AgentOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
         panic!("expected profile ReloadConfig");
     };
     assert_eq!(cfg.profile.as_deref(), Some("agents"));
@@ -245,7 +245,7 @@ async fn profile_slash_alias_commits_canonical_agents_after_ack() {
         app.settings.config.profile.is_none(),
         "profile is staged until ack"
     );
-    let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
+    let AgentOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
         panic!("expected profile ReloadConfig");
     };
     assert_eq!(cfg.profile.as_deref(), Some("agents"));
@@ -306,7 +306,7 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
         None,
         vec![],
     );
-    app.begin_engine_reply(crate::app::PendingEngineReplyKind::ModelChange)
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
         .unwrap();
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -341,7 +341,7 @@ async fn model_argument_uses_pending_model_change_path_with_tab_separator() {
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(
         op_rx.try_recv(),
-        Ok(EngineOp::SetModel { model, .. }) if model.to_string() == "openai:test-model"
+        Ok(AgentOp::SetModel { model, .. }) if model.to_string() == "openai:test-model"
     ));
     assert!(app.pending_reply.pending.is_some());
 }
@@ -386,7 +386,7 @@ async fn session_subcommands_accept_tabs_and_newlines() {
 
     assert!(matches!(
         op_rx.try_recv(),
-        Ok(EngineOp::LoadSession { session_id, .. }) if session_id == "session-id"
+        Ok(AgentOp::LoadSession { session_id, .. }) if session_id == "session-id"
     ));
 }
 
@@ -453,12 +453,12 @@ async fn status_slash_dispatch_opens_result_panel() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let responder = tokio::spawn(async move {
-        let EngineOp::StatusSnapshot { reply } = op_rx.recv().await.unwrap() else {
-            panic!("expected engine status snapshot request");
+        let AgentOp::StatusSnapshot { reply } = op_rx.recv().await.unwrap() else {
+            panic!("expected agent status snapshot request");
         };
         reply
-            .send(engine::StatusReport {
-                workspace: vec![engine::StatusRow {
+            .send(agent::StatusReport {
+                workspace: vec![agent::StatusRow {
                     field: "cwd".to_string(),
                     value: "workspace".to_string(),
                 }],
@@ -570,7 +570,7 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     let action = handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
 
     assert_eq!(action, SlashAction::ClearScreen);
-    assert!(matches!(op_rx.try_recv().unwrap(), EngineOp::NewSession));
+    assert!(matches!(op_rx.try_recv().unwrap(), AgentOp::NewSession));
     assert!(app.conversation.transcript_cells.is_empty());
     assert!(app.conversation.active_block.is_none());
     assert!(app.conversation.last_pushed_was_blank);
@@ -612,9 +612,9 @@ async fn clear_slash_sends_one_atomic_reset_while_streaming() {
     let action = handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
 
     assert_eq!(action, SlashAction::ClearScreen);
-    assert!(matches!(op_rx.try_recv().unwrap(), EngineOp::NewSession));
+    assert!(matches!(op_rx.try_recv().unwrap(), AgentOp::NewSession));
     assert!(op_rx.try_recv().is_err());
-    assert!(app.turn.suppress_engine_events_until_session_cleared);
+    assert!(app.turn.suppress_agent_events_until_session_cleared);
     assert!(app.turn.is_streaming);
     assert!(app.conversation.active_block.is_none());
     assert!(app.session_id.is_none());
@@ -630,11 +630,11 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
         vec![],
     );
     let generation = model_app
-        .begin_engine_reply(crate::app::PendingEngineReplyKind::ModelChange)
+        .begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
         .unwrap();
     let (op_tx, mut op_rx) = mpsc::channel(2);
     session::clear(&mut model_app, &op_tx).await;
-    assert!(matches!(op_rx.try_recv(), Ok(EngineOp::NewSession)));
+    assert!(matches!(op_rx.try_recv(), Ok(AgentOp::NewSession)));
     assert!(model_app
         .pending_reply
         .pending
@@ -648,7 +648,7 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
         vec![],
     );
     let generation = session_app
-        .begin_engine_reply(crate::app::PendingEngineReplyKind::SessionLoad)
+        .begin_agent_reply(crate::app::PendingAgentReplyKind::SessionLoad)
         .unwrap();
     session::clear(&mut session_app, &op_tx).await;
     assert!(session_app
@@ -757,7 +757,7 @@ async fn turn_driving_command_send_failure_finishes_with_error() {
             status: ToolStatus::Error,
             result: Some(result),
             ..
-        }) if name == "skill-test" && result.contains("engine is unavailable")
+        }) if name == "skill-test" && result.contains("agent is unavailable")
     ));
 }
 
@@ -816,7 +816,7 @@ async fn skill_slash_invocation_dispatches_as_chat() {
     assert!(is_known_verb(&app, "manual-test"));
     let responder = tokio::spawn(async move {
         match op_rx.recv().await.unwrap() {
-            EngineOp::Slash {
+            AgentOp::Slash {
                 verb, arg, reply, ..
             } => {
                 assert_eq!(verb, "manual-test");
@@ -828,10 +828,10 @@ async fn skill_slash_invocation_dispatches_as_chat() {
                     )))
                     .unwrap();
             }
-            other => panic!("expected engine slash dispatch, got {other:?}"),
+            other => panic!("expected agent slash dispatch, got {other:?}"),
         }
         match op_rx.recv().await.unwrap() {
-            EngineOp::SlashCommands { reply } => {
+            AgentOp::SlashCommands { reply } => {
                 reply.send(Vec::new()).unwrap();
             }
             other => panic!("expected command catalog refresh, got {other:?}"),
@@ -848,7 +848,7 @@ async fn skill_slash_invocation_dispatches_as_chat() {
     .await;
 
     match responder.await.unwrap() {
-        EngineOp::Chat { text, images, .. } => {
+        AgentOp::Chat { text, images, .. } => {
             assert!(images.is_empty());
             assert!(text.contains("Use the `manual-test` skill"));
             assert!(text.contains("check the support file"));

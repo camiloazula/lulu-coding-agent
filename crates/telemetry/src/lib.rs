@@ -32,7 +32,7 @@
 //! call cited below, not this diagram.
 //!
 //! ```text
-//! session.turn          (engine, mlflow.spanType=AGENT)
+//! session.turn          (agent crate, session layer, mlflow.spanType=AGENT)
 //!  └─ agent.iteration   (agent crate, per model→tools tick)
 //!     ├─ gen_ai.call     (providers crate, mlflow.spanType=LLM, usage + prompt/completion)
 //!     └─ tool.<name>     (each capability tool, e.g. tool.read / tool.bash / tool.web_fetch)

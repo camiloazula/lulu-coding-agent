@@ -1,11 +1,11 @@
 use super::super::{
     format_command_help, format_profile_status_markdown, format_profiles_markdown, get_mode,
-    markdown_table, merge_command_lists, oneshot, requested_permission_mode, AcpState, Client,
-    ConnectionTo, EngineOp, Mode, Result, SessionId, SlashOutcome, StopReason,
+    markdown_table, merge_command_lists, oneshot, requested_permission_mode, AcpState, AgentOp,
+    Client, ConnectionTo, Mode, Result, SessionId, SlashOutcome, StopReason,
 };
 
 impl AcpState {
-    /// Execute an advertised slash command headlessly (via `EngineOp::Slash`)
+    /// Execute an advertised slash command headlessly (via `AgentOp::Slash`)
     /// and stream its text back as agent output. Ends the turn.
     pub(crate) async fn run_command(
         &self,
@@ -36,15 +36,15 @@ impl AcpState {
 
         let (tx, rx) = oneshot::channel();
         self.op_tx
-            .send(EngineOp::Slash {
+            .send(AgentOp::Slash {
                 session_id: self.conversation_for(sid),
                 verb: verb.clone(),
                 arg: arg.clone(),
                 reply: tx,
             })
             .await
-            .map_err(|_| Self::engine_gone())?;
-        // Every engine op names the thread's conversation. The engine's
+            .map_err(|_| Self::agent_gone())?;
+        // Every agent op names the thread's conversation. The agent's
         // `/clear` deletes what is saved under it, so a cleared thread keeps
         // its id and its next turn starts empty.
         let outcome = match rx.await {
@@ -53,7 +53,7 @@ impl AcpState {
                 self.emit_agent_text(cx, sid, format!("⚠ {error}"))?;
                 return Ok(StopReason::EndTurn);
             }
-            Err(_) => return Err(Self::engine_gone()),
+            Err(_) => return Err(Self::agent_gone()),
         };
         if verb == "skills" {
             let commands = self.refresh_commands().await;
@@ -64,7 +64,7 @@ impl AcpState {
                 self.emit_agent_text(cx, sid, text)?;
                 Ok(StopReason::EndTurn)
             }
-            SlashOutcome::Chat(text) => self.run_engine_chat(sid, cx, text, Vec::new()).await,
+            SlashOutcome::Chat(text) => self.run_agent_chat(sid, cx, text, Vec::new()).await,
             SlashOutcome::Unhandled => {
                 self.emit_agent_text(cx, sid, format!("⚠ Command /{verb} was not handled."))?;
                 Ok(StopReason::EndTurn)
@@ -224,7 +224,7 @@ impl AcpState {
                 markdown_table(&["Session", "Turns", "Saved", "Model"], &rows)
             }
             "load" if value.is_empty() => command_failure("Usage: /session load <id>"),
-            "load" => match self.load_engine_session(&value).await {
+            "load" => match self.load_agent_session(&value).await {
                 Ok(()) => {
                     self.switch_conversation(&value);
                     format!("Session loaded: `{value}`.")

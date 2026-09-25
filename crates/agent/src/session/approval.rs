@@ -1,17 +1,18 @@
-//! Engine-side bridge for the agent's approval gateway.
+//! The inline approval route: a bridge from the run's approval gateway to the
+//! frontend.
 //!
-//! The agent runs in a background tokio task and calls
+//! The runner runs in a background tokio task and calls
 //! `ApprovalProvider::approve` whenever a tool needs user confirmation.
 //! That call must round-trip to the CLI, which surfaces a TUI prompt and
 //! eventually returns a yes/no.
 //!
 //! Wire shape:
-//!   1. `EngineApprovalProvider::approve` allocates a fresh `approval_id`,
+//!   1. `InlineApprovalProvider::approve` allocates a fresh `approval_id`,
 //!      registers a `oneshot::Sender<bool>` in `pending` under that id,
-//!      and emits `EngineEvent::ApprovalRequest`.
+//!      and emits `AgentEvent::ApprovalRequest`.
 //!   2. The CLI receives the event, prompts the user, sends back
-//!      `EngineOp::ApprovalResponse { approval_id, allow }`.
-//!   3. The engine's main loop handles the op by looking up the sender
+//!      `AgentOp::ApprovalResponse { approval_id, allow }`.
+//!   3. The agent's main loop handles the op by looking up the sender
 //!      in `pending` and firing it.
 //!   4. The provider's `.approve` wakes from the oneshot await with the
 //!      bool and returns an `ApprovalDecision`.
@@ -27,19 +28,19 @@ use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::events::EngineEvent;
+use super::events::AgentEvent;
 
-pub type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<bool>>>>;
+pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<bool>>>>;
 
-pub struct EngineApprovalProvider {
-    event_tx: mpsc::Sender<EngineEvent>,
+pub(super) struct InlineApprovalProvider {
+    event_tx: mpsc::Sender<AgentEvent>,
     pending: ApprovalSenders,
     next_id: Arc<AtomicU64>,
 }
 
-impl EngineApprovalProvider {
-    pub fn new(
-        event_tx: mpsc::Sender<EngineEvent>,
+impl InlineApprovalProvider {
+    pub(super) fn new(
+        event_tx: mpsc::Sender<AgentEvent>,
         pending: ApprovalSenders,
         next_id: Arc<AtomicU64>,
     ) -> Self {
@@ -52,7 +53,7 @@ impl EngineApprovalProvider {
 }
 
 #[async_trait]
-impl ApprovalProvider for EngineApprovalProvider {
+impl ApprovalProvider for InlineApprovalProvider {
     async fn approve(&self, tool_name: &str, args: &Value, call_id: &str) -> ApprovalDecision {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply_rx) = oneshot::channel::<bool>();
@@ -66,7 +67,7 @@ impl ApprovalProvider for EngineApprovalProvider {
 
         let send_result = self
             .event_tx
-            .send(EngineEvent::ApprovalRequest {
+            .send(AgentEvent::ApprovalRequest {
                 approval_id: id,
                 tool_name: tool_name.to_string(),
                 args: args.clone(),

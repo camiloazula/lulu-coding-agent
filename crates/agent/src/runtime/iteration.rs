@@ -10,7 +10,7 @@ use model::ToolDef;
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
 use super::turn_history::TurnHistory;
-use super::{Agent, AgentEvent};
+use super::{RunEvent, Runner};
 
 pub(super) enum IterationOutcome {
     Aborted(Option<(history::HistoryKind, String)>),
@@ -20,7 +20,7 @@ pub(super) enum IterationOutcome {
     },
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -39,7 +39,7 @@ where
         history: &mut TurnHistory,
         tool_defs: &[ToolDef],
         tool_defs_tokens: usize,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
     ) -> IterationOutcome {
         let span = tracing::info_span!(
             "agent.iteration",

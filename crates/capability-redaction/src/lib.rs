@@ -271,7 +271,7 @@ pub fn scrub_messages_cached(messages: &mut [Message], cache: &mut RedactionCach
 const SESSION_STATE_OWNER: &str = "redaction";
 const SESSION_CACHE_KEY: &str = "request-cache";
 
-/// Scrub through a cache owned by the active engine session.
+/// Scrub through a cache owned by the active agent session.
 pub fn scrub_messages_for_session(
     messages: &mut [Message],
     session_state: &capabilities_core::SessionState,

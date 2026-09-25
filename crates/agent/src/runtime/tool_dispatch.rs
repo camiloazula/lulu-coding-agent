@@ -8,9 +8,9 @@ use model::{Decision, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
 use super::tool_recovery::tool_alias;
-use super::{Agent, AgentEvent};
+use super::{RunEvent, Runner};
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -19,7 +19,7 @@ where
     ///
     /// The handler runs inside `catch_unwind`: a panic in one tool would
     /// otherwise unwind out of the spawned run-loop task, drop the event
-    /// `tx`, and the engine would read the closed channel as a *clean* end
+    /// `tx`, and the agent would read the closed channel as a *clean* end
     /// of turn — no error surfaced (C6). Catching it turns the panic into
     /// an ordinary tool-error result the model (and UI) can see.
     /// Map a (possibly hallucinated) tool name to a real one. An exact match is
@@ -136,14 +136,14 @@ where
         id: &str,
         name: &str,
         args: &mut serde_json::Value,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
         run_id: &str,
         decision: Option<&Decision>,
     ) -> Dispatch {
         // Show the tool call immediately, so its scrollback line is
         // present while any interactive approval prompt is up.
         let _ = tx
-            .send(AgentEvent::ToolStart {
+            .send(RunEvent::ToolStart {
                 name: name.to_string(),
                 args: args.clone(),
                 call_id: id.to_string(),
@@ -232,7 +232,7 @@ where
     /// (error) result, then records the pairing in `tool_results`.
     pub(super) async fn emit_synthetic_error(
         &self,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
         tool_results: &mut Vec<(String, String)>,
         id: &str,
         name: &str,
@@ -240,14 +240,14 @@ where
         err_result: String,
     ) {
         let _ = tx
-            .send(AgentEvent::ToolStart {
+            .send(RunEvent::ToolStart {
                 name: name.to_string(),
                 args,
                 call_id: id.to_string(),
             })
             .await;
         let _ = tx
-            .send(AgentEvent::ToolEnd {
+            .send(RunEvent::ToolEnd {
                 call_id: id.to_string(),
                 result: err_result.clone(),
             })

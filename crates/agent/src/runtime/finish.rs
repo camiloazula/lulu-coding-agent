@@ -6,9 +6,9 @@ use model::{Message, StopReason, ToolChoice, Usage};
 
 use super::tool_recovery::looks_like_tool_call;
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
-use super::{Agent, AgentError, AgentEvent, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT};
+use super::{AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT};
 
-/// What [`Agent::handle_terminal_text`] decided for a turn that ended with no
+/// What [`Runner::handle_terminal_text`] decided for a turn that ended with no
 /// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
 /// loop (a repair/nudge/veto already pushed its messages), `Finish` breaks out
 /// after a final answer, and `Abort` breaks out after surfacing an error.
@@ -21,7 +21,7 @@ pub(super) enum TerminalAction {
     Abort(AgentError),
 }
 
-/// What [`Agent::handle_return_output`] decided for an assistant turn that
+/// What [`Runner::handle_return_output`] decided for an assistant turn that
 /// called the terminal `_return_output` tool. The loop dispatches on it:
 /// `Continue` re-enters the loop (a repair/veto pairing was pushed), `Finish`
 /// ends the run successfully (the `FinalOutput`/`Done` events were already
@@ -37,7 +37,7 @@ pub(super) enum ReturnAction {
     Abort(AgentError),
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -62,7 +62,7 @@ where
         total_usage: &Usage,
         last_stop: Option<StopReason>,
         history: &mut TurnHistory,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
         use_structured: bool,
         finish_tool: &str,
         repair_left: &mut u32,
@@ -90,7 +90,7 @@ where
                 return TerminalAction::Continue;
             }
             let err = AgentError::OutputParse(format!("model did not call {finish_tool}"));
-            let _ = tx.send(AgentEvent::Error(err)).await;
+            let _ = tx.send(RunEvent::Error(err)).await;
             return TerminalAction::Abort(AgentError::OutputParse(format!(
                 "model did not call {finish_tool}"
             )));
@@ -170,9 +170,9 @@ where
 
         match serde_json::from_value::<O>(serde_json::Value::String(text)) {
             Ok(output) => {
-                let _ = tx.send(AgentEvent::FinalOutput(output)).await;
+                let _ = tx.send(RunEvent::FinalOutput(output)).await;
                 let _ = tx
-                    .send(AgentEvent::Done {
+                    .send(RunEvent::Done {
                         usage: total_usage.clone(),
                     })
                     .await;
@@ -181,7 +181,7 @@ where
             Err(e) => {
                 let err = AgentError::OutputParse(format!("output parse: {e}"));
                 let _ = tx
-                    .send(AgentEvent::Error(AgentError::OutputParse(format!(
+                    .send(RunEvent::Error(AgentError::OutputParse(format!(
                         "output parse: {e}"
                     ))))
                     .await;
@@ -210,7 +210,7 @@ where
         total_usage: &Usage,
         last_stop: Option<StopReason>,
         history: &mut TurnHistory,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
         finish_tool: &str,
         finish_schema: Option<&serde_json::Value>,
         ret_id: &str,
@@ -275,9 +275,9 @@ where
                 }
                 // SUCCESS is terminal — we return and end the run, so
                 // sibling tool_use parts left unpaired are harmless.
-                let _ = tx.send(AgentEvent::FinalOutput(output)).await;
+                let _ = tx.send(RunEvent::FinalOutput(output)).await;
                 let _ = tx
-                    .send(AgentEvent::Done {
+                    .send(RunEvent::Done {
                         usage: total_usage.clone(),
                     })
                     .await;
@@ -312,7 +312,7 @@ where
                 // and abort with OutputParse, no retry.
                 let err = AgentError::OutputParse(format!("output parse: {e}"));
                 let _ = tx
-                    .send(AgentEvent::Error(AgentError::OutputParse(format!(
+                    .send(RunEvent::Error(AgentError::OutputParse(format!(
                         "output parse: {e}"
                     ))))
                     .await;

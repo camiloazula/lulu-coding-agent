@@ -12,8 +12,8 @@
 //!
 //! How it works: a scripted session drives the real TUI — the composer through
 //! `events::keys::handle_key`, a prompt through `events::submit::handle_submit`,
-//! the model's turn through `events::engine_events::handle_engine_event` with
-//! hand-written [`EngineEvent`]s (there is no model behind it), and every frame
+//! the model's turn through `events::agent_events::handle_agent_event` with
+//! hand-written [`AgentEvent`]s (there is no model behind it), and every frame
 //! through `tui::render` into a `Frame::for_test` buffer. Scrollback is the
 //! part a `Buffer` cannot show on its own, so [`Screen`] plays the terminal:
 //! it keeps the rows `scrollback::pending_lines` + `wrap_rows` would have
@@ -32,9 +32,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use agent::{AgentEvent, AgentOp};
 use config::{Config, ModelRef, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use engine::{EngineEvent, EngineOp};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::Line;
@@ -42,7 +42,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::events::engine_events::handle_engine_event;
+use crate::events::agent_events::handle_agent_event;
 use crate::events::keys::{handle_key, KeyAction};
 use crate::events::pending_reply::PendingReplyEvent;
 use crate::events::submit::handle_submit;
@@ -151,13 +151,13 @@ impl Screen {
 }
 
 /// The scripted session: the real `App` plus the channels the run loop
-/// would hand to the submit path (nothing reads the engine side).
+/// would hand to the submit path (nothing reads the agent side).
 struct Session {
     app: App,
     screen: Screen,
     shots: Vec<Shot>,
-    op_tx: mpsc::Sender<EngineOp>,
-    _op_rx: mpsc::Receiver<EngineOp>,
+    op_tx: mpsc::Sender<AgentOp>,
+    _op_rx: mpsc::Receiver<AgentOp>,
     local_tx: mpsc::UnboundedSender<TurnBlock>,
     _local_rx: mpsc::UnboundedReceiver<TurnBlock>,
     pending_tx: mpsc::UnboundedSender<PendingReplyEvent>,
@@ -212,8 +212,8 @@ impl Session {
         }
     }
 
-    async fn engine(&mut self, event: EngineEvent) {
-        handle_engine_event(&mut self.app, event).await;
+    async fn agent(&mut self, event: AgentEvent) {
+        handle_agent_event(&mut self.app, event).await;
     }
 
     /// Capture a frame with the turn `elapsed_s` seconds in.
@@ -282,13 +282,13 @@ async fn record_tour() -> Vec<Shot> {
 
     // 4. Sent: the prompt is echoed, the model starts reasoning.
     s.submit().await;
-    s.engine(EngineEvent::ThinkingDelta {
+    s.agent(AgentEvent::ThinkingDelta {
         data: "The status command renders a table; a `--json` flag should \
                serialize the same report instead. Read the file first.\n"
             .to_string(),
     })
     .await;
-    s.engine(EngineEvent::UsageUpdate {
+    s.agent(AgentEvent::UsageUpdate {
         input_tokens: 1_204,
         output_tokens: 38,
     })
@@ -296,7 +296,7 @@ async fn record_tour() -> Vec<Shot> {
     s.shoot(1);
 
     // 5. The reasoning settles into its one-row summary; a `read` is running.
-    s.engine(EngineEvent::ToolStart {
+    s.agent(AgentEvent::ToolStart {
         name: "read".to_string(),
         args: json!({ "path": WORKSPACE_FILE }),
         call_id: "call-1".to_string(),
@@ -306,7 +306,7 @@ async fn record_tour() -> Vec<Shot> {
 
     // 6. The read lands, and the answer starts streaming in as markdown.
     s.tool_ms = 12;
-    s.engine(EngineEvent::ToolEnd {
+    s.agent(AgentEvent::ToolEnd {
         call_id: "call-1".to_string(),
         result: ok_result(
             "FILE crates/cli/src/status.rs (lines 1-5 of 5)",
@@ -314,12 +314,12 @@ async fn record_tour() -> Vec<Shot> {
         ),
     })
     .await;
-    s.engine(EngineEvent::TextDelta {
+    s.agent(AgentEvent::TextDelta {
         data: "`run` always calls `print_table`; I'll branch on a new **json** flag.\n\n"
             .to_string(),
     })
     .await;
-    s.engine(EngineEvent::UsageUpdate {
+    s.agent(AgentEvent::UsageUpdate {
         input_tokens: 1_612,
         output_tokens: 141,
     })
@@ -327,7 +327,7 @@ async fn record_tour() -> Vec<Shot> {
     s.shoot(3);
 
     // 7. The edit needs approval: the tool row is up, the prompt waits.
-    s.engine(EngineEvent::ToolStart {
+    s.agent(AgentEvent::ToolStart {
         name: "edit".to_string(),
         args: json!({
             "path": WORKSPACE_FILE,
@@ -337,7 +337,7 @@ async fn record_tour() -> Vec<Shot> {
         call_id: "call-2".to_string(),
     })
     .await;
-    s.engine(EngineEvent::ApprovalRequest {
+    s.agent(AgentEvent::ApprovalRequest {
         approval_id: 1,
         tool_name: "edit".to_string(),
         args: json!({ "path": WORKSPACE_FILE }),
@@ -349,7 +349,7 @@ async fn record_tour() -> Vec<Shot> {
     // 8. Allowed with `y`; the edit returns and unfolds as a diff.
     s.key(KeyCode::Char('y'));
     s.tool_ms = 31;
-    s.engine(EngineEvent::ToolEnd {
+    s.agent(AgentEvent::ToolEnd {
         call_id: "call-2".to_string(),
         result: ok_result(
             "edited crates/cli/src/status.rs (+5 -1)",
@@ -369,19 +369,19 @@ async fn record_tour() -> Vec<Shot> {
     s.shoot(5);
 
     // 9. The closing answer and the turn's stats; the composer is free again.
-    s.engine(EngineEvent::TextDelta {
+    s.agent(AgentEvent::TextDelta {
         data:
             "Done: `lulu status --json` prints the report as JSON; the table stays the default.\n"
                 .to_string(),
     })
     .await;
-    s.engine(EngineEvent::Done {
+    s.agent(AgentEvent::Done {
         input_tokens: 1_840,
         output_tokens: 312,
     })
     .await;
-    s.engine(EngineEvent::TurnIdle).await;
-    s.engine(EngineEvent::ContextUsage {
+    s.agent(AgentEvent::TurnIdle).await;
+    s.agent(AgentEvent::ContextUsage {
         used_tokens: 12_400,
         window_tokens: 128_000,
     })

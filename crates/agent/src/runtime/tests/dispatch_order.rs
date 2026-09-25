@@ -91,7 +91,7 @@ async fn before_request_edits_apply_in_registration_order() {
     let model = ScriptedModel::new(vec![text_turn("done")]);
     let requests = model.requests.clone();
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .capabilities(vec![OrderCap::arc("a", &log), OrderCap::arc("b", &log)])
@@ -126,7 +126,7 @@ async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
     let seen = Arc::new(HookMutex::new(None));
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen))

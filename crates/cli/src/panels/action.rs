@@ -7,7 +7,7 @@ pub(crate) enum PanelAction {
     None,
     /// Close the panel.
     Close,
-    /// Load a saved session by id. The CLI dispatches `EngineOp::LoadSession`,
+    /// Load a saved session by id. The CLI dispatches `AgentOp::LoadSession`,
     /// tracks it as a pending reply, then surfaces the result without freezing
     /// the event loop.
     LoadSession(String),
@@ -15,12 +15,12 @@ pub(crate) enum PanelAction {
     /// which removes its transcript and its workspace directory. The panel has
     /// already dropped the row; the CLI reports the outcome.
     DeleteSession(String),
-    /// Activate a model: persist it and hot-swap the engine, keeping the panel
+    /// Activate a model: persist it and hot-swap the agent, keeping the panel
     /// open so the user stays on the list (the active marker just moves). The
     /// CLI handles the oneshot reply through pending-reply state.
     SwapModel(model::ModelRef),
     /// Set the active provider's reasoning effort. Applied live by the CLI (no
-    /// engine round-trip) — the capability reads it at request time.
+    /// agent round-trip) — the capability reads it at request time.
     SetThinking(String),
     /// Apply a permission mode (`default` | `bypass`). The CLI routes this
     /// through `App::apply_permission_mode` so the runtime gateway and config
@@ -30,7 +30,7 @@ pub(crate) enum PanelAction {
     /// through `App::apply_profile` so the profile capability, runtime config,
     /// and global config file update together.
     SetProfile(String),
-    /// Tell the engine that `app.settings.config` was mutated and persisted — it
+    /// Tell the agent that `app.settings.config` was mutated and persisted — it
     /// should rebuild its agent bundle so the new `api_key` / `base_url` /
     /// capability slots take effect without a restart.
     ReloadConfig,

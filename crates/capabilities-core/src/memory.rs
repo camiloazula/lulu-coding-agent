@@ -5,7 +5,7 @@
 //! One capability contributes the [`SessionMemory`] implementation (see
 //! [`crate::Capability::session_memory`]); the bundle rejects a second
 //! contributor. Everything else that touches a session's files — the agent's
-//! spill writer, the events journal, grounding's spill checks, the engine's
+//! spill writer, the events journal, grounding's spill checks, the agent's
 //! deliverable spill, and the frontends' session pickers — reaches them through
 //! that resource and its [`SessionLayout`], never through a path constant.
 

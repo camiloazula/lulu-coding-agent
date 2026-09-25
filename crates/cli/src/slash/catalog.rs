@@ -273,20 +273,20 @@ pub(crate) fn is_known_verb(app: &App, verb: &str) -> bool {
         return true;
     }
     let normalized = verb.trim().trim_start_matches('/').to_lowercase();
-    !normalized.is_empty() && engine_command_for_verb(app, &normalized).is_some()
+    !normalized.is_empty() && agent_command_for_verb(app, &normalized).is_some()
 }
 
-pub(crate) fn is_engine_verb(app: &App, verb: &str) -> bool {
+pub(crate) fn is_agent_verb(app: &App, verb: &str) -> bool {
     if is_builtin_verb(verb) {
         return false;
     }
     let normalized = verb.trim().trim_start_matches('/').to_lowercase();
-    !normalized.is_empty() && engine_command_for_verb(app, &normalized).is_some()
+    !normalized.is_empty() && agent_command_for_verb(app, &normalized).is_some()
 }
 
 pub(crate) fn requires_idle(app: &App, verb: &str) -> bool {
     let normalized = verb.trim().trim_start_matches('/').to_lowercase();
-    normalized == "mcp" || is_engine_verb(app, &normalized)
+    normalized == "mcp" || is_agent_verb(app, &normalized)
 }
 
 pub(crate) fn cmd_matches(app: &App) -> Vec<Cmd> {
@@ -308,10 +308,10 @@ pub(crate) fn cmd_matches(app: &App) -> Vec<Cmd> {
         .collect()
 }
 
-pub(super) fn engine_command_for_verb<'a>(
+pub(super) fn agent_command_for_verb<'a>(
     app: &'a App,
     verb: &str,
-) -> Option<&'a engine::SlashCommandSpec> {
+) -> Option<&'a agent::SlashCommandSpec> {
     app.settings
         .slash_commands
         .iter()

@@ -9,10 +9,10 @@
 use std::sync::Arc;
 
 use crate::runtime::terminal::Frame;
+use agent::ContextBreakdown;
 use capabilities_core::budget::BudgetLadder;
 use config::Config;
 use crossterm::event::KeyEvent;
-use engine::ContextBreakdown;
 use ratatui::{
     layout::Rect,
     style::{Color, Style},

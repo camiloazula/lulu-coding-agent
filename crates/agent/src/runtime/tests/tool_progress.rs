@@ -55,7 +55,7 @@ async fn redundant_result_is_swapped_for_a_nudge() {
     .read_only();
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(noop)
@@ -146,7 +146,7 @@ async fn small_identical_result_is_not_deduped() {
     );
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(search)
@@ -224,7 +224,7 @@ async fn convergence_nudge_injected_once_after_threshold_gathering_calls() {
     );
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(read)
@@ -327,7 +327,7 @@ async fn reading_through_bash_counts_toward_the_convergence_nudge() {
     let requests = model.requests.clone();
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(echo_bash_tool())
@@ -355,7 +355,7 @@ async fn running_things_through_bash_does_not_count_as_gathering() {
     let requests = model.requests.clone();
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(echo_bash_tool())
@@ -410,7 +410,7 @@ async fn argument_whitespace_does_not_evade_the_repeat_guard() {
 
     let calls = Arc::new(AtomicU32::new(0));
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(echo_bash_tool())
@@ -421,7 +421,7 @@ async fn argument_whitespace_does_not_evade_the_repeat_guard() {
     let (mut rx, handle) = agent.run_stream(calls.clone(), "go", vec![]);
     let mut refused = 0;
     while let Some(event) = rx.recv().await {
-        if let AgentEvent::ToolEnd { result, .. } = event {
+        if let RunEvent::ToolEnd { result, .. } = event {
             if result.contains("repeated tool call") {
                 refused += 1;
             }

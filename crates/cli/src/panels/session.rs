@@ -67,7 +67,7 @@ impl SessionPanel {
         }
         if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) && !self.sessions.is_empty() {
             let session_id = self.sessions[self.idx.min(n - 1)].id.clone();
-            // Hand the id to the CLI, which dispatches `EngineOp::LoadSession`
+            // Hand the id to the CLI, which dispatches `AgentOp::LoadSession`
             // as a pending reply so the event loop stays responsive and a
             // failed load is reported instead of silently dropped.
             return PanelAction::LoadSession(session_id);

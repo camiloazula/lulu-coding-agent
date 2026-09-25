@@ -2,36 +2,36 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use agent::{build_agent, AgentBundle};
+use crate::{build_agent, AgentBundle};
 use model::{Message, ModelRef, Provider};
 use tokio::sync::mpsc;
 
+use super::support::{build_main_agent_options, BusyDisposition, CompactOutcome, TurnFlow};
 use super::*;
-use crate::engine::support::{build_main_agent_options, BusyDisposition, CompactOutcome, TurnFlow};
 
 // A real bundle built offline: `build_agent` only constructs a provider
 // client (no network) and discovers the built-in capabilities, so this is
-// a fast, deterministic way to get an `Engine` for the busy-op tests.
-fn test_engine() -> Engine {
+// a fast, deterministic way to get an `Agent` for the busy-op tests.
+fn test_agent() -> Agent {
     let bundle = build_agent(build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
         config::Config::default(),
         None,
     ))
     .expect("valid test bundle");
-    Engine::new(bundle)
+    Agent::new(bundle)
 }
 
-/// An engine whose model reports the given context window — set via the
+/// An agent whose model reports the given context window — set via the
 /// per-model `context_window` config (there's no runtime override anymore).
-fn test_engine_with_window(window: usize) -> Engine {
-    test_engine_with_window_and_registry(window, None)
+fn test_agent_with_window(window: usize) -> Agent {
+    test_agent_with_window_and_registry(window, None)
 }
 
-fn test_engine_with_window_and_registry(
+fn test_agent_with_window_and_registry(
     window: usize,
     registry: Option<Arc<capabilities_core::Registry>>,
-) -> Engine {
+) -> Agent {
     let mut cfg = config::Config::default();
     cfg.set_model_settings(
         &"openai:test-model".parse().unwrap(),
@@ -43,7 +43,7 @@ fn test_engine_with_window_and_registry(
     let mut opts = build_main_agent_options(Some("openai:test-model".parse().unwrap()), cfg, None);
     opts.registry = registry;
     let bundle = build_agent(opts).expect("valid test bundle");
-    Engine::new(bundle)
+    Agent::new(bundle)
 }
 
 struct TextModel {
@@ -178,28 +178,28 @@ impl capabilities_core::Capability for ShutdownCountingCap {
     }
 }
 
-fn test_engine_with_capability(capability: Arc<dyn capabilities_core::Capability>) -> Engine {
-    test_engine_with_capabilities(vec![capability])
+fn test_agent_with_capability(capability: Arc<dyn capabilities_core::Capability>) -> Agent {
+    test_agent_with_capabilities(vec![capability])
 }
 
-fn test_engine_with_capabilities(
+fn test_agent_with_capabilities(
     capabilities: Vec<Arc<dyn capabilities_core::Capability>>,
-) -> Engine {
+) -> Agent {
     let model = Arc::new(TextModel {
         text: "ok".to_string(),
         context_window: 8_192,
     });
-    let agent = Arc::new(
-        agent::Agent::<agent::CapabilityContext, String>::builder()
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(model)
             .system_prompt("sys")
             .capabilities(capabilities)
             .build()
             .expect("test agent has a model"),
     );
-    Engine::new(
+    Agent::new(
         AgentBundle::new(
-            agent,
+            runner,
             Arc::new(config::Config::default()),
             Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
             None,
@@ -213,23 +213,23 @@ fn test_engine_with_capabilities(
 async fn lifecycle_panics_do_not_skip_peer_reset_or_shutdown() {
     let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let engine = test_engine_with_capabilities(vec![
+    let agent = test_agent_with_capabilities(vec![
         Arc::new(PanickingLifecycleCap),
         Arc::new(FullLifecycleCountingCap {
             resets: resets.clone(),
             shutdowns: shutdowns.clone(),
         }),
     ]);
-    let (_op_tx, mut event_rx, engine_task) = engine.start();
+    let (_op_tx, mut event_rx, agent_task) = agent.start();
 
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
-    engine_task.request_shutdown();
-    engine_task
+    agent_task.request_shutdown();
+    agent_task
         .await
-        .expect("a panicking lifecycle peer must not fail EngineTask");
+        .expect("a panicking lifecycle peer must not fail AgentTask");
 
     assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -283,17 +283,17 @@ async fn out_of_band_shutdown_joins_turn_cleanup_before_capability_shutdown() {
         cleaned: cleaned.clone(),
         shutdown_before_cleanup: shutdown_before_cleanup.clone(),
     });
-    let agent = Arc::new(
-        agent::Agent::<agent::CapabilityContext, String>::builder()
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(Arc::new(PendingModel))
             .system_prompt("sys")
             .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
-    let engine = Engine::new(
+    let agent = Agent::new(
         AgentBundle::new(
-            agent,
+            runner,
             Arc::new(config::Config::default()),
             Some(ModelRef::new(Provider::OpenAi, "pending-test-model")),
             None,
@@ -301,26 +301,26 @@ async fn out_of_band_shutdown_joins_turn_cleanup_before_capability_shutdown() {
         )
         .expect("test bundle is valid"),
     );
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
     op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id: String::new(),
             text: "wait".to_string(),
             images: Vec::new(),
         })
         .await
-        .expect("engine accepts turn");
+        .expect("agent accepts turn");
     started_rx.await.expect("turn reaches before_turn");
 
-    engine_task.request_shutdown();
-    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+    agent_task.request_shutdown();
+    tokio::time::timeout(std::time::Duration::from_secs(2), agent_task)
         .await
         .expect("turn cancellation and cleanup are bounded")
-        .expect("engine shutdown remains clean");
+        .expect("agent shutdown remains clean");
 
     assert!(cleaned.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!shutdown_before_cleanup.load(std::sync::atomic::Ordering::SeqCst));
@@ -387,36 +387,36 @@ async fn out_of_band_shutdown_preserves_blocked_normal_after_turn_cleanup() {
         cleaned: cleaned.clone(),
         shutdown_before_cleanup: shutdown_before_cleanup.clone(),
     });
-    let engine = test_engine_with_capability(capability);
-    let (op_tx, mut event_rx, mut engine_task) = engine.start();
+    let agent = test_agent_with_capability(capability);
+    let (op_tx, mut event_rx, mut agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
     op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id: String::new(),
             text: "finish".to_string(),
             images: Vec::new(),
         })
         .await
-        .expect("engine accepts turn");
+        .expect("agent accepts turn");
     after_started_rx
         .await
         .expect("normal turn reaches after_turn");
 
-    engine_task.request_shutdown();
+    agent_task.request_shutdown();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(25), &mut engine_task)
+        tokio::time::timeout(std::time::Duration::from_millis(25), &mut agent_task)
             .await
             .is_err(),
         "capability shutdown must remain behind blocked normal after_turn cleanup"
     );
     release_after.notify_one();
-    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+    tokio::time::timeout(std::time::Duration::from_secs(2), agent_task)
         .await
-        .expect("turn cleanup and engine shutdown are bounded")
-        .expect("engine shutdown remains clean");
+        .expect("turn cleanup and agent shutdown are bounded")
+        .expect("agent shutdown remains clean");
 
     assert!(cleaned.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!shutdown_before_cleanup.load(std::sync::atomic::Ordering::SeqCst));
@@ -436,17 +436,17 @@ async fn out_of_band_shutdown_preserves_cleanup_after_ordinary_cancel() {
         cleaned: cleaned.clone(),
         shutdown_before_cleanup: shutdown_before_cleanup.clone(),
     });
-    let agent = Arc::new(
-        agent::Agent::<agent::CapabilityContext, String>::builder()
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(Arc::new(PendingModel))
             .system_prompt("sys")
             .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
-    let engine = Engine::new(
+    let agent = Agent::new(
         AgentBundle::new(
-            agent,
+            runner,
             Arc::new(config::Config::default()),
             Some(ModelRef::new(Provider::OpenAi, "pending-test-model")),
             None,
@@ -454,99 +454,96 @@ async fn out_of_band_shutdown_preserves_cleanup_after_ordinary_cancel() {
         )
         .expect("test bundle is valid"),
     );
-    let (op_tx, mut event_rx, mut engine_task) = engine.start();
+    let (op_tx, mut event_rx, mut agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
     op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id: String::new(),
             text: "wait".to_string(),
             images: Vec::new(),
         })
         .await
-        .expect("engine accepts turn");
+        .expect("agent accepts turn");
     before_started_rx.await.expect("turn reaches before_turn");
-    op_tx
-        .send(EngineOp::Cancel)
-        .await
-        .expect("cancel is queued");
+    op_tx.send(AgentOp::Cancel).await.expect("cancel is queued");
     after_started_rx
         .await
         .expect("cancel path reaches after_turn");
 
-    engine_task.request_shutdown();
+    agent_task.request_shutdown();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(25), &mut engine_task)
+        tokio::time::timeout(std::time::Duration::from_millis(25), &mut agent_task)
             .await
             .is_err(),
         "out-of-band shutdown must not steal the first cleanup waiter's ownership"
     );
     release_after.notify_one();
-    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+    tokio::time::timeout(std::time::Duration::from_secs(2), agent_task)
         .await
-        .expect("turn cleanup and engine shutdown are bounded")
-        .expect("engine shutdown remains clean");
+        .expect("turn cleanup and agent shutdown are bounded")
+        .expect("agent shutdown remains clean");
 
     assert!(cleaned.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!shutdown_before_cleanup.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 #[tokio::test]
-async fn engine_shutdown_awaits_capability_teardown() {
+async fn agent_shutdown_awaits_capability_teardown() {
     let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let engine = test_engine_with_capability(Arc::new(ShutdownCountingCap {
+    let agent = test_agent_with_capability(Arc::new(ShutdownCountingCap {
         shutdowns: shutdowns.clone(),
     }));
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
 
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
-    op_tx.send(EngineOp::Shutdown).await.unwrap();
-    engine_task.await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
+    agent_task.await.unwrap();
     assert!(event_rx.recv().await.is_none());
     assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn out_of_band_shutdown_awaits_teardown_without_an_engine_op() {
+async fn out_of_band_shutdown_awaits_teardown_without_an_agent_op() {
     let shutdowns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let engine = test_engine_with_capability(Arc::new(ShutdownCountingCap {
+    let agent = test_agent_with_capability(Arc::new(ShutdownCountingCap {
         shutdowns: shutdowns.clone(),
     }));
-    let (_op_tx, _event_rx, engine_task) = engine.start();
+    let (_op_tx, _event_rx, agent_task) = agent.start();
 
     // Request immediately, before the reactor has to reach its ordinary FIFO.
-    engine_task.request_shutdown();
-    tokio::time::timeout(std::time::Duration::from_secs(1), engine_task)
+    agent_task.request_shutdown();
+    tokio::time::timeout(std::time::Duration::from_secs(1), agent_task)
         .await
-        .expect("out-of-band shutdown must not wait for an EngineOp")
-        .expect("engine task should finish cleanly");
+        .expect("out-of-band shutdown must not wait for an AgentOp")
+        .expect("agent task should finish cleanly");
 
     assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn engine_start_establishes_a_capability_session_boundary() {
+async fn agent_start_establishes_a_capability_session_boundary() {
     let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let engine = test_engine_with_capability(Arc::new(ResetCountingCap {
+    let agent = test_agent_with_capability(Arc::new(ResetCountingCap {
         resets: resets.clone(),
     }));
 
-    let (op_tx, _event_rx, engine_task) = engine.start();
-    op_tx.send(EngineOp::Shutdown).await.unwrap();
-    engine_task.await.unwrap();
+    let (op_tx, _event_rx, agent_task) = agent.start();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
+    agent_task.await.unwrap();
 
     assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
 async fn only_current_model_metadata_completion_refreshes_context_usage() {
-    let engine = test_engine_with_text_model("ok", 32_768);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let agent = test_agent_with_text_model("ok", 32_768);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
 
     let initial = event_rx
         .recv()
@@ -554,21 +551,21 @@ async fn only_current_model_metadata_completion_refreshes_context_usage() {
         .expect("startup usage should be emitted");
     assert!(matches!(
         initial,
-        EngineEvent::ContextUsage {
+        AgentEvent::ContextUsage {
             window_tokens: 32_768,
             ..
         }
     ));
 
     op_tx
-        .send(EngineOp::ModelMetadataReady {
+        .send(AgentOp::ModelMetadataReady {
             generation: 0,
             session_id: String::new(),
         })
         .await
         .unwrap();
     op_tx
-        .send(EngineOp::ModelMetadataReady {
+        .send(AgentOp::ModelMetadataReady {
             generation: 1,
             session_id: String::new(),
         })
@@ -578,10 +575,10 @@ async fn only_current_model_metadata_completion_refreshes_context_usage() {
     let event = tokio::time::timeout(std::time::Duration::from_secs(1), event_rx.recv())
         .await
         .expect("current metadata completion should refresh usage")
-        .expect("engine event channel should remain open");
+        .expect("agent event channel should remain open");
     assert!(matches!(
         event,
-        EngineEvent::ContextUsage {
+        AgentEvent::ContextUsage {
             window_tokens: 32_768,
             ..
         }
@@ -593,49 +590,54 @@ async fn only_current_model_metadata_completion_refreshes_context_usage() {
         "stale metadata completion must not emit a second refresh"
     );
 
-    op_tx.send(EngineOp::Shutdown).await.unwrap();
-    engine_task.await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
+    agent_task.await.unwrap();
 }
 
-fn test_engine_with_text_model(text: impl Into<String>, context_window: usize) -> Engine {
-    test_engine_with_text_model_in(text, context_window, test_workspace_dirs())
+fn test_agent_with_text_model(text: impl Into<String>, context_window: usize) -> Agent {
+    test_agent_with_text_model_in(text, context_window, test_workspace_dirs())
 }
 
+/// A workspace root for agents whose tests save nothing: one fixed directory
+/// under the system temp dir, so no test depends on (or writes under) the
+/// working directory. Tests that persist use a [`WorkspaceGuard`] instead.
 fn test_workspace_dirs() -> Vec<std::path::PathBuf> {
-    vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))]
+    let root = std::env::temp_dir().join("lulu-agent-session-tests");
+    std::fs::create_dir_all(&root).expect("create shared test workspace");
+    vec![root]
 }
 
-fn test_engine_with_text_model_in(
+fn test_agent_with_text_model_in(
     text: impl Into<String>,
     context_window: usize,
     workspace_dirs: Vec<std::path::PathBuf>,
-) -> Engine {
-    test_engine_with_text_model_and_capabilities(text, context_window, workspace_dirs, Vec::new())
+) -> Agent {
+    test_agent_with_text_model_and_capabilities(text, context_window, workspace_dirs, Vec::new())
 }
 
-/// A text-model engine whose bundle loads `capabilities`, e.g. a memory
+/// A text-model agent whose bundle loads `capabilities`, e.g. a memory
 /// capability on a temporary transcript directory.
-fn test_engine_with_text_model_and_capabilities(
+fn test_agent_with_text_model_and_capabilities(
     text: impl Into<String>,
     context_window: usize,
     workspace_dirs: Vec<std::path::PathBuf>,
     capabilities: Vec<Arc<dyn capabilities_core::Capability>>,
-) -> Engine {
+) -> Agent {
     let model = Arc::new(TextModel {
         text: text.into(),
         context_window,
     });
-    let agent = Arc::new(
-        agent::Agent::<agent::CapabilityContext, String>::builder()
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(model)
             .system_prompt("sys")
             .capabilities(capabilities)
             .build()
             .expect("test agent has a model"),
     );
-    Engine::new(
+    Agent::new(
         AgentBundle::new(
-            agent,
+            runner,
             Arc::new(config::Config::default()),
             Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
             None,
@@ -647,16 +649,16 @@ fn test_engine_with_text_model_and_capabilities(
 
 #[tokio::test]
 async fn status_slash_is_listed_and_renders_report() {
-    let mut engine = test_engine_with_text_model("ok", 8192);
+    let mut agent = test_agent_with_text_model("ok", 8192);
     let (event_tx, _event_rx) = mpsc::channel(1);
     let (_op_tx, mut op_rx) = mpsc::channel(1);
 
-    assert!(engine
+    assert!(agent
         .slash_command_list()
         .iter()
         .any(|command| command.name == "status"));
 
-    let outcome = engine
+    let outcome = agent
         .run_slash("", "status", "", &mut op_rx, &event_tx)
         .await
         .expect("status slash succeeds");
@@ -676,16 +678,13 @@ async fn status_snapshot_op_reads_the_live_bundle_workspace_and_model() {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_nanos());
     let root =
-        std::env::temp_dir().join(format!("lulu-engine-status-{}-{nanos}", std::process::id()));
+        std::env::temp_dir().join(format!("lulu-agent-status-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let engine = test_engine_with_text_model_in("ok", 8192, vec![root.clone()]);
-    let (op_tx, _event_rx, _engine_task) = engine.start();
+    let agent = test_agent_with_text_model_in("ok", 8192, vec![root.clone()]);
+    let (op_tx, _event_rx, _agent_task) = agent.start();
     let (reply, response) = tokio::sync::oneshot::channel();
 
-    op_tx
-        .send(EngineOp::StatusSnapshot { reply })
-        .await
-        .unwrap();
+    op_tx.send(AgentOp::StatusSnapshot { reply }).await.unwrap();
     let report = response.await.unwrap();
 
     let row = |field: &str| {
@@ -710,11 +709,11 @@ async fn status_snapshot_op_reads_the_live_bundle_workspace_and_model() {
         .iter()
         .any(|row| row.field == "model" && row.value == "text-test-model"));
 
-    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
     std::fs::remove_dir_all(root).ok();
 }
 
-/// Reports the provider the engine's detached context carried, proving
+/// Reports the provider the agent's detached context carried, proving
 /// `/status` rows come from the bundle with live run state.
 struct StatusRowCap;
 
@@ -736,8 +735,8 @@ impl capabilities_core::Capability for StatusRowCap {
 
 #[tokio::test]
 async fn status_snapshot_includes_capability_rows_from_the_bundle() {
-    let engine = test_engine_with_capability(Arc::new(StatusRowCap));
-    let report = engine.bundle.status_report().await;
+    let agent = test_agent_with_capability(Arc::new(StatusRowCap));
+    let report = agent.bundle.status_report().await;
 
     assert_eq!(
         report.capabilities,
@@ -798,8 +797,8 @@ impl capabilities_core::Capability for DynamicSlashCap {
 async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
     let registry = Arc::new(capabilities_core::Registry::new());
     capabilities_core::register_capability_in(&registry, |_| Arc::new(DynamicSlashCap));
-    let mut engine = test_engine_with_window_and_registry(8_192, Some(registry));
-    let commands = engine.slash_command_list();
+    let mut agent = test_agent_with_window_and_registry(8_192, Some(registry));
+    let commands = agent.slash_command_list();
 
     let mock = commands
         .iter()
@@ -817,7 +816,7 @@ async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
 
     let (event_tx, _event_rx) = mpsc::channel(1);
     let (_op_tx, mut op_rx) = mpsc::channel(1);
-    let outcome = engine
+    let outcome = agent
         .run_slash("", "dynamic", "details", &mut op_rx, &event_tx)
         .await
         .expect("dynamic slash should succeed");
@@ -826,7 +825,7 @@ async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
         capabilities_core::SlashOutcome::Chat(ref text) if text == "chat: details"
     ));
 
-    let outcome = engine
+    let outcome = agent
         .run_slash("", "m", "alias", &mut op_rx, &event_tx)
         .await
         .expect("static alias should resolve to its canonical handler");
@@ -838,11 +837,11 @@ async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
 
 #[tokio::test]
 async fn model_swap_emits_context_usage_for_the_new_window() {
-    let engine = test_engine();
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let agent = test_agent();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
     let model_id: ModelRef = "openai:new-window-model".parse().unwrap();
     let mut cfg = config::Config::default();
@@ -856,7 +855,7 @@ async fn model_swap_emits_context_usage_for_the_new_window() {
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
 
     op_tx
-        .send(EngineOp::SetModel {
+        .send(AgentOp::SetModel {
             session_id: String::new(),
             model: model_id.clone(),
             cfg: Some(cfg),
@@ -875,27 +874,27 @@ async fn model_swap_emits_context_usage_for_the_new_window() {
     let event = tokio::time::timeout(std::time::Duration::from_secs(2), event_rx.recv())
         .await
         .expect("context refresh should not wait for another turn")
-        .expect("engine event channel should stay open");
+        .expect("agent event channel should stay open");
     assert!(matches!(
         event,
-        EngineEvent::ContextUsage {
+        AgentEvent::ContextUsage {
             window_tokens: 65_536,
             ..
         }
     ));
 
-    op_tx.send(EngineOp::Shutdown).await.ok();
-    engine_task.await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
 }
 
-// The former invalid-model-request test is gone. `EngineOp::SetModel` carries a
+// The former invalid-model-request test is gone. `AgentOp::SetModel` carries a
 // `ModelRef`, so "", "openai:", "model with spaces" and "groq:llama" cannot be
-// sent to the engine at all — each is rejected by `ModelRef`'s parse at the
+// sent to the agent at all — each is rejected by `ModelRef`'s parse at the
 // frontend that accepted the text. See `model::provider`'s parse tests.
 
 // `rebuild_preserves_typed_model_resolution_error_details` is gone: a rebuild
 // cannot fail on provider routing any more. `build_main_agent_options` takes an
-// `Option<ModelRef>`, so there is no way to hand the engine an unsupported
+// `Option<ModelRef>`, so there is no way to hand the agent an unsupported
 // provider — that rejection happens in `ModelRef`'s parse, at the boundary.
 
 #[tokio::test]
@@ -915,7 +914,7 @@ async fn rebuild_awaits_shutdown_for_a_disabled_capability() {
     );
     initial.registry = Some(registry.clone());
     let bundle = build_agent(initial).expect("initial capability bundle builds");
-    let mut engine = Engine::new(bundle);
+    let mut agent = Agent::new(bundle);
 
     let mut disabled = config::Config::default();
     disabled
@@ -926,11 +925,11 @@ async fn rebuild_awaits_shutdown_for_a_disabled_capability() {
     let mut replacement = build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
         disabled,
-        Some(&engine.bundle),
+        Some(&agent.bundle),
     );
     replacement.registry = Some(registry);
 
-    engine
+    agent
         .rebuild_and_adopt(replacement, "test rebuild", "")
         .await
         .expect("disabling a capability rebuilds successfully");
@@ -1001,11 +1000,11 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
         None,
     );
     initial.registry = Some(registry);
-    let engine = Engine::new(build_agent(initial).expect("disabled initial bundle builds"));
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let agent = Agent::new(build_agent(initial).expect("disabled initial bundle builds"));
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
 
     let mut enabled_cfg = config::Config::default();
@@ -1016,23 +1015,23 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
         .enabled = true;
     let (reply, _reply_rx) = tokio::sync::oneshot::channel();
     op_tx
-        .send(EngineOp::ReloadConfig {
+        .send(AgentOp::ReloadConfig {
             session_id: String::new(),
             cfg: enabled_cfg,
             reply,
         })
         .await
-        .expect("engine accepts candidate rebuild");
+        .expect("agent accepts candidate rebuild");
     entered_rx
         .await
         .expect("candidate configure reaches its barrier");
 
-    engine_task.request_shutdown();
+    agent_task.request_shutdown();
     release_tx.send(()).expect("release candidate configure");
-    tokio::time::timeout(std::time::Duration::from_secs(2), engine_task)
+    tokio::time::timeout(std::time::Duration::from_secs(2), agent_task)
         .await
         .expect("shutdown joins the build and candidate lifecycle")
-        .expect("engine shutdown remains clean");
+        .expect("agent shutdown remains clean");
 
     assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
@@ -1046,7 +1045,7 @@ async fn rebuild_distinguishes_unexpected_capability_panics() {
             panic!("broken capability factory");
         },
     );
-    let mut engine = test_engine();
+    let mut agent = test_agent();
     let mut opts = build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
         config::Config::default(),
@@ -1054,14 +1053,14 @@ async fn rebuild_distinguishes_unexpected_capability_panics() {
     );
     opts.registry = Some(registry);
 
-    let error = engine
+    let error = agent
         .rebuild_and_adopt(opts, "failed to apply config change", "")
         .await
         .expect_err("capability panic must fail the rebuild task");
 
     assert!(error.starts_with("agent build task failed unexpectedly: "));
     assert!(!error.starts_with("failed to apply config change: "));
-    assert_eq!(engine.bundle.model_label(), "openai:test-model");
+    assert_eq!(agent.bundle.model_label(), "openai:test-model");
 }
 
 struct WorkspaceGuard {
@@ -1078,7 +1077,7 @@ impl WorkspaceGuard {
             .duration_since(std::time::SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let root = std::env::temp_dir().join(format!(
-            "lulu-engine-{label}-{}-{nanos}-{serial}",
+            "lulu-agent-{label}-{}-{nanos}-{serial}",
             std::process::id()
         ));
         std::fs::create_dir_all(&root).expect("create temp workspace");
@@ -1097,21 +1096,21 @@ impl WorkspaceGuard {
         ))
     }
 
-    /// A text-model engine on this workspace whose bundle loads its memory.
-    fn engine_with_memory(
+    /// A text-model agent on this workspace whose bundle loads its memory.
+    fn agent_with_memory(
         &self,
         text: impl Into<String>,
         context_window: usize,
-    ) -> (Engine, Arc<dyn capabilities_core::SessionMemory>) {
+    ) -> (Agent, Arc<dyn capabilities_core::SessionMemory>) {
         let memory = self.memory();
         let handle = memory.handle();
-        let engine = test_engine_with_text_model_and_capabilities(
+        let agent = test_agent_with_text_model_and_capabilities(
             text,
             context_window,
             vec![self.root.clone()],
             vec![memory],
         );
-        (engine, handle)
+        (agent, handle)
     }
 }
 
@@ -1123,4 +1122,4 @@ impl Drop for WorkspaceGuard {
 
 mod busy;
 mod compaction;
-mod session;
+mod turns;

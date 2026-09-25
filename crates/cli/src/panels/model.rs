@@ -449,7 +449,7 @@ impl ModelPanel {
             ProviderField::Tools => return PanelAction::None,
         }
         self.refetch(provider, cfg);
-        // Push the new credentials into the running engine so the user does
+        // Push the new credentials into the running agent so the user does
         // not have to restart to clear a 401.
         PanelAction::ReloadConfig
     }
@@ -561,7 +561,7 @@ impl ModelPanel {
                     ..
                 }) => {
                     // Toggle constrained tool calls and persist an explicit
-                    // value; the engine rebuilds the provider on reload.
+                    // value; the agent rebuilds the provider on reload.
                     let provider = *provider;
                     let custom_endpoint = cfg.provider_base_url(provider).is_some();
                     let on = !cfg.constrain_tools(provider).unwrap_or(!custom_endpoint);

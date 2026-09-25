@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use engine::EngineOp;
+use agent::AgentOp;
 use model::Part;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -100,7 +100,7 @@ fn shell_output(stdout: &str, stderr: &str) -> Option<String> {
 
 pub(crate) async fn handle_submit(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     local_tx: &mpsc::UnboundedSender<TurnBlock>,
     pending_tx: &PendingReplySender,
     text: String,
@@ -119,7 +119,7 @@ pub(crate) async fn handle_submit(
         && (is_known_slash_submission(app, trimmed) || is_unknown_command_attempt(app, trimmed))
     {
         // Slash commands are local UI actions. They open panels, update config,
-        // or dispatch engine ops; they should not create a visible conversation
+        // or dispatch agent ops; they should not create a visible conversation
         // turn in the TUI. A prompt with an image is always a model turn, which
         // matches ACP and prevents an attachment from being discarded silently.
         return slash::handle_slash(app, op_tx, pending_tx, trimmed).await;
@@ -144,7 +144,7 @@ pub(crate) async fn handle_submit(
     }
 
     // Normal chat: echo the user input as its own block (lands in scrollback
-    // immediately), then kick the engine. The model's response blocks will
+    // immediately), then kick the agent. The model's response blocks will
     // stream into the viewport's active region from here on.
     app.conversation
         .pending_blocks
@@ -152,7 +152,7 @@ pub(crate) async fn handle_submit(
     app.start_stream();
     let session_id = app.session_for_turn().await;
     if op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id,
             text,
             images,
@@ -163,7 +163,7 @@ pub(crate) async fn handle_submit(
         app.finish_stream();
         slash::error_msg(
             app,
-            "Message could not be sent because the engine is unavailable.",
+            "Message could not be sent because the agent is unavailable.",
         );
     }
     SlashAction::Continue
@@ -213,7 +213,7 @@ pub(crate) fn is_local_submission(app: &App, text: &str, has_images: bool) -> bo
         .strip_prefix('/')
         .and_then(|rest| rest.split_whitespace().next())
         .unwrap_or("");
-    // Native UI commands stay responsive during a turn. Engine commands and
+    // Native UI commands stay responsive during a turn. Agent commands and
     // connection-lifecycle panels wait in the FIFO because their work may be
     // deferred until idle or mutate resources used by the active turn.
     !slash::requires_idle(app, verb)
@@ -314,7 +314,7 @@ mod tests {
         ));
         assert!(matches!(
             op_rx.try_recv(),
-            Ok(EngineOp::Chat { text, images, .. }) if text == "/status" && images.len() == 1
+            Ok(AgentOp::Chat { text, images, .. }) if text == "/status" && images.len() == 1
         ));
     }
 
@@ -341,7 +341,7 @@ mod tests {
 
         assert!(matches!(
             op_rx.try_recv(),
-            Ok(EngineOp::Chat { text, images, .. }) if text == "!pwd" && images.len() == 1
+            Ok(AgentOp::Chat { text, images, .. }) if text == "!pwd" && images.len() == 1
         ));
         assert!(local_rx.try_recv().is_err());
     }
@@ -367,7 +367,7 @@ mod tests {
         assert!(!app.turn.is_streaming);
         assert!(matches!(
             app.conversation.pending_blocks.last(),
-            Some(TurnBlock::Error { text }) if text.contains("engine is unavailable")
+            Some(TurnBlock::Error { text }) if text.contains("agent is unavailable")
         ));
     }
 
@@ -376,12 +376,12 @@ mod tests {
         let mut app = test_app();
         app.settings
             .slash_commands
-            .push(engine::SlashCommandSpec::new("manual-test", "Manual test skill").model_turn());
+            .push(agent::SlashCommandSpec::new("manual-test", "Manual test skill").model_turn());
         app.settings
             .slash_commands
-            .push(engine::SlashCommandSpec::new(
-                "engine-info",
-                "Engine-backed informational command",
+            .push(agent::SlashCommandSpec::new(
+                "agent-info",
+                "Agent-backed informational command",
             ));
         assert!(is_known_slash_submission(&app, "/status"));
         assert!(is_known_slash_submission(&app, "  /quit"));
@@ -400,7 +400,7 @@ mod tests {
         assert!(!is_local_submission(&app, "/mcp", false));
         assert!(!is_local_submission(&app, "/status", true));
         assert!(!is_local_submission(&app, "/manual-test details", false));
-        assert!(!is_local_submission(&app, "/engine-info", false));
+        assert!(!is_local_submission(&app, "/agent-info", false));
         assert!(is_local_submission(&app, "/not-a-command", false));
         assert!(!is_local_submission(&app, "/Users/me/image.png", false));
         assert!(is_local_submission(&app, "!pwd", false));
@@ -542,7 +542,7 @@ mod tests {
         ));
         assert!(matches!(
             op_rx.try_recv(),
-            Ok(EngineOp::Chat { text, images, .. }) if text == "hello" && images.is_empty()
+            Ok(AgentOp::Chat { text, images, .. }) if text == "hello" && images.is_empty()
         ));
     }
 
@@ -581,7 +581,7 @@ mod tests {
                 Vec::new(),
             )
             .await;
-            let Ok(EngineOp::Chat { session_id, .. }) = op_rx.try_recv() else {
+            let Ok(AgentOp::Chat { session_id, .. }) = op_rx.try_recv() else {
                 panic!("a chat op is sent");
             };
             named.push(session_id);
@@ -600,7 +600,7 @@ mod tests {
             Vec::new(),
         )
         .await;
-        let Ok(EngineOp::Chat { session_id, .. }) = op_rx.try_recv() else {
+        let Ok(AgentOp::Chat { session_id, .. }) = op_rx.try_recv() else {
             panic!("a chat op is sent");
         };
         assert!(!session_id.is_empty());

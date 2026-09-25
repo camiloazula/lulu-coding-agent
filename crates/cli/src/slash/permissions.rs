@@ -37,7 +37,7 @@ pub(crate) fn thinking(app: &mut App, arg: &str) {
         );
         return;
     }
-    // Thinking is a capability: applied live (no engine round-trip / rebuild) by
+    // Thinking is a capability: applied live (no agent round-trip / rebuild) by
     // setting the active provider's level + persisting it; the next request picks
     // it up. Validate against THIS provider's levels so e.g. `max` is rejected on
     // OpenAI rather than silently clamped.

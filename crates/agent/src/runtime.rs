@@ -2,20 +2,20 @@
 //! on refusal/empty, approval gating, telemetry.
 //!
 //! Builds on [`model::Model`] for inference and emits the higher-level
-//! [`AgentEvent`] stream that callers consume. See [`super::bundle`] for
+//! [`RunEvent`] stream that callers consume. See [`super::bundle`] for
 //! how this gets wired with capabilities + sandbox + permissions.
 //!
 //! ## Structured output (`O != String`) — intentional foundation, not dead code
 //!
-//! [`Agent`] is generic over an output type `O`. Production builds only ever
-//! instantiate `Agent<CapabilityContext, String>` (free text), so the
+//! [`Runner`] is generic over an output type `O`. Production builds only ever
+//! instantiate `Runner<CapabilityContext, String>` (free text), so the
 //! structured-output machinery — the synthetic `_return_output` finish tool
 //! (built by `return_output_tool`), the `use_structured` branch in the
 //! run loop, the terminal decode + [`model::coerce_loose_args`] coercion, and
-//! the repair ladder ([`AgentBuilder::max_repair_attempts`]) — is exercised
+//! the repair ladder ([`RunnerBuilder::max_repair_attempts`]) — is exercised
 //! today only by this module's unit tests. It is **kept deliberately** as the
 //! runtime foundation for typed model output (the project's structured-I/O
-//! direction): when a caller wants `Agent<_, MyType>`, the path is already in
+//! direction): when a caller wants `Runner<_, MyType>`, the path is already in
 //! place. Do not remove it as "unused" without that context.
 
 use std::{marker::PhantomData, sync::Arc};
@@ -64,7 +64,7 @@ use work_ledger::{normalize_arg_digest, WorkLedger};
 
 /// Invalid agent-builder states detected before a run can start.
 #[derive(Debug, Error, PartialEq, Eq)]
-pub enum AgentBuildError {
+pub enum RunnerBuildError {
     #[error("agent model is required")]
     MissingModel,
 }
@@ -100,7 +100,7 @@ pub enum AgentError {
 /// `O` is the structured output type (typically `String` for free-form
 /// responses).
 #[derive(Debug)]
-pub enum AgentEvent<O> {
+pub enum RunEvent<O> {
     TextDelta(String),
     ThinkingDelta(String),
     ToolStart {
@@ -131,7 +131,7 @@ pub enum AgentEvent<O> {
     Error(AgentError),
 }
 
-pub struct AgentBuilder<D, O> {
+pub struct RunnerBuilder<D, O> {
     model: Option<Arc<dyn Model>>,
     system_prompt: String,
     tools: Vec<Tool<D>>,
@@ -182,7 +182,7 @@ pub const REFUSED_CALL_STREAK_LIMIT: u32 = 3;
 /// when the symbol set matches) — forcing those equal would be wrong in a repo
 /// where the narrower scope is a real subset. That softer "you already learned
 /// this" signal is the job of the per-run `WorkLedger`, which surfaces both
-/// calls so the model can notice, rather than the engine silently overriding a
+/// calls so the model can notice, rather than the agent silently overriding a
 /// distinct query.
 pub const REDUNDANT_RESULT_LIMIT: u32 = 2;
 
@@ -261,7 +261,7 @@ pub enum RunEnd<O> {
     /// The model finished with this output.
     Output(O),
     /// The run stopped on tool calls that need the caller's decision. Answer
-    /// them with [`Agent::resume`], passing this run's
+    /// them with [`Runner::resume`], passing this run's
     /// [`AgentResult::messages`] as the history: the unanswered tool calls at
     /// its end are exactly these.
     Deferred(Vec<DeferredCall>),
@@ -304,8 +304,8 @@ impl<O> AgentResult<O> {
 // here automatically produces a `gen_ai.call` child span — no
 // hand-rolled span construction needed in the runtime.
 
-pub type AgentStream<O> = (
-    mpsc::Receiver<AgentEvent<O>>,
+pub type RunStream<O> = (
+    mpsc::Receiver<RunEvent<O>>,
     tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
 );
 
@@ -314,7 +314,7 @@ pub use capability_set::{CapabilitySet, SlashTarget, CAPABILITY_LIFECYCLE_TIMEOU
 /// Typed bridge between the generic run loop and production capability deps.
 ///
 /// The bridge is installed only by the specialized
-/// [`AgentBuilder::capabilities`] method, so an arbitrary dependency type can
+/// [`RunnerBuilder::capabilities`] method, so an arbitrary dependency type can
 /// never accidentally opt into capability hooks or context mutation. Keeping
 /// the functions typed over `D` avoids runtime type tests while preserving
 /// hook-free generic agents used by structured-output tests.
@@ -340,7 +340,7 @@ impl CapabilityAdapter<CapabilityContext> {
     }
 }
 
-pub struct Agent<D, O> {
+pub struct Runner<D, O> {
     model: Arc<dyn Model>,
     system_prompt: String,
     tools: Vec<Tool<D>>,
@@ -348,13 +348,13 @@ pub struct Agent<D, O> {
     /// hooks. Empty for non-production agents (tests).
     capabilities: CapabilitySet,
     /// Present only when capabilities were installed through the typed
-    /// `AgentBuilder<CapabilityContext, _>` API.
+    /// `RunnerBuilder<CapabilityContext, _>` API.
     capability_adapter: Option<CapabilityAdapter<D>>,
     max_iterations: u32,
     /// Structured-output repair budget. `0` (the default) preserves the
     /// legacy abort-on-first-invalid-output behavior; `> 0` lets a weak model
     /// retry after an invalid `_return_output` (or a missing `_return_output`
-    /// call). See [`AgentBuilder::max_repair_attempts`].
+    /// call). See [`RunnerBuilder::max_repair_attempts`].
     max_repair_attempts: u32,
     /// Name of the synthetic structured-output finish tool (always
     /// `_return_output`). Only meaningful for a structured (`O != String`) run.

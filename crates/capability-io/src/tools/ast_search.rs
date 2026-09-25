@@ -1,5 +1,5 @@
 //! The `ast_search` tool implementation. Structural code search with an
-//! ast-grep pattern, over [`crate::engine`]. The schema and wiring live with
+//! ast-grep pattern, over [`crate::search`]. The schema and wiring live with
 //! the `#[tool] ast_search` method in `lib.rs`.
 
 use schemars::JsonSchema;
@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::engine::{search, Query, SearchOptions, SearchOutcome};
 use crate::response::ToolResponse;
+use crate::search::{search, Query, SearchOptions, SearchOutcome};
 
 /// A single structural match `ast_search` returned.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -69,7 +69,7 @@ pub fn run_ast_search(
     path_arg: Option<&str>,
     limit: Option<usize>,
 ) -> ToolResponse<AstSearchData> {
-    let Some(language) = crate::engine::parse_language(language_str) else {
+    let Some(language) = crate::search::parse_language(language_str) else {
         return ToolResponse::error(
             "unknown language",
             format!("unknown language `{language_str}`"),
@@ -246,7 +246,7 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             .map(|i| i + 1)
             .expect("format.rs has a #[cfg(test)] module");
 
-        let hit = |file: &str, line: usize| crate::engine::Hit {
+        let hit = |file: &str, line: usize| crate::search::Hit {
             file: file.to_string(),
             line,
             end_line: line,

@@ -68,7 +68,6 @@ members = [
     "crates/config",
     "crates/sessions",
     "crates/agent",
-    "crates/engine",
     "crates/telemetry",
     "crates/capability-io",
     "crates/capability-code",

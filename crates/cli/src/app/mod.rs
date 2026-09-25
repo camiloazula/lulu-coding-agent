@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
+use agent::SlashCommandSpec;
 use config::Config;
-use engine::SlashCommandSpec;
 use model::Part;
 
 use crate::config_writer::ConfigWriter;
@@ -92,7 +92,7 @@ pub(crate) struct TurnState {
     pub(crate) tool_started_at: Option<Instant>,
     pub(crate) thinking_expanded: bool,
     pub(crate) approval_prompt: Option<ApprovalPrompt>,
-    pub(crate) suppress_engine_events_until_session_cleared: bool,
+    pub(crate) suppress_agent_events_until_session_cleared: bool,
 }
 
 /// Bundle-owned capability controllers that the TUI can operate directly.
@@ -138,7 +138,7 @@ impl Default for CapabilityHandles {
     }
 }
 
-/// Runtime settings and the engine-authoritative command/model catalog.
+/// Runtime settings and the agent-authoritative command/model catalog.
 pub(crate) struct ConfigState {
     pub(crate) model: Option<model::ModelRef>,
     pub(crate) config: Arc<Config>,
@@ -153,9 +153,9 @@ pub(crate) struct ConfigState {
     pub(crate) config_mtime: Option<SystemTime>,
 }
 
-/// Generation-guarded reply operation currently awaiting engine acknowledgement.
+/// Generation-guarded reply operation currently awaiting agent acknowledgement.
 pub(crate) struct PendingReplyState {
-    pub(crate) pending: Option<PendingEngineReply>,
+    pub(crate) pending: Option<PendingAgentReply>,
     pub(crate) generation: u64,
 }
 
@@ -175,15 +175,15 @@ pub(crate) struct App {
 pub(crate) struct ApprovalPrompt {
     pub(crate) approval_id: u64,
     pub(crate) tool_name: String,
-    /// The tool call's raw arguments, forwarded verbatim from the engine. The
+    /// The tool call's raw arguments, forwarded verbatim from the agent. The
     /// CLI owns turning these into a human summary (see
-    /// `turn::render::approval_summary`) — the engine does not know any
+    /// `turn::render::approval_summary`) — the agent does not know any
     /// capability's argument schema.
     pub(crate) args: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PendingEngineReplyKind {
+pub(crate) enum PendingAgentReplyKind {
     ModelChange,
     ConfigReload,
     ProfileChange,
@@ -193,7 +193,7 @@ pub(crate) enum PendingEngineReplyKind {
     ContextReport,
 }
 
-impl PendingEngineReplyKind {
+impl PendingAgentReplyKind {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::ModelChange => "model change",
@@ -225,9 +225,9 @@ impl PendingEngineReplyKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PendingEngineReply {
+pub(crate) struct PendingAgentReply {
     pub(crate) generation: u64,
-    pub(crate) kind: PendingEngineReplyKind,
+    pub(crate) kind: PendingAgentReplyKind,
     pub(crate) abandoned: bool,
 }
 
@@ -335,7 +335,7 @@ impl App {
                 tool_started_at: None,
                 thinking_expanded: false,
                 approval_prompt: None,
-                suppress_engine_events_until_session_cleared: false,
+                suppress_agent_events_until_session_cleared: false,
             },
             settings: ConfigState {
                 model,

@@ -2,23 +2,19 @@
 
 use crate::app::App;
 use crate::panels::{ActivePanel, CommandResultPanel, CommandResultTone};
-use engine::EngineOp;
+use agent::AgentOp;
 use tokio::sync::mpsc;
 
-pub(crate) async fn status(app: &mut App, op_tx: &mpsc::Sender<EngineOp>) {
+pub(crate) async fn status(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     let (reply, response) = tokio::sync::oneshot::channel();
-    if op_tx
-        .send(EngineOp::StatusSnapshot { reply })
-        .await
-        .is_err()
-    {
-        show_error(app, "Status is unavailable because the engine stopped.");
+    if op_tx.send(AgentOp::StatusSnapshot { reply }).await.is_err() {
+        show_error(app, "Status is unavailable because the agent stopped.");
         return;
     }
     let Ok(report) = response.await else {
         show_error(
             app,
-            "Status is unavailable because the engine stopped responding.",
+            "Status is unavailable because the agent stopped responding.",
         );
         return;
     };
@@ -49,6 +45,6 @@ fn show_error(app: &mut App, message: &str) {
     );
 }
 
-fn rows(rows: Vec<engine::StatusRow>) -> Vec<(String, String)> {
+fn rows(rows: Vec<agent::StatusRow>) -> Vec<(String, String)> {
     rows.into_iter().map(|row| (row.field, row.value)).collect()
 }

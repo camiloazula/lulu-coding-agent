@@ -1,13 +1,13 @@
 //! The `repo_map` tool implementation. Produces a quick structural overview of
 //! the workspace — public symbols grouped by file — using curated per-language
-//! ast-grep patterns over [`crate::engine`]. The schema and wiring live with
+//! ast-grep patterns over [`crate::search`]. The schema and wiring live with
 //! the `#[tool] repo_map` method in `lib.rs`.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{default_languages, search_all, short_name, Language, Query, SearchOptions};
 use crate::response::ToolResponse;
+use crate::search::{default_languages, search_all, short_name, Language, Query, SearchOptions};
 
 /// A single public symbol `repo_map` surfaced, with where it lives.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -126,7 +126,7 @@ pub fn run_repo_map(
     let langs: Vec<Language> = match languages_filter {
         Some(names) if !names.is_empty() => names
             .iter()
-            .filter_map(|n| crate::engine::parse_language(n))
+            .filter_map(|n| crate::search::parse_language(n))
             .collect(),
         _ => default_languages(),
     };
@@ -252,7 +252,7 @@ mod tests {
         for lang in default_languages() {
             let short = short_name(lang);
             assert_ne!(short, "other", "default languages must all be named");
-            let parsed = crate::engine::parse_language(short)
+            let parsed = crate::search::parse_language(short)
                 .unwrap_or_else(|| panic!("{short} should re-parse"));
             assert_eq!(parsed, lang);
         }

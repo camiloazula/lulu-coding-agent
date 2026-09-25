@@ -364,7 +364,7 @@ impl BrowserCapability {
                 // Shutdown marks the lifecycle closed before waiting for this
                 // mutex. If Chrome finished launching in that interval, close
                 // the just-created process instead of publishing it after the
-                // engine has completed teardown.
+                // agent has completed teardown.
                 if let Err(error) = self.ensure_epoch(epoch) {
                     self.state.generation.fetch_add(1, Ordering::SeqCst);
                     drop(guard);

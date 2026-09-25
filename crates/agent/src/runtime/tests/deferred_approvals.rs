@@ -52,9 +52,9 @@ fn agent_with(
     model: ScriptedModel,
     saved: &Calls,
     peeked: &Calls,
-) -> Arc<Agent<CapabilityContext, String>> {
+) -> Arc<Runner<CapabilityContext, String>> {
     Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording("save_note", saved, false))
@@ -280,14 +280,14 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
     let ended: Vec<String> = events
         .iter()
         .filter_map(|event| match event {
-            AgentEvent::ToolEnd { call_id, .. } => Some(call_id.clone()),
+            RunEvent::ToolEnd { call_id, .. } => Some(call_id.clone()),
             _ => None,
         })
         .collect();
     assert_eq!(ended, ["c1", "c5"]);
     assert!(events.iter().any(|event| matches!(
         event,
-        AgentEvent::Deferred(calls) if calls.len() == 2
+        RunEvent::Deferred(calls) if calls.len() == 2
     )));
 
     let model = ScriptedModel::new(vec![text_turn("done")]);
