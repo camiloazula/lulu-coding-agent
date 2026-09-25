@@ -8,7 +8,6 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::engine::support::{build_main_agent_options, BusyDisposition, CompactOutcome, TurnFlow};
-use crate::turn::TurnOutcome;
 
 // A real bundle built offline: `build_agent` only constructs a provider
 // client (no network) and discovers the built-in capabilities, so this is
@@ -738,7 +737,7 @@ impl capabilities_core::Capability for StatusRowCap {
 #[tokio::test]
 async fn status_snapshot_includes_capability_rows_from_the_bundle() {
     let engine = test_engine_with_capability(Arc::new(StatusRowCap));
-    let report = engine.status_snapshot().await;
+    let report = engine.bundle.status_report().await;
 
     assert_eq!(
         report.capabilities,

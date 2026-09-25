@@ -1,6 +1,5 @@
 use std::sync::PoisonError;
 
-use model::Message;
 use tokio::sync::mpsc;
 
 use crate::{events::EngineEvent, ops::EngineOp};
@@ -43,24 +42,12 @@ impl Engine {
         session_id: &str,
         event_tx: &mpsc::Sender<EngineEvent>,
     ) {
-        let breakdown = self.breakdown(session_id).await;
+        let breakdown = self.bundle.context_breakdown(session_id).await;
         Self::send_context_usage(&breakdown, event_tx).await;
     }
 
-    /// [`Self::emit_context_usage`] over a conversation the caller already
-    /// holds, so the record step does not re-read the store it just wrote.
-    pub(super) async fn emit_context_usage_for(
-        &self,
-        session_id: &str,
-        history: &[Message],
-        event_tx: &mpsc::Sender<EngineEvent>,
-    ) {
-        let breakdown = self.breakdown_for(session_id, history).await;
-        Self::send_context_usage(&breakdown, event_tx).await;
-    }
-
-    async fn send_context_usage(
-        breakdown: &crate::context_report::ContextBreakdown,
+    pub(super) async fn send_context_usage(
+        breakdown: &agent::ContextBreakdown,
         event_tx: &mpsc::Sender<EngineEvent>,
     ) {
         let _ = event_tx
@@ -103,13 +90,13 @@ impl Engine {
                 // atomically, so a compaction in flight is seen either before
                 // or after its rewrite. Answering inline keeps `/context`
                 // responsive instead of dropping the reply (M1).
-                let _ = reply.send(self.breakdown(&session_id).await);
+                let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
             }
             EngineOp::StatusSnapshot { reply } => {
                 // Read-only against the immutable live bundle, just like the
                 // command catalog. Keep `/status` responsive mid-turn without
                 // making the frontend rediscover capabilities.
-                let _ = reply.send(self.status_snapshot().await);
+                let _ = reply.send(self.bundle.status_report().await);
             }
             op @ (EngineOp::SetModel { .. } | EngineOp::ReloadConfig { .. }) => {
                 // Settings can be selected deliberately while a turn is still

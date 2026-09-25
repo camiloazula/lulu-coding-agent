@@ -49,6 +49,7 @@ name = "agent"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64",
  "capabilities-core",
  "capability-memory",
  "capability-permission",
@@ -58,6 +59,7 @@ dependencies = [
  "model",
  "opentelemetry",
  "providers",
+ "regex",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -1552,13 +1554,11 @@ version = "0.1.0"
 dependencies = [
  "agent",
  "async-trait",
- "base64",
  "capabilities-core",
  "capability-memory",
  "config",
  "futures",
  "model",
- "regex",
  "serde_json",
  "tokio",
  "tracing",

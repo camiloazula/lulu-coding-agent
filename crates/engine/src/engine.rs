@@ -14,7 +14,6 @@ use crate::{
 
 mod busy;
 mod compaction;
-mod context;
 mod slash;
 mod support;
 mod turn_flow;
@@ -217,13 +216,6 @@ impl Engine {
         }
     }
 
-    /// The bundle's session memory, or the reason there is none.
-    fn session_memory(&self) -> Result<Arc<dyn capabilities_core::SessionMemory>, String> {
-        self.bundle
-            .session_memory()
-            .ok_or_else(|| "session memory is unavailable: no memory capability is loaded".into())
-    }
-
     /// Build the interactive approval channel for a turn: an
     /// [`EngineApprovalProvider`] that turns a gate's Ask into
     /// `EngineEvent::ApprovalRequest` and waits for the matching op response.
@@ -350,22 +342,6 @@ impl Engine {
             .await
     }
 
-    /// Build a frontend-friendly status snapshot from the live bundle. This
-    /// keeps the capability count, code-intelligence backend, model/config,
-    /// and workspace root on one engine-authoritative boundary.
-    async fn status_snapshot(&self) -> crate::status_report::StatusReport {
-        crate::status_report::status_report(
-            &self.bundle.config,
-            self.bundle.model.as_ref(),
-            self.bundle.capability_count(),
-            self.bundle
-                .status_rows(&self.detached_context("", "status")),
-            self.bundle.code_intelligence(),
-            self.bundle.workspace_dirs().first().cloned(),
-        )
-        .await
-    }
-
     /// Start the engine loop on a background task. The returned task resolves
     /// only after every bounded capability-teardown attempt has settled;
     /// frontends should await it during shutdown so owned async resources do
@@ -469,13 +445,10 @@ impl Engine {
                 EngineOp::ReserveSessionId { cwd, reply } => {
                     // Minting and the claim belong to session memory; the
                     // caller names the id on every later op.
-                    let result = match self.session_memory() {
-                        Ok(memory) => memory
-                            .reserve_session_id(std::path::Path::new(&cwd))
-                            .await
-                            .map_err(|error| error.to_string()),
-                        Err(error) => Err(error),
-                    };
+                    let result = self
+                        .bundle
+                        .reserve_session_id(std::path::Path::new(&cwd))
+                        .await;
                     let _ = reply.send(result);
                 }
 
@@ -483,15 +456,8 @@ impl Engine {
                     // Loading validates that the session exists and reads,
                     // then runs the session boundary; turns reload the
                     // transcript by the id they carry.
-                    let loaded = match self.session_memory() {
-                        Ok(memory) => memory
-                            .load_transcript(&session_id)
-                            .await
-                            .map_err(|error| error.to_string()),
-                        Err(error) => Err(error),
-                    };
-                    match loaded {
-                        Ok(_) => {
+                    match self.bundle.open_session(&session_id).await {
+                        Ok(()) => {
                             self.bundle.reset_session().await;
                             self.emit_context_usage(&session_id, &event_tx).await;
                             let _ = reply.send(Ok(()));
@@ -597,10 +563,7 @@ impl Engine {
                             // compact. Report the unchanged size rather than an
                             // error (the maintainer declined; that's not a
                             // failure).
-                            let n = self
-                                .load_history(&session_id)
-                                .await
-                                .map_or(0, |history| history.len());
+                            let n = self.bundle.saved_message_count(&session_id).await;
                             let _ = reply.send(Ok((n, n)));
                         }
                         CompactOutcome::Cancelled => {
@@ -620,11 +583,11 @@ impl Engine {
                 }
 
                 EngineOp::ContextReport { session_id, reply } => {
-                    let _ = reply.send(self.breakdown(&session_id).await);
+                    let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
                 }
 
                 EngineOp::StatusSnapshot { reply } => {
-                    let _ = reply.send(self.status_snapshot().await);
+                    let _ = reply.send(self.bundle.status_report().await);
                 }
 
                 EngineOp::SlashCommands { reply } => {

@@ -20,6 +20,7 @@ capabilities-core  = { path = "../capabilities-core" }
 capability-redaction = { path = "../capability-redaction" }
 async-trait        = { workspace = true }
 futures            = { workspace = true }
+regex              = { workspace = true }
 serde              = { workspace = true }
 serde_json         = { workspace = true }
 schemars           = { workspace = true }
@@ -34,3 +35,4 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 tempfile = "3"
 capability-memory = { path = "../capability-memory" }
 capability-permission = { path = "../capability-permission" }
+base64 = { workspace = true }

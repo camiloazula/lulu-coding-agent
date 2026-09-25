@@ -1,0 +1,362 @@
+use std::sync::{Arc, Mutex, PoisonError};
+
+use capabilities_core::{Capability, SessionMemory};
+use model::{ModelRef, Provider};
+
+use super::*;
+use crate::Agent;
+
+/// Answers every request with one fixed text.
+struct TextModel {
+    text: String,
+    context_window: usize,
+}
+
+#[async_trait::async_trait]
+impl model::Model for TextModel {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "text-test-model"
+    }
+
+    fn context_window_tokens(&self) -> usize {
+        self.context_window
+    }
+
+    async fn complete(
+        &self,
+        _req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        Ok(model::CompletionResponse {
+            message: Message::assistant_text(self.text.clone()),
+            usage: Usage::default(),
+            stop_reason: model::StopReason::EndTurn,
+        })
+    }
+
+    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        let events = vec![
+            Ok(model::StreamEvent::TextDelta(self.text.clone())),
+            Ok(model::StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(model::StopReason::EndTurn),
+            }),
+        ];
+        Box::pin(futures::stream::iter(events))
+    }
+}
+
+/// A bundle over a temporary workspace whose memory capability keeps its
+/// transcripts inside that workspace, never the user's home.
+struct Fixture {
+    bundle: AgentBundle,
+    store: Arc<dyn SessionMemory>,
+    workspace: tempfile::TempDir,
+}
+
+fn fixture(text: &str, context_window: usize, extra: Vec<Arc<dyn Capability>>) -> Fixture {
+    let workspace = tempfile::tempdir().expect("temp workspace");
+    let memory = Arc::new(capability_memory::MemoryCapability::with_file_backend(
+        workspace.path().join("session-records"),
+    ));
+    let store = memory.handle();
+    let mut capabilities: Vec<Arc<dyn Capability>> = vec![memory];
+    capabilities.extend(extra);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(TextModel {
+                text: text.to_string(),
+                context_window,
+            }))
+            .system_prompt("sys")
+            .capabilities(capabilities)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let bundle = AgentBundle::new(
+        agent,
+        Arc::new(config::Config::default()),
+        Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
+        None,
+        vec![workspace.path().to_path_buf()],
+    )
+    .expect("test bundle has unambiguous singleton resources");
+    Fixture {
+        bundle,
+        store,
+        workspace,
+    }
+}
+
+fn request(session_id: &str, text: &str) -> TurnRequest {
+    TurnRequest {
+        session_id: session_id.to_string(),
+        text: text.to_string(),
+        images: Vec::new(),
+        approval: Arc::new(capabilities_core::DeniedApproval),
+        cleanup_tracker: AsyncCleanupTracker::default(),
+    }
+}
+
+async fn settle(bundle: &AgentBundle, session_id: &str, text: &str) -> SettledTurn {
+    match bundle.run_turn(request(session_id, text), None).await {
+        Ok(TurnEnd::Settled(settled)) => settled,
+        Ok(TurnEnd::Deferred(_)) => panic!("a text answer does not defer"),
+        Err(error) => panic!("the turn runs: {error}"),
+    }
+}
+
+#[tokio::test]
+async fn a_recorded_turn_saves_the_durable_pair_after_the_prior_conversation() {
+    let fixture = fixture("the <thinking>hidden</thinking>answer", 128_000, Vec::new());
+    let session = "20260925-conversation-pair";
+    fixture
+        .store
+        .save_transcript(
+            session,
+            &[Message::user("before"), Message::assistant_text("earlier")],
+            "m",
+            ".",
+        )
+        .await
+        .unwrap();
+
+    let settled = settle(&fixture.bundle, session, "question").await;
+    assert_eq!(settled.output(), "the answer", "leaked tags are filtered");
+    let record = fixture.bundle.record_turn(settled).await;
+    assert!(record.context().used_tokens > 0);
+    let saved = fixture.bundle.save_turn(record).await;
+    assert_eq!(saved, Some(Ok(session.to_string())));
+
+    let stored = fixture.store.load_transcript(session).await.unwrap();
+    let texts: Vec<String> = stored.iter().map(Message::text_content).collect();
+    assert_eq!(texts, ["before", "earlier", "question", "the answer"]);
+    assert!(stored[2].run_id.is_some(), "the pair keeps its run id");
+    assert_eq!(stored[2].run_id, stored[3].run_id);
+    assert_eq!(stored[3].conversation_id.as_deref(), Some(session));
+}
+
+#[tokio::test]
+async fn a_turn_without_a_session_id_is_not_saved() {
+    let fixture = fixture("answer", 128_000, Vec::new());
+    let settled = settle(&fixture.bundle, "", "question").await;
+    let record = fixture.bundle.record_turn(settled).await;
+    assert_eq!(fixture.bundle.save_turn(record).await, None);
+}
+
+#[tokio::test]
+async fn record_turn_spills_an_oversized_answer() {
+    let fixture = fixture("", 4_096, Vec::new());
+    let workspace = fixture.workspace.path();
+    let session_id = "20260702-f4-spill";
+    let layout = fixture
+        .store
+        .layout(session_id)
+        .expect("valid test session id");
+    let huge = format!("# Big answer\n{}", "detail ".repeat(3_000));
+    std::fs::write(workspace.join("source.rs"), "fn observed() {}").unwrap();
+    let roots = vec![workspace.to_path_buf()];
+    let args = serde_json::json!({"path": "source.rs"});
+    let basis = capabilities_core::spill::capture_tool_basis(&roots, "read", &args);
+    let provenance = capabilities_core::spill::finish_provenance(
+        basis.clone(),
+        basis,
+        Some(&args),
+        "read result",
+    );
+    let mut observation = capabilities_core::history::tool_event_from_result(
+        session_id,
+        "source-run",
+        1,
+        "read",
+        &args,
+        r#"{"code":"ok","summary":"read"}"#,
+    );
+    observation.provenance = Some(provenance);
+    let observation_id = observation.record_id.clone();
+    capabilities_core::history::append_event_nofollow(workspace, &layout, &observation).unwrap();
+
+    let run: Arc<str> = Arc::from("run-spill");
+    let conversation: Arc<str> = Arc::from(session_id);
+    let settled = SettledTurn {
+        session_id: session_id.to_string(),
+        history: Vec::new(),
+        text: "expanded user".to_string(),
+        images: Vec::new(),
+        new_messages: vec![
+            Message::user("expanded user").stamped(Some(&run), Some(&conversation)),
+            Message::assistant_text(huge.clone()).stamped(Some(&run), Some(&conversation)),
+        ],
+        output: huge.clone(),
+        usage: Usage::default(),
+    };
+    let record = fixture.bundle.record_turn(settled).await;
+    assert!(matches!(
+        fixture.bundle.save_turn(record).await,
+        Some(Ok(_))
+    ));
+
+    let saved = fixture
+        .store
+        .load_transcript(session_id)
+        .await
+        .expect("saved session should load");
+    let durable = saved[1].text_content();
+    assert!(durable.starts_with("# Big answer"));
+    assert!(durable.contains(".lulu/sessions/20260702-f4-spill/artifacts/answer-"));
+    assert!(
+        durable.chars().count() < huge.chars().count(),
+        "durable response should be the spill view, not the full answer"
+    );
+    let manifest = std::fs::read_to_string(workspace.join(&layout.manifest)).unwrap();
+    let artifact = capabilities_core::spill::parse_manifest(&manifest)
+        .pop()
+        .unwrap();
+    let artifact_provenance = artifact.provenance.unwrap();
+    assert_eq!(artifact_provenance.derived_from, vec![observation_id]);
+    assert!(matches!(
+        artifact_provenance.basis,
+        capabilities_core::spill::FreshnessBasis::Dependencies {
+            complete: false,
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn a_cancelled_turn_is_saved_as_an_interrupted_pair() {
+    let fixture = fixture("", 4_096, Vec::new());
+    let session_id = "20260708-cancelled-turn";
+
+    let record = fixture
+        .bundle
+        .record_cancelled_turn(session_id, "please refactor the parser", Vec::new())
+        .await
+        .expect("an unsaved session reads as empty");
+    assert!(matches!(
+        fixture.bundle.save_turn(record).await,
+        Some(Ok(_))
+    ));
+
+    let saved = fixture
+        .store
+        .load_transcript(session_id)
+        .await
+        .expect("cancelled turn session should load");
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0].text_content(), "please refactor the parser");
+    let marker = saved[1].text_content();
+    assert!(marker.contains("<turn_cancelled>"));
+    assert!(marker.contains("no assistant answer was completed or saved"));
+    for message in &saved {
+        assert_eq!(message.conversation_id.as_deref(), Some(session_id));
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_turn_never_saves_over_an_unreadable_conversation() {
+    let fixture = fixture("", 4_096, Vec::new());
+    let result = fixture
+        .bundle
+        .record_cancelled_turn("../escape", "text", Vec::new())
+        .await;
+    assert!(matches!(result, Err(MemoryError::InvalidId(_))));
+}
+
+#[tokio::test]
+async fn clear_session_removes_what_is_saved_under_the_id() {
+    let fixture = fixture("", 4_096, Vec::new());
+    let session = "20260925-clear";
+    fixture
+        .store
+        .save_transcript(session, &[Message::user("q")], "m", ".")
+        .await
+        .unwrap();
+    assert_eq!(fixture.bundle.saved_message_count(session).await, 1);
+    assert!(fixture.bundle.open_session(session).await.is_ok());
+
+    fixture.bundle.clear_session(session).await.unwrap();
+    assert_eq!(fixture.bundle.saved_message_count(session).await, 0);
+    assert!(fixture.bundle.open_session(session).await.is_err());
+    assert!(fixture.bundle.clear_session("").await.is_ok());
+}
+
+/// What a maintenance pass received.
+#[derive(Clone)]
+struct Seen {
+    trigger: HistoryMaintenanceTrigger,
+    session_id: String,
+    context_window: usize,
+    used_tokens: usize,
+}
+
+/// Records the context a maintenance pass receives.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Option<Seen>>>);
+
+#[async_trait::async_trait]
+impl HistoryMaintainer for Captured {
+    async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Seen {
+            trigger: ctx.trigger,
+            session_id: ctx.session_id.to_string(),
+            context_window: ctx.context_window,
+            used_tokens: ctx.used_tokens,
+        });
+        HistoryMaintenanceOutcome::Unchanged
+    }
+}
+
+impl Capability for Captured {
+    fn name(&self) -> &'static str {
+        "test-capturing-maintainer"
+    }
+
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+        Some(Arc::new(self.clone()))
+    }
+}
+
+#[tokio::test]
+async fn history_maintenance_hands_the_maintainer_the_session_and_its_estimate() {
+    let without = fixture("", 4_096, Vec::new());
+    assert!(matches!(
+        without
+            .bundle
+            .history_maintenance("s", HistoryMaintenanceTrigger::Manual)
+            .await,
+        Err(HistoryMaintenanceOutcome::Unavailable)
+    ));
+
+    let captured = Captured::default();
+    let fixture = fixture("", 4_096, vec![Arc::new(captured.clone())]);
+    let session = "20260925-maintain";
+    fixture
+        .store
+        .save_transcript(session, &[Message::user("a long question")], "m", ".")
+        .await
+        .unwrap();
+    let pass = fixture
+        .bundle
+        .history_maintenance(session, HistoryMaintenanceTrigger::AutoAfterTurn)
+        .await
+        .unwrap_or_else(|_| panic!("a maintainer and memory are loaded"));
+    assert!(matches!(
+        pass.run().await,
+        HistoryMaintenanceOutcome::Unchanged
+    ));
+
+    let seen = captured
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .expect("maintain was called");
+    assert_eq!(seen.trigger, HistoryMaintenanceTrigger::AutoAfterTurn);
+    assert_eq!(seen.session_id, session);
+    assert_eq!(seen.context_window, 4_096);
+    assert_eq!(
+        seen.used_tokens,
+        fixture.bundle.context_breakdown(session).await.used_tokens
+    );
+}

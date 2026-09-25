@@ -1,6 +1,7 @@
 use crate::{
     runtime::{Agent, CapabilitySet},
     session_states::SessionStates,
+    status_report::StatusReport,
     system_prompt::effective_system_prompt,
 };
 use capabilities_core::{
@@ -199,6 +200,31 @@ impl AgentBundle {
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
         self.agent.capability_set().status_rows(ctx)
+    }
+
+    /// An out-of-turn capability context for `session_id`: the session's
+    /// context (see [`Self::session_context`]) labelled with `run_id`. Used
+    /// for dry runs, headless slash commands, and `/status` rows.
+    #[must_use]
+    pub fn detached_context(&self, session_id: &str, run_id: &str) -> CapabilityContext {
+        let mut ctx = self.session_context(session_id);
+        ctx.run_id = Arc::from(run_id);
+        ctx
+    }
+
+    /// A frontend-friendly `/status` snapshot of this bundle: model and
+    /// config, capability count and rows, code-intelligence backend, and the
+    /// workspace root.
+    pub async fn status_report(&self) -> StatusReport {
+        crate::status_report::status_report(
+            &self.config,
+            self.model.as_ref(),
+            self.capability_count(),
+            self.status_rows(&self.detached_context("", "status")),
+            self.code_intelligence(),
+            self.workspace_dirs().first().cloned(),
+        )
+        .await
     }
 
     pub fn workspace_dirs(&self) -> Arc<[std::path::PathBuf]> {

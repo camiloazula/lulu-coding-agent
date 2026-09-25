@@ -1,0 +1,508 @@
+//! The durable conversation of a session, reached through [`AgentBundle`].
+//!
+//! Session memory is the one store a conversation lives in between turns.
+//! This layer is the only code that reads or writes it on a turn's behalf:
+//! it loads the transcript saved under a session id, runs one turn of the
+//! bundle's agent over it, and records the settled turn as a durable
+//! user/final-assistant pair (tool calls and results never cross into durable
+//! history). It also measures the next request for the context gauge,
+//! prepares history-maintenance passes, and answers the session-identity
+//! questions a frontend asks (reserve, open, clear).
+//!
+//! A caller drives it without holding messages: [`AgentBundle::run_turn`]
+//! yields an opaque [`SettledTurn`], [`AgentBundle::record_turn`] turns it
+//! into a [`TurnRecord`] whose context gauge the caller can publish, and
+//! [`AgentBundle::save_turn`] saves it. Recording and saving are separate so
+//! a caller can report output completion before persistence runs.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use capabilities_core::{
+    AsyncCleanupTracker, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
+    HistoryMaintenanceTrigger, MemoryError, SessionMemory,
+};
+use model::{ApprovalProvider, DeferredCall, Message, Part, Role, ToolDef, Usage};
+use thiserror::Error;
+use tokio::sync::mpsc;
+use tracing::warn;
+
+use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
+use crate::runtime::{AgentError, AgentEvent, RunEnd};
+use crate::stream_filter::StreamFilter;
+use crate::{AgentBundle, CapabilityContext};
+
+/// The assistant half of the durable pair a cancelled turn leaves behind, so a
+/// resumed conversation continues coherently without pretending a partial
+/// answer completed.
+const CANCELLED_TURN_MARKER: &str = "\
+<turn_cancelled>
+The previous assistant turn was cancelled by the user before completion. The user's request is preserved above for continuity, but no assistant answer was completed or saved. Any tool calls or shell commands from that interrupted turn may have partially executed.
+</turn_cancelled>";
+
+/// One user turn in a session, as a caller hands it to
+/// [`AgentBundle::run_turn`].
+pub struct TurnRequest {
+    /// The conversation the turn continues. Empty: a conversation that is
+    /// neither loaded nor saved.
+    pub session_id: String,
+    /// The user's message, with `@file` mentions already expanded
+    /// ([`AgentBundle::expand_input`]).
+    pub text: String,
+    /// Images carried out-of-band from `text` so the agent builds a
+    /// multimodal request.
+    pub images: Vec<Part>,
+    /// The approval channel the permission capability's gate asks.
+    pub approval: Arc<dyn ApprovalProvider>,
+    /// Completion registry for cancellation-only async lifecycle hooks. A
+    /// caller that may abort the turn keeps a clone and awaits it before its
+    /// next boundary.
+    pub cleanup_tracker: AsyncCleanupTracker,
+}
+
+/// How a turn ended.
+pub enum TurnEnd {
+    /// The agent produced its answer; record it with
+    /// [`AgentBundle::record_turn`].
+    Settled(SettledTurn),
+    /// The run stopped on tool calls that need a decision.
+    Deferred(Vec<DeferredCall>),
+}
+
+/// Why a turn produced no end.
+#[derive(Debug, Error)]
+pub enum TurnError {
+    /// The conversation saved under the session id could not be read.
+    #[error("failed to load the conversation: {0}")]
+    Load(MemoryError),
+    /// The agent's run failed.
+    #[error(transparent)]
+    Agent(#[from] AgentError),
+}
+
+/// A turn whose answer is final but not yet recorded. Opaque: the durable
+/// conversation it carries is only ever handed back to the bundle.
+pub struct SettledTurn {
+    session_id: String,
+    /// The conversation the turn started from.
+    history: Vec<Message>,
+    text: String,
+    images: Vec<Part>,
+    /// Every message the run appended, user message first.
+    new_messages: Vec<Message>,
+    /// The final answer with leaked meta-tags filtered out.
+    output: String,
+    usage: Usage,
+}
+
+impl SettledTurn {
+    /// The final user-facing answer, filtered the same way as the live stream.
+    #[must_use]
+    pub fn output(&self) -> &str {
+        &self.output
+    }
+
+    #[must_use]
+    pub fn usage(&self) -> &Usage {
+        &self.usage
+    }
+}
+
+/// A recorded turn ready to save: the conversation extended by the turn's
+/// durable pair, and the context gauge measured over it.
+pub struct TurnRecord {
+    session_id: String,
+    conversation: Vec<Message>,
+    context: ContextBreakdown,
+}
+
+impl TurnRecord {
+    /// The next request's size over the extended conversation.
+    #[must_use]
+    pub fn context(&self) -> &ContextBreakdown {
+        &self.context
+    }
+}
+
+/// A history-maintenance pass the bundle prepared: the session's sole
+/// maintainer and the context naming the store that holds the conversation.
+pub struct HistoryMaintenancePass {
+    maintainer: Arc<dyn HistoryMaintainer>,
+    ctx: HistoryMaintenanceContext,
+}
+
+impl HistoryMaintenancePass {
+    /// Run the pass. The maintainer reads the transcript, decides, and saves
+    /// any rewrite back in one atomic save; dropping this future mid-pass
+    /// leaves either the old conversation or the whole rewrite.
+    pub async fn run(&self) -> HistoryMaintenanceOutcome {
+        self.maintainer.maintain(&self.ctx).await
+    }
+}
+
+impl AgentBundle {
+    /// The primary workspace root: where `@file` mentions resolve and the cwd
+    /// recorded with a saved transcript.
+    #[must_use]
+    pub fn primary_workspace(&self) -> PathBuf {
+        self.workspace_dirs()
+            .first()
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    /// Expand a user message's `@file` mentions against the primary workspace
+    /// root, off the reactor. Returns the expanded text plus any images
+    /// inlined as [`Part::Image`].
+    pub async fn expand_input(&self, text: &str) -> (String, Vec<Part>) {
+        crate::at_expand::expand_input(text, &self.primary_workspace()).await
+    }
+
+    /// The context-window size everything is sized against: the active
+    /// model's window, which already incorporates the per-model
+    /// `context_window` config. `0` means the endpoint did not advertise one.
+    #[must_use]
+    pub fn context_window(&self) -> usize {
+        self.agent.model().context_window_tokens()
+    }
+
+    fn memory(&self) -> Result<Arc<dyn SessionMemory>, String> {
+        self.session_memory()
+            .ok_or_else(|| "session memory is unavailable: no memory capability is loaded".into())
+    }
+
+    /// Mint a fresh session id for a conversation in `cwd` and hold an
+    /// exclusive claim on it until its first save or the next session
+    /// boundary.
+    pub async fn reserve_session_id(&self, cwd: &Path) -> Result<String, String> {
+        self.memory()?
+            .reserve_session_id(cwd)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    /// Check that the conversation saved under `session_id` exists and reads.
+    pub async fn open_session(&self, session_id: &str) -> Result<(), String> {
+        self.memory()?
+            .load_transcript(session_id)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    /// Delete everything session memory holds for `session_id`: the
+    /// transcript and the session's workspace state. Nothing to do for an
+    /// empty id or without a memory capability; a session that was never
+    /// saved is already empty.
+    pub async fn clear_session(&self, session_id: &str) -> Result<(), String> {
+        if session_id.is_empty() {
+            return Ok(());
+        }
+        let Some(memory) = self.session_memory() else {
+            return Ok(());
+        };
+        memory
+            .delete_session(session_id)
+            .await
+            .map(|_| ())
+            .map_err(|error| format!("Could not clear the saved conversation: {error}"))
+    }
+
+    /// The conversation saved under `session_id`. Empty when the id is empty,
+    /// no memory capability is loaded, or nothing is saved yet under the id
+    /// (a reserved id before its first turn).
+    async fn load_history(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
+        let Some(memory) = self.session_memory().filter(|_| !session_id.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        match memory.load_transcript(session_id).await {
+            Err(MemoryError::NotFound(_)) => Ok(Vec::new()),
+            loaded => loaded,
+        }
+    }
+
+    /// How many messages are saved under `session_id` (`0` when none, or when
+    /// the store cannot be read).
+    pub async fn saved_message_count(&self, session_id: &str) -> usize {
+        self.load_history(session_id)
+            .await
+            .map_or(0, |history| history.len())
+    }
+
+    /// Run one turn of the agent in `request.session_id`: load the saved
+    /// conversation, run the agent over it with the session's capability
+    /// context, and forward every intermediate event to `events`. The
+    /// returned [`SettledTurn`] carries the filtered answer; nothing is saved
+    /// until it is recorded and saved.
+    pub async fn run_turn(
+        &self,
+        request: TurnRequest,
+        events: Option<mpsc::Sender<AgentEvent<String>>>,
+    ) -> Result<TurnEnd, TurnError> {
+        let TurnRequest {
+            session_id,
+            text,
+            images,
+            approval,
+            cleanup_tracker,
+        } = request;
+        let history = self
+            .load_history(&session_id)
+            .await
+            .map_err(TurnError::Load)?;
+        let mut ctx = self.session_context(&session_id);
+        ctx.approval = approval;
+        ctx.set_cleanup_tracker(cleanup_tracker);
+
+        let result = self
+            .agent
+            .run_with_events_images(ctx, &text, images.clone(), &history, events)
+            .await?;
+        Ok(match result.end {
+            RunEnd::Output(output) => TurnEnd::Settled(SettledTurn {
+                session_id,
+                history,
+                text,
+                images,
+                new_messages: result.new_messages,
+                // The streamed deltas were filtered live; clean the assembled
+                // answer the same way before it is recorded.
+                output: filter_text(&output),
+                usage: result.usage,
+            }),
+            RunEnd::Deferred(calls) => TurnEnd::Deferred(calls),
+        })
+    }
+
+    /// Record a settled turn: append its durable pair (see [`durable_pair`])
+    /// to the conversation it started from and measure the next request over
+    /// the result. An oversized answer is spilled to an artifact and the
+    /// durable copy keeps its head, a marker, and its tail.
+    pub async fn record_turn(&self, settled: SettledTurn) -> TurnRecord {
+        let SettledTurn {
+            session_id,
+            mut history,
+            text,
+            images,
+            new_messages,
+            output,
+            usage: _,
+        } = settled;
+        let durable_response = self.durable_assistant_response(&session_id, &output).await;
+        let [user, answer] =
+            durable_pair(&session_id, new_messages, &text, images, durable_response);
+        history.push(user);
+        history.push(answer);
+        self.turn_record(session_id, history).await
+    }
+
+    /// Record a cancelled turn: the saved conversation plus the user request
+    /// and an interruption marker. The aborted run returned no messages, so
+    /// the pair carries only the conversation id. Fails only when the saved
+    /// conversation cannot be read, in which case nothing may be saved over it.
+    pub async fn record_cancelled_turn(
+        &self,
+        session_id: &str,
+        text: &str,
+        images: Vec<Part>,
+    ) -> Result<TurnRecord, MemoryError> {
+        let mut history = self.load_history(session_id).await?;
+        let conversation_id: Option<Arc<str>> =
+            (!session_id.is_empty()).then(|| Arc::from(session_id));
+        history.push(
+            Message::user_with_images(text.to_string(), images)
+                .stamped(None, conversation_id.as_ref()),
+        );
+        history.push(
+            Message::assistant_text(CANCELLED_TURN_MARKER).stamped(None, conversation_id.as_ref()),
+        );
+        Ok(self.turn_record(session_id.to_string(), history).await)
+    }
+
+    async fn turn_record(&self, session_id: String, conversation: Vec<Message>) -> TurnRecord {
+        let context = self.breakdown_for(&session_id, &conversation).await;
+        TurnRecord {
+            session_id,
+            conversation,
+            context,
+        }
+    }
+
+    /// Save a recorded turn as the durable conversation under its session id.
+    /// `None` when there is nothing to save under: an empty id, or no memory
+    /// capability loaded. On success yields the id. Session memory is the
+    /// only copy of the conversation, so a failed save loses the exchange.
+    pub async fn save_turn(&self, record: TurnRecord) -> Option<Result<String, MemoryError>> {
+        if record.session_id.is_empty() {
+            return None;
+        }
+        let memory = self.session_memory()?;
+        let cwd = self.primary_workspace().to_string_lossy().to_string();
+        Some(
+            memory
+                .save_transcript(
+                    &record.session_id,
+                    &record.conversation,
+                    &self.model_label(),
+                    &cwd,
+                )
+                .await
+                .map(|()| record.session_id),
+        )
+    }
+
+    /// The final answer as it is kept in durable history: spilled to a
+    /// session artifact (with provenance from the session's events journal)
+    /// when it exceeds the deliverable budget, unchanged otherwise.
+    async fn durable_assistant_response(&self, session_id: &str, response: &str) -> String {
+        let window = capabilities_core::budget::effective_window(self.agent.model().as_ref());
+        let threshold = crate::tool_offload::deliverable_offload_budget(window);
+        let Some(layout) = self
+            .session_memory()
+            .filter(|_| !session_id.is_empty())
+            .and_then(|memory| memory.layout(session_id))
+        else {
+            return response.to_string();
+        };
+        let workspace_dirs = self.workspace_dirs();
+        let historical = || {
+            (
+                capabilities_core::spill::FreshnessBasis::Historical,
+                Vec::new(),
+            )
+        };
+        let evidence = if let Some(workspace) = workspace_dirs.first().cloned() {
+            let journal_layout = layout.clone();
+            tokio::task::spawn_blocking(move || {
+                capabilities_core::history::read_events_nofollow(&workspace, &journal_layout)
+                    .map(|events| capabilities_core::history::deliverable_evidence(&events))
+            })
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_else(historical)
+        } else {
+            historical()
+        };
+        let artifact_run_id = crate::tool_offload::new_run_id();
+        crate::tool_offload::spill_deliverable_in(crate::tool_offload::DeliverableOffloadRequest {
+            workspace_dirs: &workspace_dirs,
+            text: response,
+            threshold,
+            layout: &layout,
+            run_id: &artifact_run_id,
+            basis: evidence.0,
+            derived_from: evidence.1,
+        })
+        .await
+        .unwrap_or_else(|| response.to_string())
+    }
+
+    /// `/context`-style breakdown of the next request in `session_id`, over
+    /// the conversation saved under it. A store that cannot be read is logged
+    /// and measured as empty.
+    pub async fn context_breakdown(&self, session_id: &str) -> ContextBreakdown {
+        let history = self.load_history(session_id).await.unwrap_or_else(|error| {
+            warn!(session.id = session_id, %error, "could not read the conversation for the context estimate");
+            Vec::new()
+        });
+        self.breakdown_for(session_id, &history).await
+    }
+
+    async fn breakdown_for(&self, session_id: &str, history: &[Message]) -> ContextBreakdown {
+        let (messages, tools) = self.preview_next_request(session_id, history).await;
+        build_breakdown_from_request(&messages, &tools, self.context_window())
+    }
+
+    /// Dry-run the agent's own request assembly
+    /// ([`crate::Agent::preview_request`]) over `history` with the session's
+    /// context marked as a dry run, so the gauge measures what actually ships.
+    async fn preview_next_request(
+        &self,
+        session_id: &str,
+        history: &[Message],
+    ) -> (Vec<Message>, Vec<ToolDef>) {
+        let mut ctx: CapabilityContext = self.detached_context(session_id, "context-preview");
+        ctx.step = 1;
+        ctx.dry_run = true;
+        self.agent.preview_request(&ctx, history).await
+    }
+
+    /// Prepare one history-maintenance pass over `session_id` for `trigger`.
+    /// `Err(Unavailable)` when no compaction capability is loaded;
+    /// `Err(Failed)` when there is no session memory to compact. The pass
+    /// carries the request-shaped estimate the maintainer measures its
+    /// auto-threshold against.
+    pub async fn history_maintenance(
+        &self,
+        session_id: &str,
+        trigger: HistoryMaintenanceTrigger,
+    ) -> Result<HistoryMaintenancePass, HistoryMaintenanceOutcome> {
+        let Some(maintainer) = self.history_maintainer() else {
+            return Err(HistoryMaintenanceOutcome::Unavailable);
+        };
+        let memory = self.memory().map_err(HistoryMaintenanceOutcome::Failed)?;
+        let cwd = self.primary_workspace();
+        let ctx = HistoryMaintenanceContext {
+            trigger,
+            session_id: Arc::from(session_id),
+            memory,
+            model_label: Arc::from(self.model_label()),
+            cwd: Arc::from(cwd.to_string_lossy().as_ref()),
+            model: self.agent.model().clone(),
+            context_window: self.context_window(),
+            used_tokens: self.context_breakdown(session_id).await.used_tokens,
+        };
+        Ok(HistoryMaintenancePass { maintainer, ctx })
+    }
+}
+
+/// The durable user/answer pair for a settled turn, taken from the run's new
+/// messages so both keep the run and conversation ids they were stamped with.
+///
+/// The user message is the run's first message: the agent appends exactly the
+/// expanded text plus images the model saw. The answer keeps the ids of the
+/// run's last assistant message but carries `durable_response` (the filtered,
+/// possibly spilled final text), never the tool calls the tail holds. If a
+/// run ever returned no user message, the pair is rebuilt from `text` and
+/// `images`, stamped with the session as its conversation.
+fn durable_pair(
+    session_id: &str,
+    new_messages: Vec<Message>,
+    text: &str,
+    images: Vec<Part>,
+    durable_response: String,
+) -> [Message; 2] {
+    let conversation_id: Option<Arc<str>> = (!session_id.is_empty()).then(|| Arc::from(session_id));
+    let answer_ids = new_messages
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::Assistant)
+        .map(|message| (message.run_id.clone(), message.conversation_id.clone()));
+    let user = new_messages
+        .into_iter()
+        .next()
+        .filter(|message| message.role == Role::User)
+        .unwrap_or_else(|| {
+            warn!("the turn returned no user message; rebuilding it from the request");
+            Message::user_with_images(text.to_string(), images)
+                .stamped(None, conversation_id.as_ref())
+        });
+    let (run_id, answer_conversation) =
+        answer_ids.unwrap_or_else(|| (user.run_id.clone(), user.conversation_id.clone()));
+    let answer = Message::assistant_text(durable_response)
+        .stamped(run_id.as_ref(), answer_conversation.as_ref());
+    [user, answer]
+}
+
+/// Run a complete string through [`StreamFilter`] once (push + flush) to strip
+/// leaked reasoning/tool meta-tags before the answer is recorded.
+fn filter_text(s: &str) -> String {
+    let mut filter = StreamFilter::new();
+    let mut out = filter.push(s);
+    out.push_str(&filter.flush());
+    out
+}
+
+#[cfg(test)]
+mod tests;

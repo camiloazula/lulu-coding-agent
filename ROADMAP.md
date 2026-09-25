@@ -216,12 +216,27 @@ Size: S under a day, M a few days, L about a week, each including tests.
 
 ### Phase 4. Engine becomes the adapter base
 
-- [ ] **PR 8. Slim the engine.** (M)
+- [x] **PR 8. Slim the engine.** (M)
   What remains: the operation queue, cancellation, event encoding, approval
   mapping for the inline route, model and config switching, shutdown
   ordering. Rewrite the crate description to say exactly that.
   *Accept:* `crates/engine/src` production lines drop by at least a third
   from 3,938; no function in it reads or writes conversation history.
+  *As built:* the record step lives in `agent::conversation`, a conversation
+  layer on `AgentBundle`, not in memory's `after_turn` (that hook sees no
+  messages and would need a trait change). `run_turn` loads the session's
+  transcript and runs the agent; it yields an opaque `SettledTurn`.
+  `record_turn` builds the durable pair (with the spill) and measures the
+  gauge; `save_turn` saves it separately, so `Done` still precedes
+  `SessionSaved`. `record_cancelled_turn`, `context_breakdown`,
+  `history_maintenance` (a prepared pass the engine drives and can cancel),
+  `reserve_session_id`, `open_session`, `clear_session`, `expand_input`, and
+  `status_report` complete the surface. `at_expand`, `stream_filter`,
+  `status_report`, and `context_report` moved to `agent`; the engine
+  re-exports the three types frontends name, so `cli` and `acp` are
+  unchanged. Engine production lines: 2,090 counted as 3,938 was (files
+  under `crates/engine/src` minus `tests.rs` files and `tests/`
+  directories), 2,086 without inline test modules.
 
 - [ ] **PR 9. Merge and rename.** (L)
   Fold the slimmed engine into the `agent` crate as its session layer. The
