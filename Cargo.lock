@@ -51,6 +51,8 @@ dependencies = [
  "async-trait",
  "base64",
  "capabilities-core",
+ "capability-grounding",
+ "capability-io",
  "capability-memory",
  "capability-permission",
  "capability-redaction",

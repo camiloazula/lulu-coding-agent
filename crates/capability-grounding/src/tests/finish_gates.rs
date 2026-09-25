@@ -173,6 +173,81 @@ async fn before_finish_accepts_an_unrelated_zero_claim_in_a_different_sentence()
     ));
 }
 
+/// A search that ran to completion and the answer that reports its count.
+async fn searched(pattern: &str, count: usize, truncated: bool) -> GroundingCapability {
+    let cap = GroundingCapability::new();
+    let ctx = CapabilityContext::detached();
+    let mut r = json!({
+        "code": "ok",
+        "data": {"count": count, "truncated": truncated, "hits": [], "files_scanned": 4}
+    })
+    .to_string();
+    cap.after_tool(&ctx, "text_search", &json!({"pattern": pattern}), &mut r)
+        .await;
+    cap
+}
+
+#[tokio::test]
+async fn before_finish_bounces_a_fabricated_nonzero_count() {
+    let cap = searched("needle", 3, false).await;
+    let ctx = CapabilityContext::detached();
+    match cap
+        .before_finish(&ctx, "I found 12 matches of `needle` in the workspace.")
+        .await
+    {
+        OutputVerdict::Retry(msg) => {
+            assert!(msg.contains("12"), "{msg}");
+            assert!(msg.contains("found 3 hit(s)"), "{msg}");
+        }
+        OutputVerdict::Accept => panic!("expected retry on a fabricated count"),
+    }
+}
+
+#[tokio::test]
+async fn before_finish_accepts_the_real_nonzero_count() {
+    let cap = searched("needle", 3, false).await;
+    let ctx = CapabilityContext::detached();
+    for answer in [
+        "`needle` appears 3 times.",
+        "There are 3 matches for needle, on line 12 and line 40.",
+        "The first 2 hits for needle are in src/lib.rs; 3 needle occurrences in all.",
+    ] {
+        assert!(
+            matches!(cap.before_finish(&ctx, answer).await, OutputVerdict::Accept),
+            "{answer}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn before_finish_takes_a_capped_count_as_a_floor() {
+    // The search stopped at its limit of 200: the total is at least 200, so
+    // a larger claim may be true, and a smaller one cannot be.
+    let cap = searched("unwrap(", 200, true).await;
+    let ctx = CapabilityContext::detached();
+    assert!(matches!(
+        cap.before_finish(&ctx, "There are 344 unwrap( calls.")
+            .await,
+        OutputVerdict::Accept
+    ));
+    assert!(matches!(
+        cap.before_finish(&ctx, "There are 150 unwrap( calls.")
+            .await,
+        OutputVerdict::Retry(_)
+    ));
+}
+
+#[tokio::test]
+async fn before_finish_does_not_read_ten_as_zero() {
+    let cap = searched("unwrap(", 10, false).await;
+    let ctx = CapabilityContext::detached();
+    assert!(matches!(
+        cap.before_finish(&ctx, "Found 10 unwrap( calls in the crate.")
+            .await,
+        OutputVerdict::Accept
+    ));
+}
+
 #[tokio::test]
 async fn before_finish_refuses_truncated_answer() {
     let cap = GroundingCapability::new();

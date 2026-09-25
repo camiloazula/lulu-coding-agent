@@ -7,8 +7,8 @@ use capabilities_core::{
 use model::StopReason;
 use serde_json::Value;
 
-use super::claims::{claims_code_change, claims_success, claims_zero};
-use super::ledger::{Ledger, Observation};
+use super::claims::{claimed_counts, claims_code_change, claims_success, claims_zero};
+use super::ledger::{Ledger, Observation, SearchHits};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback};
 use super::result_parse::{envelope_ok, parse_bash, parse_search_hits};
 use super::spill_evidence::read_excerpt_evidence;
@@ -263,31 +263,64 @@ impl Capability for GroundingCapability {
             }
         }
 
-        // R10 — claims zero/none of something a text_search/ast_search THIS TURN
-        // actually found matches for (e.g. "0 `.unwrap()` calls" right after a
-        // search for `unwrap(` returned hits). Checked sentence-by-sentence, not
-        // over the whole answer, so an unrelated "0 X" elsewhere in the same
-        // report can't be blamed on a different pattern's hits.
-        let searches: Vec<(String, usize)> = {
+        // R10 — a count the answer claims for a pattern that a
+        // text_search/ast_search THIS TURN contradicts: zero/none when it found
+        // hits (e.g. "0 `.unwrap()` calls" right after a search for `unwrap(`
+        // returned hits), or a number it did not find ("12 matches" when it
+        // found 3). Checked sentence-by-sentence, not over the whole answer, so
+        // an unrelated count elsewhere in the same report can't be blamed on a
+        // different pattern's search. A claim stands if any search for the
+        // pattern supports it; a capped search supports any claim at or above
+        // its floor.
+        let searches: Vec<(String, SearchHits)> = {
             let l = self.lock();
-            l.nonzero_searches()
-                .map(|(p, h)| (p.to_string(), h))
+            l.searches()
+                .filter(|(p, _)| !p.is_empty())
+                .map(|(p, h)| (p.to_ascii_lowercase(), h))
                 .collect()
         };
-        for (pattern, hits) in &searches {
-            if pattern.is_empty() {
-                continue;
-            }
-            let pattern_lower = pattern.to_ascii_lowercase();
-            let contradicted = lower
-                .split(['.', '\n', ';'])
-                .any(|s| s.contains(&pattern_lower) && claims_zero(s));
-            if contradicted {
-                return OutputVerdict::Retry(format!(
-                    "Your answer asserts zero/none for `{pattern}`, but a search for that \
-                     pattern this turn found {hits} hit(s). Don't report a count that \
-                     contradicts your own tool result from this turn — report the real count."
-                ));
+        let mut patterns: Vec<&String> = searches.iter().map(|(p, _)| p).collect();
+        patterns.sort();
+        patterns.dedup();
+        for pattern in patterns {
+            let found: Vec<SearchHits> = searches
+                .iter()
+                .filter(|(p, _)| p == pattern)
+                .map(|(_, h)| *h)
+                .collect();
+            let supports = |n: usize| {
+                found
+                    .iter()
+                    .any(|h| n == h.count || (!h.complete && n > h.count))
+            };
+            let real = found
+                .iter()
+                .map(|h| {
+                    if h.complete {
+                        h.count.to_string()
+                    } else {
+                        format!("at least {}", h.count)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" / ");
+            for sentence in lower.split(['.', '\n', ';']) {
+                if !sentence.contains(pattern.as_str()) {
+                    continue;
+                }
+                let zero_contradicted = claims_zero(sentence) && found.iter().any(|h| h.count > 0);
+                let wrong_count = claimed_counts(sentence, pattern)
+                    .into_iter()
+                    .find(|n| !supports(*n));
+                if zero_contradicted || wrong_count.is_some() {
+                    let claim =
+                        wrong_count.map_or_else(|| "zero/none".to_string(), |n| n.to_string());
+                    return OutputVerdict::Retry(format!(
+                        "Your answer claims {claim} for `{pattern}`, but a search for that \
+                         pattern this turn found {real} hit(s). Don't report a count that \
+                         contradicts your own tool result from this turn — report the real count."
+                    ));
+                }
             }
         }
 

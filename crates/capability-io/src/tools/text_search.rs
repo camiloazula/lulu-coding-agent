@@ -62,6 +62,10 @@ pub(crate) struct TextSearchScope {
 pub(crate) struct TextSearchData {
     pub hits: Vec<TextSearchHitOut>,
     pub count: usize,
+    /// Whether the search stopped at its hit limit, so `count` is a floor
+    /// rather than the total. Always present: a checker such as grounding's
+    /// count claim test needs to know the count is complete.
+    pub truncated: bool,
     pub files_scanned: usize,
     /// Present only when `count == 0` — the structured scope/caveat.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -181,10 +185,12 @@ fn format_text_search_hits(
         .then(|| zero_hit_scope(root, opts, sub_path));
 
     let count = out_hits.len();
+    let truncated = opts.limit.is_some_and(|limit| count >= limit);
     let summary = format!("{count} hit(s) across {} file(s)", outcome.files_scanned);
     let data = TextSearchData {
         hits: out_hits,
         count,
+        truncated,
         files_scanned: outcome.files_scanned,
         zero_result_scope,
         shell_command_hint,
@@ -268,6 +274,30 @@ mod tests {
             .hits
             .iter()
             .all(|h| h.before.len() <= MAX_CONTEXT_LINES && h.after.len() <= MAX_CONTEXT_LINES));
+    }
+
+    /// A search that stops at its limit says so, so a checker never takes the
+    /// capped count for the total; one that ends early does not.
+    #[test]
+    fn a_search_stopped_at_its_limit_is_marked_truncated() {
+        let mut capped = ts_args("fn ", false, Some("crates/capability-io"));
+        capped.limit = Some(2);
+        let data = run_text_search_in(&workspace_dirs(), capped)
+            .data
+            .expect("hits");
+        assert_eq!(data.count, 2);
+        assert!(data.truncated);
+
+        let whole = ts_args(
+            "MAX_CONTEXT_LINES: usize",
+            false,
+            Some("crates/capability-io"),
+        );
+        let data = run_text_search_in(&workspace_dirs(), whole)
+            .data
+            .expect("hits");
+        assert!(data.count > 0);
+        assert!(!data.truncated);
     }
 
     #[test]

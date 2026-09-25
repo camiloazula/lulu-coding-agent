@@ -176,6 +176,29 @@ fn claim_detectors_are_tight() {
 }
 
 #[test]
+fn a_zero_claim_needs_a_bare_zero() {
+    assert!(claims_zero("found 0 matches"));
+    assert!(claims_zero("0 hits for needle"));
+    assert!(!claims_zero("found 10 matches"));
+    assert!(!claims_zero("version 1.0 is out"));
+}
+
+#[test]
+fn claimed_counts_reads_counts_not_positions() {
+    assert_eq!(claimed_counts("found 12 matches of needle", "needle"), [12]);
+    assert_eq!(claimed_counts("needle appears 4 times", "needle"), [4]);
+    assert_eq!(
+        claimed_counts("there are 5 `unwrap(` calls", "unwrap("),
+        [5]
+    );
+    assert!(claimed_counts("line 12 matches needle", "needle").is_empty());
+    assert!(claimed_counts("the first 3 hits for needle", "needle").is_empty());
+    assert!(claimed_counts("needle is in 2 files", "needle").is_empty());
+    assert!(claimed_counts("needle2 matches", "needle").is_empty());
+    assert!(claimed_counts("v1.5 matches needle", "needle").is_empty());
+}
+
+#[test]
 fn is_verify_command_ignores_incidental_test_mentions() {
     assert!(is_verify_command("cargo test --workspace"));
     assert!(is_verify_command("pytest -q"));

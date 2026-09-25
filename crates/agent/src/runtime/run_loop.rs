@@ -360,7 +360,7 @@ where
                     &mut state.call_counts,
                     &mut state.result_seen,
                     &mut state.work_ledger,
-                    &mut state.gathering_calls,
+                    &mut state.gathering,
                     &state.run_id,
                     &std::collections::HashMap::new(),
                 )

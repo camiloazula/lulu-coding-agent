@@ -287,7 +287,7 @@ Size: S under a day, M a few days, L about a week, each including tests.
   `a_pointer_guide_injects_the_file_it_names` and
   `this_repository_injects_its_guidelines` are the acceptance tests.
 
-- [ ] **PR 11. Bad-model suite and dogfood gate.** (M)
+- [x] **PR 11. Bad-model suite and dogfood gate.** (M)
   A scripted-model test suite covering: identical calls with varied
   whitespace, text-shaped tool calls in the XML and fenced dialects, reading
   through `bash` instead of `read`, a claimed count that contradicts a tool
@@ -296,6 +296,29 @@ Size: S under a day, M a few days, L about a week, each including tests.
   the answer names both crates; run manually and recorded in the PR, not in
   CI (needs a model).
   *Accept:* checks 3 and 7 pass.
+  *As built:* the suite is `agent::runtime::tests::bad_model`: a scripted
+  model against the real `io`, grounding, and permission capabilities over a
+  temporary workspace. Three guards were missing and landed with it:
+  - A gathering call (`bash` inspection included) no longer counts as a
+    write, so a `cat` stops resetting the repeat guard.
+  - `GATHERING_BUDGET` (24, three times the nudge threshold) caps gathering
+    calls between successful writes. Past it, gathering calls are refused
+    (not counted toward the refused streak), requests drop the gathering
+    tools, and a forced `ToolChoice::Required` becomes `Auto`.
+  - Grounding R10 now rejects any count claim ("12 matches", "appears 4
+    times", "5 `unwrap(` calls") that no search for the pattern supports.
+    "10 matches" is no longer read as a zero claim. `text_search` reports
+    `truncated`, and a capped count is a floor.
+
+  Left out on purpose: key-order normalisation of the repeat signature,
+  whitespace inside string arguments (it would break `edit` retries that fix
+  whitespace), recovery of the `<invoke>` dialect (still nudged), and
+  `sed`/`awk` as inspection. The dogfood script is `scripts/dogfood/run.sh`
+  (`just dogfood`). Check 3 passes. Check 7 does not yet: on 2026-09-25
+  against Nemotron 3.5 Lightning 30B-A3B 4-bit it passed 1 of 3 runs. Every
+  run answered `capability-memory`, which since PR 4 is literally the memory
+  crate, and the passing run named the other two crates only in passing.
+  Whether check 7 keeps its wording is open (see *Alongside*).
 
 ### Phase 6. Proof
 
@@ -312,6 +335,10 @@ Size: S under a day, M a few days, L about a week, each including tests.
   the harness).
 - [ ] Refresh every crate's Cargo description to one true sentence.
 - [ ] Add the hook-ordering rules to `GUIDELINES.md` once PR 1 defines them.
+- [ ] Decide check 7: since PR 4 the model answers `capability-memory` for
+  "memory management". Either reword the question (memory as context) or
+  steer the model to the budget and compaction crates. Rerun
+  `scripts/dogfood/run.sh 3` either way.
 
 ## What is deliberately not in this plan
 

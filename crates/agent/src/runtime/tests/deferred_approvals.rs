@@ -8,11 +8,6 @@ use super::*;
 use capability_permission::{set_mode, Mode, PermissionCapability};
 use model::{CallDecision, Decision, DeferredCall};
 
-/// The permission mode is process-global; every test here holds this lock
-/// and starts from `Default`, so a test that switches modes cannot leak into
-/// another.
-static MODE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 type Calls = Arc<HookMutex<Vec<serde_json::Value>>>;
 
 fn session_ctx(id: &str) -> CapabilityContext {
