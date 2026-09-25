@@ -1,14 +1,14 @@
 //! Slash-command parsing and dispatch.
 
+use agent::AgentOp;
 use capabilities_core::SlashOutcome;
-use engine::EngineOp;
 use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
 use crate::panels::{self, CommandResultTone};
 
-use super::catalog::{builtin_for_verb, engine_command_for_verb, is_builtin_verb, BuiltinHandler};
+use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::command_output;
 use super::{compact, context, info, model, permissions, session, status};
 
@@ -30,7 +30,7 @@ pub(crate) fn command_parts(command: &str) -> (&str, &str) {
 
 pub(crate) async fn handle_slash(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
     cmd: &str,
 ) -> SlashAction {
@@ -47,18 +47,18 @@ pub(crate) async fn handle_slash(
         return SlashAction::Continue;
     }
     if !is_builtin_verb(bare) {
-        if let Some(command) = engine_command_for_verb(app, bare) {
+        if let Some(command) = agent_command_for_verb(app, bare) {
             let canonical = command.name.clone();
-            run_engine_slash(app, op_tx, &canonical, arg).await;
+            run_agent_slash(app, op_tx, &canonical, arg).await;
             return SlashAction::Continue;
         }
     }
 
     if let Some(command) = builtin_for_verb(&verb) {
         dispatch_builtin(command.handler, app, op_tx, pending_tx, arg).await
-    } else if let Some(command) = engine_command_for_verb(app, bare) {
+    } else if let Some(command) = agent_command_for_verb(app, bare) {
         let canonical = command.name.clone();
-        run_engine_slash(app, op_tx, &canonical, arg).await;
+        run_agent_slash(app, op_tx, &canonical, arg).await;
         SlashAction::Continue
     } else {
         command_output(
@@ -81,7 +81,7 @@ pub(super) fn handle_skills_cli(app: &mut App) {
 
 async fn handle_profile(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
     arg: &str,
 ) {
@@ -107,10 +107,10 @@ async fn handle_profile(
     let _ = pending_reply::start_profile_change(app, op_tx, pending_tx, profile).await;
 }
 
-async fn run_engine_slash(app: &mut App, op_tx: &mpsc::Sender<EngineOp>, verb: &str, arg: &str) {
+async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &str, arg: &str) {
     let (reply, response) = tokio::sync::oneshot::channel();
     if op_tx
-        .send(EngineOp::Slash {
+        .send(AgentOp::Slash {
             session_id: app.conversation_id(),
             verb: verb.to_string(),
             arg: arg.to_string(),
@@ -124,13 +124,13 @@ async fn run_engine_slash(app: &mut App, op_tx: &mpsc::Sender<EngineOp>, verb: &
             verb,
             None,
             CommandResultTone::Error,
-            "Command failed because the engine is unavailable.",
+            "Command failed because the agent is unavailable.",
         );
         return;
     }
     match response.await {
         Ok(Ok(outcome)) => {
-            refresh_engine_commands(app, op_tx).await;
+            refresh_agent_commands(app, op_tx).await;
             apply_outcome(app, op_tx, verb, outcome).await;
         }
         Ok(Err(error)) => command_output(app, verb, None, CommandResultTone::Error, error),
@@ -139,14 +139,14 @@ async fn run_engine_slash(app: &mut App, op_tx: &mpsc::Sender<EngineOp>, verb: &
             verb,
             None,
             CommandResultTone::Error,
-            "Command failed because the engine stopped responding.",
+            "Command failed because the agent stopped responding.",
         ),
     }
 }
 
-async fn refresh_engine_commands(app: &mut App, op_tx: &mpsc::Sender<EngineOp>) {
+async fn refresh_agent_commands(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     let (reply, response) = tokio::sync::oneshot::channel();
-    if op_tx.send(EngineOp::SlashCommands { reply }).await.is_ok() {
+    if op_tx.send(AgentOp::SlashCommands { reply }).await.is_ok() {
         if let Ok(commands) = response.await {
             app.settings.slash_commands = commands;
         }
@@ -156,7 +156,7 @@ async fn refresh_engine_commands(app: &mut App, op_tx: &mpsc::Sender<EngineOp>) 
 async fn dispatch_builtin(
     handler: BuiltinHandler,
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
     arg: &str,
 ) -> SlashAction {
@@ -211,7 +211,7 @@ async fn dispatch_builtin(
 
 pub(super) async fn apply_outcome(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     verb: &str,
     outcome: SlashOutcome,
 ) {
@@ -227,7 +227,7 @@ pub(super) async fn apply_outcome(
             app.start_stream();
             let session_id = app.session_for_turn().await;
             if op_tx
-                .send(EngineOp::Chat {
+                .send(AgentOp::Chat {
                     session_id,
                     text,
                     images: Vec::new(),
@@ -241,7 +241,7 @@ pub(super) async fn apply_outcome(
                     verb.trim_start_matches('/'),
                     None,
                     CommandResultTone::Error,
-                    "Command could not start a turn because the engine is unavailable.",
+                    "Command could not start a turn because the agent is unavailable.",
                 );
             }
         }

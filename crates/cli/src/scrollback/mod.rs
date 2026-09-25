@@ -265,7 +265,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
 ///   5. Hand the wrapped rows to `insert_before` as a single batch.
 ///
 /// Streaming-active blocks (the partial Text/Thinking tail still
-/// arriving from the engine) are intentionally NOT rebuilt here — they
+/// arriving from the agent) are intentionally NOT rebuilt here — they
 /// live in `app.conversation.active_block` and render into the live viewport region.
 /// They become reflowable only once a block boundary peels a stable
 /// prefix into `transcript_cells`.

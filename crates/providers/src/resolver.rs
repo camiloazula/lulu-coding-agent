@@ -111,7 +111,7 @@ pub fn normalize_openai_base_url(url: String) -> String {
 /// still letting local/OpenAI-compatible endpoints advertise their true active
 /// window (`max_model_len`, `max_input_tokens`, etc.). Callers run it as tracked
 /// background work so bundle construction remains offline-first; successful
-/// completion updates the dynamic cache and triggers fresh engine accounting.
+/// completion updates the dynamic cache and triggers fresh agent accounting.
 /// Failure is non-fatal; official providers use their known model-family facts,
 /// while an undiscovered custom endpoint remains unknown.
 pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Option<usize> {

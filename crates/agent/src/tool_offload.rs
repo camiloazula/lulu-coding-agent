@@ -17,7 +17,7 @@
 //! and pull it back in deliberately. Otherwise the spilled bytes cost
 //! zero forward context.
 //!
-//! Within-turn relief, primarily — across turns, the engine's
+//! Within-turn relief, primarily — across turns, the agent's
 //! `truncate_stale_assistant_chrome` already replaces stale tool-result
 //! bodies with placeholders. This module addresses the case the
 //! cross-turn stripping leaves alone: many tool calls inside a single
@@ -96,7 +96,7 @@ pub fn offload_budget(context_window_tokens: usize) -> usize {
 /// larger — up to ~2x a single tool result — so it gets double the
 /// [`offload_budget`]. Kept here, beside `offload_budget`, so the "2x for
 /// deliverables" policy lives with the offload domain rather than as a bare
-/// `* 2` constant in the engine's turn recorder.
+/// `* 2` constant in the agent's turn recorder.
 #[must_use]
 pub fn deliverable_offload_budget(context_window_tokens: usize) -> usize {
     offload_budget(context_window_tokens).saturating_mul(2)

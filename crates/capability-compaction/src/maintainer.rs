@@ -5,7 +5,7 @@
 //! against the session-memory store:
 //!
 //! - the auto-threshold — an [`HistoryMaintenanceTrigger::AutoAfterTurn`] pass
-//!   only fires once the engine's request-shaped `used_tokens` crosses
+//!   only fires once the agent's request-shaped `used_tokens` crosses
 //!   [`BudgetLadder::compact_trigger`] of a bounded window;
 //! - the transcript is loaded from [`HistoryMaintenanceContext::memory`], the
 //!   one store that holds the conversation;
@@ -13,7 +13,7 @@
 //!   estimated history tokens, and never wipes the conversation;
 //! - failure wording and no-op behavior.
 //!
-//! The engine only triggers [`HistoryMaintainer::maintain`] at safe lifecycle
+//! The agent only triggers [`HistoryMaintainer::maintain`] at safe lifecycle
 //! points and relays the outcome; it holds no copy of the conversation.
 
 use async_trait::async_trait;
@@ -80,7 +80,7 @@ impl HistoryMaintainer for CompactionMaintainer {
             })
             .collect();
 
-        // One save through the store's atomic replace: the engine may drop
+        // One save through the store's atomic replace: the agent may drop
         // this future on cancel, and the transcript is then either the old
         // conversation or the rewrite, never a mix.
         if let Err(error) = ctx
@@ -99,7 +99,7 @@ impl HistoryMaintainer for CompactionMaintainer {
     }
 }
 
-/// Whether an auto pass is warranted: the engine's request-shaped estimate has
+/// Whether an auto pass is warranted: the agent's request-shaped estimate has
 /// crossed the compaction-trigger fraction of the (bounded) window. Sized off
 /// the same [`BudgetLadder`] the `/context` gauge uses, so the trigger is
 /// exactly the gauge's "Autocompact buffer" boundary. An unbounded window

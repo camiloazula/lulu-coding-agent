@@ -3,13 +3,13 @@ use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
 use super::super::{
-    oneshot, AcpState, ActiveSession, AvailableCommand, AvailableCommandInput,
-    AvailableCommandsUpdate, Client, ConnectionTo, EngineOp, Result, SessionId, SessionUpdate,
+    oneshot, AcpState, ActiveSession, AgentOp, AvailableCommand, AvailableCommandInput,
+    AvailableCommandsUpdate, Client, ConnectionTo, Result, SessionId, SessionUpdate,
     SlashCommandSpec, UnstructuredCommandInput,
 };
 
 /// TUI built-ins that are useful to expose in ACP even though they are panel
-/// commands in the terminal. Engine/capability-owned commands are appended
+/// commands in the terminal. Agent/capability-owned commands are appended
 /// separately; keep this table to ACP-only verbs so ownership stays clear.
 const ACP_LOCAL_COMMANDS: &[LocalCommand] = &[
     LocalCommand::new("browser", "Show browser capability settings"),
@@ -68,7 +68,7 @@ impl LocalCommand {
 }
 
 impl AcpState {
-    /// Mint a fresh ACP session id, reset the engine conversation so a new
+    /// Mint a fresh ACP session id, reset the agent conversation so a new
     /// session starts from empty history, and advertise lulu's headless slash
     /// commands to the client (populating the `/` menu). The id is opaque.
     pub(crate) async fn new_session(
@@ -76,7 +76,7 @@ impl AcpState {
         cwd: &std::path::Path,
     ) -> (SessionId, Vec<AvailableCommand>) {
         let n = self.next_session.fetch_add(1, Ordering::Relaxed);
-        let _ = self.op_tx.send(EngineOp::NewSession).await;
+        let _ = self.op_tx.send(AgentOp::NewSession).await;
         // The session id is the one the conversation will be saved under,
         // so the editor can hand it back to `session/load` after a restart.
         // When the store cannot reserve one, the session is still usable,
@@ -91,7 +91,7 @@ impl AcpState {
         let commands = self.refresh_commands().await;
         // The model picker lists what the endpoint offers, not only what
         // the config names; asked once here, within the same budget the
-        // engine's metadata probe uses, so a dead endpoint costs seconds.
+        // agent's metadata probe uses, so a dead endpoint costs seconds.
         self.refresh_live_models().await;
         (id, commands)
     }
@@ -99,48 +99,48 @@ impl AcpState {
     async fn reserve_session_id(&self, cwd: &std::path::Path) -> Result<String, String> {
         let (tx, rx) = oneshot::channel();
         self.op_tx
-            .send(EngineOp::ReserveSessionId {
+            .send(AgentOp::ReserveSessionId {
                 cwd: cwd.to_string_lossy().into_owned(),
                 reply: tx,
             })
             .await
-            .map_err(|_| "engine channel closed".to_string())?;
+            .map_err(|_| "agent channel closed".to_string())?;
         rx.await
-            .map_err(|_| "engine dropped the reply".to_string())?
+            .map_err(|_| "agent dropped the reply".to_string())?
     }
 
-    /// Run the engine's session boundary (fresh capability state) without
+    /// Run the agent's session boundary (fresh capability state) without
     /// loading anything: a thread reopened under an id the store never saved
     /// starts empty, and its turns save under that id.
-    pub(crate) async fn reset_engine_session(&self) -> Result<(), String> {
+    pub(crate) async fn reset_agent_session(&self) -> Result<(), String> {
         self.op_tx
-            .send(EngineOp::NewSession)
+            .send(AgentOp::NewSession)
             .await
-            .map_err(|_| "engine channel closed".to_string())
+            .map_err(|_| "agent channel closed".to_string())
     }
 
-    /// Check a saved session reads and run the engine's session boundary.
-    /// The engine stores nothing: the caller decides which thread names it.
-    pub(crate) async fn load_engine_session(&self, session_id: &str) -> Result<(), String> {
+    /// Check a saved session reads and run the agent's session boundary.
+    /// The agent stores nothing: the caller decides which thread names it.
+    pub(crate) async fn load_agent_session(&self, session_id: &str) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         self.op_tx
-            .send(EngineOp::LoadSession {
+            .send(AgentOp::LoadSession {
                 session_id: session_id.to_string(),
                 reply: tx,
             })
             .await
-            .map_err(|_| "engine channel closed".to_string())?;
+            .map_err(|_| "agent channel closed".to_string())?;
         rx.await
-            .map_err(|_| "engine dropped the reply".to_string())?
+            .map_err(|_| "agent dropped the reply".to_string())?
     }
 
-    /// Ask the engine for its headless command set, merge ACP-local commands,
+    /// Ask the agent for its headless command set, merge ACP-local commands,
     /// and update the command table used to route future `/verb` prompts.
     pub(crate) async fn refresh_commands(&self) -> Vec<AvailableCommand> {
         let (tx, rx) = oneshot::channel();
         let commands = if self
             .op_tx
-            .send(EngineOp::SlashCommands { reply: tx })
+            .send(AgentOp::SlashCommands { reply: tx })
             .await
             .is_ok()
         {
@@ -179,7 +179,7 @@ impl AcpState {
         }
     }
 
-    /// The session-memory id the engine ops for thread `sid` name: the
+    /// The session-memory id the agent ops for thread `sid` name: the
     /// conversation the active thread was pointed at, else the thread id.
     pub(crate) fn conversation_for(&self, sid: &SessionId) -> String {
         self.active_session
@@ -195,7 +195,7 @@ impl AcpState {
     }
 
     /// The active thread's conversation, or empty before any session opens.
-    /// Settings ops name it so the engine republishes the right gauge.
+    /// Settings ops name it so the agent republishes the right gauge.
     pub(crate) fn active_conversation(&self) -> String {
         self.active_session
             .lock()

@@ -1,6 +1,6 @@
 //! `/session`, `/clear`, `/copy`.
 
-use engine::EngineOp;
+use agent::AgentOp;
 use tokio::sync::mpsc;
 
 use crate::app::App;
@@ -10,25 +10,25 @@ use crate::sanitize::sanitize_text;
 
 use super::{command_output, command_parts};
 
-pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<EngineOp>) {
+pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     // A reset invalidates conversation-scoped replies, but model/config
     // rebuilds are authoritative process settings and may already be queued in
-    // the engine. Keep those receivers live so their eventual result updates
+    // the agent. Keep those receivers live so their eventual result updates
     // the TUI instead of silently diverging after `/clear`.
     if app.pending_reply.pending.is_some() && app.config_change_blocker().is_none() {
-        app.invalidate_pending_engine_reply();
+        app.invalidate_pending_agent_reply();
     }
     if app.turn.is_streaming {
-        app.turn.suppress_engine_events_until_session_cleared = true;
+        app.turn.suppress_agent_events_until_session_cleared = true;
     }
-    // NewSession is an engine-level reset barrier: while busy it cancels the
+    // NewSession is an agent-level reset barrier: while busy it cancels the
     // active work and purges deferred chats before clearing history. One op
     // keeps `/clear` atomic and avoids a Cancel/NewSession ordering race.
-    let reset_sent = op_tx.send(EngineOp::NewSession).await.is_ok();
+    let reset_sent = op_tx.send(AgentOp::NewSession).await.is_ok();
     app.clear_conversation_view();
     app.session_id = None;
     if !reset_sent {
-        app.turn.suppress_engine_events_until_session_cleared = false;
+        app.turn.suppress_agent_events_until_session_cleared = false;
         app.finish_stream();
     }
     command_output(
@@ -43,7 +43,7 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<EngineOp>) {
         if reset_sent {
             "Conversation cleared."
         } else {
-            "The local view was cleared, but the engine is unavailable."
+            "The local view was cleared, but the agent is unavailable."
         },
     );
 }
@@ -88,7 +88,7 @@ pub(crate) fn copy(app: &mut App) {
 
 pub(crate) async fn session(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
     arg: &str,
 ) {

@@ -6,9 +6,9 @@ use capabilities_core::{CapabilityContext, RequestEdit};
 use model::{Message, StopReason, ToolDef, Usage};
 
 use super::request::{fold_system_suffix, request_messages};
-use super::Agent;
+use super::Runner;
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,

@@ -62,7 +62,7 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
     let seen = Arc::new(HookMutex::new(None));
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen.clone()))
@@ -163,7 +163,7 @@ async fn interactive_deny_skips_egress_phase() {
     );
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(writable)
@@ -253,7 +253,7 @@ async fn gate_phases_are_grouped_before_capability_order_advances_phase() {
     let seen = Arc::new(HookMutex::new(None));
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen))
@@ -329,7 +329,7 @@ async fn an_interactive_defer_stops_the_walk_and_skips_egress() {
     let seen = Arc::new(HookMutex::new(None));
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("never")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen.clone()))
@@ -377,7 +377,7 @@ async fn a_pure_deny_wins_over_a_later_interactive_defer() {
     let seen = Arc::new(HookMutex::new(None));
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen.clone()))

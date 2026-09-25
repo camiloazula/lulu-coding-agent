@@ -11,7 +11,7 @@
 //! This is the low-level *strategy*: it turns a conversation into a shorter one
 //! (or returns it unchanged). The trigger, result-acceptance policy, and the
 //! store read/write live one level up in
-//! [`crate::maintainer::CompactionMaintainer`], which the engine triggers
+//! [`crate::maintainer::CompactionMaintainer`], which the agent triggers
 //! through the [`capabilities_core::HistoryMaintainer`] contract.
 
 use std::sync::Arc;
@@ -32,7 +32,7 @@ use crate::compact::compact as mechanical_compact;
 ///   - the summarised result wouldn't actually shrink the history.
 ///
 /// Stateless: the model is supplied per call (see [`Self::compact`]), so the
-/// engine never has to rebuild the strategy on a `/model` swap.
+/// agent never has to rebuild the strategy on a `/model` swap.
 pub(crate) struct LlmSummaryCompactor;
 
 /// Threshold below which the LLM compactor doesn't even try — too few messages

@@ -8,16 +8,16 @@ use model::{CallDecision, Message, Model, Part, Usage};
 
 use super::run_loop::RunInput;
 use super::{
-    Agent, AgentBuilder, AgentError, AgentEvent, AgentResult, AgentStream, CapabilitySet, RunEnd,
+    AgentError, AgentResult, CapabilitySet, RunEnd, RunEvent, RunStream, Runner, RunnerBuilder,
 };
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
-    pub fn builder() -> AgentBuilder<D, O> {
-        AgentBuilder::new()
+    pub fn builder() -> RunnerBuilder<D, O> {
+        RunnerBuilder::new()
     }
 
     pub fn model(&self) -> &Arc<dyn Model> {
@@ -40,7 +40,7 @@ where
         deps: D,
         user_prompt: &str,
         history: Vec<Message>,
-    ) -> AgentStream<O> {
+    ) -> RunStream<O> {
         self.run_stream_with_images(deps, user_prompt, Vec::new(), history)
     }
 
@@ -54,15 +54,15 @@ where
         user_prompt: &str,
         images: Vec<Part>,
         history: Vec<Message>,
-    ) -> AgentStream<O> {
-        let (tx, rx) = mpsc::channel::<AgentEvent<O>>(256);
+    ) -> RunStream<O> {
+        let (tx, rx) = mpsc::channel::<RunEvent<O>>(256);
         let agent = self.clone();
         let input = RunInput::Prompt {
             text: user_prompt.to_string(),
             images,
         };
 
-        // Propagate the caller's span (typically engine's `session.turn`)
+        // Propagate the caller's span (typically agent's `session.turn`)
         // into the spawned task so trace context survives `tokio::spawn`.
         // Without this, run_loop and every model/tool span underneath would
         // be orphaned roots in the trace tree.
@@ -91,7 +91,7 @@ where
     }
 
     /// Like [`Self::run`], but when `events` is supplied every intermediate
-    /// [`AgentEvent`] is forwarded to it as it happens, so a caller can
+    /// [`RunEvent`] is forwarded to it as it happens, so a caller can
     /// render the run live while still receiving the assembled final
     /// result. A closed sink is not fatal — the run keeps draining so it
     /// completes and reports its usage.
@@ -100,7 +100,7 @@ where
         deps: D,
         user_prompt: &str,
         history: &[Message],
-        events: Option<mpsc::Sender<AgentEvent<O>>>,
+        events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
         self.run_with_events_images(deps, user_prompt, Vec::new(), history, events)
             .await
@@ -115,7 +115,7 @@ where
         user_prompt: &str,
         images: Vec<Part>,
         history: &[Message],
-        events: Option<mpsc::Sender<AgentEvent<O>>>,
+        events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
         let input = RunInput::Prompt {
             text: user_prompt.to_string(),
@@ -147,14 +147,14 @@ where
             .await
     }
 
-    /// Like [`Self::resume`], forwarding every intermediate [`AgentEvent`]
+    /// Like [`Self::resume`], forwarding every intermediate [`RunEvent`]
     /// to `events` as [`Self::run_with_events`] does.
     pub async fn resume_with_events(
         self: &Arc<Self>,
         deps: D,
         decisions: Vec<CallDecision>,
         history: &[Message],
-        events: Option<mpsc::Sender<AgentEvent<O>>>,
+        events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
         self.run_input_with_events(deps, RunInput::Resume(decisions), history, events)
             .await
@@ -167,9 +167,9 @@ where
         deps: D,
         input: RunInput,
         history: &[Message],
-        events: Option<mpsc::Sender<AgentEvent<O>>>,
+        events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
-        let (tx, mut rx) = mpsc::channel::<AgentEvent<O>>(256);
+        let (tx, mut rx) = mpsc::channel::<RunEvent<O>>(256);
         let mut output: Option<O> = None;
         let mut deferred = None;
         let mut usage = Usage::default();
@@ -177,30 +177,30 @@ where
 
         // Poll the run loop and its event drain in one future tree. Cancellation
         // now drops the model/tool future directly; there is no nested spawned
-        // task whose abort could outlive the engine's joined turn task.
+        // task whose abort could outlive the agent's joined turn task.
         let run_loop = self.run_loop(deps, input, history.to_vec(), tx);
         let drain_events = async {
             while let Some(event) = rx.recv().await {
                 match event {
-                    AgentEvent::FinalOutput(o) => {
+                    RunEvent::FinalOutput(o) => {
                         output = Some(o.clone());
                         if let Some(sink) = &events {
-                            sink.send(AgentEvent::FinalOutput(o)).await.ok();
+                            sink.send(RunEvent::FinalOutput(o)).await.ok();
                         }
                     }
-                    AgentEvent::Deferred(calls) => {
+                    RunEvent::Deferred(calls) => {
                         deferred = Some(calls.clone());
                         if let Some(sink) = &events {
-                            sink.send(AgentEvent::Deferred(calls)).await.ok();
+                            sink.send(RunEvent::Deferred(calls)).await.ok();
                         }
                     }
-                    AgentEvent::Done { usage: u, .. } => {
+                    RunEvent::Done { usage: u, .. } => {
                         usage = u.clone();
                         if let Some(sink) = &events {
-                            sink.send(AgentEvent::Done { usage: u }).await.ok();
+                            sink.send(RunEvent::Done { usage: u }).await.ok();
                         }
                     }
-                    AgentEvent::Error(e) => {
+                    RunEvent::Error(e) => {
                         error.get_or_insert(e);
                     }
                     other => {

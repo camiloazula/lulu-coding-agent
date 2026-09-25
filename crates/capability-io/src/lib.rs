@@ -1,7 +1,7 @@
 //! Local I/O capability — the OS-backed default backend. It is the local
 //! implementation of the `Slot("io")` tool surface: `read`/`write`/`edit`/`bash`
 //! (filesystem + shell) plus `text_search` (ripgrep content search), operating
-//! on the *local* checkout via the bundled `engine`.
+//! on the *local* checkout via the bundled `search` module.
 //!
 //! Single concept: [`LocalIo`]. It implements
 //! [`capabilities_core::Capability`] with `kind = Slot("io")`, so it sits in the
@@ -10,27 +10,27 @@
 //! loaded per session, which is what guarantees the local file/shell tools here
 //! are never exposed when a non-local backend is active.
 //!
-//! The bundled `engine` (ast-grep + ripgrep over the gitignore-aware walker)
+//! The bundled `search` module (ast-grep + ripgrep over the gitignore-aware walker)
 //! also backs the structural code-intelligence tools — `repo_map`/`ast_search` —
 //! but those are *advertised* by the sibling `capability-code` crate, which
-//! depends on this one and calls [`run_repo_map`]/[`run_ast_search`]. The engine
-//! lives here (the backend) so a non-local backend would supply its own.
+//! depends on this one and calls [`run_repo_map`]/[`run_ast_search`]. The search
+//! module lives here (the backend) so a non-local backend would supply its own.
 //!
 //! Internally the capability owns its workspace roots behind an `Arc<Inner>`
 //! (see the `state` module), while per-session bash cwd tracking lives in the
 //! per-session capability context state (kept by the bundle, keyed by session
 //! id) so rebuilding this capability does not reset shell location.
 
-mod engine;
 mod format;
 mod response;
+mod search;
 mod state;
 mod tools;
 
 // Public library surface for the sibling `capability-code` crate: the
-// code-intelligence implementations (built on this crate's `engine`) plus their
-// typed payloads. `capability-code` advertises the tools; the impl lives here
-// with the engine.
+// code-intelligence implementations (built on this crate's `search` module) plus
+// their typed payloads. `capability-code` advertises the tools; the impl lives
+// here with the search module.
 pub use tools::ast_search::{run_ast_search, AstSearchData};
 pub use tools::detect_languages::{
     run_detect_languages, EcosystemMarker, LanguageStat, LanguagesData,

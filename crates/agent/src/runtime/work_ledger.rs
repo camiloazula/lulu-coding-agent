@@ -12,7 +12,7 @@ use super::{WORK_LEDGER_MAX_ENTRIES, WORK_LEDGER_MAX_LINE};
 /// most [`WORK_LEDGER_MAX_LINE`] chars, deduplicated on the normalized
 /// (tool, arg-digest) key so trivially-varied arguments that returned the same
 /// summary collapse to one line. Lives only for the duration of one
-/// [`Agent::run_loop`]; it is injected into each request's transient tail
+/// [`Runner::run_loop`]; it is injected into each request's transient tail
 /// context and is never stored in `history`.
 #[derive(Default)]
 pub(super) struct WorkLedger {

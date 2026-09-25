@@ -2,12 +2,12 @@
 
 use super::*;
 
-/// Reserve a fresh session id through the engine, the way a frontend does
+/// Reserve a fresh session id through the agent, the way a frontend does
 /// before its first turn.
-async fn reserve(op_tx: &mpsc::Sender<EngineOp>, cwd: &std::path::Path) -> String {
+async fn reserve(op_tx: &mpsc::Sender<AgentOp>, cwd: &std::path::Path) -> String {
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
     op_tx
-        .send(EngineOp::ReserveSessionId {
+        .send(AgentOp::ReserveSessionId {
             cwd: cwd.to_string_lossy().to_string(),
             reply: reply_tx,
         })
@@ -19,13 +19,13 @@ async fn reserve(op_tx: &mpsc::Sender<EngineOp>, cwd: &std::path::Path) -> Strin
 /// Send one `Chat` in `session_id` and wait for its `TurnIdle`, returning the
 /// id the turn reported saving under (if any).
 async fn chat_until_idle(
-    op_tx: &mpsc::Sender<EngineOp>,
-    event_rx: &mut mpsc::Receiver<EngineEvent>,
+    op_tx: &mpsc::Sender<AgentOp>,
+    event_rx: &mut mpsc::Receiver<AgentEvent>,
     session_id: &str,
     text: &str,
 ) -> Option<String> {
     op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id: session_id.to_string(),
             text: text.to_string(),
             images: Vec::new(),
@@ -36,10 +36,10 @@ async fn chat_until_idle(
         let mut saved = None;
         loop {
             match event_rx.recv().await {
-                Some(EngineEvent::SessionSaved { session_id }) => saved = Some(session_id),
-                Some(EngineEvent::TurnIdle) => return saved,
+                Some(AgentEvent::SessionSaved { session_id }) => saved = Some(session_id),
+                Some(AgentEvent::TurnIdle) => return saved,
                 Some(_) => {}
-                None => panic!("engine closed early"),
+                None => panic!("agent closed early"),
             }
         }
     })
@@ -50,11 +50,11 @@ async fn chat_until_idle(
 #[tokio::test]
 async fn turn_idle_follows_output_and_session_persistence() {
     let workspace = WorkspaceGuard::new("turn-idle");
-    let (engine, store) = workspace.engine_with_memory("finished", 128_000);
-    let (op_tx, mut event_rx, _engine_task) = engine.start();
+    let (agent, store) = workspace.agent_with_memory("finished", 128_000);
+    let (op_tx, mut event_rx, _agent_task) = agent.start();
     let id = reserve(&op_tx, workspace.path()).await;
     op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id: id.clone(),
             text: "hello".to_string(),
             images: Vec::new(),
@@ -68,17 +68,17 @@ async fn turn_idle_follows_output_and_session_persistence() {
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), event_rx.recv())
             .await
             .expect("turn should reach idle")
-            .expect("engine event channel should stay open");
+            .expect("agent event channel should stay open");
         match event {
-            EngineEvent::Done { .. } => saw_done = true,
-            EngineEvent::SessionSaved { session_id } => {
+            AgentEvent::Done { .. } => saw_done = true,
+            AgentEvent::SessionSaved { session_id } => {
                 assert!(
                     saw_done,
                     "output completion precedes persistence acknowledgement"
                 );
                 saved_session = Some(session_id);
             }
-            EngineEvent::TurnIdle => {
+            AgentEvent::TurnIdle => {
                 assert!(saw_done);
                 assert!(
                     saved_session.is_some(),
@@ -90,27 +90,27 @@ async fn turn_idle_follows_output_and_session_persistence() {
         }
     }
 
-    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
     let session_id = saved_session.expect("the turn was saved");
     assert_eq!(session_id, id, "the turn saves under the id the op named");
     assert_eq!(store.load_transcript(&session_id).await.unwrap().len(), 2);
 }
 
 #[tokio::test]
-async fn engine_holds_an_exclusive_session_claim_until_first_persistence() {
+async fn agent_holds_an_exclusive_session_claim_until_first_persistence() {
     let workspace = WorkspaceGuard::new("reserved-id");
     let sessions_dir = workspace.path().join("session-records");
-    let agent = Arc::new(
-        agent::Agent::<agent::CapabilityContext, String>::builder()
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(Arc::new(PendingModel))
             .system_prompt("sys")
             .capabilities(vec![workspace.memory()])
             .build()
             .expect("test agent has a model"),
     );
-    let engine = Engine::new(
+    let agent = Agent::new(
         AgentBundle::new(
-            agent,
+            runner,
             Arc::new(config::Config::default()),
             Some(ModelRef::new(Provider::OpenAi, "pending-test-model")),
             None,
@@ -118,20 +118,20 @@ async fn engine_holds_an_exclusive_session_claim_until_first_persistence() {
         )
         .expect("test bundle is valid"),
     );
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
     let reserved = reserve(&op_tx, workspace.path()).await;
     op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id: reserved.clone(),
             text: "wait".to_string(),
             images: Vec::new(),
         })
         .await
-        .expect("engine accepts turn");
+        .expect("agent accepts turn");
 
     let claimed_id = tokio::time::timeout(std::time::Duration::from_secs(2), async {
         loop {
@@ -161,20 +161,20 @@ async fn engine_holds_an_exclusive_session_claim_until_first_persistence() {
     assert!(!sessions_dir.join(format!("{claimed_id}.json")).exists());
 
     op_tx
-        .send(EngineOp::Cancel)
+        .send(AgentOp::Cancel)
         .await
         .expect("pending turn can be cancelled");
     let saved_id = tokio::time::timeout(std::time::Duration::from_secs(2), async {
         let mut saved = None;
         loop {
             match event_rx.recv().await {
-                Some(EngineEvent::SessionSaved { session_id }) => saved = Some(session_id),
-                Some(EngineEvent::Error {
-                    source: crate::EngineErrorSource::Cancel,
+                Some(AgentEvent::SessionSaved { session_id }) => saved = Some(session_id),
+                Some(AgentEvent::Error {
+                    source: AgentErrorSource::Cancel,
                     ..
                 }) => return saved.expect("cancelled turn was persisted"),
                 Some(_) => {}
-                None => panic!("engine event channel closed before persistence"),
+                None => panic!("agent event channel closed before persistence"),
             }
         }
     })
@@ -193,17 +193,17 @@ async fn engine_holds_an_exclusive_session_claim_until_first_persistence() {
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         loop {
             match event_rx.recv().await {
-                Some(EngineEvent::TurnIdle) => return,
+                Some(AgentEvent::TurnIdle) => return,
                 Some(_) => {}
-                None => panic!("engine closed its events without publishing TurnIdle"),
+                None => panic!("agent closed its events without publishing TurnIdle"),
             }
         }
     })
     .await
     .expect("a cancelled turn must still publish the TurnIdle boundary");
 
-    engine_task.request_shutdown();
-    engine_task.await.expect("engine shuts down cleanly");
+    agent_task.request_shutdown();
+    agent_task.await.expect("agent shuts down cleanly");
 }
 
 #[tokio::test]
@@ -212,8 +212,8 @@ async fn new_session_resets_capability_session_state() {
     let cap = Arc::new(ResetCountingCap {
         resets: resets.clone(),
     });
-    let agent = Arc::new(
-        agent::Agent::<agent::CapabilityContext, String>::builder()
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(Arc::new(TextModel {
                 text: "ok".into(),
                 context_window: 128_000,
@@ -223,9 +223,9 @@ async fn new_session_resets_capability_session_state() {
             .build()
             .expect("test agent has a model"),
     );
-    let engine = Engine::new(
+    let agent = Agent::new(
         AgentBundle::new(
-            agent,
+            runner,
             Arc::new(config::Config::default()),
             Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
             None,
@@ -233,21 +233,21 @@ async fn new_session_resets_capability_session_state() {
         )
         .expect("test bundle has unambiguous singleton resources"),
     );
-    let (op_tx, op_rx) = mpsc::channel::<EngineOp>(4);
-    let (event_tx, mut event_rx) = mpsc::channel::<EngineEvent>(4);
+    let (op_tx, op_rx) = mpsc::channel::<AgentOp>(4);
+    let (event_tx, mut event_rx) = mpsc::channel::<AgentEvent>(4);
     let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(engine.run(op_rx, event_tx, shutdown_rx));
+    let handle = tokio::spawn(agent.run(op_rx, event_tx, shutdown_rx));
 
-    op_tx.send(EngineOp::NewSession).await.unwrap();
+    op_tx.send(AgentOp::NewSession).await.unwrap();
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::ContextUsage { .. })
+        Some(AgentEvent::ContextUsage { .. })
     ));
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::SessionCleared)
+        Some(AgentEvent::SessionCleared)
     ));
-    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
     handle.await.unwrap();
 
     assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -257,8 +257,8 @@ async fn new_session_resets_capability_session_state() {
 /// `NewSession` boundary drops it.
 #[tokio::test]
 async fn new_session_drops_state_the_bundle_keyed_by_session_id() {
-    let engine = test_engine();
-    let bundle = engine.bundle.clone();
+    let agent = test_agent();
+    let bundle = agent.bundle.clone();
     bundle.session_context("s1").session_state.set(
         "test-cap",
         "value",
@@ -270,10 +270,10 @@ async fn new_session_drops_state_the_bundle_keyed_by_session_id() {
         .get::<String>("test-cap", "value")
         .is_some());
 
-    let (op_tx, mut event_rx, engine_task) = engine.start();
-    op_tx.send(EngineOp::NewSession).await.unwrap();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    op_tx.send(AgentOp::NewSession).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while !matches!(event_rx.recv().await, Some(EngineEvent::SessionCleared)) {}
+        while !matches!(event_rx.recv().await, Some(AgentEvent::SessionCleared)) {}
     })
     .await
     .expect("the boundary is published");
@@ -283,8 +283,8 @@ async fn new_session_drops_state_the_bundle_keyed_by_session_id() {
         .session_state
         .get::<String>("test-cap", "value")
         .is_none());
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
 #[tokio::test]
@@ -302,8 +302,8 @@ async fn load_session_resets_capability_session_state() {
     let cap = Arc::new(ResetCountingCap {
         resets: resets.clone(),
     });
-    let agent = Arc::new(
-        agent::Agent::<agent::CapabilityContext, String>::builder()
+    let runner = Arc::new(
+        crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(Arc::new(TextModel {
                 text: "ok".into(),
                 context_window: 128_000,
@@ -313,9 +313,9 @@ async fn load_session_resets_capability_session_state() {
             .build()
             .expect("test agent has a model"),
     );
-    let engine = Engine::new(
+    let agent = Agent::new(
         AgentBundle::new(
-            agent,
+            runner,
             Arc::new(config::Config::default()),
             Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
             None,
@@ -323,21 +323,21 @@ async fn load_session_resets_capability_session_state() {
         )
         .expect("test bundle has unambiguous singleton resources"),
     );
-    let (op_tx, op_rx) = mpsc::channel::<EngineOp>(4);
-    let (event_tx, _event_rx) = mpsc::channel::<EngineEvent>(4);
+    let (op_tx, op_rx) = mpsc::channel::<AgentOp>(4);
+    let (event_tx, _event_rx) = mpsc::channel::<AgentEvent>(4);
     let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-    let handle = tokio::spawn(engine.run(op_rx, event_tx, shutdown_rx));
+    let handle = tokio::spawn(agent.run(op_rx, event_tx, shutdown_rx));
 
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
     op_tx
-        .send(EngineOp::LoadSession {
+        .send(AgentOp::LoadSession {
             session_id: session_id.into(),
             reply: reply_tx,
         })
         .await
         .unwrap();
     assert_eq!(reply_rx.await.unwrap(), Ok(()));
-    op_tx.send(EngineOp::Shutdown).await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
     handle.await.unwrap();
 
     assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -348,12 +348,12 @@ async fn chat_turn_persists_expanded_at_file_text() {
     let workspace = WorkspaceGuard::new("at-file");
     std::fs::write(workspace.path().join("note.txt"), "EXPANDED_NOTE_CONTENT")
         .expect("write @ file");
-    let (mut engine, store) = workspace.engine_with_memory("ok", 128_000);
+    let (mut agent, store) = workspace.agent_with_memory("ok", 128_000);
     let id = "20260925-at-file";
 
-    let (_op_tx, mut op_rx) = mpsc::channel::<EngineOp>(4);
-    let (event_tx, _event_rx) = mpsc::channel::<EngineEvent>(32);
-    let flow = engine
+    let (_op_tx, mut op_rx) = mpsc::channel::<AgentOp>(4);
+    let (event_tx, _event_rx) = mpsc::channel::<AgentEvent>(32);
+    let flow = agent
         .run_chat_turn(
             id,
             "please inspect @note.txt".into(),
@@ -374,40 +374,40 @@ async fn chat_turn_persists_expanded_at_file_text() {
 #[tokio::test]
 async fn reserved_id_is_the_id_the_first_turn_saves_under() {
     let workspace = WorkspaceGuard::new("reserve-op");
-    let (engine, store) = workspace.engine_with_memory("ok", 128_000);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (agent, store) = workspace.agent_with_memory("ok", 128_000);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let reserved = reserve(&op_tx, workspace.path()).await;
     let saved = chat_until_idle(&op_tx, &mut event_rx, &reserved, "hello").await;
     assert_eq!(saved.as_deref(), Some(reserved.as_str()));
     assert_eq!(store.list_sessions(10).await.len(), 1);
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
 /// Roadmap PR 6 acceptance: a conversation resumes by sending a second `Chat`
-/// with the same id to a freshly constructed engine. Nothing is carried in
+/// with the same id to a freshly constructed agent. Nothing is carried in
 /// process and no `LoadSession` is sent: the id on the op is enough.
 #[tokio::test]
 async fn a_fresh_engine_resumes_a_conversation_from_the_id_on_the_op() {
     let workspace = WorkspaceGuard::new("resume");
-    let (engine, _) = workspace.engine_with_memory("first answer", 128_000);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (agent, _) = workspace.agent_with_memory("first answer", 128_000);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let id = reserve(&op_tx, workspace.path()).await;
     let saved = chat_until_idle(&op_tx, &mut event_rx, &id, "first question").await;
     assert_eq!(saved.as_deref(), Some(id.as_str()));
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 
-    // A new engine and a new memory backend on the same directory.
-    let (engine, store) = workspace.engine_with_memory("second answer", 128_000);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    // A new agent and a new memory backend on the same directory.
+    let (agent, store) = workspace.agent_with_memory("second answer", 128_000);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let context_for = |session_id: &str| {
         let op_tx = op_tx.clone();
         let session_id = session_id.to_string();
         async move {
             let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
             op_tx
-                .send(EngineOp::ContextReport {
+                .send(AgentOp::ContextReport {
                     session_id,
                     reply: reply_tx,
                 })
@@ -447,8 +447,8 @@ async fn a_fresh_engine_resumes_a_conversation_from_the_id_on_the_op() {
         transcript[0].run_id, transcript[2].run_id,
         "each turn is its own run"
     );
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
 /// `LoadSession` checks the transcript reads and republishes the gauge for
@@ -456,7 +456,7 @@ async fn a_fresh_engine_resumes_a_conversation_from_the_id_on_the_op() {
 #[tokio::test]
 async fn load_session_publishes_the_loaded_conversations_gauge() {
     let workspace = WorkspaceGuard::new("load-gauge");
-    let (engine, store) = workspace.engine_with_memory("ok", 128_000);
+    let (agent, store) = workspace.agent_with_memory("ok", 128_000);
     let id = "20260925-load-gauge";
     let long: Vec<Message> = (0..20)
         .map(|n| Message::user(format!("message {n} {}", "word ".repeat(40))))
@@ -465,8 +465,8 @@ async fn load_session_publishes_the_loaded_conversations_gauge() {
         .save_transcript(id, &long, "text-test-model", ".")
         .await
         .unwrap();
-    let (op_tx, mut event_rx, engine_task) = engine.start();
-    let Some(EngineEvent::ContextUsage {
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    let Some(AgentEvent::ContextUsage {
         used_tokens: empty, ..
     }) = event_rx.recv().await
     else {
@@ -474,7 +474,7 @@ async fn load_session_publishes_the_loaded_conversations_gauge() {
     };
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
     op_tx
-        .send(EngineOp::LoadSession {
+        .send(AgentOp::LoadSession {
             session_id: id.into(),
             reply: reply_tx,
         })
@@ -483,7 +483,7 @@ async fn load_session_publishes_the_loaded_conversations_gauge() {
     assert_eq!(reply_rx.await.unwrap(), Ok(()));
     let loaded = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            if let Some(EngineEvent::ContextUsage { used_tokens, .. }) = event_rx.recv().await {
+            if let Some(AgentEvent::ContextUsage { used_tokens, .. }) = event_rx.recv().await {
                 return used_tokens;
             }
         }
@@ -491,17 +491,17 @@ async fn load_session_publishes_the_loaded_conversations_gauge() {
     .await
     .unwrap();
     assert!(loaded > empty);
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
-/// Ops name their session, so one engine serves two conversations without
+/// Ops name their session, so one agent serves two conversations without
 /// switching: each turn loads and saves only the session it names.
 #[tokio::test]
 async fn interleaved_sessions_keep_separate_transcripts() {
     let workspace = WorkspaceGuard::new("interleaved");
-    let (engine, store) = workspace.engine_with_memory("an answer", 128_000);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (agent, store) = workspace.agent_with_memory("an answer", 128_000);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let a = reserve(&op_tx, workspace.path()).await;
     let b = reserve(&op_tx, workspace.path()).await;
     chat_until_idle(&op_tx, &mut event_rx, &a, "a one").await;
@@ -520,21 +520,20 @@ async fn interleaved_sessions_keep_separate_transcripts() {
     assert_eq!(in_b.len(), 2);
     assert_eq!(in_b[0].text_content(), "b one");
     assert_eq!(in_b[0].conversation_id.as_deref(), Some(b.as_str()));
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
 #[tokio::test]
 async fn without_a_memory_capability_turns_run_but_nothing_is_saved() {
     let workspace = WorkspaceGuard::new("no-memory");
-    let engine =
-        test_engine_with_text_model_in("ok", 128_000, vec![workspace.path().to_path_buf()]);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let agent = test_agent_with_text_model_in("ok", 128_000, vec![workspace.path().to_path_buf()]);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let saved = chat_until_idle(&op_tx, &mut event_rx, "anything", "hello").await;
     assert!(saved.is_none(), "nothing can be saved");
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
     op_tx
-        .send(EngineOp::LoadSession {
+        .send(AgentOp::LoadSession {
             session_id: "anything".into(),
             reply: reply_tx,
         })
@@ -545,8 +544,8 @@ async fn without_a_memory_capability_turns_run_but_nothing_is_saved() {
         .unwrap()
         .unwrap_err()
         .contains("no memory capability"));
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
 /// A turn with an empty session id runs but is neither loaded nor saved,
@@ -554,23 +553,23 @@ async fn without_a_memory_capability_turns_run_but_nothing_is_saved() {
 #[tokio::test]
 async fn a_turn_without_a_session_id_is_not_saved() {
     let workspace = WorkspaceGuard::new("no-id");
-    let (engine, store) = workspace.engine_with_memory("ok", 128_000);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (agent, store) = workspace.agent_with_memory("ok", 128_000);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let saved = chat_until_idle(&op_tx, &mut event_rx, "", "hello").await;
     assert!(saved.is_none());
     assert!(store.list_sessions(10).await.is_empty());
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
-/// The engine holds no history between turns: the second turn's prefix comes
+/// The agent holds no history between turns: the second turn's prefix comes
 /// from session memory, so the saved transcript grows pair by pair and the
 /// next-request estimate grows with it.
 #[tokio::test]
-async fn two_turns_on_one_engine_carry_history_through_the_store() {
+async fn two_turns_on_one_agent_carry_history_through_the_store() {
     let workspace = WorkspaceGuard::new("two-turns");
-    let (engine, store) = workspace.engine_with_memory("an answer", 128_000);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (agent, store) = workspace.agent_with_memory("an answer", 128_000);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let id = reserve(&op_tx, workspace.path()).await;
 
     let mut used_after = Vec::new();
@@ -579,7 +578,7 @@ async fn two_turns_on_one_engine_carry_history_through_the_store() {
         assert_eq!(saved.as_deref(), Some(id.as_str()));
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
         op_tx
-            .send(EngineOp::ContextReport {
+            .send(AgentOp::ContextReport {
                 session_id: id.clone(),
                 reply: reply_tx,
             })
@@ -596,8 +595,8 @@ async fn two_turns_on_one_engine_carry_history_through_the_store() {
         used_after[1] > used_after[0],
         "the second turn's history includes the first"
     );
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }
 
 /// A headless frontend keeps naming the same id after `/clear` (an editor
@@ -607,8 +606,8 @@ async fn two_turns_on_one_engine_carry_history_through_the_store() {
 #[tokio::test]
 async fn headless_clear_empties_the_named_session_before_its_next_turn() {
     let workspace = WorkspaceGuard::new("headless-clear");
-    let (engine, store) = workspace.engine_with_memory("an answer", 128_000);
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (agent, store) = workspace.agent_with_memory("an answer", 128_000);
+    let (op_tx, mut event_rx, agent_task) = agent.start();
     let id = reserve(&op_tx, workspace.path()).await;
     chat_until_idle(&op_tx, &mut event_rx, &id, "before clear").await;
     let layout = store.layout(&id).expect("valid id");
@@ -619,7 +618,7 @@ async fn headless_clear_empties_the_named_session_before_its_next_turn() {
 
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
     op_tx
-        .send(EngineOp::Slash {
+        .send(AgentOp::Slash {
             session_id: id.clone(),
             verb: "clear".into(),
             arg: String::new(),
@@ -651,6 +650,6 @@ async fn headless_clear_empties_the_named_session_before_its_next_turn() {
         .map(Message::text_content)
         .collect();
     assert_eq!(texts, ["after clear", "an answer"]);
-    engine_task.request_shutdown();
-    engine_task.await.unwrap();
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
 }

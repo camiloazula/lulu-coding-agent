@@ -1,12 +1,12 @@
 //! Prompt/composer input attachments: turning user-supplied paths (typed
 //! `@mentions`, dragged/pasted files) into image [`Part`]s, plus the shared
 //! path-input handling (`~` expansion, `\ ` un-escaping, cwd-join) both the
-//! engine's `@`-expansion and the CLI composer need.
+//! agent's `@`-expansion and the CLI composer need.
 //!
-//! Kept here — the shared runtime substrate both frontends and the engine
+//! Kept here — the shared runtime substrate both frontends and the agent
 //! already depend on (beside [`crate::spill`] / [`crate::workspace_fs`]) —
 //! rather than in the orchestrator, so a frontend never reaches into the
-//! `engine` crate for what is a pure path → [`Part::Image`] conversion.
+//! `agent` crate for what is a pure path → [`Part::Image`] conversion.
 
 use std::path::{Path, PathBuf};
 

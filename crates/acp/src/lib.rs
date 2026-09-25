@@ -1,13 +1,13 @@
-//! ACP frontend for lulu: serves the engine to an editor (the ACP *client*)
+//! ACP frontend for lulu: serves the agent to an editor (the ACP *client*)
 //! over stdio, as the ACP *agent*. A parallel frontend to the TUI — it consumes
-//! the same `(Sender<EngineOp>, Receiver<EngineEvent>)` the engine exposes and
+//! the same `(Sender<AgentOp>, Receiver<AgentEvent>)` the agent exposes and
 //! never touches the terminal.
 //!
 //! v1.2.0 of `agent-client-protocol` has no `Agent` trait: you build a role
 //! connection (`Agent.builder()`) and register one handler per message TYPE,
 //! then `connect_to(Stdio::new())` drives the JSON-RPC I/O. Handlers share an
 //! `AcpState` via `Arc`. This is a single-session adapter: one editor process
-//! = one lulu engine = one active conversation (a second `session/new` resets
+//! = one lulu agent = one active conversation (a second `session/new` resets
 //! it); multiple concurrent sessions in one process is a documented follow-up.
 
 mod commands;
@@ -31,7 +31,7 @@ use terminal::run_local_shell;
 use turn::{
     is_terminal_event, is_turn_event, wait_for_permission_or_terminal, PermissionResolution,
 };
-use turn::{requested_permission_mode, route_engine_events};
+use turn::{requested_permission_mode, route_agent_events};
 
 pub use server::serve;
 
@@ -62,10 +62,10 @@ use agent_client_protocol::{
     ConnectionTo, Dispatch, Error, Result, Stdio,
 };
 
+use agent::{AgentErrorSource, AgentEvent, AgentOp, SlashCommandSpec};
 use capabilities_core::SlashOutcome;
 use capability_permission::{get_mode, set_mode, Mode};
 use config::Config;
-use engine::{EngineErrorSource, EngineEvent, EngineOp, SlashCommandSpec};
 use model::{ModelRef, Provider};
 use std::collections::BTreeMap;
 use std::sync::Mutex as StdMutex;
@@ -81,27 +81,27 @@ struct ActiveSession {
     client: ConnectionTo<Client>,
     /// The session-memory id this thread's turns run in: the thread's own id
     /// unless `/session load <id>` pointed the thread at another saved
-    /// conversation. Every engine op for the thread names it.
+    /// conversation. Every agent op for the thread names it.
     conversation: String,
 }
 
-/// Shared, `Arc`-cloned into every message handler. Owns the engine channels;
-/// `prompt` serializes prompt requests before they touch the single engine;
-/// `turn` is the event receiver, locked while streaming engine events.
+/// Shared, `Arc`-cloned into every message handler. Owns the agent channels;
+/// `prompt` serializes prompt requests before they touch the single agent;
+/// `turn` is the event receiver, locked while streaming agent events.
 struct AcpState {
-    op_tx: mpsc::Sender<EngineOp>,
+    op_tx: mpsc::Sender<AgentOp>,
     /// ACP clients normally issue one prompt at a time, matching lulu's single
-    /// engine turn. Serialize at the adapter boundary so each request consumes
-    /// exactly its own ordered segment of the shared engine event stream.
+    /// agent turn. Serialize at the adapter boundary so each request consumes
+    /// exactly its own ordered segment of the shared agent event stream.
     prompt: Mutex<()>,
     /// Serialize settings transactions that rebuild the bundle or update a
     /// process-global capability knob. This is separate from `prompt`: mode
     /// changes are allowed during a turn, while model/profile/thinking changes
     /// wait for the prompt boundary.
     settings: Mutex<()>,
-    /// Turn events forwarded by the continuous engine router. A prompt locks
+    /// Turn events forwarded by the continuous agent router. A prompt locks
     /// this receiver for its full model turn; state-only events never enter it.
-    turn: Mutex<mpsc::Receiver<EngineEvent>>,
+    turn: Mutex<mpsc::Receiver<AgentEvent>>,
     next_session: AtomicU64,
     next_call: AtomicU64,
     /// Whether the editor advertised ACP `terminal/*` support during
@@ -113,7 +113,7 @@ struct AcpState {
     /// model. Descriptions are retained so ACP `/help` can include local verbs.
     commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
     /// The latest editor session to which live command-catalog changes should
-    /// be advertised. The engine event router owns no protocol handler, so it
+    /// be advertised. The agent event router owns no protocol handler, so it
     /// uses this cloneable connection to publish updates directly.
     active_session: Arc<StdMutex<Option<ActiveSession>>>,
     /// The active selection — mutated when the client picks a different model
@@ -140,8 +140,8 @@ struct AcpState {
 
 impl AcpState {
     fn new(
-        op_tx: mpsc::Sender<EngineOp>,
-        event_rx: mpsc::Receiver<EngineEvent>,
+        op_tx: mpsc::Sender<AgentOp>,
+        event_rx: mpsc::Receiver<AgentEvent>,
         model: Option<ModelRef>,
         config: Arc<Config>,
         global_config: Arc<Config>,
@@ -166,7 +166,7 @@ impl AcpState {
             config: StdMutex::new((*config).clone()),
             global_config: StdMutex::new((*global_config).clone()),
         });
-        tokio::spawn(route_engine_events(
+        tokio::spawn(route_agent_events(
             event_rx,
             turn_tx,
             commands,

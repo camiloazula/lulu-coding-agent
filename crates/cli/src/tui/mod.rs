@@ -334,7 +334,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
             .unwrap_or_default();
         let bar_row = a;
         // Keep the short persistence/auto-maintenance tail explicit after the
-        // answer has rendered; queued work still waits for the engine's true
+        // answer has rendered; queued work still waits for the agent's true
         // idle boundary.
         let label = if app.turn.turn_output_done {
             "Finalizing"
@@ -396,7 +396,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     // ── queued user messages (dim stack above the input) ─────────────────────
     // Each row mirrors a parked `pending_user_msgs` entry. They drain
-    // FIFO when the engine goes idle. Rows are dim + prefixed with
+    // FIFO when the agent goes idle. Rows are dim + prefixed with
     // "↳ queued: " to read as preview, not history.
     if let Some(a) = queue_area {
         render_queue_stack(app, frame, a);

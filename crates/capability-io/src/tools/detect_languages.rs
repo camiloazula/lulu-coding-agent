@@ -11,7 +11,7 @@
 //! Rust-backend + TS-frontend + Python-scripts repo reports all three.
 //!
 //! The schema and tool wiring live with the `#[tool] detect_languages` method in
-//! `capability-code`; the engine lives here with the other code-intel impls.
+//! `capability-code`; the search module lives here with the other code-intel impls.
 
 use std::collections::BTreeMap;
 
@@ -19,8 +19,8 @@ use capabilities_core::workspace_fs::{walk_nofollow, WalkEntryKind, WalkOptions}
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{detect_from_path, short_name};
 use crate::response::ToolResponse;
+use crate::search::{detect_from_path, short_name};
 
 /// One language's share of the recognized code files.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

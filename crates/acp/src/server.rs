@@ -5,14 +5,14 @@ use std::sync::Arc;
 
 use super::{
     get_mode, mpsc, on_receive_dispatch, on_receive_notification, on_receive_request, util,
-    AcpState, Agent, AgentCapabilities, CancelNotification, Client, Config, ConnectionTo,
-    ContentBlock, ContentChunk, Dispatch, EngineEvent, EngineOp, Error, Implementation,
-    InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse,
-    LoadSessionRequest, LoadSessionResponse, Mode, NewSessionRequest, NewSessionResponse,
-    PromptCapabilities, PromptRequest, PromptResponse, ProtocolVersion, Result,
-    SessionCapabilities, SessionConfigOptionValue, SessionInfo, SessionListCapabilities,
-    SessionMode, SessionModeState, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
-    SetSessionModeRequest, SetSessionModeResponse, Stdio, TextContent,
+    AcpState, Agent, AgentCapabilities, AgentEvent, AgentOp, CancelNotification, Client, Config,
+    ConnectionTo, ContentBlock, ContentChunk, Dispatch, Error, Implementation, InitializeRequest,
+    InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoadSessionRequest,
+    LoadSessionResponse, Mode, NewSessionRequest, NewSessionResponse, PromptCapabilities,
+    PromptRequest, PromptResponse, ProtocolVersion, Result, SessionCapabilities,
+    SessionConfigOptionValue, SessionInfo, SessionListCapabilities, SessionMode, SessionModeState,
+    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, SetSessionModeRequest,
+    SetSessionModeResponse, Stdio, TextContent,
 };
 
 pub(super) fn text_chunk(text: impl Into<String>) -> ContentChunk {
@@ -61,7 +61,7 @@ pub(super) fn mode_label(mode: Mode) -> (&'static str, &'static str) {
 /// config options renders these and drives `session/set_mode`. Editors that
 /// take config options get the same modes as the `mode` option instead (Zed
 /// shows only config options once an agent provides any). The current mode
-/// is the process-global one the engine's permission gate reads, so a change
+/// is the process-global one the agent's permission gate reads, so a change
 /// takes effect on the very next tool call with no rebuild.
 fn permission_mode_state() -> SessionModeState {
     let available = Mode::ALL
@@ -75,12 +75,12 @@ fn permission_mode_state() -> SessionModeState {
 }
 
 /// Run the ACP agent loop over stdio until the client disconnects. `op_tx` /
-/// `event_rx` are a started engine's channels (built by the caller with the
+/// `event_rx` are a started agent's channels (built by the caller with the
 /// same bootstrap the TUI uses). Drives the JSON-RPC I/O to completion on the
 /// current tokio task.
 pub async fn serve(
-    op_tx: mpsc::Sender<EngineOp>,
-    event_rx: mpsc::Receiver<EngineEvent>,
+    op_tx: mpsc::Sender<AgentOp>,
+    event_rx: mpsc::Receiver<AgentEvent>,
     model: Option<ModelRef>,
     config: Arc<Config>,
     global_config: Arc<Config>,
@@ -142,7 +142,7 @@ pub(crate) async fn serve_on(
         .on_receive_request(
             async move |req: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
                 // Reopen a saved session: every later op for the thread names
-                // its id and the engine reads the conversation from session
+                // its id and the agent reads the conversation from session
                 // memory each turn, the client gets the messages replayed as
                 // updates
                 // (what ACP asks of `session/load`), then the same session
@@ -163,7 +163,7 @@ pub(crate) async fn serve_on(
                         Ok(messages) => messages,
                         Err(capabilities_core::MemoryError::NotFound(_)) => {
                             tracing::info!(session = %id, "no saved session; reopening empty");
-                            if let Err(error) = state.reset_engine_session().await {
+                            if let Err(error) = state.reset_agent_session().await {
                                 return responder.respond_with_error(util::internal_error(error));
                             }
                             Vec::new()
@@ -176,7 +176,7 @@ pub(crate) async fn serve_on(
                         }
                     };
                     if !messages.is_empty() {
-                        if let Err(error) = state.load_engine_session(&id).await {
+                        if let Err(error) = state.load_agent_session(&id).await {
                             return responder.respond_with_error(util::internal_error(error));
                         }
                     }
@@ -287,7 +287,7 @@ pub(crate) async fn serve_on(
         )
         .on_receive_notification(
             async move |_notif: CancelNotification, _cx: ConnectionTo<Client>| {
-                let _ = s_cancel.op_tx.send(EngineOp::Cancel).await;
+                let _ = s_cancel.op_tx.send(AgentOp::Cancel).await;
                 Ok(())
             },
             on_receive_notification!(),

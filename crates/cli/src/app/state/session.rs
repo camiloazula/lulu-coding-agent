@@ -1,13 +1,13 @@
-//! Which session the TUI's engine ops name.
+//! Which session the TUI's agent ops name.
 //!
-//! The engine holds no session: every op that touches the conversation names
+//! The agent holds no session: every op that touches the conversation names
 //! it. The TUI's current conversation is `App::session_id`, set when a session
 //! is reserved, loaded, or reported saved, and cleared by `/clear`.
 
 use crate::app::App;
 
 impl App {
-    /// The session id an engine op names: the current conversation, or empty
+    /// The session id an agent op names: the current conversation, or empty
     /// before its first turn (an op then covers no saved history).
     pub(crate) fn conversation_id(&self) -> String {
         self.session_id.clone().unwrap_or_default()

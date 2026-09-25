@@ -1,4 +1,4 @@
-use engine::EngineOp;
+use agent::AgentOp;
 use tokio::sync::mpsc;
 
 use super::pending_reply;
@@ -7,7 +7,7 @@ use crate::panels::CommandResultTone;
 use crate::slash::command_output;
 
 /// Poll the user-global config file's mtime; on advance, reload from
-/// disk and ship the fresh config to the engine. This is the "external
+/// disk and ship the fresh config to the agent. This is the "external
 /// editor" half of the TUI↔YAML sync — the TUI half already pushes via
 /// `PanelAction::ReloadConfig` on every save it makes itself.
 ///
@@ -17,7 +17,7 @@ use crate::slash::command_output;
 /// so this watcher usually sees a baseline that already matches.
 pub(super) async fn maybe_reload_config(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &pending_reply::PendingReplySender,
 ) {
     // The TUI has one reply-bearing operation slot. Leave the mtime untouched
@@ -46,7 +46,7 @@ pub(super) async fn maybe_reload_config(
     // `try_load_config_pair` reads global + project YAML synchronously and
     // returns both views from that one pass, so the merged and global
     // snapshots can't straddle a concurrent write. Run it on the blocking pool so the
-    // multi-file read doesn't stall the reactor — and every other UI/engine
+    // multi-file read doesn't stall the reactor — and every other UI/agent
     // event multiplexed onto this loop — while the disk is slow (M6).
     let Ok(loaded) = tokio::task::spawn_blocking(config::try_load_config_pair).await else {
         // The blocking task only fails if it panics; skip this reload cycle.
@@ -68,7 +68,7 @@ pub(super) async fn maybe_reload_config(
     };
     // Semantic guard on top of parse-strictness: an empty or gutted file is
     // still VALID yaml (every field is optional), and hot-swapping it would
-    // silently drop every configured provider — the running engine then 401s
+    // silently drop every configured provider — the running agent then 401s
     // with "no API key". Keep the working in-memory config instead; a restart
     // (or re-adding a provider) accepts the file if the wipe was deliberate.
     if !app.settings.config.providers.is_empty() && loaded.merged.providers.is_empty() {
@@ -108,9 +108,9 @@ pub(super) async fn maybe_reload_config(
     }
     let fresh = loaded.merged;
     let commit = pending_reply::ConfigCommit::new(fresh.clone(), loaded.global);
-    // Keep App/live state on the old config until the engine accepts the exact
+    // Keep App/live state on the old config until the agent accepts the exact
     // candidate. This makes an external edit transactional: a busy/refused or
-    // failed rebuild cannot leave the TUI ahead of the engine.
+    // failed rebuild cannot leave the TUI ahead of the agent.
     let _ = pending_reply::start_config_reload(
         app,
         op_tx,

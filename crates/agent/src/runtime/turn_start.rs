@@ -8,7 +8,7 @@ use model::{Message, Part, Usage};
 use super::capability_set::BeforeTurnAbort;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
 use super::turn_history::{RunMessages, TurnHistory};
-use super::{Agent, AgentError, AgentEvent};
+use super::{AgentError, RunEvent, Runner};
 
 /// What opens a run's tail.
 pub(super) enum TurnOpening<'a> {
@@ -28,7 +28,7 @@ pub(super) enum TurnStart {
     Aborted(RunMessages),
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -39,7 +39,7 @@ where
         opening: TurnOpening<'_>,
         history: Vec<Message>,
         run_id: &str,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
     ) -> TurnStart {
         // The conversation this run belongs to is the session on the hook
         // context; a generic agent without capability deps has none.
@@ -90,7 +90,7 @@ where
                 let err = AgentError::Capability(format!(
                     "capability '{capability}' could not start the turn: {reason}"
                 ));
-                let _ = tx.send(AgentEvent::Error(err)).await;
+                let _ = tx.send(RunEvent::Error(err)).await;
                 if let Some(ctx) = self.hook_ctx(deps, 0, &Usage::default(), run_id) {
                     let mut event = history::HistoryEvent::new(
                         &ctx.session_id,

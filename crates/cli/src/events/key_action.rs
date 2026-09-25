@@ -6,8 +6,8 @@
 use std::io;
 use std::ops::ControlFlow;
 
+use agent::AgentOp;
 use anyhow::Result;
-use engine::EngineOp;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
@@ -31,7 +31,7 @@ const MAX_PENDING_USER_MSGS: usize = 100;
 /// tell the run loop to exit (quit); [`ControlFlow::Continue`] otherwise.
 pub(crate) async fn dispatch_key_action(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     local_tx: &mpsc::UnboundedSender<TurnBlock>,
     pending_tx: &PendingReplySender,
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
@@ -39,14 +39,14 @@ pub(crate) async fn dispatch_key_action(
 ) -> Result<ControlFlow<()>> {
     match action {
         KeyAction::Quit => {
-            // Main owns the out-of-band EngineTask shutdown lane. This hint is
+            // Main owns the out-of-band AgentTask shutdown lane. This hint is
             // deliberately non-blocking so a saturated op queue cannot prevent
             // the run loop from returning to that owner.
-            op_tx.try_send(EngineOp::Shutdown).ok();
+            op_tx.try_send(AgentOp::Shutdown).ok();
             return Ok(ControlFlow::Break(()));
         }
         KeyAction::Cancel => {
-            if let Some(kind) = app.abandon_engine_reply_wait() {
+            if let Some(kind) = app.abandon_agent_reply_wait() {
                 command_output(
                     app,
                     kind.command_name(),
@@ -58,7 +58,7 @@ pub(crate) async fn dispatch_key_action(
                     ),
                 );
             } else {
-                op_tx.send(EngineOp::Cancel).await.ok();
+                op_tx.send(AgentOp::Cancel).await.ok();
             }
         }
         KeyAction::CyclePermissions => {
@@ -76,7 +76,7 @@ pub(crate) async fn dispatch_key_action(
         }
         KeyAction::Submit(text) => {
             // TUI-native slash actions and attachment-free `!cmd` escapes run
-            // immediately. Engine-backed slash commands queue with model turns
+            // immediately. Agent-backed slash commands queue with model turns
             // so this event loop never blocks awaiting an operation deferred
             // behind the turn it still needs to render and cancel.
             // Drain the composer's image attachments whose `[Image #N]` chips
@@ -121,7 +121,7 @@ pub(crate) async fn dispatch_key_action(
                         terminal.clear_and_anchor_top()?;
                     }
                     SlashAction::Quit => {
-                        op_tx.try_send(EngineOp::Shutdown).ok();
+                        op_tx.try_send(AgentOp::Shutdown).ok();
                         return Ok(ControlFlow::Break(()));
                     }
                 }
@@ -157,7 +157,7 @@ pub(crate) async fn dispatch_key_action(
         }
         KeyAction::RespondApproval { approval_id, allow } => {
             op_tx
-                .send(EngineOp::ApprovalResponse { approval_id, allow })
+                .send(AgentOp::ApprovalResponse { approval_id, allow })
                 .await
                 .ok();
         }
@@ -168,7 +168,7 @@ pub(crate) async fn dispatch_key_action(
 
 /// Carry out a panel-driven op. `route_panel_key` already handled the panel
 /// state machine (`Close`) and the post-save mtime re-seed;
-/// the variants forwarded here all need run-loop work (an engine round-trip, a
+/// the variants forwarded here all need run-loop work (an agent round-trip, a
 /// browser-control await, or a live config apply). Single source of truth for
 /// what each [`PanelAction`] *does*.
 ///
@@ -177,7 +177,7 @@ pub(crate) async fn dispatch_key_action(
 /// form are the same command and must read the same in the transcript.
 async fn dispatch_panel_action(
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     local_tx: &mpsc::UnboundedSender<TurnBlock>,
     pending_tx: &PendingReplySender,
     action: PanelAction,
@@ -193,7 +193,7 @@ async fn dispatch_panel_action(
         }
         PanelAction::LoadSession(session_id) => {
             // Close the panel, then dispatch the load as a pending reply. The
-            // event loop remains live while the engine reads the session.
+            // event loop remains live while the agent reads the session.
             app.panel = crate::panels::ActivePanel::None;
             pending_reply::start_session_load(app, op_tx, pending_tx, session_id).await;
         }
@@ -290,8 +290,8 @@ async fn dispatch_panel_action(
         PanelAction::ReloadConfig => {
             // The panel just persisted a config change (api_key,
             // base_url, capability slot, …). Ship the fresh
-            // `app.settings.config` to the engine so it rebuilds its
-            // agent bundle — otherwise the running engine keeps
+            // `app.settings.config` to the agent so it rebuilds its
+            // agent bundle — otherwise the running agent keeps
             // the stale provider client (and 401s on the next
             // turn when the user only just set the key).
             let cfg = (*app.settings.config).clone();

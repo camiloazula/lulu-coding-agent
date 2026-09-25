@@ -24,7 +24,7 @@ pub(super) struct Observation {
 
 /// Per-run accumulation of observed facts. Written in `after_tool` (via
 /// [`Ledger::record`]), read in `before_request`/`before_finish`, reset in
-/// `before_turn`. Run-scoped == turn-scoped in lulu (one engine turn == one
+/// `before_turn`. Run-scoped == turn-scoped in lulu (one agent turn == one
 /// agent run).
 #[derive(Default, Debug)]
 pub(super) struct Ledger {

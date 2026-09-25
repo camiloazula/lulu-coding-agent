@@ -1,10 +1,10 @@
 use super::{
-    get_mode, oneshot, set_mode, util, AcpState, Config, EngineOp, Error, Mode, Provider, Result,
+    get_mode, oneshot, set_mode, util, AcpState, AgentOp, Config, Error, Mode, Provider, Result,
     SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption,
 };
 
 /// How long the picker waits for an endpoint's model list: the budget the
-/// engine's metadata probe uses, so a dead local server costs seconds, not
+/// agent's metadata probe uses, so a dead local server costs seconds, not
 /// a hung session start.
 const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 use capability_permission::PermissionConfigExt;
@@ -280,7 +280,7 @@ impl AcpState {
         let _settings = self.settings.lock().await;
         let (tx, rx) = oneshot::channel();
         self.op_tx
-            .send(EngineOp::SetModel {
+            .send(AgentOp::SetModel {
                 model: requested.clone(),
                 // Carry ACP's current runtime state so permission/profile/
                 // thinking changes are not reset by the rebuild.
@@ -289,19 +289,19 @@ impl AcpState {
                 reply: tx,
             })
             .await
-            .map_err(|_| "engine channel closed".to_string())?;
-        // The engine echoes back the selection it adopted; fall back to what we
+            .map_err(|_| "agent channel closed".to_string())?;
+        // The agent echoes back the selection it adopted; fall back to what we
         // asked for if it reported none.
         let resolved = rx
             .await
-            .map_err(|_| "engine dropped the reply".to_string())??
+            .map_err(|_| "agent dropped the reply".to_string())??
             .unwrap_or_else(|| requested.clone());
 
-        // Store what the engine ADOPTED, not what we asked for. Storing
+        // Store what the agent ADOPTED, not what we asked for. Storing
         // `requested` while returning `resolved` let the two diverge silently:
-        // the reply is the engine's authority on which bundle is live, so
+        // the reply is the agent's authority on which bundle is live, so
         // persisting anything else would leave ACP's state, the config on disk
-        // and the running engine disagreeing.
+        // and the running agent disagreeing.
         if let Ok(mut model) = self.model.lock() {
             *model = Some(resolved.clone());
         }
@@ -327,16 +327,16 @@ impl AcpState {
     ) -> std::result::Result<Option<ModelRef>, String> {
         let (reply, response) = oneshot::channel();
         self.op_tx
-            .send(EngineOp::ReloadConfig {
+            .send(AgentOp::ReloadConfig {
                 cfg,
                 session_id: self.active_conversation(),
                 reply,
             })
             .await
-            .map_err(|_| "engine channel closed".to_string())?;
+            .map_err(|_| "agent channel closed".to_string())?;
         response
             .await
-            .map_err(|_| "engine dropped the reply".to_string())?
+            .map_err(|_| "agent dropped the reply".to_string())?
     }
 
     pub(super) async fn apply_thinking(

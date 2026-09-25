@@ -4,7 +4,7 @@
 //!
 //! The numbers are cheap char/4 estimates (see [`model::estimate`]) — not
 //! a true tokenisation, and deliberately generous. The segments (carried
-//! history, tool schemas, system prompt) cover every component the engine
+//! history, tool schemas, system prompt) cover every component the agent
 //! actually ships on each request, so the report's total matches the
 //! status-bar context circle. The CLI derives the reserve/free presentation
 //! itself from the window and the used total; a headless frontend renders

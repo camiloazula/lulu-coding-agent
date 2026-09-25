@@ -5,7 +5,7 @@ use std::sync::Arc;
 use capability_permission::PermissionConfigExt;
 use capability_thinking::ThinkingConfigExt;
 
-use crate::app::{App, PendingEngineReply, PendingEngineReplyKind, PendingReplyResolution};
+use crate::app::{App, PendingAgentReply, PendingAgentReplyKind, PendingReplyResolution};
 use crate::turn::TurnBlock;
 
 /// Cap on retained transcript cells. Each reflow walks the full vec to
@@ -25,13 +25,13 @@ mod session;
 mod stream;
 
 impl App {
-    pub(crate) fn begin_engine_reply(&mut self, kind: PendingEngineReplyKind) -> Option<u64> {
+    pub(crate) fn begin_agent_reply(&mut self, kind: PendingAgentReplyKind) -> Option<u64> {
         if self.pending_reply.pending.is_some() {
             return None;
         }
         self.pending_reply.generation = self.pending_reply.generation.saturating_add(1);
         let generation = self.pending_reply.generation;
-        self.pending_reply.pending = Some(PendingEngineReply {
+        self.pending_reply.pending = Some(PendingAgentReply {
             generation,
             kind,
             abandoned: false,
@@ -39,14 +39,14 @@ impl App {
         Some(generation)
     }
 
-    pub(crate) fn pending_engine_reply_label(&self) -> Option<&'static str> {
+    pub(crate) fn pending_agent_reply_label(&self) -> Option<&'static str> {
         self.pending_reply
             .pending
             .map(|pending| pending.kind.label())
     }
 
     /// Name the in-flight operation that must retain an immutable config
-    /// snapshot until the engine acknowledges its rebuild. Callers use this
+    /// snapshot until the agent acknowledges its rebuild. Callers use this
     /// as a short-lived mutation barrier: otherwise a deferred model/config
     /// rebuild can re-apply an older permission, thinking, profile, or
     /// capability value after the user has already selected a newer one.
@@ -54,33 +54,33 @@ impl App {
         self.pending_reply
             .pending
             .and_then(|pending| match pending.kind {
-                PendingEngineReplyKind::ModelChange
-                | PendingEngineReplyKind::ConfigReload
-                | PendingEngineReplyKind::ProfileChange
-                | PendingEngineReplyKind::McpReload => Some(pending.kind.label()),
-                PendingEngineReplyKind::SessionLoad
-                | PendingEngineReplyKind::Compact
-                | PendingEngineReplyKind::ContextReport => None,
+                PendingAgentReplyKind::ModelChange
+                | PendingAgentReplyKind::ConfigReload
+                | PendingAgentReplyKind::ProfileChange
+                | PendingAgentReplyKind::McpReload => Some(pending.kind.label()),
+                PendingAgentReplyKind::SessionLoad
+                | PendingAgentReplyKind::Compact
+                | PendingAgentReplyKind::ContextReport => None,
             })
     }
 
-    pub(crate) fn abandon_engine_reply_wait(&mut self) -> Option<PendingEngineReplyKind> {
+    pub(crate) fn abandon_agent_reply_wait(&mut self) -> Option<PendingAgentReplyKind> {
         let pending = self.pending_reply.pending.as_mut()?;
         pending.abandoned = true;
         Some(pending.kind)
     }
 
-    pub(crate) fn invalidate_pending_engine_reply(&mut self) {
+    pub(crate) fn invalidate_pending_agent_reply(&mut self) {
         self.pending_reply.generation = self.pending_reply.generation.saturating_add(1);
         if let Some(pending) = self.pending_reply.pending.as_mut() {
             pending.abandoned = true;
         }
     }
 
-    pub(crate) fn finish_engine_reply(
+    pub(crate) fn finish_agent_reply(
         &mut self,
         generation: u64,
-        kind: PendingEngineReplyKind,
+        kind: PendingAgentReplyKind,
     ) -> PendingReplyResolution {
         if generation != self.pending_reply.generation {
             if self
@@ -188,7 +188,7 @@ impl App {
     }
 
     /// Reset the TUI-side conversation source of truth for a new session.
-    /// This mirrors the engine's `NewSession` history reset so terminal
+    /// This mirrors the agent's `NewSession` history reset so terminal
     /// reflow cannot resurrect blocks that were visible before `/clear`.
     pub(crate) fn clear_conversation_view(&mut self) {
         self.conversation.pending_blocks.clear();
@@ -204,7 +204,7 @@ impl App {
 
     /// Apply a runtime settings mutation to both config views, then enqueue the
     /// GLOBAL doc for the single config writer. The merged runtime view stays
-    /// current for the TUI/engine, but project-only keys are never persisted.
+    /// current for the TUI/agent, but project-only keys are never persisted.
     pub(crate) fn persist_config(&mut self, _label: &str, mutate: impl Fn(&mut config::Config)) {
         let mut global = (*self.settings.global_config).clone();
         mutate(&mut global);
@@ -230,7 +230,7 @@ impl App {
 
     /// Persist the active model to `~/.lulu/config.yaml` and update the
     /// in-memory `config`. Slash `/model` and the model picker do a live
-    /// engine swap; without writing it back, the choice is lost on the next
+    /// agent swap; without writing it back, the choice is lost on the next
     /// launch — `build_agent` reads `config.model`, and a missing model
     /// drops the agent onto the bare-model code path (wrong `base_url`, etc.).
     pub(crate) fn persist_model(&mut self, resolved: &model::ModelRef) {
@@ -252,7 +252,7 @@ impl App {
     /// Apply a thinking level for the ACTIVE model's provider: set the live
     /// capability state and persist it.
     /// Effort differs per provider, so this targets the selection's provider.
-    /// No engine round-trip — the capability reads the level at request time.
+    /// No agent round-trip — the capability reads the level at request time.
     ///
     /// Persists and mirrors the capability's *canonical* spelling (not the raw
     /// arg), so mixed-case `/thinking HIGH` doesn't diverge config/status from
@@ -293,7 +293,7 @@ impl App {
 
     /// Apply and persist the active agent convention profile. Profile affects
     /// project instruction discovery and skill roots, so callers should refresh
-    /// the engine bundle after this succeeds.
+    /// the agent bundle after this succeeds.
     pub(crate) fn apply_profile(&mut self, profile: &str) -> String {
         let Some(profile) = capability_profile::Profile::parse(profile) else {
             return format!(
@@ -313,8 +313,8 @@ impl App {
 
     /// Refresh live capability state after the active `config` Arc was swapped
     /// (external-editor reload, etc.).
-    /// `model_name` is resynced separately from the engine's reload reply
-    /// because the engine may resolve a different concrete model than the bare
+    /// `model_name` is resynced separately from the agent's reload reply
+    /// because the agent may resolve a different concrete model than the bare
     /// `config.model` string.
     pub(crate) fn resync_from_config(&mut self) {
         // Re-seed each provider's live thinking level from the reloaded config.

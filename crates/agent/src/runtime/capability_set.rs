@@ -429,7 +429,7 @@ fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
 }
 
 /// Run a capability lifecycle-hook future, isolating a panic. The hooks run
-/// outside [`super::Agent`]'s tool-call `catch_unwind`, so without this a
+/// outside [`super::Runner`]'s tool-call `catch_unwind`, so without this a
 /// panicking hook would unwind the run-loop task, drop the event channel, and
 /// surface as a *clean* end-of-turn with no error. Here a panic is
 /// warn-logged and the hook treated as a no-op: `Some(output)` on success,

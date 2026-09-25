@@ -26,7 +26,7 @@ use model::{CallDecision, Decision, Message, Part, Role};
 
 use super::run_state::RunState;
 use super::turn_history::TurnHistory;
-use super::{Agent, AgentError, AgentEvent};
+use super::{AgentError, RunEvent, Runner};
 
 /// One unanswered tool call at the end of a history.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,7 +114,7 @@ pub(super) fn plan_resume(
     })
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -128,7 +128,7 @@ where
         state: &mut RunState,
         history: &mut TurnHistory,
         plan: &ResumePlan,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
     ) -> ControlFlow<()> {
         let iteration_n = state.begin_iteration();
         let span = tracing::info_span!(

@@ -1,7 +1,7 @@
-use engine::ContextBreakdown;
+use agent::ContextBreakdown;
 use tokio::sync::mpsc;
 
-use crate::app::PendingEngineReplyKind;
+use crate::app::PendingAgentReplyKind;
 
 mod complete;
 mod start;
@@ -80,17 +80,17 @@ impl PendingReplyEvent {
         self.generation
     }
 
-    fn kind(&self) -> PendingEngineReplyKind {
+    fn kind(&self) -> PendingAgentReplyKind {
         match &self.payload {
-            PendingReplyPayload::ModelChange { .. } => PendingEngineReplyKind::ModelChange,
-            PendingReplyPayload::ConfigReload { .. } => PendingEngineReplyKind::ConfigReload,
-            PendingReplyPayload::ProfileChange { .. } => PendingEngineReplyKind::ProfileChange,
+            PendingReplyPayload::ModelChange { .. } => PendingAgentReplyKind::ModelChange,
+            PendingReplyPayload::ConfigReload { .. } => PendingAgentReplyKind::ConfigReload,
+            PendingReplyPayload::ProfileChange { .. } => PendingAgentReplyKind::ProfileChange,
             PendingReplyPayload::McpDiscovery { .. } | PendingReplyPayload::McpApplied { .. } => {
-                PendingEngineReplyKind::McpReload
+                PendingAgentReplyKind::McpReload
             }
-            PendingReplyPayload::SessionLoad { .. } => PendingEngineReplyKind::SessionLoad,
-            PendingReplyPayload::Compact { .. } => PendingEngineReplyKind::Compact,
-            PendingReplyPayload::ContextReport { .. } => PendingEngineReplyKind::ContextReport,
+            PendingReplyPayload::SessionLoad { .. } => PendingAgentReplyKind::SessionLoad,
+            PendingReplyPayload::Compact { .. } => PendingAgentReplyKind::Compact,
+            PendingReplyPayload::ContextReport { .. } => PendingAgentReplyKind::ContextReport,
         }
     }
 }
@@ -99,7 +99,7 @@ impl PendingReplyEvent {
 mod tests {
     use super::*;
     use crate::app::App;
-    use engine::EngineOp;
+    use agent::AgentOp;
     use std::sync::Arc;
 
     fn test_app() -> App {
@@ -122,7 +122,7 @@ mod tests {
     async fn active_reply_applies_continuation() {
         let mut app = test_app();
         let generation = app
-            .begin_engine_reply(PendingEngineReplyKind::ModelChange)
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
             .unwrap();
 
         deliver(
@@ -144,10 +144,10 @@ mod tests {
     fn second_pending_reply_is_refused_while_first_is_in_flight() {
         let mut app = test_app();
         assert!(app
-            .begin_engine_reply(PendingEngineReplyKind::ModelChange)
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
             .is_some());
         assert!(app
-            .begin_engine_reply(PendingEngineReplyKind::Compact)
+            .begin_agent_reply(PendingAgentReplyKind::Compact)
             .is_none());
     }
 
@@ -155,9 +155,9 @@ mod tests {
     async fn abandoned_late_reply_still_applies_authoritative_state() {
         let mut app = test_app();
         let generation = app
-            .begin_engine_reply(PendingEngineReplyKind::ModelChange)
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
             .unwrap();
-        app.abandon_engine_reply_wait();
+        app.abandon_agent_reply_wait();
 
         deliver(
             &mut app,
@@ -178,10 +178,10 @@ mod tests {
     async fn stale_reply_cannot_clobber_newer_state() {
         let mut app = test_app();
         let generation = app
-            .begin_engine_reply(PendingEngineReplyKind::ModelChange)
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
             .unwrap();
         app.settings.model = Some("openai:user-choice".parse().unwrap());
-        app.invalidate_pending_engine_reply();
+        app.invalidate_pending_agent_reply();
 
         deliver(
             &mut app,
@@ -205,7 +205,7 @@ mod tests {
     async fn model_change_failure_keeps_error_semantics() {
         let mut app = test_app();
         let generation = app
-            .begin_engine_reply(PendingEngineReplyKind::ModelChange)
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
             .unwrap();
 
         deliver(
@@ -231,10 +231,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn external_config_commit_waits_for_successful_engine_reply() {
+    async fn external_config_commit_waits_for_successful_agent_reply() {
         let mut app = test_app();
         let generation = app
-            .begin_engine_reply(PendingEngineReplyKind::ConfigReload)
+            .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
             .unwrap();
         let runtime = config::Config {
             profile: Some("claude".to_string()),
@@ -259,7 +259,7 @@ mod tests {
         assert!(app.settings.global_config.profile.is_none());
 
         let generation = app
-            .begin_engine_reply(PendingEngineReplyKind::ConfigReload)
+            .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
             .unwrap();
         let runtime = config::Config {
             profile: Some("claude".to_string()),
@@ -302,7 +302,7 @@ mod tests {
             .await
         );
         assert!(app.settings.config.profile.is_none());
-        let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
+        let AgentOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
             panic!("expected profile ReloadConfig");
         };
         assert_eq!(cfg.profile.as_deref(), Some("claude"));
@@ -319,7 +319,7 @@ mod tests {
     async fn mcp_completion_rebuilds_from_latest_app_config() {
         let mut app = test_app();
         let generation = app
-            .begin_engine_reply(PendingEngineReplyKind::McpReload)
+            .begin_agent_reply(PendingAgentReplyKind::McpReload)
             .unwrap();
         let mut latest = (*app.settings.config).clone();
         latest.profile = Some("claude".to_string());
@@ -338,7 +338,7 @@ mod tests {
         )
         .await;
 
-        let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
+        let AgentOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
             panic!("expected MCP ReloadConfig");
         };
         assert_eq!(cfg.profile.as_deref(), Some("claude"));

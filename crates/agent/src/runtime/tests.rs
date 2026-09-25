@@ -57,12 +57,12 @@ fn tool_span_payload_is_gated_and_redacted() {
 
 #[test]
 fn builder_reports_a_missing_model() {
-    let error = Agent::<(), String>::builder()
+    let error = Runner::<(), String>::builder()
         .build()
         .err()
         .expect("a model-less agent must not be constructed");
 
-    assert_eq!(error, AgentBuildError::MissingModel);
+    assert_eq!(error, RunnerBuildError::MissingModel);
 }
 
 /// One assistant turn's worth of frames, replayed in order across model

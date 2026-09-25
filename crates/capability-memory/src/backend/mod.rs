@@ -67,7 +67,7 @@ pub(crate) trait MemoryBackend: SessionMemory {
 
 /// The stable handle every consumer holds. It forwards to the selected
 /// backend, so a config change can swap the backend without invalidating the
-/// handle the frontends and the engine already have.
+/// handle the frontends and the agent already have.
 pub(crate) struct MemoryHandle {
     selected: RwLock<(BackendKind, Arc<dyn MemoryBackend>)>,
 }

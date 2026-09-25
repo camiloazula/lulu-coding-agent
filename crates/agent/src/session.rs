@@ -1,37 +1,50 @@
+//! The session layer: [`Agent`], the type frontends talk to.
+//!
+//! A frontend sends [`AgentOp`]s in and reads [`AgentEvent`]s out. The agent
+//! is an operation queue in front of one [`AgentBundle`]: it runs each turn
+//! through the bundle's conversation layer on a cancellable task, encodes the
+//! [`Runner`](crate::Runner)'s events for the frontend, answers approvals
+//! inline, switches model and config by rebuilding the bundle, and orders
+//! shutdown. It serves sessions by id and holds none: every op that touches a
+//! conversation names it, and session memory is the only store.
+
 use std::collections::{HashMap, VecDeque};
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
-use agent::{build_agent, AgentBundle, BuildAgentOptions};
 use model::{ApprovalProvider, ModelRef};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
-use crate::{
-    approval::{ApprovalSenders, EngineApprovalProvider},
-    events::EngineEvent,
-    ops::EngineOp,
-};
+use crate::{build_agent, AgentBundle, BuildAgentOptions};
+use approval::{ApprovalSenders, InlineApprovalProvider};
 
+mod approval;
 mod busy;
 mod compaction;
+mod events;
+mod ops;
 mod slash;
 mod support;
+mod turn;
 mod turn_flow;
+
+pub use events::{AgentErrorSource, AgentEvent};
+pub use ops::AgentOp;
 
 use support::{build_main_agent_options, CompactOutcome, TurnFlow};
 
-/// Awaitable engine task with an out-of-band shutdown lane.
+/// Awaitable agent task with an out-of-band shutdown lane.
 ///
-/// Ordinary [`EngineOp`] traffic is intentionally bounded, but process
+/// Ordinary [`AgentOp`] traffic is intentionally bounded, but process
 /// teardown must never wait for space in that FIFO. `request_shutdown` wakes
-/// the engine supervisor directly, cancelling whichever operation currently
+/// the agent supervisor directly, cancelling whichever operation currently
 /// owns the reactor before capability cleanup begins.
-pub struct EngineTask {
+pub struct AgentTask {
     shutdown_tx: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
 }
 
-impl EngineTask {
+impl AgentTask {
     /// Request graceful teardown without entering the ordinary operation FIFO.
     pub fn request_shutdown(&self) {
         let _ = self.shutdown_tx.send(true);
@@ -50,7 +63,7 @@ impl EngineTask {
     }
 }
 
-impl std::future::Future for EngineTask {
+impl std::future::Future for AgentTask {
     type Output = Result<(), tokio::task::JoinError>;
 
     fn poll(
@@ -61,17 +74,17 @@ impl std::future::Future for EngineTask {
     }
 }
 
-impl Drop for EngineTask {
+impl Drop for AgentTask {
     fn drop(&mut self) {
         // Dropping a Tokio JoinHandle normally detaches its task. Requesting
         // shutdown here keeps accidental handle loss from silently orphaning
-        // the engine and its capability resources.
+        // the agent and its capability resources.
         self.request_shutdown();
     }
 }
 
 enum AgentBuildThreadResult {
-    Finished(Result<AgentBundle, agent::BuildAgentError>),
+    Finished(Result<AgentBundle, crate::BuildAgentError>),
     Panicked(String),
 }
 
@@ -107,35 +120,35 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unknown panic payload".to_string())
 }
 
-/// The engine holds no session: no id, no per-session state, no conversation
+/// The agent holds no session: no id, no per-session state, no conversation
 /// history between turns. Every op that touches a conversation names it by
 /// session id; the bundle derives that session's capability context from the
 /// id, and the bundle's session memory is the one store (each turn loads the
 /// transcript saved under the op's id and saves the settled pair back to it).
-pub struct Engine {
+pub struct Agent {
     bundle: Arc<AgentBundle>,
     /// Pending interactive-approval slots. The agent's approval gateway
     /// inserts a `oneshot::Sender<bool>` under a fresh id, then awaits
     /// the receiver. When the CLI responds with an `ApprovalResponse`
-    /// op, the engine looks up the sender here and fires it.
+    /// op, the agent looks up the sender here and fires it.
     approval_pending: ApprovalSenders,
-    /// Engine-lifetime approval id source shared by every per-turn approval
+    /// Agent-lifetime approval id source shared by every per-turn approval
     /// provider, so stale prompt responses cannot collide with a later turn.
     approval_next_id: Arc<AtomicU64>,
     /// Ops that arrived mid-turn (or mid-compaction) and can't run while
-    /// the engine is busy, but must NOT be dropped — e.g. a `/clear`
+    /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
     /// (`NewSession`) typed during a streaming turn. The outer loop
     /// drains this before reading the channel, so a deferred op is
     /// applied through its normal handler at the next safe boundary
     /// (M1).
-    deferred: VecDeque<EngineOp>,
+    deferred: VecDeque<AgentOp>,
     /// Generation and tracked task for optional model metadata discovery.
     /// Discovery never blocks construction; completion comes back through the
     /// normal op queue so only the live bundle may refresh context accounting.
     metadata_generation: u64,
     metadata_task: Option<tokio::task::JoinHandle<()>>,
-    internal_op_tx: Option<mpsc::WeakSender<EngineOp>>,
-    /// A bundle build remains engine-owned while its blocking task runs. Tokio
+    internal_op_tx: Option<mpsc::WeakSender<AgentOp>>,
+    /// A bundle build remains agent-owned while its blocking task runs. Tokio
     /// cannot abort a `spawn_blocking` closure once it starts; retaining the
     /// handle here lets out-of-band shutdown join and explicitly retire a
     /// candidate whose adoption future was cancelled.
@@ -144,13 +157,13 @@ pub struct Engine {
     /// step until it is either adopted or explicitly shut down.
     pending_candidate: Option<AgentBundle>,
     /// Completion and cancellation cleanup for the active turn task. These
-    /// live on Engine rather than the reactor stack so out-of-band supervisor
+    /// live on Agent rather than the reactor stack so out-of-band supervisor
     /// cancellation can still join the entire turn boundary.
     active_turn_completion: Option<tokio::sync::oneshot::Receiver<()>>,
     active_turn_cleanup: Option<capabilities_core::AsyncCleanupTracker>,
 }
 
-impl Engine {
+impl Agent {
     pub fn new(bundle: AgentBundle) -> Self {
         Self {
             bundle: Arc::new(bundle),
@@ -176,7 +189,7 @@ impl Engine {
         }
         self.metadata_generation = self.metadata_generation.wrapping_add(1).max(1);
         let generation = self.metadata_generation;
-        // The bundle's own selection wins; fall back to config when the engine
+        // The bundle's own selection wins; fall back to config when the agent
         // started without one.
         let Some(model) = self
             .bundle
@@ -192,13 +205,13 @@ impl Engine {
         let cfg = (*self.bundle.config).clone();
         let session_id = session_id.to_string();
         self.metadata_task = Some(tokio::spawn(async move {
-            if agent::preload_model_metadata(Some(&model), &cfg)
+            if crate::preload_model_metadata(Some(&model), &cfg)
                 .await
                 .is_some()
             {
                 if let Some(op_tx) = op_tx.upgrade() {
                     let _ = op_tx
-                        .send(EngineOp::ModelMetadataReady {
+                        .send(AgentOp::ModelMetadataReady {
                             generation,
                             session_id,
                         })
@@ -217,14 +230,14 @@ impl Engine {
     }
 
     /// Build the interactive approval channel for a turn: an
-    /// [`EngineApprovalProvider`] that turns a gate's Ask into
-    /// `EngineEvent::ApprovalRequest` and waits for the matching op response.
+    /// [`InlineApprovalProvider`] that turns a gate's Ask into
+    /// `AgentEvent::ApprovalRequest` and waits for the matching op response.
     /// Injected onto each turn's [`CapabilityContext`] (the permission
     /// capability calls it), so a bundle rebuild needs no re-install — the
-    /// channel is rebuilt fresh per turn from the engine's stable `event_tx`
+    /// channel is rebuilt fresh per turn from the agent's stable `event_tx`
     /// and pending map.
-    fn approval_channel(&self, event_tx: &mpsc::Sender<EngineEvent>) -> Arc<dyn ApprovalProvider> {
-        Arc::new(EngineApprovalProvider::new(
+    fn approval_channel(&self, event_tx: &mpsc::Sender<AgentEvent>) -> Arc<dyn ApprovalProvider> {
+        Arc::new(InlineApprovalProvider::new(
             event_tx.clone(),
             self.approval_pending.clone(),
             self.approval_next_id.clone(),
@@ -328,7 +341,7 @@ impl Engine {
     }
 
     /// Rebuild the agent bundle from a freshly-edited `cfg`, preserving the
-    /// current model selection (falling back to `cfg.model` when the engine
+    /// current model selection (falling back to `cfg.model` when the agent
     /// started without one). Shared by `ReloadConfig` (reply-bearing) and
     /// `RefreshConfig` (fire-and-forget).
     async fn reload_from_config(
@@ -342,30 +355,24 @@ impl Engine {
             .await
     }
 
-    /// Start the engine loop on a background task. The returned task resolves
+    /// Start the agent loop on a background task. The returned task resolves
     /// only after every bounded capability-teardown attempt has settled;
     /// frontends should await it during shutdown so owned async resources do
     /// not silently outlive the process boundary.
-    pub fn start(
-        mut self,
-    ) -> (
-        mpsc::Sender<EngineOp>,
-        mpsc::Receiver<EngineEvent>,
-        EngineTask,
-    ) {
-        let (op_tx, op_rx) = mpsc::channel::<EngineOp>(32);
-        let (event_tx, event_rx) = mpsc::channel::<EngineEvent>(1024);
+    pub fn start(mut self) -> (mpsc::Sender<AgentOp>, mpsc::Receiver<AgentEvent>, AgentTask) {
+        let (op_tx, op_rx) = mpsc::channel::<AgentOp>(32);
+        let (event_tx, event_rx) = mpsc::channel::<AgentEvent>(1024);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         self.internal_op_tx = Some(op_tx.downgrade());
 
         let task = tokio::spawn(self.run(op_rx, event_tx, shutdown_rx));
-        (op_tx, event_rx, EngineTask { shutdown_tx, task })
+        (op_tx, event_rx, AgentTask { shutdown_tx, task })
     }
 
     async fn run(
         mut self,
-        op_rx: mpsc::Receiver<EngineOp>,
-        event_tx: mpsc::Sender<EngineEvent>,
+        op_rx: mpsc::Receiver<AgentOp>,
+        event_tx: mpsc::Sender<AgentEvent>,
         mut shutdown_rx: watch::Receiver<bool>,
     ) {
         // Supervise the whole reactor rather than only its idle receive. This
@@ -385,13 +392,13 @@ impl Engine {
         self.settle_cancelled_turn().await;
         self.retire_cancelled_build().await;
         self.stop_model_metadata_preload().await;
-        self.bundle.shutdown("engine shutdown").await;
+        self.bundle.shutdown("agent shutdown").await;
     }
 
     async fn run_reactor(
         &mut self,
-        mut op_rx: mpsc::Receiver<EngineOp>,
-        event_tx: mpsc::Sender<EngineEvent>,
+        mut op_rx: mpsc::Receiver<AgentOp>,
+        event_tx: mpsc::Sender<AgentEvent>,
     ) {
         // Establish the initial boundary here: every public `start` and direct
         // run path must reset stable externally-held capability instances
@@ -405,11 +412,11 @@ impl Engine {
         // queues a generation-keyed second refresh through
         // `ModelMetadataReady`.
         self.emit_context_usage("", &event_tx).await;
-        'engine: loop {
+        'agent: loop {
             // Drain any op deferred from a mid-turn / mid-compaction
             // boundary before taking a fresh one off the channel, so a
             // `/clear` typed during a turn is applied (in order) once the
-            // engine is idle rather than dropped (M1). A channel close
+            // agent is idle rather than dropped (M1). A channel close
             // (`None`) ends the loop only when nothing is deferred.
             let op = match self.deferred.pop_front() {
                 Some(op) => op,
@@ -419,7 +426,7 @@ impl Engine {
                 },
             };
             match op {
-                EngineOp::Chat {
+                AgentOp::Chat {
                     session_id,
                     text,
                     images,
@@ -432,17 +439,17 @@ impl Engine {
                         .run_chat_turn(&session_id, text, images, &mut op_rx, &event_tx)
                         .await
                     {
-                        break 'engine;
+                        break 'agent;
                     }
                 }
 
-                EngineOp::NewSession => {
+                AgentOp::NewSession => {
                     self.bundle.reset_session().await;
                     debug!("session cleared");
-                    let _ = event_tx.send(EngineEvent::SessionCleared).await;
+                    let _ = event_tx.send(AgentEvent::SessionCleared).await;
                 }
 
-                EngineOp::ReserveSessionId { cwd, reply } => {
+                AgentOp::ReserveSessionId { cwd, reply } => {
                     // Minting and the claim belong to session memory; the
                     // caller names the id on every later op.
                     let result = self
@@ -452,7 +459,7 @@ impl Engine {
                     let _ = reply.send(result);
                 }
 
-                EngineOp::LoadSession { session_id, reply } => {
+                AgentOp::LoadSession { session_id, reply } => {
                     // Loading validates that the session exists and reads,
                     // then runs the session boundary; turns reload the
                     // transcript by the id they carry.
@@ -468,13 +475,13 @@ impl Engine {
                     }
                 }
 
-                EngineOp::Cancel => {
+                AgentOp::Cancel => {
                     // No turn is running between turns, so there's nothing to
                     // abort — a stray Cancel (e.g. Esc after a turn already
                     // finished) is a no-op.
                 }
 
-                EngineOp::SetModel {
+                AgentOp::SetModel {
                     model,
                     cfg,
                     session_id,
@@ -487,7 +494,7 @@ impl Engine {
                     // Prefer the caller's `cfg` so any api_key / base_url
                     // edits the CLI just persisted land in the rebuilt
                     // provider client — without it the bundle would inherit
-                    // the engine's stale `bundle.config` and a model swap
+                    // the agent's stale `bundle.config` and a model swap
                     // after an api_key change would still 401. The old
                     // bundle drops when self.bundle is replaced; nothing in
                     // flight references it because SetModel is only
@@ -513,7 +520,7 @@ impl Engine {
                     let _ = reply.send(result);
                 }
 
-                EngineOp::ReloadConfig {
+                AgentOp::ReloadConfig {
                     cfg,
                     session_id,
                     reply,
@@ -532,7 +539,7 @@ impl Engine {
                     let _ = reply.send(result);
                 }
 
-                EngineOp::RefreshConfig { cfg, session_id } => {
+                AgentOp::RefreshConfig { cfg, session_id } => {
                     // Fire-and-forget sibling of ReloadConfig (capability
                     // toggles). Only reached at an idle boundary — when busy
                     // it's deferred (see `handle_busy_op`), so the rebuilt
@@ -545,7 +552,7 @@ impl Engine {
                     }
                 }
 
-                EngineOp::Compact { session_id, reply } => {
+                AgentOp::Compact { session_id, reply } => {
                     match self
                         .run_history_maintenance(
                             &session_id,
@@ -578,23 +585,23 @@ impl Engine {
                         CompactOutcome::Failed { reason } => {
                             let _ = reply.send(Err(reason));
                         }
-                        CompactOutcome::Shutdown => break 'engine,
+                        CompactOutcome::Shutdown => break 'agent,
                     }
                 }
 
-                EngineOp::ContextReport { session_id, reply } => {
+                AgentOp::ContextReport { session_id, reply } => {
                     let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
                 }
 
-                EngineOp::StatusSnapshot { reply } => {
+                AgentOp::StatusSnapshot { reply } => {
                     let _ = reply.send(self.bundle.status_report().await);
                 }
 
-                EngineOp::SlashCommands { reply } => {
+                AgentOp::SlashCommands { reply } => {
                     let _ = reply.send(self.slash_command_list());
                 }
 
-                EngineOp::Slash {
+                AgentOp::Slash {
                     session_id,
                     verb,
                     arg,
@@ -606,11 +613,11 @@ impl Engine {
                     let _ = reply.send(result);
                 }
 
-                EngineOp::ApprovalResponse { approval_id, allow } => {
+                AgentOp::ApprovalResponse { approval_id, allow } => {
                     self.route_approval(approval_id, allow);
                 }
 
-                EngineOp::ModelMetadataReady {
+                AgentOp::ModelMetadataReady {
                     generation,
                     session_id,
                 } => {
@@ -619,7 +626,7 @@ impl Engine {
                     }
                 }
 
-                EngineOp::Shutdown => break,
+                AgentOp::Shutdown => break,
             }
         }
     }

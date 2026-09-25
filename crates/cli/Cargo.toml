@@ -17,7 +17,6 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-engine             = { path = "../engine" }
 acp                = { path = "../acp" }
 agent              = { path = "../agent" }
 model              = { path = "../model" }

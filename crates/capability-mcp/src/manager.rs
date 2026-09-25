@@ -601,7 +601,7 @@ async fn close_entries(entries: Vec<ClientEntry>) {
         });
     }
     // Every service has its own two-second close timeout and all run together,
-    // so teardown remains below the engine's ten-second capability deadline
+    // so teardown remains below the agent's ten-second capability deadline
     // regardless of how many MCP servers were configured.
     while pending.join_next().await.is_some() {
         // Join errors only mean one close worker failed; shutdown is best-effort

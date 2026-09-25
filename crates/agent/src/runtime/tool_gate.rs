@@ -4,9 +4,9 @@ use serde::de::DeserializeOwned;
 use model::{Decision, Usage};
 
 use super::capability_set::GateOutcome;
-use super::Agent;
+use super::Runner;
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,

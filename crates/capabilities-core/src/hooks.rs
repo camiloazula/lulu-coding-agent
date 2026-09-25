@@ -120,7 +120,7 @@ impl ApprovalProvider for DeniedApproval {
 
 /// The approval channel of a run with nobody to ask: defers every request.
 /// The default [`crate::CapabilityContext::approval`] until an interactive
-/// provider is injected (by the engine, per turn). A deferred call never
+/// provider is injected (by the agent, per turn). A deferred call never
 /// runs: the run ends listing it, and only a caller's decision on a
 /// follow-up run can let it through the gate. Deferring, like denying, keeps
 /// the gate fail-safe if a wiring step is ever missed.

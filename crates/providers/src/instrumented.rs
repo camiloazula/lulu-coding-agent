@@ -66,7 +66,7 @@ pub fn set_trace_payloads(enabled: bool) {
 
 /// Whether spans may carry raw payloads (prompts, tool arguments and
 /// results). One process-wide flag, read by every span site — the model
-/// decorator here, the agent's tool spans and the engine's turn span — so
+/// decorator here, the runner's tool spans and the session layer's turn span — so
 /// `capture_payloads` gates all of them together.
 #[must_use]
 pub fn trace_payloads_enabled() -> bool {

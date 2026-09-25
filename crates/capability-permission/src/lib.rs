@@ -22,7 +22,7 @@
 //!   allowing outright and falling back to the `Default` ask — with every
 //!   classifier failure degrading to the ask, never to an allow.
 //!
-//! The ask has two routes. The engine's channel reaches the user inline and
+//! The ask has two routes. The agent's channel reaches the user inline and
 //! answers allow or deny while the run waits. With no such channel the ask
 //! answers `Defer`: the run ends with the call deferred, and the caller's
 //! decision comes back on a follow-up run through the first rule above.

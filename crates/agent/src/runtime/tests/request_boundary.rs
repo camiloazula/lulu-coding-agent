@@ -59,7 +59,7 @@ async fn before_request_orphaned_tool_result_edit_is_repaired_before_model() {
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let requests = model.requests.clone();
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen))
@@ -98,7 +98,7 @@ async fn request_boundary_redacts_hook_messages_and_system_suffix() {
     ]]);
     let requests = model.requests.clone();
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("base system")
             .capabilities(vec![Arc::new(SecretInjectingCap)])

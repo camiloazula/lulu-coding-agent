@@ -1,12 +1,12 @@
-//! Complete pending engine operations and commit acknowledged state.
+//! Complete pending agent operations and commit acknowledged state.
 
 use std::sync::Arc;
 
-use engine::EngineOp;
+use agent::AgentOp;
 use tokio::sync::mpsc;
 
-use crate::app::{App, PendingEngineReplyKind, PendingReplyResolution};
-use crate::events::engine_reply;
+use crate::app::{App, PendingAgentReplyKind, PendingReplyResolution};
+use crate::events::agent_reply;
 use crate::panels::{ActivePanel, CommandResultTone, ContextPanel};
 use crate::slash::command_output;
 
@@ -16,7 +16,7 @@ use super::{PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyRes
 pub(crate) async fn handle_pending_reply(
     app: &mut App,
     event: PendingReplyEvent,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
 ) {
     let kind = event.kind();
@@ -28,7 +28,7 @@ pub(crate) async fn handle_pending_reply(
         }
         payload => payload,
     };
-    let resolution = app.finish_engine_reply(generation, kind);
+    let resolution = app.finish_agent_reply(generation, kind);
     if matches!(resolution, PendingReplyResolution::Stale) {
         command_output(
             app,
@@ -50,7 +50,7 @@ pub(crate) async fn handle_pending_reply(
                 "Model change",
                 result,
                 |app, resolved| {
-                    // The engine echoes back what it actually adopted; a rebuild
+                    // The agent echoes back what it actually adopted; a rebuild
                     // that resolved no model leaves the selection alone.
                     if let Some(resolved) = &resolved {
                         app.settings.model = Some(resolved.clone());
@@ -196,15 +196,15 @@ async fn handle_mcp_discovery(
     app: &mut App,
     generation: u64,
     result: Result<usize, String>,
-    op_tx: &mpsc::Sender<EngineOp>,
+    op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
 ) {
     let is_current = generation == app.pending_reply.generation
         && app.pending_reply.pending.is_some_and(|pending| {
-            pending.generation == generation && pending.kind == PendingEngineReplyKind::McpReload
+            pending.generation == generation && pending.kind == PendingAgentReplyKind::McpReload
         });
     if !is_current {
-        let _ = app.finish_engine_reply(generation, PendingEngineReplyKind::McpReload);
+        let _ = app.finish_agent_reply(generation, PendingAgentReplyKind::McpReload);
         command_output(
             app,
             "mcp",
@@ -218,7 +218,7 @@ async fn handle_mcp_discovery(
     let server_count = match result {
         Ok(server_count) => server_count,
         Err(error) => {
-            let _ = app.finish_engine_reply(generation, PendingEngineReplyKind::McpReload);
+            let _ = app.finish_agent_reply(generation, PendingAgentReplyKind::McpReload);
             command_output(
                 app,
                 "mcp",
@@ -236,7 +236,7 @@ async fn handle_mcp_discovery(
     let cfg = (*app.settings.config).clone();
     let (tx, rx) = tokio::sync::oneshot::channel();
     if op_tx
-        .send(EngineOp::ReloadConfig {
+        .send(AgentOp::ReloadConfig {
             cfg,
             session_id: app.conversation_id(),
             reply: tx,
@@ -244,12 +244,12 @@ async fn handle_mcp_discovery(
         .await
         .is_err()
     {
-        send_failed(app, generation, PendingEngineReplyKind::McpReload);
+        send_failed(app, generation, PendingAgentReplyKind::McpReload);
         return;
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = engine_reply(rx).await;
+        let result = agent_reply(rx).await;
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::McpApplied {
@@ -260,7 +260,7 @@ async fn handle_mcp_discovery(
     });
 }
 
-/// Report a settled engine operation as the command row of the command that
+/// Report a settled agent operation as the command row of the command that
 /// started it (`✓ title (value)` + message). Success, failure, and the
 /// abandoned-wait cases all use that one shape, so a `/model x`, a pick in the
 /// model panel, and a late reply read the same in the transcript.

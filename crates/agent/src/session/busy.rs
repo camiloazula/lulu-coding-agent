@@ -2,14 +2,14 @@ use std::sync::PoisonError;
 
 use tokio::sync::mpsc;
 
-use crate::{events::EngineEvent, ops::EngineOp};
+use super::{events::AgentEvent, ops::AgentOp};
 
 use super::{
     support::{BusyDisposition, BusyResult},
-    Engine,
+    Agent,
 };
 
-impl Engine {
+impl Agent {
     /// Route an `ApprovalResponse` to whichever in-flight approval is
     /// waiting on this id. If the slot is gone, the response is stale and is
     /// ignored.
@@ -40,30 +40,30 @@ impl Engine {
     pub(super) async fn emit_context_usage(
         &self,
         session_id: &str,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        event_tx: &mpsc::Sender<AgentEvent>,
     ) {
         let breakdown = self.bundle.context_breakdown(session_id).await;
         Self::send_context_usage(&breakdown, event_tx).await;
     }
 
     pub(super) async fn send_context_usage(
-        breakdown: &agent::ContextBreakdown,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        breakdown: &crate::ContextBreakdown,
+        event_tx: &mpsc::Sender<AgentEvent>,
     ) {
         let _ = event_tx
-            .send(EngineEvent::ContextUsage {
+            .send(AgentEvent::ContextUsage {
                 used_tokens: breakdown.used_tokens,
                 window_tokens: breakdown.window_tokens,
             })
             .await;
     }
 
-    /// Publish the engine-authoritative slash catalog after a bundle rebuild.
+    /// Publish the agent-authoritative slash catalog after a bundle rebuild.
     /// This includes runtime-generated commands (currently one per discovered
     /// skill), so a frontend never has to rediscover capabilities on its own.
-    pub(super) async fn emit_slash_commands(&self, event_tx: &mpsc::Sender<EngineEvent>) {
+    pub(super) async fn emit_slash_commands(&self, event_tx: &mpsc::Sender<AgentEvent>) {
         let _ = event_tx
-            .send(EngineEvent::SlashCommandsUpdated {
+            .send(AgentEvent::SlashCommandsUpdated {
                 commands: self.slash_command_list(),
             })
             .await;
@@ -75,16 +75,16 @@ impl Engine {
     /// and are deferred to the next idle boundary, `NewSession` becomes a
     /// reset barrier, and read-only / cheap ops are served inline. Interrupting
     /// ops are returned to the caller, which owns the in-flight work.
-    pub(super) async fn handle_busy_op(&mut self, op: EngineOp, _busy: &str) -> BusyDisposition {
+    pub(super) async fn handle_busy_op(&mut self, op: AgentOp, _busy: &str) -> BusyDisposition {
         match op {
-            EngineOp::Cancel => return BusyDisposition::CancelWork,
-            EngineOp::Shutdown => return BusyDisposition::Shutdown,
-            EngineOp::ApprovalResponse { approval_id, allow } => {
+            AgentOp::Cancel => return BusyDisposition::CancelWork,
+            AgentOp::Shutdown => return BusyDisposition::Shutdown,
+            AgentOp::ApprovalResponse { approval_id, allow } => {
                 // The in-flight work may be blocked awaiting exactly this
                 // answer — route it through.
                 self.route_approval(approval_id, allow);
             }
-            EngineOp::ContextReport { session_id, reply } => {
+            AgentOp::ContextReport { session_id, reply } => {
                 // Read-only against session memory: a turn saves its pair
                 // only after it settles, and the store replaces a transcript
                 // atomically, so a compaction in flight is seen either before
@@ -92,34 +92,34 @@ impl Engine {
                 // responsive instead of dropping the reply (M1).
                 let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
             }
-            EngineOp::StatusSnapshot { reply } => {
+            AgentOp::StatusSnapshot { reply } => {
                 // Read-only against the immutable live bundle, just like the
                 // command catalog. Keep `/status` responsive mid-turn without
                 // making the frontend rediscover capabilities.
                 let _ = reply.send(self.bundle.status_report().await);
             }
-            op @ (EngineOp::SetModel { .. } | EngineOp::ReloadConfig { .. }) => {
+            op @ (AgentOp::SetModel { .. } | AgentOp::ReloadConfig { .. }) => {
                 // Settings can be selected deliberately while a turn is still
                 // running. Preserve the reply-bearing op and run it at the
                 // next idle boundary; rejecting it would lose a user choice.
                 self.deferred.push_back(op);
             }
-            op @ (EngineOp::LoadSession { .. }
-            | EngineOp::ReserveSessionId { .. }
-            | EngineOp::Compact { .. }
-            | EngineOp::Slash { .. }) => {
+            op @ (AgentOp::LoadSession { .. }
+            | AgentOp::ReserveSessionId { .. }
+            | AgentOp::Compact { .. }
+            | AgentOp::Slash { .. }) => {
                 // These operations mutate conversation/capability state and
                 // carry their own reply. Keep FIFO order and retain the sender
-                // until the engine is idle, rather than returning a transient
+                // until the agent is idle, rather than returning a transient
                 // busy error for a command the user already submitted.
                 self.deferred.push_back(op);
             }
-            EngineOp::SlashCommands { reply } => {
+            AgentOp::SlashCommands { reply } => {
                 // Read-only: capabilities are fixed for the in-flight work, so
                 // the list is safe to answer inline (like ContextReport).
                 let _ = reply.send(self.slash_command_list());
             }
-            EngineOp::NewSession => {
+            AgentOp::NewSession => {
                 // A session reset is a destructive boundary, not ordinary
                 // FIFO work. Cancel the active turn/maintenance, discard
                 // conversation-scoped work already deferred behind it, and
@@ -128,17 +128,17 @@ impl Engine {
                 self.deferred.retain(|pending| {
                     !matches!(
                         pending,
-                        EngineOp::Chat { .. }
-                            | EngineOp::LoadSession { .. }
-                            | EngineOp::Compact { .. }
-                            | EngineOp::Slash { .. }
-                            | EngineOp::NewSession
+                        AgentOp::Chat { .. }
+                            | AgentOp::LoadSession { .. }
+                            | AgentOp::Compact { .. }
+                            | AgentOp::Slash { .. }
+                            | AgentOp::NewSession
                     )
                 });
-                self.deferred.push_front(EngineOp::NewSession);
+                self.deferred.push_front(AgentOp::NewSession);
                 return BusyDisposition::CancelWork;
             }
-            op @ EngineOp::RefreshConfig { .. } => {
+            op @ AgentOp::RefreshConfig { .. } => {
                 // A capability toggle during a turn: defer the rebuild to the
                 // next idle boundary so the in-flight run keeps its full tool
                 // set and the change applies to the upcoming turn. This is the
@@ -146,7 +146,7 @@ impl Engine {
                 // above.
                 self.deferred.push_back(op);
             }
-            op @ EngineOp::ModelMetadataReady { .. } => {
+            op @ AgentOp::ModelMetadataReady { .. } => {
                 // Recompute against settled history at the next idle boundary.
                 // Generation checking in the outer loop discards stale probes.
                 self.deferred.push_back(op);
@@ -155,14 +155,14 @@ impl Engine {
             // still busy. Defer it to the next idle boundary instead of
             // dropping it: dropping silently loses the TUI message and wedges
             // an ACP prompt waiting for events from a turn that never started.
-            op @ EngineOp::Chat { .. } => {
+            op @ AgentOp::Chat { .. } => {
                 self.deferred.push_back(op);
             }
         }
         BusyDisposition::Handled
     }
 
-    /// Drive an in-flight `fut` while keeping the engine's control ops live,
+    /// Drive an in-flight `fut` while keeping the agent's control ops live,
     /// returning when the future completes OR a `Cancel` / `Shutdown` arrives.
     ///
     /// This owns the one biased-`select!` ordering both busy loops share: ops
@@ -179,7 +179,7 @@ impl Engine {
     /// the caller retains ownership to `.abort()` it on `Cancelled` / `Shutdown`).
     pub(super) async fn multiplex_busy<F: std::future::Future + Unpin>(
         &mut self,
-        op_rx: &mut mpsc::Receiver<EngineOp>,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
         mut fut: F,
         busy_msg: &str,
     ) -> BusyResult<F::Output> {

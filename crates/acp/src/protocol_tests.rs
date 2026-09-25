@@ -1,7 +1,7 @@
 //! The ACP server driven over the wire.
 //!
 //! Every test here speaks JSON-RPC to the real handlers through an
-//! in-memory duplex transport, with a scripted engine on the other side of
+//! in-memory duplex transport, with a scripted agent on the other side of
 //! the op and event channels, so what an editor sends and receives is what
 //! is tested: session creation, config options, a prompt whose tool call
 //! needs the client's permission, a mention, a reopened session, and the
@@ -26,10 +26,10 @@ use tokio::sync::mpsc;
 use super::server::serve_on;
 use super::*;
 
-/// The id the scripted engine reserves for a new session.
+/// The id the scripted agent reserves for a new session.
 const RESERVED_ID: &str = "20260101-000000-proto-test-0000";
 
-/// What the scripted engine saw, for the assertions.
+/// What the scripted agent saw, for the assertions.
 #[derive(Default, Debug)]
 struct Seen {
     chats: Vec<String>,
@@ -43,36 +43,36 @@ struct Seen {
     slash_sessions: Vec<String>,
 }
 
-/// An engine that answers every op the way the real one would, and runs one
+/// An agent that answers every op the way the real one would, and runs one
 /// scripted turn per `Chat`: a `bash` call that needs approval, the tool's
 /// result, a sentence, done. The permission decision it receives is what the
 /// client answered, which is the round trip the tests are about.
-fn scripted_engine(
-    mut op_rx: mpsc::Receiver<EngineOp>,
-    event_tx: mpsc::Sender<EngineEvent>,
+fn scripted_agent(
+    mut op_rx: mpsc::Receiver<AgentOp>,
+    event_tx: mpsc::Sender<AgentEvent>,
 ) -> Arc<StdMutex<Seen>> {
     let seen = Arc::new(StdMutex::new(Seen::default()));
     let record = seen.clone();
     tokio::spawn(async move {
         while let Some(op) = op_rx.recv().await {
             match op {
-                EngineOp::ReserveSessionId { reply, .. } => {
+                AgentOp::ReserveSessionId { reply, .. } => {
                     let _ = reply.send(Ok(RESERVED_ID.to_string()));
                 }
-                EngineOp::LoadSession { session_id, reply } => {
+                AgentOp::LoadSession { session_id, reply } => {
                     record.lock().unwrap().loaded.push(session_id);
                     let _ = reply.send(Ok(()));
                 }
-                EngineOp::NewSession => {
+                AgentOp::NewSession => {
                     record.lock().unwrap().resets += 1;
                 }
-                EngineOp::SlashCommands { reply } => {
+                AgentOp::SlashCommands { reply } => {
                     let _ = reply.send(vec![SlashCommandSpec::new(
                         "clear",
                         "Clear the conversation",
                     )]);
                 }
-                EngineOp::Slash {
+                AgentOp::Slash {
                     session_id,
                     verb,
                     reply,
@@ -85,13 +85,13 @@ fn scripted_engine(
                     }
                     let _ = reply.send(Ok(SlashOutcome::SysMsg(format!("{verb} done"))));
                 }
-                EngineOp::SetModel { model, reply, .. } => {
+                AgentOp::SetModel { model, reply, .. } => {
                     let _ = reply.send(Ok(Some(model)));
                 }
-                EngineOp::ReloadConfig { reply, .. } => {
+                AgentOp::ReloadConfig { reply, .. } => {
                     let _ = reply.send(Ok(None));
                 }
-                EngineOp::Chat {
+                AgentOp::Chat {
                     session_id, text, ..
                 } => {
                     {
@@ -100,7 +100,7 @@ fn scripted_engine(
                         seen.chat_sessions.push(session_id);
                     }
                     let _ = event_tx
-                        .send(EngineEvent::ApprovalRequest {
+                        .send(AgentEvent::ApprovalRequest {
                             approval_id: 7,
                             tool_name: "bash".to_string(),
                             args: json!({ "command": "echo hi" }),
@@ -109,14 +109,14 @@ fn scripted_engine(
                         .await;
                     let allow = loop {
                         match op_rx.recv().await {
-                            Some(EngineOp::ApprovalResponse { allow, .. }) => break allow,
-                            Some(EngineOp::Cancel) | None => break false,
+                            Some(AgentOp::ApprovalResponse { allow, .. }) => break allow,
+                            Some(AgentOp::Cancel) | None => break false,
                             Some(_) => {}
                         }
                     };
                     record.lock().unwrap().approvals.push(allow);
                     let _ = event_tx
-                        .send(EngineEvent::ToolStart {
+                        .send(AgentEvent::ToolStart {
                             name: "bash".to_string(),
                             args: json!({ "command": "echo hi" }),
                             call_id: "call_1".to_string(),
@@ -128,23 +128,23 @@ fn scripted_engine(
                         r#"{"error":"denied"}"#
                     };
                     let _ = event_tx
-                        .send(EngineEvent::ToolEnd {
+                        .send(AgentEvent::ToolEnd {
                             call_id: "call_1".to_string(),
                             result: result.to_string(),
                         })
                         .await;
                     let _ = event_tx
-                        .send(EngineEvent::TextDelta {
+                        .send(AgentEvent::TextDelta {
                             data: "The command printed hi.".to_string(),
                         })
                         .await;
                     let _ = event_tx
-                        .send(EngineEvent::Done {
+                        .send(AgentEvent::Done {
                             input_tokens: 1,
                             output_tokens: 1,
                         })
                         .await;
-                    let _ = event_tx.send(EngineEvent::TurnIdle).await;
+                    let _ = event_tx.send(AgentEvent::TurnIdle).await;
                 }
                 _ => {}
             }
@@ -189,7 +189,7 @@ impl Drop for TempDir {
     }
 }
 
-/// Run `scenario` as the editor against a live server: the scripted engine
+/// Run `scenario` as the editor against a live server: the scripted agent
 /// behind it, the client's permission answers fixed to `decision`. Returns
 /// what both sides saw once the scenario has returned.
 async fn run<R: Send + 'static>(
@@ -203,7 +203,7 @@ async fn run<R: Send + 'static>(
     );
     let (op_tx, op_rx) = mpsc::channel(16);
     let (event_tx, event_rx) = mpsc::channel(16);
-    let seen = scripted_engine(op_rx, event_tx);
+    let seen = scripted_agent(op_rx, event_tx);
     let mut cfg = Config::default();
     let mut provider = config::schema::ProviderConfig::default();
     provider
@@ -311,7 +311,7 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
     assert_eq!(
         sid.0.as_ref(),
         RESERVED_ID,
-        "the id the engine will save under"
+        "the id the agent will save under"
     );
     let ids: Vec<String> = response
         .config_options
@@ -346,7 +346,7 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
         assert_eq!(
             seen.approvals,
             [allowed],
-            "{decision}: the engine got the client's decision"
+            "{decision}: the agent got the client's decision"
         );
         let client = harness.client.lock().unwrap();
         assert_eq!(client.permission_requests.len(), 1, "{decision}");
@@ -368,7 +368,7 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
 }
 
 #[tokio::test]
-async fn a_mentioned_file_reaches_the_engine_as_an_at_reference() {
+async fn a_mentioned_file_reaches_the_agent_as_an_at_reference() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
         cx.send_request(PromptRequest::new(
@@ -502,7 +502,7 @@ async fn clear_keeps_the_threads_session_id() {
 }
 
 #[tokio::test]
-async fn config_options_change_the_engine_and_answer_with_the_refreshed_set() {
+async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
     let (options, _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
         let response = cx

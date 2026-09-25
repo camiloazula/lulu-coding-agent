@@ -10,7 +10,7 @@ async fn lifecycle_hooks_fire_in_turn_order() {
         text_turn("final answer"),
     ]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen))
@@ -97,7 +97,7 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
     .read_only();
     let model = ScriptedModel::new(vec![call_turn("c1", "state_tool", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(tool)
@@ -127,7 +127,7 @@ async fn before_tool_deny_blocks_dispatch() {
         text_turn("after deny"),
     ]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen.clone()))
@@ -171,7 +171,7 @@ async fn writable_tool_denied_when_no_capability_authorizes() {
     ); // NOT read_only → writable
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(writable)
@@ -213,7 +213,7 @@ async fn writable_tool_denied_without_capability_context() {
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let requests = model.requests.clone();
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(writable)
@@ -267,7 +267,7 @@ async fn read_only_tool_runs_without_capability_context() {
     .read_only();
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, String>::builder()
+        Runner::<Arc<AtomicU32>, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(readonly)
@@ -298,7 +298,7 @@ async fn before_tool_can_rewrite_args() {
     });
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("ok")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording_tool(seen.clone()))

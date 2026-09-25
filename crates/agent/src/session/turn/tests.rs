@@ -1,14 +1,14 @@
 use super::*;
-use agent::{Agent, CapabilityContext};
+use crate::{CapabilityContext, Runner};
 use model::Usage;
 use std::time::Duration;
 
-/// A bundle around `agent` with no memory capability: turns run over an empty
+/// A bundle around `runner` with no memory capability: turns run over an empty
 /// conversation and nothing is saved.
-fn bundle(agent: Agent<CapabilityContext, String>) -> Arc<AgentBundle> {
+fn bundle(runner: Runner<CapabilityContext, String>) -> Arc<AgentBundle> {
     Arc::new(
         AgentBundle::new(
-            Arc::new(agent),
+            Arc::new(runner),
             Arc::new(config::Config::default()),
             None,
             None,
@@ -30,7 +30,7 @@ fn request(session_id: &str) -> TurnRequest {
 
 /// A stream that floods the agent-event channel and then stays open. With
 /// the old detached forwarding task this leaves a sender blocked behind the
-/// engine-event channel when the outer turn is aborted.
+/// agent-event channel when the outer turn is aborted.
 struct FloodModel;
 
 #[async_trait::async_trait]
@@ -96,7 +96,7 @@ impl model::Model for OneCallModel {
 struct DeferEverything;
 
 #[async_trait::async_trait]
-impl agent::Capability for DeferEverything {
+impl crate::Capability for DeferEverything {
     fn name(&self) -> &'static str {
         "defer-everything"
     }
@@ -126,7 +126,7 @@ async fn a_deferred_run_is_an_error_for_the_inline_frontend() {
     );
     let turn = AgentTurn {
         bundle: bundle(
-            Agent::<CapabilityContext, String>::builder()
+            Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(OneCallModel))
                 .system_prompt("test")
                 .tool(tool)
@@ -151,7 +151,7 @@ async fn a_deferred_run_is_an_error_for_the_inline_frontend() {
 async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
     let turn = AgentTurn {
         bundle: bundle(
-            Agent::<CapabilityContext, String>::builder()
+            Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(FloodModel))
                 .system_prompt("test")
                 .build()
@@ -171,7 +171,7 @@ async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
         }
     })
     .await
-    .expect("first delta should reach the engine event channel");
+    .expect("first delta should reach the agent event channel");
     // Give the producer enough polls to queue more deltas behind the
     // blocked forwarder before cancellation.
     for _ in 0..16 {
@@ -187,25 +187,25 @@ async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
         "abort must cancel the whole turn task"
     );
 
-    // Queue the same kind of boundary the engine emits after clearing a
+    // Queue the same kind of boundary the agent emits after clearing a
     // session while the channel is still full. A detached forwarder was
     // already waiting for that slot and would win it, placing a stale delta
     // before (and then more after) SessionCleared.
     let reset = tokio::spawn(async move {
         reset_tx
-            .send(EngineEvent::SessionCleared)
+            .send(AgentEvent::SessionCleared)
             .await
             .expect("test receiver stays open");
     });
     assert!(matches!(
         event_rx.recv().await,
-        Some(EngineEvent::TextDelta { .. })
+        Some(AgentEvent::TextDelta { .. })
     ));
     assert!(matches!(
         tokio::time::timeout(Duration::from_secs(2), event_rx.recv())
             .await
             .expect("reset marker should not be blocked by a stale forwarder"),
-        Some(EngineEvent::SessionCleared)
+        Some(AgentEvent::SessionCleared)
     ));
     reset.await.expect("reset sender task should finish");
 

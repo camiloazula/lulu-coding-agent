@@ -1,7 +1,7 @@
 //! Approval gateway interface and the approval data a run exchanges with its
 //! caller.
 //!
-//! Before dispatching each tool call, `Agent::run_loop` consults an
+//! Before dispatching each tool call, `Runner::run_loop` consults an
 //! `ApprovalProvider` (if one is configured). The provider returns
 //! `Allow`, `Deny(reason)`, or `Defer`. A `Deny` short-circuits dispatch — the
 //! denied tool's "result" becomes a JSON error string that flows back

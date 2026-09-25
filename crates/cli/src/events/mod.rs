@@ -1,13 +1,13 @@
-//! Main run loop: combines the keyboard reader thread, engine events,
+//! Main run loop: combines the keyboard reader thread, agent events,
 //! and a periodic tick into a single `tokio::select!`. Each iteration
 //! ends with a scrollback flush + redraw.
 
 use std::io;
 use std::time::Duration;
 
+use agent::{AgentEvent, AgentOp};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
-use engine::{EngineEvent, EngineOp};
 use model::{Message, Part, Role};
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
@@ -18,31 +18,30 @@ use crate::scrollback::{flush_pending, reflow_now};
 use crate::slash::SlashAction;
 use crate::tui;
 
+pub(crate) mod agent_events;
 mod config_reload;
-#[path = "engine.rs"]
-pub(crate) mod engine_events;
 pub(crate) mod key_action;
 pub(crate) mod keys;
 pub(crate) mod pending_reply;
 pub(crate) mod submit;
 mod viewport;
 
+use agent_events::{handle_agent_disconnect, handle_agent_event};
 use config_reload::maybe_reload_config;
-use engine_events::{handle_engine_disconnect, handle_engine_event};
 use key_action::dispatch_key_action;
 use keys::handle_key;
 use pending_reply::handle_pending_reply;
 use submit::handle_submit;
 use viewport::{resize_viewport, schedule_reflow_if_needed};
 
-/// Await a oneshot engine reply without dropping the authoritative receiver.
+/// Await a oneshot agent reply without dropping the authoritative receiver.
 /// Rebuilds and loads can be deferred behind an in-flight turn or automatic
-/// compaction, so a fixed timeout can report failure and then let the engine
-/// apply the mutation later, silently diverging UI and engine state. The event
+/// compaction, so a fixed timeout can report failure and then let the agent
+/// apply the mutation later, silently diverging UI and agent state. The event
 /// loop itself never blocks here (callers spawn this await), and the user can
 /// abandon the visible wait with Esc while the receiver remains alive to apply
 /// any eventual result.
-pub(crate) async fn engine_reply<T>(
+pub(crate) async fn agent_reply<T>(
     rx: tokio::sync::oneshot::Receiver<T>,
 ) -> Result<T, &'static str> {
     rx.await.map_err(|_| "aborted")
@@ -82,13 +81,13 @@ fn can_dispatch_queued_turn(app: &App) -> bool {
 pub(crate) async fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
-    op_tx: &mpsc::Sender<EngineOp>,
-    event_rx: &mut mpsc::Receiver<EngineEvent>,
+    op_tx: &mpsc::Sender<AgentOp>,
+    event_rx: &mut mpsc::Receiver<AgentEvent>,
 ) -> Result<()> {
     // Spawn a dedicated keyboard reader thread that forwards key events into
     // the async loop via an unbounded channel. crossterm's `event::read` is
     // blocking, so polling it inline would either spin (small timeouts) or
-    // freeze the UI when waiting on engine events (large timeouts). A blocked
+    // freeze the UI when waiting on agent events (large timeouts). A blocked
     // OS thread is the cheapest, most reliable bridge.
     let (key_tx, mut key_rx) = mpsc::unbounded_channel::<KeyEvent>();
     let (paste_tx, mut paste_rx) = mpsc::unbounded_channel::<String>();
@@ -148,7 +147,7 @@ pub(crate) async fn run_loop(
     flush_pending(terminal, app)?;
     terminal.draw(|f| tui::render(app, f))?;
 
-    let mut engine_events_open = true;
+    let mut agent_events_open = true;
     loop {
         // Streaming wants a fast tick (≈12 fps) so the spinner and elapsed
         // counter feel alive. Otherwise stay slow to keep CPU near zero.
@@ -259,21 +258,21 @@ pub(crate) async fn run_loop(
                 }
             }
 
-            // Engine events drive the streaming UI. A closed channel is a
-            // terminal engine failure; settle the active row once, then keep
+            // Agent events drive the streaming UI. A closed channel is a
+            // terminal agent failure; settle the active row once, then keep
             // the TUI responsive so the error is visible and the user can
             // exit normally.
-            ev = event_rx.recv(), if engine_events_open => {
+            ev = event_rx.recv(), if agent_events_open => {
                 if let Some(ev) = ev {
-                    handle_engine_event(app, ev).await;
+                    handle_agent_event(app, ev).await;
                     // Drain any additional buffered events in one pass so a
                     // burst of deltas renders as a single frame.
                     while let Ok(ev) = event_rx.try_recv() {
-                        handle_engine_event(app, ev).await;
+                        handle_agent_event(app, ev).await;
                     }
                 } else {
-                    engine_events_open = false;
-                    handle_engine_disconnect(app);
+                    agent_events_open = false;
+                    handle_agent_disconnect(app);
                 }
             }
 
@@ -285,7 +284,7 @@ pub(crate) async fn run_loop(
             //
             // The tick also doubles as a debounced config-file watcher —
             // when the user edits ~/.lulu/config.yaml in an external
-            // editor, the engine should pick up the new api_key /
+            // editor, the agent should pick up the new api_key /
             // model / capability settings without a restart. Skipped
             // while streaming so a mid-turn save doesn't tear the
             // bundle out from under the active provider call.
@@ -298,11 +297,11 @@ pub(crate) async fn run_loop(
             else => return Ok(()),
         }
 
-        // Drain one queued message when the engine has gone idle. The
+        // Drain one queued message when the agent has gone idle. The
         // dispatch flips `is_streaming` back on, so subsequent queued
         // messages stay parked until *their* turn (and any tool calls)
         // finish. One pop per loop iteration is enough — the next
-        // engine `Done`/`Error` will land here again.
+        // agent `Done`/`Error` will land here again.
         if can_dispatch_queued_turn(app) {
             if let Some(msg) = app.turn.pending_user_msgs.pop_front() {
                 match handle_submit(app, op_tx, &local_tx, &pending_tx, msg.text, msg.images).await
@@ -312,7 +311,7 @@ pub(crate) async fn run_loop(
                         terminal.clear_and_anchor_top()?;
                     }
                     SlashAction::Quit => {
-                        op_tx.try_send(EngineOp::Shutdown).ok();
+                        op_tx.try_send(AgentOp::Shutdown).ok();
                         return Ok(());
                     }
                 }
@@ -320,7 +319,7 @@ pub(crate) async fn run_loop(
         }
 
         // Stream-time resize repair: if a resize fired mid-stream we
-        // marked the reflow state. Once the engine flips back to idle
+        // marked the reflow state. Once the agent flips back to idle
         // and the finalized blocks have landed in `transcript_cells`,
         // force one final rebuild so the scrollback reflects the
         // post-stream wrapping instead of whatever partial wraps the

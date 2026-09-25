@@ -96,7 +96,7 @@ async fn budget_shed_during_run_preserves_caller_prefix() {
     .read_only();
 
     let agent = Arc::new(
-        Agent::<(), String>::builder()
+        Runner::<(), String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(tool)
@@ -147,13 +147,13 @@ fn return_output_turn(args: &str) -> Vec<StreamEvent> {
 
 /// Drain an agent stream into the `FinalOutput` (if any) and the list of
 /// error strings emitted.
-async fn drain<O: Clone>(mut rx: mpsc::Receiver<AgentEvent<O>>) -> (Option<O>, Vec<String>) {
+async fn drain<O: Clone>(mut rx: mpsc::Receiver<RunEvent<O>>) -> (Option<O>, Vec<String>) {
     let mut output = None;
     let mut errors = Vec::new();
     while let Some(ev) = rx.recv().await {
         match ev {
-            AgentEvent::FinalOutput(o) => output = Some(o),
-            AgentEvent::Error(e) => errors.push(e.to_string()),
+            RunEvent::FinalOutput(o) => output = Some(o),
+            RunEvent::Error(e) => errors.push(e.to_string()),
             _ => {}
         }
     }
@@ -164,7 +164,7 @@ async fn drain<O: Clone>(mut rx: mpsc::Receiver<AgentEvent<O>>) -> (Option<O>, V
 async fn valid_structured_output_yields_final_output_and_done() {
     let model = ScriptedModel::new(vec![return_output_turn(r#"{"answer":"hi"}"#)]);
     let agent = Arc::new(
-        Agent::<(), TestOutput>::builder()
+        Runner::<(), TestOutput>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .build()
@@ -191,7 +191,7 @@ async fn invalid_then_valid_output_repairs_and_reinvokes_model() {
     let calls = model.calls.clone();
     let requests = model.requests.clone();
     let agent = Arc::new(
-        Agent::<(), TestOutput>::builder()
+        Runner::<(), TestOutput>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .max_repair_attempts(2)
@@ -252,7 +252,7 @@ async fn invalid_output_with_zero_budget_preserves_output_parse_error() {
     let model = ScriptedModel::new(vec![return_output_turn(r#"{"wrong":"field"}"#)]);
     let calls = model.calls.clone();
     let agent = Arc::new(
-        Agent::<(), TestOutput>::builder()
+        Runner::<(), TestOutput>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .build()
@@ -281,7 +281,7 @@ async fn finish_call_coerces_stringified_array_instead_of_repairing() {
     let model = ScriptedModel::new(vec![return_output_turn(r#"{"items": "[\"a\", \"b\"]"}"#)]);
     let calls = model.calls.clone();
     let agent = Arc::new(
-        Agent::<(), ListOutput>::builder()
+        Runner::<(), ListOutput>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .max_repair_attempts(2)
@@ -322,7 +322,7 @@ async fn missing_return_output_call_repairs_then_aborts_by_budget() {
     let calls = model.calls.clone();
     let requests = model.requests.clone();
     let agent = Arc::new(
-        Agent::<(), TestOutput>::builder()
+        Runner::<(), TestOutput>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .max_repair_attempts(1)
@@ -369,7 +369,7 @@ async fn missing_return_output_call_zero_budget_is_neutral() {
     let model = ScriptedModel::new(vec![text_turn]);
     let calls = model.calls.clone();
     let agent = Arc::new(
-        Agent::<(), TestOutput>::builder()
+        Runner::<(), TestOutput>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .build()
@@ -433,7 +433,7 @@ async fn real_tool_then_return_output_completes_normally() {
     .read_only();
 
     let agent = Arc::new(
-        Agent::<Arc<AtomicU32>, TestOutput>::builder()
+        Runner::<Arc<AtomicU32>, TestOutput>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(noop)

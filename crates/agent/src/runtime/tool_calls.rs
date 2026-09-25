@@ -15,7 +15,7 @@ use super::tool_dispatch::{error_result, Dispatch};
 use super::turn_history::TurnHistory;
 use super::work_ledger::WorkLedger;
 use super::{
-    is_gathering_call, Agent, AgentError, AgentEvent, CONVERGENCE_NUDGE_THRESHOLD,
+    is_gathering_call, AgentError, RunEvent, Runner, CONVERGENCE_NUDGE_THRESHOLD,
     REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT,
     REPEATED_TOOL_CALL_LIMIT,
 };
@@ -34,7 +34,7 @@ pub(super) fn span_payload(text: &str) -> Option<String> {
     Some(scrubbed)
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -69,7 +69,7 @@ where
         iteration_n: u32,
         total_usage: &Usage,
         iter_span: &tracing::Span,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
         tc_order: &[String],
         tc_starts: &HashMap<String, String>,
         tc_args: &HashMap<String, String>,
@@ -319,7 +319,7 @@ where
         state: &mut RunState,
         history: &mut TurnHistory,
         batch: ToolBatch,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
     ) -> ControlFlow<()> {
         // A whole iteration of refused repeats, several times over, is a
         // greedy model stuck in the guard's feedback loop; end the turn
@@ -358,9 +358,9 @@ where
                 history::HistoryKind::TurnDeferred,
                 format!("{count} tool call(s) await a decision: {names}"),
             ));
-            let _ = tx.send(AgentEvent::Deferred(batch.deferred)).await;
+            let _ = tx.send(RunEvent::Deferred(batch.deferred)).await;
             let _ = tx
-                .send(AgentEvent::Done {
+                .send(RunEvent::Done {
                     usage: state.total_usage.clone(),
                 })
                 .await;
@@ -370,7 +370,7 @@ where
         if refused_out {
             let streak = state.refused_streak;
             let _ = tx
-                .send(AgentEvent::Error(AgentError::RepeatLoop { streak }))
+                .send(RunEvent::Error(AgentError::RepeatLoop { streak }))
                 .await;
             state.terminal_history_event = Some((
                 history::HistoryKind::TurnErrored,

@@ -1,5 +1,5 @@
 use crate::{
-    runtime::{Agent, CapabilitySet},
+    runtime::{CapabilitySet, Runner},
     session_states::SessionStates,
     status_report::StatusReport,
     system_prompt::effective_system_prompt,
@@ -73,7 +73,7 @@ pub enum BuildAgentError {
     // validates the provider where it is accepted, so `resolve_model` is
     // infallible and this whole failure mode no longer exists.
     #[error(transparent)]
-    AgentConstruction(#[from] crate::runtime::AgentBuildError),
+    AgentConstruction(#[from] crate::runtime::RunnerBuildError),
     #[error("invalid tool metadata: {0}")]
     InvalidToolMetadata(String),
     #[error(
@@ -95,7 +95,7 @@ pub enum BuildAgentError {
 }
 
 pub struct AgentBundle {
-    pub agent: Arc<Agent<CapabilityContext, String>>,
+    pub runner: Arc<Runner<CapabilityContext, String>>,
     pub config: Arc<Config>,
     /// The selected model, or `None` when nothing is selected yet (a real
     /// state on a fresh install). Typed, so no `provider:model` string has to be
@@ -117,13 +117,13 @@ impl AgentBundle {
     /// live instances. Callers fire hooks through the methods below, never
     /// by iterating capabilities.
     pub fn capability_set(&self) -> CapabilitySet {
-        self.agent.capability_set().clone()
+        self.runner.capability_set().clone()
     }
 
     /// How many capabilities this bundle loaded.
     #[must_use]
     pub fn capability_count(&self) -> usize {
-        self.agent.capability_set().len()
+        self.runner.capability_set().len()
     }
 
     /// Session boundary: every session's capability state is dropped, then
@@ -131,7 +131,7 @@ impl AgentBundle {
     /// [`CapabilitySet::reset_session`]).
     pub async fn reset_session(&self) {
         self.session_states.clear();
-        self.agent.capability_set().reset_session().await;
+        self.runner.capability_set().reset_session().await;
     }
 
     /// The per-session state registry, handed to a rebuild
@@ -150,7 +150,7 @@ impl AgentBundle {
     /// `/context` dry run) set what they need on top.
     #[must_use]
     pub fn session_context(&self, session_id: &str) -> CapabilityContext {
-        let model = self.agent.model();
+        let model = self.runner.model();
         let mut ctx = CapabilityContext::detached();
         ctx.session_id = Arc::from(session_id);
         ctx.session_state = self.session_states.get(session_id);
@@ -165,22 +165,22 @@ impl AgentBundle {
     /// Release every capability's resources, concurrent and bounded (see
     /// [`CapabilitySet::shutdown`]). `boundary` names the reason in the log.
     pub async fn shutdown(&self, boundary: &'static str) {
-        self.agent.capability_set().shutdown(boundary).await;
+        self.runner.capability_set().shutdown(boundary).await;
     }
 
     /// Release the capabilities this bundle has that `successor` does not
     /// reuse, when `successor` replaces it after a rebuild.
     pub async fn shutdown_retired(&self, successor: &Self, boundary: &'static str) {
-        self.agent
+        self.runner
             .capability_set()
-            .shutdown_retired(successor.agent.capability_set(), boundary)
+            .shutdown_retired(successor.runner.capability_set(), boundary)
             .await;
     }
 
     /// Every capability-contributed slash command, in routing precedence.
     #[must_use]
     pub fn slash_commands(&self) -> Vec<SlashCommandSpec> {
-        self.agent.capability_set().slash_commands()
+        self.runner.capability_set().slash_commands()
     }
 
     /// Run a capability slash command through its single owner.
@@ -190,7 +190,7 @@ impl AgentBundle {
         arg: &str,
         ctx: &CapabilityContext,
     ) -> Result<SlashOutcome, String> {
-        self.agent
+        self.runner
             .capability_set()
             .handle_slash(verb, arg, ctx)
             .await
@@ -199,7 +199,7 @@ impl AgentBundle {
     /// Capability-contributed `/status` rows, in registration order.
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
-        self.agent.capability_set().status_rows(ctx)
+        self.runner.capability_set().status_rows(ctx)
     }
 
     /// An out-of-turn capability context for `session_id`: the session's
@@ -260,16 +260,16 @@ impl AgentBundle {
         self.session_memory.clone()
     }
 
-    /// Construct a bundle around an already-built agent. Primarily useful to
+    /// Construct a bundle around an already-built runner. Primarily useful to
     /// embedders and tests that supply their own model implementation.
     pub fn new(
-        agent: Arc<Agent<CapabilityContext, String>>,
+        runner: Arc<Runner<CapabilityContext, String>>,
         config: Arc<Config>,
         model: Option<ModelRef>,
         registry: Option<Arc<Registry>>,
         workspace_dirs: Vec<std::path::PathBuf>,
     ) -> Result<Self, BuildAgentError> {
-        let capabilities = agent.capability_set().as_slice();
+        let capabilities = runner.capability_set().as_slice();
         let workspace_owners: Vec<_> = capabilities
             .iter()
             .filter(|capability| capability.workspace_dirs().is_some())
@@ -323,7 +323,7 @@ impl AgentBundle {
         let session_memory = session_memory.into_iter().next().map(|(_, memory)| memory);
 
         Ok(Self {
-            agent,
+            runner,
             config,
             model,
             registry,
@@ -466,7 +466,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
 
     // Validate every tool before mutating a reused capability through
     // `bind_resources` or `configure`. If candidate assembly fails, the
-    // engine keeps its old bundle, whose shared capability Arcs must remain
+    // agent keeps its old bundle, whose shared capability Arcs must remain
     // exactly as they were before the attempted rebuild.
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
@@ -481,7 +481,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
 
     // Resolve workspace roots once per bundle. The bundle, capability
     // resources, and request contexts all receive this immutable snapshot, so
-    // concurrent engines cannot overwrite one another's workspace. Fall back
+    // concurrent agents cannot overwrite one another's workspace. Fall back
     // to the process cwd only when no sandbox-style backend reports roots.
     let workspace_roots = workspace_providers.into_iter().next().map_or_else(
         || vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))],
@@ -531,12 +531,12 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
 
     // Approval is no longer wired here: the `permission` capability owns the
     // gate via its `before_tool` hook (it reads each tool's `read_only` bit,
-    // supplied per call by the run loop, and the active mode). The engine
+    // supplied per call by the run loop, and the active mode). The agent
     // injects the interactive approval channel onto the per-turn
     // `CapabilityContext`; the run loop denies any writable tool no capability
     // authorizes (fail-safe backstop).
 
-    let mut builder = Agent::<CapabilityContext, String>::builder()
+    let mut builder = Runner::<CapabilityContext, String>::builder()
         .model_arc(model_impl)
         .system_prompt(system)
         // Hand the loaded capabilities to the agent so the run loop can fire
@@ -546,10 +546,10 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     for t in cap_tools {
         builder = builder.tool(t);
     }
-    let agent = Arc::new(builder.build()?);
+    let runner = Arc::new(builder.build()?);
 
     Ok(AgentBundle {
-        agent,
+        runner,
         config: cfg,
         model: model_ref,
         registry: opts.registry,
@@ -647,11 +647,13 @@ mod tests {
         ));
     }
 
-    fn test_agent(capabilities: Vec<Arc<dyn Capability>>) -> Arc<Agent<CapabilityContext, String>> {
+    fn test_agent(
+        capabilities: Vec<Arc<dyn Capability>>,
+    ) -> Arc<Runner<CapabilityContext, String>> {
         let config = Config::default();
         let model = resolve_model(&"openai:test-model".parse().unwrap(), &config);
         Arc::new(
-            Agent::<CapabilityContext, String>::builder()
+            Runner::<CapabilityContext, String>::builder()
                 .model_arc(model)
                 .capabilities(capabilities)
                 .build()
@@ -1206,7 +1208,7 @@ mod tests {
         .expect("valid bundle");
 
         let bundle_set = bundle.capability_set();
-        let agent_set = bundle.agent.capability_set();
+        let agent_set = bundle.runner.capability_set();
         assert!(std::ptr::eq(
             bundle_set.as_slice().as_ptr(),
             agent_set.as_slice().as_ptr()

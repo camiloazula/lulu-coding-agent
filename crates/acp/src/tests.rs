@@ -116,7 +116,7 @@ fn permission_cycle_matches_the_tui_command() {
 fn merge_command_lists_adds_acp_local_commands_once() {
     let merged = merge_command_lists(vec![
         SlashCommandSpec::new("clear", "Clear"),
-        SlashCommandSpec::new("model", "Engine duplicate"),
+        SlashCommandSpec::new("model", "Agent duplicate"),
         SlashCommandSpec::new("status", "Status"),
     ]);
     let names = merged
@@ -208,7 +208,7 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
 }
 
 #[tokio::test]
-async fn invalid_config_selections_return_protocol_errors_without_engine_ops() {
+async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(
@@ -442,7 +442,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
     // runs independently of a model chat consumer.
     for used_tokens in 0..32 {
         event_tx
-            .send(EngineEvent::ContextUsage {
+            .send(AgentEvent::ContextUsage {
                 used_tokens,
                 window_tokens: 100,
             })
@@ -450,13 +450,13 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
             .unwrap();
     }
     event_tx
-        .send(EngineEvent::SlashCommandsUpdated {
+        .send(AgentEvent::SlashCommandsUpdated {
             commands: vec![SlashCommandSpec::new("fresh-skill", "Fresh skill")],
         })
         .await
         .unwrap();
     event_tx
-        .send(EngineEvent::TextDelta {
+        .send(AgentEvent::TextDelta {
             data: "turn marker".to_string(),
         })
         .await
@@ -470,7 +470,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
     .expect("turn router should stay open");
     assert!(matches!(
         event,
-        EngineEvent::TextDelta { ref data } if data == "turn marker"
+        AgentEvent::TextDelta { ref data } if data == "turn marker"
     ));
     assert_eq!(
         state.parse_command("/fresh-skill details"),
@@ -479,11 +479,11 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
 }
 
 #[tokio::test]
-async fn engine_cancel_interrupts_and_drops_an_outstanding_permission_request() {
+async fn agent_cancel_interrupts_and_drops_an_outstanding_permission_request() {
     let (event_tx, mut event_rx) = mpsc::channel(1);
     event_tx
-        .send(EngineEvent::Error {
-            source: EngineErrorSource::Cancel,
+        .send(AgentEvent::Error {
+            source: AgentErrorSource::Cancel,
             message: "cancelled".to_string(),
         })
         .await
@@ -500,8 +500,8 @@ async fn engine_cancel_interrupts_and_drops_an_outstanding_permission_request() 
 
     assert!(matches!(
         resolution,
-        PermissionResolution::Terminal(EngineEvent::Error {
-            source: EngineErrorSource::Cancel,
+        PermissionResolution::Terminal(AgentEvent::Error {
+            source: AgentErrorSource::Cancel,
             ..
         })
     ));
@@ -512,7 +512,7 @@ async fn engine_cancel_interrupts_and_drops_an_outstanding_permission_request() 
 }
 
 #[tokio::test]
-async fn permission_failure_cancels_the_engine_and_drains_its_terminal_event() {
+async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(
@@ -533,11 +533,11 @@ async fn permission_failure_cancels_the_engine_and_drains_its_terminal_event() {
         tokio::time::timeout(Duration::from_secs(2), op_rx.recv())
             .await
             .expect("cancel op should not hang"),
-        Some(EngineOp::Cancel)
+        Some(AgentOp::Cancel)
     ));
     event_tx
-        .send(EngineEvent::Error {
-            source: EngineErrorSource::Cancel,
+        .send(AgentEvent::Error {
+            source: AgentErrorSource::Cancel,
             message: "cancelled".to_string(),
         })
         .await
@@ -549,8 +549,8 @@ async fn permission_failure_cancels_the_engine_and_drains_its_terminal_event() {
         .expect("drain task should not panic");
     assert!(matches!(
         terminal,
-        Some(EngineEvent::Error {
-            source: EngineErrorSource::Cancel,
+        Some(AgentEvent::Error {
+            source: AgentErrorSource::Cancel,
             ..
         })
     ));
@@ -614,18 +614,18 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         tokio::time::timeout(Duration::from_secs(2), op_rx.recv())
             .await
             .expect("notification failure should send cancel"),
-        Some(EngineOp::Cancel)
+        Some(AgentOp::Cancel)
     ));
     // Done is output completion only. The failure path must continue
-    // draining until the engine's true TurnIdle boundary.
+    // draining until the agent's true TurnIdle boundary.
     event_tx
-        .send(EngineEvent::Done {
+        .send(AgentEvent::Done {
             input_tokens: 1,
             output_tokens: 1,
         })
         .await
         .unwrap();
-    event_tx.send(EngineEvent::TurnIdle).await.unwrap();
+    event_tx.send(AgentEvent::TurnIdle).await.unwrap();
 
     let failure = tokio::time::timeout(Duration::from_secs(2), failed)
         .await
@@ -639,15 +639,15 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
 }
 
 #[test]
-fn output_done_is_not_the_engine_idle_boundary() {
-    let done = EngineEvent::Done {
+fn output_done_is_not_the_agent_idle_boundary() {
+    let done = AgentEvent::Done {
         input_tokens: 1,
         output_tokens: 1,
     };
     assert!(is_turn_event(&done));
     assert!(!is_terminal_event(&done));
-    assert!(is_turn_event(&EngineEvent::TurnIdle));
-    assert!(is_terminal_event(&EngineEvent::TurnIdle));
+    assert!(is_turn_event(&AgentEvent::TurnIdle));
+    assert!(is_terminal_event(&AgentEvent::TurnIdle));
 }
 
 #[test]

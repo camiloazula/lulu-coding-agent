@@ -11,13 +11,13 @@ use super::request::{
 };
 use super::turn_history::TurnHistory;
 use super::work_ledger::WorkLedger;
-use super::{Agent, AgentError, AgentEvent, PROACTIVE_KEEP_RECENT};
+use super::{AgentError, RunEvent, Runner, PROACTIVE_KEEP_RECENT};
 
 pub(super) struct RequestBuildAbort {
     pub(super) history_event: Option<(history::HistoryKind, String)>,
 }
 
-impl<D, O> Agent<D, O>
+impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
@@ -37,7 +37,7 @@ where
         tool_defs_tokens: usize,
         work_ledger: &WorkLedger,
         next_tool_choice: &mut ToolChoice,
-        tx: &mpsc::Sender<AgentEvent<O>>,
+        tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
         let budget_ladder = capabilities_core::budget::effective_ladder(self.model.as_ref());
         // Keep this subagent turn under its context window. A deep
@@ -81,9 +81,7 @@ where
                  the window is {window}. Raise context_window from /model settings \
                  or use a model with a larger context window."
                     );
-                    let _ = tx
-                        .send(AgentEvent::Error(AgentError::Budget(message)))
-                        .await;
+                    let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                     return Err(RequestBuildAbort {
                         history_event: None,
                     });
@@ -138,7 +136,7 @@ where
                     "before_request hooks produced an invalid request: {reason}"
                 ));
                 let summary = err.to_string();
-                let _ = tx.send(AgentEvent::Error(err)).await;
+                let _ = tx.send(RunEvent::Error(err)).await;
                 return Err(RequestBuildAbort {
                     history_event: Some((history::HistoryKind::TurnErrored, summary)),
                 });
@@ -166,9 +164,7 @@ where
              budget is {hard_budget}. Raise context_window from /model settings \
              or use a model with a larger effective context."
                 );
-                let _ = tx
-                    .send(AgentEvent::Error(AgentError::Budget(message)))
-                    .await;
+                let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                 return Err(RequestBuildAbort {
                     history_event: Some((
                         history::HistoryKind::TurnErrored,

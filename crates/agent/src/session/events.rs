@@ -2,11 +2,11 @@ use serde_json::Value;
 
 use capabilities_core::SlashCommandSpec;
 
-// `EngineEvent` crosses only an in-process tokio mpsc channel (engine → CLI),
+// `AgentEvent` crosses only an in-process tokio mpsc channel (agent → CLI),
 // where it is matched by variant — it is never serialized — so it carries no
 // serde derive.
 #[derive(Debug, Clone)]
-pub enum EngineEvent {
+pub enum AgentEvent {
     TextDelta {
         data: String,
     },
@@ -34,7 +34,7 @@ pub enum EngineEvent {
     },
     /// Model output is complete and token totals are final. Persistence and
     /// automatic history maintenance may still be running; frontends should
-    /// wait for [`Self::TurnIdle`] before starting queued engine work.
+    /// wait for [`Self::TurnIdle`] before starting queued agent work.
     Done {
         input_tokens: u32,
         output_tokens: u32,
@@ -45,7 +45,7 @@ pub enum EngineEvent {
     TurnIdle,
     Error {
         message: String,
-        source: EngineErrorSource,
+        source: AgentErrorSource,
     },
     Compacted {
         before: usize,
@@ -73,19 +73,19 @@ pub enum EngineEvent {
     SessionSaved {
         session_id: String,
     },
-    /// The engine applied `EngineOp::NewSession`: history and capability
+    /// The agent applied `AgentOp::NewSession`: history and capability
     /// session state are now reset. The CLI uses this as the boundary for
     /// ignoring stale events after `/clear` cancels an in-flight turn.
     SessionCleared,
     /// Interactive approval request emitted by the agent's approval gateway
     /// when the current mode requires user confirmation for a tool call.
     /// The CLI is expected to surface a prompt and send back an
-    /// `EngineOp::ApprovalResponse { approval_id, allow }`. While the
-    /// engine is awaiting the response, the chat turn is paused.
+    /// `AgentOp::ApprovalResponse { approval_id, allow }`. While the
+    /// agent is awaiting the response, the chat turn is paused.
     ///
     /// The call's raw `args` are forwarded verbatim; how to summarize them for
     /// a human (or map them onto a structured permission request) is the
-    /// frontend's concern, not the engine's — the engine doesn't know any
+    /// frontend's concern, not the agent's — the agent doesn't know any
     /// capability's argument schema.
     ApprovalRequest {
         approval_id: u64,
@@ -98,9 +98,14 @@ pub enum EngineEvent {
     },
 }
 
+/// Where a turn's [`AgentEvent::Error`] came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EngineErrorSource {
-    Agent,
+pub enum AgentErrorSource {
+    /// The run loop failed: the model, a tool, or a capability errored.
+    Run,
+    /// The user cancelled the turn.
     Cancel,
-    Engine,
+    /// The session layer failed around the run: the conversation could not be
+    /// loaded, or the turn task stopped unexpectedly.
+    Agent,
 }

@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
-use crate::runtime::{AgentError, AgentEvent, RunEnd};
+use crate::runtime::{AgentError, RunEnd, RunEvent};
 use crate::stream_filter::StreamFilter;
 use crate::{AgentBundle, CapabilityContext};
 
@@ -163,7 +163,7 @@ impl AgentBundle {
     /// `context_window` config. `0` means the endpoint did not advertise one.
     #[must_use]
     pub fn context_window(&self) -> usize {
-        self.agent.model().context_window_tokens()
+        self.runner.model().context_window_tokens()
     }
 
     fn memory(&self) -> Result<Arc<dyn SessionMemory>, String> {
@@ -237,7 +237,7 @@ impl AgentBundle {
     pub async fn run_turn(
         &self,
         request: TurnRequest,
-        events: Option<mpsc::Sender<AgentEvent<String>>>,
+        events: Option<mpsc::Sender<RunEvent<String>>>,
     ) -> Result<TurnEnd, TurnError> {
         let TurnRequest {
             session_id,
@@ -255,7 +255,7 @@ impl AgentBundle {
         ctx.set_cleanup_tracker(cleanup_tracker);
 
         let result = self
-            .agent
+            .runner
             .run_with_events_images(ctx, &text, images.clone(), &history, events)
             .await?;
         Ok(match result.end {
@@ -355,7 +355,7 @@ impl AgentBundle {
     /// session artifact (with provenance from the session's events journal)
     /// when it exceeds the deliverable budget, unchanged otherwise.
     async fn durable_assistant_response(&self, session_id: &str, response: &str) -> String {
-        let window = capabilities_core::budget::effective_window(self.agent.model().as_ref());
+        let window = capabilities_core::budget::effective_window(self.runner.model().as_ref());
         let threshold = crate::tool_offload::deliverable_offload_budget(window);
         let Some(layout) = self
             .session_memory()
@@ -415,7 +415,7 @@ impl AgentBundle {
     }
 
     /// Dry-run the agent's own request assembly
-    /// ([`crate::Agent::preview_request`]) over `history` with the session's
+    /// ([`crate::Runner::preview_request`]) over `history` with the session's
     /// context marked as a dry run, so the gauge measures what actually ships.
     async fn preview_next_request(
         &self,
@@ -425,7 +425,7 @@ impl AgentBundle {
         let mut ctx: CapabilityContext = self.detached_context(session_id, "context-preview");
         ctx.step = 1;
         ctx.dry_run = true;
-        self.agent.preview_request(&ctx, history).await
+        self.runner.preview_request(&ctx, history).await
     }
 
     /// Prepare one history-maintenance pass over `session_id` for `trigger`.
@@ -449,7 +449,7 @@ impl AgentBundle {
             memory,
             model_label: Arc::from(self.model_label()),
             cwd: Arc::from(cwd.to_string_lossy().as_ref()),
-            model: self.agent.model().clone(),
+            model: self.runner.model().clone(),
             context_window: self.context_window(),
             used_tokens: self.context_breakdown(session_id).await.used_tokens,
         };

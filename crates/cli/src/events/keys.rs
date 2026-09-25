@@ -21,7 +21,7 @@ pub(crate) enum KeyAction {
         tone: CommandResultTone,
         text: String,
     },
-    /// A panel emitted a [`PanelAction`] that needs run-loop work (engine
+    /// A panel emitted a [`PanelAction`] that needs run-loop work (agent
     /// round-trip, browser control, live config apply). The single forwarding
     /// variant for every panel-driven op — `dispatch_key_action` matches the
     /// inner [`PanelAction`] once. Replaces the old panel-parallel variants.
@@ -36,8 +36,8 @@ pub(crate) enum KeyAction {
     /// last `TurnBlock::Thinking` in `transcript_cells` and triggers a
     /// reflow so scrollback re-renders at the new height.
     ToggleThinking,
-    /// User answered the interactive approval prompt. Routed to the engine
-    /// as `EngineOp::ApprovalResponse` so the paused tool call resumes
+    /// User answered the interactive approval prompt. Routed to the agent
+    /// as `AgentOp::ApprovalResponse` so the paused tool call resumes
     /// (allow) or is denied.
     RespondApproval {
         approval_id: u64,
@@ -86,7 +86,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
     }
 
     let config_blocker = if config_mutating_panel(&app.panel) {
-        app.pending_engine_reply_label()
+        app.pending_agent_reply_label()
     } else {
         None
     };
@@ -131,7 +131,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
             app.panel = ActivePanel::None;
             KeyAction::Submit(command)
         }
-        // Everything else needs run-loop work (engine round-trip, browser
+        // Everything else needs run-loop work (agent round-trip, browser
         // control, live config apply) — forward it for `dispatch_key_action`.
         action => KeyAction::Panel(action),
     }
@@ -403,7 +403,7 @@ mod tests {
             vec![],
         );
         app.panel = help_panel();
-        app.begin_engine_reply(crate::app::PendingEngineReplyKind::ModelChange)
+        app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
             .unwrap();
 
         let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
@@ -451,7 +451,7 @@ mod tests {
             vec![],
         );
         app.panel = ActivePanel::Profile(ProfilePanel::new(&app.settings.config));
-        app.begin_engine_reply(crate::app::PendingEngineReplyKind::ModelChange)
+        app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
             .unwrap();
 
         let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));

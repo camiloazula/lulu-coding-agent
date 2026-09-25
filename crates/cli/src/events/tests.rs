@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::{can_dispatch_queued_turn, session_user_prompts};
-use crate::app::{App, PendingEngineReplyKind};
+use crate::app::{App, PendingAgentReplyKind};
 use model::{Message, Part, Role};
 
 fn msg(role: Role, parts: Vec<Part>) -> Message {
@@ -64,12 +64,12 @@ fn queued_turn_waits_for_deferred_config_rebuild_reply() {
     );
     assert!(can_dispatch_queued_turn(&app));
 
-    let generation = app.begin_engine_reply(PendingEngineReplyKind::ModelChange);
+    let generation = app.begin_agent_reply(PendingAgentReplyKind::ModelChange);
     assert!(generation.is_some());
     assert!(!can_dispatch_queued_turn(&app));
 
     let generation = generation.unwrap();
-    let resolution = app.finish_engine_reply(generation, PendingEngineReplyKind::ModelChange);
+    let resolution = app.finish_agent_reply(generation, PendingAgentReplyKind::ModelChange);
     assert_eq!(resolution, crate::app::PendingReplyResolution::Active);
     assert!(can_dispatch_queued_turn(&app));
 }

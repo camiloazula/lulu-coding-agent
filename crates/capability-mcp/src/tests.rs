@@ -437,7 +437,7 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
         assert!(state.tools.is_empty());
     }
 
-    // A detached reload may resume after the engine has retired this stable
+    // A detached reload may resume after the agent has retired this stable
     // capability instance. Closed lifecycle state must reject that new work,
     // not merely discard refreshes that happened to start before shutdown.
     let statuses = capability

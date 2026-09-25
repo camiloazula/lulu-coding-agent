@@ -16,9 +16,9 @@ mod tui;
 mod turn;
 mod ui_text;
 
+use agent::{Agent, AgentOp, AgentTask};
 use anyhow::{anyhow, Result};
 use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
-use engine::{Engine, EngineOp, EngineTask};
 use std::io::Write as _;
 
 #[derive(Parser, Debug)]
@@ -149,7 +149,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // Register all terminating signals before startup can create background
     // capability resources. The stream is threaded through every frontend so
     // ACP, one-shot, pre-TUI setup, and the interactive terminal all converge
-    // on awaited Engine teardown instead of taking the OS default exit path.
+    // on awaited Agent teardown instead of taking the OS default exit path.
     let mut termination = runtime::terminal::TerminationSignals::install();
 
     // The memory capability owns every session. One instance serves the
@@ -162,7 +162,7 @@ async fn main() -> Result<std::process::ExitCode> {
         let loaded =
             run_headless_until_termination(memory.load_transcript(session_id), termination.recv())
                 .await;
-        // The load only validates the session: the engine keeps the id and
+        // The load only validates the session: the agent keeps the id and
         // each turn reads the transcript from session memory.
         match loaded {
             Ok(result) => {
@@ -300,22 +300,22 @@ async fn main() -> Result<std::process::ExitCode> {
         .session_memory()
         .unwrap_or_else(|| memory_capability.handle());
 
-    let (op_tx, mut event_rx, engine_task) = Engine::new(bundle).start();
-    // The engine holds no session; ops name it. Resuming one runs the
+    let (op_tx, mut event_rx, agent_task) = Agent::new(bundle).start();
+    // The agent holds no session; ops name it. Resuming one runs the
     // session boundary and republishes the context gauge for that
     // conversation (the load was validated above). FIFO puts it ahead of any
     // turn, and nothing waits on the reply.
     if let Some(session_id) = &loaded_session {
         let (reply, _) = tokio::sync::oneshot::channel();
         let _ = op_tx
-            .send(EngineOp::LoadSession {
+            .send(AgentOp::LoadSession {
                 session_id: session_id.clone(),
                 reply,
             })
             .await;
     }
 
-    // ACP mode: hand the engine to the stdio protocol adapter and never touch
+    // ACP mode: hand the agent to the stdio protocol adapter and never touch
     // the terminal. Editors spawn `lulu acp` and speak JSON-RPC over stdin/
     // stdout; telemetry already logs to a file (no stdout layer), so the
     // protocol stream stays clean.
@@ -334,7 +334,7 @@ async fn main() -> Result<std::process::ExitCode> {
         .await;
         let initial_signal = outcome.as_ref().err().copied();
         let (cleanup_outcome, cleanup_signal) =
-            await_application_shutdown(engine_task, None, &mut termination, initial_signal).await;
+            await_application_shutdown(agent_task, None, &mut termination, initial_signal).await;
         return match outcome {
             Ok(outcome) => {
                 if let Err(error) = outcome {
@@ -374,7 +374,7 @@ async fn main() -> Result<std::process::ExitCode> {
         .await;
         let initial_signal = outcome.as_ref().err().copied();
         let (cleanup_outcome, cleanup_signal) =
-            await_application_shutdown(engine_task, None, &mut termination, initial_signal).await;
+            await_application_shutdown(agent_task, None, &mut termination, initial_signal).await;
         return match outcome {
             Ok(outcome) => {
                 if let Err(error) = outcome {
@@ -396,19 +396,19 @@ async fn main() -> Result<std::process::ExitCode> {
         };
     }
 
-    // Seed the TUI from the engine's authoritative command catalog. Subsequent
+    // Seed the TUI from the agent's authoritative command catalog. Subsequent
     // config/capability rebuilds publish `SlashCommandsUpdated`, so this list
     // remains live rather than being a startup-only capability snapshot.
     let (slash_tx, slash_rx) = tokio::sync::oneshot::channel();
     let slash_commands = run_headless_until_termination(
         async {
             op_tx
-                .send(EngineOp::SlashCommands { reply: slash_tx })
+                .send(AgentOp::SlashCommands { reply: slash_tx })
                 .await
-                .map_err(|_| anyhow!("engine stopped before listing slash commands"))?;
+                .map_err(|_| anyhow!("agent stopped before listing slash commands"))?;
             slash_rx
                 .await
-                .map_err(|_| anyhow!("engine stopped before returning slash commands"))
+                .map_err(|_| anyhow!("agent stopped before returning slash commands"))
         },
         termination.recv(),
     )
@@ -417,7 +417,7 @@ async fn main() -> Result<std::process::ExitCode> {
         Ok(Ok(commands)) => commands,
         Ok(Err(error)) => {
             let (cleanup_outcome, _) =
-                await_application_shutdown(engine_task, None, &mut termination, None).await;
+                await_application_shutdown(agent_task, None, &mut termination, None).await;
             // Preserve the operation error that caused this shutdown. Cleanup
             // is still attempted and any secondary failure is observable.
             log_cleanup_error(cleanup_outcome);
@@ -425,7 +425,7 @@ async fn main() -> Result<std::process::ExitCode> {
         }
         Err(signal) => {
             let (cleanup_outcome, _) = await_application_shutdown(
-                engine_task,
+                agent_task,
                 Some((&browser_capability, &mcp_capability)),
                 &mut termination,
                 Some(signal),
@@ -461,7 +461,7 @@ async fn main() -> Result<std::process::ExitCode> {
         Ok(runtime::RunOutcome::Completed) | Err(_) => None,
     };
     let (cleanup_outcome, cleanup_signal) = await_application_shutdown(
-        engine_task,
+        agent_task,
         Some((&browser_capability, &mcp_capability)),
         &mut termination,
         initial_signal,
@@ -491,7 +491,7 @@ async fn main() -> Result<std::process::ExitCode> {
 const APPLICATION_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
 async fn await_application_shutdown(
-    engine_task: EngineTask,
+    agent_task: AgentTask,
     frontend_capabilities: Option<(
         &std::sync::Arc<capability_browser::BrowserCapability>,
         &std::sync::Arc<capability_mcp::McpCapability>,
@@ -499,23 +499,23 @@ async fn await_application_shutdown(
     termination: &mut runtime::terminal::TerminationSignals,
     initial_signal: Option<runtime::terminal::TerminationSignal>,
 ) -> (Result<()>, Option<runtime::terminal::TerminationSignal>) {
-    // Process teardown has its own unbounded watch lane inside EngineTask, so
+    // Process teardown has its own unbounded watch lane inside AgentTask, so
     // it cannot queue behind a saturated ordinary operation channel.
-    engine_task.request_shutdown();
-    let abort_handle = engine_task.abort_handle();
+    agent_task.request_shutdown();
+    let abort_handle = agent_task.abort_handle();
     let cleanup = async move {
-        let engine_cleanup = async {
-            engine_task
+        let agent_cleanup = async {
+            agent_task
                 .await
-                .map_err(|error| anyhow!("engine task failed during shutdown: {error}"))
+                .map_err(|error| anyhow!("agent task failed during shutdown: {error}"))
         };
         let frontend_cleanup = async {
             if let Some((browser, mcp)) = frontend_capabilities {
                 await_frontend_capability_shutdown(browser, mcp).await;
             }
         };
-        let (engine_result, ()) = tokio::join!(engine_cleanup, frontend_cleanup);
-        engine_result
+        let (agent_result, ()) = tokio::join!(agent_cleanup, frontend_cleanup);
+        agent_result
     };
     tokio::pin!(cleanup);
 
@@ -633,10 +633,10 @@ async fn await_frontend_capability_shutdown(
     mcp: &std::sync::Arc<capability_mcp::McpCapability>,
 ) {
     // These stable handles also power local panels when their capabilities are
-    // disabled and therefore absent from the engine bundle. Always tear them
+    // disabled and therefore absent from the agent bundle. Always tear them
     // down so a panel-started browser/MCP operation cannot outlive the TUI.
     // The agent's dispatcher owns the timeout and panic policy; hooks are
-    // idempotent when the engine already shut the same Arc.
+    // idempotent when the agent already shut the same Arc.
     let handles: Vec<std::sync::Arc<dyn capabilities_core::Capability>> =
         vec![browser.clone(), mcp.clone()];
     agent::CapabilitySet::from(handles)
@@ -669,25 +669,25 @@ async fn one_shot_session(
 }
 
 async fn run_one_shot(
-    op_tx: &tokio::sync::mpsc::Sender<EngineOp>,
-    event_rx: &mut tokio::sync::mpsc::Receiver<engine::EngineEvent>,
+    op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
+    event_rx: &mut tokio::sync::mpsc::Receiver<agent::AgentEvent>,
     session_id: String,
     text: String,
 ) -> Result<()> {
     op_tx
-        .send(EngineOp::Chat {
+        .send(AgentOp::Chat {
             session_id,
             text,
             images: Vec::new(),
         })
         .await
-        .map_err(|_| anyhow!("engine stopped before accepting the one-shot prompt"))?;
+        .map_err(|_| anyhow!("agent stopped before accepting the one-shot prompt"))?;
 
     let mut wrote_text = false;
     let mut output_done = false;
     let outcome = loop {
         match event_rx.recv().await {
-            Some(engine::EngineEvent::TextDelta { data }) => {
+            Some(agent::AgentEvent::TextDelta { data }) => {
                 wrote_text |= !data.is_empty();
                 // Model text goes straight to stdout here, with no ratatui
                 // buffer in between, so the sanitiser is the only thing
@@ -697,13 +697,13 @@ async fn run_one_shot(
                 print!("{}", sanitize::sanitize_text(&data));
                 let _ = std::io::stdout().flush();
             }
-            Some(engine::EngineEvent::Done { .. }) => {
+            Some(agent::AgentEvent::Done { .. }) => {
                 if !output_done {
                     println!();
                     output_done = true;
                 }
             }
-            Some(engine::EngineEvent::TurnIdle) if output_done => {
+            Some(agent::AgentEvent::TurnIdle) if output_done => {
                 break Ok(());
             }
             // One-shot is non-interactive: there is no user at a prompt to
@@ -711,15 +711,15 @@ async fn run_one_shot(
             // request (the previous behavior, via the catch-all arm) left the
             // gate awaiting a reply forever — the turn hung instead of
             // finishing with a clean refusal the model can explain.
-            Some(engine::EngineEvent::ApprovalRequest { approval_id, .. }) => {
+            Some(agent::AgentEvent::ApprovalRequest { approval_id, .. }) => {
                 let _ = op_tx
-                    .send(EngineOp::ApprovalResponse {
+                    .send(AgentOp::ApprovalResponse {
                         approval_id,
                         allow: false,
                     })
                     .await;
             }
-            Some(engine::EngineEvent::Error { message, .. }) => {
+            Some(agent::AgentEvent::Error { message, .. }) => {
                 if wrote_text && !output_done {
                     println!();
                 }
@@ -730,24 +730,24 @@ async fn run_one_shot(
                     println!();
                 }
                 break Err(anyhow!(
-                    "engine stopped before completing the one-shot prompt"
+                    "agent stopped before completing the one-shot prompt"
                 ));
             }
             _ => {}
         }
     };
 
-    // Best effort only: process teardown uses EngineTask's out-of-band lane in
+    // Best effort only: process teardown uses AgentTask's out-of-band lane in
     // `await_application_shutdown`, so this compatibility hint must not block
     // completion behind a full ordinary op queue.
-    let _ = op_tx.try_send(EngineOp::Shutdown);
+    let _ = op_tx.try_send(AgentOp::Shutdown);
     outcome
 }
 
 #[cfg(test)]
 mod cli_tests {
     use super::*;
-    use engine::{EngineErrorSource, EngineEvent};
+    use agent::{AgentErrorSource, AgentEvent};
     use tokio::sync::mpsc;
 
     #[tokio::test]
@@ -865,23 +865,23 @@ mod cli_tests {
     }
 
     #[tokio::test]
-    async fn one_shot_reports_engine_errors() {
+    async fn one_shot_reports_agent_errors() {
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(4);
         event_tx
-            .send(EngineEvent::Error {
+            .send(AgentEvent::Error {
                 message: "provider unavailable".to_string(),
-                source: EngineErrorSource::Agent,
+                source: AgentErrorSource::Run,
             })
             .await
             .unwrap();
 
         let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
             .await
-            .expect_err("engine error must make one-shot fail");
+            .expect_err("agent error must make one-shot fail");
         assert!(error.to_string().contains("provider unavailable"));
-        assert!(matches!(op_rx.recv().await, Some(EngineOp::Chat { .. })));
-        assert!(matches!(op_rx.recv().await, Some(EngineOp::Shutdown)));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 
     #[tokio::test]
@@ -889,19 +889,19 @@ mod cli_tests {
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(4);
         event_tx
-            .send(EngineEvent::Done {
+            .send(AgentEvent::Done {
                 input_tokens: 1,
                 output_tokens: 1,
             })
             .await
             .unwrap();
-        event_tx.send(EngineEvent::TurnIdle).await.unwrap();
+        event_tx.send(AgentEvent::TurnIdle).await.unwrap();
 
         run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
             .await
             .expect("idle boundary completes one-shot");
-        assert!(matches!(op_rx.recv().await, Some(EngineOp::Chat { .. })));
-        assert!(matches!(op_rx.recv().await, Some(EngineOp::Shutdown)));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 
     #[tokio::test]
@@ -914,7 +914,7 @@ mod cli_tests {
             .await
             .expect_err("channel closure before Done must make one-shot fail");
         assert!(error.to_string().contains("before completing"));
-        assert!(matches!(op_rx.recv().await, Some(EngineOp::Chat { .. })));
-        assert!(matches!(op_rx.recv().await, Some(EngineOp::Shutdown)));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 }

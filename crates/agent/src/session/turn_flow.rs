@@ -1,21 +1,21 @@
-use agent::{SettledTurn, TurnError, TurnRecord, TurnRequest};
+use crate::{SettledTurn, TurnError, TurnRecord, TurnRequest};
 use capabilities_core::HistoryMaintenanceTrigger;
 use model::Part;
 use tokio::sync::mpsc;
 use tracing::{warn, Instrument};
 
-use crate::{
-    events::{EngineErrorSource, EngineEvent},
-    ops::EngineOp,
+use super::{
+    events::{AgentErrorSource, AgentEvent},
+    ops::AgentOp,
     turn::AgentTurn,
 };
 
 use super::{
     support::{BusyResult, CompactOutcome, TurnDisposition, TurnFlow},
-    Engine,
+    Agent,
 };
 
-/// Tokio detaches a spawned task when its `JoinHandle` is dropped. Engine
+/// Tokio detaches a spawned task when its `JoinHandle` is dropped. Agent
 /// supervisor cancellation instead needs the active model/tool future to be
 /// cancelled with the reactor, so this guard aborts the task on every drop
 /// path (including out-of-band process shutdown).
@@ -48,14 +48,14 @@ impl<T> Drop for AbortOnDropTask<T> {
     }
 }
 
-impl Engine {
+impl Agent {
     /// Save a recorded turn through the bundle, record the result on the turn
     /// span, and tell the frontend.
     async fn save_and_report(
         &self,
         record: TurnRecord,
         turn_span: &tracing::Span,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        event_tx: &mpsc::Sender<AgentEvent>,
         context: &'static str,
     ) -> bool {
         // Instrument with `turn_span` so the save is a child of the turn, not
@@ -69,7 +69,7 @@ impl Engine {
             Some(Ok(id)) => {
                 turn_span.record("session.id", id.as_str());
                 let _ = event_tx
-                    .send(EngineEvent::SessionSaved { session_id: id })
+                    .send(AgentEvent::SessionSaved { session_id: id })
                     .await;
                 true
             }
@@ -101,7 +101,7 @@ impl Engine {
         );
         // The prompt itself is exported only under `capture_payloads`, the
         // same flag that gates the model and tool spans' payloads.
-        if agent::trace_payloads_enabled() {
+        if crate::trace_payloads_enabled() {
             turn_span.record(
                 "mlflow.spanInputs",
                 serde_json::json!({ "message": text }).to_string().as_str(),
@@ -113,7 +113,7 @@ impl Engine {
         turn_span
     }
 
-    /// Run one turn task to completion while multiplexing the engine's control
+    /// Run one turn task to completion while multiplexing the agent's control
     /// ops. The turn runs on a separate task so the run loop can keep draining
     /// Cancel / Shutdown / `ApprovalResponse` while it streams; without this the
     /// loop would wedge on the `await` and `Cancel` would queue forever. The
@@ -127,8 +127,8 @@ impl Engine {
     async fn drive_turn(
         &mut self,
         turn: AgentTurn,
-        op_rx: &mut mpsc::Receiver<EngineOp>,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &mpsc::Sender<AgentEvent>,
         turn_span: &tracing::Span,
     ) -> TurnDisposition {
         let tx_clone = event_tx.clone();
@@ -146,7 +146,7 @@ impl Engine {
             .instrument(turn_span.clone()),
         ));
 
-        const BUSY: &str = "engine busy: finish or cancel the current turn first";
+        const BUSY: &str = "agent busy: finish or cancel the current turn first";
         let disposition = match self.multiplex_busy(op_rx, &mut chat_handle, BUSY).await {
             // The task resolved on its own: either the agent produced an
             // outcome or the turn errored. A JoinError here (panic) is
@@ -158,7 +158,7 @@ impl Engine {
             }
             BusyResult::Completed(Err(join_err)) => TurnDisposition::Panicked(join_err),
             // User pressed Esc (or a `Cancel` op arrived). Abort the task so the
-            // model stream is dropped; the engine stays alive for the next turn.
+            // model stream is dropped; the agent stays alive for the next turn.
             // Await the aborted handle so the task is fully cancelled and its
             // events are drained before the caller emits the terminator — that's
             // what keeps the cancellation note race-free.
@@ -167,7 +167,7 @@ impl Engine {
                 let _ = chat_handle.await;
                 TurnDisposition::Cancelled
             }
-            // Hard kill: abort so a wedged model doesn't keep the engine alive,
+            // Hard kill: abort so a wedged model doesn't keep the agent alive,
             // await the abort so its future tree has been dropped, then let the
             // caller end the run loop and tear down capability resources.
             BusyResult::Shutdown => {
@@ -191,7 +191,7 @@ impl Engine {
         text: &str,
         images: Vec<Part>,
         turn_span: &tracing::Span,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        event_tx: &mpsc::Sender<AgentEvent>,
     ) {
         match self
             .bundle
@@ -215,9 +215,9 @@ impl Engine {
     }
 
     /// Record a settled turn: the bundle appends its durable pair to the
-    /// conversation, then the engine refreshes the context gauge, emits
+    /// conversation, then the agent refreshes the context gauge, emits
     /// output-complete `Done`, saves through the bundle, runs the proactive
-    /// auto-compaction trigger, and finally emits `TurnIdle`. The engine keeps
+    /// auto-compaction trigger, and finally emits `TurnIdle`. The agent keeps
     /// no copy: once saved, session memory is the only place the conversation
     /// lives. Returns [`TurnFlow::Shutdown`] iff a `Shutdown` arrived during
     /// auto-compaction.
@@ -226,12 +226,12 @@ impl Engine {
         session_id: &str,
         settled: SettledTurn,
         turn_span: &tracing::Span,
-        op_rx: &mut mpsc::Receiver<EngineOp>,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &mpsc::Sender<AgentEvent>,
     ) -> TurnFlow {
         let (input_tokens, output_tokens) =
             (settled.usage().input_tokens, settled.usage().output_tokens);
-        if agent::trace_payloads_enabled() {
+        if crate::trace_payloads_enabled() {
             turn_span.record(
                 "mlflow.spanOutputs",
                 serde_json::json!({ "response": settled.output() })
@@ -245,7 +245,7 @@ impl Engine {
         // this the CLI gauge would only update on compaction / window change.
         Self::send_context_usage(record.context(), event_tx).await;
         let _ = event_tx
-            .send(EngineEvent::Done {
+            .send(AgentEvent::Done {
                 input_tokens,
                 output_tokens,
             })
@@ -284,11 +284,11 @@ impl Engine {
             | CompactOutcome::Unchanged => {}
         }
 
-        // Separate output completion (`Done`) from the true engine-idle
+        // Separate output completion (`Done`) from the true agent-idle
         // boundary. Frontends can render the answer immediately while keeping
         // queued commands and prompt locks parked until trailing persistence
         // and automatic compaction have settled.
-        let _ = event_tx.send(EngineEvent::TurnIdle).await;
+        let _ = event_tx.send(AgentEvent::TurnIdle).await;
 
         TurnFlow::Continue
     }
@@ -306,8 +306,8 @@ impl Engine {
         session_id: &str,
         text: String,
         attachments: Vec<Part>,
-        op_rx: &mut mpsc::Receiver<EngineOp>,
-        event_tx: &mpsc::Sender<EngineEvent>,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &mpsc::Sender<AgentEvent>,
     ) -> TurnFlow {
         let (expanded, text_images) = self.bundle.expand_input(&text).await;
         // Composer attachments (drag-drop chips) lead, then any images inlined
@@ -331,7 +331,7 @@ impl Engine {
                 // Cloned because a cancelled turn records them too.
                 images: images.clone(),
                 // The interactive approval channel, rebuilt per turn from the
-                // engine's stable event channel + pending map.
+                // agent's stable event channel + pending map.
                 approval: self.approval_channel(event_tx),
                 cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
             },
@@ -343,8 +343,8 @@ impl Engine {
             TurnDisposition::Completed(settled) => settled,
             TurnDisposition::Failed(error) => {
                 let source = match error {
-                    TurnError::Load(_) => EngineErrorSource::Engine,
-                    TurnError::Agent(_) => EngineErrorSource::Agent,
+                    TurnError::Load(_) => AgentErrorSource::Agent,
+                    TurnError::Agent(_) => AgentErrorSource::Run,
                 };
                 return Self::fail_turn(event_tx, source, error.to_string()).await;
             }
@@ -356,13 +356,13 @@ impl Engine {
             TurnDisposition::Cancelled => {
                 self.record_cancelled_turn(session_id, &expanded, images, &turn_span, event_tx)
                     .await;
-                return Self::fail_turn(event_tx, EngineErrorSource::Cancel, "Cancelled").await;
+                return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
             }
             TurnDisposition::Panicked(join_err) => {
                 warn!(error = %join_err, "turn task panicked mid-turn; preserving prior history");
                 return Self::fail_turn(
                     event_tx,
-                    EngineErrorSource::Engine,
+                    AgentErrorSource::Agent,
                     "The turn was aborted by an internal error. Your conversation history is intact.",
                 )
                 .await;
@@ -389,17 +389,17 @@ impl Engine {
     /// boundary now, exactly as the success path does, which is what lets a
     /// frontend rely on it.
     async fn fail_turn(
-        event_tx: &mpsc::Sender<EngineEvent>,
-        source: EngineErrorSource,
+        event_tx: &mpsc::Sender<AgentEvent>,
+        source: AgentErrorSource,
         message: impl Into<String>,
     ) -> TurnFlow {
         let _ = event_tx
-            .send(EngineEvent::Error {
+            .send(AgentEvent::Error {
                 message: message.into(),
                 source,
             })
             .await;
-        let _ = event_tx.send(EngineEvent::TurnIdle).await;
+        let _ = event_tx.send(AgentEvent::TurnIdle).await;
         TurnFlow::Continue
     }
 }

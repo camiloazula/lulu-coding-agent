@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use agent::{AgentBundle, BuildAgentOptions, SettledTurn, TurnError};
+use crate::{AgentBundle, BuildAgentOptions, SettledTurn, TurnError};
 use model::ModelRef;
 
-/// `BuildAgentOptions` for rebuilding the engine's *main* bundle across
+/// `BuildAgentOptions` for rebuilding the agent's *main* bundle across
 /// `SetModel` / `ReloadConfig` / `RefreshConfig`. The agent is
 /// always the same single brain — composed prompt, full tool set, lifecycle-hook
 /// capabilities (approval is injected per turn onto the `CapabilityContext`, not
@@ -33,20 +33,20 @@ pub(super) fn build_main_agent_options(
     }
 }
 
-/// What the caller of [`Engine::handle_busy_op`] must do for the ops that
+/// What the caller of [`Agent::handle_busy_op`] must do for the ops that
 /// can't be fully handled while background work (a turn, a compaction) is
 /// in flight. Everything else is handled inside and reports `Handled`.
 pub(super) enum BusyDisposition {
     /// Fully handled — keep waiting on the in-flight work.
     Handled,
     /// `Cancel` or a session-reset barrier arrived: stop the in-flight work,
-    /// keep the engine alive.
+    /// keep the agent alive.
     CancelWork,
     /// `Shutdown` arrived: stop the in-flight work and exit the run loop.
     Shutdown,
 }
 
-/// Outcome of [`Engine::multiplex_busy`]: either the in-flight future ran to
+/// Outcome of [`Agent::multiplex_busy`]: either the in-flight future ran to
 /// completion (carrying its output), or a control op interrupted it. The two
 /// interrupting variants mirror [`BusyDisposition`]'s `CancelWork` / `Shutdown`
 /// — each caller maps them onto its own outcome type.
@@ -54,13 +54,13 @@ pub(super) enum BusyResult<T> {
     /// The in-flight future finished; here is its output.
     Completed(T),
     /// A cancel/reset control op arrived mid-flight; the future was dropped,
-    /// engine stays alive.
+    /// agent stays alive.
     Cancelled,
     /// A `Shutdown` arrived mid-flight; the caller must end the run loop.
     Shutdown,
 }
 
-/// How [`Engine::drive_turn`] resolved the in-flight turn task: it settled,
+/// How [`Agent::drive_turn`] resolved the in-flight turn task: it settled,
 /// the turn failed (the conversation could not be loaded or the agent
 /// errored), the user cancelled (Esc), the task panicked, or a `Shutdown`
 /// arrived. The caller records and saves the pair only on `Completed`; a
@@ -79,7 +79,7 @@ pub(super) enum TurnDisposition {
     ShutdownRequested,
 }
 
-/// Whether [`Engine::run_chat_turn`] wants the run loop to keep going or exit.
+/// Whether [`Agent::run_chat_turn`] wants the run loop to keep going or exit.
 pub(super) enum TurnFlow {
     /// Turn handled (completed, errored, or cancelled) — continue the run loop.
     Continue,
@@ -89,9 +89,9 @@ pub(super) enum TurnFlow {
 }
 
 /// Result of a history-maintenance run (shared by the manual `/compact` op and
-/// the after-turn auto trigger). The engine maps the capability's
+/// the after-turn auto trigger). The agent maps the capability's
 /// [`capabilities_core::HistoryMaintenanceOutcome`] plus its own
-/// cancel/shutdown control flow onto these. The maintainer, not the engine,
+/// cancel/shutdown control flow onto these. The maintainer, not the agent,
 /// writes any rewrite to session memory.
 pub(super) enum CompactOutcome {
     /// Compaction landed in session memory; history shrank from `before` to
@@ -100,7 +100,7 @@ pub(super) enum CompactOutcome {
     /// The maintainer declined to change history — below its auto-threshold,
     /// too short, or a genuine no-op. Not an error; history is untouched.
     Unchanged,
-    /// A `Cancel` arrived mid-compaction and the engine stopped waiting. The
+    /// A `Cancel` arrived mid-compaction and the agent stopped waiting. The
     /// store replaces a transcript atomically, so it holds either the old
     /// conversation or the whole rewrite.
     Cancelled,

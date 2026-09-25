@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "acp"
-description = "Agent Client Protocol (ACP) frontend for lulu — serves the engine to editors over stdio."
+description = "Agent Client Protocol (ACP) frontend for lulu: serves the agent to editors over stdio."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 futures = { workspace = true }
 agent-client-protocol = "1.2"
-engine = { path = "../engine" }
+agent = { path = "../agent" }
 model = { path = "../model" }
 config = { path = "../config" }
 capabilities-core = { path = "../capabilities-core" }

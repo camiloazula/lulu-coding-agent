@@ -1,7 +1,7 @@
-//! Engine event handler — extends the active block, finalises tool calls,
+//! Agent event handler — extends the active block, finalises tool calls,
 //! captures stats/errors/stalls.
 
-use engine::{EngineErrorSource, EngineEvent};
+use agent::{AgentErrorSource, AgentEvent};
 use serde_json::Value;
 
 use crate::app::App;
@@ -20,15 +20,15 @@ fn tool_status_from_result(result: &str) -> ToolStatus {
     }
 }
 
-pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
-    if app.turn.suppress_engine_events_until_session_cleared {
+pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
+    if app.turn.suppress_agent_events_until_session_cleared {
         match ev {
-            EngineEvent::SessionCleared => {
-                app.turn.suppress_engine_events_until_session_cleared = false;
+            AgentEvent::SessionCleared => {
+                app.turn.suppress_agent_events_until_session_cleared = false;
                 app.finish_stream();
                 app.session_id = None;
             }
-            EngineEvent::SlashCommandsUpdated { commands } => {
+            AgentEvent::SlashCommandsUpdated { commands } => {
                 app.settings.slash_commands = commands;
             }
             _ => {}
@@ -41,13 +41,13 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
         // one and open a fresh block of the correct kind. The boundary flush
         // is what makes earlier content visibly flow into scrollback as soon
         // as the model switches mode (e.g. thinking → text).
-        EngineEvent::TextDelta { data } => app.append_text(&data),
-        EngineEvent::ThinkingDelta { data } => app.append_thinking(&data),
+        AgentEvent::TextDelta { data } => app.append_text(&data),
+        AgentEvent::ThinkingDelta { data } => app.append_thinking(&data),
 
         // Tool calls are their own block — each gets its own scrollback row.
         // We don't try to group consecutive tools; they each flush as ToolEnd
         // fires, so the user sees tools land in real time.
-        EngineEvent::ToolStart {
+        AgentEvent::ToolStart {
             name,
             args,
             call_id,
@@ -63,7 +63,7 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
                 elapsed_ms: None,
             });
         }
-        EngineEvent::ToolEnd { call_id, result } => {
+        AgentEvent::ToolEnd { call_id, result } => {
             // Consume the per-call start instant BEFORE borrowing
             // `active_block` mutably below — otherwise the take() would
             // overlap the field borrow held by the `if let` bindings.
@@ -112,7 +112,7 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
         // same `Xs - ↑in ↓out tokens` shape as the end-of-turn stats
         // line. Providers that don't ship incremental usage simply
         // skip this and the counts stay 0 until `Done`.
-        EngineEvent::UsageUpdate {
+        AgentEvent::UsageUpdate {
             input_tokens,
             output_tokens,
         } => {
@@ -121,9 +121,9 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
         }
 
         // Model-output boundary: flush the answer and append stats immediately,
-        // but keep the engine busy state set until `TurnIdle` confirms trailing
+        // but keep the agent busy state set until `TurnIdle` confirms trailing
         // persistence/history maintenance has settled.
-        EngineEvent::Done {
+        AgentEvent::Done {
             input_tokens,
             output_tokens,
         } => {
@@ -142,16 +142,16 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
             app.turn.turn_output_done = true;
         }
 
-        EngineEvent::TurnIdle => {
+        AgentEvent::TurnIdle => {
             app.finish_stream();
         }
 
-        EngineEvent::Error { message, source } => {
+        AgentEvent::Error { message, source } => {
             app.flush_active();
             // A user-initiated cancel arrives on this channel too, but it's not
             // a failure: it closes the turn with the `✗ cancelled` footer, in
             // place of the stats row, rather than an error or a system note.
-            if source == EngineErrorSource::Cancel {
+            if source == AgentErrorSource::Cancel {
                 app.conversation.pending_blocks.push(TurnBlock::Cancelled);
             } else {
                 app.conversation
@@ -161,7 +161,7 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
             app.finish_stream();
         }
 
-        EngineEvent::Compacted { before, after } => {
+        AgentEvent::Compacted { before, after } => {
             app.flush_active();
             // Same outcome as a manual `/compact`, so the same row, with the
             // trigger in the value column.
@@ -173,28 +173,28 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
                 format!("Compacted: {before} -> {after} messages."),
             );
         }
-        EngineEvent::ContextUsage {
+        AgentEvent::ContextUsage {
             used_tokens,
             window_tokens,
         } => {
             app.turn.context_used_tokens = used_tokens;
             app.turn.context_window_tokens = window_tokens;
         }
-        EngineEvent::SlashCommandsUpdated { commands } => {
+        AgentEvent::SlashCommandsUpdated { commands } => {
             app.settings.slash_commands = commands;
             app.composer.palette_idx = 0;
         }
-        EngineEvent::SessionSaved { session_id } => {
+        AgentEvent::SessionSaved { session_id } => {
             app.session_id = Some(session_id);
         }
-        EngineEvent::SessionCleared => {
+        AgentEvent::SessionCleared => {
             app.session_id = None;
         }
 
         // Interactive approval request. Stash the prompt on App; the TUI
         // renders the y/n overlay and the key handler fires back an
-        // EngineOp::ApprovalResponse once the user answers.
-        EngineEvent::ApprovalRequest {
+        // AgentOp::ApprovalResponse once the user answers.
+        AgentEvent::ApprovalRequest {
             approval_id,
             tool_name,
             args,
@@ -211,17 +211,17 @@ pub(crate) async fn handle_engine_event(app: &mut App, ev: EngineEvent) {
     }
 }
 
-/// Settle the UI when the engine task exits without a terminal event. The run
+/// Settle the UI when the agent task exits without a terminal event. The run
 /// loop disables the closed receiver after calling this once, so the user sees
 /// one typed failure instead of an endless Working row (or a hot loop on
 /// `recv() -> None`).
-pub(crate) fn handle_engine_disconnect(app: &mut App) {
+pub(crate) fn handle_agent_disconnect(app: &mut App) {
     app.flush_active();
-    app.turn.suppress_engine_events_until_session_cleared = false;
+    app.turn.suppress_agent_events_until_session_cleared = false;
     app.turn.approval_prompt = None;
     app.turn.pending_user_msgs.clear();
     app.conversation.pending_blocks.push(TurnBlock::Error {
-        text: "The engine stopped unexpectedly. Exit and restart lulu.".to_string(),
+        text: "The agent stopped unexpectedly. Exit and restart lulu.".to_string(),
     });
     app.finish_stream();
 }
@@ -300,9 +300,9 @@ mod tests {
         app.start_stream();
         app.append_text("answer");
 
-        handle_engine_event(
+        handle_agent_event(
             &mut app,
-            EngineEvent::Done {
+            AgentEvent::Done {
                 input_tokens: 2,
                 output_tokens: 1,
             },
@@ -316,7 +316,7 @@ mod tests {
             Some(TurnBlock::Text { text }) if text == "answer"
         ));
 
-        handle_engine_event(&mut app, EngineEvent::TurnIdle).await;
+        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
         assert!(!app.turn.is_streaming);
         assert!(!app.turn.turn_output_done);
     }
@@ -325,46 +325,46 @@ mod tests {
     async fn clear_suppression_ignores_old_turn_events_until_session_cleared() {
         let mut app = test_app();
         app.start_stream();
-        app.turn.suppress_engine_events_until_session_cleared = true;
+        app.turn.suppress_agent_events_until_session_cleared = true;
 
-        handle_engine_event(
+        handle_agent_event(
             &mut app,
-            EngineEvent::TextDelta {
+            AgentEvent::TextDelta {
                 data: "old answer".to_string(),
             },
         )
         .await;
-        handle_engine_event(
+        handle_agent_event(
             &mut app,
-            EngineEvent::Done {
+            AgentEvent::Done {
                 input_tokens: 10,
                 output_tokens: 5,
             },
         )
         .await;
-        handle_engine_event(
+        handle_agent_event(
             &mut app,
-            EngineEvent::SessionSaved {
+            AgentEvent::SessionSaved {
                 session_id: "old-session".to_string(),
             },
         )
         .await;
 
-        assert!(app.turn.suppress_engine_events_until_session_cleared);
+        assert!(app.turn.suppress_agent_events_until_session_cleared);
         assert!(app.turn.is_streaming);
         assert!(app.conversation.active_block.is_none());
         assert!(app.conversation.pending_blocks.is_empty());
         assert!(app.session_id.is_none());
 
-        handle_engine_event(&mut app, EngineEvent::SessionCleared).await;
+        handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
 
-        assert!(!app.turn.suppress_engine_events_until_session_cleared);
+        assert!(!app.turn.suppress_agent_events_until_session_cleared);
         assert!(!app.turn.is_streaming);
         assert!(app.session_id.is_none());
     }
 
     #[test]
-    fn engine_disconnect_settles_stream_and_discards_unrunnable_queue() {
+    fn agent_disconnect_settles_stream_and_discards_unrunnable_queue() {
         let mut app = test_app();
         app.start_stream();
         app.append_text("partial answer");
@@ -375,7 +375,7 @@ mod tests {
                 images: Vec::new(),
             });
 
-        handle_engine_disconnect(&mut app);
+        handle_agent_disconnect(&mut app);
 
         assert!(!app.turn.is_streaming);
         assert!(app.turn.pending_user_msgs.is_empty());

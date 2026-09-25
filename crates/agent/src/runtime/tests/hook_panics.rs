@@ -59,7 +59,7 @@ async fn panicking_non_gate_hooks_are_isolated_turn_completes() {
         let seen = Arc::new(HookMutex::new(None));
         let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
         let agent = Arc::new(
-            Agent::<CapabilityContext, String>::builder()
+            Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(model))
                 .system_prompt("sys")
                 .tool(recording_tool(seen.clone()))
@@ -84,7 +84,7 @@ async fn panicking_before_turn_aborts_turn_before_model() {
     let model = ScriptedModel::new(vec![text_turn("should not reach")]);
     let calls = model.calls.clone();
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .capabilities(vec![Arc::new(PanickyCap { at: "before_turn" })])
@@ -122,7 +122,7 @@ async fn panicking_before_tool_denies_writable_tool() {
     ); // writable (not read_only)
     let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(writable)

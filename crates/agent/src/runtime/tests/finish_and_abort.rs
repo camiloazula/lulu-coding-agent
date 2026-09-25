@@ -10,7 +10,7 @@ async fn before_finish_retry_reinvokes_then_accepts() {
     let model = ScriptedModel::new(vec![text_turn("first"), text_turn("second")]);
     let calls = model.calls.clone();
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .capabilities(vec![cap])
@@ -50,7 +50,7 @@ async fn before_finish_retry_is_bounded() {
     ]);
     let calls = model.calls.clone();
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .capabilities(vec![cap])
@@ -88,7 +88,7 @@ async fn before_finish_retry_never_resends_empty_assistant_message() {
     let model = ScriptedModel::new(vec![empty_turn(), empty_turn(), empty_turn()]);
     let requests = model.requests.clone();
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .capabilities(vec![cap])
@@ -147,7 +147,7 @@ async fn after_turn_runs_on_abort() {
     let log = Arc::new(HookMutex::new(Vec::new()));
     let cap = Arc::new(RecordingCap::new(log.clone()));
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(HangingModel))
             .system_prompt("sys")
             .capabilities(vec![cap])
@@ -221,7 +221,7 @@ async fn run_with_events_waits_for_error_teardown_and_journal() {
     let session_id = "20260702-f13-error";
     let after_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(ScriptedModel::new(vec![text_turn(
                 "should not be called",
             )])))
@@ -298,7 +298,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
     let log = Arc::new(HookMutex::new(Vec::new()));
     let cap = Arc::new(RecordingCap::new(log.clone()));
     let agent = Arc::new(
-        Agent::<CapabilityContext, String>::builder()
+        Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(HangingModel))
             .system_prompt("sys")
             .capabilities(vec![cap])
