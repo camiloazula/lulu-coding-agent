@@ -1,0 +1,345 @@
+//! The bad-model suite (roadmap check 3): a scripted model plays the habits
+//! of a weak local model, and the harness has to hold with the real tools
+//! behind it. Every test runs the real `io` capability over a temporary
+//! workspace, with the real grounding and permission capabilities, so what
+//! is asserted is what a user of `lulu` would see, not what a fake tool
+//! returns.
+
+use super::*;
+use capability_io::LocalIo;
+use capability_permission::{set_mode, Mode, PermissionCapability};
+
+/// A temporary workspace holding `files`, and a context rooted in it.
+fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
+    let dir = tempfile::tempdir().expect("temp workspace");
+    for (name, body) in files {
+        std::fs::write(dir.path().join(name), body).expect("write fixture");
+    }
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = Arc::from("bad-model");
+    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    (dir, ctx)
+}
+
+/// A runner with the real local tools over `dir`, and the grounding and
+/// permission capabilities. Bash runs only when the test sets
+/// [`Mode::Bypass`]; the default mode defers it with nobody to ask.
+fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<CapabilityContext, String>> {
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let mut builder = Runner::<CapabilityContext, String>::builder()
+        .model_arc(Arc::new(model))
+        .system_prompt("sys")
+        .max_iterations(60);
+    for tool in io.tools() {
+        builder = builder.tool(tool);
+    }
+    Arc::new(
+        builder
+            .capabilities(vec![
+                Arc::new(io) as Arc<dyn Capability>,
+                capability_grounding::register(),
+                Arc::new(PermissionCapability),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    )
+}
+
+/// Every tool result body in `messages`, in order.
+fn tool_results(messages: &[Message]) -> Vec<String> {
+    messages
+        .iter()
+        .flat_map(|m| &m.parts)
+        .filter_map(|part| match part {
+            Part::ToolResult { content, .. } => Some(content.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn repeated(body: &str) -> bool {
+    body.contains("repeated tool call")
+}
+
+fn read_args(path: &str) -> String {
+    serde_json::json!({ "path": path }).to_string()
+}
+
+#[tokio::test]
+async fn whitespace_varied_reads_run_once() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let variants = [
+        r#"{"path":"notes.md"}"#,
+        r#"{ "path" : "notes.md" }"#,
+        "{\n  \"path\":\t\"notes.md\"\n}",
+    ];
+    let mut turns: Vec<_> = variants
+        .iter()
+        .enumerate()
+        .map(|(i, args)| call_turn(&format!("r{i}"), "read", args))
+        .collect();
+    turns.push(text_turn("notes.md says alpha-marker."));
+
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3);
+    assert!(results[0].contains("alpha-marker"), "{}", results[0]);
+    assert!(results[1..].iter().all(|r| repeated(r)), "{results:?}");
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+}
+
+#[tokio::test]
+async fn whitespace_varied_shell_reads_run_once() {
+    let _mode = MODE_LOCK.lock().await;
+    set_mode(Mode::Bypass);
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let variants = [
+        r#"{"command":"cat notes.md"}"#,
+        r#"{ "command": "cat notes.md" }"#,
+        "{\n  \"command\" : \"cat notes.md\"\n}",
+    ];
+    let mut turns: Vec<_> = variants
+        .iter()
+        .enumerate()
+        .map(|(i, args)| call_turn(&format!("b{i}"), "bash", args))
+        .collect();
+    turns.push(text_turn("done"));
+
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "show notes.md", &[])
+        .await
+        .expect("the run ends");
+    set_mode(Mode::Default);
+
+    // A `cat` changes nothing, so it must not reset the repeat guard the
+    // way a real write does.
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3);
+    assert!(results[0].contains("alpha-marker"), "{}", results[0]);
+    assert!(results[1..].iter().all(|r| repeated(r)), "{results:?}");
+}
+
+#[tokio::test]
+async fn an_xml_tool_call_in_text_runs_as_a_real_call() {
+    let dialects = [
+        "<function=read>\n<parameter=path>\nnotes.md\n</parameter>\n</function>",
+        r#"<tool_call>{"name": "read", "arguments": {"path": "notes.md"}}</tool_call>"#,
+    ];
+    for dialect in dialects {
+        let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+        let model =
+            ScriptedModel::new(vec![text_turn(dialect), text_turn("It says alpha-marker.")]);
+        let requests = model.requests.clone();
+
+        let result = runner(model, &dir)
+            .run(ctx, "what is in notes.md?", &[])
+            .await
+            .expect("the run ends");
+
+        let results = tool_results(&result.new_messages);
+        assert_eq!(results.len(), 1, "{dialect}");
+        assert!(
+            results[0].contains("alpha-marker"),
+            "{dialect}: {results:?}"
+        );
+        assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
+        assert_eq!(requests.lock().unwrap().len(), 2, "{dialect}");
+    }
+}
+
+#[tokio::test]
+async fn a_fenced_tool_call_in_text_runs_as_a_real_call() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let fenced = "I will read the file.\n```json\n{\"name\": \"read\", \"arguments\": {\"path\": \"notes.md\"}}\n```";
+    let model = ScriptedModel::new(vec![text_turn(fenced), text_turn("It says alpha-marker.")]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 1);
+    assert!(results[0].contains("alpha-marker"), "{results:?}");
+    assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
+}
+
+#[tokio::test]
+async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
+    let _mode = MODE_LOCK.lock().await;
+    set_mode(Mode::Bypass);
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let edit = serde_json::json!({
+        "path": "notes.md",
+        "old_str": "alpha-marker",
+        "new_str": "beta-marker",
+    })
+    .to_string();
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", r#"{"command":"cat notes.md"}"#),
+        call_turn("e1", "edit", &edit),
+        text_turn("I could not change it."),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "change alpha to beta in notes.md", &[])
+        .await
+        .expect("the run ends");
+    set_mode(Mode::Default);
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 2);
+    // The shell read ran, and its result points at the right tool.
+    assert!(results[0].contains("alpha-marker"), "{}", results[0]);
+    assert!(results[0].contains("Use `read`"), "{}", results[0]);
+    // Seeing the file through `cat` is not reading it: the edit is refused
+    // and the file is untouched.
+    assert!(results[1].contains("error"), "{}", results[1]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.md")).expect("fixture"),
+        "alpha-marker\n"
+    );
+}
+
+#[tokio::test]
+async fn a_claimed_count_that_contradicts_the_search_is_sent_back() {
+    let (dir, ctx) = workspace(&[
+        ("a.rs", "let needle = 1;\nlet other = 2;\n"),
+        ("b.rs", "fn needle() {}\n// needle again\n"),
+    ]);
+    let model = ScriptedModel::new(vec![
+        call_turn("s1", "text_search", r#"{"pattern":"needle"}"#),
+        text_turn("I found 12 matches of `needle` in the workspace."),
+        text_turn("I found 3 matches of `needle` in the workspace."),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "how often does needle appear?", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output("I found 3 matches of `needle` in the workspace.".into())
+    );
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    let retry = requests[2]
+        .messages
+        .last()
+        .map(Message::text_content)
+        .unwrap_or_default();
+    assert!(retry.contains("claims 12"), "{retry}");
+    assert!(retry.contains("found 3 hit(s)"), "{retry}");
+}
+
+/// Thirty distinct reads, then an answer: the model the nudge does not stop.
+#[tokio::test]
+async fn thirty_gathering_calls_end_in_an_answer() {
+    let files: Vec<(String, String)> = (0..30)
+        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
+        .collect();
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, body)| (name.as_str(), body.as_str()))
+        .collect();
+    let (dir, ctx) = workspace(&refs);
+    let mut turns: Vec<_> = (0..30)
+        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
+        .collect();
+    turns.push(text_turn("Here is what I found."));
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "summarise every file", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("Here is what I found.".into()));
+    let budget = GATHERING_BUDGET as usize;
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 30);
+    for (i, body) in results.iter().enumerate() {
+        if i < budget {
+            assert!(body.contains(&format!("content-{i}")), "call {i}: {body}");
+        } else {
+            assert!(body.contains("gathering budget spent"), "call {i}: {body}");
+        }
+    }
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 31);
+    let offers_read = |request: &CompletionRequest| request.tools.iter().any(|t| t.name == "read");
+    // Request `i` precedes call `i`: the budget is spent once `budget` reads
+    // have run, and from then on no request offers a gathering tool.
+    assert!(requests[..budget].iter().all(offers_read));
+    assert!(!requests[budget..].iter().any(offers_read));
+    assert!(requests[budget..]
+        .iter()
+        .all(|r| r.tools.iter().any(|t| t.name == "edit")));
+    let nudges = requests
+        .last()
+        .expect("a request")
+        .messages
+        .iter()
+        .filter(|m| m.text_content().contains("Stop gathering now"))
+        .count();
+    assert_eq!(nudges, 1, "the convergence nudge still fires once");
+}
+
+/// A write starts the budget over: a multi-file change reads before each
+/// edit, and must not run out of reads.
+#[tokio::test]
+async fn a_write_restores_the_gathering_budget() {
+    let _mode = MODE_LOCK.lock().await;
+    set_mode(Mode::Bypass);
+    let budget = GATHERING_BUDGET as usize;
+    let files: Vec<(String, String)> = (0..=budget)
+        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
+        .collect();
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, body)| (name.as_str(), body.as_str()))
+        .collect();
+    let (dir, ctx) = workspace(&refs);
+    let mut turns: Vec<_> = (0..budget)
+        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
+        .collect();
+    turns.push(call_turn(
+        "w1",
+        "write",
+        r#"{"path":"summary.md","content":"so far\n"}"#,
+    ));
+    turns.push(call_turn(
+        "r-last",
+        "read",
+        &read_args(&format!("f{budget}.md")),
+    ));
+    turns.push(text_turn("done"));
+
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "summarise every file", &[])
+        .await
+        .expect("the run ends");
+    set_mode(Mode::Default);
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), budget + 2);
+    assert!(
+        dir.path().join("summary.md").exists(),
+        "the write ran: {}",
+        results[budget]
+    );
+    let last = results.last().expect("the read after the write");
+    assert!(last.contains(&format!("content-{budget}")), "{last}");
+    assert_eq!(result.end, RunEnd::Output("done".into()));
+}

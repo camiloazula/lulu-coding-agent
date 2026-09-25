@@ -75,7 +75,7 @@ use ledger::Ledger;
 #[cfg(test)]
 use capabilities_core::{spill, CapabilityContext, OutputVerdict};
 #[cfg(test)]
-use claims::{claims_code_change, claims_success, is_verify_command};
+use claims::{claimed_counts, claims_code_change, claims_success, claims_zero, is_verify_command};
 #[cfg(test)]
 use ledger::Observation;
 #[cfg(test)]

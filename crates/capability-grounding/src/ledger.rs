@@ -17,9 +17,18 @@ pub(super) struct Observation {
     /// Captured diagnostic (key error lines / stdout tail), for `bash` only —
     /// what R6 re-injects verbatim.
     pub(super) diagnostic: Option<String>,
-    /// Hit count, for `text_search`/`ast_search` only — what R10 checks a "0
-    /// found" claim against.
-    pub(super) hits: Option<usize>,
+    /// Hit count, for `text_search`/`ast_search` only — what R10 checks a
+    /// count claim against.
+    pub(super) hits: Option<SearchHits>,
+}
+
+/// What one search found: its hit count, and whether that count is the total.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SearchHits {
+    pub(super) count: usize,
+    /// `false` when the search stopped at its hit limit, or its result does
+    /// not say: `count` is then only a floor, so a larger claim may be true.
+    pub(super) complete: bool,
 }
 
 /// Per-run accumulation of observed facts. Written in `after_tool` (via
@@ -138,18 +147,17 @@ impl Ledger {
         self.last_verify.as_ref()
     }
 
-    /// `(pattern, hit count)` for every `text_search`/`ast_search` call this run
-    /// that found at least one hit — what R10 checks a "0 found" claim against.
+    /// `(pattern, hits)` for every `text_search`/`ast_search` call this run
+    /// that reported a count — what R10 checks a count claim against.
     /// A plain scan (not incrementally maintained like `last_verify`): searches
     /// are rare per turn, so there's no hot-path cost to justify the extra
     /// bookkeeping the bash-exit fields carry.
-    pub(super) fn nonzero_searches(&self) -> impl Iterator<Item = (&str, usize)> {
+    pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits)> {
         self.observations.iter().filter_map(|o| {
             if !ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::is_search) {
                 return None;
             }
-            let hits = o.hits?;
-            (hits > 0).then(|| (o.target.as_deref().unwrap_or(""), hits))
+            Some((o.target.as_deref().unwrap_or(""), o.hits?))
         })
     }
 }

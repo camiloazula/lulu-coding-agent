@@ -106,14 +106,81 @@ pub(super) fn claims_success(lower: &str) -> bool {
 
 /// Whether `sentence` asserts a zero/none count — the R10 trigger, checked
 /// per-sentence against a search pattern that actually found hits this turn.
+/// The `0` must start a number: "10 matches" is not a zero claim.
 pub(super) fn claims_zero(sentence: &str) -> bool {
     const ZERO_PHRASES: &[&str] = &[
-        "0 ",
         "zero ",
         "not found",
         "none found",
         "does not exist",
         "doesn't exist",
     ];
-    ZERO_PHRASES.iter().any(|p| sentence.contains(p))
+    let bare_zero = sentence
+        .match_indices("0 ")
+        .any(|(at, _)| !sentence[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '.'));
+    bare_zero || ZERO_PHRASES.iter().any(|p| sentence.contains(p))
+}
+
+/// The counts `sentence` claims for `pattern`: every whole number followed
+/// by a count noun ("12 matches", "appears 4 times") or by the pattern itself
+/// ("5 `unwrap(` calls"). Both arguments are lowercase. A number that names a
+/// position rather than a count ("line 12 matches", "the first 3 hits") is
+/// not a claim.
+pub(super) fn claimed_counts(sentence: &str, pattern: &str) -> Vec<usize> {
+    const COUNT_NOUNS: &[&str] = &[
+        "match",
+        "matches",
+        "hit",
+        "hits",
+        "occurrence",
+        "occurrences",
+        "instance",
+        "instances",
+        "result",
+        "results",
+        "usage",
+        "usages",
+        "reference",
+        "references",
+        "time",
+        "times",
+    ];
+    const POSITION_WORDS: &[&str] = &["line", "lines", "first", "top", "last", "page"];
+    let bytes = sentence.as_bytes();
+    let mut counts = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !bytes[at].is_ascii_digit() {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && bytes[at].is_ascii_digit() {
+            at += 1;
+        }
+        let before = &sentence[..start];
+        let glued = before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+        let next = sentence[at..].chars().next();
+        let ends_number = next.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'));
+        let positional = before
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|word| POSITION_WORDS.contains(&word));
+        if glued || !ends_number || positional {
+            continue;
+        }
+        let Ok(number) = sentence[start..at].parse::<usize>() else {
+            continue;
+        };
+        let rest = sentence[at..]
+            .trim_start()
+            .trim_start_matches(['`', '"', '\'']);
+        let noun: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
+        if (!pattern.is_empty() && rest.starts_with(pattern))
+            || COUNT_NOUNS.contains(&noun.as_str())
+        {
+            counts.push(number);
+        }
+    }
+    counts
 }

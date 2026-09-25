@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
-use capabilities_core::{history, RequestEdit};
+use capabilities_core::{history, RequestEdit, ToolIdentity};
 use model::{CompletionRequest, ToolChoice, ToolDef, Usage};
 
 use super::request::{
@@ -37,6 +37,7 @@ where
         tool_defs_tokens: usize,
         work_ledger: &WorkLedger,
         next_tool_choice: &mut ToolChoice,
+        gathering_spent: bool,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
         let budget_ladder = capabilities_core::budget::effective_ladder(self.model.as_ref());
@@ -120,6 +121,16 @@ where
                 fold_system_suffix(&mut req_messages, &system_suffix);
             }
         }
+        // A spent gathering budget takes the read/search tools off the
+        // request: a weak model is not offered what it may no longer use.
+        // Applied after the capabilities' edits, so none can restore them.
+        // `bash` stays: it also runs builds and tests, and its inspection
+        // calls are refused at dispatch.
+        if gathering_spent {
+            req_tools.retain(|tool| {
+                !ToolIdentity::parse(tool.name.as_str()).is_some_and(ToolIdentity::is_gathering)
+            });
+        }
 
         match validate_and_repair_request_working_copy(&mut req_messages) {
             Ok(repair) if repair.changed() => {
@@ -196,7 +207,12 @@ where
             max_tokens: None,
             // `Required` for one request after an empty terminal turn, else
             // `Auto`. `take` resets to `Auto` so the force never persists.
-            tool_choice: std::mem::take(next_tool_choice),
+            // Never forced once the gathering budget is spent: the tools
+            // left are writes, and the answer is the step the model owes.
+            tool_choice: match std::mem::take(next_tool_choice) {
+                ToolChoice::Required if gathering_spent => ToolChoice::Auto,
+                choice => choice,
+            },
         })
     }
 }

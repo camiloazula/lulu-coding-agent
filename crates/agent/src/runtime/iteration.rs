@@ -58,6 +58,7 @@ where
                 tool_defs_tokens,
                 &state.work_ledger,
                 &mut state.next_tool_choice,
+                state.gathering.budget_spent(),
                 tx,
             )
             .await

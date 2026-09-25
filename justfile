@@ -40,6 +40,11 @@ coverage:
 debt:
     cargo clippy --workspace --all-targets --all-features 2>&1 | grep -c '^warning:' || true
 
+# Ask the configured model the memory-management question on this repository
+# and check the answer (roadmap check 7). Manual: it needs a model.
+dogfood runs="1":
+    scripts/dogfood/run.sh {{runs}}
+
 # Regenerate the README visuals (docs/tour.gif, docs/screenshots/*.png) from a
 # scripted headless session — see crates/cli/src/tui/screenshots/mod.rs.
 # The tests are `#[ignore]`d, so a plain `just test` never writes to docs/.

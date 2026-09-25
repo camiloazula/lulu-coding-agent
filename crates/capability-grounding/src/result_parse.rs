@@ -1,6 +1,7 @@
 use capabilities_core::{ToolCode, ToolResponse};
 use serde_json::Value;
 
+use super::ledger::SearchHits;
 use super::{truncate, MAX_DIAGNOSTIC_LEN};
 
 /// Whether a tool-result envelope reports success. Two failure shapes exist: the
@@ -57,13 +58,14 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
 }
 
 /// Pull the hit count from a `text_search`/`ast_search` result envelope's
-/// `data.count` — what R10 checks a "0 found" claim against.
-pub(super) fn parse_search_hits(result: &str) -> Option<usize> {
-    parse_tool_response(result)?
-        .data?
-        .get("count")?
-        .as_u64()
-        .map(|n| n as usize)
+/// `data.count` — what R10 checks a count claim against. The count is
+/// complete only when the result says `truncated: false`; a result that
+/// stopped at its limit, or does not say, gives only a floor.
+pub(super) fn parse_search_hits(result: &str) -> Option<SearchHits> {
+    let data = parse_tool_response(result)?.data?;
+    let count = data.get("count")?.as_u64()? as usize;
+    let complete = data.get("truncated").and_then(Value::as_bool) == Some(false);
+    Some(SearchHits { count, complete })
 }
 
 fn parse_tool_response(result: &str) -> Option<ToolResponse<Value>> {

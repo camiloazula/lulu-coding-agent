@@ -172,6 +172,11 @@ fn text_turn(text: &str) -> Vec<StreamEvent> {
 
 type HookMutex<T> = Mutex<T>;
 
+/// The permission mode is process-global; every test that runs the real
+/// permission capability holds this lock and leaves the mode at `Default`,
+/// so a test that switches modes cannot leak into another.
+static MODE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn recording_tool(seen: Arc<HookMutex<Option<serde_json::Value>>>) -> Tool<CapabilityContext> {
     Tool::from_def(
         ToolDef::new(
@@ -305,6 +310,7 @@ impl Capability for RecordingCap {
 }
 
 mod auxiliary_model;
+mod bad_model;
 mod deferred_approvals;
 mod dispatch_order;
 mod finish_and_abort;

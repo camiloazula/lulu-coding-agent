@@ -234,6 +234,16 @@ const PROACTIVE_KEEP_RECENT: usize = 3;
 /// a slow local model.
 const CONVERGENCE_NUDGE_THRESHOLD: u32 = 8;
 
+/// How many gathering calls may run between two successful writes before
+/// gathering stops: a later gathering call gets a "budget spent" error
+/// instead of running, and requests stop offering the gathering tools, so
+/// the only way forward is an answer or a write. The convergence nudge only
+/// asks; a weak model that ignores it would otherwise gather until the
+/// iteration cap. Three times the nudge threshold, so a model that heeds the
+/// nudge never meets it. A successful write starts the count over, since a
+/// multi-file change legitimately reads before each edit.
+const GATHERING_BUDGET: u32 = 3 * CONVERGENCE_NUDGE_THRESHOLD;
+
 /// Whether the call `name(args)` gathers context, for convergence accounting:
 /// a read/search-type tool, or a `bash` call that only inspects files (`cat`,
 /// `grep`, `ls`, …) — the shell route a weak model takes around

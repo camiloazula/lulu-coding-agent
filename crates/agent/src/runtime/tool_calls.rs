@@ -10,12 +10,12 @@ use capabilities_core::history;
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
 use super::capability_set::GateOutcome;
-use super::run_state::RunState;
+use super::run_state::{Gathering, RunState};
 use super::tool_dispatch::{error_result, Dispatch};
 use super::turn_history::TurnHistory;
 use super::work_ledger::WorkLedger;
 use super::{
-    is_gathering_call, AgentError, RunEvent, Runner, CONVERGENCE_NUDGE_THRESHOLD,
+    is_gathering_call, AgentError, RunEvent, Runner, CONVERGENCE_NUDGE_THRESHOLD, GATHERING_BUDGET,
     REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT,
     REPEATED_TOOL_CALL_LIMIT,
 };
@@ -43,8 +43,9 @@ where
     /// `(call_id, result_body)` pairs the loop appends as the tool-results user
     /// message. Owns the two dedup guards (the repeated-call signature guard and
     /// the redundant-result body guard), the work-ledger record, and the
-    /// convergence-nudge accounting. The malformed-args and repeated-call paths
-    /// emit a synthetic error and skip dispatch; everything else runs through
+    /// gathering accounting (convergence nudge and budget). The malformed-args,
+    /// spent-budget, and repeated-call paths emit a synthetic error and skip
+    /// dispatch; everything else runs through
     /// [`dispatch_tool_call`] under a `tool.call` span parented at `iter_span`.
     ///
     /// `decisions` are the caller's answers in a resumed run, keyed by call
@@ -76,7 +77,7 @@ where
         call_counts: &mut HashMap<String, u32>,
         result_seen: &mut HashMap<u64, (String, u32)>,
         work_ledger: &mut WorkLedger,
-        gathering_calls: &mut u32,
+        gathering: &mut Gathering,
         run_id: &str,
         decisions: &HashMap<String, Decision>,
     ) -> ToolBatch {
@@ -162,7 +163,30 @@ where
             let call_sig = format!("{name}\u{0}{args}");
             // Decided here, while `args` is still whole (dispatch takes it
             // `&mut` and may edit it), and applied after the dispatch below.
-            let gathering = is_gathering_call(name, &args);
+            let gathers = is_gathering_call(name, &args);
+
+            // Gathering budget: past it, no more reading until a write.
+            // Not a refusal for the streak below: the model is not stuck on
+            // one call, it has simply run out of room to gather.
+            if gathers && gathering.budget_spent() {
+                let err_result = error_result(format!(
+                    "gathering budget spent: {GATHERING_BUDGET} read/search calls have \
+                     run since the last change, and no more will run. Answer now with \
+                     what you have gathered, or make the change you have been \
+                     preparing."
+                ));
+                self.emit_synthetic_error(
+                    tx,
+                    &mut tool_results,
+                    id,
+                    name,
+                    args.clone(),
+                    err_result,
+                )
+                .await;
+                continue;
+            }
+
             let seen = call_counts.entry(call_sig).or_insert(0);
             *seen += 1;
             if *seen >= REPEATED_TOOL_CALL_LIMIT {
@@ -233,13 +257,16 @@ where
             // A writable tool that succeeded changed the world: the same
             // `cargo test`, the same `read`, can legitimately return something
             // new now. Every guard below assumes a static world, so they are
-            // reset once this batch is done (see the end of the loop).
+            // reset once this batch is done (see the end of the loop). A
+            // `bash` call that only inspects (`cat`, `grep`, `ls`) is writable
+            // by its tool but changes nothing; counting it would let a model
+            // re-run the same `cat` forever.
             let read_only = self
                 .tools
                 .iter()
                 .find(|t| t.def.name.as_str() == name)
                 .is_some_and(|t| t.read_only);
-            if !read_only && super::work_ledger::envelope_summary(&result).is_some() {
+            if !read_only && !gathers && super::work_ledger::envelope_summary(&result).is_some() {
                 world_changed = true;
             }
 
@@ -287,16 +314,18 @@ where
 
             tool_results.push((id.clone(), body));
 
-            // Count gathering work for the convergence nudge (Fix B). Only
-            // reached for a call that was actually dispatched (the
-            // malformed-args and repeated-call short-circuits `continue`
-            // before here), so this reflects real read/search volume.
-            if gathering {
-                *gathering_calls += 1;
+            // Count gathering work for the convergence nudge (Fix B) and the
+            // gathering budget. Only reached for a call that was actually
+            // dispatched (the malformed-args, budget, and repeated-call
+            // short-circuits `continue` before here), so this reflects real
+            // read/search volume.
+            if gathers {
+                gathering.record();
             }
         }
 
         if world_changed {
+            gathering.since_write = 0;
             call_counts.clear();
             result_seen.clear();
             work_ledger.clear();
@@ -392,7 +421,7 @@ where
         // is output-mechanism-neutral ("finish your task", not "write your
         // answer") so the agent that must finish via `_return_output` isn't
         // pushed into a prose-only turn.
-        if !state.convergence_nudged && state.gathering_calls >= CONVERGENCE_NUDGE_THRESHOLD {
+        if !state.convergence_nudged && state.gathering.total >= CONVERGENCE_NUDGE_THRESHOLD {
             state.convergence_nudged = true;
             history.push(Message::user(
                 "You have already gathered a lot of context with read/search \
