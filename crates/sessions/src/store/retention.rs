@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use super::{is_valid_session_id, RemovedTranscript, SessionLocation};
 
@@ -60,21 +60,55 @@ pub(super) async fn scan_sessions_by_mtime(dir: &Path) -> Vec<(PathBuf, SystemTi
     files
 }
 
+/// A `.<id>.reserve` claim sidecar older than this belongs to a process that
+/// died before publishing or dropping its claim. A live claim is released at
+/// its first save, so it never lives this long in practice.
+const STALE_RESERVATION_AGE: Duration = Duration::from_hours(24);
+
+/// Whether `name` is a claim sidecar, `.<id>.reserve`.
+fn is_reservation_sidecar(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_suffix(".reserve"))
+        .is_some_and(is_valid_session_id)
+}
+
+/// Remove a claim sidecar left behind by a crashed process: a regular file
+/// last touched more than [`STALE_RESERVATION_AGE`] ago. Best-effort.
+async fn remove_if_stale_reservation(entry: &tokio::fs::DirEntry) {
+    let Ok(metadata) = tokio::fs::symlink_metadata(entry.path()).await else {
+        return;
+    };
+    let stale = metadata.is_file()
+        && metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > STALE_RESERVATION_AGE);
+    if stale {
+        let _ = tokio::fs::remove_file(entry.path()).await;
+    }
+}
+
 /// Best-effort: keep only the newest [`MAX_SESSIONS`] session files and report
-/// the ones removed. Errors (unreadable dir, racing deletes) are skipped —
-/// pruning must never fail a save.
+/// the ones removed, and sweep stale claim sidecars. Errors (unreadable dir,
+/// racing deletes) are skipped — pruning must never fail a save.
 pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
     // Cheap gate first: count `.json` entries WITHOUT stat-ing each for mtime or
     // sorting. Pruning only happens past MAX_SESSIONS, so on the common path
     // (every save under the cap) this skips the per-file `metadata()` stat storm
-    // and the sort that `scan_sessions_by_mtime` performs.
+    // and the sort that `scan_sessions_by_mtime` performs. Only the few claim
+    // sidecars are stat-ed, for their age.
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return Vec::new();
     };
     let mut count = 0usize;
     while let Ok(Some(entry)) = entries.next_entry().await {
-        if entry.file_name().to_string_lossy().ends_with(".json") {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".json") {
             count += 1;
+        } else if is_reservation_sidecar(&name) {
+            remove_if_stale_reservation(&entry).await;
         }
     }
     if count <= MAX_SESSIONS {

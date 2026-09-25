@@ -64,6 +64,21 @@ impl App {
             })
     }
 
+    /// Whether the agent may still load or save the active session: a turn
+    /// is streaming, or a session-scoped reply (load, compaction, context
+    /// report) is outstanding. Deleting the session now would be undone.
+    pub(crate) fn session_in_use(&self) -> bool {
+        self.turn.is_streaming
+            || self.pending_reply.pending.is_some_and(|pending| {
+                matches!(
+                    pending.kind,
+                    PendingAgentReplyKind::SessionLoad
+                        | PendingAgentReplyKind::Compact
+                        | PendingAgentReplyKind::ContextReport
+                )
+            })
+    }
+
     pub(crate) fn abandon_agent_reply_wait(&mut self) -> Option<PendingAgentReplyKind> {
         let pending = self.pending_reply.pending.as_mut()?;
         pending.abandoned = true;

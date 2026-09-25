@@ -61,8 +61,9 @@
 //! looks exactly like an `MLflow` rejection. `127.0.0.1` forces IPv4 and
 //! reaches the real server.
 
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result};
 use config::{Config, LoggerSettings, TelemetrySettings};
@@ -96,6 +97,9 @@ static OTEL_RELOAD: OnceLock<ReloadHandle> = OnceLock::new();
 /// The currently-installed tracer provider, kept so it can be shut down
 /// (flushed) when the endpoint changes or the process exits.
 static OTEL_PROVIDER: Mutex<Option<SdkTracerProvider>> = Mutex::new(None);
+/// The log retention the file appender reads at each rollover (updated on
+/// `/logger` changes).
+static LOG_RETENTION_DAYS: OnceLock<Arc<AtomicU32>> = OnceLock::new();
 /// Directory holding the rolling log file: `~/.lulu/logs`.
 fn log_dir() -> PathBuf {
     std::env::home_dir()
@@ -117,18 +121,29 @@ const LOG_FILE_PREFIX: &str = "lulu.log";
 /// `0600` mode is applied at creation rather than fixed up afterwards. Runs
 /// on the `non_blocking` worker thread, so the per-write day check is off the
 /// hot path.
+///
+/// Files older than the retention window (`logger.retention_days`, read live
+/// from `retention` so `/logger` changes apply without a restart) are deleted
+/// when the appender is created and at every day rollover.
 struct PrivateDailyAppender {
     dir: PathBuf,
     day: String,
     file: Option<std::fs::File>,
+    retention: Arc<AtomicU32>,
 }
 
 impl PrivateDailyAppender {
-    fn new(dir: PathBuf) -> Self {
+    fn new(dir: PathBuf, retention: Arc<AtomicU32>) -> Self {
+        prune_old_logs(
+            &dir,
+            chrono::Utc::now().date_naive(),
+            retention.load(Ordering::Relaxed),
+        );
         Self {
             dir,
             day: String::new(),
             file: None,
+            retention,
         }
     }
 
@@ -144,6 +159,15 @@ impl PrivateDailyAppender {
         let file = match self.file.take() {
             Some(file) if self.day == day => file,
             _ => {
+                // A new day (not the first open, which `new` already pruned
+                // for): the oldest file has aged out of the window.
+                if !self.day.is_empty() && self.day != day {
+                    prune_old_logs(
+                        &self.dir,
+                        chrono::Utc::now().date_naive(),
+                        self.retention.load(Ordering::Relaxed),
+                    );
+                }
                 let path = self.dir.join(format!("{LOG_FILE_PREFIX}.{day}"));
                 let file = secure_storage::open_private_append(&path)?;
                 self.day = day;
@@ -151,6 +175,42 @@ impl PrivateDailyAppender {
             }
         };
         Ok(self.file.insert(file))
+    }
+}
+
+/// Delete the daily log files in `dir` dated more than `retention_days`
+/// before `today`; `0` keeps everything. Only regular files named
+/// `lulu.log.YYYY-MM-DD` are touched: symlinks, directories, and any other
+/// name are left alone. Best-effort: a file that cannot be removed is
+/// skipped.
+fn prune_old_logs(dir: &Path, today: chrono::NaiveDate, retention_days: u32) {
+    if retention_days == 0 {
+        return;
+    }
+    let Some(cutoff) = today.checked_sub_days(chrono::Days::new(u64::from(retention_days))) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        // `DirEntry::file_type` does not follow symlinks.
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(date) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(LOG_FILE_PREFIX))
+            .and_then(|rest| rest.strip_prefix('.'))
+            .filter(|date| date.len() == "YYYY-MM-DD".len())
+            .and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+        else {
+            continue;
+        };
+        if date < cutoff {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -223,7 +283,12 @@ pub fn init(cfg: &Config) -> Result<TelemetryGuard> {
     secure_storage::ensure_private_dir(&dir)
         .with_context(|| format!("creating log dir {}", dir.display()))?;
 
-    let (writer, file_guard) = tracing_appender::non_blocking(PrivateDailyAppender::new(dir));
+    let retention = LOG_RETENTION_DAYS
+        .get_or_init(|| Arc::new(AtomicU32::new(cfg.logger.retention_days())))
+        .clone();
+    retention.store(cfg.logger.retention_days(), Ordering::Relaxed);
+    let (writer, file_guard) =
+        tracing_appender::non_blocking(PrivateDailyAppender::new(dir, retention));
 
     let file_layer = build_file_layer(writer);
     let (otel_layer, provider) = build_otel_layer(&cfg.telemetry)?;
@@ -259,6 +324,9 @@ pub fn init(cfg: &Config) -> Result<TelemetryGuard> {
 /// `/logger` slash command after it writes the config. No-op if [`init`]
 /// hasn't run.
 pub fn apply_logger(settings: &LoggerSettings) {
+    if let Some(retention) = LOG_RETENTION_DAYS.get() {
+        retention.store(settings.retention_days(), Ordering::Relaxed);
+    }
     let Some(handle) = FILE_FILTER_RELOAD.get() else {
         return;
     };
@@ -380,10 +448,104 @@ mod tests {
     use super::*;
     use config::{LoggerSettings, TelemetrySettings};
 
+    fn appender_in(dir: &Path) -> PrivateDailyAppender {
+        PrivateDailyAppender::new(dir.to_path_buf(), Arc::new(AtomicU32::new(14)))
+    }
+
+    /// Seed `dir` with dated log files, an unrelated file, and look-alikes
+    /// that are not regular dated files; returns the names of the dated ones
+    /// as `(days before today, name)`.
+    fn seed_logs(dir: &Path, today: chrono::NaiveDate) -> Vec<(u64, String)> {
+        let dated: Vec<(u64, String)> = [0, 1, 14, 15, 40]
+            .into_iter()
+            .map(|age| {
+                let day = today - chrono::Days::new(age);
+                (age, format!("{LOG_FILE_PREFIX}.{}", day.format("%Y-%m-%d")))
+            })
+            .collect();
+        for (_, name) in &dated {
+            std::fs::write(dir.join(name), "{}\n").unwrap();
+        }
+        std::fs::write(dir.join("notes.txt"), "keep").unwrap();
+        std::fs::write(
+            dir.join(format!("{LOG_FILE_PREFIX}.2001-01-01.bak")),
+            "keep",
+        )
+        .unwrap();
+        std::fs::write(dir.join(format!("{LOG_FILE_PREFIX}.not-a-date")), "keep").unwrap();
+        std::fs::create_dir(dir.join(format!("{LOG_FILE_PREFIX}.2001-01-02"))).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            dir.join("notes.txt"),
+            dir.join(format!("{LOG_FILE_PREFIX}.2001-01-03")),
+        )
+        .unwrap();
+        dated
+    }
+
+    fn names_in(dir: &Path) -> std::collections::BTreeSet<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn pruning_removes_only_dated_log_files_past_retention() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 25).unwrap();
+        let dated = seed_logs(dir.path(), today);
+        let before = names_in(dir.path());
+
+        prune_old_logs(dir.path(), today, 14);
+
+        let after = names_in(dir.path());
+        for (age, name) in &dated {
+            assert_eq!(after.contains(name), *age <= 14, "{name} ({age} days old)");
+        }
+        let removed: Vec<_> = before.difference(&after).collect();
+        assert_eq!(
+            removed.len(),
+            2,
+            "only the 15- and 40-day files: {removed:?}"
+        );
+    }
+
+    #[test]
+    fn zero_retention_keeps_every_log_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 25).unwrap();
+        seed_logs(dir.path(), today);
+        let before = names_in(dir.path());
+
+        prune_old_logs(dir.path(), today, 0);
+
+        assert_eq!(names_in(dir.path()), before);
+    }
+
+    #[test]
+    fn a_new_appender_prunes_with_the_live_retention() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let today = chrono::Utc::now().date_naive();
+        let dated = seed_logs(dir.path(), today);
+        let retention = Arc::new(AtomicU32::new(0));
+
+        let _kept = PrivateDailyAppender::new(dir.path().to_path_buf(), retention.clone());
+        assert!(dated.iter().all(|(_, name)| dir.path().join(name).exists()));
+
+        // A retention change (what `apply_logger` stores) applies to the
+        // next prune without rebuilding anything.
+        retention.store(1, Ordering::Relaxed);
+        let _pruned = PrivateDailyAppender::new(dir.path().to_path_buf(), retention);
+        for (age, name) in &dated {
+            assert_eq!(dir.path().join(name).exists(), *age <= 1, "{name}");
+        }
+    }
+
     #[test]
     fn build_file_layer_is_unfiltered() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let appender = PrivateDailyAppender::new(dir.path().to_path_buf());
+        let appender = appender_in(dir.path());
         let (writer, _guard) = tracing_appender::non_blocking(appender);
         // Just exercising the builder path — must not panic.
         let _layer = build_file_layer(writer);
@@ -394,7 +556,7 @@ mod tests {
         use std::io::Write as _;
 
         let dir = tempfile::tempdir().expect("tempdir");
-        let mut appender = PrivateDailyAppender::new(dir.path().to_path_buf());
+        let mut appender = appender_in(dir.path());
         appender.write_all(b"one\n").expect("first write");
         appender.write_all(b"two\n").expect("second write");
         appender.flush().expect("flush");
@@ -416,7 +578,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().expect("tempdir");
-        let mut appender = PrivateDailyAppender::new(dir.path().to_path_buf());
+        let mut appender = appender_in(dir.path());
         appender.write_all(b"{}\n").expect("write");
 
         let entries: Vec<_> = std::fs::read_dir(dir.path())
@@ -456,6 +618,7 @@ mod tests {
         let settings = LoggerSettings {
             enabled: Some(true),
             level: Some("!!!not-a-level!!!".into()),
+            retention_days: None,
         };
         // An invalid directive must fall back rather than panic.
         let _filter = logger_filter(&settings);

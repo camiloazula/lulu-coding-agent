@@ -96,6 +96,44 @@ fn session_file_path_accepts_generated_ids() {
     assert!(path.ends_with("20260529-120000-my_project-1.json"));
 }
 
+/// A crashed process never drops its claim, so its `.<id>.reserve` sidecar
+/// would stay forever. Pruning sweeps sidecars older than a day and keeps
+/// fresh ones, including a claim this process still holds.
+#[tokio::test]
+async fn pruning_removes_stale_reservation_sidecars_only() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let stale = sessions.path().join(".20260101-000000-crashed.reserve");
+    let fresh = sessions.path().join(".20260925-000000-starting.reserve");
+    let unrelated = sessions.path().join(".notes");
+    for path in [&stale, &fresh, &unrelated] {
+        std::fs::write(path, "").unwrap();
+    }
+    let long_ago = SystemTime::now() - std::time::Duration::from_hours(25);
+    for path in [&stale, &unrelated] {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+    }
+    let live = reserve_session_id(sessions.path(), "20260925-000001-live")
+        .await
+        .unwrap()
+        .expect("a fresh id can be claimed");
+
+    prune_sessions(sessions.path()).await;
+
+    assert!(!stale.exists(), "a day-old sidecar is swept");
+    assert!(fresh.exists(), "a fresh sidecar may be a live claim");
+    assert!(unrelated.exists(), "only reservation sidecars are touched");
+    assert!(sessions
+        .path()
+        .join(".20260925-000001-live.reserve")
+        .exists());
+    drop(live);
+}
+
 #[tokio::test]
 async fn claimed_id_publishes_under_its_claim_and_releases_on_drop() {
     let sessions = tempfile::TempDir::new().unwrap();

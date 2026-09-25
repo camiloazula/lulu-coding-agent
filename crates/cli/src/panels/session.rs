@@ -73,15 +73,29 @@ impl SessionPanel {
             return PanelAction::LoadSession(session_id);
         }
         if key.code == KeyCode::Char('d') && !self.sessions.is_empty() {
-            // Pop the entry locally; the panel handler is sync, so the delete
-            // itself is handed to the CLI's panel dispatcher, which runs it
-            // through session memory and reports the outcome.
-            let removed = self.sessions.remove(self.idx.min(n - 1));
-            if self.idx >= self.sessions.len() && self.idx > 0 {
-                self.idx -= 1;
-            }
-            return PanelAction::DeleteSession(removed.id);
+            // The panel handler is sync, so the delete itself is handed to the
+            // CLI's panel dispatcher, which runs it through session memory,
+            // reports the outcome, and drops the row only once the session is
+            // gone (the active session can be refused mid-turn).
+            let session_id = self.sessions[self.idx.min(n - 1)].id.clone();
+            return PanelAction::DeleteSession(session_id);
         }
         PanelAction::None
+    }
+
+    /// Drop the row for a session that no longer exists.
+    pub(crate) fn remove_session(&mut self, session_id: &str) {
+        self.sessions.retain(|session| session.id != session_id);
+        if self.idx >= self.sessions.len() && self.idx > 0 {
+            self.idx = self.sessions.len().saturating_sub(1);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn session_ids(&self) -> Vec<&str> {
+        self.sessions
+            .iter()
+            .map(|session| session.id.as_str())
+            .collect()
     }
 }

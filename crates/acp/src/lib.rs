@@ -83,6 +83,9 @@ struct ActiveSession {
     /// unless `/session load <id>` pointed the thread at another saved
     /// conversation. Every agent op for the thread names it.
     conversation: String,
+    /// The working directory the editor opened the thread in, where a
+    /// replacement conversation id is reserved.
+    cwd: std::path::PathBuf,
 }
 
 /// Shared, `Arc`-cloned into every message handler. Owns the agent channels;

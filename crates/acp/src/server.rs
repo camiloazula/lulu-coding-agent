@@ -134,7 +134,7 @@ pub(crate) async fn serve_on(
                         .modes(permission_mode_state())
                         .config_options(s_new.config_options()),
                 )?;
-                s_new.activate_session(id.clone(), cx.clone());
+                s_new.activate_session(id.clone(), req.cwd, cx.clone());
                 s_new.advertise_commands(&cx, &id, commands)
             },
             on_receive_request!(),
@@ -150,6 +150,7 @@ pub(crate) async fn serve_on(
                 // loop like a prompt, since it waits behind a running turn.
                 let state = s_load.clone();
                 let sid = req.session_id;
+                let cwd = req.cwd;
                 let load_cx = cx.clone();
                 cx.spawn(async move {
                     let cx = load_cx;
@@ -180,7 +181,7 @@ pub(crate) async fn serve_on(
                             return responder.respond_with_error(util::internal_error(error));
                         }
                     }
-                    state.activate_session(sid.clone(), cx.clone());
+                    state.activate_session(sid.clone(), cwd, cx.clone());
                     state.replay_history(&cx, &sid, &messages)?;
                     let commands = state.refresh_commands().await;
                     state.advertise_commands(&cx, &sid, commands)?;

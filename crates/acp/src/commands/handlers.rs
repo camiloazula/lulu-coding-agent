@@ -233,6 +233,9 @@ impl AcpState {
             },
             "delete" if value.is_empty() => command_failure("Usage: /session delete <id>"),
             "delete" => match self.memory.delete_session(&value).await {
+                Ok(true) if value == self.active_conversation() => {
+                    self.replace_active_conversation(&value).await
+                }
                 Ok(true) => format!("Session deleted: `{value}`."),
                 Ok(false) => command_failure(format!("Session not found: `{value}`.")),
                 Err(error) => command_failure(format!("Session delete failed: {error}")),
@@ -241,6 +244,27 @@ impl AcpState {
                 "Unknown session subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
             )),
         }
+    }
+
+    /// After the active thread's conversation `deleted` is gone, point the
+    /// thread at a fresh one: every turn saves under the id it names, so the
+    /// next prompt would otherwise recreate the deleted session. The agent's
+    /// session boundary drops the capability state kept under the old id.
+    ///
+    /// No turn can be running in the deleted conversation here. `/session`
+    /// is itself a prompt, so it holds the `prompt` lock that serializes
+    /// every turn, and the agent saves a turn before the terminal event that
+    /// releases that lock.
+    async fn replace_active_conversation(&self, deleted: &str) -> String {
+        if let Err(error) = self.reset_agent_session().await {
+            return command_failure(format!(
+                "Session deleted: `{deleted}`, but the agent is unavailable: {error}"
+            ));
+        }
+        let cwd = self.active_cwd().unwrap_or_default();
+        let fresh = self.mint_conversation_id(&cwd).await;
+        self.switch_conversation(&fresh);
+        format!("Session deleted: `{deleted}`. This thread continues in a new session: `{fresh}`.")
     }
 
     pub(crate) async fn thinking_command(&self, arg: &str) -> String {

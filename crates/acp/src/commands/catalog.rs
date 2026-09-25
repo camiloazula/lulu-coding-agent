@@ -75,25 +75,30 @@ impl AcpState {
         &self,
         cwd: &std::path::Path,
     ) -> (SessionId, Vec<AvailableCommand>) {
-        let n = self.next_session.fetch_add(1, Ordering::Relaxed);
         let _ = self.op_tx.send(AgentOp::NewSession).await;
         // The session id is the one the conversation will be saved under,
         // so the editor can hand it back to `session/load` after a restart.
-        // When the store cannot reserve one, the session is still usable,
-        // only not reopenable.
-        let id = match self.reserve_session_id(cwd).await {
-            Ok(id) => SessionId::from(id),
-            Err(error) => {
-                tracing::warn!(%error, "no persistent session id; the session cannot be reopened");
-                SessionId::from(format!("lulu-{n}"))
-            }
-        };
+        let id = SessionId::from(self.mint_conversation_id(cwd).await);
         let commands = self.refresh_commands().await;
         // The model picker lists what the endpoint offers, not only what
         // the config names; asked once here, within the same budget the
         // agent's metadata probe uses, so a dead endpoint costs seconds.
         self.refresh_live_models().await;
         (id, commands)
+    }
+
+    /// A new conversation id reserved in the store under `cwd`. When the
+    /// store cannot reserve one, the conversation is still usable, only not
+    /// reopenable.
+    pub(crate) async fn mint_conversation_id(&self, cwd: &std::path::Path) -> String {
+        let n = self.next_session.fetch_add(1, Ordering::Relaxed);
+        match self.reserve_session_id(cwd).await {
+            Ok(id) => id,
+            Err(error) => {
+                tracing::warn!(%error, "no persistent session id; the session cannot be reopened");
+                format!("lulu-{n}")
+            }
+        }
     }
 
     async fn reserve_session_id(&self, cwd: &std::path::Path) -> Result<String, String> {
@@ -168,15 +173,29 @@ impl AcpState {
         )
     }
 
-    pub(crate) fn activate_session(&self, id: SessionId, client: ConnectionTo<Client>) {
+    pub(crate) fn activate_session(
+        &self,
+        id: SessionId,
+        cwd: std::path::PathBuf,
+        client: ConnectionTo<Client>,
+    ) {
         if let Ok(mut active) = self.active_session.lock() {
             let conversation = id.0.to_string();
             *active = Some(ActiveSession {
                 id,
                 client,
                 conversation,
+                cwd,
             });
         }
+    }
+
+    /// The directory the active thread was opened in.
+    pub(crate) fn active_cwd(&self) -> Option<std::path::PathBuf> {
+        self.active_session
+            .lock()
+            .ok()
+            .and_then(|active| active.as_ref().map(|active| active.cwd.clone()))
     }
 
     /// The session-memory id the agent ops for thread `sid` name: the
