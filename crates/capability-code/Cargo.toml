@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-code"
-description = "Coding-assistance capability prompts and tool wiring."
+description = "Adds read-only code-intelligence tools (repo_map, detect_languages, ast_search) backed by the active io capability."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-web-search-tavily"
-description = "Tavily-backed web search capability (Slot(\"web\") drop-in)."
+description = "Provides web search through the Tavily API as a web-search slot backend."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

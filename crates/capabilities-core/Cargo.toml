@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capabilities-core"
-description = "Shared capability traits, registry, tool responses, and workspace guards."
+description = "Defines the Capability trait and its lifecycle hooks, the capability registry, the context budget, tool responses, and workspace file guards."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-tool-search"
-description = "Deferred tool-discovery capability for large tool catalogs."
+description = "Withholds deferred tools from each request and lets the model activate them with search_tools."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

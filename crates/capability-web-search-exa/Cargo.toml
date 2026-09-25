@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-web-search-exa"
-description = "Exa-backed web search capability (Slot(\"web\") drop-in)."
+description = "Provides web search through the Exa API as a web-search slot backend."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

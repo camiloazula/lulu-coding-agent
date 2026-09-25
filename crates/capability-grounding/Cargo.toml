@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-grounding"
-description = "Safety grounding checks for package installs and tool results."
+description = "Checks the model's claims and edits against what its tools observed, and gates package installs."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

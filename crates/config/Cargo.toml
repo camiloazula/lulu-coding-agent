@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "config"
-description = "Configuration schema and loader for LULU - Local Coding Agent."
+description = "Defines and loads lulu's configuration: the global and project YAML files, providers, models, and capability settings."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

@@ -30,8 +30,10 @@ The target is not a rating but seven checks that can be run or observed.
 6. **Naming.** Every crate description is one true sentence, and a newcomer
    can place each crate on the map from its name alone.
 7. **Dogfood.** Lulu, running the local 3B-active model on this repository,
-   answers "what is the crate for memory management" correctly, naming the
-   context budget in `capabilities-core` and the compaction capability.
+   answers "which crates keep a long conversation within the model's context
+   window" correctly, naming the context budget in `capabilities-core` and
+   the compaction capability. (Reworded from "what is the crate for memory
+   management", which since PR 4 is rightly answered `capability-memory`.)
 
 ## Ground rules
 
@@ -354,14 +356,30 @@ Size: S under a day, M a few days, L about a week, each including tests.
 
 ### Alongside, any time
 
-- [ ] Fix the flaky ACP session-listing test (race between save and list in
+- [x] Fix the flaky ACP session-listing test (race between save and list in
   the harness).
-- [ ] Refresh every crate's Cargo description to one true sentence.
-- [ ] Add the hook-ordering rules to `GUIDELINES.md` once PR 1 defines them.
-- [ ] Decide check 7: since PR 4 the model answers `capability-memory` for
+  *As built:* not a save/list race. The harness's `TempDir` was named by pid
+  and clock only, and macOS reports microseconds, so two tests starting
+  together shared a directory and the first to finish deleted it (`io: No
+  such file or directory`). A per-process sequence number fixes it, as
+  `capability-io`'s state tests already did; `read.rs`'s tests had the same
+  helper and got the same fix. Under parallel load the test failed 3 of 40
+  runs before and 0 of 120 after.
+- [x] Refresh every crate's Cargo description to one true sentence.
+  *As built:* every description now says what the crate does, checked
+  against its code; the "for LULU - Local Coding Agent" tails and the stale
+  `Slot("web")` (the slot is `web-search`) are gone.
+- [x] Add the hook-ordering rules to `GUIDELINES.md` once PR 1 defines them.
+  *As built:* a convention that summarizes the table on the `Capability`
+  trait and names it as the authority, so the two cannot disagree for long.
+- [x] Decide check 7: since PR 4 the model answers `capability-memory` for
   "memory management". Either reword the question (memory as context) or
   steer the model to the budget and compaction crates. Rerun
   `scripts/dogfood/run.sh 3` either way.
+  *As built:* reworded (see check 7); steering the model to one phrasing
+  would have been a prompt rule. On 2026-09-25 against Nemotron 3.5
+  Lightning 30B-A3B 4-bit, `scripts/dogfood/run.sh 3` passed 3 of 3: check 7
+  passes.
 
 ## What is deliberately not in this plan
 
