@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "web-search-core"
-description = "Holds the shared web_search contract and HTTP plumbing for the keyed web-search backends."
+description = "Holds the web_search contract every search backend shares, plus the HTTP plumbing for the keyed ones (Exa, Tavily)."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

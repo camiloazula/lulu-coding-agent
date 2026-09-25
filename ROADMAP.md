@@ -18,17 +18,25 @@ The target is not a rating but seven checks that can be run or observed.
    `engine`.
 2. **New capability.** A capability with tools, hooks, per-session state, and
    persistence adds code in its own crate plus one registration line in
-   `crates/cli/src/main.rs`. Nothing else changes.
+   `crates/cli/src/registration.rs`. Nothing else changes, except that a
+   capability with a live control (a mode, a level, a profile) also gets its
+   panel or setting in the frontends that expose it.
 3. **Model swap.** Changing provider or model touches nothing above
    `providers`. A scripted bad-model suite (repeated calls, text-shaped tool
    calls, whitespace-varied arguments, fabricated counts) passes in CI.
-4. **Session.** One owner. Deleting a session removes every trace on disk.
-   Any host can resume a session by ID with no in-process state.
+4. **Session.** One owner. Deleting a session removes its transcript and
+   workspace state, and a frontend cannot resurrect the session it is using;
+   logs are not per-session and are bounded by `logger.retention_days`. Any
+   host can resume a session by ID with no in-process state.
 5. **Ordering.** The order in which capabilities receive each hook is written
-   on the `Capability` trait and pinned by a test. Registration order in
-   `main.rs` no longer changes behaviour.
+   on the `Capability` trait and pinned by a test. Where registration order
+   still matters (redaction before grounding in `after_tool`, the default
+   pick of a slot), the dependency is pinned by a test in
+   `crates/cli/src/registration.rs`.
 6. **Naming.** Every crate description is one true sentence, and a newcomer
-   can place each crate on the map from its name alone.
+   can place each crate on the map (`docs/crates-tree.html`) from its name and
+   description. Names are kept even where they undersell a crate (`sessions`
+   is memory's file backend, `secure-storage` is private files).
 7. **Dogfood.** Lulu, running the local 3B-active model on this repository,
    answers "which crates keep a long conversation within the model's context
    window" correctly, naming the context budget in `capabilities-core` and
@@ -116,6 +124,11 @@ Size: S under a day, M a few days, L about a week, each including tests.
   *Accept:* `crates/engine/Cargo.toml` lists no `capability-*` dependency;
   `cargo metadata` shows `engine -> agent, capabilities-core (value types
   only), config, model, sessions`.
+  *As built:* the cli's second shutdown path was kept on purpose and moved
+  onto the dispatcher (`agent::CapabilitySet::from(..).shutdown`): the
+  browser and MCP panel handles are live even when those capabilities are
+  disabled and absent from the bundle, so the bundle alone cannot tear them
+  down. The shutdown hooks are idempotent.
 
 ### Phase 2. Memory owns the session
 
@@ -215,6 +228,10 @@ Size: S under a day, M a few days, L about a week, each including tests.
   to a turn error, and no engine or ACP op carries decisions (PR 12's host
   uses `agent` directly). `an_approval_round_trips_through_two_runs_with_no_provider`
   is the acceptance test.
+  *Revised (#36):* gating the later calls dropped a caller's decision when an
+  earlier call deferred again. Now no call behind the first deferred one is
+  gated: a caller's `Deny` is answered at once, and every other later call is
+  listed, so `RunEnd::Deferred` is always exactly the unanswered calls.
 
 ### Phase 4. Engine becomes the adapter base
 
@@ -288,6 +305,10 @@ Size: S under a day, M a few days, L about a week, each including tests.
   `CHARS_PER_TOKEN` became public for the conversion.
   `a_pointer_guide_injects_the_file_it_names` and
   `this_repository_injects_its_guidelines` are the acceptance tests.
+  *Revised (#33):* `GUIDELINES.md` had grown to about 16 KB and was cut at
+  the floor. The cap is now 15% of the window (floor 4 KB) and 32 KB when the
+  window is unknown, the marker counts inside it, and the repository test
+  checks the GUIDELINES section itself at windows 0 and 32k.
 
 - [x] **PR 11. Bad-model suite and dogfood gate.** (M)
   A scripted-model test suite covering: identical calls with varied
@@ -316,11 +337,10 @@ Size: S under a day, M a few days, L about a week, each including tests.
   whitespace inside string arguments (it would break `edit` retries that fix
   whitespace), recovery of the `<invoke>` dialect (still nudged), and
   `sed`/`awk` as inspection. The dogfood script is `scripts/dogfood/run.sh`
-  (`just dogfood`). Check 3 passes. Check 7 does not yet: on 2026-09-25
-  against Nemotron 3.5 Lightning 30B-A3B 4-bit it passed 1 of 3 runs. Every
-  run answered `capability-memory`, which since PR 4 is literally the memory
-  crate, and the passing run named the other two crates only in passing.
-  Whether check 7 keeps its wording is open (see *Alongside*).
+  (`just dogfood`). Check 3 passes. Check 7 did not at first: on 2026-09-25
+  against Nemotron 3.5 Lightning 30B-A3B 4-bit it passed 1 of 3 runs, every
+  run answering `capability-memory`, which since PR 4 is literally the memory
+  crate. The question was reworded (see *Alongside*) and now passes 3 of 3.
 
 ### Phase 6. Proof
 
@@ -380,6 +400,32 @@ Size: S under a day, M a few days, L about a week, each including tests.
   would have been a prompt rule. On 2026-09-25 against Nemotron 3.5
   Lightning 30B-A3B 4-bit, `scripts/dogfood/run.sh 3` passed 3 of 3: check 7
   passes.
+
+## Review follow-up (2026-09-25)
+
+A review of the finished plan against the code found bugs and checks that
+did not hold as worded. Each finding became an issue; all are closed.
+
+| Issue | Finding | Fixed in |
+|---|---|---|
+| #31 | http-host: any web page could make it run shell commands | #35 |
+| #17 | http-host: no read timeouts, 8 MB pre-allocation, chunked ignored, unbounded connections | #35 |
+| #18 | Resume dropped a decision when an earlier call deferred again | #36 |
+| #19 | `/status` kept state under the empty session id | #36 |
+| #20 | Slash hooks not panic-isolated; raw capability escape hatches | #36 |
+| #21 | A cancelled turn lost its `run_id` | #36 |
+| #22 | `status_report` copied provider defaults | #36 |
+| #23 | Bad-model suite: weak assertion, permission mode reset by hand | #36 |
+| #24 | Deleting the active session did not stick (TUI and ACP) | #34 |
+| #25 | Logs kept forever; stale `.reserve` sidecars | #34 |
+| #26 | `session-context` config key not migrated | #34 |
+| #27 | Guide cut short below ~69k tokens; PR 10's test passed on `CLAUDE.md` alone | #33 |
+| #28 | R10 could not catch inflated `ast_search` counts | #33 |
+| #29 | Registration-order dependencies unpinned (check 5) | #33 |
+| #30 | Wrong crate descriptions, stale crate map and notes; checks 2 and 6 | this PR |
+
+Checks 2, 4, 5, and 6 were reworded to what the code guarantees (see *The
+goal, as tests*). After #33, `scripts/dogfood/run.sh 3` passed 3 of 3.
 
 ## What is deliberately not in this plan
 
