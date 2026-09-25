@@ -22,7 +22,7 @@ use std::{marker::PhantomData, sync::Arc};
 use tokio::sync::mpsc;
 
 use capabilities_core::{Capability, CapabilityContext, ToolIdentity};
-use model::{Message, Model, Tool, Usage};
+use model::{DeferredCall, Message, Model, Tool, Usage};
 use thiserror::Error;
 
 mod api;
@@ -34,6 +34,7 @@ mod iteration;
 mod lifecycle;
 mod request;
 mod request_cycle;
+mod resume;
 mod run_loop;
 mod run_state;
 mod stream;
@@ -89,6 +90,10 @@ pub enum AgentError {
     OutputParse(String),
     #[error("{0}")]
     TaskJoin(String),
+    /// A resume could not start: the history does not end on unanswered tool
+    /// calls, or a decision names a call that is not one of them.
+    #[error("resume: {0}")]
+    Resume(String),
 }
 
 /// High-level event the agent run-loop emits over its streaming channel.
@@ -108,6 +113,10 @@ pub enum AgentEvent<O> {
         result: String,
     },
     FinalOutput(O),
+    /// The run ended on tool calls that need the caller's decision; `Done`
+    /// follows. None of these calls ran. The first one may already have had
+    /// a `ToolStart` (it is emitted before the gate); it gets no `ToolEnd`.
+    Deferred(Vec<DeferredCall>),
     /// Mid-stream usage update — forwarded from the provider so the UI
     /// can display live token counts in the "Working" indicator. Not
     /// every provider sends these per-chunk; if absent, the live count
@@ -246,8 +255,20 @@ const WORK_LEDGER_MAX_ENTRIES: usize = 12;
 /// action can't bloat the injected reminder.
 const WORK_LEDGER_MAX_LINE: usize = 100;
 
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunEnd<O> {
+    /// The model finished with this output.
+    Output(O),
+    /// The run stopped on tool calls that need the caller's decision. Answer
+    /// them with [`Agent::resume`], passing this run's
+    /// [`AgentResult::messages`] as the history: the unanswered tool calls at
+    /// its end are exactly these.
+    Deferred(Vec<DeferredCall>),
+}
+
 pub struct AgentResult<O> {
-    pub output: O,
+    pub end: RunEnd<O>,
     /// The whole conversation the run ended with: the caller's history
     /// followed by [`Self::new_messages`].
     pub messages: Vec<Message>,
@@ -257,6 +278,24 @@ pub struct AgentResult<O> {
     /// conversation, its `conversation_id`.
     pub new_messages: Vec<Message>,
     pub usage: Usage,
+}
+
+impl<O> AgentResult<O> {
+    /// The final output, or `None` when the run ended deferred.
+    pub fn output(&self) -> Option<&O> {
+        match &self.end {
+            RunEnd::Output(output) => Some(output),
+            RunEnd::Deferred(_) => None,
+        }
+    }
+
+    /// The tool calls awaiting a decision; empty when the run finished.
+    pub fn deferred(&self) -> &[DeferredCall] {
+        match &self.end {
+            RunEnd::Output(_) => &[],
+            RunEnd::Deferred(calls) => calls,
+        }
+    }
 }
 
 // Telemetry lives in `providers::instrumented`: the

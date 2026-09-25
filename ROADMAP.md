@@ -190,7 +190,7 @@ Size: S under a day, M a few days, L about a week, each including tests.
   `a_fresh_engine_resumes_a_conversation_from_the_id_on_the_op` is the
   acceptance test.
 
-- [ ] **PR 7. Approvals as data.** (L)
+- [x] **PR 7. Approvals as data.** (L)
   A run may end with a deferred-requests result listing the tool calls that
   need decisions. A follow-up run accepts decisions (approve, approve with
   edited arguments, deny with reason) alongside the history and re-executes
@@ -198,6 +198,21 @@ Size: S under a day, M a few days, L about a week, each including tests.
   terminal's fast path; both routes go through the same permission gate.
   *Accept:* a test drives an approval round trip with no `ApprovalProvider`
   installed, purely through two runs.
+  *As built:* `ToolGate::Defer` and `ApprovalDecision::Defer` are the new
+  verdicts, and `DeferredApproval` (defer every request) replaced
+  `DeniedApproval` as the detached context's default channel. `AgentResult`
+  carries `end: RunEnd<O>` (`Output` or `Deferred(Vec<DeferredCall>)`);
+  `Agent::resume` takes `CallDecision`s plus the unchanged history, runs the
+  unanswered tool calls at its end, appends their results as a new message,
+  and continues the loop. A batch stops executing at its first deferred call;
+  the calls after it are only gated, so every call that needs a decision is
+  collected in one round. The permission capability honours a decision
+  (`CapabilityContext::call_decision`) before read-only and mode logic, so a
+  deny holds even in bypass mode. `ApproveWith` arguments replace the model's
+  before the pure gates. The engine stays inline-only: it maps a deferred end
+  to a turn error, and no engine or ACP op carries decisions (PR 12's host
+  uses `agent` directly). `an_approval_round_trips_through_two_runs_with_no_provider`
+  is the acceptance test.
 
 ### Phase 4. Engine becomes the adapter base
 

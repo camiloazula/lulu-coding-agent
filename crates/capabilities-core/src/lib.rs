@@ -34,7 +34,9 @@ pub use history_maintenance::{
     HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger,
 };
-pub use hooks::{DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER};
+pub use hooks::{
+    DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER,
+};
 pub use memory::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
 pub use registry::{
     capability_statuses, capability_statuses_from, capability_statuses_with_registry,

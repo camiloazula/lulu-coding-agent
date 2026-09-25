@@ -596,6 +596,42 @@ async fn stale_pin_re_prompts_and_denies() {
 }
 
 #[tokio::test]
+async fn an_untrusted_skill_is_refused_when_the_channel_can_only_defer() {
+    // A tool handler cannot end the run to wait for a decision: a deferring
+    // channel (the default with no interactive frontend) is a refusal.
+    let workspace = tempfile::tempdir().unwrap();
+    let cap = SkillsCapability::default();
+    cap.set_test_skills(vec![skill(
+        SkillRoot::Project,
+        workspace.path(),
+        "project",
+        "Project desc",
+        "current-hash",
+    )]);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let ctx = ctx_with_approval(Arc::new(CountingApproval {
+        calls: calls.clone(),
+        decision: ApprovalDecision::Defer,
+    }));
+
+    let error = cap
+        .use_skill(
+            ctx,
+            UseSkillArgs {
+                name: "project".to_string(),
+                file: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("needs your approval") && error.contains("/skills"),
+        "{error}"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
     // A >64KiB file whose bytes are invalid UTF-8 throughout must be
     // rejected, not silently reduced to a tiny valid prefix.

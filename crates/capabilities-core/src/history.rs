@@ -34,6 +34,10 @@ pub enum HistoryKind {
     TurnCompleted,
     TurnErrored,
     TurnCancelled,
+    /// The run ended on tool calls that need a caller's decision.
+    TurnDeferred,
+    /// A run resumed deferred tool calls with the caller's decisions.
+    TurnResumed,
 }
 
 /// One observed event. Most fields are optional because tool families differ;

@@ -1,32 +1,117 @@
-//! Approval gateway interface.
+//! Approval gateway interface and the approval data a run exchanges with its
+//! caller.
 //!
 //! Before dispatching each tool call, `Agent::run_loop` consults an
 //! `ApprovalProvider` (if one is configured). The provider returns
-//! `Allow` or `Deny(reason)`. A `Deny` short-circuits dispatch — the
+//! `Allow`, `Deny(reason)`, or `Defer`. A `Deny` short-circuits dispatch — the
 //! denied tool's "result" becomes a JSON error string that flows back
 //! through the model, so the model sees the rejection and can adapt
-//! (e.g. switch strategies, ask the user, or stop).
+//! (e.g. switch strategies, ask the user, or stop). A `Defer` ends the run:
+//! the result lists the call as a [`DeferredCall`], and a follow-up run
+//! answers it with a [`CallDecision`].
+//!
+//! There are therefore two routes to one decision, and both go through the
+//! same permission gate:
+//! - **inline**: a provider that can reach the user (the terminal's prompt)
+//!   answers `Allow`/`Deny` while the run waits;
+//! - **as data**: a provider that cannot answers `Defer`; the run ends with
+//!   the calls that need decisions, and the caller resumes with them.
 //!
 //! The trait is intentionally mode-agnostic. The decision of *what* mode
 //! means — which calls are safe to auto-allow and what an unsafe call does
 //! in each mode — lives one layer up (in the `permission` capability's
-//! `before_tool` gate). This keeps the model crate free of any UI or policy.
+//! gate). This keeps the model crate free of any UI or policy.
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Clone)]
 pub enum ApprovalDecision {
     Allow,
     Deny(String),
+    /// The provider cannot decide inside this run: hand the call to the
+    /// caller. Only the run loop's tool gate can act on this (it ends the run
+    /// with the call deferred); any other caller must treat it as a denial.
+    Defer,
 }
 
 #[async_trait]
 pub trait ApprovalProvider: Send + Sync {
-    /// Approve or deny a tool call. `call_id` is the id of the specific call
-    /// being gated, so an interactive provider can name the exact call it is
-    /// asking about (e.g. correlate a UI prompt with its tool). The result is
-    /// awaited inside the agent loop, so the implementation is free to block on
-    /// a user prompt, an HTTP call, or any other async work.
+    /// Approve, deny, or defer a tool call. `call_id` is the id of the
+    /// specific call being gated, so an interactive provider can name the
+    /// exact call it is asking about (e.g. correlate a UI prompt with its
+    /// tool). The result is awaited inside the agent loop, so the
+    /// implementation is free to block on a user prompt, an HTTP call, or any
+    /// other async work.
     async fn approve(&self, tool_name: &str, args: &Value, call_id: &str) -> ApprovalDecision;
+}
+
+/// A tool call a run ended on because it needs a decision the run could not
+/// obtain. `args` are the arguments the gate saw, after any pure-gate
+/// rewrite: what would execute if the call were approved as is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeferredCall {
+    pub call_id: String,
+    pub tool_name: String,
+    pub args: Value,
+}
+
+/// The caller's answer to one deferred tool call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub enum Decision {
+    /// Run the call with the arguments the model gave.
+    Approve,
+    /// Run the call with these arguments instead. Every gate phase sees the
+    /// edited arguments, so they are checked exactly like the model's.
+    ApproveWith { args: Value },
+    /// Do not run the call; the model sees `reason` as the refusal.
+    Deny { reason: String },
+}
+
+/// A [`Decision`] for the deferred call with id `call_id`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallDecision {
+    pub call_id: String,
+    #[serde(flatten)]
+    pub decision: Decision,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_decision_round_trips_as_flat_json() {
+        let decisions = vec![
+            CallDecision {
+                call_id: "c1".into(),
+                decision: Decision::Approve,
+            },
+            CallDecision {
+                call_id: "c2".into(),
+                decision: Decision::ApproveWith {
+                    args: serde_json::json!({"path": "b"}),
+                },
+            },
+            CallDecision {
+                call_id: "c3".into(),
+                decision: Decision::Deny {
+                    reason: "not now".into(),
+                },
+            },
+        ];
+        let json = serde_json::to_value(&decisions).expect("decisions serialize");
+        assert_eq!(
+            json,
+            serde_json::json!([
+                {"call_id": "c1", "decision": "approve"},
+                {"call_id": "c2", "decision": "approve_with", "args": {"path": "b"}},
+                {"call_id": "c3", "decision": "deny", "reason": "not now"},
+            ])
+        );
+        let back: Vec<CallDecision> = serde_json::from_value(json).expect("decisions parse");
+        assert_eq!(back, decisions);
+    }
 }

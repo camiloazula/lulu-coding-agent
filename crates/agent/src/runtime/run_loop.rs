@@ -3,21 +3,28 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::history;
-use model::{Message, Part, Role};
+use model::{CallDecision, Message, Part};
 
 use super::finish::{ReturnAction, TerminalAction};
 use super::iteration::IterationOutcome;
 use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
+use super::resume::plan_resume;
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::RunMessages;
-use super::turn_start::TurnStart;
-use super::{
-    Agent, AgentError, AgentEvent, CONVERGENCE_NUDGE_THRESHOLD, RECOVERED_CALL_LIMIT,
-    REFUSED_CALL_STREAK_LIMIT,
-};
+use super::turn_start::{TurnOpening, TurnStart};
+use super::{Agent, AgentError, AgentEvent, RECOVERED_CALL_LIMIT};
+
+/// What a run is asked to do.
+pub(super) enum RunInput {
+    /// Answer a new user message.
+    Prompt { text: String, images: Vec<Part> },
+    /// Resume the deferred tool calls the history ends on, with the caller's
+    /// decisions (see [`super::resume`]).
+    Resume(Vec<CallDecision>),
+}
 
 impl<D, O> Agent<D, O>
 where
@@ -27,11 +34,30 @@ where
     pub(super) async fn run_loop(
         &self,
         deps: D,
-        user_prompt: &str,
-        user_images: Vec<Part>,
+        input: RunInput,
         history: Vec<Message>,
         tx: mpsc::Sender<AgentEvent<O>>,
     ) -> Result<RunMessages, AgentError> {
+        // A resume is checked against the history before anything starts: an
+        // invalid one fires no hook and appends nothing.
+        let (opening, resume) = match &input {
+            RunInput::Prompt { text, images } => (
+                TurnOpening::Prompt {
+                    text,
+                    images: images.clone(),
+                },
+                None,
+            ),
+            RunInput::Resume(decisions) => {
+                let plan = plan_resume(&history, decisions.clone())?;
+                let summary = format!(
+                    "{} decision(s) for {} deferred tool call(s)",
+                    plan.decisions.len(),
+                    plan.calls.len()
+                );
+                (TurnOpening::Resume { summary }, Some(plan))
+            }
+        };
         // Structured runs advertise a synthetic finish tool and receive a
         // bounded schema-repair budget. This decision is fixed for the run.
         let use_structured = std::any::TypeId::of::<O>() != std::any::TypeId::of::<String>();
@@ -42,7 +68,7 @@ where
             .collect();
         let mut state = RunState::new(valid_tool_names, use_structured, self.max_repair_attempts);
         let (mut history, mut after_turn_guard) = match self
-            .start_turn(&deps, user_prompt, user_images, history, &state.run_id, &tx)
+            .start_turn(&deps, opening, history, &state.run_id, &tx)
             .await
         {
             TurnStart::Started {
@@ -71,7 +97,21 @@ where
         let finish_schema: Option<serde_json::Value> = use_structured
             .then(|| serde_json::to_value(schemars::schema_for!(O)).ok())
             .flatten();
+        let mut resume = resume;
         loop {
+            // A resumed run's first pass runs the deferred calls; the model
+            // loop then continues exactly as after any tool batch.
+            if let Some(plan) = resume.take() {
+                if self
+                    .run_resumed_calls(&deps, &mut state, &mut history, &plan, &tx)
+                    .await
+                    .is_break()
+                {
+                    break;
+                }
+                continue;
+            }
+
             let iteration_n = state.begin_iteration();
 
             // Hard ceiling: a model that keeps calling a failing tool would
@@ -322,68 +362,16 @@ where
                     &mut state.work_ledger,
                     &mut state.gathering_calls,
                     &state.run_id,
+                    &std::collections::HashMap::new(),
                 )
                 .await;
 
-            // A whole iteration of refused repeats, several times over, is a
-            // greedy model stuck in the guard's feedback loop; end the turn
-            // now rather than at the iteration cap.
-            if batch.refused > 0 && batch.refused == batch.results.len() {
-                state.refused_streak += 1;
-            } else {
-                state.refused_streak = 0;
-            }
-            let refused_out = state.refused_streak >= REFUSED_CALL_STREAK_LIMIT;
-
-            // Append tool results as user message
-            let tool_results = batch.results;
-            if !tool_results.is_empty() {
-                let parts: Vec<Part> = tool_results
-                    .into_iter()
-                    .map(|(call_id, content)| Part::ToolResult {
-                        call_id,
-                        content: content.into(),
-                    })
-                    .collect();
-                history.push(Message::new(Role::User, parts));
-            }
-
-            if refused_out {
-                let streak = state.refused_streak;
-                let _ = tx
-                    .send(AgentEvent::Error(AgentError::RepeatLoop { streak }))
-                    .await;
-                state.terminal_history_event = Some((
-                    history::HistoryKind::TurnErrored,
-                    format!(
-                        "the model re-issued the same refused tool call {streak} turns in a row"
-                    ),
-                ));
+            if self
+                .settle_batch(&mut state, &mut history, batch, &tx)
+                .await
+                .is_break()
+            {
                 break;
-            }
-
-            // CONVERGENCE NUDGE (once per run, Fix B). A weak local model can
-            // loop on redundant gathering — re-reading the same files /
-            // re-running the same search under cosmetically varied args, which
-            // the signature-keyed repeat guard never dedupes. Once it has
-            // gathered enough, push a single reminder to synthesize and return.
-            // Injected here, after this iteration's tool-results user message is
-            // pushed, so every ToolCall is already paired with a ToolResult.
-            // It lands as a trailing user message; providers that disallow two
-            // consecutive user turns merge it into the tool-results turn, which
-            // is fine — the reminder text still reaches the model. The wording
-            // is output-mechanism-neutral ("finish your task", not "write your
-            // answer") so the agent that must finish via `_return_output` isn't
-            // pushed into a prose-only turn.
-            if !state.convergence_nudged && state.gathering_calls >= CONVERGENCE_NUDGE_THRESHOLD {
-                state.convergence_nudged = true;
-                history.push(Message::user(
-                    "You have already gathered a lot of context with read/search \
-                     tools. Stop gathering now: synthesize what you have and \
-                     finish your task. Only run another tool if it is strictly \
-                     required — do not re-read or re-search what you have already \
-                     seen.",
-                ));
             }
         }
 

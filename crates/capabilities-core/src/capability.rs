@@ -244,7 +244,7 @@ impl CapabilitySetting {
 /// |---|---|---|---|
 /// | [`before_turn`](Self::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
 /// | [`before_request`](Self::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
-/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; first `Deny` wins and stops every phase; `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied | `Proceed` |
+/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred, and nothing after it in the batch runs); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied | `Proceed` |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
@@ -440,7 +440,10 @@ pub trait Capability: Send + Sync + 'static {
 
     /// Interactive approval gate phase. Runs only after every pure gate has
     /// abstained or allowed, so deterministic denies can block a call before
-    /// the user is prompted. Default: [`ToolGate::Proceed`] (abstain).
+    /// the user is prompted. A gate that needs the user and finds no channel
+    /// to reach them answers [`ToolGate::Defer`]; in a resumed run the
+    /// caller's answer arrives as [`CapabilityContext::call_decision`].
+    /// Default: [`ToolGate::Proceed`] (abstain).
     async fn before_tool_interactive(
         &self,
         _ctx: &CapabilityContext,

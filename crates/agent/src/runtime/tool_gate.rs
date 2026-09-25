@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 
-use model::Usage;
+use model::{Decision, Usage};
 
 use super::capability_set::GateOutcome;
 use super::Agent;
@@ -12,9 +12,11 @@ where
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
     /// Authorize one tool call through the capability gate phases (see
-    /// [`super::CapabilitySet`]'s `gate`). Without a capability context no
-    /// gate can run, so a writable call is denied (fail-safe) and a read-only
-    /// one is allowed.
+    /// [`super::CapabilitySet`]'s `gate`). `decision` is the caller's answer
+    /// for this call in a resumed run; it rides on the gate context as
+    /// `call_decision` so the approval gate can honour it. Without a
+    /// capability context no gate can run, so a writable call is denied
+    /// (fail-safe) and a read-only one is allowed.
     #[allow(
         clippy::too_many_arguments,
         reason = "gate context is a single tool call with explicit security inputs"
@@ -29,10 +31,12 @@ where
         read_only: bool,
         args: &mut serde_json::Value,
         run_id: &str,
+        decision: Option<&Decision>,
     ) -> GateOutcome {
         let outcome = match self.hook_ctx(deps, iteration, usage, run_id) {
             Some(mut context) => {
                 context.tool_call_id = std::sync::Arc::from(call_id);
+                context.call_decision = decision.cloned();
                 self.capabilities
                     .gate(&context, name, read_only, args)
                     .await
@@ -49,6 +53,7 @@ where
             match &outcome {
                 GateOutcome::Allowed => "allow",
                 GateOutcome::Denied(_) => "deny",
+                GateOutcome::Deferred => "defer",
             },
         );
         outcome

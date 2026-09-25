@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use agent::{Agent, AgentError, AgentEvent, CapabilityContext};
+use agent::{Agent, AgentError, AgentEvent, CapabilityContext, RunEnd};
 use model::{ApprovalProvider, Message, Part, Usage};
 use tokio::sync::mpsc;
 
@@ -103,16 +103,24 @@ impl AgentTurn {
         // before the outcome crosses back to the engine.
         let (result, ()) = tokio::join!(run, forward_agent_events(ev_rx, event_tx));
 
-        match result {
-            Ok(res) => Ok(TurnOutcome {
+        let res = result?;
+        match res.end {
+            RunEnd::Output(output) => Ok(TurnOutcome {
                 // The streamed deltas were already filtered live; clean the
                 // assembled answer the same way before it's recorded to history
                 // and replayed.
-                output: filter_text(&res.output),
+                output: filter_text(&output),
                 usage: res.usage,
                 new_messages: res.new_messages,
             }),
-            Err(e) => Err(e),
+            // The engine answers approvals inline: the channel it installs
+            // allows or denies, never defers. Approvals as data belong to a
+            // host that drives `Agent::resume` itself.
+            RunEnd::Deferred(calls) => Err(AgentError::Capability(format!(
+                "the run deferred {} tool call(s) for a decision; this frontend \
+                 answers approvals inline and cannot resume them",
+                calls.len()
+            ))),
         }
     }
 }
@@ -213,6 +221,103 @@ mod tests {
             );
             Box::pin(deltas.chain(futures::stream::pending()))
         }
+    }
+
+    /// Calls one tool, once.
+    struct OneCallModel;
+
+    #[async_trait::async_trait]
+    impl model::Model for OneCallModel {
+        fn name(&self) -> &'static str {
+            "one-call-model"
+        }
+
+        async fn complete(
+            &self,
+            _req: model::CompletionRequest,
+        ) -> Result<model::CompletionResponse, model::ModelError> {
+            std::future::pending().await
+        }
+
+        fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+            let frames = [
+                model::StreamEvent::ToolCallStart {
+                    id: "c1".into(),
+                    name: "write_it".into(),
+                },
+                model::StreamEvent::ToolCallArgsDelta {
+                    id: "c1".into(),
+                    fragment: "{}".into(),
+                },
+                model::StreamEvent::ToolCallEnd { id: "c1".into() },
+                model::StreamEvent::Done {
+                    usage: Usage::default(),
+                    stop: Some(model::StopReason::ToolUse),
+                },
+            ];
+            Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
+        }
+    }
+
+    /// Defers every call, as a gate with no channel to the user does.
+    struct DeferEverything;
+
+    #[async_trait::async_trait]
+    impl agent::Capability for DeferEverything {
+        fn name(&self) -> &'static str {
+            "defer-everything"
+        }
+
+        async fn before_tool_interactive(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> capabilities_core::ToolGate {
+            capabilities_core::ToolGate::Defer
+        }
+    }
+
+    #[tokio::test]
+    async fn a_deferred_run_is_an_error_for_the_inline_frontend() {
+        let tool = model::Tool::from_def(
+            model::ToolDef::new(
+                "write_it",
+                "writes",
+                serde_json::json!({"type":"object","properties":{}}),
+            ),
+            |_ctx: CapabilityContext, _args: serde_json::Value| async {
+                Ok::<String, String>("{}".to_string())
+            },
+        );
+        let agent = Arc::new(
+            Agent::<CapabilityContext, String>::builder()
+                .model_arc(Arc::new(OneCallModel))
+                .system_prompt("test")
+                .tool(tool)
+                .capabilities(vec![Arc::new(DeferEverything)])
+                .build()
+                .expect("test agent has a model"),
+        );
+        let turn = AgentTurn {
+            agent,
+            history: Vec::new(),
+            user_text: "go".to_string(),
+            user_images: Vec::new(),
+            approval: Arc::new(capabilities_core::DeniedApproval),
+            context: CapabilityContext::detached(),
+            cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
+        };
+        let (event_tx, _event_rx) = mpsc::channel(64);
+
+        let Err(error) = turn.run(event_tx).await else {
+            panic!("a deferred run must not settle as a turn");
+        };
+        assert!(
+            error.to_string().contains("deferred 1 tool call"),
+            "{error}"
+        );
     }
 
     #[tokio::test]

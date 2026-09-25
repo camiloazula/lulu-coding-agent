@@ -7,7 +7,13 @@ pub mod tool_offload;
 pub use bundle::{
     build_agent, preload_model_metadata, AgentBundle, BuildAgentError, BuildAgentOptions,
 };
-pub use runtime::{Agent, AgentBuildError, AgentError, AgentEvent, CapabilitySet, SlashTarget};
+pub use runtime::{
+    Agent, AgentBuildError, AgentError, AgentEvent, AgentResult, CapabilitySet, RunEnd, SlashTarget,
+};
+
+// The approval data a run exchanges with its caller: the calls a deferred
+// run ended on, and the decisions a resumed run takes.
+pub use model::{CallDecision, Decision, DeferredCall};
 pub use session_states::SessionStates;
 
 // Re-export the core capability types for ergonomic call sites in crates

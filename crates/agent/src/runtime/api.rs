@@ -4,9 +4,12 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
-use model::{Message, Model, Part, Usage};
+use model::{CallDecision, Message, Model, Part, Usage};
 
-use super::{Agent, AgentBuilder, AgentError, AgentEvent, AgentResult, AgentStream, CapabilitySet};
+use super::run_loop::RunInput;
+use super::{
+    Agent, AgentBuilder, AgentError, AgentEvent, AgentResult, AgentStream, CapabilitySet, RunEnd,
+};
 
 impl<D, O> Agent<D, O>
 where
@@ -54,7 +57,10 @@ where
     ) -> AgentStream<O> {
         let (tx, rx) = mpsc::channel::<AgentEvent<O>>(256);
         let agent = self.clone();
-        let user_prompt = user_prompt.to_string();
+        let input = RunInput::Prompt {
+            text: user_prompt.to_string(),
+            images,
+        };
 
         // Propagate the caller's span (typically engine's `session.turn`)
         // into the spawned task so trace context survives `tokio::spawn`.
@@ -64,7 +70,7 @@ where
         let handle = tokio::spawn(
             async move {
                 agent
-                    .run_loop(deps, &user_prompt, images, history, tx)
+                    .run_loop(deps, input, history, tx)
                     .await
                     .map(|messages| messages.all)
             }
@@ -111,15 +117,68 @@ where
         history: &[Message],
         events: Option<mpsc::Sender<AgentEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
+        let input = RunInput::Prompt {
+            text: user_prompt.to_string(),
+            images,
+        };
+        self.run_input_with_events(deps, input, history, events)
+            .await
+    }
+
+    /// Resume a run that ended [`RunEnd::Deferred`]: `history` is that run's
+    /// [`AgentResult::messages`] (or the same conversation reloaded from
+    /// anywhere, since nothing is kept in process), and `decisions` answer
+    /// some or all of the deferred calls by their original ids.
+    ///
+    /// The unanswered tool calls at the end of `history` run first, through
+    /// the same gates as any call: the approval gate honours a decision, and
+    /// a call left without one is gated again (and may defer again). Their
+    /// results are appended as a new message, then the model loop continues.
+    /// Fails with [`AgentError::Resume`], before any hook fires, when the
+    /// history does not end on unanswered tool calls or a decision names
+    /// another call.
+    pub async fn resume(
+        self: &Arc<Self>,
+        deps: D,
+        decisions: Vec<CallDecision>,
+        history: &[Message],
+    ) -> Result<AgentResult<O>, AgentError> {
+        self.resume_with_events(deps, decisions, history, None)
+            .await
+    }
+
+    /// Like [`Self::resume`], forwarding every intermediate [`AgentEvent`]
+    /// to `events` as [`Self::run_with_events`] does.
+    pub async fn resume_with_events(
+        self: &Arc<Self>,
+        deps: D,
+        decisions: Vec<CallDecision>,
+        history: &[Message],
+        events: Option<mpsc::Sender<AgentEvent<O>>>,
+    ) -> Result<AgentResult<O>, AgentError> {
+        self.run_input_with_events(deps, RunInput::Resume(decisions), history, events)
+            .await
+    }
+
+    /// Drive one run to its [`AgentResult`], forwarding intermediate events
+    /// to `events`. The shared body of every non-streaming entry point.
+    async fn run_input_with_events(
+        self: &Arc<Self>,
+        deps: D,
+        input: RunInput,
+        history: &[Message],
+        events: Option<mpsc::Sender<AgentEvent<O>>>,
+    ) -> Result<AgentResult<O>, AgentError> {
         let (tx, mut rx) = mpsc::channel::<AgentEvent<O>>(256);
         let mut output: Option<O> = None;
+        let mut deferred = None;
         let mut usage = Usage::default();
         let mut error: Option<AgentError> = None;
 
         // Poll the run loop and its event drain in one future tree. Cancellation
         // now drops the model/tool future directly; there is no nested spawned
         // task whose abort could outlive the engine's joined turn task.
-        let run_loop = self.run_loop(deps, user_prompt, images, history.to_vec(), tx);
+        let run_loop = self.run_loop(deps, input, history.to_vec(), tx);
         let drain_events = async {
             while let Some(event) = rx.recv().await {
                 match event {
@@ -127,6 +186,12 @@ where
                         output = Some(o.clone());
                         if let Some(sink) = &events {
                             sink.send(AgentEvent::FinalOutput(o)).await.ok();
+                        }
+                    }
+                    AgentEvent::Deferred(calls) => {
+                        deferred = Some(calls.clone());
+                        if let Some(sink) = &events {
+                            sink.send(AgentEvent::Deferred(calls)).await.ok();
                         }
                     }
                     AgentEvent::Done { usage: u, .. } => {
@@ -152,11 +217,18 @@ where
             return Err(e);
         }
         let messages = joined?;
-        let output = output
-            .ok_or_else(|| AgentError::OutputParse("output parse: no output produced".into()))?;
+        let end = match (deferred, output) {
+            (Some(calls), _) => RunEnd::Deferred(calls),
+            (None, Some(output)) => RunEnd::Output(output),
+            (None, None) => {
+                return Err(AgentError::OutputParse(
+                    "output parse: no output produced".into(),
+                ))
+            }
+        };
 
         Ok(AgentResult {
-            output,
+            end,
             messages: messages.all,
             new_messages: messages.new,
             usage,
