@@ -6,12 +6,13 @@
 //! - [`LlmSummaryCompactor`] — calls the agent's own model to summarize the
 //!   head of the conversation into a concise prose summary (target ~200-400
 //!   words). On model failure or no-shrinkage, falls back to the mechanical
-//!   version so the engine still makes progress when the API is flaky.
+//!   version so compaction still makes progress when the API is flaky.
 //!
 //! This is the low-level *strategy*: it turns a conversation into a shorter one
-//! (or returns it unchanged). The trigger and result-acceptance policy live one
-//! level up in [`crate::maintainer::CompactionMaintainer`], which the engine
-//! drives through the [`capabilities_core::HistoryMaintainer`] contract.
+//! (or returns it unchanged). The trigger, result-acceptance policy, and the
+//! store read/write live one level up in
+//! [`crate::maintainer::CompactionMaintainer`], which the engine triggers
+//! through the [`capabilities_core::HistoryMaintainer`] contract.
 
 use std::sync::Arc;
 

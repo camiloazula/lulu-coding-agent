@@ -141,8 +141,9 @@ pub(crate) async fn serve_on(
         )
         .on_receive_request(
             async move |req: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
-                // Reopen a saved session: the engine takes its messages as
-                // the conversation, the client gets them replayed as updates
+                // Reopen a saved session: the engine adopts its id and reads
+                // the conversation from session memory each turn, the client
+                // gets the messages replayed as updates
                 // (what ACP asks of `session/load`), then the same session
                 // state a new session starts with. Spawned off the dispatch
                 // loop like a prompt, since it waits behind a running turn.

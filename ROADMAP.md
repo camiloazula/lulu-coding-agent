@@ -144,12 +144,20 @@ Size: S under a day, M a few days, L about a week, each including tests.
   sees no messages and runs before the durable pair exists; PR 6 moves the
   call once the turn result carries `new_messages`.
 
-- [ ] **PR 5. Compaction on memory's store.** (M)
+- [x] **PR 5. Compaction on memory's store.** (M)
   `capability-compaction` reads and writes history through memory's resource
   instead of the engine's message vector. Decide then whether it folds into
   memory as its consolidation strategy or stays a sibling; either way there
   is one store.
   *Accept:* the engine no longer holds cross-turn history at all.
+  *As built:* compaction stays a sibling crate. `HistoryMaintainer::maintain`
+  takes only a context that carries the `SessionMemory` handle; the maintainer
+  loads the transcript, compacts, and saves the rewrite itself, returning
+  `Replaced { before, after }`. `Engine.messages` is gone: each turn loads the
+  prefix from the store, and the record step saves the extended conversation
+  (still invoked by the engine until PR 6). `/context` and the gauge also read
+  the store. Without a memory capability no conversation carries across
+  turns.
 
 ### Phase 3. Request-shaped runs
 

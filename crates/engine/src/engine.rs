@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use agent::{build_agent, AgentBundle, BuildAgentOptions};
-use model::{ApprovalProvider, Message, ModelRef};
+use model::{ApprovalProvider, ModelRef};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
@@ -108,9 +108,11 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unknown panic payload".to_string())
 }
 
+/// The engine holds no conversation history between turns. The bundle's
+/// session memory is the one store: each turn loads the transcript saved under
+/// `session_id`, and the settled turn's pair is saved back to it.
 pub struct Engine {
     bundle: Arc<AgentBundle>,
-    messages: Vec<Message>,
     /// Identity of the active conversation. Minted and claimed by the bundle's
     /// session memory, which also stores the transcript under it.
     session_id: Option<String>,
@@ -157,7 +159,6 @@ impl Engine {
     pub fn new(bundle: AgentBundle) -> Self {
         Self {
             bundle: Arc::new(bundle),
-            messages: Vec::new(),
             session_id: None,
             approval_pending: Arc::new(Mutex::new(HashMap::new())),
             approval_next_id: Arc::new(AtomicU64::new(1)),
@@ -230,12 +231,11 @@ impl Engine {
         self.bundle.reset_session().await;
     }
 
-    /// Install a session that the caller already loaded and validated. This is
-    /// the CLI startup path: it avoids a second interruptible filesystem await
-    /// after capability configuration but before [`EngineTask`] supervision.
-    pub fn with_loaded_session(mut self, session_id: String, messages: Vec<Message>) -> Self {
+    /// Continue a session the caller already validated in session memory. This
+    /// is the CLI startup path: the id is all the engine keeps, and each turn
+    /// loads the transcript saved under it.
+    pub fn with_session(mut self, session_id: String) -> Self {
         self.session_id = Some(session_id);
-        self.messages = messages;
         self
     }
 
@@ -463,7 +463,6 @@ impl Engine {
                 }
 
                 EngineOp::NewSession => {
-                    self.messages.clear();
                     self.session_id = None;
                     self.reset_capability_session_state().await;
                     debug!("session cleared");
@@ -494,13 +493,14 @@ impl Engine {
                 }
 
                 EngineOp::AdoptSessionId { session_id, reply } => {
-                    self.messages.clear();
                     self.session_id = Some(session_id);
                     self.reset_capability_session_state().await;
                     let _ = reply.send(());
                 }
 
                 EngineOp::LoadSession { session_id, reply } => {
+                    // Loading validates that the session exists and reads; the
+                    // engine keeps only the id; turns reload the transcript.
                     let loaded = match self.session_memory() {
                         Ok(memory) => memory
                             .load_transcript(&session_id)
@@ -509,8 +509,7 @@ impl Engine {
                         Err(error) => Err(error),
                     };
                     match loaded {
-                        Ok(msgs) => {
-                            self.messages = msgs;
+                        Ok(_) => {
                             self.session_id = Some(session_id);
                             self.reset_capability_session_state().await;
                             let _ = reply.send(Ok(()));
@@ -602,7 +601,7 @@ impl Engine {
                             // compact. Report the unchanged size rather than an
                             // error (the maintainer declined; that's not a
                             // failure).
-                            let n = self.messages.len();
+                            let n = self.load_history().await.map_or(0, |history| history.len());
                             let _ = reply.send(Ok((n, n)));
                         }
                         CompactOutcome::Cancelled => {

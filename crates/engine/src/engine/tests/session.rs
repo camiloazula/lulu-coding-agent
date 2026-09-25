@@ -195,6 +195,7 @@ async fn record_and_persist_spills_oversized_assistant_answer() {
                 output: huge.clone(),
                 usage: model::Usage::default(),
             },
+            Vec::new(),
             "expanded user",
             Vec::new(),
             workspace.path(),
@@ -205,19 +206,17 @@ async fn record_and_persist_spills_oversized_assistant_answer() {
         .await;
 
     assert!(matches!(flow, TurnFlow::Continue));
-    let durable = engine.messages[1].text_content();
+    let saved = store
+        .load_transcript(session_id)
+        .await
+        .expect("saved session should load");
+    let durable = saved[1].text_content();
     assert!(durable.starts_with("# Big answer"));
     assert!(durable.contains(".lulu/sessions/20260702-f4-spill/artifacts/answer-"));
     assert!(
         durable.chars().count() < huge.chars().count(),
         "durable response should be the spill view, not the full answer"
     );
-
-    let saved = store
-        .load_transcript(session_id)
-        .await
-        .expect("saved session should load");
-    assert_eq!(saved[1].text_content(), durable);
     let manifest = std::fs::read_to_string(workspace.path().join(&layout.manifest)).unwrap();
     let artifact = capabilities_core::spill::parse_manifest(&manifest)
         .pop()
@@ -244,6 +243,7 @@ async fn cancelled_turn_is_saved_as_interrupted_pair() {
     let span = tracing::info_span!("test.turn");
     engine
         .record_cancelled_turn(
+            Vec::new(),
             "please refactor the parser",
             Vec::new(),
             workspace.path(),
@@ -253,22 +253,15 @@ async fn cancelled_turn_is_saved_as_interrupted_pair() {
         .await;
     drop(event_rx);
 
-    assert_eq!(engine.messages.len(), 2);
-    assert_eq!(
-        engine.messages[0].text_content(),
-        "please refactor the parser"
-    );
-    let marker = engine.messages[1].text_content();
-    assert!(marker.contains("<turn_cancelled>"));
-    assert!(marker.contains("no assistant answer was completed or saved"));
-
     let saved = store
         .load_transcript(session_id)
         .await
         .expect("cancelled turn session should load");
     assert_eq!(saved.len(), 2);
     assert_eq!(saved[0].text_content(), "please refactor the parser");
-    assert!(saved[1].text_content().contains("<turn_cancelled>"));
+    let marker = saved[1].text_content();
+    assert!(marker.contains("<turn_cancelled>"));
+    assert!(marker.contains("no assistant answer was completed or saved"));
 }
 
 #[tokio::test]
@@ -412,13 +405,12 @@ async fn chat_turn_persists_expanded_at_file_text() {
         .await;
 
     assert!(matches!(flow, TurnFlow::Continue));
-    let persisted_user = engine.messages[0].text_content();
+    let id = engine.session_id.clone().expect("the turn minted an id");
+    let saved = store.load_transcript(&id).await.unwrap();
+    let persisted_user = saved[0].text_content();
     assert!(persisted_user.contains("[file: note.txt]"));
     assert!(persisted_user.contains("EXPANDED_NOTE_CONTENT"));
     assert_ne!(persisted_user, "please inspect @note.txt");
-    let id = engine.session_id.clone().expect("the turn minted an id");
-    let saved = store.load_transcript(&id).await.unwrap();
-    assert!(saved[0].text_content().contains("EXPANDED_NOTE_CONTENT"));
 }
 
 #[tokio::test]
@@ -549,6 +541,58 @@ async fn without_a_memory_capability_turns_run_but_nothing_is_saved() {
         .unwrap()
         .unwrap_err()
         .contains("no memory capability"));
+    engine_task.request_shutdown();
+    engine_task.await.unwrap();
+}
+
+/// The engine holds no history between turns: the second turn's prefix comes
+/// from session memory, so the saved transcript grows pair by pair and the
+/// next-request estimate grows with it.
+#[tokio::test]
+async fn two_turns_on_one_engine_carry_history_through_the_store() {
+    let workspace = WorkspaceGuard::new("two-turns");
+    let (engine, store) = workspace.engine_with_memory("an answer", 128_000);
+    let (op_tx, mut event_rx, engine_task) = engine.start();
+
+    let mut used_after = Vec::new();
+    let mut session_id = None;
+    for question in ["first question", "second question"] {
+        op_tx
+            .send(EngineOp::Chat {
+                text: question.to_string(),
+                images: Vec::new(),
+            })
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                match event_rx.recv().await {
+                    Some(EngineEvent::SessionSaved { session_id: id }) => session_id = Some(id),
+                    Some(EngineEvent::TurnIdle) => return,
+                    Some(_) => {}
+                    None => panic!("engine closed early"),
+                }
+            }
+        })
+        .await
+        .expect("the turn settles");
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        op_tx
+            .send(EngineOp::ContextReport { reply: reply_tx })
+            .await
+            .unwrap();
+        used_after.push(reply_rx.await.unwrap().used_tokens);
+    }
+
+    let id = session_id.expect("both turns saved under one id");
+    let saved = store.load_transcript(&id).await.unwrap();
+    assert_eq!(saved.len(), 4, "both pairs are in the store");
+    assert_eq!(saved[0].text_content(), "first question");
+    assert_eq!(saved[2].text_content(), "second question");
+    assert!(
+        used_after[1] > used_after[0],
+        "the second turn's history includes the first"
+    );
     engine_task.request_shutdown();
     engine_task.await.unwrap();
 }

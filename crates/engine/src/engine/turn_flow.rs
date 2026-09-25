@@ -49,11 +49,13 @@ impl<T> Drop for AbortOnDropTask<T> {
 }
 
 impl Engine {
-    /// Save the durable history through the bundle's session memory, under
-    /// the active session id. `None` when there is nothing to save under: no
-    /// session id, or no memory capability loaded. On success yields the id.
+    /// Save `messages` as the durable conversation through the bundle's
+    /// session memory, under the active session id. `None` when there is
+    /// nothing to save under: no session id, or no memory capability loaded.
+    /// On success yields the id.
     pub(super) async fn persist_transcript(
         &self,
+        messages: &[Message],
         cwd: &str,
     ) -> Option<Result<String, capabilities_core::MemoryError>> {
         let memory = self.bundle.session_memory()?;
@@ -61,7 +63,7 @@ impl Engine {
         let model = self.bundle.model_label();
         Some(
             memory
-                .save_transcript(&session_id, &self.messages, &model, cwd)
+                .save_transcript(&session_id, messages, &model, cwd)
                 .await
                 .map(|()| session_id),
         )
@@ -249,8 +251,12 @@ impl Engine {
         .unwrap_or_else(|| response.to_string())
     }
 
+    /// Record a cancelled turn: `history` (the conversation the turn started
+    /// from) plus the user request and an interruption marker, saved through
+    /// session memory.
     pub(super) async fn record_cancelled_turn(
-        &mut self,
+        &self,
+        mut history: Vec<Message>,
         text: &str,
         images: Vec<Part>,
         cwd: &std::path::Path,
@@ -262,15 +268,13 @@ impl Engine {
 The previous assistant turn was cancelled by the user before completion. The user's request is preserved above for continuity, but no assistant answer was completed or saved. Any tool calls or shell commands from that interrupted turn may have partially executed.
 </turn_cancelled>";
 
-        self.messages
-            .push(Message::user_with_images(text.to_string(), images));
-        self.messages
-            .push(Message::assistant_text(CANCELLED_TURN_MARKER));
-        self.emit_context_usage(event_tx).await;
+        history.push(Message::user_with_images(text.to_string(), images));
+        history.push(Message::assistant_text(CANCELLED_TURN_MARKER));
+        self.emit_context_usage_for(&history, event_tx).await;
 
         let cwd_str = cwd.to_string_lossy().to_string();
         let saved = self
-            .persist_transcript(&cwd_str)
+            .persist_transcript(&history, &cwd_str)
             .instrument(turn_span.clone())
             .await;
         Self::report_persisted(
@@ -282,25 +286,26 @@ The previous assistant turn was cancelled by the user before completion. The use
         .await;
     }
 
-    /// Record a settled turn into the engine's durable state: append the
-    /// expanded user message plus final assistant answer to `self.messages`,
-    /// refresh the context gauge, emit output-complete `Done`, persist the
-    /// session, run the proactive auto-compaction trigger, and finally emit
-    /// `TurnIdle`. Durable cross-turn history is the
-    /// reconstructed pair stream owned by this method; it intentionally excludes
-    /// the agent's internal `ToolCall`/`ToolResult` transcript. Only ever called
-    /// with a `Completed` outcome — the pre-turn history is mutated here and
-    /// nowhere on the cancel/error paths. Returns [`TurnFlow::Shutdown`] iff a
-    /// `Shutdown` arrived during auto-compaction.
+    /// Record a settled turn: append the expanded user message plus final
+    /// assistant answer to `history` (the conversation the turn started from),
+    /// refresh the context gauge, emit output-complete `Done`, save the
+    /// conversation through session memory, run the proactive auto-compaction
+    /// trigger, and finally emit `TurnIdle`. Durable cross-turn history is the
+    /// reconstructed pair stream built here; it intentionally excludes the
+    /// agent's internal `ToolCall`/`ToolResult` transcript. The engine keeps no
+    /// copy: once saved, session memory is the only place the conversation
+    /// lives. Only ever called with a `Completed` outcome. Returns
+    /// [`TurnFlow::Shutdown`] iff a `Shutdown` arrived during auto-compaction.
     #[allow(
         clippy::too_many_arguments,
-        reason = "settled-turn recording threads the turn outcome, the user text + \
-                  images, cwd, span, and both channels — splitting would just scatter \
-                  one cohesive step"
+        reason = "settled-turn recording threads the turn outcome, the prior history, \
+                  the user text + images, cwd, span, and both channels — splitting would \
+                  just scatter one cohesive step"
     )]
     pub(super) async fn record_and_persist(
         &mut self,
         outcome: TurnOutcome,
+        mut history: Vec<Message>,
         text: &str,
         images: Vec<Part>,
         cwd: &std::path::Path,
@@ -320,15 +325,13 @@ The previous assistant turn was cancelled by the user before completion. The use
         // Persist the same multimodal user message the model saw, including
         // `@` expansion, so images and expanded text stay in cross-turn memory
         // (with no images this is `Message::user`).
-        self.messages
-            .push(Message::user_with_images(text.to_string(), images));
-        self.messages
-            .push(Message::assistant_text(durable_response));
+        history.push(Message::user_with_images(text.to_string(), images));
+        history.push(Message::assistant_text(durable_response));
         // Refresh the context-utilisation gauge now that this turn's messages
         // are recorded. The turn doesn't emit usage as it streams, so without
         // this the CLI gauge would sit at its initial `0%` forever — it only
         // otherwise updates on compaction / window change.
-        self.emit_context_usage(event_tx).await;
+        self.emit_context_usage_for(&history, event_tx).await;
         if agent::trace_payloads_enabled() {
             turn_span.record(
                 "mlflow.spanOutputs",
@@ -351,9 +354,12 @@ The previous assistant turn was cancelled by the user before completion. The use
         // carries its new messages (roadmap PR 6). Instrument with
         // `turn_span` so the save is a child of the turn, not an orphan trace.
         let saved = self
-            .persist_transcript(&cwd_str)
+            .persist_transcript(&history, &cwd_str)
             .instrument(turn_span.clone())
             .await;
+        // Session memory is the only copy of the conversation, so a failed
+        // save loses this exchange; it is logged, not retried.
+        let stored = matches!(saved, Some(Ok(_)));
         Self::report_persisted(saved, turn_span, event_tx, "saving the transcript failed").await;
 
         // Proactive auto-maintenance: at this idle boundary (turn done), hand
@@ -363,11 +369,16 @@ The previous assistant turn was cancelled by the user before completion. The use
         // later turn. The engine no longer owns that decision; it just calls
         // here and commits a `Replace`. Same machinery + Compacted event as
         // `/compact`, cancellable (Esc during the summary), and a no-op when no
-        // compaction capability is loaded or the maintainer declines.
-        match self
-            .run_history_maintenance(HistoryMaintenanceTrigger::AutoAfterTurn, op_rx, event_tx)
-            .await
-        {
+        // compaction capability is loaded or the maintainer declines. Skipped
+        // when the store does not hold this turn: the maintainer compacts what
+        // is saved, and would spend a model call on a stale conversation.
+        let maintenance = if stored {
+            self.run_history_maintenance(HistoryMaintenanceTrigger::AutoAfterTurn, op_rx, event_tx)
+                .await
+        } else {
+            CompactOutcome::Unchanged
+        };
+        match maintenance {
             CompactOutcome::Shutdown => return TurnFlow::Shutdown,
             CompactOutcome::Failed { reason } => {
                 warn!(reason = %reason, "auto-compaction failed to shrink history");
@@ -440,14 +451,28 @@ The previous assistant turn was cancelled by the user before completion. The use
             turn_span.record("session.id", session_id);
         }
 
+        // The prior conversation comes from session memory, the one store
+        // that holds it; the engine keeps no copy between turns.
+        let history = match self.load_history().await {
+            Ok(history) => history,
+            Err(error) => {
+                return Self::fail_turn(
+                    event_tx,
+                    EngineErrorSource::Engine,
+                    format!("failed to load the conversation: {error}"),
+                )
+                .await;
+            }
+        };
+
         // The prior exchange is the turn's history; the current user message is
-        // appended to `self.messages` only after the turn succeeds (the agent
-        // receives it separately as the request), so it isn't seen twice. lulu is
-        // one brain: a single agent with the full tool set runs the whole turn —
+        // appended to it only after the turn succeeds (the agent receives it
+        // separately as the request), so it isn't seen twice. lulu is one
+        // brain: a single agent with the full tool set runs the whole turn —
         // no orchestrator, no roles.
         let turn = AgentTurn {
             agent: self.bundle.agent.clone(),
-            history: self.messages.clone(),
+            history: history.clone(),
             user_text: expanded.clone(),
             // Images inlined from the input (drop / @path), carried out-of-band
             // so the agent builds a multimodal request the provider sends as
@@ -481,7 +506,7 @@ The previous assistant turn was cancelled by the user before completion. The use
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
             TurnDisposition::Cancelled => {
-                self.record_cancelled_turn(&expanded, images, &cwd, &turn_span, event_tx)
+                self.record_cancelled_turn(history, &expanded, images, &cwd, &turn_span, event_tx)
                     .await;
                 return Self::fail_turn(event_tx, EngineErrorSource::Cancel, "Cancelled").await;
             }
@@ -498,7 +523,7 @@ The previous assistant turn was cancelled by the user before completion. The use
         };
 
         self.record_and_persist(
-            outcome, &expanded, images, &cwd, &turn_span, op_rx, event_tx,
+            outcome, history, &expanded, images, &cwd, &turn_span, op_rx, event_tx,
         )
         .await
     }

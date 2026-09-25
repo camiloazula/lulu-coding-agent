@@ -20,9 +20,9 @@ use crate::stream_filter::StreamFilter;
 /// What a turn produces across the agent/engine seam.
 ///
 /// The agent may use a rich tool transcript internally, but durable cross-turn
-/// history is an engine-owned reconstruction of successful turns: the expanded
-/// user message plus the final assistant answer. Tool calls and tool results do
-/// not cross this seam into durable history.
+/// history is a reconstruction of successful turns, saved to session memory:
+/// the expanded user message plus the final assistant answer. Tool calls and
+/// tool results do not cross this seam into durable history.
 pub(crate) struct TurnOutcome {
     /// Final user-facing text, already streamed live. The engine may rewrite
     /// the durable copy (for example, head + spill marker + tail) before
@@ -39,8 +39,9 @@ pub(crate) struct AgentTurn {
     /// The engine's main agent — full tool set, composed system prompt, and the
     /// loaded capabilities (whose lifecycle hooks the run loop fires).
     pub agent: Arc<Agent<CapabilityContext, String>>,
-    /// The prior conversation. The agent appends this turn's messages to its
-    /// own copy; the engine records the user + final-answer pair afterwards.
+    /// The prior conversation, loaded from session memory for this turn. The
+    /// agent appends this turn's messages to its own copy; the engine saves the
+    /// user + final-answer pair back to session memory afterwards.
     pub history: Vec<Message>,
     /// The user's message (with `@file` mentions already expanded).
     pub user_text: String,

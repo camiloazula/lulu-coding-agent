@@ -113,7 +113,6 @@ impl Engine {
             },
             "context" => format_context(&self.breakdown().await),
             "clear" => {
-                self.messages.clear();
                 self.session_id = None;
                 self.reset_capability_session_state().await;
                 let _ = event_tx.send(EngineEvent::SessionCleared).await;

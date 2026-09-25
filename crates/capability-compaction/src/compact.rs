@@ -4,8 +4,8 @@
 //! synthetic summary message and keep a few recent turns intact. Pure
 //! string manipulation — no LLM in the loop, no async I/O.
 //!
-//! Used by the `/compact` slash command (manual one-shot compaction) and as
-//! the mechanical fallback inside [`crate::compactor::LlmSummaryCompactor`].
+//! Used as the mechanical fallback inside
+//! [`crate::compactor::LlmSummaryCompactor`].
 
 use model::{Message, Part, Role};
 
