@@ -22,6 +22,19 @@ the floor `.github/workflows/coverage.yml` enforces on `main`; raise the
 floor as coverage lands, never lower it to pass. `just screenshots`
 regenerates the README's tour and stills from the headless UI tests.
 
+Two of those recipes need tools that `just verify` does not. Install them
+once:
+
+```sh
+cargo install cargo-deny                    # for just deny
+cargo install cargo-llvm-cov                # for just coverage
+rustup component add llvm-tools-preview     # for just coverage
+```
+
+CI installs these itself. Coverage runs on every push to `main`, not on
+pull requests; to check a branch before merging, run `just coverage`
+locally or start the Coverage workflow by hand on that branch.
+
 ## Ground rules
 
 - Architecture and repository conventions live in [GUIDELINES.md](GUIDELINES.md)
