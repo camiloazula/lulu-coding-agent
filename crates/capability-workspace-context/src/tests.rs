@@ -12,10 +12,15 @@ use crate::WorkspaceContextCapability;
 
 const TEST_GUIDE_FILE: &str = "AGENTS.md";
 
-/// The guide cap for an unknown window: the floor.
-fn floor_bytes() -> usize {
+/// The guide cap for an unknown window.
+fn unknown_window_bytes() -> usize {
     BudgetLadder::new(0).guide_bytes()
 }
+
+/// A cap small enough to cut the long guides these tests write.
+const SMALL_CAP: usize = 4096;
+
+const TRUNCATED: &str = "… (truncated)";
 
 /// Render the block `configure` would produce for `root` under `profile`.
 async fn rendered_block(
@@ -30,7 +35,7 @@ async fn rendered_block(
 
 #[tokio::test]
 async fn context_block_has_date_header() {
-    let block = render_context(&[], &ProjectContext::default(), floor_bytes()).await;
+    let block = render_context(&[], &ProjectContext::default(), unknown_window_bytes()).await;
     assert!(block.starts_with("# Workspace context"));
     assert!(block.contains("- Today's date: "));
     // The date is YYYY-MM-DD (10 chars after the label).
@@ -68,7 +73,12 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
     );
     cap.configure(&config::Config::default());
     let first_project = cap.state.project();
-    let first = render_context(&[one.path().to_path_buf()], &first_project, floor_bytes()).await;
+    let first = render_context(
+        &[one.path().to_path_buf()],
+        &first_project,
+        unknown_window_bytes(),
+    )
+    .await;
     assert!(first.contains("guide-one"));
 
     cap.bind_resources(
@@ -77,7 +87,12 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
     );
     cap.configure(&config::Config::default());
     let second_project = cap.state.project();
-    let second = render_context(&[two.path().to_path_buf()], &second_project, floor_bytes()).await;
+    let second = render_context(
+        &[two.path().to_path_buf()],
+        &second_project,
+        unknown_window_bytes(),
+    )
+    .await;
     assert!(second.contains("guide-two"));
     assert!(
         !second.contains("guide-one"),
@@ -90,13 +105,18 @@ fn truncate_guide_caps_on_line_boundary() {
     // A short guide is returned verbatim.
     let short = "# Project\nLocal coding agent conventions.";
     assert_eq!(truncate_guide(short, 4096), short);
-    // An over-long guide is cut on a line boundary with a marker, and never
-    // exceeds the cap by more than the marker.
+    // An over-long guide is cut on a line boundary with a marker, and the
+    // marker counts inside the cap.
     let long = "line\n".repeat(2000); // ~10 KB, well over the cap
     let out = truncate_guide(&long, 4096);
-    assert!(out.ends_with("… (truncated)"));
-    assert!(out.len() <= 4096 + "… (truncated)".len() + 1);
+    assert!(out.ends_with(TRUNCATED));
+    assert!(out.len() <= 4096, "{} bytes over a 4096 cap", out.len());
+    assert!(out.len() > 4096 - "line\n".len() - TRUNCATED.len());
     assert!(out.lines().all(|l| l == "line" || l.starts_with('…')));
+    // A cap too small for any line still holds.
+    for cap in [0, 3, TRUNCATED.len(), TRUNCATED.len() + 2] {
+        assert!(truncate_guide(&long, cap).len() <= cap, "cap {cap}");
+    }
 }
 
 #[test]
@@ -136,7 +156,7 @@ async fn the_project_guide_is_framed_as_workspace_content() {
         guide: Some(guide.clone()),
         linked: None,
     };
-    let block = render_context(&[], &project, floor_bytes()).await;
+    let block = render_context(&[], &project, unknown_window_bytes()).await;
 
     let framed = frame_guide(&guide);
     assert!(block.contains(&framed), "{block}");
@@ -162,7 +182,7 @@ async fn the_project_guide_is_framed_as_workspace_content() {
         }),
         linked: None,
     };
-    let block = render_context(&[], &long, floor_bytes()).await;
+    let block = render_context(&[], &long, SMALL_CAP).await;
     assert!(
         block.contains("… (truncated)\n--- end AGENTS.md ---"),
         "{block}"
@@ -268,23 +288,39 @@ async fn the_guide_cap_scales_with_the_model_window() {
     let target = "rule\n".repeat(4000); // 20 KB
     std::fs::write(ws.path().join("TARGET.md"), &target).unwrap();
 
-    // Unknown window: the floor, so the target is cut.
-    let small = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    // An 8k-token window: the target is cut.
+    let small = rendered_block(ws.path(), capability_profile::Profile::Agents, 8_000).await;
     assert!(
         small.contains("… (truncated)\n--- end TARGET.md ---"),
         "{small}"
     );
-    assert!(small.len() < floor_bytes() * 2);
+    assert!(small.len() < BudgetLadder::new(8_000).guide_bytes() * 2);
 
-    // A 200k-token window has room for all of it.
-    let large = rendered_block(ws.path(), capability_profile::Profile::Agents, 200_000).await;
-    assert!(!large.contains("… (truncated)"));
-    assert!(large.contains(target.trim()));
+    // A 200k-token window and an unknown one have room for all of it.
+    for window in [200_000, 0] {
+        let large = rendered_block(ws.path(), capability_profile::Profile::Agents, window).await;
+        assert!(!large.contains(TRUNCATED), "window {window}");
+        assert!(large.contains(target.trim()), "window {window}");
+    }
+}
+
+/// The body between a file's begin and end markers in a rendered block.
+fn section<'a>(block: &'a str, file: &str) -> &'a str {
+    let begin_marker = format!("--- begin {file} ---\n");
+    let begin = block
+        .find(&begin_marker)
+        .unwrap_or_else(|| panic!("no {file} section: {block}"))
+        + begin_marker.len();
+    let end = block[begin..]
+        .find(&format!("\n--- end {file} ---"))
+        .unwrap_or_else(|| panic!("unterminated {file} section: {block}"));
+    &block[begin..begin + end]
 }
 
 /// This repository's guides are pointers to its guidelines. Whichever profile
-/// is active, the model sees the architecture, compaction included, even at
-/// the floor.
+/// is active, the model sees the architecture, compaction included, and for
+/// an unknown window or a 32k-token one it sees all of GUIDELINES.md, down to
+/// its last heading. Only a small window cuts it.
 #[tokio::test]
 async fn this_repository_injects_its_guidelines() {
     let root: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
@@ -293,8 +329,23 @@ async fn this_repository_injects_its_guidelines() {
         capability_profile::Profile::Claude,
         capability_profile::Profile::Agents,
     ] {
-        let block = rendered_block(&root, profile, 0).await;
-        assert!(block.contains("--- begin GUIDELINES.md ---"), "{block}");
-        assert!(block.contains("compaction"), "{block}");
+        for window in [0, 32_768] {
+            let block = rendered_block(&root, profile, window).await;
+            assert!(block.contains("compaction"), "{block}");
+            let guidelines = section(&block, "GUIDELINES.md");
+            assert!(
+                guidelines.contains("## More Detail"),
+                "{profile:?} window {window}: GUIDELINES.md cut before its last heading"
+            );
+            assert!(
+                !guidelines.contains(TRUNCATED),
+                "{profile:?} window {window}: GUIDELINES.md truncated"
+            );
+        }
+        let block = rendered_block(&root, profile, 8_000).await;
+        assert!(
+            section(&block, "GUIDELINES.md").ends_with(TRUNCATED),
+            "{profile:?} window 8000: {block}"
+        );
     }
 }

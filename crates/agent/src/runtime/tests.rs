@@ -319,6 +319,7 @@ mod hook_panics;
 mod lifecycle_order;
 mod new_messages;
 mod recover;
+mod redaction_order;
 mod request_boundary;
 mod request_history;
 mod run_limits;

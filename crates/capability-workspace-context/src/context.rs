@@ -111,27 +111,37 @@ pub(crate) fn frame_guide(guide: &ProjectGuide) -> String {
     )
 }
 
-/// Cap the guide at `max_bytes` on a line boundary, appending a marker when it
-/// truncates (so the model knows the guide is partial).
+/// Marks a guide cut short, so the model knows it is partial.
+const TRUNCATION_MARKER: &str = "… (truncated)";
+
+/// Cap the guide at `max_bytes` on a line boundary, ending with
+/// [`TRUNCATION_MARKER`] when it truncates. The marker counts inside the cap,
+/// so the result never exceeds `max_bytes`; a cap too small for the marker
+/// yields an empty string.
 pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
     if s.len() <= max_bytes {
         return s.to_string();
     }
+    let Some(max_lines) = max_bytes.checked_sub(TRUNCATION_MARKER.len()) else {
+        return String::new();
+    };
     let mut out = String::new();
     for line in s.lines() {
-        if out.len() + line.len() + 1 > max_bytes {
+        if out.len() + line.len() + 1 > max_lines {
             break;
         }
         out.push_str(line);
         out.push('\n');
     }
-    out.push_str("… (truncated)");
+    out.push_str(TRUNCATION_MARKER);
     out
 }
 
 /// Render the context block appended near the request tail. The guide and the
 /// file it links to share `guide_bytes` (see `BudgetLadder::guide_bytes`): the
-/// guide is capped first and the linked file gets what is left.
+/// guide is capped first and the linked file gets what is left. A guide that
+/// had to be cut used the budget up, so nothing follows it. The budget counts
+/// guide text only; the framing around each guide is outside it.
 pub(crate) async fn render_context(
     workspace_dirs: &[PathBuf],
     project: &ProjectContext,
@@ -164,16 +174,20 @@ pub(crate) async fn render_context(
     // pointer guide is followed by the file it names, framed the same way.
     let mut remaining = guide_bytes;
     for guide in [&project.guide, &project.linked].into_iter().flatten() {
-        if remaining == 0 {
+        let body = truncate_guide(&guide.body, remaining);
+        if body.is_empty() {
             break;
         }
-        let body = truncate_guide(&guide.body, remaining);
-        remaining = remaining.saturating_sub(body.len());
+        let cut = body.len() < guide.body.len();
+        remaining -= body.len();
         block.push_str("\n\n");
         block.push_str(&frame_guide(&ProjectGuide {
             file: guide.file.clone(),
             body,
         }));
+        if cut {
+            break;
+        }
     }
     block
 }
