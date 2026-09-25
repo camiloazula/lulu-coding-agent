@@ -88,6 +88,11 @@ pub enum ToolGate {
     Allow,
     /// Block the call; the string is surfaced to the model as the denial reason.
     Deny(String),
+    /// The call needs a decision this run cannot obtain (no interactive
+    /// approval channel reached the user). Stops every gate phase like `Deny`,
+    /// but instead of refusing, the run ends with the call deferred and the
+    /// caller resumes it with a [`model::Decision`].
+    Defer,
 }
 
 /// A capability's verdict on the final turn output from
@@ -102,15 +107,28 @@ pub enum OutputVerdict {
     Retry(String),
 }
 
-/// Fail-safe placeholder approval channel: denies every request. Used as the
-/// default [`crate::CapabilityContext::approval`] until a real interactive
-/// provider is injected (by the engine, per turn). Denying — never allowing —
-/// keeps the gate fail-safe if a wiring step is ever missed.
+/// Fail-closed approval channel: denies every request. For callers that must
+/// refuse rather than defer, such as a one-shot run nobody can resume.
 pub struct DeniedApproval;
 
 #[async_trait]
 impl ApprovalProvider for DeniedApproval {
     async fn approve(&self, _tool_name: &str, _args: &Value, _call_id: &str) -> ApprovalDecision {
         ApprovalDecision::Deny("no approval handler installed".into())
+    }
+}
+
+/// The approval channel of a run with nobody to ask: defers every request.
+/// The default [`crate::CapabilityContext::approval`] until an interactive
+/// provider is injected (by the engine, per turn). A deferred call never
+/// runs: the run ends listing it, and only a caller's decision on a
+/// follow-up run can let it through the gate. Deferring, like denying, keeps
+/// the gate fail-safe if a wiring step is ever missed.
+pub struct DeferredApproval;
+
+#[async_trait]
+impl ApprovalProvider for DeferredApproval {
+    async fn approve(&self, _tool_name: &str, _args: &Value, _call_id: &str) -> ApprovalDecision {
+        ApprovalDecision::Defer
     }
 }

@@ -10,6 +10,16 @@ use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuar
 use super::turn_history::{RunMessages, TurnHistory};
 use super::{Agent, AgentError, AgentEvent};
 
+/// What opens a run's tail.
+pub(super) enum TurnOpening<'a> {
+    /// A new user message: the prompt and any attached images.
+    Prompt { text: &'a str, images: Vec<Part> },
+    /// A resume of deferred tool calls. Nothing is appended here: the
+    /// history already ends on those calls, and their results must be the
+    /// next message. `summary` is journaled as the `TurnResumed` event.
+    Resume { summary: String },
+}
+
 pub(super) enum TurnStart {
     Started {
         history: TurnHistory,
@@ -26,8 +36,7 @@ where
     pub(super) async fn start_turn(
         &self,
         deps: &D,
-        user_prompt: &str,
-        user_images: Vec<Part>,
+        opening: TurnOpening<'_>,
         history: Vec<Message>,
         run_id: &str,
         tx: &mpsc::Sender<AgentEvent<O>>,
@@ -46,15 +55,19 @@ where
         // history.
         // `user_with_images` is byte-identical to `Message::user` when there
         // are no images, so the text-only path is unchanged.
-        history.push(Message::user_with_images(user_prompt, user_images));
+        let (kind, summary) = match opening {
+            TurnOpening::Prompt { text, images } => {
+                history.push(Message::user_with_images(text, images));
+                (
+                    history::HistoryKind::UserRequest,
+                    truncate_for_history(text, 260),
+                )
+            }
+            TurnOpening::Resume { summary } => (history::HistoryKind::TurnResumed, summary),
+        };
         if let Some(ctx) = self.hook_ctx(deps, 0, &Usage::default(), run_id) {
-            let mut event = history::HistoryEvent::new(
-                &ctx.session_id,
-                &ctx.run_id,
-                0,
-                history::HistoryKind::UserRequest,
-            );
-            event.summary = Some(truncate_for_history(user_prompt, 260));
+            let mut event = history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, 0, kind);
+            event.summary = Some(summary);
             append_history_event(&ctx, event).await;
         }
 

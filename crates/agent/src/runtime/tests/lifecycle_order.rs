@@ -22,7 +22,7 @@ async fn lifecycle_hooks_fire_in_turn_order() {
         .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("run should succeed");
-    assert_eq!(out.output, "final answer");
+    assert_eq!(*out.output().expect("the run finished"), "final answer");
     let events = log.lock().expect("log lock").clone();
     assert_eq!(
         events,
@@ -139,7 +139,7 @@ async fn before_tool_deny_blocks_dispatch() {
         .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("run should succeed");
-    assert_eq!(out.output, "after deny");
+    assert_eq!(*out.output().expect("the run finished"), "after deny");
     assert!(
         seen.lock().expect("seen lock").is_none(),
         "a denied tool must not execute"
@@ -226,7 +226,7 @@ async fn writable_tool_denied_without_capability_context() {
         .run(deps.clone(), "go", &[])
         .await
         .expect("run should succeed");
-    assert_eq!(out.output, "done");
+    assert_eq!(*out.output().expect("the run finished"), "done");
     assert_eq!(
         deps.load(Ordering::SeqCst),
         0,
@@ -280,7 +280,7 @@ async fn read_only_tool_runs_without_capability_context() {
         .run(deps.clone(), "go", &[])
         .await
         .expect("run should succeed");
-    assert_eq!(out.output, "done");
+    assert_eq!(*out.output().expect("the run finished"), "done");
     assert_eq!(
         deps.load(Ordering::SeqCst),
         1,

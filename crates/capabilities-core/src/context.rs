@@ -1,7 +1,7 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
-use crate::{DeniedApproval, SessionLayout, SessionMemory, SessionState};
-use model::{ApprovalProvider, Model, Provider, StopReason, Usage};
+use crate::{DeferredApproval, SessionLayout, SessionMemory, SessionState};
+use model::{ApprovalProvider, Decision, Model, Provider, StopReason, Usage};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -122,14 +122,20 @@ pub struct CapabilityContext {
     /// (or bouncing) it.
     pub stop_reason: Option<StopReason>,
     /// The interactive "ask the user" channel a gate delegates to when it needs
-    /// confirmation. Defaults to a fail-safe [`DeniedApproval`] until a real
-    /// provider is injected.
+    /// confirmation. Defaults to [`DeferredApproval`] (the run ends with the
+    /// call deferred and nothing runs) until a real provider is injected.
     pub approval: Arc<dyn ApprovalProvider>,
     /// The id of the tool call currently being gated, set by the run loop for
     /// the `before_tool*` phases so an approval gate can name the exact call it
     /// is authorizing (e.g. to correlate an ACP `session/request_permission`
     /// with its `tool_call`). Empty outside a tool-gate context.
     pub tool_call_id: Arc<str>,
+    /// The caller's decision for the call named by [`Self::tool_call_id`],
+    /// set by the run loop for the `before_tool*` phases of a resumed run
+    /// (see `agent::Agent::resume`). `None` for every call the caller has
+    /// not answered, and outside a tool-gate context. The approval gate
+    /// honours it before any mode logic.
+    pub call_decision: Option<Decision>,
     /// Per-session capability state, kept by the agent bundle under
     /// [`Self::session_id`] and cleared on session boundaries. Detached
     /// contexts get an empty private store.
@@ -151,8 +157,8 @@ pub struct CapabilityContext {
 
 impl CapabilityContext {
     /// A context for out-of-turn handlers (slash commands, tests) that don't run
-    /// inside the agent loop: no live run state, and a fail-safe deny-all
-    /// approval channel.
+    /// inside the agent loop: no live run state, and an approval channel that
+    /// defers every request (nothing that needs approval runs).
     #[must_use]
     pub fn detached() -> Self {
         Self {
@@ -165,8 +171,9 @@ impl CapabilityContext {
             usage: Usage::default(),
             step: 0,
             stop_reason: None,
-            approval: Arc::new(DeniedApproval),
+            approval: Arc::new(DeferredApproval),
             tool_call_id: Arc::from(""),
+            call_decision: None,
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),
             session_memory: None,

@@ -51,9 +51,13 @@ pub(crate) struct BeforeTurnAbort {
 }
 
 /// The combined verdict of the three tool-gate phases.
+#[derive(Debug)]
 pub(crate) enum GateOutcome {
     Allowed,
     Denied(String),
+    /// A gate needs a decision this run cannot obtain: the call must not run,
+    /// and the run ends with it deferred to the caller.
+    Deferred,
 }
 
 /// The capability that owns a slash verb, and the verb's canonical name (not
@@ -122,10 +126,10 @@ impl CapabilitySet {
     /// pure [`Capability::before_tool`], then every
     /// [`Capability::before_tool_interactive`], then every
     /// [`Capability::before_tool_egress`]. Within and across phases the first
-    /// `Deny` wins and stops the walk. `Allow` authorizes; `Proceed` (and a
-    /// panic) abstains. Egress runs only for a read-only call or an authorized
-    /// writable one. If nobody adjudicated, a read-only tool runs and a
-    /// writable tool is denied (fail-safe).
+    /// `Deny` or `Defer` wins and stops the walk. `Allow` authorizes;
+    /// `Proceed` (and a panic) abstains. Egress runs only for a read-only call
+    /// or an authorized writable one. If nobody adjudicated, a read-only tool
+    /// runs and a writable tool is denied (fail-safe).
     pub(crate) async fn gate(
         &self,
         ctx: &CapabilityContext,
@@ -133,8 +137,7 @@ impl CapabilitySet {
         read_only: bool,
         args: &mut serde_json::Value,
     ) -> GateOutcome {
-        let mut verdict: Option<bool> = None;
-        let mut deny_reason = String::new();
+        let mut authorized = false;
 
         for cap in self.caps.iter() {
             let gate = catch_hook(
@@ -144,29 +147,25 @@ impl CapabilitySet {
             )
             .await
             .unwrap_or(ToolGate::Proceed);
-            apply_verdict(gate, &mut verdict, &mut deny_reason);
-            if verdict == Some(false) {
-                break;
+            if let Some(stop) = apply_verdict(gate, &mut authorized) {
+                return stop;
             }
         }
 
-        if verdict != Some(false) {
-            for cap in self.caps.iter() {
-                let gate = catch_hook(
-                    cap.before_tool_interactive(ctx, name, read_only, args),
-                    cap.name(),
-                    "before_tool_interactive",
-                )
-                .await
-                .unwrap_or(ToolGate::Proceed);
-                apply_verdict(gate, &mut verdict, &mut deny_reason);
-                if verdict == Some(false) {
-                    break;
-                }
+        for cap in self.caps.iter() {
+            let gate = catch_hook(
+                cap.before_tool_interactive(ctx, name, read_only, args),
+                cap.name(),
+                "before_tool_interactive",
+            )
+            .await
+            .unwrap_or(ToolGate::Proceed);
+            if let Some(stop) = apply_verdict(gate, &mut authorized) {
+                return stop;
             }
         }
 
-        if verdict != Some(false) && (read_only || verdict == Some(true)) {
+        if read_only || authorized {
             for cap in self.caps.iter() {
                 let gate = catch_hook(
                     cap.before_tool_egress(ctx, name, read_only, args),
@@ -175,20 +174,18 @@ impl CapabilitySet {
                 )
                 .await
                 .unwrap_or(ToolGate::Proceed);
-                apply_verdict(gate, &mut verdict, &mut deny_reason);
-                if verdict == Some(false) {
-                    break;
+                if let Some(stop) = apply_verdict(gate, &mut authorized) {
+                    return stop;
                 }
             }
         }
 
-        match verdict {
-            Some(false) => GateOutcome::Denied(deny_reason),
-            Some(true) => GateOutcome::Allowed,
-            None if read_only => GateOutcome::Allowed,
-            None => GateOutcome::Denied(
+        if authorized || read_only {
+            GateOutcome::Allowed
+        } else {
+            GateOutcome::Denied(
                 "no approval gate authorized this writable tool (fail-safe deny)".to_string(),
-            ),
+            )
         }
     }
 
@@ -417,14 +414,17 @@ async fn shutdown_all(
     .await;
 }
 
-fn apply_verdict(gate: ToolGate, verdict: &mut Option<bool>, deny_reason: &mut String) {
+/// Fold one gate verdict into the walk. `Deny` and `Defer` end it (the
+/// returned outcome); `Allow` marks the call authorized; `Proceed` abstains.
+fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
     match gate {
-        ToolGate::Deny(reason) => {
-            *verdict = Some(false);
-            *deny_reason = reason;
+        ToolGate::Deny(reason) => Some(GateOutcome::Denied(reason)),
+        ToolGate::Defer => Some(GateOutcome::Deferred),
+        ToolGate::Allow => {
+            *authorized = true;
+            None
         }
-        ToolGate::Allow => *verdict = Some(true),
-        ToolGate::Proceed => {}
+        ToolGate::Proceed => None,
     }
 }
 

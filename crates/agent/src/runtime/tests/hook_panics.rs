@@ -71,7 +71,11 @@ async fn panicking_non_gate_hooks_are_isolated_turn_completes() {
             .run(CapabilityContext::detached(), "go", &[])
             .await
             .unwrap_or_else(|e| panic!("hook `{at}` panic must not fail the turn: {e:?}"));
-        assert_eq!(out.output, "done", "hook `{at}` panic must be isolated");
+        assert_eq!(
+            *out.output().expect("the run finished"),
+            "done",
+            "hook `{at}` panic must be isolated"
+        );
     }
 }
 

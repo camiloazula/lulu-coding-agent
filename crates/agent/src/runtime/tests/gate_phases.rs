@@ -288,3 +288,118 @@ async fn gate_phases_are_grouped_before_capability_order_advances_phase() {
         ]
     );
 }
+
+/// Answers `Defer` in the interactive phase and counts egress calls.
+struct DeferringCap {
+    egress: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl Capability for DeferringCap {
+    fn name(&self) -> &'static str {
+        "deferring"
+    }
+
+    async fn before_tool_interactive(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        ToolGate::Defer
+    }
+
+    async fn before_tool_egress(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.egress
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        ToolGate::Allow
+    }
+}
+
+#[tokio::test]
+async fn an_interactive_defer_stops_the_walk_and_skips_egress() {
+    let egress = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = Arc::new(HookMutex::new(None));
+    let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("never")]);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(recording_tool(seen.clone()))
+            .capabilities(vec![Arc::new(DeferringCap {
+                egress: egress.clone(),
+            })])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let out = agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("a deferred run is not an error");
+
+    // Even a read-only call, which egress would otherwise always see, stops
+    // at the deferral: nothing after it runs.
+    let deferred: Vec<&str> = out.deferred().iter().map(|c| c.call_id.as_str()).collect();
+    assert_eq!(deferred, ["c1"]);
+    assert!(seen.lock().expect("seen lock").is_none());
+    assert_eq!(egress.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_pure_deny_wins_over_a_later_interactive_defer() {
+    struct PureDenyCap;
+
+    #[async_trait::async_trait]
+    impl Capability for PureDenyCap {
+        fn name(&self) -> &'static str {
+            "pure-deny"
+        }
+
+        async fn before_tool(
+            &self,
+            _ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            ToolGate::Deny("blocked in pure phase".to_string())
+        }
+    }
+
+    let seen = Arc::new(HookMutex::new(None));
+    let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
+    let agent = Arc::new(
+        Agent::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(recording_tool(seen.clone()))
+            .capabilities(vec![
+                Arc::new(DeferringCap {
+                    egress: Arc::default(),
+                }),
+                Arc::new(PureDenyCap),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let out = agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+
+    assert_eq!(out.end, RunEnd::Output("done".to_string()));
+    assert!(seen.lock().expect("seen lock").is_none());
+    let result = out.new_messages[2].parts.first().expect("a tool result");
+    assert!(
+        matches!(result, Part::ToolResult { content, .. } if content.contains("blocked in pure phase"))
+    );
+}

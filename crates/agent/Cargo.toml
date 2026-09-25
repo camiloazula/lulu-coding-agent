@@ -33,3 +33,4 @@ thiserror          = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 tempfile = "3"
 capability-memory = { path = "../capability-memory" }
+capability-permission = { path = "../capability-permission" }

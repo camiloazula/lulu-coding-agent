@@ -17,7 +17,7 @@ pub mod settings;
 pub mod stream;
 pub mod tool;
 
-pub use approval::{ApprovalDecision, ApprovalProvider};
+pub use approval::{ApprovalDecision, ApprovalProvider, CallDecision, Decision, DeferredCall};
 pub use error::{ModelError, StreamErrorKind};
 pub use history::normalize_messages_default;
 pub use inference::{

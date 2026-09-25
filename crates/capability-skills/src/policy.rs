@@ -210,6 +210,13 @@ impl SkillsCapability {
                 Ok(())
             }
             ApprovalDecision::Deny(reason) => Err(reason),
+            // A tool handler cannot end the run to wait for a decision, so
+            // a channel that can only defer is a refusal here.
+            ApprovalDecision::Defer => Err(format!(
+                "Project skill '{}' needs your approval, and this run has no \
+                 interactive approval channel. Open `/skills` to trust it.",
+                skill.name
+            )),
         }
     }
 

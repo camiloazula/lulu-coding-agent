@@ -72,7 +72,7 @@ async fn before_request_orphaned_tool_result_edit_is_repaired_before_model() {
         .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("run should succeed after repairing request copy");
-    assert_eq!(out.output, "done");
+    assert_eq!(*out.output().expect("the run finished"), "done");
 
     let reqs = requests.lock().expect("requests lock");
     assert_eq!(reqs.len(), 2);
@@ -110,7 +110,7 @@ async fn request_boundary_redacts_hook_messages_and_system_suffix() {
         .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("run should complete");
-    assert_eq!(result.output, "ok");
+    assert_eq!(*result.output().expect("the run finished"), "ok");
 
     #[allow(clippy::expect_used, reason = "test-only mock lock")]
     let reqs = requests.lock().expect("requests");

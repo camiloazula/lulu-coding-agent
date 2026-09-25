@@ -124,7 +124,8 @@ async fn empty_terminal_turn_is_nudged_and_recovers() {
 
     let result = agent.run((), "go", &[]).await.expect("run should succeed");
     assert_eq!(
-        result.output, "final answer",
+        *result.output().expect("the run finished"),
+        "final answer",
         "nudge should recover the model's real answer instead of empty output"
     );
 }
@@ -183,7 +184,7 @@ async fn unknown_window_does_not_trigger_a_guessed_local_limit() {
         .run((), "go", &[])
         .await
         .expect("unknown window must defer the limit to the provider");
-    assert_eq!(result.output, "accepted");
+    assert_eq!(*result.output().expect("the run finished"), "accepted");
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 

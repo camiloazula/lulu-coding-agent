@@ -3,12 +3,20 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
-use model::Usage;
+use std::collections::HashMap;
+use std::ops::ControlFlow;
 
-use super::tool_dispatch::error_result;
+use capabilities_core::history;
+use model::{Decision, DeferredCall, Message, Part, Role, Usage};
+
+use super::capability_set::GateOutcome;
+use super::run_state::RunState;
+use super::tool_dispatch::{error_result, Dispatch};
+use super::turn_history::TurnHistory;
 use super::work_ledger::WorkLedger;
 use super::{
-    is_gathering_call, Agent, AgentEvent, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
+    is_gathering_call, Agent, AgentError, AgentEvent, CONVERGENCE_NUDGE_THRESHOLD,
+    REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT,
     REPEATED_TOOL_CALL_LIMIT,
 };
 
@@ -38,6 +46,19 @@ where
     /// convergence-nudge accounting. The malformed-args and repeated-call paths
     /// emit a synthetic error and skip dispatch; everything else runs through
     /// [`dispatch_tool_call`] under a `tool.call` span parented at `iter_span`.
+    ///
+    /// `decisions` are the caller's answers in a resumed run, keyed by call
+    /// id (empty otherwise). An `ApproveWith` replaces the model's arguments
+    /// before any gate sees the call, so every phase checks what will run.
+    ///
+    /// The first call a gate defers stops execution: calls before it keep
+    /// their results, and no later call runs. A later call with malformed
+    /// arguments still gets its parse error, since the transcript cannot
+    /// carry those arguments to a resume. The other later calls are still put
+    /// through the gates, with no side effect beyond the gates themselves and
+    /// without counting toward the repeat guard, so every call in the batch
+    /// that needs a decision is collected in one round. Their other verdicts
+    /// are discarded; a resumed run re-adjudicates them.
     #[allow(
         clippy::too_many_arguments,
         reason = "per-turn dispatch state threaded explicitly; run_loop is the sole caller"
@@ -50,17 +71,19 @@ where
         iter_span: &tracing::Span,
         tx: &mpsc::Sender<AgentEvent<O>>,
         tc_order: &[String],
-        tc_starts: &std::collections::HashMap<String, String>,
-        tc_args: &std::collections::HashMap<String, String>,
-        call_counts: &mut std::collections::HashMap<String, u32>,
-        result_seen: &mut std::collections::HashMap<u64, (String, u32)>,
+        tc_starts: &HashMap<String, String>,
+        tc_args: &HashMap<String, String>,
+        call_counts: &mut HashMap<String, u32>,
+        result_seen: &mut HashMap<u64, (String, u32)>,
         work_ledger: &mut WorkLedger,
         gathering_calls: &mut u32,
         run_id: &str,
+        decisions: &HashMap<String, Decision>,
     ) -> ToolBatch {
         let mut tool_results: Vec<(String, String)> = Vec::new(); // (call_id, result)
         let mut refused = 0usize;
         let mut world_changed = false;
+        let mut deferred: Vec<DeferredCall> = Vec::new();
 
         for id in tc_order {
             let name = &tc_starts[id];
@@ -96,6 +119,37 @@ where
                     continue;
                 }
             };
+
+            // The caller's edited arguments replace the model's, before any
+            // guard or gate looks at the call.
+            let decision = decisions.get(id);
+            let edited_args = match decision {
+                Some(Decision::ApproveWith { args: edited }) => {
+                    args = edited.clone();
+                    Some(edited.to_string())
+                }
+                _ => None,
+            };
+            let args_str = edited_args.as_deref().unwrap_or(args_str);
+
+            if !deferred.is_empty() {
+                if let Some(call) = self
+                    .gate_only(
+                        deps,
+                        iteration_n,
+                        total_usage,
+                        id,
+                        name,
+                        args,
+                        run_id,
+                        decision,
+                    )
+                    .await
+                {
+                    deferred.push(call);
+                }
+                continue;
+            }
 
             // No-op guard: an identical call (same tool, same args)
             // yields an identical result, so re-running it can't make
@@ -150,7 +204,7 @@ where
                 tool_span.record("tool.arguments", arguments.as_str());
             }
 
-            let (result, result_hash) = self
+            let (result, result_hash) = match self
                 .dispatch_tool_call(
                     deps,
                     iteration_n,
@@ -160,9 +214,21 @@ where
                     &mut args,
                     tx,
                     run_id,
+                    decision,
                 )
                 .instrument(tool_span)
-                .await;
+                .await
+            {
+                Dispatch::Settled { body, hash } => (body, hash),
+                Dispatch::Deferred => {
+                    deferred.push(DeferredCall {
+                        call_id: id.clone(),
+                        tool_name: name.clone(),
+                        args,
+                    });
+                    continue;
+                }
+            };
 
             // A writable tool that succeeded changed the world: the same
             // `cargo test`, the same `read`, can legitimately return something
@@ -239,14 +305,156 @@ where
         ToolBatch {
             results: tool_results,
             refused,
+            deferred,
         }
+    }
+
+    /// Record a dispatched batch and decide whether the run goes on: append
+    /// the tool-results user message, then end the run deferred if a gate
+    /// deferred a call, end it on a stuck repeat loop, or inject the one-time
+    /// convergence nudge. `Break` ends the run; the caller falls through to
+    /// the normal end of turn, which journals `state.terminal_history_event`.
+    pub(super) async fn settle_batch(
+        &self,
+        state: &mut RunState,
+        history: &mut TurnHistory,
+        batch: ToolBatch,
+        tx: &mpsc::Sender<AgentEvent<O>>,
+    ) -> ControlFlow<()> {
+        // A whole iteration of refused repeats, several times over, is a
+        // greedy model stuck in the guard's feedback loop; end the turn
+        // now rather than at the iteration cap.
+        if batch.refused > 0 && batch.refused == batch.results.len() && batch.deferred.is_empty() {
+            state.refused_streak += 1;
+        } else {
+            state.refused_streak = 0;
+        }
+        let refused_out = state.refused_streak >= REFUSED_CALL_STREAK_LIMIT;
+
+        // Append tool results as user message. Only calls that ran (or were
+        // refused) have one; a deferred call and every call after it stay
+        // unanswered, which is exactly what a resume looks for.
+        if !batch.results.is_empty() {
+            let parts: Vec<Part> = batch
+                .results
+                .into_iter()
+                .map(|(call_id, content)| Part::ToolResult {
+                    call_id,
+                    content: content.into(),
+                })
+                .collect();
+            history.push(Message::new(Role::User, parts));
+        }
+
+        if !batch.deferred.is_empty() {
+            let count = batch.deferred.len();
+            let names = batch
+                .deferred
+                .iter()
+                .map(|call| call.tool_name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            state.terminal_history_event = Some((
+                history::HistoryKind::TurnDeferred,
+                format!("{count} tool call(s) await a decision: {names}"),
+            ));
+            let _ = tx.send(AgentEvent::Deferred(batch.deferred)).await;
+            let _ = tx
+                .send(AgentEvent::Done {
+                    usage: state.total_usage.clone(),
+                })
+                .await;
+            return ControlFlow::Break(());
+        }
+
+        if refused_out {
+            let streak = state.refused_streak;
+            let _ = tx
+                .send(AgentEvent::Error(AgentError::RepeatLoop { streak }))
+                .await;
+            state.terminal_history_event = Some((
+                history::HistoryKind::TurnErrored,
+                format!("the model re-issued the same refused tool call {streak} turns in a row"),
+            ));
+            return ControlFlow::Break(());
+        }
+
+        // CONVERGENCE NUDGE (once per run, Fix B). A weak local model can
+        // loop on redundant gathering — re-reading the same files /
+        // re-running the same search under cosmetically varied args, which
+        // the signature-keyed repeat guard never dedupes. Once it has
+        // gathered enough, push a single reminder to synthesize and return.
+        // Injected here, after this iteration's tool-results user message is
+        // pushed, so every ToolCall is already paired with a ToolResult.
+        // It lands as a trailing user message; providers that disallow two
+        // consecutive user turns merge it into the tool-results turn, which
+        // is fine — the reminder text still reaches the model. The wording
+        // is output-mechanism-neutral ("finish your task", not "write your
+        // answer") so the agent that must finish via `_return_output` isn't
+        // pushed into a prose-only turn.
+        if !state.convergence_nudged && state.gathering_calls >= CONVERGENCE_NUDGE_THRESHOLD {
+            state.convergence_nudged = true;
+            history.push(Message::user(
+                "You have already gathered a lot of context with read/search \
+                 tools. Stop gathering now: synthesize what you have and \
+                 finish your task. Only run another tool if it is strictly \
+                 required — do not re-read or re-search what you have already \
+                 seen.",
+            ));
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Put one call through the gates without running it, for the calls
+    /// after a batch's first deferral. `Some` when a gate deferred it too.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the gate context of one tool call, threaded explicitly"
+    )]
+    async fn gate_only(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        id: &str,
+        name: &str,
+        mut args: serde_json::Value,
+        run_id: &str,
+        decision: Option<&Decision>,
+    ) -> Option<DeferredCall> {
+        let read_only = self
+            .tools
+            .iter()
+            .find(|t| t.def.name.as_str() == name)
+            .is_some_and(|t| t.read_only);
+        let gate = self
+            .authorize_tool_call(
+                deps,
+                iteration_n,
+                total_usage,
+                id,
+                name,
+                read_only,
+                &mut args,
+                run_id,
+                decision,
+            )
+            .await;
+        matches!(gate, GateOutcome::Deferred).then(|| DeferredCall {
+            call_id: id.to_string(),
+            tool_name: name.to_string(),
+            args,
+        })
     }
 }
 
 /// One iteration's dispatched tool calls: the `(call_id, result_body)` pairs
-/// the loop appends as the tool-results user message, and how many of them
-/// were refused by the repeat guard rather than run.
+/// the loop appends as the tool-results user message, how many of them were
+/// refused by the repeat guard rather than run, and the calls a gate deferred
+/// (non-empty means the run must end deferred; no call after the first
+/// deferred one ran).
 pub(super) struct ToolBatch {
     pub(super) results: Vec<(String, String)>,
     pub(super) refused: usize,
+    pub(super) deferred: Vec<DeferredCall>,
 }

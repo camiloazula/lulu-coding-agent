@@ -21,7 +21,11 @@ async fn before_finish_retry_reinvokes_then_accepts() {
         .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("run should succeed");
-    assert_eq!(out.output, "second", "the retried answer should win");
+    assert_eq!(
+        *out.output().expect("the run finished"),
+        "second",
+        "the retried answer should win"
+    );
     assert_eq!(
         calls.load(HookOrdering::SeqCst),
         2,
@@ -59,7 +63,7 @@ async fn before_finish_retry_is_bounded() {
         .expect("run should succeed");
     // 1 initial + FINISH_RETRY_LIMIT retries = FINISH_RETRY_LIMIT + 1 calls.
     assert_eq!(calls.load(HookOrdering::SeqCst), FINISH_RETRY_LIMIT + 1);
-    assert_eq!(out.output, "a4");
+    assert_eq!(*out.output().expect("the run finished"), "a4");
 }
 
 #[tokio::test]

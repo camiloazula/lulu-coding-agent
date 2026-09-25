@@ -6,8 +6,14 @@
 //! loaded; the run loop's fail-safe backstop denies writable tools if none is
 //! present, so there is no fail-open path.
 //!
-//! The decision starts from one trivial fact — a tool is either read-only (no
-//! writes, no shell, no side effects) or it isn't:
+//! A caller's decision comes first. In a resumed run the run loop puts the
+//! caller's answer for this exact call on [`CapabilityContext::call_decision`];
+//! `Approve`/`ApproveWith` allow and `Deny` denies, in every mode, because the
+//! user already answered this call and a laxer mode must never override a
+//! deny.
+//!
+//! Otherwise the decision starts from one trivial fact — a tool is either
+//! read-only (no writes, no shell, no side effects) or it isn't:
 //!
 //! - read-only tool → `Allow`, in any mode.
 //! - writable tool → in `Bypass`, `Allow`; in `Default`, ask the user via the
@@ -15,6 +21,11 @@
 //!   `Auto`, a separate classifier request (the `auto` module) decides between
 //!   allowing outright and falling back to the `Default` ask — with every
 //!   classifier failure degrading to the ask, never to an allow.
+//!
+//! The ask has two routes. The engine's channel reaches the user inline and
+//! answers allow or deny while the run waits. With no such channel the ask
+//! answers `Defer`: the run ends with the call deferred, and the caller's
+//! decision comes back on a follow-up run through the first rule above.
 //!
 //! The `read_only` bit is supplied per call by the run loop (from each tool's
 //! [`model::Tool::read_only`] flag), so this capability holds no tool registry.
@@ -30,7 +41,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolGate};
-use model::ApprovalDecision;
+use model::{ApprovalDecision, Decision};
 use serde_json::Value;
 
 /// The approval-gate capability. Stateless: the posture lives in the
@@ -82,6 +93,13 @@ impl Capability for PermissionCapability {
         read_only: bool,
         args: &mut Value,
     ) -> ToolGate {
+        // The caller already answered this exact call (a resumed run): honour
+        // it in every mode, before anything else.
+        match &ctx.call_decision {
+            Some(Decision::Approve | Decision::ApproveWith { .. }) => return ToolGate::Allow,
+            Some(Decision::Deny { reason }) => return ToolGate::Deny(reason.clone()),
+            None => {}
+        }
         // Read-only tools run without confirmation, in any mode.
         if read_only {
             return ToolGate::Allow;
@@ -109,8 +127,9 @@ impl Capability for PermissionCapability {
     }
 }
 
-/// The interactive ask, shared by `Default` and by `Auto`'s fallback. The
-/// channel denies (fail-safe) if no real handler was injected.
+/// The interactive ask, shared by `Default` and by `Auto`'s fallback. With
+/// no interactive handler injected the channel defers, and the call waits for
+/// the caller's decision on a follow-up run.
 async fn ask_user(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> ToolGate {
     match ctx
         .approval
@@ -119,6 +138,7 @@ async fn ask_user(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> Too
     {
         ApprovalDecision::Allow => ToolGate::Allow,
         ApprovalDecision::Deny(reason) => ToolGate::Deny(reason),
+        ApprovalDecision::Defer => ToolGate::Defer,
     }
 }
 
@@ -407,14 +427,68 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writable_without_handler_denies() {
+    async fn writable_without_handler_defers() {
         let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        // The detached context's approval channel is a fail-safe deny-all.
+        // The detached context's approval channel defers: nobody can be asked.
+        let ctx = CapabilityContext::detached();
+        set_mode(Mode::Default);
+        let gate = PermissionCapability
+            .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
+            .await;
+        assert!(matches!(gate, ToolGate::Defer));
+    }
+
+    #[tokio::test]
+    async fn writable_with_a_deny_all_handler_denies() {
+        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let ctx = ctx_with(Arc::new(DeniedApproval));
         set_mode(Mode::Default);
         let gate = PermissionCapability
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Deny(_)));
+    }
+
+    #[tokio::test]
+    async fn an_approve_decision_allows_without_asking() {
+        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let mut ctx = ctx_with(Arc::new(CountingApproval {
+            calls: asked.clone(),
+        }));
+        set_mode(Mode::Default);
+        for decision in [
+            Decision::Approve,
+            Decision::ApproveWith {
+                args: serde_json::json!({"command": "ls"}),
+            },
+        ] {
+            ctx.call_decision = Some(decision);
+            let gate = PermissionCapability
+                .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
+                .await;
+            assert!(matches!(gate, ToolGate::Allow));
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "a decision is the answer");
+    }
+
+    #[tokio::test]
+    async fn a_deny_decision_wins_over_bypass_and_read_only() {
+        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut ctx = CapabilityContext::detached();
+        ctx.call_decision = Some(Decision::Deny {
+            reason: "not that file".into(),
+        });
+        set_mode(Mode::Bypass);
+        for read_only in [false, true] {
+            let gate = PermissionCapability
+                .before_tool_interactive(&ctx, "bash", read_only, &mut serde_json::json!({}))
+                .await;
+            assert!(
+                matches!(&gate, ToolGate::Deny(reason) if reason == "not that file"),
+                "read_only={read_only}"
+            );
+        }
+        set_mode(Mode::Default);
     }
 }

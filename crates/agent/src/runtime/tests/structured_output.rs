@@ -172,7 +172,7 @@ async fn valid_structured_output_yields_final_output_and_done() {
     );
     let result = agent.run((), "go", &[]).await.expect("run should succeed");
     assert_eq!(
-        result.output,
+        *result.output().expect("the run finished"),
         TestOutput {
             answer: "hi".into()
         }
@@ -204,7 +204,7 @@ async fn invalid_then_valid_output_repairs_and_reinvokes_model() {
         .await
         .expect("repair should recover a valid output");
     assert_eq!(
-        result.output,
+        *result.output().expect("the run finished"),
         TestOutput {
             answer: "fixed".into()
         }
@@ -293,7 +293,7 @@ async fn finish_call_coerces_stringified_array_instead_of_repairing() {
         .await
         .expect("a stringified array must be coerced, not rejected");
     assert_eq!(
-        result.output,
+        *result.output().expect("the run finished"),
         ListOutput {
             items: vec!["a".into(), "b".into()]
         }
@@ -447,7 +447,7 @@ async fn real_tool_then_return_output_completes_normally() {
         .await
         .expect("tool-then-return flow should succeed");
     assert_eq!(
-        result.output,
+        *result.output().expect("the run finished"),
         TestOutput {
             answer: "done".into()
         }

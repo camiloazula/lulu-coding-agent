@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use model::Usage;
+use model::{Decision, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
 use super::tool_recovery::tool_alias;
@@ -107,12 +107,18 @@ where
 
     /// Dispatch one tool call end-to-end and return the body that enters
     /// history paired with the hash of the RAW (pre-offload,
-    /// whitespace-normalized) result used by the result-equality guard.
+    /// whitespace-normalized) result used by the result-equality guard, or
+    /// [`Dispatch::Deferred`] when a gate deferred the call: nothing ran and
+    /// no `ToolEnd` is emitted, because the run ends listing the call (with
+    /// `args` as the gates left them) for the caller to decide.
+    ///
+    /// `decision` is the caller's answer for this call in a resumed run; it
+    /// reaches the gates on the context (see [`Self::authorize_tool_call`]).
     ///
     /// Steps, in order: phased capability gates (pure gates first and may
     /// rewrite `args`; then interactive approval; then egress checks only after
-    /// read-only or approved writable calls; any Deny wins, else any Allow
-    /// authorizes, else a read-only tool runs and a writable one is denied —
+    /// read-only or approved writable calls; the first Deny or Defer wins,
+    /// else any Allow authorizes, else a read-only tool runs and a writable one is denied —
     /// fail-safe), panic-isolated execution, `after_tool` transforms, UI emit
     /// (`ToolStart` fires first so its scrollback line is up during any
     /// interactive approval), and oversized-result offload. Telemetry is
@@ -132,7 +138,8 @@ where
         args: &mut serde_json::Value,
         tx: &mpsc::Sender<AgentEvent<O>>,
         run_id: &str,
-    ) -> (String, u64) {
+        decision: Option<&Decision>,
+    ) -> Dispatch {
         // Show the tool call immediately, so its scrollback line is
         // present while any interactive approval prompt is up.
         let _ = tx
@@ -147,8 +154,8 @@ where
         // phases. Pure gates run before any prompt/network side effect and may
         // rewrite `args`; interactive gates run only after pure gates pass;
         // egress gates run only once the call is otherwise allowed (read-only
-        // or approved writable). Verdicts combine as: any Deny wins (first);
-        // else any explicit Allow authorizes; else (all abstain) read-only
+        // or approved writable). Verdicts combine as: the first Deny or Defer
+        // wins; else any explicit Allow authorizes; else (all abstain) read-only
         // tools run and writable tools are denied for lack of an authorizing
         // gate — fail-safe, never fail-open. The owning permission capability
         // (a mandatory `Slot("approval")`) is the authority; the all-abstain
@@ -168,47 +175,54 @@ where
                 read_only,
                 args,
                 run_id,
+                decision,
             )
             .await;
 
-        let (result, freshness_basis) = if let GateOutcome::Denied(reason) = gate {
-            (
+        // Exhaustive on purpose: an outcome that is not `Allowed` must never
+        // reach the execute arm (fail-safe, never fail-open).
+        let (result, freshness_basis) = match gate {
+            GateOutcome::Deferred => return Dispatch::Deferred,
+            GateOutcome::Denied(reason) => (
                 error_result(format!("denied: {reason}")),
                 capabilities_core::spill::FreshnessBasis::Historical,
-            )
-        } else {
-            let workspace_dirs = self
-                .hook_ctx(deps, iteration_n, total_usage, run_id)
-                .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
-            let freshness_basis =
-                crate::tool_offload::capture_tool_basis_in(&workspace_dirs, name, args).await;
-            let handler_deps = self.handler_deps(deps, iteration_n, total_usage, run_id, id);
-            let result = match self.call_tool(handler_deps, name, &*args).await {
-                Ok(r) => r,
-                Err(e) => {
-                    // A tool that failed — mark the span errored
-                    // so the trace shows it, then feed the error
-                    // back to the model as JSON so it can adapt.
-                    tracing::Span::current().set_status(Status::error(e.clone()));
-                    error_result(e)
-                }
-            };
-            (result, freshness_basis)
+            ),
+            GateOutcome::Allowed => {
+                let workspace_dirs = self
+                    .hook_ctx(deps, iteration_n, total_usage, run_id)
+                    .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
+                let freshness_basis =
+                    crate::tool_offload::capture_tool_basis_in(&workspace_dirs, name, args).await;
+                let handler_deps = self.handler_deps(deps, iteration_n, total_usage, run_id, id);
+                let result = match self.call_tool(handler_deps, name, &*args).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        // A tool that failed — mark the span errored
+                        // so the trace shows it, then feed the error
+                        // back to the model as JSON so it can adapt.
+                        tracing::Span::current().set_status(Status::error(e.clone()));
+                        error_result(e)
+                    }
+                };
+                (result, freshness_basis)
+            }
         };
 
-        self.finalize_tool_result(
-            deps,
-            iteration_n,
-            total_usage,
-            id,
-            name,
-            args,
-            result,
-            tx,
-            run_id,
-            freshness_basis,
-        )
-        .await
+        let (body, hash) = self
+            .finalize_tool_result(
+                deps,
+                iteration_n,
+                total_usage,
+                id,
+                name,
+                args,
+                result,
+                tx,
+                run_id,
+                freshness_basis,
+            )
+            .await;
+        Dispatch::Settled { body, hash }
     }
 
     /// Emit a synthetic tool-result error for a call that never reached
@@ -240,6 +254,15 @@ where
             .await;
         tool_results.push((id.to_string(), err_result));
     }
+}
+
+/// How one dispatched tool call ended.
+pub(super) enum Dispatch {
+    /// The call settled (ran, failed, or was denied): the body that enters
+    /// history and the hash of the raw result for the result-equality guard.
+    Settled { body: String, hash: u64 },
+    /// A gate deferred the call; it did not run.
+    Deferred,
 }
 
 /// Serialize an error message as the `{"error": "<msg>"}` JSON envelope the
