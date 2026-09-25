@@ -29,9 +29,9 @@ regex = { workspace = true }
 # async runtime is already present via `primp`.
 tokio = { workspace = true }
 urlencoding = "2"
-# `primp` is a reqwest-based HTTP client with browser TLS-fingerprint
+# `primp` is a hyper-based HTTP client with browser TLS-fingerprint
 # impersonation (Chrome, Firefox, Safari, etc.). The same Rust crate that
 # pydantic-ai's `ddgs` library uses under the hood — it's why their
 # DuckDuckGo tool "just works" past the anomaly detector while plain
 # rustls-based clients get challenged at the TLS handshake.
-primp = "1.2"
+primp = "2"
