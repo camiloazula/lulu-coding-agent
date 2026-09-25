@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 futures = { workspace = true }
-agent-client-protocol = "1.2"
+agent-client-protocol = "2.2"
 agent = { path = "../agent" }
 model = { path = "../model" }
 config = { path = "../config" }

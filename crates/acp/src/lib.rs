@@ -3,7 +3,7 @@
 //! the same `(Sender<AgentOp>, Receiver<AgentEvent>)` the agent exposes and
 //! never touches the terminal.
 //!
-//! v1.2.0 of `agent-client-protocol` has no `Agent` trait: you build a role
+//! v2.2 of `agent-client-protocol` has no `Agent` trait: you build a role
 //! connection (`Agent.builder()`) and register one handler per message TYPE,
 //! then `connect_to(Stdio::new())` drives the JSON-RPC I/O. Handlers share an
 //! `AcpState` via `Arc`. This is a single-session adapter: one editor process
