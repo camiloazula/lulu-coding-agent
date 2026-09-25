@@ -302,8 +302,8 @@ pub(crate) async fn serve_on(
                     // instead was what turned every Allow and Reject in the
                     // editor into "unhandled message".
                     Dispatch::Response(result, router) => match result {
-                        Ok(value) => router.respond(value),
-                        Err(error) => router.respond_with_error(error),
+                        Ok(value) => router.route(value),
+                        Err(error) => router.route_with_error(error),
                     },
                     Dispatch::Request(_, responder) => {
                         responder.respond_with_error(Error::method_not_found())
