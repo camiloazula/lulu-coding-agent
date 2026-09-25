@@ -116,7 +116,7 @@ impl AgentBundle {
     /// ([`BuildAgentOptions::existing_capabilities`]) so discovery can reuse
     /// live instances. Callers fire hooks through the methods below, never
     /// by iterating capabilities.
-    pub fn capability_set(&self) -> CapabilitySet {
+    pub(crate) fn capability_set(&self) -> CapabilitySet {
         self.runner.capability_set().clone()
     }
 
@@ -231,13 +231,16 @@ impl AgentBundle {
 
     /// A frontend-friendly `/status` snapshot of this bundle: model and
     /// config, capability count and rows, code-intelligence backend, and the
-    /// workspace root.
+    /// workspace root. The report names no session, so its rows read a
+    /// stateless context: nothing is registered under the empty id.
     pub async fn status_report(&self) -> StatusReport {
+        let mut ctx = self.stateless_context();
+        ctx.run_id = Arc::from("status");
         crate::status_report::status_report(
             &self.config,
             self.model.as_ref(),
             self.capability_count(),
-            self.status_rows(&self.detached_context("", "status")),
+            self.status_rows(&ctx),
             self.code_intelligence(),
             self.workspace_dirs().first().cloned(),
         )
@@ -1283,6 +1286,13 @@ mod tests {
             .is_none());
         assert!(second.session_id.is_empty());
         assert_eq!(second.workspace_dirs, bundle.workspace_dirs());
+    }
+
+    #[tokio::test]
+    async fn a_status_report_registers_no_session_state() {
+        let bundle = plain_bundle(Arc::new(Registry::new()));
+        let _ = bundle.status_report().await;
+        assert!(!bundle.session_states.contains(""));
     }
 
     #[test]

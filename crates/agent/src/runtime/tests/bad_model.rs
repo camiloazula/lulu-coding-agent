@@ -7,7 +7,7 @@
 
 use super::*;
 use capability_io::LocalIo;
-use capability_permission::{set_mode, Mode, PermissionCapability};
+use capability_permission::{Mode, PermissionCapability};
 
 /// A temporary workspace holding `files`, and a context rooted in it.
 fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
@@ -97,8 +97,7 @@ async fn whitespace_varied_reads_run_once() {
 
 #[tokio::test]
 async fn whitespace_varied_shell_reads_run_once() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Bypass);
+    let _mode = ModeGuard::lock(Mode::Bypass).await;
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
     let variants = [
         r#"{"command":"cat notes.md"}"#,
@@ -116,7 +115,6 @@ async fn whitespace_varied_shell_reads_run_once() {
         .run(ctx, "show notes.md", &[])
         .await
         .expect("the run ends");
-    set_mode(Mode::Default);
 
     // A `cat` changes nothing, so it must not reset the repeat guard the
     // way a real write does.
@@ -173,8 +171,7 @@ async fn a_fenced_tool_call_in_text_runs_as_a_real_call() {
 
 #[tokio::test]
 async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Bypass);
+    let _mode = ModeGuard::lock(Mode::Bypass).await;
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
     let edit = serde_json::json!({
         "path": "notes.md",
@@ -192,7 +189,6 @@ async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
         .run(ctx, "change alpha to beta in notes.md", &[])
         .await
         .expect("the run ends");
-    set_mode(Mode::Default);
 
     let results = tool_results(&result.new_messages);
     assert_eq!(results.len(), 2);
@@ -201,7 +197,11 @@ async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
     assert!(results[0].contains("Use `read`"), "{}", results[0]);
     // Seeing the file through `cat` is not reading it: the edit is refused
     // and the file is untouched.
-    assert!(results[1].contains("error"), "{}", results[1]);
+    assert!(
+        results[1].contains("denied: read `notes.md` before editing it"),
+        "{}",
+        results[1]
+    );
     assert_eq!(
         std::fs::read_to_string(dir.path().join("notes.md")).expect("fixture"),
         "alpha-marker\n"
@@ -300,8 +300,7 @@ async fn thirty_gathering_calls_end_in_an_answer() {
 /// edit, and must not run out of reads.
 #[tokio::test]
 async fn a_write_restores_the_gathering_budget() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Bypass);
+    let _mode = ModeGuard::lock(Mode::Bypass).await;
     let budget = GATHERING_BUDGET as usize;
     let files: Vec<(String, String)> = (0..=budget)
         .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
@@ -330,7 +329,6 @@ async fn a_write_restores_the_gathering_budget() {
         .run(ctx, "summarise every file", &[])
         .await
         .expect("the run ends");
-    set_mode(Mode::Default);
 
     let results = tool_results(&result.new_messages);
     assert_eq!(results.len(), budget + 2);

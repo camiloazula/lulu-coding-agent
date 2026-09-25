@@ -36,6 +36,15 @@ impl SessionStates {
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
     }
+
+    /// Whether state is registered under `session_id`, without creating it.
+    #[cfg(test)]
+    pub(crate) fn contains(&self, session_id: &str) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(session_id)
+    }
 }
 
 #[cfg(test)]

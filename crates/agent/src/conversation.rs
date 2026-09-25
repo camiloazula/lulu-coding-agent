@@ -46,6 +46,11 @@ pub struct TurnRequest {
     /// The conversation the turn continues. Empty: a conversation that is
     /// neither loaded nor saved.
     pub session_id: String,
+    /// The id the run stamps on every message it appends
+    /// ([`tool_offload::new_run_id`](crate::tool_offload::new_run_id) makes
+    /// one). The caller keeps it: a cancelled run returns nothing, and its
+    /// record ([`AgentBundle::record_cancelled_turn`]) is stamped with it.
+    pub run_id: String,
     /// The user's message, with `@file` mentions already expanded
     /// ([`AgentBundle::expand_input`]).
     pub text: String,
@@ -241,6 +246,7 @@ impl AgentBundle {
     ) -> Result<TurnEnd, TurnError> {
         let TurnRequest {
             session_id,
+            run_id,
             text,
             images,
             approval,
@@ -251,6 +257,7 @@ impl AgentBundle {
             .await
             .map_err(TurnError::Load)?;
         let mut ctx = self.session_context(&session_id);
+        ctx.run_id = Arc::from(run_id);
         ctx.approval = approval;
         ctx.set_cleanup_tracker(cleanup_tracker);
 
@@ -298,23 +305,28 @@ impl AgentBundle {
 
     /// Record a cancelled turn: the saved conversation plus the user request
     /// and an interruption marker. The aborted run returned no messages, so
-    /// the pair carries only the conversation id. Fails only when the saved
-    /// conversation cannot be read, in which case nothing may be saved over it.
+    /// the pair is stamped from the request: `run_id` is the id the turn's
+    /// [`TurnRequest`] gave its run, and the session is the conversation.
+    /// Fails only when the saved conversation cannot be read, in which case
+    /// nothing may be saved over it.
     pub async fn record_cancelled_turn(
         &self,
         session_id: &str,
+        run_id: &str,
         text: &str,
         images: Vec<Part>,
     ) -> Result<TurnRecord, MemoryError> {
         let mut history = self.load_history(session_id).await?;
         let conversation_id: Option<Arc<str>> =
             (!session_id.is_empty()).then(|| Arc::from(session_id));
+        let run_id: Option<Arc<str>> = (!run_id.is_empty()).then(|| Arc::from(run_id));
         history.push(
             Message::user_with_images(text.to_string(), images)
-                .stamped(None, conversation_id.as_ref()),
+                .stamped(run_id.as_ref(), conversation_id.as_ref()),
         );
         history.push(
-            Message::assistant_text(CANCELLED_TURN_MARKER).stamped(None, conversation_id.as_ref()),
+            Message::assistant_text(CANCELLED_TURN_MARKER)
+                .stamped(run_id.as_ref(), conversation_id.as_ref()),
         );
         Ok(self.turn_record(session_id.to_string(), history).await)
     }

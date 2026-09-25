@@ -177,6 +177,33 @@ type HookMutex<T> = Mutex<T>;
 /// so a test that switches modes cannot leak into another.
 static MODE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// [`MODE_LOCK`] held with the permission mode set. Dropping it puts the
+/// mode back to `Default` before the lock is released, on every exit path,
+/// a failed assertion included.
+struct ModeGuard {
+    _lock: tokio::sync::MutexGuard<'static, ()>,
+}
+
+impl ModeGuard {
+    /// Take [`MODE_LOCK`] and switch the permission mode to `mode`.
+    async fn lock(mode: capability_permission::Mode) -> Self {
+        let lock = MODE_LOCK.lock().await;
+        capability_permission::set_mode(mode);
+        Self { _lock: lock }
+    }
+
+    /// Switch the mode while the lock is held.
+    fn set(&self, mode: capability_permission::Mode) {
+        capability_permission::set_mode(mode);
+    }
+}
+
+impl Drop for ModeGuard {
+    fn drop(&mut self) {
+        capability_permission::set_mode(capability_permission::Mode::Default);
+    }
+}
+
 fn recording_tool(seen: Arc<HookMutex<Option<serde_json::Value>>>) -> Tool<CapabilityContext> {
     Tool::from_def(
         ToolDef::new(

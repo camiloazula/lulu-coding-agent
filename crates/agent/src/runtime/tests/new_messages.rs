@@ -54,6 +54,29 @@ async fn new_messages_are_the_stamped_tail_and_the_prefix_is_untouched() {
     assert_messages_byte_identical(&result.messages[..prefix.len()], &prefix);
 }
 
+/// A caller that may cancel the run names it up front, so the record of a
+/// cancelled turn carries the same id as everything the run appended.
+#[tokio::test]
+async fn a_run_id_set_on_the_context_names_the_run() {
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(vec![text_turn("done")])))
+            .system_prompt("sys")
+            .capabilities(Vec::new())
+            .build()
+            .expect("test agent has a model"),
+    );
+    let mut ctx = session_ctx("session-7");
+    ctx.run_id = Arc::from("run-chosen");
+
+    let result = agent.run(ctx, "go", &[]).await.expect("run should succeed");
+
+    assert_eq!(result.new_messages.len(), 2);
+    for message in &result.new_messages {
+        assert_eq!(message.run_id.as_deref(), Some("run-chosen"));
+    }
+}
+
 #[tokio::test]
 async fn each_run_gets_its_own_run_id() {
     let model = ScriptedModel::new(vec![text_turn("one"), text_turn("two")]);

@@ -3,7 +3,7 @@ use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, SlashOutcome};
-use model::{ApprovalDecision, ApprovalProvider};
+use model::{ApprovalDecision, ApprovalProvider, Decision};
 use serde_json::Value;
 
 use crate::policy::TrustMode;
@@ -629,6 +629,60 @@ async fn an_untrusted_skill_is_refused_when_the_channel_can_only_defer() {
         "{error}"
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_caller_decision_for_the_call_answers_the_trust_check() {
+    // In a resumed run the caller has already answered this `use_skill`
+    // call: an approval satisfies the trust check and a deny refuses it,
+    // without asking a channel that could only defer.
+    let workspace = tempfile::tempdir().unwrap();
+    let cap = SkillsCapability::default();
+    cap.set_test_skills(vec![skill(
+        SkillRoot::Project,
+        workspace.path(),
+        "project",
+        "Project desc",
+        "current-hash",
+    )]);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let args = || UseSkillArgs {
+        name: "project".to_string(),
+        file: None,
+    };
+    let ctx_deciding = |decision: Decision| {
+        let mut ctx = ctx_with_approval(Arc::new(CountingApproval {
+            calls: calls.clone(),
+            decision: ApprovalDecision::Defer,
+        }));
+        ctx.call_decision = Some(decision);
+        ctx
+    };
+
+    let error = cap
+        .use_skill(
+            ctx_deciding(Decision::Deny {
+                reason: "not this skill".to_string(),
+            }),
+            args(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, "not this skill");
+
+    cap.use_skill(
+        ctx_deciding(Decision::ApproveWith {
+            args: serde_json::json!({"name": "project"}),
+        }),
+        args(),
+    )
+    .await
+    .expect("an approval answers the trust check");
+    cap.use_skill(ctx_deciding(Decision::Approve), args())
+        .await
+        .expect("an approval answers the trust check");
+
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "no channel is asked");
 }
 
 #[tokio::test]

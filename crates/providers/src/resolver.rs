@@ -10,8 +10,18 @@ use std::time::Duration;
 /// response truncates) or to none (a generation can run away); a generous floor
 /// avoids both. Cloud `OpenAI` is left unset so the account default applies, and
 /// any truncation at this cap is handled by the grounding capability's
-/// refuse-on-truncation check (R8).
-const LOCAL_DEFAULT_MAX_TOKENS: u32 = 8192;
+/// refuse-on-truncation check (R8). Reports (`/status`) read it from here.
+pub const LOCAL_DEFAULT_MAX_TOKENS: u32 = 8192;
+
+/// Whether the `OpenAI` provider sends tools in strict schema mode when the
+/// user set no `constrain_tools`: on for the cloud endpoint, off for a custom
+/// (local) one, which may not support strict mode. The resolver and every
+/// report of the effective setting (`/status`, the `/model` panel) use this,
+/// so the default has one source.
+#[must_use]
+pub fn strict_tools_default(is_local: bool) -> bool {
+    !is_local
+}
 
 /// Apply lulu's agentic-coding defaults to a per-model settings bag: a low
 /// [`temperature`](config::AGENT_DEFAULT_TEMPERATURE) when the user set no
@@ -280,8 +290,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                 .api_key(Provider::OpenAi)
                 .unwrap_or_else(|| SecretString::from(""));
             let custom = cfg.provider_base_url(Provider::OpenAi);
-            // Strict-tools default: ON for the cloud endpoint, OFF for a custom
-            // (local) one that may not support OpenAI's strict schema mode. The
+            // Strict-tools default: see `strict_tools_default`. The
             // per-provider `constrain_tools` flag (provider-edit panel toggle)
             // overrides it — that's how a weak local model opts into
             // schema-constrained tool arguments.
@@ -289,7 +298,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             let official_cloud = custom.is_none();
             let strict = cfg
                 .constrain_tools(Provider::OpenAi)
-                .unwrap_or(custom.is_none());
+                .unwrap_or_else(|| strict_tools_default(is_local));
             let base_url = custom.map_or_else(
                 || "https://api.openai.com/v1".to_string(),
                 normalize_openai_base_url,

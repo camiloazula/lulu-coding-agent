@@ -41,9 +41,10 @@ where
     /// The dependencies a tool HANDLER runs with. Built from the same
     /// run-enriched context the lifecycle hooks get — run id, step, usage, the
     /// live model handle, the context window — and then named with this call's
-    /// id, so a handler that makes its own model call (`describe_image`) or
-    /// runs its own approval (`use_skill`'s trust prompt) sees exactly what a
-    /// hook would. Handing the handler the caller's bare `deps` instead is the
+    /// id and the caller's decision for it, so a handler that makes its own
+    /// model call (`describe_image`) or runs its own approval (`use_skill`'s
+    /// trust prompt) sees exactly what a gate would. Handing the handler the
+    /// caller's bare `deps` instead is the
     /// bug this replaces: `describe_image` reached production with a context
     /// whose `model` was `None` and reported "no live model" on every call,
     /// while its unit tests — which set the field by hand — passed.
@@ -57,6 +58,7 @@ where
         total_usage: &Usage,
         run_id: &str,
         id: &str,
+        decision: Option<&Decision>,
     ) -> D {
         let Some(adapter) = self.capability_adapter.as_ref() else {
             return deps.clone();
@@ -64,7 +66,7 @@ where
         let enriched = self
             .hook_ctx(deps, iteration_n, total_usage, run_id)
             .map_or_else(|| deps.clone(), adapter.handler_context);
-        (adapter.with_tool_call_id)(enriched, id)
+        (adapter.with_tool_call)(enriched, id, decision)
     }
 
     async fn call_tool(
@@ -193,7 +195,8 @@ where
                     .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
                 let freshness_basis =
                     crate::tool_offload::capture_tool_basis_in(&workspace_dirs, name, args).await;
-                let handler_deps = self.handler_deps(deps, iteration_n, total_usage, run_id, id);
+                let handler_deps =
+                    self.handler_deps(deps, iteration_n, total_usage, run_id, id, decision);
                 let result = match self.call_tool(handler_deps, name, &*args).await {
                     Ok(r) => r,
                     Err(e) => {

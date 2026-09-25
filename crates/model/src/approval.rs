@@ -47,9 +47,12 @@ pub trait ApprovalProvider: Send + Sync {
     async fn approve(&self, tool_name: &str, args: &Value, call_id: &str) -> ApprovalDecision;
 }
 
-/// A tool call a run ended on because it needs a decision the run could not
-/// obtain. `args` are the arguments the gate saw, after any pure-gate
-/// rewrite: what would execute if the call were approved as is.
+/// A tool call a run ended on, unanswered: the first one because it needs a
+/// decision the run could not obtain, the rest because they come after it in
+/// the same batch and wait for it. `args` are what would execute if the call
+/// were approved as is: for the deferred call, the arguments the gate saw
+/// after any pure-gate rewrite; for a call behind it, which no gate has seen
+/// yet, the model's (or the caller's edit).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DeferredCall {
     pub call_id: String,

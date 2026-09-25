@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::PoisonError;
 
 use capabilities_core::CapabilityContext;
-use model::ApprovalDecision;
+use model::{ApprovalDecision, Decision};
 
 use crate::capability::SkillsCapability;
 use crate::config_access::SkillsConfigExt;
@@ -189,6 +189,16 @@ impl SkillsCapability {
                 "Project skill '{}' is not trusted. Open `/skills` and select it to pin this SKILL.md hash.",
                 skill.name
             ));
+        }
+
+        // In a resumed run the caller may already have answered this very
+        // call: that answer is the trust prompt's answer, for this call only
+        // (it grants nothing for the session), and no channel is asked. It
+        // answers only a prompt, so `never` mode above still refuses.
+        match &ctx.call_decision {
+            Some(Decision::Approve | Decision::ApproveWith { .. }) => return Ok(()),
+            Some(Decision::Deny { reason }) => return Err(reason.clone()),
+            None => {}
         }
 
         let args = serde_json::json!({

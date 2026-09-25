@@ -84,7 +84,8 @@ pub struct CapabilityContext {
     /// detached, out-of-turn contexts.
     pub session_id: Arc<str>,
     /// Unique identity for the active agent run. Empty only for detached,
-    /// out-of-turn contexts.
+    /// out-of-turn contexts. A context handed to a run with this already
+    /// set names the run (the caller chose the id); empty, the run makes one.
     pub run_id: Arc<str>,
     /// The active model's name. A BARE name (no `provider:` prefix) — and one
     /// that may itself contain a colon, as local-server model ids routinely do
@@ -132,9 +133,11 @@ pub struct CapabilityContext {
     pub tool_call_id: Arc<str>,
     /// The caller's decision for the call named by [`Self::tool_call_id`],
     /// set by the run loop for the `before_tool*` phases of a resumed run
-    /// (see `agent::Runner::resume`). `None` for every call the caller has
-    /// not answered, and outside a tool-gate context. The approval gate
-    /// honours it before any mode logic.
+    /// (see `agent::Runner::resume`) and for the tool handler that runs the
+    /// call. `None` for every call the caller has not answered, and outside
+    /// a tool call. The approval gate honours it before any mode logic; a
+    /// handler that asks its own approval (a skill's trust check) takes it
+    /// as the answer.
     pub call_decision: Option<Decision>,
     /// Per-session capability state, kept by the agent bundle under
     /// [`Self::session_id`] and cleared on session boundaries. Detached

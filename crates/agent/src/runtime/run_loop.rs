@@ -66,7 +66,13 @@ where
             .iter()
             .map(|tool| tool.def.name.clone())
             .collect();
-        let mut state = RunState::new(valid_tool_names, use_structured, self.max_repair_attempts);
+        let mut state = RunState::new(
+            self.caller_run_id(&deps)
+                .unwrap_or_else(crate::tool_offload::new_run_id),
+            valid_tool_names,
+            use_structured,
+            self.max_repair_attempts,
+        );
         let (mut history, mut after_turn_guard) = match self
             .start_turn(&deps, opening, history, &state.run_id, &tx)
             .await

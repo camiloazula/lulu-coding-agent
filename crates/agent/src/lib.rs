@@ -101,7 +101,7 @@ pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
 pub use runtime::{
-    AgentError, AgentResult, CapabilitySet, RunEnd, RunEvent, Runner, RunnerBuildError, SlashTarget,
+    AgentError, AgentResult, CapabilitySet, RunEnd, RunEvent, Runner, RunnerBuildError,
 };
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;

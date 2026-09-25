@@ -9,7 +9,6 @@ use std::ops::ControlFlow;
 use capabilities_core::history;
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
-use super::capability_set::GateOutcome;
 use super::run_state::{Gathering, RunState};
 use super::tool_dispatch::{error_result, Dispatch};
 use super::turn_history::TurnHistory;
@@ -53,13 +52,24 @@ where
     /// before any gate sees the call, so every phase checks what will run.
     ///
     /// The first call a gate defers stops execution: calls before it keep
-    /// their results, and no later call runs. A later call with malformed
-    /// arguments still gets its parse error, since the transcript cannot
-    /// carry those arguments to a resume. The other later calls are still put
-    /// through the gates, with no side effect beyond the gates themselves and
-    /// without counting toward the repeat guard, so every call in the batch
-    /// that needs a decision is collected in one round. Their other verdicts
-    /// are discarded; a resumed run re-adjudicates them.
+    /// their results, and no later call runs or is gated. Each later call is
+    /// either answered now or listed with the deferred one, so the deferred
+    /// list is always exactly the calls the history leaves unanswered, which
+    /// is what the resume must answer:
+    /// - malformed arguments get their parse error, since the transcript
+    ///   cannot carry those arguments to a resume;
+    /// - a caller's `Deny` gets the refusal a denied gate gives
+    ///   (`denied: {reason}`), since no gate can overturn it;
+    /// - every other call is listed, with the arguments that would run (the
+    ///   caller's edit for an `ApproveWith`). An approval does not run it out
+    ///   of order past the deferred call; the caller repeats the decision on
+    ///   the resume. A call a gate would allow or deny is listed too: the
+    ///   resume gates it, under the mode then in force.
+    ///
+    /// Not gating the later calls keeps every gate side effect (an interactive
+    /// prompt, an egress check, an Auto-mode classifier request) to calls that
+    /// may run in this round. The listed arguments of a later call are
+    /// therefore the ones before any pure-gate rewrite.
     #[allow(
         clippy::too_many_arguments,
         reason = "per-turn dispatch state threaded explicitly; run_loop is the sole caller"
@@ -133,21 +143,20 @@ where
             };
             let args_str = edited_args.as_deref().unwrap_or(args_str);
 
+            // Behind a deferred call nothing runs and no gate is asked. A
+            // caller's deny is final, so it is answered now, exactly as a
+            // denied gate answers; every other call waits for the resume.
             if !deferred.is_empty() {
-                if let Some(call) = self
-                    .gate_only(
-                        deps,
-                        iteration_n,
-                        total_usage,
-                        id,
-                        name,
+                if let Some(Decision::Deny { reason }) = decision {
+                    let err_result = error_result(format!("denied: {reason}"));
+                    self.emit_synthetic_error(tx, &mut tool_results, id, name, args, err_result)
+                        .await;
+                } else {
+                    deferred.push(DeferredCall {
+                        call_id: id.clone(),
+                        tool_name: name.clone(),
                         args,
-                        run_id,
-                        decision,
-                    )
-                    .await
-                {
-                    deferred.push(call);
+                    });
                 }
                 continue;
             }
@@ -361,8 +370,8 @@ where
         let refused_out = state.refused_streak >= REFUSED_CALL_STREAK_LIMIT;
 
         // Append tool results as user message. Only calls that ran (or were
-        // refused) have one; a deferred call and every call after it stay
-        // unanswered, which is exactly what a resume looks for.
+        // refused or denied) have one; the deferred calls stay unanswered,
+        // which is exactly what a resume looks for.
         if !batch.results.is_empty() {
             let parts: Vec<Part> = batch
                 .results
@@ -433,55 +442,13 @@ where
         }
         ControlFlow::Continue(())
     }
-
-    /// Put one call through the gates without running it, for the calls
-    /// after a batch's first deferral. `Some` when a gate deferred it too.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the gate context of one tool call, threaded explicitly"
-    )]
-    async fn gate_only(
-        &self,
-        deps: &D,
-        iteration_n: u32,
-        total_usage: &Usage,
-        id: &str,
-        name: &str,
-        mut args: serde_json::Value,
-        run_id: &str,
-        decision: Option<&Decision>,
-    ) -> Option<DeferredCall> {
-        let read_only = self
-            .tools
-            .iter()
-            .find(|t| t.def.name.as_str() == name)
-            .is_some_and(|t| t.read_only);
-        let gate = self
-            .authorize_tool_call(
-                deps,
-                iteration_n,
-                total_usage,
-                id,
-                name,
-                read_only,
-                &mut args,
-                run_id,
-                decision,
-            )
-            .await;
-        matches!(gate, GateOutcome::Deferred).then(|| DeferredCall {
-            call_id: id.to_string(),
-            tool_name: name.to_string(),
-            args,
-        })
-    }
 }
 
 /// One iteration's dispatched tool calls: the `(call_id, result_body)` pairs
 /// the loop appends as the tool-results user message, how many of them were
-/// refused by the repeat guard rather than run, and the calls a gate deferred
-/// (non-empty means the run must end deferred; no call after the first
-/// deferred one ran).
+/// refused by the repeat guard rather than run, and the calls left unanswered
+/// (non-empty means the run must end deferred: the first one a gate deferred,
+/// then every later call without a result; none of them ran).
 pub(super) struct ToolBatch {
     pub(super) results: Vec<(String, String)>,
     pub(super) refused: usize,
