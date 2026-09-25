@@ -151,14 +151,14 @@ clap          = { version = "4",    features = ["derive", "env", "wrap_help"] }
 
 # utils
 uuid          = { version = "1",    features = ["v4"] }
-base64        = { version = "0.22" }
+base64        = { version = "0.23" }
 arboard       = { version = "3", default-features = false }
 chrono        = { version = "0.4",  features = ["serde"] }
 async-stream  = { version = "0.3" }
 regex         = { version = "1" }
 libc          = { version = "0.2" }
 nix           = { version = "0.31", default-features = false, features = ["signal"] }
-sha2          = { version = "0.10" }
+sha2          = { version = "0.11" }
 # ripgrep's own engine, used as libraries (not the `rg` binary): `grep-searcher`
 # drives the file scan + line/context bookkeeping, `grep-regex` compiles the
 # matcher. The `ignore` walker (gitignore-respecting tree) lives in capability-io.

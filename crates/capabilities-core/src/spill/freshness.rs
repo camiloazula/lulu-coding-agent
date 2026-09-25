@@ -443,7 +443,7 @@ fn hash_tree(
             }
         }
     }
-    Ok((format!("{:x}", hasher.finalize()), files, bytes))
+    Ok((hex(&hasher.finalize()), files, bytes))
 }
 
 fn hash_file(path: &Path, max_bytes: u64) -> std::io::Result<(String, u64)> {
@@ -465,7 +465,7 @@ fn hash_file(path: &Path, max_bytes: u64) -> std::io::Result<(String, u64)> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok((format!("{:x}", hasher.finalize()), bytes))
+    Ok((hex(&hasher.finalize()), bytes))
 }
 
 fn consume(remaining: &mut usize, amount: usize, unit: &str) -> std::io::Result<()> {
@@ -484,8 +484,19 @@ fn hash_field(hasher: &mut Sha256, field: &[u8]) {
     hasher.update(field);
 }
 
+/// Lowercase hex of a digest; `digest` 0.11 output has no `LowerHex`.
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
+
 fn sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex(&Sha256::digest(bytes))
 }
 
 /// Stable content identity shared by provenance and content-addressed
@@ -517,7 +528,7 @@ fn spill_sha256(
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hex(&hasher.finalize()))
 }
 
 fn safe_relative(path: &Path) -> std::io::Result<String> {
@@ -568,6 +579,20 @@ mod tests {
 
     fn layout() -> SessionLayout {
         SessionLayout::under(Path::new(".lulu/sessions"), SESSION).unwrap()
+    }
+
+    /// Recorded provenance and content-addressed filenames depend on this
+    /// exact encoding: lowercase, zero-padded hex of SHA-256.
+    #[test]
+    fn content_sha256_is_lowercase_hex_of_sha256() {
+        assert_eq!(
+            content_sha256(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            content_sha256("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     fn write_spill(workspace: &Path, content: &str) {
