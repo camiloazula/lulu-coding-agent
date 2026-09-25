@@ -13,7 +13,7 @@
 use crate::{Message, Part, ToolDef};
 
 /// Rough char→token ratio. See module docs for why this errs generous.
-pub(crate) const CHARS_PER_TOKEN: usize = 4;
+pub const CHARS_PER_TOKEN: usize = 4;
 
 /// Approximate chat-template framing cost per message (role marker, separators,
 /// and provider-specific envelope tokens). Charging this explicitly avoids the

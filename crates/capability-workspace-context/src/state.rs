@@ -13,6 +13,9 @@ pub(crate) struct ProjectGuide {
 pub(crate) struct ProjectContext {
     pub(crate) summary: Option<String>,
     pub(crate) guide: Option<ProjectGuide>,
+    /// The workspace-root markdown file a short pointer guide names, followed
+    /// one hop. `None` when the guide is long or names nothing readable.
+    pub(crate) linked: Option<ProjectGuide>,
 }
 
 /// Resources and discovered project context owned by one capability instance.

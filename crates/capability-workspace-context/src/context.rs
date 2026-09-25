@@ -5,35 +5,38 @@ use capabilities_core::CodeIntelligence;
 
 use crate::state::{ProjectContext, ProjectGuide};
 
-/// Cap on the guide injected each request, so a long project guide can't blow
-/// a small local model's context. A concise guide stays well under this.
-pub(crate) const GUIDE_MAX_BYTES: usize = 4096;
+/// A guide at or under this size is a pointer: when it names another markdown
+/// file in the workspace root, that file is followed one hop and injected too.
+/// A longer guide is the conventions themselves and is never followed.
+pub(crate) const POINTER_MAX_BYTES: usize = 2048;
 
 pub(crate) fn discover_project_context(
     workspace_dirs: &[PathBuf],
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     profile: capability_profile::Profile,
 ) -> ProjectContext {
+    let guide = read_first_guide(workspace_dirs, profile.instruction_files());
+    let linked = guide
+        .as_ref()
+        .and_then(|guide| read_linked_guide(workspace_dirs, guide));
     ProjectContext {
         summary: code_intelligence.and_then(|backend| backend.project_summary()),
-        guide: read_project_guide(workspace_dirs, profile),
+        guide,
+        linked,
     }
-}
-
-fn read_project_guide(
-    workspace_dirs: &[PathBuf],
-    profile: capability_profile::Profile,
-) -> Option<ProjectGuide> {
-    read_first_guide(workspace_dirs, profile.instruction_files())
 }
 
 /// The first of `files` that resolves inside the workspace and reads as
 /// non-empty text. A candidate that is missing, a symlink, or unreadable is
-/// skipped, not fatal: the next name in the profile's list still gets its
-/// turn.
-pub(crate) fn read_first_guide(workspace_dirs: &[PathBuf], files: &[&str]) -> Option<ProjectGuide> {
+/// skipped, not fatal: the next name in the list still gets its turn. The
+/// body is kept whole; [`render_context`] caps it for the model's window.
+pub(crate) fn read_first_guide<S: AsRef<str>>(
+    workspace_dirs: &[PathBuf],
+    files: &[S],
+) -> Option<ProjectGuide> {
     workspace_dirs.first()?;
     for file in files {
+        let file = file.as_ref();
         let Ok(resolved) = capabilities_core::workspace_fs::resolve_existing(
             workspace_dirs,
             Some(Path::new(file)),
@@ -49,18 +52,50 @@ pub(crate) fn read_first_guide(workspace_dirs: &[PathBuf], files: &[&str]) -> Op
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
             return Some(ProjectGuide {
-                file: (*file).to_string(),
-                body: truncate_guide(trimmed),
+                file: file.to_string(),
+                body: trimmed.to_string(),
             });
         }
     }
     None
 }
 
+/// Follow a pointer guide one hop: the first markdown file it names that reads
+/// from the workspace root. `None` for a guide over [`POINTER_MAX_BYTES`]. The
+/// target's own links are not followed.
+fn read_linked_guide(workspace_dirs: &[PathBuf], guide: &ProjectGuide) -> Option<ProjectGuide> {
+    if guide.body.len() > POINTER_MAX_BYTES {
+        return None;
+    }
+    read_first_guide(
+        workspace_dirs,
+        &linked_guide_names(&guide.body, &guide.file),
+    )
+}
+
+/// Markdown file names a guide mentions, in order: bare names (no directory)
+/// ending in `.md`, as plain words, `code spans`, or `[link](targets)`. The
+/// guide's own name is left out.
+pub(crate) fn linked_guide_names<'a>(body: &'a str, own_file: &str) -> Vec<&'a str> {
+    let mut names = Vec::new();
+    for word in body.split(|c: char| c.is_whitespace() || "`[]()<>\"'".contains(c)) {
+        // Sentence punctuation around a name (`GUIDELINES.md.`, `*X.md*`).
+        let name = word.trim_matches(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'));
+        let is_markdown = name
+            .rsplit_once('.')
+            .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("md"));
+        let is_bare = !name.contains(['/', '\\']);
+        if is_markdown && is_bare && !name.eq_ignore_ascii_case(own_file) && !names.contains(&name)
+        {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// Frame the guide as what it is: text from a file in the workspace, named by
 /// path, delimited so its end is unambiguous, and scoped to conventions. The
-/// body stays under [`GUIDE_MAX_BYTES`] (it was capped when read); only the
-/// framing is added here.
+/// caller caps the body ([`truncate_guide`]); only the framing is added here.
 pub(crate) fn frame_guide(guide: &ProjectGuide) -> String {
     let file = &guide.file;
     format!(
@@ -76,15 +111,15 @@ pub(crate) fn frame_guide(guide: &ProjectGuide) -> String {
     )
 }
 
-/// Cap the guide at [`GUIDE_MAX_BYTES`] on a line boundary, appending a marker
-/// when it truncates (so the model knows the guide is partial).
-pub(crate) fn truncate_guide(s: &str) -> String {
-    if s.len() <= GUIDE_MAX_BYTES {
+/// Cap the guide at `max_bytes` on a line boundary, appending a marker when it
+/// truncates (so the model knows the guide is partial).
+pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
         return s.to_string();
     }
     let mut out = String::new();
     for line in s.lines() {
-        if out.len() + line.len() + 1 > GUIDE_MAX_BYTES {
+        if out.len() + line.len() + 1 > max_bytes {
             break;
         }
         out.push_str(line);
@@ -94,8 +129,14 @@ pub(crate) fn truncate_guide(s: &str) -> String {
     out
 }
 
-/// Render the context block appended near the request tail.
-pub(crate) async fn render_context(workspace_dirs: &[PathBuf], project: &ProjectContext) -> String {
+/// Render the context block appended near the request tail. The guide and the
+/// file it links to share `guide_bytes` (see `BudgetLadder::guide_bytes`): the
+/// guide is capped first and the linked file gets what is left.
+pub(crate) async fn render_context(
+    workspace_dirs: &[PathBuf],
+    project: &ProjectContext,
+    guide_bytes: usize,
+) -> String {
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let mut lines = vec![
         "# Workspace context".to_string(),
@@ -119,10 +160,20 @@ pub(crate) async fn render_context(workspace_dirs: &[PathBuf], project: &Project
     // project's words. Appended as its own section so the model has the
     // authoritative description, not an inference. The file is workspace
     // content, not something the user typed, so it is framed as such: a
-    // cloned repository can say anything, and its say ends at style.
-    if let Some(guide) = &project.guide {
+    // cloned repository can say anything, and its say ends at style. A
+    // pointer guide is followed by the file it names, framed the same way.
+    let mut remaining = guide_bytes;
+    for guide in [&project.guide, &project.linked].into_iter().flatten() {
+        if remaining == 0 {
+            break;
+        }
+        let body = truncate_guide(&guide.body, remaining);
+        remaining = remaining.saturating_sub(body.len());
         block.push_str("\n\n");
-        block.push_str(&frame_guide(guide));
+        block.push_str(&frame_guide(&ProjectGuide {
+            file: guide.file.clone(),
+            body,
+        }));
     }
     block
 }

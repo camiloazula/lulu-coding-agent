@@ -8,6 +8,12 @@
 //! day it is, where they're working, or what the project IS; this grounds them
 //! each turn without baking stale values into the static system prompt.
 //!
+//! A short guide that points at another markdown file in the workspace root
+//! (a `CLAUDE.md` that says "see `GUIDELINES.md`") is followed one hop, and
+//! that file is injected after it. Guide text is capped per request by the
+//! model's window (`BudgetLadder::guide_bytes`, floor 4 KB), so a larger model
+//! reads more of a long guide.
+//!
 //! Every fact here is a property of the workspace, so the block is the same for
 //! any conversation running in it.
 //!
