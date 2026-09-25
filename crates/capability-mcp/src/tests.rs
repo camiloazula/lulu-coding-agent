@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 
 use capabilities_core::{Capability, CapabilityContext};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ContentBlock, Implementation, JsonObject,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool as McpTool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerInfo,
+    Tool as McpTool,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt};
@@ -59,11 +60,12 @@ impl ServerHandler for FixtureServer {
         &self,
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<CallToolResult, McpError>> + Send + '_ {
+    ) -> impl Future<Output = Result<CallToolResponse, McpError>> + Send + '_ {
         assert_eq!(request.name.as_ref(), FIXTURE_TOOL);
         std::future::ready(Ok(CallToolResult::success(vec![ContentBlock::text(
             "fixture-ok",
-        )])))
+        )])
+        .into()))
     }
 }
 
