@@ -18,7 +18,7 @@ config             = { path = "../config" }
 model              = { path = "../model" }
 tool-macro         = { path = "../tool-macro" }
 async-trait        = { workspace = true }
-rmcp               = { version = "2.1.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
+rmcp               = { version = "3.4", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
 schemars           = { workspace = true }
 serde              = { workspace = true }
 serde_json         = { workspace = true }
@@ -26,5 +26,5 @@ tokio              = { workspace = true }
 tracing            = { workspace = true }
 
 [dev-dependencies]
-rmcp       = { version = "2.1.0", default-features = false, features = ["server", "transport-io"] }
+rmcp       = { version = "3.4", default-features = false, features = ["server", "transport-io"] }
 serde_yaml = { workspace = true }

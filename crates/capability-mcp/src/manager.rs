@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rmcp::model::{
     ClientCapabilities, ClientInfo, Implementation, ListRootsResult, Root, RootsCapabilities,
-    ServerInfo,
+    ServerPeerInfo,
 };
 use rmcp::service::{Peer, RoleClient, RunningService};
 use rmcp::ClientHandler;
@@ -863,14 +863,15 @@ pub(super) struct ConnectedServer {
 }
 
 impl ConnectedServer {
-    fn from(info: Option<&ServerInfo>) -> Self {
+    fn from(info: Option<&ServerPeerInfo>) -> Self {
         match info {
             Some(info) => Self {
                 protocol_version: Some(info.protocol_version.to_string()),
-                implementation: Some(format!(
-                    "{} {}",
-                    info.server_info.name, info.server_info.version
-                )),
+                // Optional since rmcp 3: a server may omit `serverInfo`.
+                implementation: info
+                    .server_info
+                    .as_ref()
+                    .map(|server| format!("{} {}", server.name, server.version)),
             },
             None => Self::default(),
         }
@@ -918,5 +919,32 @@ impl ClientHandler for LuluClientHandler {
             capabilities,
             Implementation::new("lulu", env!("CARGO_PKG_VERSION")),
         )
+    }
+}
+
+#[cfg(test)]
+mod connected_server_tests {
+    use rmcp::model::{Implementation, ProtocolVersion, ServerCapabilities, ServerPeerInfo};
+
+    use super::ConnectedServer;
+
+    #[test]
+    fn names_the_implementation_when_the_server_sends_one() {
+        let info = ServerPeerInfo::new(ProtocolVersion::LATEST, ServerCapabilities::default())
+            .with_server_info(Implementation::new("fixture", "1.2.3"));
+        let server = ConnectedServer::from(Some(&info));
+        assert_eq!(server.implementation.as_deref(), Some("fixture 1.2.3"));
+        assert_eq!(
+            server.protocol_version,
+            Some(ProtocolVersion::LATEST.to_string())
+        );
+    }
+
+    #[test]
+    fn leaves_the_implementation_empty_when_server_info_is_omitted() {
+        let info = ServerPeerInfo::new(ProtocolVersion::LATEST, ServerCapabilities::default());
+        let server = ConnectedServer::from(Some(&info));
+        assert_eq!(server.implementation, None);
+        assert!(server.protocol_version.is_some());
     }
 }
