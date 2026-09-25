@@ -21,6 +21,7 @@ fn bundle(runner: Runner<CapabilityContext, String>) -> Arc<AgentBundle> {
 fn request(session_id: &str) -> TurnRequest {
     TurnRequest {
         session_id: session_id.to_string(),
+        run_id: crate::tool_offload::new_run_id(),
         text: "go".to_string(),
         images: Vec::new(),
         approval: Arc::new(capabilities_core::DeniedApproval),

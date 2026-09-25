@@ -33,12 +33,13 @@ pub(super) struct RunState {
 
 impl RunState {
     pub(super) fn new(
+        run_id: String,
         valid_tool_names: HashSet<String>,
         use_structured: bool,
         max_repair_attempts: u32,
     ) -> Self {
         Self {
-            run_id: crate::tool_offload::new_run_id(),
+            run_id,
             finish_retries: 0,
             total_usage: Usage::default(),
             iteration: 0,

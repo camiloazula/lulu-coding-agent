@@ -22,7 +22,7 @@ use std::{marker::PhantomData, sync::Arc};
 use tokio::sync::mpsc;
 
 use capabilities_core::{Capability, CapabilityContext, ToolIdentity};
-use model::{DeferredCall, Message, Model, Tool, Usage};
+use model::{Decision, DeferredCall, Message, Model, Tool, Usage};
 use thiserror::Error;
 
 mod api;
@@ -319,7 +319,7 @@ pub type RunStream<O> = (
     tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
 );
 
-pub use capability_set::{CapabilitySet, SlashTarget, CAPABILITY_LIFECYCLE_TIMEOUT};
+pub use capability_set::{CapabilitySet, CAPABILITY_LIFECYCLE_TIMEOUT};
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///
@@ -334,7 +334,10 @@ struct CapabilityAdapter<D> {
     /// usage, model handle, window) back into the handler's dependency type,
     /// so a tool handler sees the SAME live-run state a lifecycle hook does.
     handler_context: fn(CapabilityContext) -> D,
-    with_tool_call_id: fn(D, &str) -> D,
+    /// Name the tool call a handler runs for: its id and, in a resumed run,
+    /// the caller's decision for it (so a handler that asks its own approval,
+    /// like `use_skill`'s trust check, can honour the answer already given).
+    with_tool_call: fn(D, &str, Option<&Decision>) -> D,
 }
 
 impl CapabilityAdapter<CapabilityContext> {
@@ -342,8 +345,9 @@ impl CapabilityAdapter<CapabilityContext> {
         Self {
             hook_context: Clone::clone,
             handler_context: std::convert::identity,
-            with_tool_call_id: |mut ctx, id| {
+            with_tool_call: |mut ctx, id, decision| {
                 ctx.tool_call_id = Arc::from(id);
+                ctx.call_decision = decision.cloned();
                 ctx
             },
         }

@@ -5,7 +5,7 @@
 //! defers.
 
 use super::*;
-use capability_permission::{set_mode, Mode, PermissionCapability};
+use capability_permission::{Mode, PermissionCapability};
 use model::{CallDecision, Decision, DeferredCall};
 
 type Calls = Arc<HookMutex<Vec<serde_json::Value>>>;
@@ -48,13 +48,26 @@ fn agent_with(
     saved: &Calls,
     peeked: &Calls,
 ) -> Arc<Runner<CapabilityContext, String>> {
+    agent_with_gate(model, saved, peeked, None)
+}
+
+/// [`agent_with`] plus an optional extra gate capability, registered before
+/// the permission capability.
+fn agent_with_gate(
+    model: ScriptedModel,
+    saved: &Calls,
+    peeked: &Calls,
+    gate: Option<Arc<dyn Capability>>,
+) -> Arc<Runner<CapabilityContext, String>> {
+    let mut capabilities: Vec<Arc<dyn Capability>> = gate.into_iter().collect();
+    capabilities.push(Arc::new(PermissionCapability));
     Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(recording("save_note", saved, false))
             .tool(recording("peek", peeked, true))
-            .capabilities(vec![Arc::new(PermissionCapability)])
+            .capabilities(capabilities)
             .build()
             .expect("test agent has a model"),
     )
@@ -116,6 +129,24 @@ fn decide(call_id: &str, decision: Decision) -> CallDecision {
     }
 }
 
+fn deferred_ids(result: &AgentResult<String>) -> Vec<&str> {
+    result
+        .deferred()
+        .iter()
+        .map(|call| call.call_id.as_str())
+        .collect()
+}
+
+/// The calls a deferred run lists are exactly the calls its history leaves
+/// unanswered: the ones the next resume has to answer.
+fn assert_deferred_are_pending(result: &AgentResult<String>) {
+    let pending: Vec<String> = resume::pending_calls(&result.messages)
+        .into_iter()
+        .map(|call| call.id)
+        .collect();
+    assert_eq!(deferred_ids(result), pending);
+}
+
 /// Run one: a writable call with nobody to ask ends the run deferred.
 async fn deferred_save(saved: &Calls, peeked: &Calls, prefix: &[Message]) -> AgentResult<String> {
     let model = ScriptedModel::new(vec![call_turn("c1", "save_note", r#"{"path":"a"}"#)]);
@@ -129,8 +160,7 @@ async fn deferred_save(saved: &Calls, peeked: &Calls, prefix: &[Message]) -> Age
 /// `ApprovalProvider` installed, purely through two runs.
 #[tokio::test]
 async fn an_approval_round_trips_through_two_runs_with_no_provider() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Default);
+    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let prefix = vec![Message::user("earlier"), Message::assistant_text("reply")];
 
@@ -200,8 +230,7 @@ async fn an_approval_round_trips_through_two_runs_with_no_provider() {
 
 #[tokio::test]
 async fn a_deny_decision_reaches_the_model_as_the_refusal() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Default);
+    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
@@ -231,8 +260,7 @@ async fn a_deny_decision_reaches_the_model_as_the_refusal() {
 
 #[tokio::test]
 async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Default);
+    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let model = ScriptedModel::new(vec![calls_turn(&[
         ("c1", "peek", r#"{"n":1}"#),
@@ -247,18 +275,14 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
         .await
         .expect("a deferred run is not an error");
 
-    // c1 ran; c2 deferred and nothing after it ran. c4 needs a decision too
-    // and is collected in the same round; c3 would be allowed, so it simply
-    // waits for the resume. c5's arguments do not parse, so it is answered
-    // with the parse error now: a resume could not carry them.
+    // c1 ran; c2 deferred and nothing after it ran. c3 and c4 are listed
+    // with c2: every unanswered call is, whatever a gate would say of it.
+    // c5's arguments do not parse, so it is answered with the parse error
+    // now: a resume could not carry them.
     assert_eq!(*peeked.lock().unwrap(), [serde_json::json!({"n": 1})]);
     assert!(saved.lock().unwrap().is_empty());
-    let deferred: Vec<&str> = first
-        .deferred()
-        .iter()
-        .map(|c| c.call_id.as_str())
-        .collect();
-    assert_eq!(deferred, ["c2", "c4"]);
+    assert_eq!(deferred_ids(&first), ["c2", "c3", "c4"]);
+    assert_deferred_are_pending(&first);
     assert_eq!(
         roles(&first.new_messages),
         [Role::User, Role::Assistant, Role::User]
@@ -282,7 +306,7 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
     assert_eq!(ended, ["c1", "c5"]);
     assert!(events.iter().any(|event| matches!(
         event,
-        RunEvent::Deferred(calls) if calls.len() == 2
+        RunEvent::Deferred(calls) if calls.len() == 3
     )));
 
     let model = ScriptedModel::new(vec![text_turn("done")]);
@@ -315,8 +339,7 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
 
 #[tokio::test]
 async fn a_resume_without_a_decision_defers_again_without_asking_the_model() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Default);
+    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
@@ -335,12 +358,11 @@ async fn a_resume_without_a_decision_defers_again_without_asking_the_model() {
 
 #[tokio::test]
 async fn a_deny_decision_holds_even_in_bypass_mode() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Default);
+    let mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
-    set_mode(Mode::Bypass);
+    mode.set(Mode::Bypass);
     let model = ScriptedModel::new(vec![text_turn("ok")]);
     let second = agent_with(model, &saved, &peeked)
         .resume(
@@ -354,7 +376,6 @@ async fn a_deny_decision_holds_even_in_bypass_mode() {
             &first.messages,
         )
         .await;
-    set_mode(Mode::Default);
 
     let second = second.expect("the resume succeeds");
     assert!(saved.lock().unwrap().is_empty());
@@ -363,8 +384,7 @@ async fn a_deny_decision_holds_even_in_bypass_mode() {
 
 #[tokio::test]
 async fn an_invalid_resume_fails_before_anything_runs() {
-    let _mode = MODE_LOCK.lock().await;
-    set_mode(Mode::Default);
+    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
@@ -393,4 +413,216 @@ async fn an_invalid_resume_fails_before_anything_runs() {
 
     assert_eq!(model_calls.load(HookOrdering::SeqCst), 0);
     assert!(saved.lock().unwrap().is_empty());
+}
+
+/// Run one for the tests below: two writable calls, so both are pending.
+async fn two_deferred_saves(saved: &Calls, peeked: &Calls) -> AgentResult<String> {
+    let model = ScriptedModel::new(vec![calls_turn(&[
+        ("c2", "save_note", r#"{"path":"a"}"#),
+        ("c4", "save_note", r#"{"path":"z"}"#),
+    ])]);
+    let first = agent_with(model, saved, peeked)
+        .run(session_ctx("s-1"), "go", &[])
+        .await
+        .expect("a deferred run is not an error");
+    assert_eq!(deferred_ids(&first), ["c2", "c4"]);
+    assert_deferred_are_pending(&first);
+    first
+}
+
+/// A deny for a call behind a deferred one is settled at once: the call is
+/// answered with the refusal and is no longer pending, so a later resume in
+/// a more permissive mode can never run it.
+#[tokio::test]
+async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
+    let mode = ModeGuard::lock(Mode::Default).await;
+    let (saved, peeked) = (Calls::default(), Calls::default());
+    let first = two_deferred_saves(&saved, &peeked).await;
+
+    let model = ScriptedModel::new(vec![text_turn("never sent")]);
+    let second = agent_with(model, &saved, &peeked)
+        .resume(
+            session_ctx("s-1"),
+            vec![decide(
+                "c4",
+                Decision::Deny {
+                    reason: "not that one".into(),
+                },
+            )],
+            &first.messages,
+        )
+        .await
+        .expect("the resume succeeds");
+
+    assert_eq!(deferred_ids(&second), ["c2"]);
+    assert_deferred_are_pending(&second);
+    assert_eq!(roles(&second.new_messages), [Role::User]);
+    assert_eq!(result_ids(&second.new_messages[0]), ["c4"]);
+    assert_eq!(
+        result_body(&second.new_messages[0], "c4"),
+        r#"{"error":"denied: not that one"}"#
+    );
+    assert!(saved.lock().unwrap().is_empty());
+
+    // Third run, in bypass mode: only c2 is still pending, so only c2 runs.
+    mode.set(Mode::Bypass);
+    let model = ScriptedModel::new(vec![text_turn("done")]);
+    let third = agent_with(model, &saved, &peeked)
+        .resume(
+            session_ctx("s-1"),
+            vec![decide("c2", Decision::Approve)],
+            &second.messages,
+        )
+        .await
+        .expect("the resume succeeds");
+
+    assert_eq!(third.end, RunEnd::Output("done".to_string()));
+    assert_eq!(
+        *saved.lock().unwrap(),
+        [serde_json::json!({"path": "a"})],
+        "the denied call must never run"
+    );
+    assert_eq!(result_ids(&third.new_messages[0]), ["c2"]);
+}
+
+/// An approval behind a deferred call does not jump the queue: the call
+/// stays listed, with nothing run, until the call before it is answered.
+#[tokio::test]
+async fn an_approval_behind_a_deferred_call_waits_and_stays_listed() {
+    let _mode = ModeGuard::lock(Mode::Default).await;
+    let (saved, peeked) = (Calls::default(), Calls::default());
+    let first = two_deferred_saves(&saved, &peeked).await;
+
+    let model = ScriptedModel::new(vec![text_turn("never sent")]);
+    let second = agent_with(model, &saved, &peeked)
+        .resume(
+            session_ctx("s-1"),
+            vec![decide("c4", Decision::Approve)],
+            &first.messages,
+        )
+        .await
+        .expect("the resume succeeds");
+
+    assert_eq!(deferred_ids(&second), ["c2", "c4"]);
+    assert_deferred_are_pending(&second);
+    assert!(second.new_messages.is_empty());
+    assert!(saved.lock().unwrap().is_empty());
+}
+
+/// The handler that runs a decided call sees the decision too, so a tool
+/// that asks its own approval (a skill's trust check) can honour it.
+#[tokio::test]
+async fn the_handler_of_a_decided_call_sees_the_decision() {
+    let _mode = ModeGuard::lock(Mode::Default).await;
+    let (saved, peeked) = (Calls::default(), Calls::default());
+    let first = deferred_save(&saved, &peeked, &[]).await;
+
+    let seen: Arc<HookMutex<Vec<Option<Decision>>>> = Arc::default();
+    let handler_seen = seen.clone();
+    let tool = Tool::from_def(
+        ToolDef::new(
+            "save_note",
+            "records the decision it runs under",
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        move |ctx: CapabilityContext, _args: serde_json::Value| {
+            let seen = handler_seen.clone();
+            async move {
+                seen.lock().expect("seen lock").push(ctx.call_decision);
+                Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
+            }
+        },
+    );
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(vec![text_turn("done")])))
+            .system_prompt("sys")
+            .tool(tool)
+            .capabilities(vec![Arc::new(PermissionCapability)])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .resume(
+            session_ctx("s-1"),
+            vec![decide("c1", Decision::Approve)],
+            &first.messages,
+        )
+        .await
+        .expect("the resume succeeds");
+
+    assert_eq!(*seen.lock().unwrap(), [Some(Decision::Approve)]);
+}
+
+type SeenArgs = Arc<HookMutex<Vec<(String, serde_json::Value)>>>;
+
+/// A pure gate that records the arguments each call shows it, by call id.
+struct ArgsSeenGate(SeenArgs);
+
+#[async_trait::async_trait]
+impl Capability for ArgsSeenGate {
+    fn name(&self) -> &'static str {
+        "args-seen"
+    }
+
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.0
+            .lock()
+            .expect("seen lock")
+            .push((ctx.tool_call_id.to_string(), args.clone()));
+        ToolGate::Proceed
+    }
+}
+
+#[tokio::test]
+async fn a_pure_gate_sees_the_edited_arguments_of_an_approve_with() {
+    let _mode = ModeGuard::lock(Mode::Default).await;
+    let (saved, peeked) = (Calls::default(), Calls::default());
+    let first = two_deferred_saves(&saved, &peeked).await;
+
+    let seen = SeenArgs::default();
+    let model = ScriptedModel::new(vec![text_turn("done")]);
+    let second = agent_with_gate(
+        model,
+        &saved,
+        &peeked,
+        Some(Arc::new(ArgsSeenGate(seen.clone()))),
+    )
+    .resume(
+        session_ctx("s-1"),
+        vec![
+            decide("c2", Decision::Approve),
+            decide(
+                "c4",
+                Decision::ApproveWith {
+                    args: serde_json::json!({"path": "edited"}),
+                },
+            ),
+        ],
+        &first.messages,
+    )
+    .await
+    .expect("the resume succeeds");
+
+    assert_eq!(second.end, RunEnd::Output("done".to_string()));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            ("c2".to_string(), serde_json::json!({"path": "a"})),
+            ("c4".to_string(), serde_json::json!({"path": "edited"})),
+        ]
+    );
+    assert_eq!(
+        *saved.lock().unwrap(),
+        [
+            serde_json::json!({"path": "a"}),
+            serde_json::json!({"path": "edited"}),
+        ]
+    );
 }

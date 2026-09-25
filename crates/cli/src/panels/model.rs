@@ -258,7 +258,9 @@ impl ModelPanel {
         });
         if provider == Provider::OpenAi {
             let custom_endpoint = cfg.provider_base_url(provider).is_some();
-            let strict = cfg.constrain_tools(provider).unwrap_or(!custom_endpoint);
+            let strict = cfg
+                .constrain_tools(provider)
+                .unwrap_or_else(|| providers::strict_tools_default(custom_endpoint));
             out.push(Row::Field {
                 provider,
                 field: ProviderField::Tools,
@@ -564,7 +566,9 @@ impl ModelPanel {
                     // value; the agent rebuilds the provider on reload.
                     let provider = *provider;
                     let custom_endpoint = cfg.provider_base_url(provider).is_some();
-                    let on = !cfg.constrain_tools(provider).unwrap_or(!custom_endpoint);
+                    let on = !cfg
+                        .constrain_tools(provider)
+                        .unwrap_or_else(|| providers::strict_tools_default(custom_endpoint));
                     super::apply_config_change(cfg, global_cfg, writer, |c| {
                         c.providers.entry(provider).or_default().constrain_tools = Some(on);
                     });

@@ -9,8 +9,8 @@
 use std::{fmt, future::Future, sync::Arc, time::Duration};
 
 use capabilities_core::{
-    Capability, CapabilityContext, OutputVerdict, RequestEdit, SlashCommandSpec, SlashOutcome,
-    StatusRow, ToolGate,
+    Capability, CapabilityContext, OutputVerdict, RequestEdit, SlashCmd, SlashCommandSpec,
+    SlashOutcome, StatusRow, ToolGate,
 };
 use futures::FutureExt as _;
 
@@ -63,9 +63,9 @@ pub(crate) enum GateOutcome {
 /// The capability that owns a slash verb, and the verb's canonical name (not
 /// the alias the user typed).
 #[derive(Clone)]
-pub struct SlashTarget {
-    pub capability: Arc<dyn Capability>,
-    pub name: String,
+pub(crate) struct SlashTarget {
+    pub(crate) capability: Arc<dyn Capability>,
+    pub(crate) name: String,
 }
 
 impl fmt::Debug for SlashTarget {
@@ -312,10 +312,11 @@ impl CapabilitySet {
             .collect()
     }
 
-    /// Route a slash verb to its one owner ([`Self::resolve_slash`]) and run
-    /// that capability's [`Capability::handle_slash`] under the canonical
-    /// verb name. `Err` carries display text: no owner, or an owner that
-    /// answered `Unhandled`.
+    /// Route a slash verb to its one owner (see [`Self::slash_commands`] for
+    /// the precedence) and run that capability's
+    /// [`Capability::handle_slash`] under the canonical verb name. `Err`
+    /// carries display text: no owner, an owner that answered `Unhandled`,
+    /// or an owner that panicked (caught and logged).
     pub async fn handle_slash(
         &self,
         verb: &str,
@@ -325,32 +326,47 @@ impl CapabilitySet {
         let Some(target) = self.resolve_slash(verb) else {
             return Err(format!("Unknown command: /{verb}"));
         };
-        match target.capability.handle_slash(&target.name, arg, ctx).await {
-            SlashOutcome::Unhandled => Err(format!(
-                "Capability '{}' did not handle /{}",
-                target.capability.name(),
+        let name = target.capability.name();
+        let handled = catch_hook(
+            target.capability.handle_slash(&target.name, arg, ctx),
+            name,
+            "handle_slash",
+        )
+        .await;
+        match handled {
+            None => Err(format!(
+                "Capability '{name}' failed handling /{}",
                 target.name
             )),
-            outcome => Ok(outcome),
+            Some(SlashOutcome::Unhandled) => Err(format!(
+                "Capability '{name}' did not handle /{}",
+                target.name
+            )),
+            Some(outcome) => Ok(outcome),
         }
     }
 
     /// Every capability-contributed slash command in routing precedence:
     /// static [`Capability::slash_commands`] of all capabilities in
     /// registration order, then [`Capability::dynamic_slash_commands`] in the
-    /// same order. Duplicates are kept; the first entry is the one
-    /// [`Self::resolve_slash`] routes to.
+    /// same order. Duplicates are kept; the first entry is the one a verb
+    /// routes to. A capability whose listing panics is logged and lists
+    /// nothing of that kind.
     #[must_use]
     pub fn slash_commands(&self) -> Vec<SlashCommandSpec> {
         let mut out: Vec<SlashCommandSpec> = self
             .caps
             .iter()
-            .flat_map(|cap| cap.slash_commands().iter().map(SlashCommandSpec::from))
+            .flat_map(|cap| {
+                static_slash_commands(cap.as_ref())
+                    .iter()
+                    .map(SlashCommandSpec::from)
+            })
             .collect();
         out.extend(
             self.caps
                 .iter()
-                .flat_map(|cap| cap.dynamic_slash_commands()),
+                .flat_map(|cap| dynamic_slash_commands(cap.as_ref())),
         );
         out
     }
@@ -358,11 +374,12 @@ impl CapabilitySet {
     /// The single capability a slash verb routes to. A static verb on any
     /// capability beats every dynamic verb; within each kind the first
     /// capability in registration order wins. Matching is case-insensitive
-    /// on name or alias; the target carries the canonical name.
+    /// on name or alias; the target carries the canonical name. A panicking
+    /// listing owns nothing, as in [`Self::slash_commands`].
     #[must_use]
-    pub fn resolve_slash(&self, verb: &str) -> Option<SlashTarget> {
+    pub(crate) fn resolve_slash(&self, verb: &str) -> Option<SlashTarget> {
         let static_hit = self.caps.iter().find_map(|cap| {
-            cap.slash_commands()
+            static_slash_commands(cap.as_ref())
                 .iter()
                 .find(|command| command.matches(verb))
                 .map(|command| SlashTarget {
@@ -372,7 +389,7 @@ impl CapabilitySet {
         });
         static_hit.or_else(|| {
             self.caps.iter().find_map(|cap| {
-                cap.dynamic_slash_commands()
+                dynamic_slash_commands(cap.as_ref())
                     .into_iter()
                     .find(|command| command.matches(verb))
                     .map(|command| SlashTarget {
@@ -382,6 +399,37 @@ impl CapabilitySet {
             })
         })
     }
+}
+
+/// `cap`'s [`Capability::slash_commands`], or none if the call panics.
+fn static_slash_commands(cap: &dyn Capability) -> &[SlashCmd] {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cap.slash_commands())).unwrap_or_else(
+        |payload| {
+            warn_listing_panic(cap, "slash_commands", payload.as_ref());
+            &[]
+        },
+    )
+}
+
+/// `cap`'s [`Capability::dynamic_slash_commands`], or none if the call
+/// panics.
+fn dynamic_slash_commands(cap: &dyn Capability) -> Vec<SlashCommandSpec> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        cap.dynamic_slash_commands()
+    }))
+    .unwrap_or_else(|payload| {
+        warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());
+        Vec::new()
+    })
+}
+
+fn warn_listing_panic(cap: &dyn Capability, hook: &str, payload: &(dyn std::any::Any + Send)) {
+    tracing::warn!(
+        capability = cap.name(),
+        hook,
+        panic = %panic_message(payload),
+        "capability slash listing panicked; dropping its commands"
+    );
 }
 
 /// Concurrent, bounded, panic-isolated [`Capability::shutdown`] over `caps`.

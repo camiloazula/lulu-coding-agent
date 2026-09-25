@@ -236,20 +236,22 @@ impl CapabilitySetting {
 ///
 /// Every hook is fired by one dispatcher (`agent::CapabilitySet`), which
 /// owns the policy below. Registration order (the order capabilities are
-/// discovered and handed to the agent) is the only order; no capability can
-/// reorder itself or its peers. A panicking hook is caught, logged, and
+/// discovered and handed to the agent) is the only order in which hooks run
+/// one after another; no capability can reorder itself or its peers. Every
+/// hook in the table is panic-isolated: a panic is caught, logged, and
 /// treated as the fail-safe value in the last column.
 ///
 /// | Hook | Order | How results combine | A panic counts as |
 /// |---|---|---|---|
 /// | [`before_turn`](Self::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
 /// | [`before_request`](Self::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
-/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred, and nothing after it in the batch runs); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied | `Proceed` |
+/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied | `Proceed` |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only | no-op |
-/// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | not caught |
+/// | [`slash_commands`](Self::slash_commands), [`dynamic_slash_commands`](Self::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
+/// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
 /// | [`status_rows`](Self::status_rows) | registration | concatenated into one `/status` section | no rows |
 #[async_trait]
 pub trait Capability: Send + Sync + 'static {
@@ -400,8 +402,9 @@ pub trait Capability: Send + Sync + 'static {
 
     /// Tear down what [`Capability::before_turn`] opened. Capabilities are torn
     /// down in reverse registration order, mirroring `before_turn`. Runs on EVERY
-    /// turn-exit path — normal completion, error, and task cancellation — so it
-    /// must be idempotent and safe to run at most once. Cancellation registers
+    /// turn-exit path — normal completion, error, and task cancellation —
+    /// exactly once per turn, including a turn whose `before_turn` failed
+    /// partway, so it must tolerate finding nothing to tear down. Cancellation registers
     /// the hook with the run's cleanup tracker; the agent awaits that boundary
     /// before starting another turn or shutting capabilities down. Scope
     /// per-turn resources by the supplied turn/session identity. Default:

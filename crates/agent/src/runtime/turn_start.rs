@@ -73,8 +73,9 @@ where
 
         // Arm the after_turn teardown guard FIRST (before before_turn), so a
         // before_turn failure still tears down any capability that opened
-        // resources — after_turn is contracted idempotent/safe-to-run-without-
-        // enter. Disarmed when no typed capability adapter is installed.
+        // resources — after_turn runs exactly once and must tolerate running
+        // without its before_turn. Disarmed when no typed capability adapter
+        // is installed.
         let mut after_turn_guard = match self.hook_ctx(deps, 0, &Usage::default(), run_id) {
             Some(ctx) => AfterTurnGuard::new(self.capabilities.clone(), ctx),
             None => AfterTurnGuard::disarmed(),

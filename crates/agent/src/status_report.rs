@@ -124,7 +124,9 @@ pub async fn status_report(
     };
 
     let openai_rows = if provider == Some(Provider::OpenAi) {
-        let strict = cfg.constrain_tools(Provider::OpenAi).unwrap_or(!is_local);
+        let strict = cfg
+            .constrain_tools(Provider::OpenAi)
+            .unwrap_or_else(|| providers::strict_tools_default(is_local));
         let guided = cfg.provider_extra_body(Provider::OpenAi).is_some();
         vec![
             StatusRow::new("strict tools", if strict { "on" } else { "off" }),
@@ -227,7 +229,9 @@ fn markdown_cell(value: &str) -> String {
 fn max_tokens_label(max_tokens: Option<u32>, provider: Option<Provider>, is_local: bool) -> String {
     match max_tokens {
         Some(m) => m.to_string(),
-        None if provider == Some(Provider::OpenAi) && is_local => "8192 (local floor)".to_string(),
+        None if provider == Some(Provider::OpenAi) && is_local => {
+            format!("{} (local floor)", providers::LOCAL_DEFAULT_MAX_TOKENS)
+        }
         None => "provider default".to_string(),
     }
 }
@@ -268,7 +272,10 @@ fn warnings(
         ));
     }
     if provider == Provider::OpenAi && is_local {
-        if cfg.constrain_tools(Provider::OpenAi).unwrap_or(false) {
+        if cfg
+            .constrain_tools(Provider::OpenAi)
+            .unwrap_or_else(|| providers::strict_tools_default(is_local))
+        {
             warns.push(
                 "Local OpenAI endpoint has strict tools on; some servers reject strict schema mode."
                     .to_string(),

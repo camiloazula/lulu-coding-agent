@@ -91,6 +91,7 @@ fn fixture(text: &str, context_window: usize, extra: Vec<Arc<dyn Capability>>) -
 fn request(session_id: &str, text: &str) -> TurnRequest {
     TurnRequest {
         session_id: session_id.to_string(),
+        run_id: crate::tool_offload::new_run_id(),
         text: text.to_string(),
         images: Vec::new(),
         approval: Arc::new(capabilities_core::DeniedApproval),
@@ -230,7 +231,12 @@ async fn a_cancelled_turn_is_saved_as_an_interrupted_pair() {
 
     let record = fixture
         .bundle
-        .record_cancelled_turn(session_id, "please refactor the parser", Vec::new())
+        .record_cancelled_turn(
+            session_id,
+            "run-cancelled",
+            "please refactor the parser",
+            Vec::new(),
+        )
         .await
         .expect("an unsaved session reads as empty");
     assert!(matches!(
@@ -250,6 +256,7 @@ async fn a_cancelled_turn_is_saved_as_an_interrupted_pair() {
     assert!(marker.contains("no assistant answer was completed or saved"));
     for message in &saved {
         assert_eq!(message.conversation_id.as_deref(), Some(session_id));
+        assert_eq!(message.run_id.as_deref(), Some("run-cancelled"));
     }
 }
 
@@ -258,7 +265,7 @@ async fn a_cancelled_turn_never_saves_over_an_unreadable_conversation() {
     let fixture = fixture("", 4_096, Vec::new());
     let result = fixture
         .bundle
-        .record_cancelled_turn("../escape", "text", Vec::new())
+        .record_cancelled_turn("../escape", "run-x", "text", Vec::new())
         .await;
     assert!(matches!(result, Err(MemoryError::InvalidId(_))));
 }

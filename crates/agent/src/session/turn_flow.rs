@@ -184,10 +184,12 @@ impl Agent {
     }
 
     /// Record a cancelled turn through the bundle (the user request plus an
-    /// interruption marker), refresh the gauge, and save it.
+    /// interruption marker, both under the aborted run's `run_id`), refresh
+    /// the gauge, and save it.
     async fn record_cancelled_turn(
         &self,
         session_id: &str,
+        run_id: &str,
         text: &str,
         images: Vec<Part>,
         turn_span: &tracing::Span,
@@ -195,7 +197,7 @@ impl Agent {
     ) {
         match self
             .bundle
-            .record_cancelled_turn(session_id, text, images)
+            .record_cancelled_turn(session_id, run_id, text, images)
             .await
         {
             Ok(record) => {
@@ -323,10 +325,14 @@ impl Agent {
         // lulu is one brain: a single agent with the full tool set runs the
         // whole turn. The bundle loads the session's conversation and derives
         // its capability context from the id.
+        // Chosen here, not by the run, so a cancelled turn (whose run returns
+        // nothing) is recorded under the same run id.
+        let run_id = crate::tool_offload::new_run_id();
         let turn = AgentTurn {
             bundle: self.bundle.clone(),
             request: TurnRequest {
                 session_id: session_id.to_string(),
+                run_id: run_id.clone(),
                 text: expanded.clone(),
                 // Cloned because a cancelled turn records them too.
                 images: images.clone(),
@@ -354,8 +360,10 @@ impl Agent {
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
             TurnDisposition::Cancelled => {
-                self.record_cancelled_turn(session_id, &expanded, images, &turn_span, event_tx)
-                    .await;
+                self.record_cancelled_turn(
+                    session_id, &run_id, &expanded, images, &turn_span, event_tx,
+                )
+                .await;
                 return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
             }
             TurnDisposition::Panicked(join_err) => {

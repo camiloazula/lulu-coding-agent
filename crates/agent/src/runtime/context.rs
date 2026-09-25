@@ -78,6 +78,16 @@ where
         (messages, tools)
     }
 
+    /// The run id the caller chose on its capability context, if any. A
+    /// frontend that may cancel the run picks the id up front so it can
+    /// record the cancelled turn under it; an empty id (the default) means
+    /// the run makes its own.
+    pub(super) fn caller_run_id(&self, deps: &D) -> Option<String> {
+        let adapter = self.capability_adapter.as_ref()?;
+        let run_id = (adapter.hook_context)(deps).run_id;
+        (!run_id.is_empty()).then(|| run_id.to_string())
+    }
+
     /// Build a per-fire [`CapabilityContext`] for a lifecycle hook from the
     /// run's deps, refreshing the live `step` + `usage`. Returns `None` when no
     /// typed capability adapter was installed (generic/test agents), so
