@@ -181,24 +181,24 @@ mod tests {
     use super::*;
 
     fn tool_call_msg(id: &str) -> Message {
-        Message {
-            role: Role::Assistant,
-            parts: vec![Part::ToolCall {
+        Message::new(
+            Role::Assistant,
+            vec![Part::ToolCall {
                 id: id.into(),
                 name: "read".into(),
                 args: serde_json::json!({}),
             }],
-        }
+        )
     }
 
     fn tool_result_msg(call_id: &str) -> Message {
-        Message {
-            role: Role::User,
-            parts: vec![Part::ToolResult {
+        Message::new(
+            Role::User,
+            vec![Part::ToolResult {
                 call_id: call_id.into(),
                 content: "ok".into(),
             }],
-        }
+        )
     }
 
     #[test]

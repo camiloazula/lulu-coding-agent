@@ -12,6 +12,7 @@ use super::request::build_assistant_message;
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
 use super::tool_recovery::recover_tool_call;
+use super::turn_history::RunMessages;
 use super::turn_start::TurnStart;
 use super::{
     Agent, AgentError, AgentEvent, CONVERGENCE_NUDGE_THRESHOLD, RECOVERED_CALL_LIMIT,
@@ -30,7 +31,7 @@ where
         user_images: Vec<Part>,
         history: Vec<Message>,
         tx: mpsc::Sender<AgentEvent<O>>,
-    ) -> Result<Vec<Message>, AgentError> {
+    ) -> Result<RunMessages, AgentError> {
         // Structured runs advertise a synthetic finish tool and receive a
         // bounded schema-repair budget. This decision is fixed for the run.
         let use_structured = std::any::TypeId::of::<O>() != std::any::TypeId::of::<String>();
@@ -282,7 +283,7 @@ where
                             append_history_event(&ctx, event).await;
                         }
                         after_turn_guard.run().await;
-                        return Ok(history.to_vec());
+                        return Ok(history.snapshot());
                     }
                     ReturnAction::Abort(e) => {
                         if let Some(ctx) =
@@ -344,10 +345,7 @@ where
                         content: content.into(),
                     })
                     .collect();
-                history.push(Message {
-                    role: Role::User,
-                    parts,
-                });
+                history.push(Message::new(Role::User, parts));
             }
 
             if refused_out {
@@ -401,6 +399,6 @@ where
             append_history_event(&ctx, event).await;
         }
         after_turn_guard.run().await;
-        Ok(history.to_vec())
+        Ok(history.snapshot())
     }
 }

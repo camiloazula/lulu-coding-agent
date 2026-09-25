@@ -109,20 +109,18 @@ impl AcpState {
             .map_err(|_| "engine dropped the reply".to_string())?
     }
 
-    /// Start an empty conversation the engine will save under `session_id`.
-    pub(crate) async fn adopt_engine_session(&self, session_id: &str) -> Result<(), String> {
-        let (tx, rx) = oneshot::channel();
+    /// Run the engine's session boundary (fresh capability state) without
+    /// loading anything: a thread reopened under an id the store never saved
+    /// starts empty, and its turns save under that id.
+    pub(crate) async fn reset_engine_session(&self) -> Result<(), String> {
         self.op_tx
-            .send(EngineOp::AdoptSessionId {
-                session_id: session_id.to_string(),
-                reply: tx,
-            })
+            .send(EngineOp::NewSession)
             .await
-            .map_err(|_| "engine channel closed".to_string())?;
-        rx.await.map_err(|_| "engine dropped the reply".to_string())
+            .map_err(|_| "engine channel closed".to_string())
     }
 
-    /// Make a saved session the engine's conversation.
+    /// Check a saved session reads and run the engine's session boundary.
+    /// The engine stores nothing: the caller decides which thread names it.
     pub(crate) async fn load_engine_session(&self, session_id: &str) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         self.op_tx
@@ -172,7 +170,47 @@ impl AcpState {
 
     pub(crate) fn activate_session(&self, id: SessionId, client: ConnectionTo<Client>) {
         if let Ok(mut active) = self.active_session.lock() {
-            *active = Some(ActiveSession { id, client });
+            let conversation = id.0.to_string();
+            *active = Some(ActiveSession {
+                id,
+                client,
+                conversation,
+            });
+        }
+    }
+
+    /// The session-memory id the engine ops for thread `sid` name: the
+    /// conversation the active thread was pointed at, else the thread id.
+    pub(crate) fn conversation_for(&self, sid: &SessionId) -> String {
+        self.active_session
+            .lock()
+            .ok()
+            .and_then(|active| {
+                active
+                    .as_ref()
+                    .filter(|active| active.id == *sid)
+                    .map(|active| active.conversation.clone())
+            })
+            .unwrap_or_else(|| sid.0.to_string())
+    }
+
+    /// The active thread's conversation, or empty before any session opens.
+    /// Settings ops name it so the engine republishes the right gauge.
+    pub(crate) fn active_conversation(&self) -> String {
+        self.active_session
+            .lock()
+            .ok()
+            .and_then(|active| active.as_ref().map(|active| active.conversation.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Point the active thread's turns at the saved conversation
+    /// `session_id` (`/session load`).
+    pub(crate) fn switch_conversation(&self, session_id: &str) {
+        if let Ok(mut active) = self.active_session.lock() {
+            if let Some(active) = active.as_mut() {
+                active.conversation = session_id.to_string();
+            }
         }
     }
 

@@ -35,8 +35,12 @@ struct Seen {
     chats: Vec<String>,
     approvals: Vec<bool>,
     loaded: Vec<String>,
-    adopted: Vec<String>,
+    /// Session boundaries (`NewSession`) the adapter asked for.
+    resets: usize,
     slashes: Vec<String>,
+    /// The session id each `Chat` and `Slash` named, in order.
+    chat_sessions: Vec<String>,
+    slash_sessions: Vec<String>,
 }
 
 /// An engine that answers every op the way the real one would, and runs one
@@ -59,9 +63,8 @@ fn scripted_engine(
                     record.lock().unwrap().loaded.push(session_id);
                     let _ = reply.send(Ok(()));
                 }
-                EngineOp::AdoptSessionId { session_id, reply } => {
-                    record.lock().unwrap().adopted.push(session_id);
-                    let _ = reply.send(());
+                EngineOp::NewSession => {
+                    record.lock().unwrap().resets += 1;
                 }
                 EngineOp::SlashCommands { reply } => {
                     let _ = reply.send(vec![SlashCommandSpec::new(
@@ -69,8 +72,17 @@ fn scripted_engine(
                         "Clear the conversation",
                     )]);
                 }
-                EngineOp::Slash { verb, reply, .. } => {
-                    record.lock().unwrap().slashes.push(verb.clone());
+                EngineOp::Slash {
+                    session_id,
+                    verb,
+                    reply,
+                    ..
+                } => {
+                    {
+                        let mut seen = record.lock().unwrap();
+                        seen.slashes.push(verb.clone());
+                        seen.slash_sessions.push(session_id);
+                    }
                     let _ = reply.send(Ok(SlashOutcome::SysMsg(format!("{verb} done"))));
                 }
                 EngineOp::SetModel { model, reply, .. } => {
@@ -79,8 +91,14 @@ fn scripted_engine(
                 EngineOp::ReloadConfig { reply, .. } => {
                     let _ = reply.send(Ok(None));
                 }
-                EngineOp::Chat { text, .. } => {
-                    record.lock().unwrap().chats.push(text);
+                EngineOp::Chat {
+                    session_id, text, ..
+                } => {
+                    {
+                        let mut seen = record.lock().unwrap();
+                        seen.chats.push(text);
+                        seen.chat_sessions.push(session_id);
+                    }
                     let _ = event_tx
                         .send(EngineEvent::ApprovalRequest {
                             approval_id: 7,
@@ -380,12 +398,12 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
         let cwd = harness.dir.0.clone();
         let messages = vec![
             Message::user("what does add return?"),
-            Message {
-                role: Role::Assistant,
-                parts: vec![Part::Text {
+            Message::new(
+                Role::Assistant,
+                vec![Part::Text {
                     content: "42".into(),
                 }],
-            },
+            ),
         ];
         let id = harness
             .store
@@ -439,12 +457,19 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
         cx.send_request(LoadSessionRequest::new("lulu-1", harness.dir.0.clone()))
             .block_task()
             .await?;
+        cx.send_request(PromptRequest::new(
+            "lulu-1",
+            vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
+        ))
+        .block_task()
+        .await?;
         Ok(())
     })
     .await;
     let seen = harness.seen.lock().unwrap();
-    assert_eq!(seen.adopted, ["lulu-1"]);
-    assert!(seen.loaded.is_empty());
+    assert!(seen.loaded.is_empty(), "nothing is saved to load");
+    assert_eq!(seen.resets, 1, "the reopened thread starts a fresh session");
+    assert_eq!(seen.chat_sessions, ["lulu-1"], "its turns run under its id");
 }
 
 #[tokio::test]
@@ -452,8 +477,14 @@ async fn clear_keeps_the_threads_session_id() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
         cx.send_request(PromptRequest::new(
-            sid,
+            sid.clone(),
             vec![ContentBlock::Text(TextContent::new("/clear".to_string()))],
+        ))
+        .block_task()
+        .await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
         ))
         .block_task()
         .await?;
@@ -462,7 +493,12 @@ async fn clear_keeps_the_threads_session_id() {
     .await;
     let seen = harness.seen.lock().unwrap();
     assert_eq!(seen.slashes, ["clear"]);
-    assert_eq!(seen.adopted, [RESERVED_ID]);
+    assert_eq!(seen.slash_sessions, [RESERVED_ID]);
+    assert_eq!(
+        seen.chat_sessions,
+        [RESERVED_ID],
+        "the turn after /clear still names the thread's id"
+    );
 }
 
 #[tokio::test]

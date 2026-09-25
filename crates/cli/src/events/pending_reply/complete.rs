@@ -236,7 +236,11 @@ async fn handle_mcp_discovery(
     let cfg = (*app.settings.config).clone();
     let (tx, rx) = tokio::sync::oneshot::channel();
     if op_tx
-        .send(EngineOp::ReloadConfig { cfg, reply: tx })
+        .send(EngineOp::ReloadConfig {
+            cfg,
+            session_id: app.conversation_id(),
+            reply: tx,
+        })
         .await
         .is_err()
     {

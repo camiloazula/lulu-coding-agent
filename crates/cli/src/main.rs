@@ -300,12 +300,20 @@ async fn main() -> Result<std::process::ExitCode> {
         .session_memory()
         .unwrap_or_else(|| memory_capability.handle());
 
-    let engine = if let Some(session_id) = loaded_session {
-        Engine::new(bundle).with_session(session_id)
-    } else {
-        Engine::new(bundle)
-    };
-    let (op_tx, mut event_rx, engine_task) = engine.start();
+    let (op_tx, mut event_rx, engine_task) = Engine::new(bundle).start();
+    // The engine holds no session; ops name it. Resuming one runs the
+    // session boundary and republishes the context gauge for that
+    // conversation (the load was validated above). FIFO puts it ahead of any
+    // turn, and nothing waits on the reply.
+    if let Some(session_id) = &loaded_session {
+        let (reply, _) = tokio::sync::oneshot::channel();
+        let _ = op_tx
+            .send(EngineOp::LoadSession {
+                session_id: session_id.clone(),
+                reply,
+            })
+            .await;
+    }
 
     // ACP mode: hand the engine to the stdio protocol adapter and never touch
     // the terminal. Editors spawn `lulu acp` and speak JSON-RPC over stdin/
@@ -356,7 +364,11 @@ async fn main() -> Result<std::process::ExitCode> {
     // separating it keeps runtime::run focused on the interactive path.
     if let Some(text) = cli.one_shot {
         let outcome = run_headless_until_termination(
-            run_one_shot(&op_tx, &mut event_rx, text),
+            async {
+                let session_id =
+                    one_shot_session(loaded_session, &session_memory, &workspace_dirs).await;
+                run_one_shot(&op_tx, &mut event_rx, session_id, text).await
+            },
             termination.recv(),
         )
         .await;
@@ -632,13 +644,39 @@ async fn await_frontend_capability_shutdown(
         .await;
 }
 
+/// The session a one-shot prompt runs in: the resumed one, else a freshly
+/// reserved id so the exchange is saved like any other. When memory cannot
+/// reserve one, the prompt still runs, unsaved.
+async fn one_shot_session(
+    resumed: Option<String>,
+    memory: &std::sync::Arc<dyn capabilities_core::SessionMemory>,
+    workspace_dirs: &[std::path::PathBuf],
+) -> String {
+    if let Some(id) = resumed {
+        return id;
+    }
+    let cwd = workspace_dirs
+        .first()
+        .cloned()
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    memory
+        .reserve_session_id(&cwd)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "no session id reserved; the one-shot prompt will not be saved");
+            String::new()
+        })
+}
+
 async fn run_one_shot(
     op_tx: &tokio::sync::mpsc::Sender<EngineOp>,
     event_rx: &mut tokio::sync::mpsc::Receiver<engine::EngineEvent>,
+    session_id: String,
     text: String,
 ) -> Result<()> {
     op_tx
         .send(EngineOp::Chat {
+            session_id,
             text,
             images: Vec::new(),
         })
@@ -838,7 +876,7 @@ mod cli_tests {
             .await
             .unwrap();
 
-        let error = run_one_shot(&op_tx, &mut event_rx, "hello".to_string())
+        let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
             .await
             .expect_err("engine error must make one-shot fail");
         assert!(error.to_string().contains("provider unavailable"));
@@ -859,7 +897,7 @@ mod cli_tests {
             .unwrap();
         event_tx.send(EngineEvent::TurnIdle).await.unwrap();
 
-        run_one_shot(&op_tx, &mut event_rx, "hello".to_string())
+        run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
             .await
             .expect("idle boundary completes one-shot");
         assert!(matches!(op_rx.recv().await, Some(EngineOp::Chat { .. })));
@@ -872,7 +910,7 @@ mod cli_tests {
         let (event_tx, mut event_rx) = mpsc::channel(1);
         drop(event_tx);
 
-        let error = run_one_shot(&op_tx, &mut event_rx, "hello".to_string())
+        let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
             .await
             .expect_err("channel closure before Done must make one-shot fail");
         assert!(error.to_string().contains("before completing"));

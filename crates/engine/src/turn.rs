@@ -21,20 +21,25 @@ use crate::stream_filter::StreamFilter;
 ///
 /// The agent may use a rich tool transcript internally, but durable cross-turn
 /// history is a reconstruction of successful turns, saved to session memory:
-/// the expanded user message plus the final assistant answer. Tool calls and
-/// tool results do not cross this seam into durable history.
+/// the expanded user message plus the final assistant answer, both taken from
+/// [`Self::new_messages`] with their run and conversation ids. Tool calls and
+/// tool results do not cross into durable history.
 pub(crate) struct TurnOutcome {
     /// Final user-facing text, already streamed live. The engine may rewrite
     /// the durable copy (for example, head + spill marker + tail) before
     /// recording/persisting it.
     pub output: String,
     pub usage: Usage,
+    /// Every message the run appended, stamped with its run id and the
+    /// session's conversation id; the user message comes first.
+    pub new_messages: Vec<Message>,
 }
 
 /// One turn of the single agent. Built by the engine from the main bundle's
-/// agent plus the carried history, then `run` on a task so the engine's op
-/// loop can keep multiplexing control ops (Cancel, Shutdown, `ApprovalResponse`)
-/// while it streams.
+/// agent, the history loaded for the op's session, and the capability context
+/// the bundle derives from that session id, then `run` on a task so the
+/// engine's op loop can keep multiplexing control ops (Cancel, Shutdown,
+/// `ApprovalResponse`) while it streams.
 pub(crate) struct AgentTurn {
     /// The engine's main agent — full tool set, composed system prompt, and the
     /// loaded capabilities (whose lifecycle hooks the run loop fires).
@@ -53,14 +58,10 @@ pub(crate) struct AgentTurn {
     /// `CapabilityContext` so the permission capability's `before_tool` gate
     /// can prompt the user and await the answer.
     pub approval: Arc<dyn ApprovalProvider>,
-    /// Stable conversation identity used to scope persisted spill artifacts.
-    pub session_id: String,
-    /// Engine-owned store for capability state scoped to this active session.
-    pub session_state: capabilities_core::SessionState,
-    /// Immutable workspace roots from the bundle that owns this turn.
-    pub workspace_dirs: Arc<[std::path::PathBuf]>,
-    /// The bundle's session memory: where this session's files live.
-    pub session_memory: Option<Arc<dyn capabilities_core::SessionMemory>>,
+    /// The session's capability context from
+    /// [`agent::AgentBundle::session_context`]: session id and state, the
+    /// session-memory resource, and the workspace roots.
+    pub context: CapabilityContext,
     /// Completion registry for cancellation-only async lifecycle hooks.
     pub cleanup_tracker: capabilities_core::AsyncCleanupTracker,
 }
@@ -70,16 +71,12 @@ impl AgentTurn {
         self,
         event_tx: mpsc::Sender<EngineEvent>,
     ) -> Result<TurnOutcome, AgentError> {
-        // The capability context for this turn. The interactive approval
-        // channel is the engine's bridge to the TUI prompt; the permission
-        // capability's gate delegates to it. (Phase 3 will also populate the
-        // context window for the compaction capability.)
-        let mut ctx = CapabilityContext::detached();
+        // The capability context for this turn: the session's context plus
+        // the interactive approval channel (the engine's bridge to the
+        // frontend prompt, which the permission capability's gate delegates
+        // to) and the turn's cleanup tracker.
+        let mut ctx = self.context;
         ctx.approval = self.approval.clone();
-        ctx.session_id = Arc::from(self.session_id);
-        ctx.session_state = self.session_state.clone();
-        ctx.workspace_dirs = self.workspace_dirs.clone();
-        ctx.session_memory = self.session_memory.clone();
         ctx.set_cleanup_tracker(self.cleanup_tracker.clone());
 
         // The agent's run-loop emits `AgentEvent<String>`; a forwarding future
@@ -113,6 +110,7 @@ impl AgentTurn {
                 // and replayed.
                 output: filter_text(&res.output),
                 usage: res.usage,
+                new_messages: res.new_messages,
             }),
             Err(e) => Err(e),
         }
@@ -233,10 +231,11 @@ mod tests {
             user_text: "go".to_string(),
             user_images: Vec::new(),
             approval: Arc::new(capabilities_core::DeniedApproval),
-            session_id: "test-session".to_string(),
-            session_state: capabilities_core::SessionState::new(),
-            workspace_dirs: Arc::from([]),
-            session_memory: None,
+            context: {
+                let mut ctx = CapabilityContext::detached();
+                ctx.session_id = Arc::from("test-session");
+                ctx
+            },
             cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
         };
 

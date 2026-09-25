@@ -141,8 +141,9 @@ Size: S under a day, M a few days, L about a week, each including tests.
   directory under `.lulu/sessions/` for that ID.
   *As built:* persistence goes through memory's resource but is still invoked
   by the engine's record step (`persist_transcript`), because `after_turn`
-  sees no messages and runs before the durable pair exists; PR 6 moves the
-  call once the turn result carries `new_messages`.
+  sees no messages and runs before the durable pair exists. PR 6 gave the
+  turn result `new_messages` but left the call in place; moving it out of the
+  engine is PR 8's (no engine function reads or writes history).
 
 - [x] **PR 5. Compaction on memory's store.** (M)
   `capability-compaction` reads and writes history through memory's resource
@@ -161,7 +162,7 @@ Size: S under a day, M a few days, L about a week, each including tests.
 
 ### Phase 3. Request-shaped runs
 
-- [ ] **PR 6. IDs and new messages on every turn.** (M)
+- [x] **PR 6. IDs and new messages on every turn.** (M)
   Every message carries `run_id` and `conversation_id`. The turn result
   carries `new_messages`. `EngineOp::Chat` carries the session ID; the
   engine's `session_id` and `session_state` fields go, and the bundle
@@ -169,6 +170,22 @@ Size: S under a day, M a few days, L about a week, each including tests.
   *Accept:* the engine struct has no session fields; a test resumes a
   conversation by sending a second op with the same ID after a fresh engine
   is constructed.
+  *As built:* both ids are optional on `model::Message` and skipped when
+  absent, so old transcripts load and unstamped messages keep their shape.
+  `TurnHistory` stamps every appended message; `AgentResult::new_messages`
+  is the tail. Besides `Chat`, the ops that read or rewrite a conversation
+  (`Compact`, `ContextReport`, `Slash`) and the ones that republish its gauge
+  (`SetModel`, `ReloadConfig`, `RefreshConfig`) name the session; an empty id
+  is a conversation that is neither loaded nor saved. `AdoptSessionId` is
+  gone and `ReserveSessionId` only mints. Per-session state is
+  `agent::SessionStates` in the bundle, keyed by id, inherited across
+  rebuilds, cleared at every session boundary; `AgentBundle::session_context`
+  derives the context. The record step still saves in the engine, now taking
+  the durable pair from `new_messages` (see PR 4's note). The TUI reserves an
+  id through memory before its first turn; ACP keeps a per-thread
+  conversation id so `/session load` still redirects the thread.
+  `a_fresh_engine_resumes_a_conversation_from_the_id_on_the_op` is the
+  acceptance test.
 
 - [ ] **PR 7. Approvals as data.** (L)
   A run may end with a deferred-requests result listing the tool calls that

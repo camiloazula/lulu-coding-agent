@@ -17,7 +17,7 @@ impl Engine {
     ///
     /// The engine only triggers and relays here. It finds the contributed
     /// [`capabilities_core::HistoryMaintainer`], hands it a
-    /// [`HistoryMaintenanceContext`] naming the session and the session-memory
+    /// [`HistoryMaintenanceContext`] naming `session_id` and the session-memory
     /// store that holds it, and drives the pass multiplexed against `op_rx` so
     /// `Cancel` / `Shutdown` / `ContextReport` stay live during a multi-second
     /// summary. The maintainer reads the transcript from the store, decides,
@@ -33,6 +33,7 @@ impl Engine {
     /// ([`HistoryMaintenanceTrigger::AutoAfterTurn`]).
     pub(super) async fn run_history_maintenance(
         &mut self,
+        session_id: &str,
         trigger: HistoryMaintenanceTrigger,
         op_rx: &mut mpsc::Receiver<EngineOp>,
         event_tx: &mpsc::Sender<EngineEvent>,
@@ -61,7 +62,7 @@ impl Engine {
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         let ctx = HistoryMaintenanceContext {
             trigger,
-            session_id: Arc::from(self.session_id.as_deref().unwrap_or("")),
+            session_id: Arc::from(session_id),
             memory,
             model_label: Arc::from(self.bundle.model_label()),
             cwd: Arc::from(cwd.to_string_lossy().as_ref()),
@@ -69,7 +70,7 @@ impl Engine {
             context_window: self.context_window(),
             // The same request-shaped estimate the `/context` gauge shows; the
             // maintainer measures its auto-threshold against this.
-            used_tokens: self.breakdown().await.used_tokens,
+            used_tokens: self.breakdown(session_id).await.used_tokens,
         };
 
         // The future borrows the owned locals (`ctx`, `maintainer`), not
@@ -91,7 +92,7 @@ impl Engine {
                 let _ = event_tx
                     .send(EngineEvent::Compacted { before, after })
                     .await;
-                self.emit_context_usage(event_tx).await;
+                self.emit_context_usage(session_id, event_tx).await;
                 CompactOutcome::Applied { before, after }
             }
         }

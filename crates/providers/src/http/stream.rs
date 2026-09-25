@@ -142,10 +142,7 @@ impl StreamAccumulator {
     }
 
     pub(crate) fn assistant_message(&self) -> Result<Message, ModelError> {
-        Ok(Message {
-            role: Role::Assistant,
-            parts: self.parts()?,
-        })
+        Ok(Message::new(Role::Assistant, self.parts()?))
     }
 }
 
@@ -170,10 +167,7 @@ pub(crate) fn finish_message(
 ) -> CompletionResponse {
     let stop_reason = crate::infer_stop_reason(reported_stop, &parts);
     CompletionResponse {
-        message: Message {
-            role: Role::Assistant,
-            parts,
-        },
+        message: Message::new(Role::Assistant, parts),
         usage,
         stop_reason,
     }

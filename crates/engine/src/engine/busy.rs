@@ -38,8 +38,12 @@ impl Engine {
     /// Emit a fresh `ContextUsage` event. Sized against the same
     /// next-turn request shape as the `/context` report so the gauge and
     /// the report always agree.
-    pub(super) async fn emit_context_usage(&self, event_tx: &mpsc::Sender<EngineEvent>) {
-        let breakdown = self.breakdown().await;
+    pub(super) async fn emit_context_usage(
+        &self,
+        session_id: &str,
+        event_tx: &mpsc::Sender<EngineEvent>,
+    ) {
+        let breakdown = self.breakdown(session_id).await;
         Self::send_context_usage(&breakdown, event_tx).await;
     }
 
@@ -47,10 +51,11 @@ impl Engine {
     /// holds, so the record step does not re-read the store it just wrote.
     pub(super) async fn emit_context_usage_for(
         &self,
+        session_id: &str,
         history: &[Message],
         event_tx: &mpsc::Sender<EngineEvent>,
     ) {
-        let breakdown = self.breakdown_for(history).await;
+        let breakdown = self.breakdown_for(session_id, history).await;
         Self::send_context_usage(&breakdown, event_tx).await;
     }
 
@@ -92,13 +97,13 @@ impl Engine {
                 // answer — route it through.
                 self.route_approval(approval_id, allow);
             }
-            EngineOp::ContextReport { reply } => {
+            EngineOp::ContextReport { session_id, reply } => {
                 // Read-only against session memory: a turn saves its pair
                 // only after it settles, and the store replaces a transcript
                 // atomically, so a compaction in flight is seen either before
                 // or after its rewrite. Answering inline keeps `/context`
                 // responsive instead of dropping the reply (M1).
-                let _ = reply.send(self.breakdown().await);
+                let _ = reply.send(self.breakdown(&session_id).await);
             }
             EngineOp::StatusSnapshot { reply } => {
                 // Read-only against the immutable live bundle, just like the
@@ -113,7 +118,6 @@ impl Engine {
                 self.deferred.push_back(op);
             }
             op @ (EngineOp::LoadSession { .. }
-            | EngineOp::AdoptSessionId { .. }
             | EngineOp::ReserveSessionId { .. }
             | EngineOp::Compact { .. }
             | EngineOp::Slash { .. }) => {

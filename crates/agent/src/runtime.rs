@@ -248,7 +248,14 @@ const WORK_LEDGER_MAX_LINE: usize = 100;
 
 pub struct AgentResult<O> {
     pub output: O,
+    /// The whole conversation the run ended with: the caller's history
+    /// followed by [`Self::new_messages`].
     pub messages: Vec<Message>,
+    /// The messages this run appended, in order: the user message first, then
+    /// every assistant step and tool-result message, ending with the final
+    /// answer. Each carries the run's `run_id` and, for a run inside a
+    /// conversation, its `conversation_id`.
+    pub new_messages: Vec<Message>,
     pub usage: Usage,
 }
 

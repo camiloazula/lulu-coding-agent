@@ -150,7 +150,16 @@ pub(crate) async fn handle_submit(
         .pending_blocks
         .push(TurnBlock::UserBar { text: text.clone() });
     app.start_stream();
-    if op_tx.send(EngineOp::Chat { text, images }).await.is_err() {
+    let session_id = app.session_for_turn().await;
+    if op_tx
+        .send(EngineOp::Chat {
+            session_id,
+            text,
+            images,
+        })
+        .await
+        .is_err()
+    {
         app.finish_stream();
         slash::error_msg(
             app,
@@ -305,7 +314,7 @@ mod tests {
         ));
         assert!(matches!(
             op_rx.try_recv(),
-            Ok(EngineOp::Chat { text, images }) if text == "/status" && images.len() == 1
+            Ok(EngineOp::Chat { text, images, .. }) if text == "/status" && images.len() == 1
         ));
     }
 
@@ -332,7 +341,7 @@ mod tests {
 
         assert!(matches!(
             op_rx.try_recv(),
-            Ok(EngineOp::Chat { text, images }) if text == "!pwd" && images.len() == 1
+            Ok(EngineOp::Chat { text, images, .. }) if text == "!pwd" && images.len() == 1
         ));
         assert!(local_rx.try_recv().is_err());
     }
@@ -533,7 +542,68 @@ mod tests {
         ));
         assert!(matches!(
             op_rx.try_recv(),
-            Ok(EngineOp::Chat { text, images }) if text == "hello" && images.is_empty()
+            Ok(EngineOp::Chat { text, images, .. }) if text == "hello" && images.is_empty()
         ));
+    }
+
+    /// Every chat names its session. The first turn of a conversation
+    /// reserves an id through session memory; later turns reuse it, and a
+    /// cleared conversation reserves a new one.
+    #[tokio::test]
+    async fn chat_turns_name_one_reserved_session_until_cleared() {
+        let home = tempfile::tempdir().unwrap();
+        let memory: Arc<dyn capabilities_core::SessionMemory> =
+            Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+        let mut app = App::new_with_runtime_capabilities(
+            Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
+            Arc::new(config::Config::default()),
+            Arc::new(config::Config::default()),
+            None,
+            Vec::new(),
+            Arc::from([home.path().to_path_buf()]),
+            crate::app::CapabilityHandles::new(
+                capability_browser::register(),
+                capability_mcp::register(),
+                memory,
+            ),
+        );
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut named = Vec::new();
+        for text in ["first", "second"] {
+            handle_submit(
+                &mut app,
+                &op_tx,
+                &local_tx,
+                &pending_tx,
+                text.to_string(),
+                Vec::new(),
+            )
+            .await;
+            let Ok(EngineOp::Chat { session_id, .. }) = op_rx.try_recv() else {
+                panic!("a chat op is sent");
+            };
+            named.push(session_id);
+        }
+        assert!(!named[0].is_empty(), "the first turn reserves an id");
+        assert_eq!(named[0], named[1], "later turns reuse it");
+        assert_eq!(app.session_id.as_deref(), Some(named[0].as_str()));
+
+        app.session_id = None; // what `/clear` and `SessionCleared` do
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "after clear".to_string(),
+            Vec::new(),
+        )
+        .await;
+        let Ok(EngineOp::Chat { session_id, .. }) = op_rx.try_recv() else {
+            panic!("a chat op is sent");
+        };
+        assert!(!session_id.is_empty());
+        assert_ne!(session_id, named[0], "a cleared conversation gets a new id");
     }
 }

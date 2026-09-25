@@ -334,9 +334,9 @@ fn a_model_that_declares_no_provider_reports_none_and_unknown() {
 #[test]
 fn image_parts_are_sent_as_base64_source_blocks() {
     let model = AnthropicProvider::with_base_url("http://127.0.0.1:9", "k").model("m");
-    let msgs = vec![Message {
-        role: Role::User,
-        parts: vec![
+    let msgs = vec![Message::new(
+        Role::User,
+        vec![
             Part::Text {
                 content: "what is this?".into(),
             },
@@ -345,7 +345,7 @@ fn image_parts_are_sent_as_base64_source_blocks() {
                 data: "AAAA".into(),
             },
         ],
-    }];
+    )];
 
     let (system, out) = model.build_messages(&msgs);
     assert!(system.is_none(), "no system block was supplied");

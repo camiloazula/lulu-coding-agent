@@ -5,7 +5,7 @@ use crate::app::{App, PendingEngineReplyKind};
 use model::{Message, Part, Role};
 
 fn msg(role: Role, parts: Vec<Part>) -> Message {
-    Message { role, parts }
+    Message::new(role, parts)
 }
 
 fn text(s: &str) -> Part {

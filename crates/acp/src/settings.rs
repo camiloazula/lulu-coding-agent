@@ -285,6 +285,7 @@ impl AcpState {
                 // Carry ACP's current runtime state so permission/profile/
                 // thinking changes are not reset by the rebuild.
                 cfg: Some(self.current_config()),
+                session_id: self.active_conversation(),
                 reply: tx,
             })
             .await
@@ -326,7 +327,11 @@ impl AcpState {
     ) -> std::result::Result<Option<ModelRef>, String> {
         let (reply, response) = oneshot::channel();
         self.op_tx
-            .send(EngineOp::ReloadConfig { cfg, reply })
+            .send(EngineOp::ReloadConfig {
+                cfg,
+                session_id: self.active_conversation(),
+                reply,
+            })
             .await
             .map_err(|_| "engine channel closed".to_string())?;
         response

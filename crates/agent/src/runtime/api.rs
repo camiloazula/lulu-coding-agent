@@ -66,6 +66,7 @@ where
                 agent
                     .run_loop(deps, &user_prompt, images, history, tx)
                     .await
+                    .map(|messages| messages.all)
             }
             .instrument(parent_span),
         );
@@ -156,7 +157,8 @@ where
 
         Ok(AgentResult {
             output,
-            messages,
+            messages: messages.all,
+            new_messages: messages.new,
             usage,
         })
     }

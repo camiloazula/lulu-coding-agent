@@ -7,7 +7,7 @@ use model::{Message, Part, Usage};
 
 use super::capability_set::BeforeTurnAbort;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
-use super::turn_history::TurnHistory;
+use super::turn_history::{RunMessages, TurnHistory};
 use super::{Agent, AgentError, AgentEvent};
 
 pub(super) enum TurnStart {
@@ -15,7 +15,7 @@ pub(super) enum TurnStart {
         history: TurnHistory,
         after_turn_guard: AfterTurnGuard,
     },
-    Aborted(Vec<Message>),
+    Aborted(RunMessages),
 }
 
 impl<D, O> Agent<D, O>
@@ -32,7 +32,13 @@ where
         run_id: &str,
         tx: &mpsc::Sender<AgentEvent<O>>,
     ) -> TurnStart {
-        let mut history = TurnHistory::new(history);
+        // The conversation this run belongs to is the session on the hook
+        // context; a generic agent without capability deps has none.
+        let conversation_id = self
+            .hook_ctx(deps, 0, &Usage::default(), run_id)
+            .map(|ctx| ctx.session_id)
+            .filter(|id| !id.is_empty());
+        let mut history = TurnHistory::new(history, run_id, conversation_id.as_deref());
         // Append the user message. The caller-supplied prefix is frozen inside
         // `TurnHistory`; this turn can only append to or rewrite its own tail.
         // The base system prompt is injected per-request (see
@@ -85,7 +91,7 @@ where
                     append_history_event(&ctx, event).await;
                 }
                 after_turn_guard.run().await;
-                return TurnStart::Aborted(history.to_vec());
+                return TurnStart::Aborted(history.snapshot());
             }
         }
 

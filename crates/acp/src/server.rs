@@ -141,9 +141,10 @@ pub(crate) async fn serve_on(
         )
         .on_receive_request(
             async move |req: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
-                // Reopen a saved session: the engine adopts its id and reads
-                // the conversation from session memory each turn, the client
-                // gets the messages replayed as updates
+                // Reopen a saved session: every later op for the thread names
+                // its id and the engine reads the conversation from session
+                // memory each turn, the client gets the messages replayed as
+                // updates
                 // (what ACP asks of `session/load`), then the same session
                 // state a new session starts with. Spawned off the dispatch
                 // loop like a prompt, since it waits behind a running turn.
@@ -162,7 +163,7 @@ pub(crate) async fn serve_on(
                         Ok(messages) => messages,
                         Err(capabilities_core::MemoryError::NotFound(_)) => {
                             tracing::info!(session = %id, "no saved session; reopening empty");
-                            if let Err(error) = state.adopt_engine_session(&id).await {
+                            if let Err(error) = state.reset_engine_session().await {
                                 return responder.respond_with_error(util::internal_error(error));
                             }
                             Vec::new()

@@ -51,29 +51,71 @@ pub enum Part {
     },
 }
 
+/// One message of a conversation.
+///
+/// `run_id` and `conversation_id` say which agent run appended the message and
+/// which conversation (session) it belongs to. The run loop stamps every
+/// message it appends; a caller-supplied prefix keeps whatever it carried.
+/// Both are absent on messages built outside a run (and on transcripts saved
+/// before the fields existed), and an absent id is not serialized, so an
+/// unstamped message keeps the original wire and file shape.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
     pub parts: Vec<Part>,
+    /// The agent run that appended this message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<Arc<str>>,
+    /// The conversation (session) this message belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<Arc<str>>,
 }
 
 impl Message {
-    pub fn system(text: impl Into<String>) -> Self {
+    /// A message with no run or conversation identity yet.
+    #[must_use]
+    pub fn new(role: Role, parts: Vec<Part>) -> Self {
         Self {
-            role: Role::System,
-            parts: vec![Part::Text {
-                content: text.into().into(),
-            }],
+            role,
+            parts,
+            run_id: None,
+            conversation_id: None,
         }
     }
 
-    pub fn user(text: impl Into<String>) -> Self {
-        Self {
-            role: Role::User,
-            parts: vec![Part::Text {
+    /// This message stamped with the run that appended it and the
+    /// conversation it belongs to. `None` leaves that id as it was.
+    #[must_use]
+    pub fn stamped(
+        mut self,
+        run_id: Option<&Arc<str>>,
+        conversation_id: Option<&Arc<str>>,
+    ) -> Self {
+        if let Some(run_id) = run_id {
+            self.run_id = Some(run_id.clone());
+        }
+        if let Some(conversation_id) = conversation_id {
+            self.conversation_id = Some(conversation_id.clone());
+        }
+        self
+    }
+
+    pub fn system(text: impl Into<String>) -> Self {
+        Self::new(
+            Role::System,
+            vec![Part::Text {
                 content: text.into().into(),
             }],
-        }
+        )
+    }
+
+    pub fn user(text: impl Into<String>) -> Self {
+        Self::new(
+            Role::User,
+            vec![Part::Text {
+                content: text.into().into(),
+            }],
+        )
     }
 
     /// Build a user message that carries `images` (already-encoded
@@ -92,19 +134,16 @@ impl Message {
             });
         }
         parts.extend(images);
-        Self {
-            role: Role::User,
-            parts,
-        }
+        Self::new(Role::User, parts)
     }
 
     pub fn assistant_text(text: impl Into<String>) -> Self {
-        Self {
-            role: Role::Assistant,
-            parts: vec![Part::Text {
+        Self::new(
+            Role::Assistant,
+            vec![Part::Text {
                 content: text.into().into(),
             }],
-        }
+        )
     }
 
     pub fn text_content(&self) -> String {
@@ -165,5 +204,47 @@ mod tests {
         let m = Message::user_with_images("", vec![]);
         assert_eq!(m.parts.len(), 1);
         assert!(matches!(&m.parts[0], Part::Text { content } if content.is_empty()));
+    }
+
+    #[test]
+    fn unstamped_message_keeps_the_original_wire_shape() {
+        let json = serde_json::to_value(Message::user("hi")).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"role": "user", "parts": [{"type": "text", "content": "hi"}]})
+        );
+    }
+
+    #[test]
+    fn a_message_saved_before_the_ids_existed_loads_without_them() {
+        let message: Message = serde_json::from_value(serde_json::json!({
+            "role": "assistant",
+            "parts": [{"type": "text", "content": "old"}]
+        }))
+        .unwrap();
+        assert!(message.run_id.is_none());
+        assert!(message.conversation_id.is_none());
+        assert_eq!(message.text_content(), "old");
+    }
+
+    #[test]
+    fn stamped_ids_round_trip() {
+        let run: Arc<str> = Arc::from("run-1");
+        let conversation: Arc<str> = Arc::from("session-1");
+        let message = Message::user("hi").stamped(Some(&run), Some(&conversation));
+        let back: Message =
+            serde_json::from_str(&serde_json::to_string(&message).unwrap()).unwrap();
+        assert_eq!(back.run_id.as_deref(), Some("run-1"));
+        assert_eq!(back.conversation_id.as_deref(), Some("session-1"));
+    }
+
+    #[test]
+    fn stamping_with_none_keeps_an_existing_id() {
+        let conversation: Arc<str> = Arc::from("session-1");
+        let message = Message::user("hi")
+            .stamped(None, Some(&conversation))
+            .stamped(None, None);
+        assert_eq!(message.conversation_id.as_deref(), Some("session-1"));
+        assert!(message.run_id.is_none());
     }
 }

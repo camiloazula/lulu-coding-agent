@@ -76,11 +76,13 @@ impl Engine {
         out
     }
 
-    /// Execute a slash command headlessly, returning display text (`Ok`) or an
-    /// error message (`Err`). Built-in verbs run against engine state; anything
-    /// else goes to its one owning capability through the bundle.
+    /// Execute a slash command headlessly in `session_id`, returning display
+    /// text (`Ok`) or an error message (`Err`). Built-in verbs run against
+    /// that session; anything else goes to its one owning capability through
+    /// the bundle, with the session's context.
     pub(super) async fn run_slash(
         &mut self,
+        session_id: &str,
         verb: &str,
         arg: &str,
         op_rx: &mut mpsc::Receiver<EngineOp>,
@@ -93,7 +95,12 @@ impl Engine {
             .map_or(verb.as_str(), |command| command.name);
         let message = match canonical {
             "compact" => match self
-                .run_history_maintenance(HistoryMaintenanceTrigger::Manual, op_rx, event_tx)
+                .run_history_maintenance(
+                    session_id,
+                    HistoryMaintenanceTrigger::Manual,
+                    op_rx,
+                    event_tx,
+                )
                 .await
             {
                 CompactOutcome::Applied { before, after } => {
@@ -111,10 +118,11 @@ impl Engine {
                     return Err("Compaction was interrupted.".to_string());
                 }
             },
-            "context" => format_context(&self.breakdown().await),
+            "context" => format_context(&self.breakdown(session_id).await),
             "clear" => {
-                self.session_id = None;
-                self.reset_capability_session_state().await;
+                // The session boundary. The frontend decides which id its
+                // next turn names.
+                self.bundle.reset_session().await;
                 let _ = event_tx.send(EngineEvent::SessionCleared).await;
                 "Conversation history cleared.".to_string()
             }
@@ -126,7 +134,7 @@ impl Engine {
                 .join("\n"),
             "status" => self.status_snapshot().await.to_markdown(),
             _ => {
-                let ctx = self.detached_context("");
+                let ctx = self.detached_context(session_id, "");
                 return self.bundle.handle_slash(&verb, arg, &ctx).await;
             }
         };

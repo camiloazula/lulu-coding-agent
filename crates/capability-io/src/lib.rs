@@ -18,8 +18,8 @@
 //!
 //! Internally the capability owns its workspace roots behind an `Arc<Inner>`
 //! (see the `state` module), while per-session bash cwd tracking lives in the
-//! engine-owned capability context state so rebuilding this capability does not
-//! reset shell location.
+//! per-session capability context state (kept by the bundle, keyed by session
+//! id) so rebuilding this capability does not reset shell location.
 
 mod engine;
 mod format;

@@ -66,7 +66,11 @@ impl AcpState {
         images: Vec<model::Part>,
     ) -> Result<StopReason> {
         self.op_tx
-            .send(EngineOp::Chat { text, images })
+            .send(EngineOp::Chat {
+                session_id: self.conversation_for(sid),
+                text,
+                images,
+            })
             .await
             .map_err(|_| Self::engine_gone())?;
 

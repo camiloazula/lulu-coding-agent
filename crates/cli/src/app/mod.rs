@@ -122,12 +122,18 @@ impl CapabilityHandles {
     }
 }
 
+#[cfg(test)]
 impl Default for CapabilityHandles {
+    /// Test handles. Session memory lives under the system temp dir, never
+    /// the user's `~/.lulu/sessions`: a test turn reserves a session id.
     fn default() -> Self {
         Self::new(
             capability_browser::register(),
             capability_mcp::register(),
-            capability_memory::register().handle(),
+            capability_memory::MemoryCapability::with_file_backend(
+                std::env::temp_dir().join(format!("lulu-cli-test-sessions-{}", std::process::id())),
+            )
+            .handle(),
         )
     }
 }

@@ -111,6 +111,7 @@ async fn run_engine_slash(app: &mut App, op_tx: &mpsc::Sender<EngineOp>, verb: &
     let (reply, response) = tokio::sync::oneshot::channel();
     if op_tx
         .send(EngineOp::Slash {
+            session_id: app.conversation_id(),
             verb: verb.to_string(),
             arg: arg.to_string(),
             reply,
@@ -224,8 +225,10 @@ pub(super) async fn apply_outcome(
         ),
         SlashOutcome::Chat(text) => {
             app.start_stream();
+            let session_id = app.session_for_turn().await;
             if op_tx
                 .send(EngineOp::Chat {
+                    session_id,
                     text,
                     images: Vec::new(),
                 })

@@ -212,13 +212,13 @@ mod tests {
     #[test]
     fn render_transcript_truncates_long_tool_results() {
         let huge = "x".repeat(5000);
-        let msg = Message {
-            role: Role::Assistant,
-            parts: vec![Part::ToolResult {
+        let msg = Message::new(
+            Role::Assistant,
+            vec![Part::ToolResult {
                 call_id: "c1".into(),
                 content: huge.into(),
             }],
-        };
+        );
         let t = render_for_summary(&[msg]);
         assert!(t.contains("TOOL[c1]"));
         assert!(t.ends_with('…'));

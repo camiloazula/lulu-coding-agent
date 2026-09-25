@@ -316,13 +316,15 @@ fn scrub_text_matches_the_message_boundary_pass() {
 #[test]
 fn cache_keys_tool_calls_by_id_not_position() {
     let mut cache = RedactionCache::default();
-    let call = |id: &str, target: &str| Message {
-        role: model::Role::Assistant,
-        parts: vec![Part::ToolCall {
-            id: id.into(),
-            name: "read".into(),
-            args: serde_json::json!({ "path": target }),
-        }],
+    let call = |id: &str, target: &str| {
+        Message::new(
+            model::Role::Assistant,
+            vec![Part::ToolCall {
+                id: id.into(),
+                name: "read".into(),
+                args: serde_json::json!({ "path": target }),
+            }],
+        )
     };
 
     let mut messages = vec![call("call_a", "a.txt")];

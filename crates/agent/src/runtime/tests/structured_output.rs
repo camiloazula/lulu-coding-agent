@@ -15,19 +15,19 @@ struct ListOutput {
 }
 
 fn user_tool_result(call_id: &str, content: &str) -> Message {
-    Message {
-        role: Role::User,
-        parts: vec![Part::ToolResult {
+    Message::new(
+        Role::User,
+        vec![Part::ToolResult {
             call_id: call_id.into(),
             content: content.into(),
         }],
-    }
+    )
 }
 
 #[test]
 fn turn_history_shed_can_only_mutate_tail() {
     let prefix = vec![user_tool_result("prefix", "PREFIX-UNCHANGED")];
-    let mut history = TurnHistory::new(prefix.clone());
+    let mut history = TurnHistory::new(prefix.clone(), "test-run", None);
     history.push(user_tool_result("tail-1", &"x".repeat(5000)));
     history.push(user_tool_result("tail-2", &"y".repeat(5000)));
 

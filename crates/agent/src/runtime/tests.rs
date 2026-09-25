@@ -310,6 +310,7 @@ mod finish_and_abort;
 mod gate_phases;
 mod hook_panics;
 mod lifecycle_order;
+mod new_messages;
 mod recover;
 mod request_boundary;
 mod request_history;

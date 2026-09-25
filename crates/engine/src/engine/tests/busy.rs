@@ -86,6 +86,7 @@ async fn refresh_config_is_deferred_while_busy() {
     let disp = engine
         .handle_busy_op(
             EngineOp::RefreshConfig {
+                session_id: String::new(),
                 cfg: config::Config::default(),
             },
             "busy",
@@ -109,6 +110,7 @@ async fn chat_is_deferred_while_busy() {
     let disp = engine
         .handle_busy_op(
             EngineOp::Chat {
+                session_id: String::new(),
                 text: "next turn".to_string(),
                 images: Vec::new(),
             },
@@ -152,6 +154,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
     let _ = engine
         .handle_busy_op(
             EngineOp::Chat {
+                session_id: String::new(),
                 text: "must not run".to_string(),
                 images: Vec::new(),
             },
@@ -170,6 +173,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
     let _ = engine
         .handle_busy_op(
             EngineOp::RefreshConfig {
+                session_id: String::new(),
                 cfg: config::Config::default(),
             },
             "busy",
@@ -206,6 +210,7 @@ async fn reload_config_is_deferred_while_busy() {
     let disp = engine
         .handle_busy_op(
             EngineOp::ReloadConfig {
+                session_id: String::new(),
                 cfg: config::Config::default(),
                 reply: tx,
             },
@@ -234,6 +239,7 @@ async fn set_model_is_deferred_while_busy() {
     let disp = engine
         .handle_busy_op(
             EngineOp::SetModel {
+                session_id: String::new(),
                 model: "openai:test".parse().unwrap(),
                 cfg: Some(config::Config::default()),
                 reply: tx,
@@ -265,8 +271,12 @@ async fn conversation_mutations_keep_their_replies_until_idle() {
             session_id: "saved".to_string(),
             reply: load_tx,
         },
-        EngineOp::Compact { reply: compact_tx },
+        EngineOp::Compact {
+            session_id: String::new(),
+            reply: compact_tx,
+        },
         EngineOp::Slash {
+            session_id: String::new(),
             verb: "skills".to_string(),
             arg: "reload".to_string(),
             reply: slash_tx,

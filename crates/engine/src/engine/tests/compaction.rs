@@ -166,7 +166,7 @@ impl Capability for CapturingCap {
 const SESSION: &str = "20260925-compaction-store";
 
 /// A window-1 engine on a temp workspace whose session memory holds 8 short
-/// messages under [`SESSION`]. The guard owns the directory, so it must live
+/// messages under [`SESSION`], the id every pass names. The guard owns the directory, so it must live
 /// as long as the test.
 struct Fixture {
     engine: Engine,
@@ -208,8 +208,7 @@ async fn fixture(maintainer: Option<Arc<dyn Capability>>, with_memory: bool) -> 
         .save_transcript(SESSION, &seeded, "test-model", ".")
         .await
         .expect("seed the conversation");
-    let mut engine = test_engine_with_window_and_registry(1, Some(registry));
-    engine.session_id = Some(SESSION.into());
+    let engine = test_engine_with_window_and_registry(1, Some(registry));
     Fixture {
         engine,
         store,
@@ -255,7 +254,7 @@ async fn replaced_is_relayed_and_the_store_holds_the_rewrite() {
 
         let outcome = fixture
             .engine
-            .run_history_maintenance(trigger, &mut op_rx, &event_tx)
+            .run_history_maintenance(SESSION, trigger, &mut op_rx, &event_tx)
             .await;
 
         assert!(
@@ -296,7 +295,12 @@ async fn unavailable_without_capability() {
 
     let outcome = fixture
         .engine
-        .run_history_maintenance(HistoryMaintenanceTrigger::Manual, &mut op_rx, &event_tx)
+        .run_history_maintenance(
+            SESSION,
+            HistoryMaintenanceTrigger::Manual,
+            &mut op_rx,
+            &event_tx,
+        )
         .await;
 
     assert!(matches!(outcome, CompactOutcome::Unavailable));
@@ -320,7 +324,12 @@ async fn without_session_memory_maintenance_fails_before_the_maintainer_runs() {
 
     let outcome = fixture
         .engine
-        .run_history_maintenance(HistoryMaintenanceTrigger::Manual, &mut op_rx, &event_tx)
+        .run_history_maintenance(
+            SESSION,
+            HistoryMaintenanceTrigger::Manual,
+            &mut op_rx,
+            &event_tx,
+        )
         .await;
 
     let CompactOutcome::Failed { reason } = outcome else {
@@ -347,6 +356,7 @@ async fn unchanged_leaves_history_and_emits_no_event() {
     let outcome = fixture
         .engine
         .run_history_maintenance(
+            SESSION,
             HistoryMaintenanceTrigger::AutoAfterTurn,
             &mut op_rx,
             &event_tx,
@@ -367,7 +377,12 @@ async fn failed_passes_through_reason() {
 
     let outcome = fixture
         .engine
-        .run_history_maintenance(HistoryMaintenanceTrigger::Manual, &mut op_rx, &event_tx)
+        .run_history_maintenance(
+            SESSION,
+            HistoryMaintenanceTrigger::Manual,
+            &mut op_rx,
+            &event_tx,
+        )
         .await;
 
     let CompactOutcome::Failed { reason } = outcome else {
@@ -392,6 +407,7 @@ async fn cancel_leaves_history_untouched() {
     let outcome = fixture
         .engine
         .run_history_maintenance(
+            SESSION,
             HistoryMaintenanceTrigger::AutoAfterTurn,
             &mut op_rx,
             &event_tx,
@@ -417,7 +433,12 @@ async fn shutdown_leaves_history_untouched() {
 
     let outcome = fixture
         .engine
-        .run_history_maintenance(HistoryMaintenanceTrigger::Manual, &mut op_rx, &event_tx)
+        .run_history_maintenance(
+            SESSION,
+            HistoryMaintenanceTrigger::Manual,
+            &mut op_rx,
+            &event_tx,
+        )
         .await;
 
     assert!(matches!(outcome, CompactOutcome::Shutdown));
@@ -444,6 +465,7 @@ async fn engine_populates_maintenance_context() {
     let outcome = fixture
         .engine
         .run_history_maintenance(
+            SESSION,
             HistoryMaintenanceTrigger::AutoAfterTurn,
             &mut op_rx,
             &event_tx,
