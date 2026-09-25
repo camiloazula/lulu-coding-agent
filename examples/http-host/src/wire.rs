@@ -1,0 +1,150 @@
+//! The JSON a client and the host exchange. The conversation travels in
+//! both directions, so the host keeps nothing between requests.
+//!
+//! A request is `{history, message}` to start a run or `{history,
+//! decisions}` to resume one. The response is a stream of [`Frame`]s that
+//! ends with exactly one terminal frame: `output`, `deferred`, or `error`.
+//! The `history` in `output` and `deferred` is the whole conversation after
+//! the run; the client sends it back unchanged with its next request.
+
+use agent::{
+    AgentError, AgentResult, CallDecision, DeferredCall, Message, RunEnd, RunEvent, Usage,
+};
+use serde::{Deserialize, Serialize};
+
+/// The body of `POST /turn`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnRequest {
+    /// The conversation so far: empty for a new one, otherwise the
+    /// `history` of the previous terminal frame.
+    #[serde(default)]
+    pub history: Vec<Message>,
+    /// A new user message. Starts a run.
+    pub message: Option<String>,
+    /// Answers to the calls a `deferred` frame listed. Resumes that run.
+    pub decisions: Option<Vec<CallDecision>>,
+}
+
+/// What a request asks the runner to do.
+#[derive(Debug, PartialEq)]
+pub enum Input {
+    Message(String),
+    Decisions(Vec<CallDecision>),
+}
+
+impl TurnRequest {
+    /// The history and the one input the request carries.
+    ///
+    /// # Errors
+    ///
+    /// When the request carries both a message and decisions, or neither.
+    pub fn into_parts(self) -> Result<(Vec<Message>, Input), &'static str> {
+        match (self.message, self.decisions) {
+            (Some(message), None) => Ok((self.history, Input::Message(message))),
+            (None, Some(decisions)) => Ok((self.history, Input::Decisions(decisions))),
+            (Some(_), Some(_)) => Err("send either `message` or `decisions`, not both"),
+            (None, None) => Err("send `message` to start a run or `decisions` to resume one"),
+        }
+    }
+}
+
+/// One server-sent event. Every frame but the last is progress; the last
+/// is `output`, `deferred`, or `error`.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Frame {
+    TextDelta {
+        text: String,
+    },
+    ThinkingDelta {
+        text: String,
+    },
+    ToolStart {
+        name: String,
+        args: serde_json::Value,
+        call_id: String,
+    },
+    ToolEnd {
+        call_id: String,
+        result: String,
+    },
+    Usage {
+        input: u32,
+        output: u32,
+    },
+    /// The run finished with the model's answer.
+    Output {
+        text: String,
+        history: Vec<Message>,
+        usage: Usage,
+    },
+    /// The run stopped on tool calls that need a decision. None of them ran.
+    Deferred {
+        calls: Vec<DeferredCall>,
+        history: Vec<Message>,
+        usage: Usage,
+    },
+    /// The run failed. The history the client sent is still the one to use.
+    Error {
+        message: String,
+    },
+}
+
+impl Frame {
+    /// The progress frame for a run event, or `None` for the events the
+    /// terminal frame already carries (final output, deferral, done) and for
+    /// errors, which the runner returns rather than streams.
+    #[must_use]
+    pub fn progress(event: RunEvent<String>) -> Option<Self> {
+        match event {
+            RunEvent::TextDelta(text) => Some(Self::TextDelta { text }),
+            RunEvent::ThinkingDelta(text) => Some(Self::ThinkingDelta { text }),
+            RunEvent::ToolStart {
+                name,
+                args,
+                call_id,
+            } => Some(Self::ToolStart {
+                name,
+                args,
+                call_id,
+            }),
+            RunEvent::ToolEnd { call_id, result } => Some(Self::ToolEnd { call_id, result }),
+            RunEvent::UsageUpdate { input, output } => Some(Self::Usage { input, output }),
+            RunEvent::FinalOutput(_)
+            | RunEvent::Deferred(_)
+            | RunEvent::Done { .. }
+            | RunEvent::Error(_) => None,
+        }
+    }
+
+    /// The terminal frame for a finished run.
+    #[must_use]
+    pub fn terminal(result: Result<AgentResult<String>, AgentError>) -> Self {
+        match result {
+            Ok(AgentResult {
+                end: RunEnd::Output(text),
+                messages,
+                usage,
+                ..
+            }) => Self::Output {
+                text,
+                history: messages,
+                usage,
+            },
+            Ok(AgentResult {
+                end: RunEnd::Deferred(calls),
+                messages,
+                usage,
+                ..
+            }) => Self::Deferred {
+                calls,
+                history: messages,
+                usage,
+            },
+            Err(error) => Self::Error {
+                message: error.to_string(),
+            },
+        }
+    }
+}

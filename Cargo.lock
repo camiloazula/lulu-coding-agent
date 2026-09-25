@@ -2064,6 +2064,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-host"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "anyhow",
+ "async-trait",
+ "capability-io",
+ "capability-permission",
+ "config",
+ "futures",
+ "model",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

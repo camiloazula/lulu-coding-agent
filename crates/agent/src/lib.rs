@@ -1,3 +1,86 @@
+//! The agent: everything a frontend needs to drive a model through tools.
+//!
+//! Build an [`AgentBundle`] with [`build_agent`]: it resolves the configured
+//! model, loads the capabilities registered in a [`Registry`] (or the
+//! process-global one), and assembles the [`Runner`]. Then drive it one of
+//! three ways, outermost first.
+//!
+//! - **[`Agent`]**, ops in and events out ([`AgentOp`], [`AgentEvent`]). The
+//!   operation queue the terminal and ACP frontends use: a frontend names a
+//!   session id on every op and the memory capability keeps its transcript.
+//! - **The bundle's conversation layer** ([`AgentBundle::run_turn`] and the
+//!   `record_turn`/`save_turn` pair): one turn over a session held in
+//!   memory's store, without the queue.
+//! - **The runner, stateless.** The caller holds the conversation and sends
+//!   it with every run; nothing survives between runs in the process. This
+//!   is the path for a host that serves requests (see
+//!   `examples/http-host/`).
+//!
+//! # A stateless host
+//!
+//! Each run takes a fresh [`AgentBundle::stateless_context`] and the history
+//! the caller sent, and returns an [`AgentResult`]:
+//!
+//! - [`AgentResult::end`] is [`RunEnd::Output`] (the final text) or
+//!   [`RunEnd::Deferred`] (the tool calls that need a decision).
+//! - [`AgentResult::messages`] is the caller's history followed by what the
+//!   run appended ([`AgentResult::new_messages`]). Hand it back unchanged:
+//!   the next run takes it as its history.
+//! - Live progress arrives as [`RunEvent`]s on the optional sender. A run
+//!   error is the `Err` return, never an event.
+//!
+//! A deferred run is continued by [`Runner::resume`] (or
+//! `resume_with_events`) with one [`CallDecision`] per call (approve,
+//! approve with edited arguments, deny with a reason) and the deferred
+//! run's `messages`. The calls run against their original ids, through the
+//! same gates. A writable call defers only when a gate asks for a decision:
+//! load the permission capability, or with no gate authorizing it the call
+//! is denied instead. [`Message`], [`DeferredCall`], and [`CallDecision`]
+//! serialize, so all of this can cross a wire.
+//!
+//! ```no_run
+//! use agent::{
+//!     build_agent, BuildAgentOptions, CallDecision, Decision, Message, RunEnd, RunEvent,
+//! };
+//!
+//! # async fn host() -> Result<(), Box<dyn std::error::Error>> {
+//! let bundle = build_agent(BuildAgentOptions::default())?;
+//! let history: Vec<Message> = Vec::new(); // what the caller sent
+//!
+//! let (events, mut received) = tokio::sync::mpsc::channel::<RunEvent<String>>(64);
+//! tokio::spawn(async move {
+//!     while let Some(event) = received.recv().await {
+//!         // Relay text deltas, tool starts and ends, usage to the caller.
+//!         let _ = event;
+//!     }
+//! });
+//! let run = bundle
+//!     .runner
+//!     .run_with_events(bundle.stateless_context(), "add a README", &history, Some(events))
+//!     .await?;
+//!
+//! if let RunEnd::Deferred(calls) = &run.end {
+//!     // Send `calls` and `run.messages` to the caller; its next request
+//!     // brings the decisions and the same messages back.
+//!     let decisions = calls
+//!         .iter()
+//!         .map(|call| CallDecision {
+//!             call_id: call.call_id.clone(),
+//!             decision: Decision::Approve,
+//!         })
+//!         .collect();
+//!     let resumed = bundle
+//!         .runner
+//!         .resume(bundle.stateless_context(), decisions, &run.messages)
+//!         .await?;
+//!     if let RunEnd::Output(text) = &resumed.end {
+//!         println!("{text}");
+//!     }
+//! }
+//! # Ok(())
+//! # }
+//! ```
+
 pub mod at_expand;
 pub mod bundle;
 pub mod context_report;
@@ -26,13 +109,17 @@ pub use stream_filter::StreamFilter;
 // The approval data a run exchanges with its caller: the calls a deferred
 // run ended on, and the decisions a resumed run takes.
 pub use model::{CallDecision, Decision, DeferredCall};
+
+// The conversation data a host holds and sends back on every run, and the
+// model selection a frontend names, so a frontend needs no `model` import.
+pub use model::{Message, ModelRef, Part, Role, Usage};
 pub use session::{Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask};
 pub use session_states::SessionStates;
 
 // Re-export the core capability types for ergonomic call sites in the
 // frontends (cli, acp). Capability crates themselves depend on
 // `capabilities-core` directly — none of them depend on `agent`.
-pub use capabilities_core::{Capability, CapabilityContext, SlashCommandSpec};
+pub use capabilities_core::{Capability, CapabilityContext, Registry, SlashCommandSpec};
 
 // The one telemetry payload-capture flag. The session layer gates its turn span on
 // it through this re-export so every payload site (model decorator, tool
