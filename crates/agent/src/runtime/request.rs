@@ -173,10 +173,7 @@ pub(super) fn build_assistant_message(
             args,
         });
     }
-    Message {
-        role: Role::Assistant,
-        parts: asst_parts,
-    }
+    Message::new(Role::Assistant, asst_parts)
 }
 
 /// Build the message list for a single model request: the base system prompt

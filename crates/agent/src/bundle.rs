@@ -1,5 +1,6 @@
 use crate::{
     runtime::{Agent, CapabilitySet},
+    session_states::SessionStates,
     system_prompt::effective_system_prompt,
 };
 use capabilities_core::{
@@ -104,6 +105,9 @@ pub struct AgentBundle {
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
     session_memory: Option<Arc<dyn SessionMemory>>,
+    /// Capability state per session id. Inherited from the bundle a rebuild
+    /// replaces, cleared at every session boundary.
+    session_states: SessionStates,
 }
 
 impl AgentBundle {
@@ -121,10 +125,40 @@ impl AgentBundle {
         self.agent.capability_set().len()
     }
 
-    /// Session boundary: every capability's `reset_session`, concurrent and
-    /// bounded (see [`CapabilitySet::reset_session`]).
+    /// Session boundary: every session's capability state is dropped, then
+    /// every capability's `reset_session` runs, concurrent and bounded (see
+    /// [`CapabilitySet::reset_session`]).
     pub async fn reset_session(&self) {
+        self.session_states.clear();
         self.agent.capability_set().reset_session().await;
+    }
+
+    /// The per-session state registry, handed to a rebuild
+    /// ([`BuildAgentOptions::existing_capabilities`]) so a model or config
+    /// switch keeps every session's state.
+    #[must_use]
+    pub fn session_states(&self) -> SessionStates {
+        self.session_states.clone()
+    }
+
+    /// The capability context for work in `session_id`, derived from the id
+    /// alone: the session's state, the session-memory resource, the workspace
+    /// roots, and the live model's name, provider, and window. A turn adds its
+    /// approval channel and cleanup tracker; the run loop adds run id, step,
+    /// and usage. Out-of-turn callers (slash commands, `/status`, the
+    /// `/context` dry run) set what they need on top.
+    #[must_use]
+    pub fn session_context(&self, session_id: &str) -> CapabilityContext {
+        let model = self.agent.model();
+        let mut ctx = CapabilityContext::detached();
+        ctx.session_id = Arc::from(session_id);
+        ctx.session_state = self.session_states.get(session_id);
+        ctx.model_name = Arc::from(model.name().to_string());
+        ctx.provider = model.provider();
+        ctx.context_window = model.context_window_tokens();
+        ctx.workspace_dirs = self.workspace_dirs.clone();
+        ctx.session_memory.clone_from(&self.session_memory);
+        ctx
     }
 
     /// Release every capability's resources, concurrent and bounded (see
@@ -271,14 +305,16 @@ impl AgentBundle {
             code_intelligence,
             history_maintainer,
             session_memory,
+            session_states: SessionStates::default(),
         })
     }
 }
 
-/// A previous bundle's config + discovered capabilities, passed into
-/// [`BuildAgentOptions::existing_capabilities`] so a rebuild can reuse the
-/// capability set instead of re-discovering it.
-pub type ExistingCapabilities = (Arc<Config>, CapabilitySet);
+/// A previous bundle's config + discovered capabilities + per-session state,
+/// passed into [`BuildAgentOptions::existing_capabilities`] so a rebuild can
+/// reuse the capability set instead of re-discovering it, and always keeps
+/// every session's state.
+pub type ExistingCapabilities = (Arc<Config>, CapabilitySet, SessionStates);
 
 /// Options for building lulu's single agent. There is one brain, so the only
 /// knobs are the model selection and the config; the system prompt is always
@@ -327,8 +363,13 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     // picks for `Slot(_)` caps, enable/disable for `Open` caps) — reusing the
     // previous bundle's capability set when nothing discovery-relevant
     // changed (e.g. a plain `/model` switch).
+    let session_states = opts
+        .existing_capabilities
+        .as_ref()
+        .map(|(_, _, states)| states.clone())
+        .unwrap_or_default();
     let loaded_caps = match &opts.existing_capabilities {
-        Some((prev_cfg, prev_caps)) => match opts.registry.as_deref() {
+        Some((prev_cfg, prev_caps, _)) => match opts.registry.as_deref() {
             Some(registry) => capabilities_core::discover_external_cached_with_registry(
                 &cfg,
                 Some((prev_cfg.as_ref(), prev_caps.as_slice())),
@@ -490,6 +531,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         code_intelligence,
         history_maintainer,
         session_memory,
+        session_states,
     })
 }
 
@@ -898,7 +940,11 @@ mod tests {
             model: Some("openai:test-model".parse().unwrap()),
             config: Some(cfg2),
             registry: Some(registry),
-            existing_capabilities: Some((bundle1.config.clone(), bundle1.capability_set())),
+            existing_capabilities: Some((
+                bundle1.config.clone(),
+                bundle1.capability_set(),
+                bundle1.session_states(),
+            )),
         })
         .expect("valid rebuilt bundle");
 
@@ -1094,7 +1140,11 @@ mod tests {
             model: Some("openai:test-model".parse().unwrap()),
             config: Some((*bundle.config).clone()),
             registry: Some(registry),
-            existing_capabilities: Some((bundle.config.clone(), bundle.capability_set())),
+            existing_capabilities: Some((
+                bundle.config.clone(),
+                bundle.capability_set(),
+                bundle.session_states(),
+            )),
         })
         .err()
         .expect("invalid candidate metadata must reject the rebuild");
@@ -1137,5 +1187,68 @@ mod tests {
         ));
         assert_eq!(bundle.capability_count(), 1);
         assert_eq!(bundle_set.as_slice()[0].name(), "marker-cap");
+    }
+
+    fn plain_bundle(registry: Arc<Registry>) -> AgentBundle {
+        build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .expect("valid bundle")
+    }
+
+    #[tokio::test]
+    async fn session_context_derives_state_from_the_id_and_reset_drops_it() {
+        let bundle = plain_bundle(Arc::new(Registry::new()));
+        let first = bundle.session_context("session-a");
+        assert_eq!(first.session_id.as_ref(), "session-a");
+        first.session_state.set("cap", "key", 1_u32);
+
+        let again = bundle.session_context("session-a");
+        assert_eq!(*again.session_state.get::<u32>("cap", "key").unwrap(), 1);
+        assert!(bundle
+            .session_context("session-b")
+            .session_state
+            .get::<u32>("cap", "key")
+            .is_none());
+        assert_eq!(again.workspace_dirs, bundle.workspace_dirs());
+
+        bundle.reset_session().await;
+        assert!(bundle
+            .session_context("session-a")
+            .session_state
+            .get::<u32>("cap", "key")
+            .is_none());
+    }
+
+    #[test]
+    fn a_rebuild_keeps_every_sessions_state() {
+        let registry = Arc::new(Registry::new());
+        let bundle = plain_bundle(registry.clone());
+        bundle
+            .session_context("session-a")
+            .session_state
+            .set("cap", "key", 7_u32);
+        let rebuilt = build_agent(BuildAgentOptions {
+            model: Some("openai:other-model".parse().unwrap()),
+            config: Some((*bundle.config).clone()),
+            registry: Some(registry),
+            existing_capabilities: Some((
+                bundle.config.clone(),
+                bundle.capability_set(),
+                bundle.session_states(),
+            )),
+        })
+        .expect("valid rebuild");
+        assert_eq!(
+            *rebuilt
+                .session_context("session-a")
+                .session_state
+                .get::<u32>("cap", "key")
+                .unwrap(),
+            7
+        );
     }
 }

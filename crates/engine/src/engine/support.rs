@@ -14,7 +14,8 @@ use crate::turn::TurnOutcome;
 /// `existing` carries the bundle being replaced (if any) so `build_agent` can
 /// skip re-instantiating every capability factory when nothing
 /// discovery-relevant changed — see
-/// [`capabilities_core::discover_external_cached`].
+/// [`capabilities_core::discover_external_cached`] — and so every session's
+/// capability state survives the rebuild.
 pub(super) fn build_main_agent_options(
     model: Option<ModelRef>,
     cfg: config::Config,
@@ -24,7 +25,13 @@ pub(super) fn build_main_agent_options(
         model,
         config: Some(cfg),
         registry: existing.and_then(|b| b.registry.clone()),
-        existing_capabilities: existing.map(|b| (Arc::clone(&b.config), b.capability_set())),
+        existing_capabilities: existing.map(|b| {
+            (
+                Arc::clone(&b.config),
+                b.capability_set(),
+                b.session_states(),
+            )
+        }),
     }
 }
 

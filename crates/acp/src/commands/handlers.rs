@@ -37,26 +37,18 @@ impl AcpState {
         let (tx, rx) = oneshot::channel();
         self.op_tx
             .send(EngineOp::Slash {
+                session_id: self.conversation_for(sid),
                 verb: verb.clone(),
                 arg: arg.clone(),
                 reply: tx,
             })
             .await
             .map_err(|_| Self::engine_gone())?;
+        // Every engine op names the thread's conversation. The engine's
+        // `/clear` deletes what is saved under it, so a cleared thread keeps
+        // its id and its next turn starts empty.
         let outcome = match rx.await {
-            Ok(Ok(outcome)) => {
-                // The engine's `/clear` drops its session id and would save
-                // the next turn under a new one, while the editor's thread
-                // keeps this session id and would reopen the pre-clear
-                // transcript. A cleared thread keeps its id: what it holds
-                // from here on is saved where the editor will look.
-                if verb == "clear" {
-                    if let Err(error) = self.adopt_engine_session(sid.0.as_ref()).await {
-                        tracing::warn!(%error, "could not keep the session id after /clear");
-                    }
-                }
-                outcome
-            }
+            Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => {
                 self.emit_agent_text(cx, sid, format!("⚠ {error}"))?;
                 return Ok(StopReason::EndTurn);
@@ -233,7 +225,10 @@ impl AcpState {
             }
             "load" if value.is_empty() => command_failure("Usage: /session load <id>"),
             "load" => match self.load_engine_session(&value).await {
-                Ok(()) => format!("Session loaded: `{value}`."),
+                Ok(()) => {
+                    self.switch_conversation(&value);
+                    format!("Session loaded: `{value}`.")
+                }
                 Err(error) => command_failure(format!("Session load failed: {error}")),
             },
             "delete" if value.is_empty() => command_failure("Usage: /session delete <id>"),

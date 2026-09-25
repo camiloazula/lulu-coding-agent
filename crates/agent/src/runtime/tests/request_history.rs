@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn request_messages_prepends_system_without_mutating_history() {
-    let history = TurnHistory::new(vec![Message::user("hi")]);
+    let history = TurnHistory::new(vec![Message::user("hi")], "test-run", None);
     let req = history.request_messages("SYS");
     assert_eq!(req.len(), 2);
     assert!(matches!(req[0].role, Role::System));
@@ -14,7 +14,7 @@ fn request_messages_prepends_system_without_mutating_history() {
 
 #[test]
 fn request_messages_keeps_system_prompt_out_of_history() {
-    let history = TurnHistory::new(vec![Message::user("hi")]);
+    let history = TurnHistory::new(vec![Message::user("hi")], "test-run", None);
     let req = history.request_messages("SYS");
     assert_eq!(req.len(), 2);
     assert!(matches!(req[0].role, Role::System));
@@ -23,7 +23,7 @@ fn request_messages_keeps_system_prompt_out_of_history() {
 
 #[test]
 fn request_messages_empty_prompt_is_passthrough() {
-    let history = TurnHistory::new(vec![Message::user("hi")]);
+    let history = TurnHistory::new(vec![Message::user("hi")], "test-run", None);
     let req = history.request_messages("");
     assert_eq!(req.len(), 1);
     assert!(matches!(req[0].role, Role::User));
@@ -31,7 +31,7 @@ fn request_messages_empty_prompt_is_passthrough() {
 
 #[test]
 fn transient_context_merges_into_tail_user_message() {
-    let history = TurnHistory::new(vec![Message::user("hi")]);
+    let history = TurnHistory::new(vec![Message::user("hi")], "test-run", None);
     let mut req = history.request_messages("SYS");
     append_transient_user_context(&mut req, "LEDGER LINE");
     assert!(matches!(req[0].role, Role::System));
@@ -49,7 +49,7 @@ fn transient_context_merges_into_tail_user_message() {
 
 #[test]
 fn transient_context_empty_is_noop() {
-    let history = TurnHistory::new(vec![Message::user("hi")]);
+    let history = TurnHistory::new(vec![Message::user("hi")], "test-run", None);
     let mut req = history.request_messages("SYS");
     append_transient_user_context(&mut req, "");
     assert_eq!(req[0].text_content(), "SYS");

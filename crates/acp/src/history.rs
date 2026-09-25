@@ -97,9 +97,9 @@ mod tests {
         let messages = vec![
             Message::system("be brief"),
             Message::user("what does add return?"),
-            Message {
-                role: Role::Assistant,
-                parts: vec![
+            Message::new(
+                Role::Assistant,
+                vec![
                     Part::Thinking {
                         content: "look first".into(),
                         signature: String::new(),
@@ -110,20 +110,20 @@ mod tests {
                         args: json!({ "path": "src/lib.rs" }),
                     },
                 ],
-            },
-            Message {
-                role: Role::User,
-                parts: vec![Part::ToolResult {
+            ),
+            Message::new(
+                Role::User,
+                vec![Part::ToolResult {
                     call_id: "call_1".into(),
                     content: "{\"summary\":\"FILE src/lib.rs\"}".into(),
                 }],
-            },
-            Message {
-                role: Role::Assistant,
-                parts: vec![Part::Text {
+            ),
+            Message::new(
+                Role::Assistant,
+                vec![Part::Text {
                     content: "42".into(),
                 }],
-            },
+            ),
         ];
         let kinds: Vec<&str> = history_updates(&messages)
             .iter()

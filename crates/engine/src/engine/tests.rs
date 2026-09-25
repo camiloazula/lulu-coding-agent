@@ -309,6 +309,7 @@ async fn out_of_band_shutdown_joins_turn_cleanup_before_capability_shutdown() {
     ));
     op_tx
         .send(EngineOp::Chat {
+            session_id: String::new(),
             text: "wait".to_string(),
             images: Vec::new(),
         })
@@ -395,6 +396,7 @@ async fn out_of_band_shutdown_preserves_blocked_normal_after_turn_cleanup() {
     ));
     op_tx
         .send(EngineOp::Chat {
+            session_id: String::new(),
             text: "finish".to_string(),
             images: Vec::new(),
         })
@@ -460,6 +462,7 @@ async fn out_of_band_shutdown_preserves_cleanup_after_ordinary_cancel() {
     ));
     op_tx
         .send(EngineOp::Chat {
+            session_id: String::new(),
             text: "wait".to_string(),
             images: Vec::new(),
         })
@@ -559,11 +562,17 @@ async fn only_current_model_metadata_completion_refreshes_context_usage() {
     ));
 
     op_tx
-        .send(EngineOp::ModelMetadataReady { generation: 0 })
+        .send(EngineOp::ModelMetadataReady {
+            generation: 0,
+            session_id: String::new(),
+        })
         .await
         .unwrap();
     op_tx
-        .send(EngineOp::ModelMetadataReady { generation: 1 })
+        .send(EngineOp::ModelMetadataReady {
+            generation: 1,
+            session_id: String::new(),
+        })
         .await
         .unwrap();
 
@@ -649,7 +658,7 @@ async fn status_slash_is_listed_and_renders_report() {
         .any(|command| command.name == "status"));
 
     let outcome = engine
-        .run_slash("status", "", &mut op_rx, &event_tx)
+        .run_slash("", "status", "", &mut op_rx, &event_tx)
         .await
         .expect("status slash succeeds");
     let capabilities_core::SlashOutcome::SysMsg(text) = outcome else {
@@ -810,7 +819,7 @@ async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
     let (event_tx, _event_rx) = mpsc::channel(1);
     let (_op_tx, mut op_rx) = mpsc::channel(1);
     let outcome = engine
-        .run_slash("dynamic", "details", &mut op_rx, &event_tx)
+        .run_slash("", "dynamic", "details", &mut op_rx, &event_tx)
         .await
         .expect("dynamic slash should succeed");
     assert!(matches!(
@@ -819,7 +828,7 @@ async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
     ));
 
     let outcome = engine
-        .run_slash("m", "alias", &mut op_rx, &event_tx)
+        .run_slash("", "m", "alias", &mut op_rx, &event_tx)
         .await
         .expect("static alias should resolve to its canonical handler");
     assert!(matches!(
@@ -849,6 +858,7 @@ async fn model_swap_emits_context_usage_for_the_new_window() {
 
     op_tx
         .send(EngineOp::SetModel {
+            session_id: String::new(),
             model: model_id.clone(),
             cfg: Some(cfg),
             reply: reply_tx,
@@ -922,7 +932,7 @@ async fn rebuild_awaits_shutdown_for_a_disabled_capability() {
     replacement.registry = Some(registry);
 
     engine
-        .rebuild_and_adopt(replacement, "test rebuild")
+        .rebuild_and_adopt(replacement, "test rebuild", "")
         .await
         .expect("disabling a capability rebuilds successfully");
     assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1008,6 +1018,7 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
     let (reply, _reply_rx) = tokio::sync::oneshot::channel();
     op_tx
         .send(EngineOp::ReloadConfig {
+            session_id: String::new(),
             cfg: enabled_cfg,
             reply,
         })
@@ -1045,7 +1056,7 @@ async fn rebuild_distinguishes_unexpected_capability_panics() {
     opts.registry = Some(registry);
 
     let error = engine
-        .rebuild_and_adopt(opts, "failed to apply config change")
+        .rebuild_and_adopt(opts, "failed to apply config change", "")
         .await
         .expect_err("capability panic must fail the rebuild task");
 

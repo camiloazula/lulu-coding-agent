@@ -203,7 +203,7 @@ async fn profile_slash_arg_commits_after_acknowledged_reload() {
         app.settings.config.profile.is_none(),
         "profile is staged until ack"
     );
-    let EngineOp::ReloadConfig { cfg, reply } = op_rx.recv().await.unwrap() else {
+    let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
         panic!("expected profile ReloadConfig");
     };
     assert_eq!(cfg.profile.as_deref(), Some("agents"));
@@ -245,7 +245,7 @@ async fn profile_slash_alias_commits_canonical_agents_after_ack() {
         app.settings.config.profile.is_none(),
         "profile is staged until ack"
     );
-    let EngineOp::ReloadConfig { cfg, reply } = op_rx.recv().await.unwrap() else {
+    let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
         panic!("expected profile ReloadConfig");
     };
     assert_eq!(cfg.profile.as_deref(), Some("agents"));
@@ -816,7 +816,9 @@ async fn skill_slash_invocation_dispatches_as_chat() {
     assert!(is_known_verb(&app, "manual-test"));
     let responder = tokio::spawn(async move {
         match op_rx.recv().await.unwrap() {
-            EngineOp::Slash { verb, arg, reply } => {
+            EngineOp::Slash {
+                verb, arg, reply, ..
+            } => {
                 assert_eq!(verb, "manual-test");
                 assert_eq!(arg, "check the support file");
                 reply
@@ -846,7 +848,7 @@ async fn skill_slash_invocation_dispatches_as_chat() {
     .await;
 
     match responder.await.unwrap() {
-        EngineOp::Chat { text, images } => {
+        EngineOp::Chat { text, images, .. } => {
             assert!(images.is_empty());
             assert!(text.contains("Use the `manual-test` skill"));
             assert!(text.contains("check the support file"));

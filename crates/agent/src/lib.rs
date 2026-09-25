@@ -1,5 +1,6 @@
 pub mod bundle;
 pub mod runtime;
+pub mod session_states;
 pub mod system_prompt;
 pub mod tool_offload;
 
@@ -7,6 +8,7 @@ pub use bundle::{
     build_agent, preload_model_metadata, AgentBundle, BuildAgentError, BuildAgentOptions,
 };
 pub use runtime::{Agent, AgentBuildError, AgentError, AgentEvent, CapabilitySet, SlashTarget};
+pub use session_states::SessionStates;
 
 // Re-export the core capability types for ergonomic call sites in crates
 // that build agents (engine, cli). Capability crates themselves depend on

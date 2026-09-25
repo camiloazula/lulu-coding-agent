@@ -82,9 +82,13 @@ fn normalize_part(part: Part, role: &Role) -> Option<Part> {
 /// Normalize a message. Returns `None` if the message becomes empty after
 /// part-level filtering (e.g. a lone thinking block).
 fn normalize_message(msg: Message) -> Option<Message> {
-    let role = msg.role.clone();
-    let parts: Vec<Part> = msg
-        .parts
+    let Message {
+        role,
+        parts,
+        run_id,
+        conversation_id,
+    } = msg;
+    let parts: Vec<Part> = parts
         .into_iter()
         .filter_map(|p| normalize_part(p, &role))
         .collect();
@@ -92,11 +96,36 @@ fn normalize_message(msg: Message) -> Option<Message> {
     if parts.is_empty() {
         None
     } else {
-        Some(Message { role, parts })
+        // Normalization trims content; identity is kept as-is.
+        Some(Message {
+            role,
+            parts,
+            run_id,
+            conversation_id,
+        })
     }
 }
 
 /// Normalize a whole conversation history through the fixed default policy.
 pub fn normalize_messages_default(msgs: Vec<Message>) -> Vec<Message> {
     msgs.into_iter().filter_map(normalize_message).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn normalizing_a_loaded_transcript_keeps_message_identity() {
+        let run: Arc<str> = Arc::from("run-1");
+        let conversation: Arc<str> = Arc::from("session-1");
+        let message = Message::user("x".repeat(MAX_USER_PROMPT_CHARS + 10))
+            .stamped(Some(&run), Some(&conversation));
+        let normalized = normalize_messages_default(vec![message]);
+        assert_eq!(normalized.len(), 1);
+        assert_eq!(normalized[0].run_id.as_deref(), Some("run-1"));
+        assert_eq!(normalized[0].conversation_id.as_deref(), Some("session-1"));
+    }
 }

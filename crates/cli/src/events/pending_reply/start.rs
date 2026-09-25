@@ -62,6 +62,7 @@ pub(crate) async fn start_model_change(
         .send(EngineOp::SetModel {
             model,
             cfg,
+            session_id: app.conversation_id(),
             reply: tx,
         })
         .await
@@ -93,7 +94,11 @@ pub(crate) async fn start_config_reload(
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
     if op_tx
-        .send(EngineOp::ReloadConfig { cfg, reply: tx })
+        .send(EngineOp::ReloadConfig {
+            cfg,
+            session_id: app.conversation_id(),
+            reply: tx,
+        })
         .await
         .is_err()
     {
@@ -132,7 +137,11 @@ pub(crate) async fn start_profile_change(
     let profile = profile.as_str().to_string();
     let (tx, rx) = tokio::sync::oneshot::channel();
     if op_tx
-        .send(EngineOp::ReloadConfig { cfg, reply: tx })
+        .send(EngineOp::ReloadConfig {
+            cfg,
+            session_id: app.conversation_id(),
+            reply: tx,
+        })
         .await
         .is_err()
     {
@@ -221,7 +230,14 @@ pub(crate) async fn start_compact(
         return;
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
-    if op_tx.send(EngineOp::Compact { reply: tx }).await.is_err() {
+    if op_tx
+        .send(EngineOp::Compact {
+            session_id: app.conversation_id(),
+            reply: tx,
+        })
+        .await
+        .is_err()
+    {
         send_failed(app, generation, PendingEngineReplyKind::Compact);
         return;
     }
@@ -245,7 +261,10 @@ pub(crate) async fn start_context_report(
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
     if op_tx
-        .send(EngineOp::ContextReport { reply: tx })
+        .send(EngineOp::ContextReport {
+            session_id: app.conversation_id(),
+            reply: tx,
+        })
         .await
         .is_err()
     {

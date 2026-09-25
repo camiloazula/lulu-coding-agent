@@ -184,13 +184,13 @@ mod chunk_usage_tests {
     #[test]
     fn thinking_replay_wrapper_is_gated_on_active_thinking() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![Message {
-            role: Role::Assistant,
-            parts: vec![Part::Thinking {
+        let msgs = vec![Message::new(
+            Role::Assistant,
+            vec![Part::Thinking {
                 content: "reason".into(),
                 signature: String::new(),
             }],
-        }];
+        )];
 
         let inactive = model.build_messages(&msgs, false);
         assert_eq!(inactive[0]["content"], "reason");
@@ -231,9 +231,9 @@ mod chunk_usage_tests {
     #[test]
     fn adjacent_text_parts_collapse_to_a_single_string() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![Message {
-            role: Role::User,
-            parts: vec![
+        let msgs = vec![Message::new(
+            Role::User,
+            vec![
                 Part::Text {
                     content: "hello".into(),
                 },
@@ -241,7 +241,7 @@ mod chunk_usage_tests {
                     content: "\n\nContext for this request:\n\ncwd=/tmp".into(),
                 },
             ],
-        }];
+        )];
 
         let out = model.build_messages(&msgs, false);
         assert_eq!(out.len(), 1);
@@ -262,9 +262,9 @@ mod chunk_usage_tests {
     #[test]
     fn image_parts_keep_the_array_form_and_split_surrounding_text() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![Message {
-            role: Role::User,
-            parts: vec![
+        let msgs = vec![Message::new(
+            Role::User,
+            vec![
                 Part::Text {
                     content: "before".into(),
                 },
@@ -279,7 +279,7 @@ mod chunk_usage_tests {
                     content: "after-2".into(),
                 },
             ],
-        }];
+        )];
 
         let out = model.build_messages(&msgs, false);
         let content = out[0]["content"].as_array().expect("array with an image");

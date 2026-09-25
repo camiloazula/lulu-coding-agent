@@ -130,8 +130,9 @@ pub struct CapabilityContext {
     /// is authorizing (e.g. to correlate an ACP `session/request_permission`
     /// with its `tool_call`). Empty outside a tool-gate context.
     pub tool_call_id: Arc<str>,
-    /// Per-session capability state owned by the engine and cleared on session
-    /// boundaries. Detached contexts get an empty private store.
+    /// Per-session capability state, kept by the agent bundle under
+    /// [`Self::session_id`] and cleared on session boundaries. Detached
+    /// contexts get an empty private store.
     pub session_state: SessionState,
     /// Immutable workspace roots owned by the active agent bundle. Relative
     /// paths resolve against the first root; additional roots accept explicit

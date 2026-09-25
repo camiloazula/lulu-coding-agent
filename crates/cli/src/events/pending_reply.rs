@@ -302,7 +302,7 @@ mod tests {
             .await
         );
         assert!(app.settings.config.profile.is_none());
-        let EngineOp::ReloadConfig { cfg, reply } = op_rx.recv().await.unwrap() else {
+        let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
             panic!("expected profile ReloadConfig");
         };
         assert_eq!(cfg.profile.as_deref(), Some("claude"));
@@ -338,7 +338,7 @@ mod tests {
         )
         .await;
 
-        let EngineOp::ReloadConfig { cfg, reply } = op_rx.recv().await.unwrap() else {
+        let EngineOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
             panic!("expected MCP ReloadConfig");
         };
         assert_eq!(cfg.profile.as_deref(), Some("claude"));

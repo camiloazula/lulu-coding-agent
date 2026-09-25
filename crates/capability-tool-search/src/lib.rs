@@ -18,8 +18,8 @@
 //!
 //! Deferred ≠ unregistered: every tool's handler stays registered and
 //! dispatchable. Deferral controls only *advertisement*; activation lives in the
-//! engine-owned session state so loading tools in one conversation cannot leak
-//! into another.
+//! per-session state the bundle keys by session id, so loading tools in one
+//! conversation cannot leak into another.
 
 use std::collections::HashSet;
 use std::sync::{Arc, PoisonError, RwLock};

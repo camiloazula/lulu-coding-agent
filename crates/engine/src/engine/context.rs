@@ -16,13 +16,15 @@ impl Engine {
         self.bundle.agent.model().context_window_tokens()
     }
 
-    /// The conversation saved under the active session id, read from the
-    /// bundle's session memory — the one store that holds it. Empty when there
-    /// is no id, no memory capability, or nothing saved yet under the id (a
-    /// reserved or adopted id before its first turn).
-    pub(super) async fn load_history(&self) -> Result<Vec<Message>, MemoryError> {
-        let (Some(session_id), Some(memory)) =
-            (self.session_id.as_deref(), self.bundle.session_memory())
+    /// The conversation saved under `session_id`, read from the bundle's
+    /// session memory — the one store that holds it. Empty when the id is
+    /// empty, no memory capability is loaded, or nothing is saved yet under
+    /// the id (a reserved id before its first turn).
+    pub(super) async fn load_history(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
+        let Some(memory) = self
+            .bundle
+            .session_memory()
+            .filter(|_| !session_id.is_empty())
         else {
             return Ok(Vec::new());
         };
@@ -37,52 +39,55 @@ impl Engine {
     /// prompt, durable history, static tool defs, then every loaded capability's
     /// `before_request` on cloned data. Delegating to the agent (rather than
     /// re-deriving assembly here) keeps the gauge measuring what actually ships
-    /// and cannot drift from the real request path. The engine supplies only the
-    /// hook run state it owns — session id, model, window, session state, and
-    /// the dry-run flag — via a detached [`CapabilityContext`].
-    async fn preview_next_request(&self, history: &[Message]) -> (Vec<Message>, Vec<ToolDef>) {
-        let mut ctx = self.detached_context("context-preview");
+    /// and cannot drift from the real request path. The context is the
+    /// session's, as the bundle derives it from `session_id`, marked as a
+    /// dry run.
+    async fn preview_next_request(
+        &self,
+        session_id: &str,
+        history: &[Message],
+    ) -> (Vec<Message>, Vec<ToolDef>) {
+        let mut ctx = self.detached_context(session_id, "context-preview");
         ctx.step = 1;
         ctx.dry_run = true;
 
         self.bundle.agent.preview_request(&ctx, history).await
     }
 
-    /// An out-of-turn [`CoreCapabilityContext`] carrying the engine-owned
-    /// state a capability may read outside a run: session id and state, the
-    /// live model, provider, and window, and the workspace roots. Used for
-    /// the `/context` dry run, headless slash commands, and `/status` rows.
-    pub(super) fn detached_context(&self, run_id: &str) -> CoreCapabilityContext {
-        let mut ctx = CoreCapabilityContext::detached();
-        ctx.session_id = Arc::from(self.session_id.as_deref().unwrap_or(""));
+    /// An out-of-turn [`CoreCapabilityContext`] for `session_id`: the
+    /// bundle's session context (session id and state, the live model,
+    /// provider, and window, the workspace roots, session memory) labelled
+    /// with `run_id`. Used for the `/context` dry run, headless slash
+    /// commands, and `/status` rows.
+    pub(super) fn detached_context(&self, session_id: &str, run_id: &str) -> CoreCapabilityContext {
+        let mut ctx = self.bundle.session_context(session_id);
         ctx.run_id = Arc::from(run_id);
-        ctx.model_name = Arc::from(self.bundle.agent.model().name().to_string());
-        ctx.provider = self.bundle.agent.model().provider();
-        ctx.context_window = self.context_window();
-        ctx.session_state = self.session_state.clone();
-        ctx.workspace_dirs = self.bundle.workspace_dirs();
-        ctx.session_memory = self.bundle.session_memory();
         ctx
     }
 
-    /// `/context`-style breakdown of the next request after dry-running the
-    /// capability request-edit pipeline, over the conversation in session
-    /// memory. A store that cannot be read is logged and measured as empty.
-    pub(super) async fn breakdown(&self) -> crate::context_report::ContextBreakdown {
-        let history = self.load_history().await.unwrap_or_else(|error| {
-            warn!(session.id = ?self.session_id, %error, "could not read the conversation for the context estimate");
+    /// `/context`-style breakdown of the next request in `session_id` after
+    /// dry-running the capability request-edit pipeline, over the
+    /// conversation in session memory. A store that cannot be read is logged
+    /// and measured as empty.
+    pub(super) async fn breakdown(
+        &self,
+        session_id: &str,
+    ) -> crate::context_report::ContextBreakdown {
+        let history = self.load_history(session_id).await.unwrap_or_else(|error| {
+            warn!(session.id = session_id, %error, "could not read the conversation for the context estimate");
             Vec::new()
         });
-        self.breakdown_for(&history).await
+        self.breakdown_for(session_id, &history).await
     }
 
     /// [`Self::breakdown`] over a conversation the caller already holds (the
     /// record step's freshly extended history), without re-reading the store.
     pub(super) async fn breakdown_for(
         &self,
+        session_id: &str,
         history: &[Message],
     ) -> crate::context_report::ContextBreakdown {
-        let (messages, tools) = self.preview_next_request(history).await;
+        let (messages, tools) = self.preview_next_request(session_id, history).await;
         crate::context_report::build_breakdown_from_request(
             &messages,
             &tools,

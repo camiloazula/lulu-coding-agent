@@ -108,14 +108,13 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unknown panic payload".to_string())
 }
 
-/// The engine holds no conversation history between turns. The bundle's
-/// session memory is the one store: each turn loads the transcript saved under
-/// `session_id`, and the settled turn's pair is saved back to it.
+/// The engine holds no session: no id, no per-session state, no conversation
+/// history between turns. Every op that touches a conversation names it by
+/// session id; the bundle derives that session's capability context from the
+/// id, and the bundle's session memory is the one store (each turn loads the
+/// transcript saved under the op's id and saves the settled pair back to it).
 pub struct Engine {
     bundle: Arc<AgentBundle>,
-    /// Identity of the active conversation. Minted and claimed by the bundle's
-    /// session memory, which also stores the transcript under it.
-    session_id: Option<String>,
     /// Pending interactive-approval slots. The agent's approval gateway
     /// inserts a `oneshot::Sender<bool>` under a fresh id, then awaits
     /// the receiver. When the CLI responds with an `ApprovalResponse`
@@ -131,9 +130,6 @@ pub struct Engine {
     /// applied through its normal handler at the next safe boundary
     /// (M1).
     deferred: VecDeque<EngineOp>,
-    /// Session-scoped capability state. Cloned into every `CapabilityContext`
-    /// and replaced on session boundaries so absent state always means default.
-    session_state: capabilities_core::SessionState,
     /// Generation and tracked task for optional model metadata discovery.
     /// Discovery never blocks construction; completion comes back through the
     /// normal op queue so only the live bundle may refresh context accounting.
@@ -159,11 +155,9 @@ impl Engine {
     pub fn new(bundle: AgentBundle) -> Self {
         Self {
             bundle: Arc::new(bundle),
-            session_id: None,
             approval_pending: Arc::new(Mutex::new(HashMap::new())),
             approval_next_id: Arc::new(AtomicU64::new(1)),
             deferred: VecDeque::new(),
-            session_state: capabilities_core::SessionState::new(),
             metadata_generation: 0,
             metadata_task: None,
             internal_op_tx: None,
@@ -174,7 +168,9 @@ impl Engine {
         }
     }
 
-    async fn schedule_model_metadata_preload(&mut self) {
+    /// `session_id` is the conversation whose gauge a successful probe
+    /// republishes.
+    async fn schedule_model_metadata_preload(&mut self, session_id: &str) {
         if let Some(task) = self.metadata_task.take() {
             task.abort();
             let _ = task.await;
@@ -195,6 +191,7 @@ impl Engine {
             return;
         };
         let cfg = (*self.bundle.config).clone();
+        let session_id = session_id.to_string();
         self.metadata_task = Some(tokio::spawn(async move {
             if agent::preload_model_metadata(Some(&model), &cfg)
                 .await
@@ -202,7 +199,10 @@ impl Engine {
             {
                 if let Some(op_tx) = op_tx.upgrade() {
                     let _ = op_tx
-                        .send(EngineOp::ModelMetadataReady { generation })
+                        .send(EngineOp::ModelMetadataReady {
+                            generation,
+                            session_id,
+                        })
                         .await;
                 }
             }
@@ -222,21 +222,6 @@ impl Engine {
         self.bundle
             .session_memory()
             .ok_or_else(|| "session memory is unavailable: no memory capability is loaded".into())
-    }
-
-    /// Session boundary: fresh per-session state, then every capability's
-    /// bounded `reset_session` through the bundle.
-    async fn reset_capability_session_state(&mut self) {
-        self.session_state = capabilities_core::SessionState::new();
-        self.bundle.reset_session().await;
-    }
-
-    /// Continue a session the caller already validated in session memory. This
-    /// is the CLI startup path: the id is all the engine keeps, and each turn
-    /// loads the transcript saved under it.
-    pub fn with_session(mut self, session_id: String) -> Self {
-        self.session_id = Some(session_id);
-        self
     }
 
     /// Build the interactive approval channel for a turn: an
@@ -259,11 +244,15 @@ impl Engine {
     /// programming panic remains a distinct blocking-task failure. Adoption —
     /// replacing `self.bundle` — happens in exactly one place. Approval needs no
     /// re-wiring on rebuild: the interactive channel is injected per turn (see
-    /// [`Self::approval_channel`]). Returns the resolved model name.
+    /// [`Self::approval_channel`]). Per-session capability state carries over
+    /// through [`BuildAgentOptions::existing_capabilities`]. `session_id` is
+    /// the conversation whose gauge the metadata probe refreshes. Returns the
+    /// resolved model name.
     async fn rebuild_and_adopt(
         &mut self,
         opts: BuildAgentOptions,
         err_label: &str,
+        session_id: &str,
     ) -> Result<Option<ModelRef>, String> {
         let label = err_label.to_string();
         debug_assert!(self.pending_build.is_none());
@@ -297,7 +286,7 @@ impl Engine {
                     .take()
                     .ok_or_else(|| format!("{label}: candidate disappeared before adoption"))?;
                 self.bundle = Arc::new(candidate);
-                self.schedule_model_metadata_preload().await;
+                self.schedule_model_metadata_preload(session_id).await;
                 Ok(resolved)
             }
             Ok(AgentBuildThreadResult::Finished(Err(error))) => Err(format!("{label}: {error}")),
@@ -353,10 +342,11 @@ impl Engine {
     async fn reload_from_config(
         &mut self,
         cfg: config::Config,
+        session_id: &str,
     ) -> Result<Option<ModelRef>, String> {
         let model = self.bundle.model.clone().or_else(|| cfg.model.clone());
         let opts = build_main_agent_options(model, cfg, Some(&self.bundle));
-        self.rebuild_and_adopt(opts, "failed to apply config change")
+        self.rebuild_and_adopt(opts, "failed to apply config change", session_id)
             .await
     }
 
@@ -368,7 +358,8 @@ impl Engine {
             &self.bundle.config,
             self.bundle.model.as_ref(),
             self.bundle.capability_count(),
-            self.bundle.status_rows(&self.detached_context("status")),
+            self.bundle
+                .status_rows(&self.detached_context("", "status")),
             self.bundle.code_intelligence(),
             self.bundle.workspace_dirs().first().cloned(),
         )
@@ -426,15 +417,18 @@ impl Engine {
         mut op_rx: mpsc::Receiver<EngineOp>,
         event_tx: mpsc::Sender<EngineEvent>,
     ) {
-        // Establish the initial boundary here rather than relying on callers to
-        // opt into `with_session`: every public `start` and direct run path must
-        // reset stable externally-held capability instances before the first op.
-        self.reset_capability_session_state().await;
-        self.schedule_model_metadata_preload().await;
+        // Establish the initial boundary here: every public `start` and direct
+        // run path must reset stable externally-held capability instances
+        // before the first op.
+        self.bundle.reset_session().await;
+        self.schedule_model_metadata_preload("").await;
         // Publish the immediately-known/configured window even if optional
-        // endpoint discovery yields nothing. A successful probe later queues a
-        // generation-keyed second refresh through `ModelMetadataReady`.
-        self.emit_context_usage(&event_tx).await;
+        // endpoint discovery yields nothing. No op has named a conversation
+        // yet, so the gauge covers no history; a frontend resuming a session
+        // sends `LoadSession`, which republishes it. A successful probe later
+        // queues a generation-keyed second refresh through
+        // `ModelMetadataReady`.
+        self.emit_context_usage("", &event_tx).await;
         'engine: loop {
             // Drain any op deferred from a mid-turn / mid-compaction
             // boundary before taking a fresh one off the channel, so a
@@ -449,13 +443,17 @@ impl Engine {
                 },
             };
             match op {
-                EngineOp::Chat { text, images } => {
+                EngineOp::Chat {
+                    session_id,
+                    text,
+                    images,
+                } => {
                     // The whole turn (expand → drive → record/persist → maybe
                     // auto-compact) lives in `run_chat_turn`, mirroring how every
                     // other arm delegates to a named helper. It signals back only
                     // whether a `Shutdown` arrived mid-flight, which ends the loop.
                     if let TurnFlow::Shutdown = self
-                        .run_chat_turn(text, images, &mut op_rx, &event_tx)
+                        .run_chat_turn(&session_id, text, images, &mut op_rx, &event_tx)
                         .await
                     {
                         break 'engine;
@@ -463,44 +461,28 @@ impl Engine {
                 }
 
                 EngineOp::NewSession => {
-                    self.session_id = None;
-                    self.reset_capability_session_state().await;
+                    self.bundle.reset_session().await;
                     debug!("session cleared");
                     let _ = event_tx.send(EngineEvent::SessionCleared).await;
                 }
 
                 EngineOp::ReserveSessionId { cwd, reply } => {
-                    // The reserved id becomes the conversation's id right away,
-                    // so the first turn saves under the id the caller was
-                    // handed instead of reserving a second one.
-                    let result = if let Some(id) = self.session_id.clone() {
-                        Ok(id)
-                    } else {
-                        match self.session_memory() {
-                            Ok(memory) => {
-                                match memory.reserve_session_id(std::path::Path::new(&cwd)).await {
-                                    Ok(id) => {
-                                        self.session_id = Some(id.clone());
-                                        Ok(id)
-                                    }
-                                    Err(error) => Err(error.to_string()),
-                                }
-                            }
-                            Err(error) => Err(error),
-                        }
+                    // Minting and the claim belong to session memory; the
+                    // caller names the id on every later op.
+                    let result = match self.session_memory() {
+                        Ok(memory) => memory
+                            .reserve_session_id(std::path::Path::new(&cwd))
+                            .await
+                            .map_err(|error| error.to_string()),
+                        Err(error) => Err(error),
                     };
                     let _ = reply.send(result);
                 }
 
-                EngineOp::AdoptSessionId { session_id, reply } => {
-                    self.session_id = Some(session_id);
-                    self.reset_capability_session_state().await;
-                    let _ = reply.send(());
-                }
-
                 EngineOp::LoadSession { session_id, reply } => {
-                    // Loading validates that the session exists and reads; the
-                    // engine keeps only the id; turns reload the transcript.
+                    // Loading validates that the session exists and reads,
+                    // then runs the session boundary; turns reload the
+                    // transcript by the id they carry.
                     let loaded = match self.session_memory() {
                         Ok(memory) => memory
                             .load_transcript(&session_id)
@@ -510,8 +492,8 @@ impl Engine {
                     };
                     match loaded {
                         Ok(_) => {
-                            self.session_id = Some(session_id);
-                            self.reset_capability_session_state().await;
+                            self.bundle.reset_session().await;
+                            self.emit_context_usage(&session_id, &event_tx).await;
                             let _ = reply.send(Ok(()));
                         }
                         Err(error) => {
@@ -526,7 +508,12 @@ impl Engine {
                     // finished) is a no-op.
                 }
 
-                EngineOp::SetModel { model, cfg, reply } => {
+                EngineOp::SetModel {
+                    model,
+                    cfg,
+                    session_id,
+                    reply,
+                } => {
                     // No validation step: `ModelRef` cannot name an unsupported
                     // provider, so the frontends reject bad input where they
                     // accept it rather than here.
@@ -543,50 +530,59 @@ impl Engine {
                     cfg.model = Some(model.clone());
                     let opts = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
                     let result = self
-                        .rebuild_and_adopt(opts, "failed to build agent for that model")
+                        .rebuild_and_adopt(
+                            opts,
+                            "failed to build agent for that model",
+                            &session_id,
+                        )
                         .await;
                     if result.is_ok() {
                         // The model's discovered/configured window may differ
                         // from the previous one. Publish the complete new
                         // request breakdown now so the status meter cannot keep
                         // showing the old model's usage until the next turn.
-                        self.emit_context_usage(&event_tx).await;
+                        self.emit_context_usage(&session_id, &event_tx).await;
                         self.emit_slash_commands(&event_tx).await;
                     }
                     let _ = reply.send(result);
                 }
 
-                EngineOp::ReloadConfig { cfg, reply } => {
+                EngineOp::ReloadConfig {
+                    cfg,
+                    session_id,
+                    reply,
+                } => {
                     // Pick up a freshly-edited config (api_key, base_url,
                     // capability slots, per-model context_window, …) without a
                     // restart.
-                    let result = self.reload_from_config(cfg).await;
+                    let result = self.reload_from_config(cfg, &session_id).await;
                     // Re-emit usage so the gauge re-renders against the new
                     // window immediately (e.g. after a /model settings
                     // context_window edit), not at the next turn.
-                    self.emit_context_usage(&event_tx).await;
+                    self.emit_context_usage(&session_id, &event_tx).await;
                     if result.is_ok() {
                         self.emit_slash_commands(&event_tx).await;
                     }
                     let _ = reply.send(result);
                 }
 
-                EngineOp::RefreshConfig { cfg } => {
+                EngineOp::RefreshConfig { cfg, session_id } => {
                     // Fire-and-forget sibling of ReloadConfig (capability
                     // toggles). Only reached at an idle boundary — when busy
                     // it's deferred (see `handle_busy_op`), so the rebuilt
                     // tool set always lands before the next turn, never during
                     // the current one.
-                    let result = self.reload_from_config(cfg).await;
-                    self.emit_context_usage(&event_tx).await;
+                    let result = self.reload_from_config(cfg, &session_id).await;
+                    self.emit_context_usage(&session_id, &event_tx).await;
                     if result.is_ok() {
                         self.emit_slash_commands(&event_tx).await;
                     }
                 }
 
-                EngineOp::Compact { reply } => {
+                EngineOp::Compact { session_id, reply } => {
                     match self
                         .run_history_maintenance(
+                            &session_id,
                             capabilities_core::HistoryMaintenanceTrigger::Manual,
                             &mut op_rx,
                             &event_tx,
@@ -601,7 +597,10 @@ impl Engine {
                             // compact. Report the unchanged size rather than an
                             // error (the maintainer declined; that's not a
                             // failure).
-                            let n = self.load_history().await.map_or(0, |history| history.len());
+                            let n = self
+                                .load_history(&session_id)
+                                .await
+                                .map_or(0, |history| history.len());
                             let _ = reply.send(Ok((n, n)));
                         }
                         CompactOutcome::Cancelled => {
@@ -620,8 +619,8 @@ impl Engine {
                     }
                 }
 
-                EngineOp::ContextReport { reply } => {
-                    let _ = reply.send(self.breakdown().await);
+                EngineOp::ContextReport { session_id, reply } => {
+                    let _ = reply.send(self.breakdown(&session_id).await);
                 }
 
                 EngineOp::StatusSnapshot { reply } => {
@@ -632,8 +631,15 @@ impl Engine {
                     let _ = reply.send(self.slash_command_list());
                 }
 
-                EngineOp::Slash { verb, arg, reply } => {
-                    let result = self.run_slash(&verb, &arg, &mut op_rx, &event_tx).await;
+                EngineOp::Slash {
+                    session_id,
+                    verb,
+                    arg,
+                    reply,
+                } => {
+                    let result = self
+                        .run_slash(&session_id, &verb, &arg, &mut op_rx, &event_tx)
+                        .await;
                     let _ = reply.send(result);
                 }
 
@@ -641,9 +647,12 @@ impl Engine {
                     self.route_approval(approval_id, allow);
                 }
 
-                EngineOp::ModelMetadataReady { generation } => {
+                EngineOp::ModelMetadataReady {
+                    generation,
+                    session_id,
+                } => {
                     if generation == self.metadata_generation {
-                        self.emit_context_usage(&event_tx).await;
+                        self.emit_context_usage(&session_id, &event_tx).await;
                     }
                 }
 

@@ -79,6 +79,10 @@ const LOCAL_SHELL_TIMEOUT: Duration = Duration::from_mins(2);
 struct ActiveSession {
     id: SessionId,
     client: ConnectionTo<Client>,
+    /// The session-memory id this thread's turns run in: the thread's own id
+    /// unless `/session load <id>` pointed the thread at another saved
+    /// conversation. Every engine op for the thread names it.
+    conversation: String,
 }
 
 /// Shared, `Arc`-cloned into every message handler. Owns the engine channels;

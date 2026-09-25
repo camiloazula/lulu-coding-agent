@@ -6,21 +6,37 @@ use super::request::request_messages;
 
 /// Run-loop history with an immutable caller-supplied prefix and a mutable
 /// current-turn tail.
+///
+/// Every message appended to the tail is stamped with this run's id and, when
+/// the run belongs to a conversation, that conversation's id. The prefix is
+/// left exactly as the caller supplied it.
 pub(super) struct TurnHistory {
     prefix: Arc<[Message]>,
     tail: Vec<Message>,
+    run_id: Arc<str>,
+    conversation_id: Option<Arc<str>>,
+}
+
+/// What a run hands back: the whole conversation it ended with and the
+/// messages it appended (its tail), in order.
+pub(super) struct RunMessages {
+    pub(super) all: Vec<Message>,
+    pub(super) new: Vec<Message>,
 }
 
 impl TurnHistory {
-    pub(super) fn new(prefix: Vec<Message>) -> Self {
+    pub(super) fn new(prefix: Vec<Message>, run_id: &str, conversation_id: Option<&str>) -> Self {
         Self {
             prefix: Arc::from(prefix),
             tail: Vec::new(),
+            run_id: Arc::from(run_id),
+            conversation_id: conversation_id.map(Arc::from),
         }
     }
 
     pub(super) fn push(&mut self, message: Message) {
-        self.tail.push(message);
+        self.tail
+            .push(message.stamped(Some(&self.run_id), self.conversation_id.as_ref()));
     }
 
     pub(super) fn last(&self) -> Option<&Message> {
@@ -40,6 +56,14 @@ impl TurnHistory {
         out.extend_from_slice(&self.prefix);
         out.extend_from_slice(&self.tail);
         out
+    }
+
+    /// The whole conversation plus this run's appended messages.
+    pub(super) fn snapshot(&self) -> RunMessages {
+        RunMessages {
+            all: self.to_vec(),
+            new: self.tail.clone(),
+        }
     }
 
     pub(super) fn request_messages(&self, system_prompt: &str) -> Vec<Message> {
@@ -98,8 +122,5 @@ pub(super) fn pair_superseded(
             }
         })
         .collect();
-    Message {
-        role: Role::User,
-        parts,
-    }
+    Message::new(Role::User, parts)
 }

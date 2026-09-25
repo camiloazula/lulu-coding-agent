@@ -21,6 +21,7 @@ use crate::turn::TurnBlock;
 const TRANSCRIPT_CELL_CAP: usize = 10_000;
 
 mod input;
+mod session;
 mod stream;
 
 impl App {

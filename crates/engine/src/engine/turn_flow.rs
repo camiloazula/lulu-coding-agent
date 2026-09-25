@@ -1,5 +1,5 @@
 use capabilities_core::HistoryMaintenanceTrigger;
-use model::{Message, Part};
+use model::{Message, Part, Role};
 use tokio::sync::mpsc;
 use tracing::{warn, Instrument};
 
@@ -49,23 +49,26 @@ impl<T> Drop for AbortOnDropTask<T> {
 }
 
 impl Engine {
-    /// Save `messages` as the durable conversation through the bundle's
-    /// session memory, under the active session id. `None` when there is
-    /// nothing to save under: no session id, or no memory capability loaded.
-    /// On success yields the id.
+    /// Save `messages` as the durable conversation under `session_id` through
+    /// the bundle's session memory. `None` when there is nothing to save
+    /// under: an empty id, or no memory capability loaded. On success yields
+    /// the id.
     pub(super) async fn persist_transcript(
         &self,
+        session_id: &str,
         messages: &[Message],
         cwd: &str,
     ) -> Option<Result<String, capabilities_core::MemoryError>> {
+        if session_id.is_empty() {
+            return None;
+        }
         let memory = self.bundle.session_memory()?;
-        let session_id = self.session_id.clone()?;
         let model = self.bundle.model_label();
         Some(
             memory
-                .save_transcript(&session_id, messages, &model, cwd)
+                .save_transcript(session_id, messages, &model, cwd)
                 .await
-                .map(|()| session_id),
+                .map(|()| session_id.to_string()),
         )
     }
 
@@ -109,7 +112,7 @@ impl Engine {
     /// whole turn lands in `MLflow` as a single trace rather than fragments. The
     /// raw (pre-expansion) `text` is recorded as the span input; `expanded` only
     /// feeds the `input_expanded` flag.
-    fn build_turn_span(&self, text: &str, expanded: &str) -> tracing::Span {
+    fn build_turn_span(&self, session_id: &str, text: &str, expanded: &str) -> tracing::Span {
         let turn_span = tracing::info_span!(
             "session.turn",
             session.id = tracing::field::Empty,
@@ -128,8 +131,8 @@ impl Engine {
                 serde_json::json!({ "message": text }).to_string().as_str(),
             );
         }
-        if let Some(id) = self.session_id.as_deref() {
-            turn_span.record("session.id", id);
+        if !session_id.is_empty() {
+            turn_span.record("session.id", session_id);
         }
         turn_span
     }
@@ -205,15 +208,15 @@ impl Engine {
         disposition
     }
 
-    async fn durable_assistant_response(&self, response: &str) -> String {
+    async fn durable_assistant_response(&self, session_id: &str, response: &str) -> String {
         let window =
             capabilities_core::budget::effective_window(self.bundle.agent.model().as_ref());
         let threshold = agent::tool_offload::deliverable_offload_budget(window);
         let Some(layout) = self
-            .session_id
-            .as_deref()
-            .zip(self.bundle.session_memory())
-            .and_then(|(session_id, memory)| memory.layout(session_id))
+            .bundle
+            .session_memory()
+            .filter(|_| !session_id.is_empty())
+            .and_then(|memory| memory.layout(session_id))
         else {
             return response.to_string();
         };
@@ -253,9 +256,16 @@ impl Engine {
 
     /// Record a cancelled turn: `history` (the conversation the turn started
     /// from) plus the user request and an interruption marker, saved through
-    /// session memory.
+    /// session memory under `session_id`. The aborted run returned no
+    /// messages, so the pair carries only the conversation id.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the cancelled-turn record threads the session id, the prior history, \
+                  the user text + images, cwd, span, and the event channel"
+    )]
     pub(super) async fn record_cancelled_turn(
         &self,
+        session_id: &str,
         mut history: Vec<Message>,
         text: &str,
         images: Vec<Part>,
@@ -268,13 +278,21 @@ impl Engine {
 The previous assistant turn was cancelled by the user before completion. The user's request is preserved above for continuity, but no assistant answer was completed or saved. Any tool calls or shell commands from that interrupted turn may have partially executed.
 </turn_cancelled>";
 
-        history.push(Message::user_with_images(text.to_string(), images));
-        history.push(Message::assistant_text(CANCELLED_TURN_MARKER));
-        self.emit_context_usage_for(&history, event_tx).await;
+        let conversation_id: Option<std::sync::Arc<str>> =
+            (!session_id.is_empty()).then(|| std::sync::Arc::from(session_id));
+        history.push(
+            Message::user_with_images(text.to_string(), images)
+                .stamped(None, conversation_id.as_ref()),
+        );
+        history.push(
+            Message::assistant_text(CANCELLED_TURN_MARKER).stamped(None, conversation_id.as_ref()),
+        );
+        self.emit_context_usage_for(session_id, &history, event_tx)
+            .await;
 
         let cwd_str = cwd.to_string_lossy().to_string();
         let saved = self
-            .persist_transcript(&history, &cwd_str)
+            .persist_transcript(session_id, &history, &cwd_str)
             .instrument(turn_span.clone())
             .await;
         Self::report_persisted(
@@ -286,24 +304,26 @@ The previous assistant turn was cancelled by the user before completion. The use
         .await;
     }
 
-    /// Record a settled turn: append the expanded user message plus final
-    /// assistant answer to `history` (the conversation the turn started from),
-    /// refresh the context gauge, emit output-complete `Done`, save the
-    /// conversation through session memory, run the proactive auto-compaction
-    /// trigger, and finally emit `TurnIdle`. Durable cross-turn history is the
-    /// reconstructed pair stream built here; it intentionally excludes the
-    /// agent's internal `ToolCall`/`ToolResult` transcript. The engine keeps no
-    /// copy: once saved, session memory is the only place the conversation
-    /// lives. Only ever called with a `Completed` outcome. Returns
-    /// [`TurnFlow::Shutdown`] iff a `Shutdown` arrived during auto-compaction.
+    /// Record a settled turn: append the durable pair taken from the turn's
+    /// new messages (see [`durable_pair`]) to `history` (the conversation the
+    /// turn started from), refresh the context gauge, emit output-complete
+    /// `Done`, save the conversation under `session_id` through session
+    /// memory, run the proactive auto-compaction trigger, and finally emit
+    /// `TurnIdle`. Durable cross-turn history is the reconstructed pair
+    /// stream built here; it intentionally excludes the agent's internal
+    /// `ToolCall`/`ToolResult` transcript. The engine keeps no copy: once
+    /// saved, session memory is the only place the conversation lives. Only
+    /// ever called with a `Completed` outcome. Returns [`TurnFlow::Shutdown`]
+    /// iff a `Shutdown` arrived during auto-compaction.
     #[allow(
         clippy::too_many_arguments,
-        reason = "settled-turn recording threads the turn outcome, the prior history, \
-                  the user text + images, cwd, span, and both channels — splitting would \
-                  just scatter one cohesive step"
+        reason = "settled-turn recording threads the session id, the turn outcome, the \
+                  prior history, the user text + images, cwd, span, and both channels — \
+                  splitting would just scatter one cohesive step"
     )]
     pub(super) async fn record_and_persist(
         &mut self,
+        session_id: &str,
         outcome: TurnOutcome,
         mut history: Vec<Message>,
         text: &str,
@@ -316,22 +336,25 @@ The previous assistant turn was cancelled by the user before completion. The use
         // Record the turn so the next one has cross-turn memory. The agent
         // already streamed its reply live, so the recorded response is the
         // assembled final text.
-        let response = outcome.output;
-        let input_tokens = outcome.usage.input_tokens;
-        let output_tokens = outcome.usage.output_tokens;
+        let TurnOutcome {
+            output: response,
+            usage,
+            new_messages,
+        } = outcome;
+        let input_tokens = usage.input_tokens;
+        let output_tokens = usage.output_tokens;
 
-        let durable_response = self.durable_assistant_response(&response).await;
+        let durable_response = self.durable_assistant_response(session_id, &response).await;
 
-        // Persist the same multimodal user message the model saw, including
-        // `@` expansion, so images and expanded text stay in cross-turn memory
-        // (with no images this is `Message::user`).
-        history.push(Message::user_with_images(text.to_string(), images));
-        history.push(Message::assistant_text(durable_response));
+        let [user, answer] = durable_pair(session_id, new_messages, text, images, durable_response);
+        history.push(user);
+        history.push(answer);
         // Refresh the context-utilisation gauge now that this turn's messages
         // are recorded. The turn doesn't emit usage as it streams, so without
         // this the CLI gauge would sit at its initial `0%` forever — it only
         // otherwise updates on compaction / window change.
-        self.emit_context_usage_for(&history, event_tx).await;
+        self.emit_context_usage_for(session_id, &history, event_tx)
+            .await;
         if agent::trace_payloads_enabled() {
             turn_span.record(
                 "mlflow.spanOutputs",
@@ -349,12 +372,13 @@ The previous assistant turn was cancelled by the user before completion. The use
             .await;
 
         let cwd_str = cwd.to_string_lossy().to_string();
-        // Persistence goes through the bundle's session memory. It is invoked
-        // here, after the durable pair is reconstructed, until the turn result
-        // carries its new messages (roadmap PR 6). Instrument with
-        // `turn_span` so the save is a child of the turn, not an orphan trace.
+        // Persistence goes through the bundle's session memory, under the id
+        // the op named. The durable pair comes from the turn's new messages;
+        // the engine still invokes the save here until the record step leaves
+        // the engine (roadmap PR 8). Instrument with `turn_span` so the save
+        // is a child of the turn, not an orphan trace.
         let saved = self
-            .persist_transcript(&history, &cwd_str)
+            .persist_transcript(session_id, &history, &cwd_str)
             .instrument(turn_span.clone())
             .await;
         // Session memory is the only copy of the conversation, so a failed
@@ -373,8 +397,13 @@ The previous assistant turn was cancelled by the user before completion. The use
         // when the store does not hold this turn: the maintainer compacts what
         // is saved, and would spend a model call on a stale conversation.
         let maintenance = if stored {
-            self.run_history_maintenance(HistoryMaintenanceTrigger::AutoAfterTurn, op_rx, event_tx)
-                .await
+            self.run_history_maintenance(
+                session_id,
+                HistoryMaintenanceTrigger::AutoAfterTurn,
+                op_rx,
+                event_tx,
+            )
+            .await
         } else {
             CompactOutcome::Unchanged
         };
@@ -398,14 +427,16 @@ The previous assistant turn was cancelled by the user before completion. The use
         TurnFlow::Continue
     }
 
-    /// Run one `Chat` turn end-to-end, the delegating sibling of every other
-    /// op arm: expand the input, build the turn span, drive the turn task
-    /// (multiplexing control ops), and on a clean completion record + persist
-    /// it. Non-completion dispositions surface a CLI event and leave the
-    /// pre-turn history untouched. Returns [`TurnFlow::Shutdown`] iff a
-    /// `Shutdown` arrived mid-turn or during the trailing auto-compaction.
+    /// Run one `Chat` turn in `session_id` end-to-end, the delegating sibling
+    /// of every other op arm: expand the input, build the turn span, load the
+    /// session's conversation, drive the turn task (multiplexing control
+    /// ops), and on a clean completion record + persist it under the same id.
+    /// Non-completion dispositions surface a CLI event and leave the pre-turn
+    /// history untouched. Returns [`TurnFlow::Shutdown`] iff a `Shutdown`
+    /// arrived mid-turn or during the trailing auto-compaction.
     pub(super) async fn run_chat_turn(
         &mut self,
+        session_id: &str,
         text: String,
         attachments: Vec<Part>,
         op_rx: &mut mpsc::Receiver<EngineOp>,
@@ -425,35 +456,14 @@ The previous assistant turn was cancelled by the user before completion. The use
         let mut images = attachments;
         images.extend(text_images);
 
-        let turn_span = self.build_turn_span(&text, &expanded);
-
-        // Ensure a stable, exclusively claimed session id up front: the run
-        // tree, history/spill artifacts, and trailing save all key off the same
-        // identity. Session memory keeps the claim until that first transcript
-        // is durably published. Without a memory capability the turn still
-        // runs, with no identity and nothing persisted.
-        if let (None, Some(memory)) = (self.session_id.as_ref(), self.bundle.session_memory()) {
-            match memory.reserve_session_id(&cwd).await {
-                Ok(session_id) => {
-                    self.session_id = Some(session_id);
-                }
-                Err(error) => {
-                    return Self::fail_turn(
-                        event_tx,
-                        EngineErrorSource::Engine,
-                        format!("failed to reserve session identity: {error}"),
-                    )
-                    .await;
-                }
-            }
-        }
-        if let Some(session_id) = self.session_id.as_deref() {
-            turn_span.record("session.id", session_id);
-        }
+        // The run tree, history/spill artifacts, and trailing save all key off
+        // the id the op named. An empty id runs a turn that is neither loaded
+        // nor saved.
+        let turn_span = self.build_turn_span(session_id, &text, &expanded);
 
         // The prior conversation comes from session memory, the one store
         // that holds it; the engine keeps no copy between turns.
-        let history = match self.load_history().await {
+        let history = match self.load_history(session_id).await {
             Ok(history) => history,
             Err(error) => {
                 return Self::fail_turn(
@@ -482,10 +492,9 @@ The previous assistant turn was cancelled by the user before completion. The use
             // delegates to. Rebuilt per turn from the engine's stable event
             // channel + pending map.
             approval: self.approval_channel(event_tx),
-            session_id: self.session_id.clone().unwrap_or_default(),
-            session_state: self.session_state.clone(),
-            workspace_dirs,
-            session_memory: self.bundle.session_memory(),
+            // The bundle derives the session's capability context (state,
+            // memory, workspace roots) from the id on the op.
+            context: self.bundle.session_context(session_id),
             cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
         };
 
@@ -506,8 +515,10 @@ The previous assistant turn was cancelled by the user before completion. The use
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
             TurnDisposition::Cancelled => {
-                self.record_cancelled_turn(history, &expanded, images, &cwd, &turn_span, event_tx)
-                    .await;
+                self.record_cancelled_turn(
+                    session_id, history, &expanded, images, &cwd, &turn_span, event_tx,
+                )
+                .await;
                 return Self::fail_turn(event_tx, EngineErrorSource::Cancel, "Cancelled").await;
             }
             TurnDisposition::Panicked(join_err) => {
@@ -523,7 +534,7 @@ The previous assistant turn was cancelled by the user before completion. The use
         };
 
         self.record_and_persist(
-            outcome, history, &expanded, images, &cwd, &turn_span, op_rx, event_tx,
+            session_id, outcome, history, &expanded, images, &cwd, &turn_span, op_rx, event_tx,
         )
         .await
     }
@@ -556,4 +567,43 @@ The previous assistant turn was cancelled by the user before completion. The use
         let _ = event_tx.send(EngineEvent::TurnIdle).await;
         TurnFlow::Continue
     }
+}
+
+/// The durable user/answer pair for a settled turn, taken from the run's new
+/// messages so both keep the run and conversation ids they were stamped with.
+///
+/// The user message is the run's first message: the agent appends exactly the
+/// expanded text plus images the model saw. The answer keeps the ids of the
+/// run's last assistant message but carries `durable_response` (the filtered,
+/// possibly spilled final text), never the tool calls the tail holds. If a
+/// run ever returned no user message, the pair is rebuilt from `text` and
+/// `images`, stamped with the session as its conversation.
+fn durable_pair(
+    session_id: &str,
+    new_messages: Vec<Message>,
+    text: &str,
+    images: Vec<Part>,
+    durable_response: String,
+) -> [Message; 2] {
+    let conversation_id: Option<std::sync::Arc<str>> =
+        (!session_id.is_empty()).then(|| std::sync::Arc::from(session_id));
+    let answer_ids = new_messages
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::Assistant)
+        .map(|message| (message.run_id.clone(), message.conversation_id.clone()));
+    let user = new_messages
+        .into_iter()
+        .next()
+        .filter(|message| message.role == Role::User)
+        .unwrap_or_else(|| {
+            warn!("the turn returned no user message; rebuilding it from the request");
+            Message::user_with_images(text.to_string(), images)
+                .stamped(None, conversation_id.as_ref())
+        });
+    let (run_id, answer_conversation) =
+        answer_ids.unwrap_or_else(|| (user.run_id.clone(), user.conversation_id.clone()));
+    let answer = Message::assistant_text(durable_response)
+        .stamped(run_id.as_ref(), answer_conversation.as_ref());
+    [user, answer]
 }

@@ -67,6 +67,18 @@ impl HistoryMaintainer for CompactionMaintainer {
             Ok(candidate) => candidate,
             Err(outcome) => return outcome,
         };
+        // Messages the pass wrote (the summary pair) belong to this
+        // conversation too; kept messages already carry their ids.
+        let candidate: Vec<Message> = candidate
+            .into_iter()
+            .map(|message| {
+                if message.conversation_id.is_some() {
+                    message
+                } else {
+                    message.stamped(None, Some(&ctx.session_id))
+                }
+            })
+            .collect();
 
         // One save through the store's atomic replace: the engine may drop
         // this future on cancel, and the transcript is then either the old
@@ -392,6 +404,13 @@ mod tests {
         assert!(stored
             .iter()
             .any(|message| message.text_content().contains("Short summary.")));
+        for message in &stored {
+            assert_eq!(
+                message.conversation_id.as_deref(),
+                Some(SESSION),
+                "the rewrite belongs to the conversation it compacted"
+            );
+        }
     }
 
     #[tokio::test]

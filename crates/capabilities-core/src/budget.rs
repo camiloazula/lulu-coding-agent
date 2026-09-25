@@ -243,13 +243,13 @@ mod tests {
     }
 
     fn tool_result(call_id: &str, body: &str) -> Message {
-        Message {
-            role: Role::User,
-            parts: vec![Part::ToolResult {
+        Message::new(
+            Role::User,
+            vec![Part::ToolResult {
                 call_id: call_id.into(),
                 content: body.into(),
             }],
-        }
+        )
     }
 
     #[test]
