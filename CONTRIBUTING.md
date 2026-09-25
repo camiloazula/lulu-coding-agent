@@ -31,6 +31,12 @@ cargo install cargo-llvm-cov                # for just coverage
 rustup component add llvm-tools-preview     # for just coverage
 ```
 
+Run them with the toolchain the repo pins: `cargo --version` in the repo
+should print the version in `rust-toolchain.toml`. A Homebrew-installed
+Rust earlier on `PATH` ignores that pin, uses its own clippy, and has no
+`llvm-tools-preview`, so `just coverage` fails even after the install. Put
+`~/.cargo/bin` before Homebrew on `PATH`, or remove the Homebrew Rust.
+
 CI installs these itself. Coverage runs on every push to `main`, not on
 pull requests; to check a branch before merging, run `just coverage`
 locally or start the Coverage workflow by hand on that branch.
