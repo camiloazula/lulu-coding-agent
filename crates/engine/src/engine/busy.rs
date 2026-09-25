@@ -1,5 +1,6 @@
 use std::sync::PoisonError;
 
+use model::Message;
 use tokio::sync::mpsc;
 
 use crate::{events::EngineEvent, ops::EngineOp};
@@ -39,6 +40,24 @@ impl Engine {
     /// the report always agree.
     pub(super) async fn emit_context_usage(&self, event_tx: &mpsc::Sender<EngineEvent>) {
         let breakdown = self.breakdown().await;
+        Self::send_context_usage(&breakdown, event_tx).await;
+    }
+
+    /// [`Self::emit_context_usage`] over a conversation the caller already
+    /// holds, so the record step does not re-read the store it just wrote.
+    pub(super) async fn emit_context_usage_for(
+        &self,
+        history: &[Message],
+        event_tx: &mpsc::Sender<EngineEvent>,
+    ) {
+        let breakdown = self.breakdown_for(history).await;
+        Self::send_context_usage(&breakdown, event_tx).await;
+    }
+
+    async fn send_context_usage(
+        breakdown: &crate::context_report::ContextBreakdown,
+        event_tx: &mpsc::Sender<EngineEvent>,
+    ) {
         let _ = event_tx
             .send(EngineEvent::ContextUsage {
                 used_tokens: breakdown.used_tokens,
@@ -74,10 +93,11 @@ impl Engine {
                 self.route_approval(approval_id, allow);
             }
             EngineOp::ContextReport { reply } => {
-                // Read-only against the live history: a turn works on a
-                // clone and a compaction snapshots, so `self.messages` is
-                // unchanged until the work lands. Answering inline keeps
-                // `/context` responsive instead of dropping the reply (M1).
+                // Read-only against session memory: a turn saves its pair
+                // only after it settles, and the store replaces a transcript
+                // atomically, so a compaction in flight is seen either before
+                // or after its rewrite. Answering inline keeps `/context`
+                // responsive instead of dropping the reply (M1).
                 let _ = reply.send(self.breakdown().await);
             }
             EngineOp::StatusSnapshot { reply } => {

@@ -418,7 +418,7 @@ pub trait Capability: Send + Sync + 'static {
     /// Durable compaction — rewriting the *stored* conversation — is NOT done
     /// here (edits to the working copy are discarded after the request). It goes
     /// through the capability-owned [`Capability::history_maintainer`] API,
-    /// which the engine commits transactionally. Keeping this hook request-only
+    /// which rewrites the session-memory store. Keeping this hook request-only
     /// is also what makes a dry run (e.g. `/context`) safe. Default: no-op.
     async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {}
 
@@ -490,15 +490,15 @@ pub trait Capability: Send + Sync + 'static {
         OutputVerdict::Accept
     }
 
-    /// Contribute a [`HistoryMaintainer`] the engine installs to rewrite the
-    /// durable conversation when it grows too long — a typed-resource
-    /// contributor, exactly parallel to [`Capability::workspace_dirs`]. The
-    /// bundle rejects more than one loaded contributor, and the engine drives
-    /// the sole value at safe lifecycle points (manual `/compact`, and after a
-    /// settled turn). All compaction
+    /// Contribute a [`HistoryMaintainer`] that rewrites the durable
+    /// conversation in the session-memory store when it grows too long — a
+    /// typed-resource contributor, exactly parallel to
+    /// [`Capability::workspace_dirs`]. The bundle rejects more than one loaded
+    /// contributor, and the engine triggers the sole value at safe lifecycle
+    /// points (manual `/compact`, and after a settled turn). All compaction
     /// policy — the auto-threshold, result acceptance, failure wording, and
-    /// no-op behavior — lives in the maintainer, not the engine. Default:
-    /// `None`.
+    /// no-op behavior — and the store read-modify-write live in the
+    /// maintainer, not the engine. Default: `None`.
     fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
         None
     }

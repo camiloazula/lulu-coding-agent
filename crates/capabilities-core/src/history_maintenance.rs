@@ -4,26 +4,31 @@
 //! is owned by a capability, not the engine. A capability contributes a
 //! [`HistoryMaintainer`] via [`crate::Capability::history_maintainer`] (a
 //! typed-resource contributor, like [`crate::Capability::workspace_dirs`]);
-//! bundle assembly enforces a single contributor, which the engine calls at
+//! bundle assembly enforces a single contributor, which the engine triggers at
 //! safe lifecycle points (manual `/compact`, and after a settled turn).
 //!
 //! Unlike [`crate::RequestEdit`] — which edits a throwaway per-request working
-//! copy and never the durable history — this API mutates the authoritative
-//! conversation. The engine stays the transaction boundary: it snapshots
-//! history, keeps cancel/shutdown responsive while the maintainer runs, and
-//! atomically commits + persists + emits only on success. But every *policy*
-//! decision lives in the maintainer, not the engine:
+//! copy and never the durable history — this API rewrites the authoritative
+//! conversation. That conversation lives in one place: the session-memory
+//! store ([`crate::SessionMemory`]). The maintainer reads the transcript from
+//! that store, rewrites it, and saves it back; the engine holds no copy. The
+//! engine only builds the [`HistoryMaintenanceContext`], keeps cancel/shutdown
+//! responsive while the pass runs, and relays the outcome to frontends. Every
+//! *policy* decision lives in the maintainer:
 //!
 //! - when an [`HistoryMaintenanceTrigger::AutoAfterTurn`] pass is warranted (the
 //!   auto-compaction threshold),
-//! - whether the rewritten history is acceptable (e.g. it actually shrank),
+//! - whether the rewritten history is acceptable (e.g. it actually shrank and
+//!   is not empty),
 //! - the wording of a failure,
 //! - and no-op behavior.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use model::{Message, Model};
+use model::Model;
+
+use crate::SessionMemory;
 
 /// What prompted a history-maintenance pass. The maintainer keys its threshold
 /// policy off this: a [`Self::Manual`] request always attempts a pass, while
@@ -45,17 +50,29 @@ pub enum HistoryMaintenanceTrigger {
     // request-only shaping already goes through `before_request`/`RequestEdit`.
 }
 
-/// Read-only run state the engine hands a [`HistoryMaintainer`]. It carries
-/// everything a maintainer needs to decide and perform a pass without reaching
-/// into the engine: what triggered it, the session identity, the model (for
-/// summarization), the authoritative context window, and the engine's
-/// request-shaped estimate of current usage (the `/context` gauge's
-/// `used_tokens`), against which an auto-threshold is measured.
+/// Run state the engine hands a [`HistoryMaintainer`]. It carries everything a
+/// maintainer needs to decide and perform a pass without reaching into the
+/// engine: what triggered it, which session to maintain and the store that
+/// holds it, the model (for summarization), the authoritative context window,
+/// and the engine's request-shaped estimate of current usage (the `/context`
+/// gauge's `used_tokens`), against which an auto-threshold is measured.
+///
+/// Every field is owned, so the maintenance future borrows this context and
+/// never the engine.
 pub struct HistoryMaintenanceContext {
     /// What prompted this pass.
     pub trigger: HistoryMaintenanceTrigger,
-    /// Stable identity of the active conversation/session. Empty if detached.
+    /// Stable identity of the active conversation/session. Empty if detached,
+    /// in which case there is nothing to maintain.
     pub session_id: Arc<str>,
+    /// The session-memory store holding the conversation. The maintainer loads
+    /// the transcript for [`Self::session_id`] from it and saves the rewrite
+    /// back to it.
+    pub memory: Arc<dyn SessionMemory>,
+    /// The model label recorded with a saved transcript.
+    pub model_label: Arc<str>,
+    /// The workspace root recorded with a saved transcript.
+    pub cwd: Arc<str>,
     /// The active model — used for LLM summarization. Supplied per call so the
     /// maintainer holds no model and needs no rebuild on a `/model` swap.
     pub model: Arc<dyn Model>,
@@ -71,48 +88,45 @@ pub struct HistoryMaintenanceContext {
     pub used_tokens: usize,
 }
 
-/// The result of a [`HistoryMaintainer::maintain`] pass. The engine commits only
-/// [`Self::Replace`]; every other variant leaves durable history untouched.
+/// The result of a [`HistoryMaintainer::maintain`] pass. Only
+/// [`Self::Replaced`] means the store changed; every other variant leaves the
+/// saved conversation untouched.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HistoryMaintenanceOutcome {
-    /// No change warranted — below the auto-threshold, too short to compact, or
-    /// a genuine no-op. Not an error.
+    /// No change warranted — below the auto-threshold, too short to compact,
+    /// nothing saved yet under the session, or a genuine no-op. Not an error.
     Unchanged,
-    /// Replace durable history with this sequence. The maintainer guarantees it
-    /// is a strict improvement (it actually shrank the estimated history) and
-    /// preserves transcript invariants (role alternation, `ToolCall`/
-    /// `ToolResult` pairing, the recent tail). The engine still refuses a
-    /// structurally invalid (e.g. empty) replacement before persisting.
-    Replace(Vec<Message>),
+    /// The store now holds a rewritten conversation: `before` messages became
+    /// `after`. The maintainer guarantees the rewrite is a strict improvement
+    /// (it actually shrank the estimated history), is not empty, and preserves
+    /// transcript invariants (role alternation, `ToolCall`/`ToolResult`
+    /// pairing, the recent tail).
+    Replaced { before: usize, after: usize },
     /// This capability cannot perform maintenance right now (e.g. disabled by
     /// config). Distinct from [`Self::Unchanged`] so the engine can tell
     /// "declined to act" from "nothing to do".
     Unavailable,
     /// A pass was attempted but failed, or produced an unacceptable result; the
-    /// string is the reason to surface. Durable history is left untouched.
+    /// string is the reason to surface. The saved conversation is untouched.
     Failed(String),
 }
 
 /// A durable history-maintenance strategy contributed by a capability. Owns all
-/// compaction policy: the auto-threshold, whether a result is acceptable, the
-/// wording of a failure, and no-op behavior. The engine drives it multiplexed
-/// against its control ops (so a long summarization stays cancellable) and
-/// commits [`HistoryMaintenanceOutcome::Replace`] atomically.
+/// compaction policy — the auto-threshold, whether a result is acceptable, the
+/// wording of a failure, and no-op behavior — and the read-modify-write against
+/// the session-memory store. The engine drives it multiplexed against its
+/// control ops (so a long summarization stays cancellable) and relays the
+/// outcome.
 ///
 /// Lives in `capabilities-core`, not the engine, so both the engine and the
-/// compaction capability can name it without a dependency cycle — exactly as
-/// the former low-level `Compactor` did, but one level up: the trigger and
-/// validation decisions that used to sit in the engine are now the maintainer's.
+/// compaction capability can name it without a dependency cycle.
 #[async_trait]
 pub trait HistoryMaintainer: Send + Sync {
-    /// Decide and perform a maintenance pass over a snapshot of the durable
-    /// conversation. `messages` is owned so the maintainer can rewrite and
-    /// return it. Returning [`HistoryMaintenanceOutcome::Replace`] hands the
-    /// engine a strictly-better sequence to commit; any other variant leaves
-    /// history untouched. The engine runs this future multiplexed against its
-    /// control ops, so a slow summarization stays cancellable.
-    async fn maintain(
-        &self,
-        ctx: &HistoryMaintenanceContext,
-        messages: Vec<Message>,
-    ) -> HistoryMaintenanceOutcome;
+    /// Decide and perform a maintenance pass over the conversation saved under
+    /// `ctx.session_id` in `ctx.memory`. A pass that is accepted saves the
+    /// rewrite to the store before returning
+    /// [`HistoryMaintenanceOutcome::Replaced`]. The engine may drop this future
+    /// on cancel or shutdown, so an implementation must never leave a partly
+    /// written transcript: save once, with the store's atomic replace.
+    async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome;
 }

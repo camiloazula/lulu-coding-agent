@@ -58,8 +58,9 @@ pub(super) enum BusyResult<T> {
 /// How [`Engine::drive_turn`] resolved the in-flight turn task. Mirrors the four
 /// ways a turn can end: it produced a [`TurnOutcome`], the agent itself errored,
 /// the user cancelled (Esc), the task panicked, or a `Shutdown` arrived. The
-/// caller records/persists only on `Completed`; every other variant leaves the
-/// pre-turn history untouched.
+/// caller records/persists the full pair only on `Completed`; a cancel saves the
+/// request with an interruption marker, and every other variant leaves the
+/// saved conversation untouched.
 pub(super) enum TurnDisposition {
     /// The turn finished and produced its outcome.
     Completed(TurnOutcome),
@@ -85,21 +86,26 @@ pub(super) enum TurnFlow {
 /// Result of a history-maintenance run (shared by the manual `/compact` op and
 /// the after-turn auto trigger). The engine maps the capability's
 /// [`capabilities_core::HistoryMaintenanceOutcome`] plus its own
-/// cancel/shutdown control flow onto these.
+/// cancel/shutdown control flow onto these. The maintainer, not the engine,
+/// writes any rewrite to session memory.
 pub(super) enum CompactOutcome {
-    /// Compaction landed; history shrank from `before` to `after` messages.
+    /// Compaction landed in session memory; history shrank from `before` to
+    /// `after` messages.
     Applied { before: usize, after: usize },
     /// The maintainer declined to change history — below its auto-threshold,
     /// too short, or a genuine no-op. Not an error; history is untouched.
     Unchanged,
-    /// A `Cancel` arrived mid-compaction; history is untouched.
+    /// A `Cancel` arrived mid-compaction and the engine stopped waiting. The
+    /// store replaces a transcript atomically, so it holds either the old
+    /// conversation or the whole rewrite.
     Cancelled,
     /// A `Shutdown` arrived mid-compaction; the caller must end the run loop.
     Shutdown,
     /// No compaction capability is loaded (there is no maintainer to ask).
     Unavailable,
     /// The maintainer attempted a pass but the result was unacceptable (it
-    /// didn't shrink, or would have wiped the conversation). History is left
-    /// untouched. `reason` is the maintainer's own wording, surfaced verbatim.
+    /// didn't shrink, would have wiped the conversation, or the store failed),
+    /// or there is no session memory to compact. History is left untouched.
+    /// `reason` is surfaced verbatim.
     Failed { reason: String },
 }

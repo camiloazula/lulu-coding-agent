@@ -1060,11 +1060,15 @@ struct WorkspaceGuard {
 
 impl WorkspaceGuard {
     fn new(label: &str) -> Self {
+        // The clock alone is not unique: parallel tests with one label can
+        // read the same coarse timestamp and share (then delete) a directory.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let root = std::env::temp_dir().join(format!(
-            "lulu-engine-{label}-{}-{nanos}",
+            "lulu-engine-{label}-{}-{nanos}-{serial}",
             std::process::id()
         ));
         std::fs::create_dir_all(&root).expect("create temp workspace");

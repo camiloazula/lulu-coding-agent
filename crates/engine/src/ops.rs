@@ -80,8 +80,9 @@ pub enum EngineOp {
     RefreshConfig {
         cfg: Config,
     },
-    /// Run the compact service over current history and replace it with the
-    /// compacted result. Returns (`before_count`, `after_count`).
+    /// Run the compaction capability over the conversation in session memory;
+    /// it saves the compacted result back to the store. Returns
+    /// (`before_count`, `after_count`).
     Compact {
         reply: oneshot::Sender<Result<(usize, usize), String>>,
     },

@@ -162,11 +162,13 @@ async fn main() -> Result<std::process::ExitCode> {
         let loaded =
             run_headless_until_termination(memory.load_transcript(session_id), termination.recv())
                 .await;
+        // The load only validates the session: the engine keeps the id and
+        // each turn reads the transcript from session memory.
         match loaded {
-            Ok(result) => Some((
-                session_id.to_string(),
-                result.map_err(|error| anyhow!("cannot resume session `{session_id}`: {error}"))?,
-            )),
+            Ok(result) => {
+                result.map_err(|error| anyhow!("cannot resume session `{session_id}`: {error}"))?;
+                Some(session_id.to_string())
+            }
             Err(signal) => {
                 hard_exit(signal.exit_code());
             }
@@ -298,8 +300,8 @@ async fn main() -> Result<std::process::ExitCode> {
         .session_memory()
         .unwrap_or_else(|| memory_capability.handle());
 
-    let engine = if let Some((session_id, messages)) = loaded_session {
-        Engine::new(bundle).with_loaded_session(session_id, messages)
+    let engine = if let Some(session_id) = loaded_session {
+        Engine::new(bundle).with_session(session_id)
     } else {
         Engine::new(bundle)
     };

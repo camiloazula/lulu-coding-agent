@@ -532,11 +532,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl HistoryMaintainer for CollisionHistoryMaintainer {
-        async fn maintain(
-            &self,
-            _ctx: &HistoryMaintenanceContext,
-            _messages: Vec<model::Message>,
-        ) -> HistoryMaintenanceOutcome {
+        async fn maintain(&self, _ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
             HistoryMaintenanceOutcome::Unchanged
         }
     }
