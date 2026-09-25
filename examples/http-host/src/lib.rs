@@ -16,11 +16,12 @@ pub mod wire;
 mod tests;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use agent::AgentBundle;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Semaphore};
 
 use crate::http::Status;
 use crate::wire::{Frame, Input, TurnRequest};
@@ -28,38 +29,106 @@ use crate::wire::{Frame, Input, TurnRequest};
 /// The one route the host serves.
 pub const TURN_PATH: &str = "/turn";
 
-/// Serve `POST /turn` on `listener` until accepting fails. Each connection
-/// carries one request and is handled on its own task.
+/// How long the host waits for a client and how many it serves at once.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Time allowed for the request line and headers to arrive.
+    pub head_timeout: Duration,
+    /// Time allowed for the body to arrive once the head has.
+    pub body_timeout: Duration,
+    /// Connections served at once; one more gets `503`.
+    pub max_connections: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            head_timeout: Duration::from_secs(10),
+            body_timeout: Duration::from_secs(30),
+            max_connections: 64,
+        }
+    }
+}
+
+/// Serve `POST /turn` on `listener` with the default [`Limits`] until
+/// accepting fails.
 ///
 /// # Errors
 ///
 /// When the listener stops accepting connections.
 pub async fn serve(listener: TcpListener, bundle: Arc<AgentBundle>) -> std::io::Result<()> {
+    serve_with(listener, bundle, Limits::default()).await
+}
+
+/// Serve `POST /turn` on `listener` until accepting fails. Each connection
+/// carries one request and is handled on its own task, at most
+/// `limits.max_connections` of them at once.
+///
+/// # Errors
+///
+/// When the listener stops accepting connections.
+pub async fn serve_with(
+    listener: TcpListener,
+    bundle: Arc<AgentBundle>,
+    limits: Limits,
+) -> std::io::Result<()> {
+    let slots = Arc::new(Semaphore::new(limits.max_connections));
     loop {
         let (mut socket, peer) = listener.accept().await?;
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            // Turn the client away on a task of its own, bounded like a
+            // request head, so a client that never reads cannot stall
+            // accepting.
+            tokio::spawn(async move {
+                let busy = async {
+                    http::write_status(
+                        &mut socket,
+                        Status::ServiceUnavailable,
+                        "the host is serving as many connections as it allows",
+                    )
+                    .await?;
+                    http::discard(&mut socket).await
+                };
+                let _ = tokio::time::timeout(limits.head_timeout, busy).await;
+            });
+            continue;
+        };
         let bundle = bundle.clone();
         tokio::spawn(async move {
-            if let Err(error) = handle(&mut socket, &bundle).await {
+            if let Err(error) = handle(&mut socket, &bundle, &limits).await {
                 eprintln!("http-host: connection from {peer} failed: {error}");
             }
+            // The slot is free once the connection is done.
+            drop(slot);
         });
     }
 }
 
 /// Answer one request on `stream`.
-async fn handle<S>(stream: &mut S, bundle: &AgentBundle) -> std::io::Result<()>
+async fn handle<S>(stream: &mut S, bundle: &AgentBundle, limits: &Limits) -> std::io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let request = match http::read_request(stream).await? {
+    let request = match http::read_request(stream, limits).await? {
         Ok(request) => request,
-        Err(status) => return http::write_status(stream, status, "malformed request").await,
+        Err((status, detail)) => return http::write_status(stream, status, detail).await,
     };
     if request.path != TURN_PATH {
         return http::write_status(stream, Status::NotFound, "the host serves POST /turn").await;
     }
     if request.method != "POST" {
         return http::write_status(stream, Status::MethodNotAllowed, "use POST").await;
+    }
+    // A browser sends a cross-site POST without asking first only when its
+    // type is one a form could send, such as `text/plain`. Requiring JSON
+    // keeps every browser request behind a preflight the host never answers.
+    if !http::is_json(request.content_type.as_deref()) {
+        return http::write_status(
+            stream,
+            Status::UnsupportedMediaType,
+            "send the body as content-type: application/json",
+        )
+        .await;
     }
     let parsed = serde_json::from_slice::<TurnRequest>(&request.body)
         .map_err(|error| error.to_string())

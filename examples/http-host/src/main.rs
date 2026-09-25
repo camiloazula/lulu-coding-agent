@@ -1,22 +1,32 @@
 //! `cargo run -p http-host [ADDR]`: serve `POST /turn` on `ADDR` (default
-//! `127.0.0.1:8787`) with the model from lulu's configuration, the local
-//! file and shell tools over the current directory, and the permission gate.
+//! `127.0.0.1:8787`; it must be a loopback address) with the model from
+//! lulu's configuration, the local file and shell tools over the current
+//! directory, and the permission gate.
 //! The permission mode is never changed, so every writable call ends the run
 //! deferred for the client to decide.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use agent::{build_agent, BuildAgentOptions, Capability, Registry};
-use anyhow::{anyhow, Context};
+use anyhow::{anyhow, bail, Context};
 use capability_io::LocalIo;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8787";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let addr = std::env::args()
+    let arg = std::env::args()
         .nth(1)
         .unwrap_or_else(|| DEFAULT_ADDR.to_string());
+    let addr: SocketAddr = arg
+        .parse()
+        .with_context(|| format!("`{arg}` is not an address such as {DEFAULT_ADDR}"))?;
+    // The host has no authentication: whoever reaches it runs tools in this
+    // directory. Keep it on this machine.
+    if !addr.ip().is_loopback() {
+        bail!("refusing to listen on {addr}: use a loopback address such as 127.0.0.1 or [::1]");
+    }
 
     let registry = Arc::new(Registry::new());
     registry.register(|_cfg| Arc::new(LocalIo::new()) as Arc<dyn Capability>);
@@ -35,7 +45,7 @@ async fn main() -> anyhow::Result<()> {
         eprintln!("http-host: no model is configured; select one in `lulu` first");
     }
 
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let listener = tokio::net::TcpListener::bind(addr)
         .await
         .with_context(|| format!("cannot listen on {addr}"))?;
     eprintln!(
