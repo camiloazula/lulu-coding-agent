@@ -11,6 +11,28 @@ use crate::sanitize::sanitize_text;
 use super::{command_output, command_parts};
 
 pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
+    let reset_sent = start_new_session(app, op_tx).await;
+    command_output(
+        app,
+        "clear",
+        None,
+        if reset_sent {
+            CommandResultTone::Success
+        } else {
+            CommandResultTone::Error
+        },
+        if reset_sent {
+            "Conversation cleared."
+        } else {
+            "The local view was cleared, but the agent is unavailable."
+        },
+    );
+}
+
+/// Drop the TUI's conversation and session id and reset the agent, as
+/// `/clear` does; the next message reserves a new id. Returns whether the
+/// agent took the reset.
+async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool {
     // A reset invalidates conversation-scoped replies, but model/config
     // rebuilds are authoritative process settings and may already be queued in
     // the agent. Keep those receivers live so their eventual result updates
@@ -31,21 +53,7 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
         app.turn.suppress_agent_events_until_session_cleared = false;
         app.finish_stream();
     }
-    command_output(
-        app,
-        "clear",
-        None,
-        if reset_sent {
-            CommandResultTone::Success
-        } else {
-            CommandResultTone::Error
-        },
-        if reset_sent {
-            "Conversation cleared."
-        } else {
-            "The local view was cleared, but the agent is unavailable."
-        },
-    );
+    reset_sent
 }
 
 /// The last response as `/copy` hands it to the clipboard: model text with
@@ -131,7 +139,7 @@ pub(crate) async fn session(
                     "Usage: /session delete <id>",
                 );
             } else {
-                delete_session(app, sub_arg).await;
+                delete_session(app, op_tx, sub_arg).await;
             }
         }
         _ => command_output(
@@ -146,15 +154,53 @@ pub(crate) async fn session(
 
 /// Delete a saved session through the bundle's session memory — its
 /// transcript and its workspace directory — and report the outcome. Shared by
-/// `/session delete <id>` and the picker's `d` key.
-pub(crate) async fn delete_session(app: &mut App, session_id: &str) {
+/// `/session delete <id>` and the picker's `d` key; an open picker drops the
+/// row only once the session is gone.
+///
+/// The agent loads and saves a session by id on every turn. The active
+/// session is therefore refused while a turn or a session-scoped reply is in
+/// flight (its save would bring it back), and deleting it when idle starts a
+/// new session exactly as `/clear` does (the next message would recreate it).
+pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
+    let active = app.session_id.as_deref() == Some(session_id);
+    if active && app.session_in_use() {
+        command_output(
+            app,
+            "session",
+            Some(session_id),
+            CommandResultTone::Warning,
+            format!("Session {session_id} is in use; finish or cancel the turn first."),
+        );
+        return;
+    }
     let result = app
         .settings
         .capabilities
         .memory
         .delete_session(session_id)
         .await;
+    if result.is_ok() {
+        if let ActivePanel::Session(panel) = &mut app.panel {
+            panel.remove_session(session_id);
+        }
+    }
     match result {
+        Ok(true) if active => {
+            let (tone, message) = if start_new_session(app, op_tx).await {
+                (
+                    CommandResultTone::Success,
+                    format!("Session deleted: {session_id}. Started a new conversation."),
+                )
+            } else {
+                (
+                    CommandResultTone::Error,
+                    format!(
+                        "Session deleted: {session_id}. The local view was cleared, but the agent is unavailable."
+                    ),
+                )
+            };
+            command_output(app, "session", Some(session_id), tone, message);
+        }
         Ok(true) => command_output(
             app,
             "session",

@@ -112,6 +112,9 @@ fn merge_runtime_flags(
     if logger.level.is_some() {
         base.logger.level = logger.level;
     }
+    if logger.retention_days.is_some() {
+        base.logger.retention_days = logger.retention_days;
+    }
     if telemetry.enabled.is_some() {
         base.telemetry.enabled = telemetry.enabled;
     }

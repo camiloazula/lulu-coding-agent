@@ -28,6 +28,8 @@ use super::*;
 
 /// The id the scripted agent reserves for a new session.
 const RESERVED_ID: &str = "20260101-000000-proto-test-0000";
+/// The id every later reservation gets.
+const NEXT_RESERVED_ID: &str = "20260101-000000-proto-test-0001";
 
 /// What the scripted agent saw, for the assertions.
 #[derive(Default, Debug)]
@@ -37,6 +39,8 @@ struct Seen {
     loaded: Vec<String>,
     /// Session boundaries (`NewSession`) the adapter asked for.
     resets: usize,
+    /// Session ids the adapter reserved.
+    reservations: usize,
     slashes: Vec<String>,
     /// The session id each `Chat` and `Slash` named, in order.
     chat_sessions: Vec<String>,
@@ -57,7 +61,16 @@ fn scripted_agent(
         while let Some(op) = op_rx.recv().await {
             match op {
                 AgentOp::ReserveSessionId { reply, .. } => {
-                    let _ = reply.send(Ok(RESERVED_ID.to_string()));
+                    let id = {
+                        let mut seen = record.lock().unwrap();
+                        seen.reservations += 1;
+                        if seen.reservations == 1 {
+                            RESERVED_ID
+                        } else {
+                            NEXT_RESERVED_ID
+                        }
+                    };
+                    let _ = reply.send(Ok(id.to_string()));
                 }
                 AgentOp::LoadSession { session_id, reply } => {
                     record.lock().unwrap().loaded.push(session_id);
@@ -503,6 +516,53 @@ async fn clear_keeps_the_threads_session_id() {
         seen.chat_sessions,
         [RESERVED_ID],
         "the turn after /clear still names the thread's id"
+    );
+}
+
+#[tokio::test]
+async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        harness
+            .store
+            .save_transcript(
+                RESERVED_ID,
+                &[Message::user("forget me")],
+                "openai:alpha",
+                &harness.dir.0.to_string_lossy(),
+            )
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        cx.send_request(PromptRequest::new(
+            sid.clone(),
+            vec![ContentBlock::Text(TextContent::new(format!(
+                "/session delete {RESERVED_ID}"
+            )))],
+        ))
+        .block_task()
+        .await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    assert!(
+        harness.store.load_transcript(RESERVED_ID).await.is_err(),
+        "the deleted conversation stays deleted"
+    );
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(
+        seen.resets, 2,
+        "the delete runs a session boundary after the thread's first"
+    );
+    assert_eq!(
+        seen.chat_sessions,
+        [NEXT_RESERVED_ID],
+        "the next turn saves under a fresh id, not the deleted one"
     );
 }
 

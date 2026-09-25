@@ -189,7 +189,7 @@ async fn dispatch_panel_action(
         | PanelAction::Message(_)
         | PanelAction::RunSlashCommand(_) => {}
         PanelAction::DeleteSession(session_id) => {
-            crate::slash::session::delete_session(app, &session_id).await;
+            crate::slash::session::delete_session(app, op_tx, &session_id).await;
         }
         PanelAction::LoadSession(session_id) => {
             // Close the panel, then dispatch the load as a pending reply. The

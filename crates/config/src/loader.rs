@@ -70,8 +70,22 @@ pub(crate) fn find_project_config(start: &Path) -> Option<PathBuf> {
 
 fn parse_file(path: &Path) -> Result<Config, ConfigError> {
     let text = std::fs::read_to_string(path).map_err(|e| ConfigError::io(path, e))?;
-    let cfg: Config = serde_yaml::from_str(&text).map_err(|e| ConfigError::yaml(path, e))?;
+    let mut cfg: Config = serde_yaml::from_str(&text).map_err(|e| ConfigError::yaml(path, e))?;
+    migrate_capability_keys(&mut cfg);
     Ok(cfg)
+}
+
+/// Capability names a file may still use, and what each is called now.
+const RENAMED_CAPABILITIES: &[(&str, &str)] = &[("session-context", "workspace-context")];
+
+/// Move settings written under a renamed capability to its current name. An
+/// entry already under the current name wins; the old one is dropped.
+fn migrate_capability_keys(cfg: &mut Config) {
+    for (old, new) in RENAMED_CAPABILITIES {
+        if let Some(entry) = cfg.capabilities.remove(*old) {
+            cfg.capabilities.entry((*new).to_string()).or_insert(entry);
+        }
+    }
 }
 
 /// Return the path of the user-global config file (~/.lulu/config.yaml),

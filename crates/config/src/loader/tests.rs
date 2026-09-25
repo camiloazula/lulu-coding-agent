@@ -113,6 +113,7 @@ fn partial_telemetry_overlay_preserves_other_global_fields() {
         logger: crate::schema::LoggerSettings {
             enabled: Some(true),
             level: Some("debug".into()),
+            retention_days: Some(30),
         },
         ..Default::default()
     };
@@ -131,6 +132,28 @@ fn partial_telemetry_overlay_preserves_other_global_fields() {
     assert_eq!(merged.telemetry.endpoint(), "https://otlp.example");
     assert_eq!(merged.telemetry.experiment_id(), "exp-42");
     assert_eq!(merged.logger.level(), "debug");
+    assert_eq!(merged.logger.retention_days(), 30);
+}
+
+#[test]
+fn logger_retention_overlay_wins_and_an_omitted_one_keeps_the_global() {
+    let base = Config {
+        logger: crate::schema::LoggerSettings {
+            retention_days: Some(30),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // `0` (keep forever) is a real value, not "unset".
+    let overlay = Config {
+        logger: crate::schema::LoggerSettings {
+            retention_days: Some(0),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(merge(base.clone(), overlay).logger.retention_days(), 0);
+    assert_eq!(merge(base, Config::default()).logger.retention_days(), 30);
 }
 
 #[test]
@@ -376,6 +399,39 @@ fn parse_file_strictness_boundary() {
     assert!(cfg.providers.is_empty());
     assert!(cfg.model.is_none());
     std::fs::remove_file(&empty).ok();
+}
+
+/// `session-context` was renamed `workspace-context`: a file that still
+/// names the old key keeps its settings under the new one, and never
+/// overrides settings already written under the new one.
+#[test]
+fn parse_file_migrates_the_session_context_key() {
+    let old_only = unique_tmp_path();
+    std::fs::write(
+        &old_only,
+        "capabilities:\n  session-context:\n    enabled: false\n    configurations:\n      guide: NOTES.md\n",
+    )
+    .unwrap();
+    let cfg = parse_file(&old_only).unwrap();
+    std::fs::remove_file(&old_only).ok();
+    assert!(!cfg.capabilities.contains_key("session-context"));
+    let entry = &cfg.capabilities["workspace-context"];
+    assert!(!entry.enabled);
+    assert_eq!(entry.configurations["guide"], "NOTES.md");
+
+    let both = unique_tmp_path();
+    std::fs::write(
+        &both,
+        "capabilities:\n  session-context:\n    enabled: false\n  workspace-context:\n    enabled: true\n",
+    )
+    .unwrap();
+    let cfg = parse_file(&both).unwrap();
+    std::fs::remove_file(&both).ok();
+    assert!(!cfg.capabilities.contains_key("session-context"));
+    assert!(
+        cfg.capabilities["workspace-context"].enabled,
+        "the new key wins over the old one"
+    );
 }
 
 /// The writer backstop for the 2026-07-03 incident: a save that would

@@ -144,6 +144,21 @@ fn absent_telemetry_uses_defaults() {
 }
 
 #[test]
+fn log_retention_defaults_to_fourteen_days_and_round_trips() {
+    let cfg: Config = serde_yaml::from_str("model: null\n").expect("must parse");
+    assert_eq!(cfg.logger.retention_days, None);
+    assert_eq!(cfg.logger.retention_days(), 14);
+    assert!(!serde_yaml::to_string(&cfg)
+        .unwrap()
+        .contains("retention_days"));
+
+    let cfg: Config = serde_yaml::from_str("logger:\n  retention_days: 0\n").expect("must parse");
+    assert_eq!(cfg.logger.retention_days(), 0, "0 keeps logs forever");
+    let back: Config = serde_yaml::from_str(&serde_yaml::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(back.logger.retention_days, Some(0));
+}
+
+#[test]
 fn unset_sub_fields_omitted_from_serialized_config() {
     // A None sub-field must serialize to *omitted* (not `null`), so the
     // round-trip stays minimal and the file stays valid.
