@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
-use agent::{AgentBundle, AgentError, BuildAgentOptions};
+use agent::{AgentBundle, BuildAgentOptions, SettledTurn, TurnError};
 use model::ModelRef;
-
-use crate::turn::TurnOutcome;
 
 /// `BuildAgentOptions` for rebuilding the engine's *main* bundle across
 /// `SetModel` / `ReloadConfig` / `RefreshConfig`. The agent is
@@ -62,17 +60,17 @@ pub(super) enum BusyResult<T> {
     Shutdown,
 }
 
-/// How [`Engine::drive_turn`] resolved the in-flight turn task. Mirrors the four
-/// ways a turn can end: it produced a [`TurnOutcome`], the agent itself errored,
-/// the user cancelled (Esc), the task panicked, or a `Shutdown` arrived. The
-/// caller records/persists the full pair only on `Completed`; a cancel saves the
-/// request with an interruption marker, and every other variant leaves the
-/// saved conversation untouched.
+/// How [`Engine::drive_turn`] resolved the in-flight turn task: it settled,
+/// the turn failed (the conversation could not be loaded or the agent
+/// errored), the user cancelled (Esc), the task panicked, or a `Shutdown`
+/// arrived. The caller records and saves the pair only on `Completed`; a
+/// cancel saves the request with an interruption marker, and every other
+/// variant leaves the saved conversation untouched.
 pub(super) enum TurnDisposition {
-    /// The turn finished and produced its outcome.
-    Completed(TurnOutcome),
-    /// The agent loop returned an error (surfaced to the CLI, history preserved).
-    AgentError(AgentError),
+    /// The turn settled with a final answer.
+    Completed(SettledTurn),
+    /// The turn failed (surfaced to the CLI, history preserved).
+    Failed(TurnError),
     /// A cancel/reset control op arrived; the task was aborted.
     Cancelled,
     /// The turn task panicked mid-flight.

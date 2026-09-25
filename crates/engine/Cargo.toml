@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "engine"
-description = "Turn orchestration layer between the TUI and agent runtime."
+description = "The operation queue in front of one agent bundle: cancellation, event encoding, inline approvals, model and config switching, shutdown ordering."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -21,9 +21,7 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }
 async-trait = { workspace = true }
-futures = { workspace = true }
-regex = { workspace = true }
 
 [dev-dependencies]
 capability-memory = { path = "../capability-memory" }
-base64 = { workspace = true }
+futures = { workspace = true }

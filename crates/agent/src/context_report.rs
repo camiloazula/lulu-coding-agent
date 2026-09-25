@@ -7,7 +7,8 @@
 //! history, tool schemas, system prompt) cover every component the engine
 //! actually ships on each request, so the report's total matches the
 //! status-bar context circle. The CLI derives the reserve/free presentation
-//! itself from the window and the used total.
+//! itself from the window and the used total; a headless frontend renders
+//! [`ContextBreakdown::to_markdown`].
 
 use model::{estimate, Message, Role, ToolDef};
 
@@ -66,5 +67,63 @@ pub(crate) fn build_breakdown_from_request(
         window_tokens,
         used_tokens,
         segments,
+    }
+}
+
+impl ContextBreakdown {
+    /// The `/context` text a headless frontend shows in place of the TUI's
+    /// gauge. An unknown window (`0`) is named as such, never as a fake
+    /// percentage.
+    #[must_use]
+    pub fn to_markdown(&self) -> String {
+        let summary = if self.window_tokens == 0 {
+            format!(
+                "**Context:** {} tokens used (window unknown)",
+                self.used_tokens
+            )
+        } else {
+            let pct = self
+                .used_tokens
+                .saturating_mul(100)
+                .checked_div(self.window_tokens)
+                .unwrap_or(0);
+            format!(
+                "**Context:** {} / {} tokens ({pct}%)",
+                self.used_tokens, self.window_tokens
+            )
+        };
+        let mut lines = vec![
+            summary,
+            String::new(),
+            "| Segment | Tokens |".to_string(),
+            "| --- | --- |".to_string(),
+        ];
+        for seg in &self.segments {
+            lines.push(format!(
+                "| {} | {} |",
+                seg.label.replace('|', "\\|"),
+                seg.tokens
+            ));
+        }
+        lines.join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_names_an_unknown_window_without_fake_percentage() {
+        let text = ContextBreakdown {
+            window_tokens: 0,
+            used_tokens: 4_371,
+            segments: Vec::new(),
+        }
+        .to_markdown();
+
+        assert!(text.contains("4371 tokens used (window unknown)"));
+        assert!(!text.contains("/ 0 tokens"));
+        assert!(!text.contains("(0%)"));
     }
 }

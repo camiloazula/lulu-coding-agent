@@ -2,9 +2,7 @@ use config::Config;
 use model::{ModelRef, Part};
 use tokio::sync::oneshot;
 
-use crate::context_report::ContextBreakdown;
-use crate::status_report::StatusReport;
-use crate::SlashCommandSpec;
+use crate::{ContextBreakdown, SlashCommandSpec, StatusReport};
 
 /// An operation for the engine.
 ///

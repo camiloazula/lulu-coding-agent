@@ -151,6 +151,19 @@ fn quoted_img_re() -> &'static Regex {
     })
 }
 
+/// [`expand_at_refs`] off the reactor. The expansion does synchronous disk
+/// I/O (and may read a few hundred KiB per mention), so it runs on a blocking
+/// task and a slow or large file cannot stall the caller's loop. On a join
+/// failure the raw text is returned unexpanded.
+pub async fn expand_input(text: &str, cwd: &Path) -> (String, Vec<Part>) {
+    let text = text.to_string();
+    let cwd = cwd.to_path_buf();
+    let fallback = text.clone();
+    tokio::task::spawn_blocking(move || expand_at_refs(&text, &cwd))
+        .await
+        .unwrap_or((fallback, Vec::new()))
+}
+
 pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
     // Interior mutability so the replace_all closures (run sequentially) can
     // collect into one image list without threading a &mut through `Replacer`.

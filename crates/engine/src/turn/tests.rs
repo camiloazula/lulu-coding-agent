@@ -1,0 +1,219 @@
+use super::*;
+use agent::{Agent, CapabilityContext};
+use model::Usage;
+use std::time::Duration;
+
+/// A bundle around `agent` with no memory capability: turns run over an empty
+/// conversation and nothing is saved.
+fn bundle(agent: Agent<CapabilityContext, String>) -> Arc<AgentBundle> {
+    Arc::new(
+        AgentBundle::new(
+            Arc::new(agent),
+            Arc::new(config::Config::default()),
+            None,
+            None,
+            Vec::new(),
+        )
+        .expect("test bundle has unambiguous singleton resources"),
+    )
+}
+
+fn request(session_id: &str) -> TurnRequest {
+    TurnRequest {
+        session_id: session_id.to_string(),
+        text: "go".to_string(),
+        images: Vec::new(),
+        approval: Arc::new(capabilities_core::DeniedApproval),
+        cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
+    }
+}
+
+/// A stream that floods the agent-event channel and then stays open. With
+/// the old detached forwarding task this leaves a sender blocked behind the
+/// engine-event channel when the outer turn is aborted.
+struct FloodModel;
+
+#[async_trait::async_trait]
+impl model::Model for FloodModel {
+    fn name(&self) -> &'static str {
+        "flood-model"
+    }
+
+    async fn complete(
+        &self,
+        _req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        std::future::pending().await
+    }
+
+    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        use futures::StreamExt as _;
+
+        let deltas = futures::stream::iter(
+            (0..512).map(|n| Ok(model::StreamEvent::TextDelta(format!("delta-{n}")))),
+        );
+        Box::pin(deltas.chain(futures::stream::pending()))
+    }
+}
+
+/// Calls one tool, once.
+struct OneCallModel;
+
+#[async_trait::async_trait]
+impl model::Model for OneCallModel {
+    fn name(&self) -> &'static str {
+        "one-call-model"
+    }
+
+    async fn complete(
+        &self,
+        _req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        std::future::pending().await
+    }
+
+    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        let frames = [
+            model::StreamEvent::ToolCallStart {
+                id: "c1".into(),
+                name: "write_it".into(),
+            },
+            model::StreamEvent::ToolCallArgsDelta {
+                id: "c1".into(),
+                fragment: "{}".into(),
+            },
+            model::StreamEvent::ToolCallEnd { id: "c1".into() },
+            model::StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(model::StopReason::ToolUse),
+            },
+        ];
+        Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
+    }
+}
+
+/// Defers every call, as a gate with no channel to the user does.
+struct DeferEverything;
+
+#[async_trait::async_trait]
+impl agent::Capability for DeferEverything {
+    fn name(&self) -> &'static str {
+        "defer-everything"
+    }
+
+    async fn before_tool_interactive(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> capabilities_core::ToolGate {
+        capabilities_core::ToolGate::Defer
+    }
+}
+
+#[tokio::test]
+async fn a_deferred_run_is_an_error_for_the_inline_frontend() {
+    let tool = model::Tool::from_def(
+        model::ToolDef::new(
+            "write_it",
+            "writes",
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async {
+            Ok::<String, String>("{}".to_string())
+        },
+    );
+    let turn = AgentTurn {
+        bundle: bundle(
+            Agent::<CapabilityContext, String>::builder()
+                .model_arc(Arc::new(OneCallModel))
+                .system_prompt("test")
+                .tool(tool)
+                .capabilities(vec![Arc::new(DeferEverything)])
+                .build()
+                .expect("test agent has a model"),
+        ),
+        request: request(""),
+    };
+    let (event_tx, _event_rx) = mpsc::channel(64);
+
+    let Err(error) = turn.run(event_tx).await else {
+        panic!("a deferred run must not settle as a turn");
+    };
+    assert!(
+        error.to_string().contains("deferred 1 tool call"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
+    let turn = AgentTurn {
+        bundle: bundle(
+            Agent::<CapabilityContext, String>::builder()
+                .model_arc(Arc::new(FloodModel))
+                .system_prompt("test")
+                .build()
+                .expect("test agent has a model"),
+        ),
+        request: request("test-session"),
+    };
+
+    // Capacity one deterministically parks the event forwarder on its
+    // second delta while the first occupies the channel.
+    let (event_tx, mut event_rx) = mpsc::channel(1);
+    let reset_tx = event_tx.clone();
+    let handle = tokio::spawn(turn.run(event_tx));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while event_rx.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("first delta should reach the engine event channel");
+    // Give the producer enough polls to queue more deltas behind the
+    // blocked forwarder before cancellation.
+    for _ in 0..16 {
+        tokio::task::yield_now().await;
+    }
+
+    handle.abort();
+    let Err(join_error) = handle.await else {
+        panic!("turn should be aborted");
+    };
+    assert!(
+        join_error.is_cancelled(),
+        "abort must cancel the whole turn task"
+    );
+
+    // Queue the same kind of boundary the engine emits after clearing a
+    // session while the channel is still full. A detached forwarder was
+    // already waiting for that slot and would win it, placing a stale delta
+    // before (and then more after) SessionCleared.
+    let reset = tokio::spawn(async move {
+        reset_tx
+            .send(EngineEvent::SessionCleared)
+            .await
+            .expect("test receiver stays open");
+    });
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(EngineEvent::TextDelta { .. })
+    ));
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), event_rx.recv())
+            .await
+            .expect("reset marker should not be blocked by a stale forwarder"),
+        Some(EngineEvent::SessionCleared)
+    ));
+    reset.await.expect("reset sender task should finish");
+
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), event_rx.recv())
+            .await
+            .expect("event channel should close once reset is delivered")
+            .is_none(),
+        "no stale turn delta may cross the reset boundary"
+    );
+}

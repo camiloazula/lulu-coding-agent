@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use capabilities_core::{HistoryMaintenanceTrigger, SlashCmd, SlashCommandSpec, SlashOutcome};
 use tokio::sync::mpsc;
 
-use crate::{context_report::ContextBreakdown, events::EngineEvent, ops::EngineOp};
+use crate::{events::EngineEvent, ops::EngineOp};
 
 use super::{support::CompactOutcome, Engine};
 
@@ -118,7 +118,11 @@ impl Engine {
                     return Err("Compaction was interrupted.".to_string());
                 }
             },
-            "context" => format_context(&self.breakdown(session_id).await),
+            "context" => self
+                .bundle
+                .context_breakdown(session_id)
+                .await
+                .to_markdown(),
             "clear" => {
                 // A headless frontend keeps naming the same id after a clear
                 // (an editor thread's id is fixed), so clearing must empty
@@ -126,7 +130,7 @@ impl Engine {
                 // workspace state (spills, task journal), or the next turn
                 // would reload and recall the pre-clear conversation. Then
                 // the session boundary.
-                self.forget_session(session_id).await?;
+                self.bundle.clear_session(session_id).await?;
                 self.bundle.reset_session().await;
                 let _ = event_tx.send(EngineEvent::SessionCleared).await;
                 "Conversation history cleared.".to_string()
@@ -137,32 +141,13 @@ impl Engine {
                 .map(|command| format!("/{} — {}", command.name, command.description))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            "status" => self.status_snapshot().await.to_markdown(),
+            "status" => self.bundle.status_report().await.to_markdown(),
             _ => {
-                let ctx = self.detached_context(session_id, "");
+                let ctx = self.bundle.detached_context(session_id, "");
                 return self.bundle.handle_slash(&verb, arg, &ctx).await;
             }
         };
         Ok(SlashOutcome::SysMsg(message))
-    }
-}
-
-impl Engine {
-    /// Delete everything session memory holds for `session_id`. Nothing to do
-    /// for an empty id or without a memory capability; a session that was
-    /// never saved is already empty.
-    async fn forget_session(&self, session_id: &str) -> Result<(), String> {
-        if session_id.is_empty() {
-            return Ok(());
-        }
-        let Some(memory) = self.bundle.session_memory() else {
-            return Ok(());
-        };
-        memory
-            .delete_session(session_id)
-            .await
-            .map(|_| ())
-            .map_err(|error| format!("Could not clear the saved conversation: {error}"))
     }
 }
 
@@ -181,57 +166,4 @@ fn push_command(
         !alias.is_empty() && claimed.insert(alias)
     });
     commands.push(command);
-}
-
-/// Render a [`ContextBreakdown`] as the `/context` text a headless frontend
-/// shows in place of the TUI's gauge.
-fn format_context(breakdown: &ContextBreakdown) -> String {
-    let summary = if breakdown.window_tokens == 0 {
-        format!(
-            "**Context:** {} tokens used (window unknown)",
-            breakdown.used_tokens
-        )
-    } else {
-        let pct = breakdown
-            .used_tokens
-            .saturating_mul(100)
-            .checked_div(breakdown.window_tokens)
-            .unwrap_or(0);
-        format!(
-            "**Context:** {} / {} tokens ({pct}%)",
-            breakdown.used_tokens, breakdown.window_tokens
-        )
-    };
-    let mut lines = vec![
-        summary,
-        String::new(),
-        "| Segment | Tokens |".to_string(),
-        "| --- | --- |".to_string(),
-    ];
-    for seg in &breakdown.segments {
-        lines.push(format!(
-            "| {} | {} |",
-            seg.label.replace('|', "\\|"),
-            seg.tokens
-        ));
-    }
-    lines.join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn context_format_names_an_unknown_window_without_fake_percentage() {
-        let text = format_context(&ContextBreakdown {
-            window_tokens: 0,
-            used_tokens: 4_371,
-            segments: Vec::new(),
-        });
-
-        assert!(text.contains("4371 tokens used (window unknown)"));
-        assert!(!text.contains("/ 0 tokens"));
-        assert!(!text.contains("(0%)"));
-    }
 }
