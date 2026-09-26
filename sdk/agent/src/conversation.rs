@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
-use crate::runtime::{AgentError, RunEnd, RunEvent};
+use crate::runtime::{AgentError, RunEnd, RunEvent, TurnIncomplete};
 use crate::stream_filter::StreamFilter;
 use crate::{AgentBundle, CapabilityContext};
 
@@ -39,6 +39,19 @@ const CANCELLED_TURN_MARKER: &str = "\
 <turn_cancelled>
 The previous assistant turn was cancelled by the user before completion. The user's request is preserved above for continuity, but no assistant answer was completed or saved. Any tool calls or shell commands from that interrupted turn may have partially executed.
 </turn_cancelled>";
+
+/// The assistant half of the durable pair an incomplete turn leaves behind:
+/// the turn is marked unfinished, and the model's narration (which a small
+/// model tends to copy on the next turn) is not kept as its answer.
+fn incomplete_turn_marker(incomplete: &TurnIncomplete) -> String {
+    format!(
+        "<turn_incomplete reason=\"{}\">\nThe previous assistant turn stopped before finishing: \
+         {}. No final answer was given; the user's request above is still open, and any tool \
+         calls from that turn did run.\n</turn_incomplete>",
+        incomplete.reason.as_str(),
+        incomplete.detail(),
+    )
+}
 
 /// One user turn in a session, as a caller hands it to
 /// [`AgentBundle::run_turn`].
@@ -95,16 +108,26 @@ pub struct SettledTurn {
     images: Vec<Part>,
     /// Every message the run appended, user message first.
     new_messages: Vec<Message>,
-    /// The final answer with leaked meta-tags filtered out.
+    /// The final answer with leaked meta-tags filtered out; empty when the
+    /// turn ended incomplete.
     output: String,
+    /// Why the turn stopped before finishing, when it did.
+    incomplete: Option<TurnIncomplete>,
     usage: Usage,
 }
 
 impl SettledTurn {
-    /// The final user-facing answer, filtered the same way as the live stream.
+    /// The final user-facing answer, filtered the same way as the live
+    /// stream. Empty for an incomplete turn, which has no answer.
     #[must_use]
     pub fn output(&self) -> &str {
         &self.output
+    }
+
+    /// Why the turn stopped before finishing, or `None` when it answered.
+    #[must_use]
+    pub fn incomplete(&self) -> Option<&TurnIncomplete> {
+        self.incomplete.as_ref()
     }
 
     #[must_use]
@@ -275,6 +298,19 @@ impl AgentBundle {
                 // The streamed deltas were filtered live; clean the assembled
                 // answer the same way before it is recorded.
                 output: filter_text(&output),
+                incomplete: None,
+                usage: result.usage,
+            }),
+            // Settled like an answer, so it is recorded and saved, but marked:
+            // the narration it streamed is not kept as the answer.
+            RunEnd::Incomplete(incomplete) => TurnEnd::Settled(SettledTurn {
+                session_id,
+                history,
+                text,
+                images,
+                new_messages: result.new_messages,
+                output: String::new(),
+                incomplete: Some(incomplete),
                 usage: result.usage,
             }),
             RunEnd::Deferred(calls) => TurnEnd::Deferred(calls),
@@ -293,9 +329,13 @@ impl AgentBundle {
             images,
             new_messages,
             output,
+            incomplete,
             usage: _,
         } = settled;
-        let durable_response = self.durable_assistant_response(&session_id, &output).await;
+        let durable_response = match incomplete {
+            Some(incomplete) => incomplete_turn_marker(&incomplete),
+            None => self.durable_assistant_response(&session_id, &output).await,
+        };
         let [user, answer] =
             durable_pair(&session_id, new_messages, &text, images, durable_response);
         history.push(user);

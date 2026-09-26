@@ -265,6 +265,30 @@ fn a_rejected_draft_is_a_progress_frame() {
     );
 }
 
+#[test]
+fn an_incomplete_run_ends_in_an_incomplete_frame() {
+    let ending = agent::TurnIncomplete {
+        reason: agent::IncompleteReason::Stalled,
+        promised: "Let me read:".to_string(),
+    };
+    assert!(
+        Frame::progress(agent::RunEvent::TurnIncomplete(ending.clone())).is_none(),
+        "the terminal frame carries it"
+    );
+    let frame = Frame::terminal(Ok(agent::AgentResult {
+        end: agent::RunEnd::Incomplete(ending.clone()),
+        messages: Vec::new(),
+        new_messages: Vec::new(),
+        usage: Usage::default(),
+    }));
+    let frame = serde_json::to_value(frame).expect("frames serialize");
+    assert_eq!(frame["type"], "incomplete");
+    assert_eq!(frame["reason"], "stalled");
+    assert_eq!(frame["promised"], "Let me read:");
+    assert_eq!(frame["notice"], ending.notice());
+    assert_eq!(frame["history"], json!([]));
+}
+
 #[tokio::test]
 async fn text_streams_before_the_terminal_frame() {
     let workspace = tempfile::tempdir().expect("temp workspace");

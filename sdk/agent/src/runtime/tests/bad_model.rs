@@ -442,24 +442,265 @@ async fn a_stall_then_a_real_call_recovers_and_the_retry_requires_a_call() {
     );
 }
 
-/// A model that stalls on every try is nudged once, then its text is the
-/// answer: the guard cannot loop the turn.
+/// A model that stalls on every try is nudged once, then the turn ends
+/// incomplete: the guard cannot loop the turn, and the second announcement
+/// is never passed off as the answer. The journal records why.
 #[tokio::test]
-async fn a_model_that_always_stalls_is_nudged_once_then_the_turn_ends() {
-    let (result, requests) = run_stall(vec![
+async fn a_model_that_always_stalls_is_nudged_once_then_the_turn_ends_incomplete() {
+    let (workspace_dir, ctx, layout) = journaled_workspace("20260926-stall-incomplete");
+    let model = ScriptedModel::new(vec![
         text_turn("Let me read the remaining crates:"),
         text_turn("I'll read the key crates next."),
+        text_turn("never requested"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &workspace_dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(
+        result.end,
+        RunEnd::Incomplete(TurnIncomplete {
+            reason: IncompleteReason::Stalled,
+            promised: "I'll read the key crates next.".into(),
+        })
+    );
+    assert!(
+        result.output().is_none(),
+        "an incomplete turn has no answer"
+    );
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].tool_choice, ToolChoice::Required);
+    assert_eq!(stall_nudges(&requests[1]), 1);
+    assert_eq!(
+        journaled(
+            &workspace_dir,
+            &layout,
+            history::HistoryKind::TurnIncomplete
+        ),
+        ["stalled: I'll read the key crates next."]
+    );
+    assert!(
+        journaled(&workspace_dir, &layout, history::HistoryKind::TurnCompleted).is_empty(),
+        "an incomplete turn is not a completed one"
+    );
+}
+
+/// A context in a fresh workspace (holding `notes.md`) whose session journals
+/// its events, and the journal's layout. Memory's home is a folder inside
+/// the workspace, so both go when the workspace does.
+fn journaled_workspace(
+    session_id: &str,
+) -> (
+    tempfile::TempDir,
+    CapabilityContext,
+    capabilities_core::SessionLayout,
+) {
+    let (dir, mut ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let memory: Arc<dyn capabilities_core::SessionMemory> = Arc::new(
+        capability_memory::FileMemory::at(dir.path().join(".memory-home")),
+    );
+    let layout = memory.layout(session_id).expect("valid test session id");
+    ctx.session_id = Arc::from(session_id);
+    ctx.session_memory = Some(memory);
+    (dir, ctx, layout)
+}
+
+/// The summaries of every `kind` event the session journaled, in order.
+fn journaled(
+    dir: &tempfile::TempDir,
+    layout: &capabilities_core::SessionLayout,
+    kind: history::HistoryKind,
+) -> Vec<String> {
+    history::read_events_nofollow(dir.path(), layout)
+        .expect("journal should be readable")
+        .into_iter()
+        .filter(|event| event.kind == kind)
+        .map(|event| event.summary.unwrap_or_default())
+        .collect()
+}
+
+/// How many messages of `request` ask the model to continue a cut-off reply.
+fn continue_nudges(request: &CompletionRequest) -> usize {
+    request
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::User && m.text_content() == finish::MAX_TOKENS_CONTINUE_NUDGE)
+        .count()
+}
+
+/// A reply cut off at the length limit is not the answer: the model is asked
+/// once to continue, and the answer is the cut-off text followed by the rest.
+#[tokio::test]
+async fn a_reply_cut_off_at_the_length_limit_is_continued_once() {
+    let (result, requests) = run_stall(vec![
+        stop_turn("notes.md says alpha", StopReason::MaxTokens),
+        text_turn("-marker."),
         text_turn("never requested"),
     ])
     .await;
 
     assert_eq!(
         result.end,
-        RunEnd::Output("I'll read the key crates next.".into())
+        RunEnd::Output("notes.md says alpha-marker.".into())
     );
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[1].tool_choice, ToolChoice::Required);
-    assert_eq!(stall_nudges(&requests[1]), 1);
+    assert_eq!(continue_nudges(&requests[0]), 0);
+    assert_eq!(continue_nudges(&requests[1]), 1);
+    assert_eq!(
+        requests[1].tool_choice,
+        ToolChoice::Auto,
+        "a continuation does not force a call"
+    );
+    // The retry keeps what the model wrote before the nudge.
+    let kept = &requests[1].messages[requests[1].messages.len() - 2];
+    assert_eq!(kept.role, Role::Assistant);
+    assert_eq!(kept.text_content(), "notes.md says alpha");
+}
+
+/// Cut off again after the continuation, the turn ends incomplete instead of
+/// accepting half an answer, and the journal says so.
+#[tokio::test]
+async fn a_reply_cut_off_twice_ends_incomplete() {
+    let (workspace_dir, ctx, layout) = journaled_workspace("20260926-max-tokens");
+    let model = ScriptedModel::new(vec![
+        stop_turn("The first half", StopReason::MaxTokens),
+        stop_turn(" and more of it", StopReason::MaxTokens),
+        text_turn("never requested"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &workspace_dir)
+        .run(ctx, "explain notes.md", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(
+        result.end,
+        RunEnd::Incomplete(TurnIncomplete {
+            reason: IncompleteReason::MaxTokens,
+            promised: String::new(),
+        })
+    );
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2, "one continuation, no more");
+    assert_eq!(continue_nudges(&requests[1]), 1);
+    assert_eq!(
+        journaled(
+            &workspace_dir,
+            &layout,
+            history::HistoryKind::TurnIncomplete
+        ),
+        ["max_tokens"]
+    );
+}
+
+/// A reply whose stream breaks in the middle of a tool call: some text, then
+/// the call's start and half its arguments.
+fn broken_call_turn(text: &str, id: &str, name: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::TextDelta(text.into()),
+        StreamEvent::ToolCallStart {
+            id: id.into(),
+            name: name.into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: id.into(),
+            fragment: r#"{"path": "no"#.into(),
+        },
+    ]
+}
+
+/// A stream that breaks during a tool call is sent again once, unchanged: the
+/// broken reply is never recorded, the text streamed before the call is
+/// marked a draft, and the call made on the retry runs.
+#[tokio::test]
+async fn a_tool_call_whose_stream_breaks_is_sent_again_once() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(vec![
+        broken_call_turn("Let me read notes.md.", "r1", "read"),
+        call_turn("r2", "read", &read_args("notes.md")),
+        text_turn("It says alpha-marker."),
+    ])
+    .truncating(&[0]);
+    let requests = model.requests.clone();
+    let (events_tx, mut events_rx) = mpsc::channel(64);
+
+    let result = runner(model, &dir)
+        .run_with_events(ctx, "what is in notes.md?", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 1, "only the whole call ran");
+    assert!(results[0].contains("alpha-marker"), "{results:?}");
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        serde_json::to_value(&requests[1].messages).unwrap(),
+        serde_json::to_value(&requests[0].messages).unwrap(),
+        "the same request is sent again"
+    );
+    assert_eq!(requests[1].tool_choice, requests[0].tool_choice);
+
+    let mut drafts = Vec::new();
+    while let Ok(event) = events_rx.try_recv() {
+        if let RunEvent::FinishRejected { capability, .. } = event {
+            drafts.push(capability);
+        }
+    }
+    assert_eq!(drafts, [RUN_LOOP_NAME], "the streamed text was a draft");
+}
+
+/// A stream that breaks again after its re-send ends the turn incomplete, not
+/// in an error: the history keeps what the model wrote without the broken
+/// call, and the journal names the tool.
+#[tokio::test]
+async fn a_tool_call_whose_stream_breaks_twice_ends_incomplete() {
+    let (workspace_dir, ctx, layout) = journaled_workspace("20260926-truncated");
+    let model = ScriptedModel::new(vec![
+        broken_call_turn("Let me read notes.md.", "r1", "read"),
+        broken_call_turn("Let me read notes.md.", "r2", "read"),
+        text_turn("never requested"),
+    ])
+    .truncating(&[0, 1]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &workspace_dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("a broken stream ends incomplete, not in an error");
+
+    assert_eq!(
+        result.end,
+        RunEnd::Incomplete(TurnIncomplete {
+            reason: IncompleteReason::Truncated,
+            promised: "read".into(),
+        })
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2, "re-sent once, no more");
+    let last = result.new_messages.last().expect("the reply is kept");
+    assert_eq!(last.role, Role::Assistant);
+    assert_eq!(last.text_content(), "Let me read notes.md.");
+    assert!(
+        !last
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::ToolCall { .. })),
+        "the broken call is not recorded: {last:?}"
+    );
+    assert_eq!(
+        journaled(
+            &workspace_dir,
+            &layout,
+            history::HistoryKind::TurnIncomplete
+        ),
+        ["truncated: read"]
+    );
 }
 
 /// Answers that only look like announcements are accepted as they are.

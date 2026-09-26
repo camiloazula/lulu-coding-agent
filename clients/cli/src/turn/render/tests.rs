@@ -215,6 +215,9 @@ fn finalized_turn_blocks_share_left_gutter() {
             elapsed_ms: 1_200,
         },
         TurnBlock::Cancelled,
+        TurnBlock::Incomplete {
+            text: "Stopped before finishing.".into(),
+        },
         TurnBlock::Error {
             text: "Error: failed".into(),
         },
@@ -276,6 +279,9 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         TurnBlock::System {
             text: hostile.to_string(),
         },
+        TurnBlock::Incomplete {
+            text: hostile.to_string(),
+        },
         TurnBlock::Error {
             text: hostile.to_string(),
         },
@@ -298,6 +304,23 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(rendered.contains("safe]0;x[2Jtext"), "{rendered:?}");
+}
+
+#[test]
+fn an_incomplete_turn_is_one_accented_warning_row() {
+    let lines = block_to_lines(
+        &TurnBlock::Incomplete {
+            text: "Stopped before finishing: it said \"Let me read:\" but made no tool call."
+                .to_string(),
+        },
+        120,
+    );
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(
+        line_text(&lines[0]),
+        "  ⚠ Stopped before finishing: it said \"Let me read:\" but made no tool call."
+    );
+    assert_eq!(lines[0].spans[1].style.fg, Some(PRIMARY));
 }
 
 fn rejected_draft(expanded: bool) -> TurnBlock {

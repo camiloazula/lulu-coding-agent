@@ -56,6 +56,13 @@ struct Seen {
 /// A prompt the scripted agent answers with some text and then a run error.
 const FAILING_PROMPT: &str = "fail the run";
 
+/// Prompts the scripted agent answers with some narration and then ends the
+/// turn incomplete, for that reason.
+const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason); 2] = [
+    ("stall", agent::IncompleteReason::Stalled),
+    ("run out of tokens", agent::IncompleteReason::MaxTokens),
+];
+
 /// An agent that answers every op the way the real one would, and runs one
 /// scripted turn per `Chat`: a `bash` call that needs approval, the tool's
 /// result, a sentence, done. The permission decision it receives is what the
@@ -156,6 +163,10 @@ fn scripted_agent(
                     session_id, text, ..
                 } => {
                     let fail = text == FAILING_PROMPT;
+                    let incomplete = INCOMPLETE_PROMPTS
+                        .iter()
+                        .find(|(prompt, _)| *prompt == text)
+                        .map(|(_, reason)| *reason);
                     let bypass =
                         modes.get(&session_id).map_or(default_mode, String::as_str) == "bypass";
                     {
@@ -174,6 +185,28 @@ fn scripted_agent(
                             .send(AgentEvent::Error {
                                 source: AgentErrorSource::Run,
                                 message: "model unreachable".to_string(),
+                            })
+                            .await;
+                        let _ = event_tx.send(AgentEvent::TurnIdle).await;
+                        continue;
+                    }
+                    if let Some(reason) = incomplete {
+                        // Narration, then the turn stops before finishing.
+                        let _ = event_tx
+                            .send(AgentEvent::TextDelta {
+                                data: "Let me read the rest:".to_string(),
+                            })
+                            .await;
+                        let _ = event_tx
+                            .send(AgentEvent::TurnIncomplete {
+                                reason,
+                                promised: "Let me read the rest:".to_string(),
+                            })
+                            .await;
+                        let _ = event_tx
+                            .send(AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
                             })
                             .await;
                         let _ = event_tx.send(AgentEvent::TurnIdle).await;
@@ -552,6 +585,60 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
         })
         .collect();
     assert_eq!(messages, ["Half an answer", "⚠ model unreachable"]);
+}
+
+/// An incomplete turn's narration reaches the editor as a thought, the one
+/// message is the shared notice, and a reply cut off at the length limit
+/// ends the prompt `max_tokens`.
+#[tokio::test]
+async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
+    for (text, reason) in INCOMPLETE_PROMPTS {
+        let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(text.to_string()))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        })
+        .await;
+        let expected = if reason == agent::IncompleteReason::MaxTokens {
+            StopReason::MaxTokens
+        } else {
+            StopReason::EndTurn
+        };
+        assert_eq!(stop, expected, "{text}");
+        let client = harness.client.lock().unwrap();
+        let text_of = |block: &ContentBlock| match block {
+            ContentBlock::Text(text) => Some(text.text.clone()),
+            _ => None,
+        };
+        let messages: Vec<String> = client
+            .updates
+            .iter()
+            .filter_map(|u| match u {
+                SessionUpdate::AgentMessageChunk(chunk) => text_of(&chunk.content),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            messages,
+            [format!("⚠ {}", reason.notice("Let me read the rest:"))],
+            "{text}: the notice is the only message"
+        );
+        let thoughts: Vec<String> = client
+            .updates
+            .iter()
+            .filter_map(|u| match u {
+                SessionUpdate::AgentThoughtChunk(chunk) => text_of(&chunk.content),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(thoughts, ["Let me read the rest:"], "{text}");
+    }
 }
 
 #[tokio::test]

@@ -47,6 +47,16 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // The answer streamed so far was a draft a capability sent back:
         // fold it into one collapsed row before the retry streams.
         AgentEvent::DraftRejected { capability, reason } => app.reject_draft(capability, reason),
+        // The model stopped before finishing: the narration stays where it
+        // streamed, and a `⚠` row closes it where an answer would be.
+        AgentEvent::TurnIncomplete { reason, promised } => {
+            app.flush_active();
+            // `/copy` takes the last answer; the narration is not one.
+            app.conversation.last_response.clear();
+            app.conversation.pending_blocks.push(TurnBlock::Incomplete {
+                text: reason.notice(&promised),
+            });
+        }
 
         // Tool calls are their own block — each gets its own scrollback row.
         // We don't try to group consecutive tools; they each flush as ToolEnd
@@ -511,6 +521,51 @@ mod tests {
                 .map(|cell| &cell.block),
             Some(TurnBlock::RejectedDraft { expanded: true, .. })
         ));
+    }
+
+    /// An incomplete turn keeps the narration it streamed, closes it with the
+    /// shared `⚠` notice before the stats row, and leaves `/copy` nothing to
+    /// take as the answer.
+    #[tokio::test]
+    async fn an_incomplete_turn_ends_on_the_notice_not_on_its_narration() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Let me read the remaining crates:")).await;
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::TurnIncomplete {
+                reason: agent::IncompleteReason::Stalled,
+                promised: "Let me read the remaining crates:".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Done {
+                input_tokens: 2,
+                output_tokens: 1,
+            },
+        )
+        .await;
+
+        let notice = agent::IncompleteReason::Stalled.notice("Let me read the remaining crates:");
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [
+                    TurnBlock::Text { text: narration },
+                    TurnBlock::Incomplete { text },
+                    TurnBlock::Stats { .. },
+                ] if narration == "Let me read the remaining crates:" && *text == notice
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+        assert!(
+            app.conversation.last_response.is_empty(),
+            "/copy must not take the narration as the answer"
+        );
     }
 
     #[tokio::test]

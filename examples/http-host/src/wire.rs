@@ -3,12 +3,14 @@
 //!
 //! A request is `{history, message}` to start a run or `{history,
 //! decisions}` to resume one. The response is a stream of [`Frame`]s that
-//! ends with exactly one terminal frame: `output`, `deferred`, or `error`.
-//! The `history` in `output` and `deferred` is the whole conversation after
-//! the run; the client sends it back unchanged with its next request.
+//! ends with exactly one terminal frame: `output`, `incomplete`, `deferred`,
+//! or `error`. The `history` in every terminal frame but `error` is the
+//! whole conversation after the run; the client sends it back unchanged with
+//! its next request.
 
 use agent::{
-    AgentError, AgentResult, CallDecision, DeferredCall, Message, RunEnd, RunEvent, Usage,
+    AgentError, AgentResult, CallDecision, DeferredCall, IncompleteReason, Message, RunEnd,
+    RunEvent, Usage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -50,7 +52,7 @@ impl TurnRequest {
 }
 
 /// One server-sent event. Every frame but the last is progress; the last
-/// is `output`, `deferred`, or `error`.
+/// is `output`, `incomplete`, `deferred`, or `error`.
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Frame {
@@ -82,6 +84,16 @@ pub enum Frame {
     /// The run finished with the model's answer.
     Output {
         text: String,
+        history: Vec<Message>,
+        usage: Usage,
+    },
+    /// The run stopped before the model finished: there is no answer, and the
+    /// text streamed since the last tool call was unfinished narration.
+    /// `notice` is the line to show the user.
+    Incomplete {
+        reason: IncompleteReason,
+        promised: String,
+        notice: String,
         history: Vec<Message>,
         usage: Usage,
     },
@@ -122,6 +134,7 @@ impl Frame {
             }
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
+            | RunEvent::TurnIncomplete(_)
             | RunEvent::Done { .. }
             | RunEvent::Error(_) => None,
         }
@@ -148,6 +161,18 @@ impl Frame {
                 ..
             }) => Self::Deferred {
                 calls,
+                history: messages,
+                usage,
+            },
+            Ok(AgentResult {
+                end: RunEnd::Incomplete(ending),
+                messages,
+                usage,
+                ..
+            }) => Self::Incomplete {
+                notice: ending.notice(),
+                reason: ending.reason,
+                promised: ending.promised,
                 history: messages,
                 usage,
             },

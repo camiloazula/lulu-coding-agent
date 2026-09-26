@@ -87,6 +87,7 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
             elapsed_ms,
         } => render_stats_block(*in_tok, *out_tok, *elapsed_ms),
         TurnBlock::Cancelled => render_cancelled_block(),
+        TurnBlock::Incomplete { text } => render_incomplete_block(text),
         TurnBlock::System { text } => render_system_block(text, width),
         TurnBlock::Error { text } => render_error_block(text, width),
     })
@@ -348,6 +349,21 @@ fn render_cancelled_block() -> Vec<Line<'static>> {
         Span::styled("✗ ", Style::default().fg(PRIMARY)),
         Span::styled("cancelled", Style::default().fg(DIM_COLOR)),
     ])]
+}
+
+/// `⚠ Stopped before finishing: …` in the accent colour, where an answer
+/// would be: the turn's text above it was unfinished narration.
+fn render_incomplete_block(text: &str) -> Vec<Line<'static>> {
+    text.lines()
+        .enumerate()
+        .map(|(index, line)| {
+            let prefix = if index == 0 { "⚠ " } else { "  " };
+            Line::from(vec![
+                Span::raw("  "),
+                Span::styled(prefix.to_string() + line, Style::default().fg(PRIMARY)),
+            ])
+        })
+        .collect()
 }
 
 fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {

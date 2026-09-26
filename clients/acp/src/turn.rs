@@ -1,6 +1,8 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use agent::IncompleteReason;
+
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, text_chunk,
     translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
@@ -83,6 +85,7 @@ impl AcpState {
         // of the run follows it, or as a thought when it was a rejected draft.
         // Editors see each segment whole instead of token by token.
         let mut pending = String::new();
+        let mut stop_reason = StopReason::EndTurn;
         loop {
             let Some(event) = rx.recv().await else {
                 return Err(Self::agent_gone());
@@ -115,6 +118,35 @@ impl AcpState {
                         &mut rx,
                     )
                     .await?;
+                }
+                // The model stopped before finishing: the held-back text is
+                // its narration, so it goes to the thought stream, and the
+                // one message the editor shows is the notice. A reply cut off
+                // at the length limit ends the turn `max_tokens`.
+                AgentEvent::TurnIncomplete { reason, promised } => {
+                    let narration = std::mem::take(&mut pending);
+                    if !narration.is_empty() {
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            sid,
+                            SessionUpdate::AgentThoughtChunk(text_chunk(narration)),
+                            &mut rx,
+                        )
+                        .await?;
+                    }
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentMessageChunk(text_chunk(format!(
+                            "⚠ {}",
+                            reason.notice(&promised)
+                        ))),
+                        &mut rx,
+                    )
+                    .await?;
+                    if reason == IncompleteReason::MaxTokens {
+                        stop_reason = StopReason::MaxTokens;
+                    }
                 }
                 AgentEvent::ToolStart {
                     name,
@@ -203,7 +235,7 @@ impl AcpState {
                     // The run is over: send what is left without the cancel
                     // path, which would wait for a second terminal event.
                     self.send_message(cx, sid, &mut pending)?;
-                    return Ok(StopReason::EndTurn);
+                    return Ok(stop_reason);
                 }
                 terminal @ AgentEvent::Error { .. } => {
                     // Text streamed before an error or a cancel is kept, as
@@ -526,6 +558,7 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         AgentEvent::TextDelta { .. }
             | AgentEvent::ThinkingDelta { .. }
             | AgentEvent::DraftRejected { .. }
+            | AgentEvent::TurnIncomplete { .. }
             | AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::ApprovalRequest { .. }
