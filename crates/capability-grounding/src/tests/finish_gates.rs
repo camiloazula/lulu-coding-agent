@@ -322,3 +322,35 @@ async fn before_tool_blocks_editing_existing_test_file() {
     // heuristic instead (existence is environment-dependent).
     assert!(is_test_path("crates/foo/tests/it.rs"));
 }
+
+#[tokio::test]
+async fn after_tool_records_shell_views_the_model_saw_whole() {
+    let cap = GroundingCapability::new();
+    let mut ctx = CapabilityContext::detached();
+    // A tiny window: the offload budget clamps to its 1000-char floor.
+    ctx.context_window = 1;
+    // A command longer than the ledger's 200-char target cap: the view keeps
+    // it whole, so a spill path at its end still matches.
+    let command = format!("cd {} && head -5 call-r11.txt", "d/".repeat(120));
+    let small = json!({"code": "ok", "data": {"exit": 0, "output": "seen line"}}).to_string();
+    cap.after_tool(
+        &ctx,
+        "bash",
+        &json!({"command": command}),
+        &mut small.clone(),
+    )
+    .await;
+    let big = json!({"code": "ok", "data": {"exit": 0, "output": "x".repeat(2000)}}).to_string();
+    cap.after_tool(
+        &ctx,
+        "bash",
+        &json!({"command": "cat big.txt"}),
+        &mut big.clone(),
+    )
+    .await;
+
+    let views = cap.lock().shell_views.clone();
+    assert_eq!(views.len(), 1, "an offloaded result is not credited");
+    assert_eq!(views[0].command, command);
+    assert_eq!(views[0].evidence, vec!["seen line".to_string()]);
+}

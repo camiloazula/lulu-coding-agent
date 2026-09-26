@@ -17,16 +17,28 @@ async fn r11_feedback(
     run_id: &str,
     workspace: &Path,
 ) -> Option<String> {
-    super::r11_feedback(
-        output,
+    let evidence = crate::r11::TurnEvidence {
         baseline,
         read_norm,
         read_excerpts,
-        &r11_layout(),
-        run_id,
-        workspace,
-    )
-    .await
+        shell_views: &[],
+    };
+    super::r11_feedback(output, &evidence, &r11_layout(), run_id, workspace).await
+}
+
+/// [`r11_feedback`] for a turn whose only evidence is `shell_views`.
+async fn r11_feedback_with_shell(
+    output: &str,
+    shell_views: &[ledger::ShellView],
+    workspace: &Path,
+) -> Option<String> {
+    let evidence = crate::r11::TurnEvidence {
+        baseline: &std::collections::HashSet::new(),
+        read_norm: &std::collections::HashSet::new(),
+        read_excerpts: &no_read_evidence(),
+        shell_views,
+    };
+    super::r11_feedback(output, &evidence, &r11_layout(), "run-r11", workspace).await
 }
 
 /// A workspace with one spilled file and its manifest entry. Returns the
@@ -249,8 +261,21 @@ async fn r11b_bounces_a_quote_from_the_unseen_middle() {
         ws.path(),
     )
     .await;
-    assert!(feedback.is_some(), "unseen-middle quote must bounce");
-    assert!(feedback.unwrap().contains("UNSEEN middle"));
+    let feedback = feedback.expect("unseen-middle quote must bounce");
+    assert!(feedback.contains("UNSEEN middle"), "{feedback}");
+    // The model is told what it quoted and where, so it can fix that span.
+    assert!(feedback.contains(&format!("`{secret}`")), "{feedback}");
+    assert!(feedback.contains("(line 2)"), "{feedback}");
+}
+
+#[test]
+fn r11b_feedback_previews_a_long_span() {
+    let long = "x".repeat(200);
+    let cut = crate::r11::preview(&long, 80);
+    assert_eq!(cut.chars().count(), 81);
+    assert!(cut.ends_with('…'));
+    assert_eq!(crate::r11::preview("short span", 80), "short span");
+    assert_eq!(crate::r11::preview("first\nsecond", 80), "first…");
 }
 
 #[tokio::test]
@@ -401,4 +426,176 @@ async fn r11b_abstains_on_unmatched_quotes_and_no_manifest() {
     )
     .await
     .is_none());
+}
+
+/// A repo_map-shaped spill: the unseen middle lists `path` as a `"file":`
+/// entry, the way the session that found this bug did.
+fn repo_map_spill(path: &str) -> (tempfile::TempDir, String) {
+    let content = format!(
+        "{}\n    {{\n        \"file\": \"{path}\",\n        \"language\": \"rust\"\n    }},\n{}",
+        "h".repeat(100),
+        "t".repeat(50)
+    );
+    spill_workspace(&content, 100, 50)
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_workspace_path_listed_in_the_unseen_middle() {
+    let path = "crates/capabilities-core/src/session_state.rs";
+    let (ws, _rel) = repo_map_spill(path);
+    std::fs::create_dir_all(ws.path().join("crates/capabilities-core/src")).unwrap();
+    std::fs::write(ws.path().join(path), "pub struct SessionState;\n").unwrap();
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let out = format!("Capability state lives in `{path}`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_none(),
+        "a path that exists in the workspace is a name, not a quote"
+    );
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_read_path_with_a_line_suffix() {
+    let path = "crates/capabilities-core/src/session_state.rs";
+    let (ws, _rel) = repo_map_spill(path);
+    let reads = [norm_at(path, ws.path())].into_iter().collect();
+    let baseline = std::collections::HashSet::new();
+    let out = format!("See `{path}:42` and `{path}:42:7`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_none(),
+        "a path read this turn is known, whatever its line suffix"
+    );
+}
+
+#[tokio::test]
+async fn r11b_still_bounces_a_path_that_does_not_exist() {
+    let path = "crates/made-up-crate/src/never_listed_anywhere.rs";
+    let (ws, _rel) = repo_map_spill(path);
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let out = format!("It is defined in `{path}`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_some(),
+        "a path known only from the unseen middle is still a reconstruction"
+    );
+}
+
+#[tokio::test]
+async fn r11b_does_not_treat_a_path_outside_the_workspace_as_a_name() {
+    // The file exists, but outside the workspace: it is not the workspace's
+    // to vouch for, so the quote is still checked.
+    let outside = tempfile::TempDir::new().unwrap();
+    let file = outside.path().join("some_file_outside_the_workspace.rs");
+    std::fs::write(&file, "fn main() {}\n").unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let (ws, _rel) = repo_map_spill(&path);
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let out = format!("It lives in `{path}`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_some(),
+        "only workspace paths are exempt"
+    );
+}
+
+/// A shell view of `command` whose output was `output`, as `after_tool`
+/// records it from a bash envelope.
+fn shell_view(command: &str, output: &str) -> ledger::ShellView {
+    let envelope = serde_json::json!({
+        "code": "ok",
+        "summary": "exit=0",
+        "data": {"exit": 0, "output": output, "truncated": false,
+                 "total_bytes": output.len(), "key_lines": []},
+    })
+    .to_string();
+    ledger::ShellView {
+        command: command.into(),
+        evidence: spill_evidence::shell_output_evidence(&envelope, usize::MAX)
+            .expect("an envelope with output"),
+    }
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_span_seen_through_sed_on_the_spill() {
+    let secret = "SHELL_SEEN_marker_line_printed_by_sed_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, rel) = spill_workspace(&content, 100, 50);
+    let out = format!("The output contains `{secret}`.");
+    let view = shell_view(&format!("sed -n '2,3p' {rel}"), &format!("{secret}\n"));
+    assert!(
+        r11_feedback_with_shell(&out, &[view], ws.path())
+            .await
+            .is_none(),
+        "text the shell printed from the spill was seen"
+    );
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_span_seen_through_grep_n_by_absolute_path() {
+    let secret = "SHELL_SEEN_marker_line_printed_by_grep_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, rel) = spill_workspace(&content, 100, 50);
+    let out = format!("The output contains `{secret}`.");
+    let absolute = norm_at(&rel, ws.path());
+    let view = shell_view(
+        &format!("grep -n SHELL {absolute}"),
+        &format!("2:{secret}\n"),
+    );
+    assert!(
+        r11_feedback_with_shell(&out, &[view], ws.path())
+            .await
+            .is_none(),
+        "a grep -n line prefix does not hide what was seen"
+    );
+}
+
+#[tokio::test]
+async fn r11b_ignores_a_shell_view_of_another_file() {
+    let secret = "SHELL_SEEN_marker_line_from_another_file_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, _rel) = spill_workspace(&content, 100, 50);
+    let out = format!("The output contains `{secret}`.");
+    let view = shell_view("cat notes.md", &format!("{secret}\n"));
+    assert!(
+        r11_feedback_with_shell(&out, &[view], ws.path())
+            .await
+            .is_some(),
+        "a shell view only vouches for the spill its command names"
+    );
 }

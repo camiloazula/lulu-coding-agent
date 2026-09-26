@@ -35,6 +35,16 @@ pub(super) struct SearchHits {
 /// [`Ledger::record`]), read in `before_request`/`before_finish`, reset in
 /// `before_turn`. Run-scoped == turn-scoped in lulu (one agent turn == one
 /// agent run).
+/// One `bash` call's command and the output it showed, as R11 evidence.
+#[derive(Debug, Clone)]
+pub(super) struct ShellView {
+    /// The full command, not the length-capped ledger target: the spill path
+    /// it names may sit past the cap.
+    pub(super) command: String,
+    /// See [`super::spill_evidence::shell_output_evidence`].
+    pub(super) evidence: Vec<String>,
+}
+
 #[derive(Default, Debug)]
 pub(super) struct Ledger {
     /// Primary workspace for this run, injected from `CapabilityContext`.
@@ -57,6 +67,11 @@ pub(super) struct Ledger {
     /// R11 uses it to prove a quoted span was visible rather than treating any
     /// read of the path as access to the whole file.
     pub(super) read_excerpts: std::collections::HashMap<String, Vec<String>>,
+    /// What `bash` calls put in front of the model whole this run. Seeing a
+    /// file through the shell never counts as reading it (the edit gate still
+    /// wants a `read`), but it does count as having seen the text: R11 credits
+    /// a view against the spill its command names.
+    pub(super) shell_views: Vec<ShellView>,
     /// Normalized paths successfully WRITTEN/EDITED this run — the O(1) set
     /// backing [`Ledger::wrote_path`], same rationale as [`Self::read_norm`].
     wrote_norm: std::collections::HashSet<String>,

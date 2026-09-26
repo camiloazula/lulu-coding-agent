@@ -65,6 +65,60 @@ pub fn is_safe_session_id(session_id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
 }
 
+// ── Offload budget ──────────────────────────────────────────────────────────
+//
+// When a result spills is policy the agent applies and grounding must agree
+// with (a result under the budget reached the model whole), so it lives here
+// beside the marker and manifest vocabulary.
+
+/// Upper bound on the offload threshold — the value used for large-context
+/// models. Smaller windows scale below this via [`offload_budget`]. Tuned so
+/// most tool results stay verbatim (`bash echo`, small `read`s, the JSON
+/// envelopes from `ast_search` / `repo_map` / `web_*`) but a 4k+-char file dump
+/// or `find` listing gets the offload treatment.
+pub const OFFLOAD_THRESHOLD: usize = 4000;
+
+/// Floor for the scaled threshold, so even a tiny-window model keeps enough of
+/// each result to be useful rather than offloading almost everything.
+const MIN_OFFLOAD_THRESHOLD: usize = 1000;
+
+/// Chars of the head kept verbatim at the default (cap) threshold; the active
+/// view derives its head as half the in-effect threshold. Head is skewed larger
+/// than the tail because most tool outputs lead with the most-useful info
+/// (file start, first matches, recent listings).
+pub const HEAD_CHARS: usize = OFFLOAD_THRESHOLD / 2;
+
+/// Chars of the tail kept verbatim at the default (cap) threshold. Insurance
+/// for outputs that put summary lines at the end (`cargo test` summary, etc.).
+pub const TAIL_CHARS: usize = OFFLOAD_THRESHOLD / 4;
+
+/// The offload threshold scaled to a model's context window: a single tool
+/// result shouldn't be allowed to occupy more than ~1/8 of the window, but is
+/// never larger than [`OFFLOAD_THRESHOLD`] (the big-window cap) nor smaller
+/// than `MIN_OFFLOAD_THRESHOLD` (1000 chars). So a 4k-token local model offloads far
+/// sooner than a 200k cloud model, keeping a small window from being swamped by
+/// one large result. An unknown window (`0`) uses the normal fixed cap: unknown
+/// must not be treated as a near-zero window and aggressively offload output.
+#[must_use]
+pub fn offload_budget(context_window_tokens: usize) -> usize {
+    if context_window_tokens == 0 {
+        return OFFLOAD_THRESHOLD;
+    }
+    let eighth = context_window_tokens.saturating_mul(model::estimate::CHARS_PER_TOKEN) / 8;
+    eighth.clamp(MIN_OFFLOAD_THRESHOLD, OFFLOAD_THRESHOLD)
+}
+
+/// The offload threshold for a final *deliverable* (the assistant's answer),
+/// as opposed to a single tool result. A deliverable may legitimately run
+/// larger — up to ~2x a single tool result — so it gets double the
+/// [`offload_budget`]. Kept here, beside `offload_budget`, so the "2x for
+/// deliverables" policy lives with the offload domain rather than as a bare
+/// `* 2` constant in the agent's turn recorder.
+#[must_use]
+pub fn deliverable_offload_budget(context_window_tokens: usize) -> usize {
+    offload_budget(context_window_tokens).saturating_mul(2)
+}
+
 // The marker is assembled from these pieces so format and parse can never
 // drift apart. `MARKER_MID` doubles as the detection needle.
 const MARKER_HEAD: &str = "[… ";

@@ -207,3 +207,32 @@ fn is_verify_command_ignores_incidental_test_mentions() {
     assert!(!is_verify_command("ls test/"));
     assert!(!is_verify_command("cat tests/it.rs"));
 }
+
+#[test]
+fn shell_output_evidence_strips_line_numbers_and_respects_the_budget() {
+    let envelope =
+        |output: &str| json!({"code": "ok", "data": {"exit": 0, "output": output}}).to_string();
+    let shown = spill_evidence::shell_output_evidence(
+        &envelope("12:grep line\n13-context line\n    14\tcat -n line\nplain"),
+        usize::MAX,
+    )
+    .expect("output present");
+    assert_eq!(
+        shown,
+        vec![
+            "12:grep line\n13-context line\n    14\tcat -n line\nplain".to_string(),
+            "grep line\ncontext line\ncat -n line\nplain".to_string(),
+        ]
+    );
+    // Nothing to number: the output alone.
+    assert_eq!(
+        spill_evidence::shell_output_evidence(&envelope("plain"), usize::MAX),
+        Some(vec!["plain".to_string()])
+    );
+    // Over the budget the result was offloaded, so it is not credited.
+    let big = envelope(&"x".repeat(50));
+    assert!(spill_evidence::shell_output_evidence(&big, 10).is_none());
+    // No output, or not an envelope: nothing to credit.
+    assert!(spill_evidence::shell_output_evidence(&envelope(""), usize::MAX).is_none());
+    assert!(spill_evidence::shell_output_evidence("not json", usize::MAX).is_none());
+}
