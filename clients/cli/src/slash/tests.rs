@@ -311,7 +311,7 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions default").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions default --save").await;
     handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
     handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
 
@@ -701,8 +701,60 @@ fn informational_and_warning_outputs_keep_distinct_statuses() {
     ));
 }
 
-#[test]
-fn invalid_permissions_guidance_includes_cycle() {
+/// `/permissions <mode>` switches the session only, mid-turn and with a
+/// prompt on screen alike: the agent is asked, the config is not written,
+/// and the waiting prompt stays. `--save` also writes the default.
+#[tokio::test]
+async fn permissions_change_the_session_and_only_save_writes_the_config() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.session_id = Some("s-1".to_string());
+    app.start_stream();
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+        approval_id: 7,
+        tool_name: "write".to_string(),
+        args: serde_json::json!({}),
+    });
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+
+    permissions::permissions(&mut app, &op_tx, "bypass").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
+            if session_id == "s-1" && name == "mode" && value == "bypass"
+    ));
+    assert!(op_rx.try_recv().is_err());
+    assert!(app.settings.config.permission_mode().is_none());
+    assert!(app.settings.global_config.permission_mode().is_none());
+    assert!(app.turn.approval_prompt.is_some(), "the prompt still waits");
+
+    permissions::permissions(&mut app, &op_tx, "auto --save").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { value, .. }) if value == "auto"
+    ));
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { .. })
+    ));
+    assert_eq!(
+        app.settings.global_config.permission_mode().as_deref(),
+        Some("auto")
+    );
+    assert!(matches!(
+        app.conversation.pending_blocks.last(),
+        Some(TurnBlock::ToolCall { result: Some(result), .. })
+            if result.contains("saved as the default")
+    ));
+}
+
+#[tokio::test]
+async fn invalid_permissions_guidance_includes_cycle() {
     let mut app = App::new(
         Some(::model::ModelRef::new(
             ::model::Provider::OpenAi,
@@ -714,7 +766,9 @@ fn invalid_permissions_guidance_includes_cycle() {
         vec![],
     );
 
-    permissions::permissions(&mut app, "unknown");
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    permissions::permissions(&mut app, &op_tx, "unknown").await;
+    assert!(op_rx.try_recv().is_err(), "nothing reaches the agent");
 
     assert!(matches!(
         app.conversation.pending_blocks.as_slice(),

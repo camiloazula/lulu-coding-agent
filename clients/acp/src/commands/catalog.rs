@@ -22,7 +22,7 @@ const ACP_LOCAL_COMMANDS: &[LocalCommand] = &[
     LocalCommand::new("mcp", "Show MCP configuration guidance"),
     LocalCommand::new("model", "Show or switch the active model").input("provider:model"),
     LocalCommand::new("permissions", "Show or set permission mode")
-        .input("default | bypass | cycle"),
+        .input("default | auto | bypass | cycle"),
     LocalCommand::new("session", "List, load, or delete saved sessions")
         .input("list | load <id> | delete <id>"),
     LocalCommand::new("tavily", "Show Tavily web-search settings"),
@@ -76,6 +76,7 @@ impl AcpState {
         cwd: &std::path::Path,
     ) -> (SessionId, Vec<AvailableCommand>) {
         let _ = self.op_tx.send(AgentOp::NewSession).await;
+        self.forget_session_modes();
         // The session id is the one the conversation will be saved under,
         // so the editor can hand it back to `session/load` after a restart.
         let id = SessionId::from(self.mint_conversation_id(cwd).await);
@@ -121,7 +122,9 @@ impl AcpState {
         self.op_tx
             .send(AgentOp::NewSession)
             .await
-            .map_err(|_| "agent channel closed".to_string())
+            .map_err(|_| "agent channel closed".to_string())?;
+        self.forget_session_modes();
+        Ok(())
     }
 
     /// Check a saved session reads and run the agent's session boundary.
@@ -136,7 +139,9 @@ impl AcpState {
             .await
             .map_err(|_| "agent channel closed".to_string())?;
         rx.await
-            .map_err(|_| "agent dropped the reply".to_string())?
+            .map_err(|_| "agent dropped the reply".to_string())??;
+        self.forget_session_modes();
+        Ok(())
     }
 
     /// Ask the agent for its headless command set, merge ACP-local commands,

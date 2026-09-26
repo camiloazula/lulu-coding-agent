@@ -191,8 +191,8 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
     },
     BuiltinCommand {
         name: "permissions",
-        desc: "Show / set permission mode",
-        usage: "default | bypass | cycle",
+        desc: "Show / set this session's permission mode",
+        usage: "default | auto | bypass | cycle [--save]",
         aliases: &[],
         handler: BuiltinHandler::Permissions,
     },

@@ -1,5 +1,89 @@
 use super::*;
 
+/// An event sender whose receiver is gone: for ops that emit nothing the
+/// test looks at.
+fn discard_events() -> mpsc::Sender<AgentEvent> {
+    mpsc::channel(1).0
+}
+
+/// A live-setting change mid-turn is applied at once, never deferred to the
+/// idle boundary like `Slash` or `SetModel`: it writes the session's state,
+/// which the running turn shares, confirms it, and touches no other session.
+#[tokio::test]
+async fn set_session_setting_is_applied_at_once_while_busy() {
+    let mut agent = test_agent_with_capability(Arc::new(
+        capability_permission::PermissionCapability::default(),
+    ));
+    let (event_tx, mut event_rx) = mpsc::channel(4);
+    let running_turn = agent.bundle.session_context("s-1");
+    let (reply, answer) = tokio::sync::oneshot::channel();
+
+    let disposition = agent
+        .handle_busy_op(
+            AgentOp::SetSessionSetting {
+                session_id: "s-1".to_string(),
+                name: "mode".to_string(),
+                value: "BYPASS".to_string(),
+                reply,
+            },
+            &event_tx,
+        )
+        .await;
+
+    assert!(matches!(disposition, BusyDisposition::Handled));
+    assert!(agent.deferred.is_empty(), "never deferred");
+    assert_eq!(answer.await.unwrap(), Ok("bypass".to_string()));
+    assert!(matches!(
+        event_rx.try_recv(),
+        Ok(AgentEvent::SessionSettingChanged { session_id, name, value })
+            if session_id == "s-1" && name == "mode" && value == "bypass"
+    ));
+    assert_eq!(
+        running_turn.session_state.live_setting("mode").as_deref(),
+        Some("bypass"),
+        "the running turn's context sees the change"
+    );
+    assert_eq!(agent.bundle.session_setting("s-1", "mode"), Some("bypass"));
+    assert_eq!(agent.bundle.session_setting("s-2", "mode"), Some("default"));
+}
+
+/// An unknown name or value is rejected with a reason, and nothing changes.
+#[tokio::test]
+async fn set_session_setting_rejects_an_unknown_name_or_value() {
+    let mut agent = test_agent_with_capability(Arc::new(
+        capability_permission::PermissionCapability::default(),
+    ));
+    let (event_tx, mut event_rx) = mpsc::channel(4);
+    for (name, value, reason) in [
+        (
+            "colour",
+            "red",
+            "unknown setting `colour`; known settings: mode",
+        ),
+        (
+            "mode",
+            "yolo",
+            "`yolo` is not a value of `mode`; use one of: default, auto, bypass",
+        ),
+    ] {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        agent
+            .handle_busy_op(
+                AgentOp::SetSessionSetting {
+                    session_id: "s-1".to_string(),
+                    name: name.to_string(),
+                    value: value.to_string(),
+                    reply,
+                },
+                &event_tx,
+            )
+            .await;
+        assert_eq!(answer.await.unwrap(), Err(reason.to_string()));
+    }
+    assert!(event_rx.try_recv().is_err(), "a rejection confirms nothing");
+    assert_eq!(agent.bundle.session_setting("s-1", "mode"), Some("default"));
+}
+
 #[tokio::test]
 async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
     use model::ApprovalDecision;
@@ -89,7 +173,7 @@ async fn refresh_config_is_deferred_while_busy() {
                 session_id: String::new(),
                 cfg: config::Config::default(),
             },
-            "busy",
+            &discard_events(),
         )
         .await;
     assert!(matches!(disp, BusyDisposition::Handled));
@@ -114,7 +198,7 @@ async fn chat_is_deferred_while_busy() {
                 text: "next turn".to_string(),
                 images: Vec::new(),
             },
-            "busy",
+            &discard_events(),
         )
         .await;
     assert!(matches!(disp, BusyDisposition::Handled));
@@ -132,7 +216,7 @@ async fn status_snapshot_is_served_inline_while_busy() {
     let (reply, response) = tokio::sync::oneshot::channel();
 
     let disposition = agent
-        .handle_busy_op(AgentOp::StatusSnapshot { reply }, "busy")
+        .handle_busy_op(AgentOp::StatusSnapshot { reply }, &discard_events())
         .await;
     let report = response.await.expect("status reply stays live");
 
@@ -155,7 +239,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
                 text: "must not run".to_string(),
                 images: Vec::new(),
             },
-            "busy",
+            &discard_events(),
         )
         .await;
     let _ = agent
@@ -164,7 +248,7 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
                 session_id: "old-session".to_string(),
                 reply: load_tx,
             },
-            "busy",
+            &discard_events(),
         )
         .await;
     let _ = agent
@@ -173,11 +257,13 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
                 session_id: String::new(),
                 cfg: config::Config::default(),
             },
-            "busy",
+            &discard_events(),
         )
         .await;
 
-    let disposition = agent.handle_busy_op(AgentOp::NewSession, "busy").await;
+    let disposition = agent
+        .handle_busy_op(AgentOp::NewSession, &discard_events())
+        .await;
 
     assert!(matches!(disposition, BusyDisposition::CancelWork));
     assert!(matches!(agent.deferred.front(), Some(AgentOp::NewSession)));
@@ -208,7 +294,7 @@ async fn reload_config_is_deferred_while_busy() {
                 cfg: config::Config::default(),
                 reply: tx,
             },
-            "busy",
+            &discard_events(),
         )
         .await;
     assert!(matches!(disp, BusyDisposition::Handled));
@@ -238,7 +324,7 @@ async fn set_model_is_deferred_while_busy() {
                 cfg: Some(config::Config::default()),
                 reply: tx,
             },
-            "busy",
+            &discard_events(),
         )
         .await;
 
@@ -277,7 +363,7 @@ async fn conversation_mutations_keep_their_replies_until_idle() {
         },
     ] {
         assert!(matches!(
-            agent.handle_busy_op(op, "busy").await,
+            agent.handle_busy_op(op, &discard_events()).await,
             BusyDisposition::Handled
         ));
     }

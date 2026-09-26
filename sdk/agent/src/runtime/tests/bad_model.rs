@@ -38,7 +38,7 @@ fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<Capabilit
             .capabilities(vec![
                 Arc::new(io) as Arc<dyn Capability>,
                 capability_grounding::register(),
-                Arc::new(PermissionCapability),
+                Arc::new(PermissionCapability::default()),
             ])
             .build()
             .expect("test agent has a model"),
@@ -97,8 +97,8 @@ async fn whitespace_varied_reads_run_once() {
 
 #[tokio::test]
 async fn whitespace_varied_shell_reads_run_once() {
-    let _mode = ModeGuard::lock(Mode::Bypass).await;
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
     let variants = [
         r#"{"command":"cat notes.md"}"#,
         r#"{ "command": "cat notes.md" }"#,
@@ -171,8 +171,8 @@ async fn a_fenced_tool_call_in_text_runs_as_a_real_call() {
 
 #[tokio::test]
 async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
-    let _mode = ModeGuard::lock(Mode::Bypass).await;
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
     let edit = serde_json::json!({
         "path": "notes.md",
         "old_str": "alpha-marker",
@@ -300,7 +300,6 @@ async fn thirty_gathering_calls_end_in_an_answer() {
 /// edit, and must not run out of reads.
 #[tokio::test]
 async fn a_write_restores_the_gathering_budget() {
-    let _mode = ModeGuard::lock(Mode::Bypass).await;
     let budget = GATHERING_BUDGET as usize;
     let files: Vec<(String, String)> = (0..=budget)
         .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
@@ -310,6 +309,7 @@ async fn a_write_restores_the_gathering_budget() {
         .map(|(name, body)| (name.as_str(), body.as_str()))
         .collect();
     let (dir, ctx) = workspace(&refs);
+    set_session_mode(&ctx, Mode::Bypass);
     let mut turns: Vec<_> = (0..budget)
         .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
         .collect();

@@ -5,8 +5,8 @@ use crate::{
     system_prompt::effective_system_prompt,
 };
 use capabilities_core::{
-    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, Registry,
-    SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
+    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
+    Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
 };
 use config::Config;
 use model::ModelRef;
@@ -140,6 +140,57 @@ impl AgentBundle {
     #[must_use]
     pub fn session_states(&self) -> SessionStates {
         self.session_states.clone()
+    }
+
+    /// Every live setting the loaded capabilities declare (see
+    /// [`CapabilitySet::live_settings`]).
+    #[must_use]
+    pub fn live_settings(&self) -> Vec<LiveSetting> {
+        self.runner.capability_set().live_settings()
+    }
+
+    /// Set `session_id`'s live setting `name` to `value`, in the state a
+    /// running turn of that session shares, so its next read sees it. The
+    /// config is not touched. Returns the value's canonical spelling, or why
+    /// the name or the value is not accepted.
+    pub fn set_session_setting(
+        &self,
+        session_id: &str,
+        name: &str,
+        value: &str,
+    ) -> Result<&'static str, String> {
+        let settings = self.live_settings();
+        let Some(setting) = settings.iter().find(|setting| setting.name == name) else {
+            let known: Vec<&str> = settings.iter().map(|setting| setting.name).collect();
+            return Err(format!(
+                "unknown setting `{name}`; known settings: {}",
+                if known.is_empty() {
+                    "none".to_string()
+                } else {
+                    known.join(", ")
+                }
+            ));
+        };
+        let Some(canonical) = setting.canonical(value) else {
+            return Err(format!(
+                "`{value}` is not a value of `{name}`; use one of: {}",
+                setting.values.join(", ")
+            ));
+        };
+        self.session_states
+            .get(session_id)
+            .set_live_setting(name, canonical);
+        Ok(canonical)
+    }
+
+    /// The value `session_id` holds for the live setting `name`: its own
+    /// choice, else the default. `None` when no capability declares `name`.
+    #[must_use]
+    pub fn session_setting(&self, session_id: &str, name: &str) -> Option<&'static str> {
+        self.live_settings()
+            .into_iter()
+            .find(|setting| setting.name == name)
+            .map(|setting| setting.current(&self.session_states.get(session_id)))
     }
 
     /// The capability context for work in `session_id`, derived from the id

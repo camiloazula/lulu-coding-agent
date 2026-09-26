@@ -20,6 +20,8 @@ use super::{
 #[derive(Debug)]
 pub(crate) struct PermissionsPanel {
     idx: usize,
+    /// The session's mode when the picker opened, marked `●`.
+    current: Mode,
 }
 
 /// The one-line blurb for a mode (presentation copy only — spelling and order
@@ -38,12 +40,12 @@ impl PermissionsPanel {
     pub(crate) fn new(current_mode: &str) -> Self {
         let current = Mode::from_config_str(current_mode);
         let idx = Mode::ALL.iter().position(|m| *m == current).unwrap_or(0);
-        Self { idx }
+        Self { idx, current }
     }
 
     pub(crate) fn render(&self, frame: &mut Frame, area: Rect, _cfg: &Config) {
         let (b, f) = split_panel(area);
-        let current_mode = capability_permission::get_mode();
+        let current_mode = self.current;
 
         let n = Mode::ALL.len();
         let sel = self.idx.min(n - 1);
@@ -72,7 +74,12 @@ impl PermissionsPanel {
         render_hints(
             frame,
             f,
-            &[("↑↓", "navigate"), ("↵/space", "select"), ("esc", "close")],
+            &[
+                ("↑↓", "navigate"),
+                ("↵/space", "this session"),
+                ("s", "save as default"),
+                ("esc", "close"),
+            ],
         );
     }
 
@@ -80,13 +87,17 @@ impl PermissionsPanel {
         if handle_arrow_navigation(key, &mut self.idx, Mode::ALL.len()) {
             return PanelAction::None;
         }
-        if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) {
-            let mode = Mode::ALL[self.idx];
-            // Signal the App to apply it through the one authoritative path
-            // (`apply_permission_mode`), which updates runtime + config
-            // together. Doing set_mode/persist here would split those writes.
-            return PanelAction::SetPermissionMode(mode.as_str().to_string());
+        // Enter picks the mode for this session; `s` also saves it as the
+        // configured default. The App applies either through the one path
+        // that asks the agent; the panel never touches state itself.
+        let save = match key.code {
+            KeyCode::Enter | KeyCode::Char(' ') => false,
+            KeyCode::Char('s' | 'S') => true,
+            _ => return PanelAction::None,
+        };
+        PanelAction::SetPermissionMode {
+            mode: Mode::ALL[self.idx],
+            save,
         }
-        PanelAction::None
     }
 }

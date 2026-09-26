@@ -4,9 +4,9 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use super::{
-    get_mode, mpsc, on_receive_dispatch, on_receive_notification, on_receive_request, util,
-    AcpState, Agent, AgentCapabilities, AgentEvent, AgentOp, CancelNotification, Client, Config,
-    ConnectionTo, ContentBlock, ContentChunk, Dispatch, Error, Implementation, InitializeRequest,
+    mpsc, on_receive_dispatch, on_receive_notification, on_receive_request, util, AcpState, Agent,
+    AgentCapabilities, AgentEvent, AgentOp, CancelNotification, Client, Config, ConnectionTo,
+    ContentBlock, ContentChunk, Dispatch, Error, Implementation, InitializeRequest,
     InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoadSessionRequest,
     LoadSessionResponse, Mode, NewSessionRequest, NewSessionResponse, PromptCapabilities,
     PromptRequest, PromptResponse, ProtocolVersion, Result, SessionCapabilities,
@@ -60,10 +60,10 @@ pub(super) fn mode_label(mode: Mode) -> (&'static str, &'static str) {
 /// lulu's permission modes as an ACP `SessionModeState` — an editor without
 /// config options renders these and drives `session/set_mode`. Editors that
 /// take config options get the same modes as the `mode` option instead (Zed
-/// shows only config options once an agent provides any). The current mode
-/// is the process-global one the agent's permission gate reads, so a change
-/// takes effect on the very next tool call with no rebuild.
-fn permission_mode_state() -> SessionModeState {
+/// shows only config options once an agent provides any). `current` is the
+/// session's own mode; a change reaches the agent's permission gate on the
+/// very next tool call, for that session only, with no rebuild.
+fn permission_mode_state(current: Mode) -> SessionModeState {
     let available = Mode::ALL
         .into_iter()
         .map(|mode| {
@@ -71,7 +71,7 @@ fn permission_mode_state() -> SessionModeState {
             SessionMode::new(mode.as_str(), name).description(description.to_string())
         })
         .collect();
-    SessionModeState::new(get_mode().as_str(), available)
+    SessionModeState::new(current.as_str(), available)
 }
 
 /// Run the ACP agent loop over stdio until the client disconnects. `op_tx` /
@@ -129,10 +129,11 @@ pub(crate) async fn serve_on(
         .on_receive_request(
             async move |req: NewSessionRequest, responder, cx: ConnectionTo<Client>| {
                 let (id, commands) = s_new.new_session(&req.cwd).await;
+                let conversation = id.0.to_string();
                 responder.respond(
                     NewSessionResponse::new(id.clone())
-                        .modes(permission_mode_state())
-                        .config_options(s_new.config_options()),
+                        .modes(permission_mode_state(s_new.session_mode(&conversation)))
+                        .config_options(s_new.config_options(&conversation)),
                 )?;
                 s_new.activate_session(id.clone(), req.cwd, cx.clone());
                 s_new.advertise_commands(&cx, &id, commands)
@@ -188,8 +189,8 @@ pub(crate) async fn serve_on(
                     state.refresh_live_models().await;
                     responder.respond(
                         LoadSessionResponse::new()
-                            .modes(permission_mode_state())
-                            .config_options(state.config_options()),
+                            .modes(permission_mode_state(state.session_mode(&id)))
+                            .config_options(state.config_options(&id)),
                     )
                 })
             },
@@ -220,11 +221,12 @@ pub(crate) async fn serve_on(
         )
         .on_receive_request(
             async move |req: SetSessionModeRequest, responder, cx: ConnectionTo<Client>| {
-                // Keep the dispatch loop free while this update waits behind a
-                // concurrent settings transaction. Permission replies and
-                // session/cancel must remain routable throughout.
+                // Keep the dispatch loop free while the agent confirms the
+                // change. It applies mid-turn, so this waits for no prompt:
+                // permission replies and session/cancel stay routable.
                 let state = s_mode.clone();
                 let requested = req.mode_id.0.to_string();
+                let conversation = state.conversation_for(&req.session_id);
                 cx.spawn(async move {
                     let Some(mode) = Mode::parse(&requested) else {
                         return responder.respond_with_error(
@@ -232,7 +234,9 @@ pub(crate) async fn serve_on(
                                 .data(format!("unknown permission mode `{requested}`")),
                         );
                     };
-                    state.apply_permission_mode(mode).await;
+                    if let Err(error) = state.apply_permission_mode(&conversation, mode).await {
+                        return responder.respond_with_error(util::internal_error(error));
+                    }
                     responder.respond(SetSessionModeResponse::default())
                 })
             },
@@ -249,19 +253,31 @@ pub(crate) async fn serve_on(
                 let config_id = req.config_id.0.to_string();
                 let state = s_config.clone();
                 let config_cx = cx.clone();
+                let conversation = state.conversation_for(&session_id);
                 // Waiting for the prompt boundary inside an `on_*` handler
                 // blocks ACP's single dispatch loop. Spawn the transaction so
                 // permission responses and cancellation remain live.
                 cx.spawn(async move {
-                    let _prompt = state.prompt.lock().await;
-                    if let Err(error) = state.set_config_option(&config_id, value).await {
+                    // The mode applies mid-turn, like `session/set_mode`;
+                    // every other option waits for the prompt boundary.
+                    let _prompt = if config_id == "mode" {
+                        None
+                    } else {
+                        Some(state.prompt.lock().await)
+                    };
+                    if let Err(error) = state
+                        .set_config_option(&conversation, &config_id, value)
+                        .await
+                    {
                         return responder.respond_with_error(error);
                     }
                     let commands = state.refresh_commands().await;
                     state.advertise_commands(&config_cx, &session_id, commands)?;
                     // Reply with refreshed options so a model change also swaps
                     // the reasoning-effort choices to the new provider.
-                    responder.respond(SetSessionConfigOptionResponse::new(state.config_options()))
+                    responder.respond(SetSessionConfigOptionResponse::new(
+                        state.config_options(&conversation),
+                    ))
                 })
             },
             on_receive_request!(),

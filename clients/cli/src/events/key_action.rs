@@ -62,17 +62,11 @@ pub(crate) async fn dispatch_key_action(
             }
         }
         KeyAction::CyclePermissions => {
-            if let Some(label) = app.config_change_blocker() {
-                command_output(
-                    app,
-                    "permissions",
-                    Some("cycle"),
-                    CommandResultTone::Warning,
-                    format!("Still waiting for {label}; cannot change permissions yet."),
-                );
-            } else {
-                app.cycle_permission_mode();
-            }
+            // Session-only and applied at once, even mid-turn: nothing to
+            // wait for. The status bar shows the mode once the agent
+            // confirms it, as it did before; no transcript row per press.
+            let next = app.permission_mode().next();
+            app.request_permission_mode(op_tx, next).await;
         }
         KeyAction::Submit(text) => {
             // TUI-native slash actions and attachment-free `!cmd` escapes run
@@ -209,10 +203,10 @@ async fn dispatch_panel_action(
             app.panel = crate::panels::ActivePanel::None;
             crate::slash::permissions::thinking(app, &level);
         }
-        PanelAction::SetPermissionMode(mode) => {
-            // Picking a mode in the panel IS `/permissions <mode>`.
+        PanelAction::SetPermissionMode { mode, save } => {
+            // Picking a mode in the panel IS `/permissions <mode> [--save]`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::permissions(app, &mode);
+            crate::slash::permissions::set_permission_mode(app, op_tx, mode, save).await;
         }
         PanelAction::SetProfile(profile) => {
             app.panel = crate::panels::ActivePanel::None;
@@ -413,8 +407,9 @@ mod tests {
     #[tokio::test]
     async fn selecting_a_permission_mode_renders_like_the_typed_command() {
         let mut app = app();
+        app.session_id = Some("s-1".to_string());
         app.panel = ActivePanel::Permissions(PermissionsPanel::new("default"));
-        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
@@ -423,17 +418,22 @@ mod tests {
             &op_tx,
             &local_tx,
             &pending_tx,
-            PanelAction::SetPermissionMode("auto".to_string()),
+            PanelAction::SetPermissionMode {
+                mode: capability_permission::Mode::Auto,
+                save: false,
+            },
         )
         .await;
 
         assert!(!app.panel.is_open());
-        // The live mode is a process-wide static shared by every test in this
-        // binary, so check the per-app persisted config, not the global.
-        assert_eq!(
-            app.settings.config.permission_mode().as_deref(),
-            Some("auto")
-        );
+        // The session's mode goes to the agent; the config is untouched.
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
+                if session_id == "s-1" && name == "mode" && value == "auto"
+        ));
+        assert!(op_rx.try_recv().is_err(), "no config reload");
+        assert!(app.settings.config.permission_mode().is_none());
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
             [TurnBlock::ToolCall {
@@ -446,6 +446,46 @@ mod tests {
                 && args["value"].is_string()
                 && result.contains("Permission mode: ")
         ));
+    }
+
+    /// `s` in the picker is the explicit save: the session switches, the
+    /// config gets the new default, and the agent is handed that config.
+    #[tokio::test]
+    async fn saving_a_permission_mode_from_the_picker_writes_the_default() {
+        let mut app = app();
+        app.session_id = Some("s-1".to_string());
+        let mut panel = PermissionsPanel::new("default");
+        let mut cfg = app.settings.config.clone();
+        let down = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Down);
+        let save = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('s'));
+        let _ = panel.handle_key(down, &mut cfg);
+        let action = panel.handle_key(save, &mut cfg);
+        assert!(matches!(
+            action,
+            PanelAction::SetPermissionMode {
+                mode: capability_permission::Mode::Auto,
+                save: true
+            }
+        ));
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, action).await;
+
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::SetSessionSetting { value, .. }) if value == "auto"
+        ));
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::RefreshConfig { cfg, .. })
+                if cfg.permission_mode().as_deref() == Some("auto")
+        ));
+        assert_eq!(
+            app.settings.global_config.permission_mode().as_deref(),
+            Some("auto")
+        );
     }
 
     #[tokio::test]

@@ -10,6 +10,7 @@ mod defaults;
 pub mod history;
 mod history_maintenance;
 mod hooks;
+mod live_setting;
 pub mod memory;
 pub mod process;
 mod registry;
@@ -37,6 +38,7 @@ pub use history_maintenance::{
 pub use hooks::{
     DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER,
 };
+pub use live_setting::LiveSetting;
 pub use memory::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
 pub use registry::{
     capability_statuses, capability_statuses_from, capability_statuses_with_registry,

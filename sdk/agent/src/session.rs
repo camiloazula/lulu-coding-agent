@@ -617,6 +617,16 @@ impl Agent {
                     self.route_approval(approval_id, allow);
                 }
 
+                AgentOp::SetSessionSetting {
+                    session_id,
+                    name,
+                    value,
+                    reply,
+                } => {
+                    self.set_session_setting(&session_id, &name, &value, reply, &event_tx)
+                        .await;
+                }
+
                 AgentOp::ModelMetadataReady {
                     generation,
                     session_id,

@@ -717,6 +717,10 @@ async fn run_one_shot_to(
             Some(agent::AgentEvent::TurnIdle) if output_done => {
                 break Ok(());
             }
+            // A live setting (the permission mode) changed mid-turn. One-shot
+            // never asks for one and has no status line: not answer text, so
+            // it stays off stdout and the segment in progress is kept whole.
+            Some(agent::AgentEvent::SessionSettingChanged { .. }) => {}
             // One-shot is non-interactive: there is no user at a prompt to
             // answer an approval, so answer it DENY immediately. Ignoring the
             // request (the previous behavior, via the catch-all arm) left the
@@ -989,6 +993,48 @@ mod cli_tests {
         );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    /// A setting change mid-turn is not answer text: stdout carries only the
+    /// answer, whole, and nothing is reported.
+    #[tokio::test]
+    async fn one_shot_keeps_a_setting_change_off_stdout() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "ans".to_string(),
+            },
+            AgentEvent::SessionSettingChanged {
+                session_id: "s-1".to_string(),
+                name: "mode".to_string(),
+                value: "bypass".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "wer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            "s-1".to_string(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a setting change is not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
+        assert!(err.is_empty());
     }
 
     #[tokio::test]

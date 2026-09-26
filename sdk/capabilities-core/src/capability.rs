@@ -1,8 +1,9 @@
 //! Capability contract and metadata validation.
 
 use crate::{
-    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, OutputVerdict,
-    RequestEdit, SessionMemory, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
+    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
+    OutputVerdict, RequestEdit, SessionMemory, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow,
+    ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -253,6 +254,7 @@ impl CapabilitySetting {
 /// | [`slash_commands`](Self::slash_commands), [`dynamic_slash_commands`](Self::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
 /// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
 /// | [`status_rows`](Self::status_rows) | registration | concatenated into one `/status` section | no rows |
+/// | [`live_settings`](Self::live_settings) | registration | concatenated; the first declaration of a name owns it | no settings |
 #[async_trait]
 pub trait Capability: Send + Sync + 'static {
     fn name(&self) -> &str;
@@ -514,6 +516,15 @@ pub trait Capability: Send + Sync + 'static {
     /// sensitivity rules from drifting between ACP and the TUI.
     fn settings(&self) -> &'static [CapabilitySetting] {
         &[]
+    }
+
+    /// The live settings this capability owns: values a user changes during
+    /// a session, per session, read back from
+    /// [`CapabilityContext::session_state`] (see [`LiveSetting`]). Each
+    /// default comes from the config applied in [`Capability::configure`].
+    /// Default: none.
+    fn live_settings(&self) -> Vec<LiveSetting> {
+        Vec::new()
     }
 
     /// This capability's own config keys + default values, materialized into

@@ -1122,4 +1122,5 @@ impl Drop for WorkspaceGuard {
 
 mod busy;
 mod compaction;
+mod live_settings;
 mod turns;

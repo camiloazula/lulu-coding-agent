@@ -43,11 +43,12 @@ use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
     AgentCapabilities, AvailableCommand, AvailableCommandInput, AvailableCommandsUpdate,
-    CancelNotification, Content, ContentBlock, ContentChunk, CreateTerminalRequest, Implementation,
-    InitializeRequest, InitializeResponse, KillTerminalRequest, ListSessionsRequest,
-    ListSessionsResponse, LoadSessionRequest, LoadSessionResponse, NewSessionRequest,
-    NewSessionResponse, PermissionOption, PermissionOptionKind, PromptCapabilities, PromptRequest,
-    PromptResponse, ReleaseTerminalRequest, RequestPermissionOutcome, RequestPermissionRequest,
+    CancelNotification, ConfigOptionUpdate, Content, ContentBlock, ContentChunk,
+    CreateTerminalRequest, CurrentModeUpdate, Implementation, InitializeRequest,
+    InitializeResponse, KillTerminalRequest, ListSessionsRequest, ListSessionsResponse,
+    LoadSessionRequest, LoadSessionResponse, NewSessionRequest, NewSessionResponse,
+    PermissionOption, PermissionOptionKind, PromptCapabilities, PromptRequest, PromptResponse,
+    ReleaseTerminalRequest, RequestPermissionOutcome, RequestPermissionRequest,
     SessionCapabilities, SessionConfigOption, SessionConfigOptionCategory,
     SessionConfigOptionValue, SessionConfigSelectOption, SessionId, SessionInfo,
     SessionListCapabilities, SessionMode, SessionModeState, SessionNotification, SessionUpdate,
@@ -64,16 +65,20 @@ use agent_client_protocol::{
 
 use agent::{AgentErrorSource, AgentEvent, AgentOp, SlashCommandSpec};
 use capabilities_core::SlashOutcome;
-use capability_permission::{get_mode, set_mode, Mode};
+use capability_permission::Mode;
 use config::Config;
 use model::{ModelRef, Provider};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex as StdMutex;
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 /// Same hard cap as the TUI's `!cmd` shell escape, so a runaway editor command
 /// cannot keep an ACP prompt task alive forever.
 const LOCAL_SHELL_TIMEOUT: Duration = Duration::from_mins(2);
+
+/// The permission mode each session chose, keyed by conversation id; shared
+/// with the event router.
+type SessionModes = Arc<StdMutex<HashMap<String, Mode>>>;
 
 #[derive(Clone)]
 struct ActiveSession {
@@ -99,8 +104,9 @@ struct AcpState {
     prompt: Mutex<()>,
     /// Serialize settings transactions that rebuild the bundle or update a
     /// process-global capability knob. This is separate from `prompt`: mode
-    /// changes are allowed during a turn, while model/profile/thinking changes
-    /// wait for the prompt boundary.
+    /// changes (a per-session live setting, no rebuild) are allowed during a
+    /// turn and take neither lock, while model/profile/thinking changes wait
+    /// for the prompt boundary.
     settings: Mutex<()>,
     /// Turn events forwarded by the continuous agent router. A prompt locks
     /// this receiver for its full model turn; state-only events never enter it.
@@ -139,6 +145,12 @@ struct AcpState {
     /// The writable user-global config. ACP settings persist here without
     /// leaking project-local overlays into `~/.lulu/config.yaml`.
     global_config: StdMutex<Config>,
+    /// The permission mode each session chose, by conversation id: what
+    /// the agent confirmed (its reply, and `SessionSettingChanged` through
+    /// the event router). A session missing here runs at the configured
+    /// default. Emptied at every session boundary ACP asks the agent for,
+    /// since the agent drops every session's settings there too.
+    modes: SessionModes,
 }
 
 impl AcpState {
@@ -152,6 +164,7 @@ impl AcpState {
     ) -> Arc<Self> {
         let commands = Arc::new(StdMutex::new(Vec::new()));
         let active_session = Arc::new(StdMutex::new(None));
+        let modes = SessionModes::default();
         let (turn_tx, turn_rx) = mpsc::channel(1_024);
         let state = Arc::new(Self {
             op_tx,
@@ -168,12 +181,14 @@ impl AcpState {
             memory,
             config: StdMutex::new((*config).clone()),
             global_config: StdMutex::new((*global_config).clone()),
+            modes: modes.clone(),
         });
         tokio::spawn(route_agent_events(
             event_rx,
             turn_tx,
             commands,
             active_session,
+            modes,
         ));
         state
     }

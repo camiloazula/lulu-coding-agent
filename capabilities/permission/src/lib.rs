@@ -35,19 +35,51 @@ mod config_access;
 mod modes;
 
 pub use config_access::PermissionConfigExt;
-pub use modes::{get_mode, set_mode, Mode};
+pub use modes::Mode;
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolGate};
+use capabilities_core::{Capability, CapabilityContext, CapabilityKind, LiveSetting, ToolGate};
 use model::{ApprovalDecision, Decision};
 use serde_json::Value;
 
-/// The approval-gate capability. Stateless: the posture lives in the
-/// process-global [`Mode`] and the interactive channel arrives per-call on the
-/// context.
-pub struct PermissionCapability;
+/// The name of the permission mode's live setting.
+pub const MODE_SETTING: &str = "mode";
+
+/// The approval-gate capability. It keeps only the configured default mode;
+/// each session's own mode is a live setting in its `SessionState`, and the
+/// interactive channel arrives per call on the context.
+#[derive(Default)]
+pub struct PermissionCapability {
+    default_mode: RwLock<Mode>,
+}
+
+impl PermissionCapability {
+    /// The mode a session starts in: the one the last applied config names.
+    #[must_use]
+    pub fn default_mode(&self) -> Mode {
+        *self
+            .default_mode
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The mode `ctx`'s session runs in right now. A turn reads it on every
+    /// tool call, so a change mid-turn applies from the next call.
+    #[must_use]
+    pub fn mode(&self, ctx: &CapabilityContext) -> Mode {
+        Mode::from_config_str(self.mode_setting().current(&ctx.session_state))
+    }
+
+    fn mode_setting(&self) -> LiveSetting {
+        LiveSetting {
+            name: MODE_SETTING,
+            values: Mode::ALL.into_iter().map(Mode::as_str).collect(),
+            default: self.default_mode().as_str(),
+        }
+    }
+}
 
 #[async_trait]
 impl Capability for PermissionCapability {
@@ -69,10 +101,13 @@ impl Capability for PermissionCapability {
         true
     }
 
+    /// Seed the default mode from config. A session that chose its own mode
+    /// keeps it; the others follow the new default.
     fn configure(&self, cfg: &config::Config) {
-        if let Some(mode) = cfg.permission_mode() {
-            set_mode(Mode::from_config_str(&mode));
-        }
+        *self
+            .default_mode
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = cfg.default_permission_mode();
     }
 
     /// Default config: the starting permission mode. Materialized into
@@ -80,10 +115,14 @@ impl Capability for PermissionCapability {
     fn default_config(&self) -> serde_json::Map<String, Value> {
         let mut m = serde_json::Map::new();
         m.insert(
-            "mode".to_string(),
+            MODE_SETTING.to_string(),
             Value::String(Mode::Default.as_str().to_string()),
         );
         m
+    }
+
+    fn live_settings(&self) -> Vec<LiveSetting> {
+        vec![self.mode_setting()]
     }
 
     async fn before_tool_interactive(
@@ -104,7 +143,7 @@ impl Capability for PermissionCapability {
         if read_only {
             return ToolGate::Allow;
         }
-        match get_mode() {
+        match self.mode(ctx) {
             // YOLO: every writable tool runs without asking.
             Mode::Bypass => ToolGate::Allow,
             // Ask the user via the interactive channel on the context. The
@@ -145,23 +184,15 @@ async fn ask_user(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> Too
 /// Build the permission capability for the registry.
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {
-    Arc::new(PermissionCapability)
+    Arc::new(PermissionCapability::default())
 }
 
 #[cfg(test)]
-// MODE_LOCK is intentionally held across `.await` to serialise tests that
-// mutate the process-global permission mode.
-#[allow(clippy::await_holding_lock)]
 mod tests {
     use super::*;
     use capabilities_core::DeniedApproval;
     use model::ApprovalProvider;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Mutex, PoisonError};
-
-    /// These tests mutate the process-global permission mode, so they must not
-    /// interleave. Each acquires this lock for its full duration.
-    static MODE_LOCK: Mutex<()> = Mutex::new(());
 
     /// A context whose approval channel records how many times it was asked and
     /// always allows — lets us assert whether a call reached the prompt path.
@@ -183,29 +214,77 @@ mod tests {
         ctx
     }
 
+    /// Put `ctx`'s session in `mode`, as `SetSessionSetting` does.
+    fn in_mode(ctx: &CapabilityContext, mode: Mode) {
+        ctx.session_state
+            .set_live_setting(MODE_SETTING, mode.as_str());
+    }
+
     #[test]
-    fn configure_seeds_mode_from_config() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        set_mode(Mode::Default);
+    fn configure_seeds_the_default_mode_and_a_chosen_mode_wins() {
         let mut cfg = config::Config::default();
         cfg.set_permission_mode("bypass");
         assert_eq!(cfg.permission_mode().as_deref(), Some("bypass"));
+        let permission = PermissionCapability::default();
+        let (fresh, chosen) = (CapabilityContext::detached(), CapabilityContext::detached());
+        in_mode(&chosen, Mode::Auto);
 
-        PermissionCapability.configure(&cfg);
+        permission.configure(&cfg);
 
-        assert_eq!(get_mode(), Mode::Bypass);
-        set_mode(Mode::Default);
+        assert_eq!(permission.default_mode(), Mode::Bypass);
+        assert_eq!(
+            permission.mode(&fresh),
+            Mode::Bypass,
+            "no choice: the default"
+        );
+        assert_eq!(
+            permission.mode(&chosen),
+            Mode::Auto,
+            "a session's choice stays"
+        );
+        let declared = permission.live_settings();
+        assert_eq!(declared.len(), 1);
+        assert_eq!(declared[0].name, MODE_SETTING);
+        assert_eq!(declared[0].default, "bypass");
+        assert_eq!(declared[0].values, ["default", "auto", "bypass"]);
+    }
+
+    /// Two sessions of one capability keep their own mode: one in `bypass`
+    /// runs a write, the other still asks.
+    #[tokio::test]
+    async fn two_sessions_keep_their_own_mode() {
+        let permission = PermissionCapability::default();
+        let (bypass_asked, default_asked) =
+            (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let bypassed = ctx_with(Arc::new(CountingApproval {
+            calls: bypass_asked.clone(),
+        }));
+        let asking = ctx_with(Arc::new(CountingApproval {
+            calls: default_asked.clone(),
+        }));
+        in_mode(&bypassed, Mode::Bypass);
+        for ctx in [&bypassed, &asking] {
+            let gate = permission
+                .before_tool_interactive(ctx, "write", false, &mut serde_json::json!({}))
+                .await;
+            assert!(matches!(gate, ToolGate::Allow));
+        }
+        assert_eq!(bypass_asked.load(Ordering::SeqCst), 0, "bypass never asks");
+        assert_eq!(
+            default_asked.load(Ordering::SeqCst),
+            1,
+            "the other still asks"
+        );
     }
 
     #[tokio::test]
     async fn read_only_tool_never_asks() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let calls = Arc::new(AtomicUsize::new(0));
         let ctx = ctx_with(Arc::new(CountingApproval {
             calls: calls.clone(),
         }));
-        set_mode(Mode::Default);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Default);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "read", true, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Allow));
@@ -214,13 +293,12 @@ mod tests {
 
     #[tokio::test]
     async fn writable_tool_asks_in_default() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let calls = Arc::new(AtomicUsize::new(0));
         let ctx = ctx_with(Arc::new(CountingApproval {
             calls: calls.clone(),
         }));
-        set_mode(Mode::Default);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Default);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(
                 &ctx,
                 "bash",
@@ -234,13 +312,12 @@ mod tests {
 
     #[tokio::test]
     async fn writable_tool_auto_allows_in_bypass() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let calls = Arc::new(AtomicUsize::new(0));
         let ctx = ctx_with(Arc::new(CountingApproval {
             calls: calls.clone(),
         }));
-        set_mode(Mode::Bypass);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Bypass);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(
                 &ctx,
                 "bash",
@@ -250,7 +327,6 @@ mod tests {
             .await;
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
-        set_mode(Mode::Default);
     }
 
     /// A model that always answers with a fixed reply — the classifier stub.
@@ -314,12 +390,11 @@ mod tests {
 
     #[tokio::test]
     async fn auto_mode_allows_without_asking_when_the_classifier_says_allow() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let approvals = Arc::new(AtomicUsize::new(0));
         let classifier = Arc::new(AtomicUsize::new(0));
         let ctx = auto_ctx("ALLOW", approvals.clone(), classifier.clone());
-        set_mode(Mode::Auto);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Auto);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(
                 &ctx,
                 "edit",
@@ -330,12 +405,10 @@ mod tests {
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(classifier.load(Ordering::SeqCst), 1, "one classifier call");
         assert_eq!(approvals.load(Ordering::SeqCst), 0, "and no user prompt");
-        set_mode(Mode::Default);
     }
 
     #[tokio::test]
     async fn auto_mode_falls_back_to_asking_on_ask_or_garbage() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         for reply in ["ASK", "definitely maybe", ""] {
             let approvals = Arc::new(AtomicUsize::new(0));
             let classifier = Arc::new(AtomicUsize::new(0));
@@ -347,8 +420,8 @@ mod tests {
                 reply: Box::leak(reply.to_string().into_boxed_str()),
                 calls: classifier.clone(),
             }));
-            set_mode(Mode::Auto);
-            let gate = PermissionCapability
+            in_mode(&ctx, Mode::Auto);
+            let gate = PermissionCapability::default()
                 .before_tool_interactive(
                     &ctx,
                     "bash",
@@ -364,57 +437,51 @@ mod tests {
                 "user was asked: {reply:?}"
             );
         }
-        set_mode(Mode::Default);
     }
 
     /// Read-only tools skip the classifier entirely — auto mode adds latency
     /// only to writable calls.
     #[tokio::test]
     async fn auto_mode_never_classifies_read_only_tools() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let approvals = Arc::new(AtomicUsize::new(0));
         let classifier = Arc::new(AtomicUsize::new(0));
         let ctx = auto_ctx("ASK", approvals.clone(), classifier.clone());
-        set_mode(Mode::Auto);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Auto);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "read", true, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(classifier.load(Ordering::SeqCst), 0);
         assert_eq!(approvals.load(Ordering::SeqCst), 0);
-        set_mode(Mode::Default);
     }
 
     /// No model on the context (detached / dry-run) → the ask path, exactly as
     /// `Default` would behave. Never an unprompted allow.
     #[tokio::test]
     async fn auto_mode_without_a_model_asks() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let approvals = Arc::new(AtomicUsize::new(0));
         let ctx = ctx_with(Arc::new(CountingApproval {
             calls: approvals.clone(),
         }));
-        set_mode(Mode::Auto);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Auto);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(approvals.load(Ordering::SeqCst), 1);
-        set_mode(Mode::Default);
     }
 
     /// A hanging classifier is bounded by the timeout and degrades to asking.
     /// Uses a paused tokio clock so the 20s ceiling elapses instantly.
     #[tokio::test(start_paused = true)]
     async fn auto_mode_times_out_a_stalled_classifier_and_asks() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let approvals = Arc::new(AtomicUsize::new(0));
         let mut ctx = ctx_with(Arc::new(CountingApproval {
             calls: approvals.clone(),
         }));
         ctx.model = Some(Arc::new(HangingModel));
-        set_mode(Mode::Auto);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Auto);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Allow));
@@ -423,16 +490,14 @@ mod tests {
             1,
             "timeout must fall back to the prompt"
         );
-        set_mode(Mode::Default);
     }
 
     #[tokio::test]
     async fn writable_without_handler_defers() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         // The detached context's approval channel defers: nobody can be asked.
         let ctx = CapabilityContext::detached();
-        set_mode(Mode::Default);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Default);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Defer));
@@ -440,10 +505,9 @@ mod tests {
 
     #[tokio::test]
     async fn writable_with_a_deny_all_handler_denies() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let ctx = ctx_with(Arc::new(DeniedApproval));
-        set_mode(Mode::Default);
-        let gate = PermissionCapability
+        in_mode(&ctx, Mode::Default);
+        let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Deny(_)));
@@ -451,12 +515,11 @@ mod tests {
 
     #[tokio::test]
     async fn an_approve_decision_allows_without_asking() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let asked = Arc::new(AtomicUsize::new(0));
         let mut ctx = ctx_with(Arc::new(CountingApproval {
             calls: asked.clone(),
         }));
-        set_mode(Mode::Default);
+        in_mode(&ctx, Mode::Default);
         for decision in [
             Decision::Approve,
             Decision::ApproveWith {
@@ -464,7 +527,7 @@ mod tests {
             },
         ] {
             ctx.call_decision = Some(decision);
-            let gate = PermissionCapability
+            let gate = PermissionCapability::default()
                 .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
                 .await;
             assert!(matches!(gate, ToolGate::Allow));
@@ -474,14 +537,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_deny_decision_wins_over_bypass_and_read_only() {
-        let _guard = MODE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut ctx = CapabilityContext::detached();
         ctx.call_decision = Some(Decision::Deny {
             reason: "not that file".into(),
         });
-        set_mode(Mode::Bypass);
+        in_mode(&ctx, Mode::Bypass);
         for read_only in [false, true] {
-            let gate = PermissionCapability
+            let gate = PermissionCapability::default()
                 .before_tool_interactive(&ctx, "bash", read_only, &mut serde_json::json!({}))
                 .await;
             assert!(
@@ -489,6 +551,5 @@ mod tests {
                 "read_only={read_only}"
             );
         }
-        set_mode(Mode::Default);
     }
 }

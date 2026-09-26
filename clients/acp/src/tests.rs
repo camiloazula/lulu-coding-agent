@@ -221,15 +221,15 @@ async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
     );
 
     assert!(state
-        .set_config_option("model", "openai:".to_string())
+        .set_config_option("", "model", "openai:".to_string())
         .await
         .is_err());
     assert!(state
-        .set_config_option("profile", "not-a-profile".to_string())
+        .set_config_option("", "profile", "not-a-profile".to_string())
         .await
         .is_err());
     assert!(state
-        .set_config_option("unknown", "value".to_string())
+        .set_config_option("", "unknown", "value".to_string())
         .await
         .is_err());
     assert!(matches!(
@@ -252,11 +252,11 @@ async fn unset_model_hides_and_rejects_reasoning_effort() {
     );
 
     assert!(state
-        .config_options()
+        .config_options("")
         .iter()
         .all(|option| option.id.0.as_ref() != "effort"));
     assert!(state
-        .set_config_option("effort", "low".to_string())
+        .set_config_option("", "effort", "low".to_string())
         .await
         .is_err());
     assert!(matches!(
@@ -289,7 +289,7 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
     );
 
     let option = state
-        .config_options()
+        .config_options("")
         .into_iter()
         .find(|option| option.id.0.as_ref() == "model")
         .expect("multiple configured models advertise a selector");
@@ -336,7 +336,7 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
     );
 
     let option = state
-        .config_options()
+        .config_options("")
         .into_iter()
         .find(|option| option.id.0.as_ref() == "model")
         .expect("an unset model must expose its sole configured choice");
@@ -389,10 +389,11 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .await
         .starts_with("⚠ Model switch failed"));
 
-    assert!(!state.permissions_command("").await.starts_with('⚠'));
+    assert!(!state.permissions_command("", "").await.0.starts_with('⚠'));
     assert!(state
-        .permissions_command("unsafe")
+        .permissions_command("", "unsafe")
         .await
+        .0
         .starts_with("⚠ Unknown permission mode"));
 
     assert!(state
@@ -425,6 +426,64 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .starts_with("⚠ Unknown session subcommand"));
 }
 
+/// A mode change lasts for its session: the agent is told, no config is
+/// written, another session keeps the configured default, and a session
+/// boundary returns every session to it.
+#[tokio::test]
+async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
+    use capability_permission::PermissionConfigExt;
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let mut configured = Config::default();
+    configured.set_permission_mode("auto");
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(configured.clone()),
+        Arc::new(configured),
+        test_memory(),
+    );
+    let agent = tokio::spawn(async move {
+        let Some(AgentOp::SetSessionSetting {
+            session_id,
+            name,
+            value,
+            reply,
+        }) = op_rx.recv().await
+        else {
+            panic!("expected a live-setting change");
+        };
+        assert_eq!((session_id.as_str(), name.as_str()), ("thread-a", "mode"));
+        let _ = reply.send(Ok(value));
+    });
+
+    state
+        .apply_permission_mode("thread-a", Mode::Bypass)
+        .await
+        .unwrap();
+    agent.await.unwrap();
+
+    assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
+    assert_eq!(
+        state.session_mode("thread-b"),
+        Mode::Auto,
+        "the configured default"
+    );
+    for cfg in [
+        state.current_config(),
+        state.global_config.lock().unwrap().clone(),
+    ] {
+        assert_eq!(
+            cfg.permission_mode().as_deref(),
+            Some("auto"),
+            "no config write"
+        );
+    }
+    state.forget_session_modes();
+    assert_eq!(state.session_mode("thread-a"), Mode::Auto);
+}
+
 #[tokio::test]
 async fn event_router_drains_state_updates_and_refreshes_commands() {
     let (op_tx, _op_rx) = mpsc::channel(1);
@@ -455,6 +514,16 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         })
         .await
         .unwrap();
+    // A mode change the agent confirmed mid-turn is state, not turn output:
+    // it updates that session's mode and never reaches the prompt stream.
+    event_tx
+        .send(AgentEvent::SessionSettingChanged {
+            session_id: "thread-a".to_string(),
+            name: "mode".to_string(),
+            value: "bypass".to_string(),
+        })
+        .await
+        .unwrap();
     event_tx
         .send(AgentEvent::TextDelta {
             data: "turn marker".to_string(),
@@ -472,6 +541,8 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         event,
         AgentEvent::TextDelta { ref data } if data == "turn marker"
     ));
+    assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
+    assert_eq!(state.session_mode("thread-b"), Mode::Default);
     assert_eq!(
         state.parse_command("/fresh-skill details"),
         Some(("fresh-skill".to_string(), "details".to_string()))
@@ -711,7 +782,7 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
         Arc::new(Config::default()),
         test_memory(),
     );
-    let options = state.config_options();
+    let options = state.config_options("");
     let ids: Vec<&str> = options.iter().map(|o| o.id.0.as_ref()).collect();
     assert_eq!(ids, ["mode", "model", "effort", "profile"]);
     let category = |id: &str| {
@@ -727,9 +798,13 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
     let SessionConfigKind::Select(mode) = options[0].kind.clone() else {
         panic!("mode is a select");
     };
-    assert_eq!(mode.current_value.0.as_ref(), get_mode().as_str());
+    assert_eq!(
+        mode.current_value.0.as_ref(),
+        "default",
+        "a session that chose nothing is at the configured default"
+    );
     assert!(state
-        .set_config_option("mode", "not-a-mode".to_string())
+        .set_config_option("", "mode", "not-a-mode".to_string())
         .await
         .is_err());
 }
@@ -763,7 +838,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
         ],
     );
     let option = state
-        .config_options()
+        .config_options("")
         .into_iter()
         .find(|option| option.id.0.as_ref() == "model")
         .expect("model option");

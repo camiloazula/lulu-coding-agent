@@ -69,8 +69,10 @@ fn context_percentage(app: &App) -> String {
     }
 }
 
-pub(crate) fn status_permission_mode_label() -> &'static str {
-    capability_permission::get_mode().as_str()
+/// The current session's permission mode, as the agent last confirmed it
+/// (or the configured default before any change).
+pub(crate) fn status_permission_mode_label(app: &App) -> &'static str {
+    app.permission_mode().as_str()
 }
 
 pub(crate) fn status_thinking_level_label(app: &App) -> String {
@@ -117,7 +119,7 @@ pub(crate) fn render_status_bar(
 }
 
 fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>, Line<'static>) {
-    let mode_label = status_permission_mode_label();
+    let mode_label = status_permission_mode_label(app);
     let left_full = if ctrl_c_armed {
         Line::from(vec![
             Span::raw("  "),
@@ -247,6 +249,8 @@ mod tests {
     use super::*;
     use std::sync::{Mutex, PoisonError};
 
+    /// Guards the process-global thinking level (until effort becomes a
+    /// live setting too); the permission mode no longer needs it.
     static CAPABILITY_STATE_LOCK: Mutex<()> = Mutex::new(());
 
     fn test_app(model: Option<model::ModelRef>) -> App {
@@ -294,14 +298,23 @@ mod tests {
         assert_eq!(spans[2].content, " 0%");
     }
 
+    /// The mode shown is the current session's, from the agent's
+    /// `SessionSettingChanged`: no process static, so no lock.
     #[test]
     fn status_permission_label_reads_live_capability_state() {
-        let _guard = CAPABILITY_STATE_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        capability_permission::set_mode(capability_permission::Mode::Bypass);
-        assert_eq!(status_permission_mode_label(), "bypass");
-        capability_permission::set_mode(capability_permission::Mode::Default);
+        let mut app = test_app(None);
+        assert_eq!(status_permission_mode_label(&app), "default");
+        app.session_id = Some("s-1".to_string());
+        app.session_setting_changed("s-1", "mode", "bypass");
+        assert_eq!(status_permission_mode_label(&app), "bypass");
+        app.session_setting_changed("s-2", "mode", "auto");
+        assert_eq!(
+            status_permission_mode_label(&app),
+            "bypass",
+            "another session's change is not shown"
+        );
+        app.reset_session_settings();
+        assert_eq!(status_permission_mode_label(&app), "default");
     }
 
     #[test]
@@ -323,7 +336,6 @@ mod tests {
         let _guard = CAPABILITY_STATE_LOCK
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        capability_permission::set_mode(capability_permission::Mode::Default);
         let app = test_app(Some(
             "openai:本地模型-with-a-very-long-name".parse().unwrap(),
         ));

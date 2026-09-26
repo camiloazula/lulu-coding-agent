@@ -140,6 +140,20 @@ pub enum AgentOp {
         approval_id: u64,
         allow: bool,
     },
+    /// Change `session_id`'s live setting `name` (a capability's
+    /// [`capabilities_core::LiveSetting`], such as the permission `mode`) to
+    /// `value`. Handled at once, even mid-turn, like `ApprovalResponse`: the
+    /// running turn shares the session's state, so its next tool call or
+    /// model request uses the new value. A prompt already waiting stays until
+    /// answered. The config is never written. Emits
+    /// [`super::AgentEvent::SessionSettingChanged`] and replies with the
+    /// canonical value, or with why the name or value was rejected.
+    SetSessionSetting {
+        session_id: String,
+        name: String,
+        value: String,
+        reply: oneshot::Sender<Result<String, String>>,
+    },
     /// Internal completion signal for optional model-metadata discovery. A
     /// generation prevents an older endpoint/model probe from refreshing the
     /// gauge after a newer bundle has been adopted. `session_id` is the

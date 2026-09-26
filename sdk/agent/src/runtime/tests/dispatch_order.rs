@@ -596,6 +596,54 @@ fn status_rows_concatenate_in_registration_order_and_a_panic_drops_only_its_rows
     assert_eq!(rows, vec!["a=1", "a=2", "b=3"]);
 }
 
+/// Declares the live settings named in `names` with `tag` as the default,
+/// or panics when `names` is empty.
+struct LiveCap {
+    tag: &'static str,
+    names: &'static [&'static str],
+}
+
+impl Capability for LiveCap {
+    fn name(&self) -> &str {
+        self.tag
+    }
+    fn live_settings(&self) -> Vec<capabilities_core::LiveSetting> {
+        assert!(!self.names.is_empty(), "live settings panic");
+        self.names
+            .iter()
+            .map(|name| capabilities_core::LiveSetting {
+                name,
+                values: vec![self.tag],
+                default: self.tag,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn live_settings_keep_the_first_declaration_of_a_name_and_a_panic_declares_nothing() {
+    let set = CapabilitySet::from(vec![
+        Arc::new(LiveCap {
+            tag: "a",
+            names: &["mode", "depth"],
+        }) as Arc<dyn Capability>,
+        Arc::new(LiveCap {
+            tag: "boom",
+            names: &[],
+        }),
+        Arc::new(LiveCap {
+            tag: "b",
+            names: &["mode", "width"],
+        }),
+    ]);
+    let declared: Vec<_> = set
+        .live_settings()
+        .into_iter()
+        .map(|setting| format!("{}={}", setting.name, setting.default))
+        .collect();
+    assert_eq!(declared, vec!["mode=a", "depth=a", "width=b"]);
+}
+
 /// Owns the static verb `x`, and panics in whichever slash hook `panics_in`
 /// names: `"handle"`, `"static"`, or `"dynamic"`.
 struct PanickingSlashCap {

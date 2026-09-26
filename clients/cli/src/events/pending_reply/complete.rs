@@ -149,6 +149,8 @@ pub(crate) async fn handle_pending_reply(
                 result,
                 |app, ()| {
                     app.session_id = Some(session_id.clone());
+                    // A loaded session starts at the configured default.
+                    app.reset_session_settings();
                     app.seed_input_history(prompts);
                     format!("Session loaded: {session_id}")
                 },

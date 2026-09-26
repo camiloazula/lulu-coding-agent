@@ -1,7 +1,7 @@
 use super::super::{
-    format_command_help, format_profile_status_markdown, format_profiles_markdown, get_mode,
-    markdown_table, merge_command_lists, oneshot, requested_permission_mode, AcpState, AgentOp,
-    Client, ConnectionTo, Mode, Result, SessionId, SlashOutcome, StopReason,
+    format_command_help, format_profile_status_markdown, format_profiles_markdown, markdown_table,
+    merge_command_lists, oneshot, requested_permission_mode, AcpState, AgentOp, Client,
+    ConnectionTo, Mode, Result, SessionId, SlashOutcome, StopReason,
 };
 
 impl AcpState {
@@ -25,6 +25,16 @@ impl AcpState {
             if changed {
                 let commands = self.refresh_commands().await;
                 self.advertise_commands(cx, sid, commands)?;
+            }
+            return Ok(StopReason::EndTurn);
+        }
+
+        if verb == "permissions" {
+            let conversation = self.conversation_for(sid);
+            let (text, changed) = self.permissions_command(&conversation, &arg).await;
+            self.emit_agent_text(cx, sid, text)?;
+            if changed {
+                self.announce_mode(cx, sid, &conversation)?;
             }
             return Ok(StopReason::EndTurn);
         }
@@ -130,7 +140,6 @@ impl AcpState {
                     .to_string(),
             ),
             "model" => Some(self.model_command(arg).await),
-            "permissions" => Some(self.permissions_command(arg).await),
             "session" => Some(self.session_command(arg).await),
             "tavily" => Some(self.format_web_search("Tavily", "web-search-tavily")),
             "telemetry" => Some(self.format_telemetry()),
@@ -177,29 +186,51 @@ impl AcpState {
         }
     }
 
-    pub(crate) async fn permissions_command(&self, arg: &str) -> String {
+    /// `/permissions [mode|cycle]` for the thread whose conversation is
+    /// `conversation`: show its mode, or switch it for this session only.
+    /// Returns the text and whether the mode changed.
+    pub(crate) async fn permissions_command(
+        &self,
+        conversation: &str,
+        arg: &str,
+    ) -> (String, bool) {
         let value = arg.trim();
+        let current = self.session_mode(conversation);
         if value.is_empty() {
-            return format!(
-                "{}\n\nUse `/permissions default|bypass|cycle` or the ACP mode selector to change this.",
-                markdown_table(
-                    &["Field", "Value"],
-                    &[vec!["mode".to_string(), get_mode().as_str().to_string()]]
-                )
+            return (
+                format!(
+                    "{}\n\nUse `/permissions default|auto|bypass|cycle` or the ACP mode selector to change it for this session.",
+                    markdown_table(
+                        &["Field", "Value"],
+                        &[vec!["mode".to_string(), current.as_str().to_string()]]
+                    )
+                ),
+                false,
             );
         }
-        let Some(mode) = requested_permission_mode(value, get_mode()) else {
-            return command_failure(format!(
-                "Unknown permission mode `{value}`. Use one of: {}, cycle",
-                Mode::ALL
-                    .iter()
-                    .map(|mode| mode.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
+        let Some(mode) = requested_permission_mode(value, current) else {
+            return (
+                command_failure(format!(
+                    "Unknown permission mode `{value}`. Use one of: {}, cycle",
+                    Mode::ALL
+                        .iter()
+                        .map(|mode| mode.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+                false,
+            );
         };
-        self.apply_permission_mode(mode).await;
-        format!("Permission mode: `{}`.", mode.as_str())
+        match self.apply_permission_mode(conversation, mode).await {
+            Ok(()) => (
+                format!("Permission mode: `{}` for this session.", mode.as_str()),
+                true,
+            ),
+            Err(error) => (
+                command_failure(format!("Permission mode unchanged: {error}")),
+                false,
+            ),
+        }
     }
 
     pub(crate) async fn session_command(&self, arg: &str) -> String {
