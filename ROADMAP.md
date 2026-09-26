@@ -296,7 +296,7 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 3. Detect stalls (#38)
 
-- [ ] **PR 5. Make the stream visible, then find the missing tool call.** (M)
+- [x] **PR 5. Make the stream visible, then find the missing tool call.** (M)
   - **No silent skips.** Both stream decoders (`providers/src/anthropic/stream_decoder.rs`,
     `providers/src/openai/stream_decoder.rs`) log a warning for each piece
     they can't parse or don't recognise, with its kind and a count per
@@ -315,6 +315,25 @@ Paths use the new layout from PR 1 onward.
   - the stop reason appears in the span;
   - capture is off by default, owner-only when on, and pruned by retention;
   - the #38 comment explains the gap.
+  *As built:* the skip tally is `providers::http::Skipped` (one warning per
+  piece: provider, kind, running count for that kind in the response); the
+  shared SSE reader counts lines that are not SSE fields too, and now reads
+  `data:` with or without the space. The span fields are
+  `gen_ai.response.finish_reasons` (raw, recorded by the decoder inside the
+  span) and `gen_ai.response.stop_reason` (mapped, or `unreported`); a raw
+  value with no exact mapping also logs a warning. Capture is
+  `logger.capture_raw_streams`, read at start-up (config only, no panel
+  row): `providers::set_raw_stream_sink` hands each response's bytes to
+  `telemetry::append_raw_stream`, one framed record per response in
+  `~/.lulu/logs/lulu.raw.YYYY-MM-DD`, pruned with the logs. The Anthropic
+  decoder also keeps text or tool input carried in `content_block_start`,
+  and the recorded answer logs when `StreamFilter` strips markup from it.
+  Investigation: the incident did not reproduce in 35 captured
+  replays (old and new binary, the question and both follow-ups); the
+  server log shows no dropped tool-call envelope, and the first stalled
+  reply (65 output tokens, 39 of them visible text) has no room for one,
+  so the gap is newline tokens the model wrote itself. PR 6's guard is the
+  fix; nothing in the server or the decoders lost a call.
 
 - [ ] **PR 6. Guard against announced actions with no tool call.** (M)
   - **Refactor.** Fold `repair_left`, `malformed_tool_retries`,

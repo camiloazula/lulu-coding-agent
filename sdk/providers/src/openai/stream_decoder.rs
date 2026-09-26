@@ -3,13 +3,48 @@ use std::collections::BTreeMap;
 use futures::StreamExt;
 use model::{ModelError, StopReason, StreamErrorKind, StreamEvent, Usage};
 use serde_json::Value;
-use tracing::debug;
 
 use super::{buffer_tool_call_delta, chunk_usage, TcState, ThinkingSplit};
+use crate::http::Skipped;
+
+const PROVIDER: &str = "openai";
+
+/// Delta fields this reader turns into stream events, or knows carry nothing
+/// (`role`). Any other field with a value is skipped with a warning.
+const DELTA_FIELDS: &[&str] = &["content", "reasoning_content", "tool_calls", "role"];
+
+/// Map an `OpenAI` `finish_reason`, and say whether the value is one this
+/// mapping knows exactly (anything else is logged with its raw value).
+fn map_finish_reason(raw: &str) -> (StopReason, bool) {
+    match raw {
+        "stop" => (StopReason::EndTurn, true),
+        "length" => (StopReason::MaxTokens, true),
+        "tool_calls" => (StopReason::ToolUse, true),
+        _ => (StopReason::EndTurn, false),
+    }
+}
+
+/// Log each delta field with a value this reader does not use.
+fn skip_unused_delta_fields(delta: &Value, skipped: &mut Skipped) {
+    let Some(fields) = delta.as_object() else {
+        return;
+    };
+    for (field, value) in fields {
+        let empty = value.is_null() || value.as_str().is_some_and(str::is_empty);
+        if !empty && !DELTA_FIELDS.contains(&field.as_str()) {
+            skipped.skip(
+                format!("delta:{field}"),
+                "a delta field this reader does not use",
+            );
+        }
+    }
+}
 
 /// Decode OpenAI-compatible SSE payloads into the provider-neutral stream
 /// contract. Request construction and transport/retry policy stay with the
-/// model adapter; this type owns only protocol state.
+/// model adapter; this type owns only protocol state. A chunk or field this
+/// decoder cannot parse or does not recognise is skipped with a warning
+/// ([`Skipped`]), never silently.
 pub(super) fn decode(
     response: reqwest::Response,
     thinking_active: bool,
@@ -20,8 +55,9 @@ pub(super) fn decode(
         let mut finish_reason: Option<StopReason> = None;
         let mut final_usage = Usage::default();
         let mut thinking_split = thinking_active.then(ThinkingSplit::new);
+        let mut skipped = Skipped::new(PROVIDER);
 
-        let data = crate::http::sse_data(response);
+        let data = crate::http::sse_data(response, PROVIDER);
         let mut data = std::pin::pin!(data);
         while let Some(payload) = data.next().await {
             let payload = payload?;
@@ -32,7 +68,7 @@ pub(super) fn decode(
             let value: Value = match serde_json::from_str(&payload) {
                 Ok(value) => value,
                 Err(error) => {
-                    debug!("openai sse parse error: {error}");
+                    skipped.skip("unparseable", &format!("not JSON ({error})"));
                     continue;
                 }
             };
@@ -45,11 +81,12 @@ pub(super) fn decode(
                 .and_then(|choice| choice.get("finish_reason"))
                 .and_then(Value::as_str)
             {
-                finish_reason = Some(match reason {
-                    "length" => StopReason::MaxTokens,
-                    "tool_calls" => StopReason::ToolUse,
-                    _ => StopReason::EndTurn,
-                });
+                crate::http::record_raw_stop(reason);
+                let (mapped, known) = map_finish_reason(reason);
+                if !known {
+                    crate::http::warn_unrecognised_stop(PROVIDER, reason, &mapped);
+                }
+                finish_reason = Some(mapped);
             }
 
             // A chunk may carry usage AND content at the same time, so record
@@ -61,7 +98,9 @@ pub(super) fn decode(
             // metadata: `Done` fired with zero text, lulu closed the connection,
             // and the server logged a cancelled decode. Counts are cumulative,
             // so the last one seen is the final one.
-            if let Some(usage) = chunk_usage(&value) {
+            let usage = chunk_usage(&value);
+            let has_usage = usage.is_some();
+            if let Some(usage) = usage {
                 let input = crate::http::u64_to_u32(
                     usage
                         .get("prompt_tokens")
@@ -82,11 +121,23 @@ pub(super) fn decode(
                 yield StreamEvent::UsageUpdate { input, output };
             }
 
-            let Some(choice) = choice else { continue };
+            let Some(choice) = choice else {
+                if !has_usage {
+                    skipped.skip("chunk:no_choices", "a chunk with no choice and no usage");
+                }
+                continue;
+            };
             let delta = &choice["delta"];
             if delta.is_null() {
+                if choice.get("finish_reason").is_none_or(Value::is_null) {
+                    skipped.skip(
+                        "choice:no_delta",
+                        "a choice with no delta and no finish reason",
+                    );
+                }
                 continue;
             }
+            skip_unused_delta_fields(delta, &mut skipped);
 
             if let Some(text) = delta.get("content").and_then(Value::as_str) {
                 if !text.is_empty() {

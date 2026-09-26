@@ -50,6 +50,18 @@ pub enum StopReason {
     MaxTokens,
 }
 
+impl StopReason {
+    /// The stable name of the mapped reason, as logs and spans record it.
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::EndTurn => "end_turn",
+            Self::ToolUse => "tool_use",
+            Self::MaxTokens => "max_tokens",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CompletionResponse {
     pub message: Message,

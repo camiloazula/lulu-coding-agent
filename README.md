@@ -215,7 +215,10 @@ Inside the TUI:
   data are exported only with `capture_payloads` on.
 - **What stays on it.** Sessions, spilled tool output and logs live under
   `~/.lulu` and the workspace's `.lulu/`, owner-only. Logs record tool
-  names and sizes, not contents, unless payload capture is on.
+  names and sizes, not contents, unless payload capture is on. For
+  debugging a model server, `logger.capture_raw_streams: true` also saves
+  each model reply's raw stream to `~/.lulu/logs/lulu.raw.<date>`, pruned
+  with the logs; it is off by default because replies can contain code.
 - **Keys.** Provider and search keys live in the config file, owner-only,
   and are removed from the environment of every shell command the agent
   runs. The redaction pass scrubs credential patterns from requests; it is

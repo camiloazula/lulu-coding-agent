@@ -159,6 +159,21 @@ fn log_retention_defaults_to_fourteen_days_and_round_trips() {
 }
 
 #[test]
+fn raw_stream_capture_is_off_by_default_and_round_trips() {
+    let cfg: Config = serde_yaml::from_str("model: null\n").expect("must parse");
+    assert!(!cfg.logger.capture_raw_streams(), "off unless set");
+    assert!(!serde_yaml::to_string(&cfg)
+        .unwrap()
+        .contains("capture_raw_streams"));
+
+    let cfg: Config =
+        serde_yaml::from_str("logger:\n  capture_raw_streams: true\n").expect("must parse");
+    assert!(cfg.logger.capture_raw_streams());
+    let back: Config = serde_yaml::from_str(&serde_yaml::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(back.logger.capture_raw_streams, Some(true));
+}
+
+#[test]
 fn unset_sub_fields_omitted_from_serialized_config() {
     // A None sub-field must serialize to *omitted* (not `null`), so the
     // round-trip stays minimal and the file stays valid.

@@ -30,6 +30,8 @@
 //! - `gen_ai.request.message_count`
 //! - `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`
 //! - `gen_ai.usage.cache_read_tokens` / `gen_ai.usage.cache_creation_tokens`
+//! - `gen_ai.response.finish_reasons` — the stop reason exactly as the server sent it
+//! - `gen_ai.response.stop_reason` — the mapped `StopReason` (`end_turn` | `tool_use` | `max_tokens`, or `unreported`)
 //! - `mlflow.spanInputs`  — full messages + tools JSON (gated by [`trace_payloads_enabled`])
 //! - `mlflow.spanOutputs` — assistant `role/content/thinking/tool_calls` JSON
 //! - `mlflow.spanType = "LLM"`
@@ -71,6 +73,17 @@ pub fn set_trace_payloads(enabled: bool) {
 #[must_use]
 pub fn trace_payloads_enabled() -> bool {
     PAYLOADS_ENABLED.load(Ordering::Relaxed)
+}
+
+/// The span field holding the stop reason exactly as the server sent it. The
+/// stream decoders record it (they run inside the span); the mapped value
+/// goes next to it in [`MAPPED_STOP_FIELD`].
+pub(crate) const RAW_STOP_FIELD: &str = "gen_ai.response.finish_reasons";
+/// The span field holding the mapped [`model::StopReason`].
+const MAPPED_STOP_FIELD: &str = "gen_ai.response.stop_reason";
+
+fn stop_label(stop: Option<&model::StopReason>) -> &'static str {
+    stop.map_or("unreported", model::StopReason::as_str)
 }
 
 fn thinking_label(effort: Option<&str>) -> &str {
@@ -165,6 +178,8 @@ impl<M: Model> InstrumentedModel<M> {
             gen_ai.usage.output_tokens = tracing::field::Empty,
             gen_ai.usage.cache_read_tokens = tracing::field::Empty,
             gen_ai.usage.cache_creation_tokens = tracing::field::Empty,
+            gen_ai.response.finish_reasons = tracing::field::Empty,
+            gen_ai.response.stop_reason = tracing::field::Empty,
             mlflow.spanInputs = tracing::field::Empty,
             mlflow.spanOutputs = tracing::field::Empty,
             mlflow.spanType = "LLM",
@@ -248,6 +263,7 @@ impl<M: Model> Model for InstrumentedModel<M> {
                 "gen_ai.usage.cache_creation_tokens",
                 i64::from(resp.usage.cache_creation_tokens),
             );
+            span.record(MAPPED_STOP_FIELD, stop_label(Some(&resp.stop_reason)));
             if trace_payloads_enabled() {
                 span.record(
                     "mlflow.spanOutputs",
@@ -298,8 +314,10 @@ impl Stream for InstrumentedStream {
         if let Poll::Ready(Some(Ok(ref event))) = polled {
             this.acc.push(event.clone());
             match event {
-                StreamEvent::Done { usage, .. } if !this.recorded => {
+                StreamEvent::Done { usage, stop } if !this.recorded => {
                     this.recorded = true;
+                    this.span
+                        .record(MAPPED_STOP_FIELD, stop_label(stop.as_ref()));
                     this.span
                         .record("gen_ai.usage.input_tokens", i64::from(usage.input_tokens));
                     this.span

@@ -18,10 +18,13 @@ pub(crate) mod http;
 pub mod instrumented;
 pub mod openai;
 pub mod resolver;
+#[cfg(test)]
+mod test_log;
 mod unconfigured;
 
 pub use anthropic::AnthropicProvider;
 pub use context_window::ModelInfo;
+pub use http::{set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};
 pub use openai::OpenAIProvider;
 pub use resolver::{

@@ -115,6 +115,9 @@ fn merge_runtime_flags(
     if logger.retention_days.is_some() {
         base.logger.retention_days = logger.retention_days;
     }
+    if logger.capture_raw_streams.is_some() {
+        base.logger.capture_raw_streams = logger.capture_raw_streams;
+    }
     if telemetry.enabled.is_some() {
         base.telemetry.enabled = telemetry.enabled;
     }
