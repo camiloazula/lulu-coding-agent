@@ -13,6 +13,7 @@ mod hooks;
 mod live_setting;
 pub mod memory;
 pub mod process;
+mod profile;
 mod registry;
 mod session_state;
 mod slash;
@@ -40,6 +41,7 @@ pub use hooks::{
 };
 pub use live_setting::LiveSetting;
 pub use memory::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
+pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{
     capability_statuses, capability_statuses_from, capability_statuses_with_registry,
     discover_external, discover_external_cached, discover_external_cached_with_registry,

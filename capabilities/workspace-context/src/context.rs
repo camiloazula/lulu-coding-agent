@@ -1,7 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use capabilities_core::CodeIntelligence;
 
 use crate::state::{ProjectContext, ProjectGuide};
 
@@ -10,17 +7,19 @@ use crate::state::{ProjectContext, ProjectGuide};
 /// A longer guide is the conventions themselves and is never followed.
 pub(crate) const POINTER_MAX_BYTES: usize = 2048;
 
+/// `profile`'s project context: `summary` (the I/O backend's, computed once
+/// for every profile) and the guides `profile` names.
 pub(crate) fn discover_project_context(
     workspace_dirs: &[PathBuf],
-    code_intelligence: Option<Arc<dyn CodeIntelligence>>,
-    profile: capability_profile::Profile,
+    summary: Option<String>,
+    profile: config::Profile,
 ) -> ProjectContext {
     let guide = read_first_guide(workspace_dirs, profile.instruction_files());
     let linked = guide
         .as_ref()
         .and_then(|guide| read_linked_guide(workspace_dirs, guide));
     ProjectContext {
-        summary: code_intelligence.and_then(|backend| backend.project_summary()),
+        summary,
         guide,
         linked,
     }

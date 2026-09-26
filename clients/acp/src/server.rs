@@ -184,7 +184,7 @@ pub(crate) async fn serve_on(
                     }
                     state.activate_session(sid.clone(), cwd, cx.clone());
                     state.replay_history(&cx, &sid, &messages)?;
-                    let commands = state.refresh_commands().await;
+                    let commands = state.refresh_commands(&id).await;
                     state.advertise_commands(&cx, &sid, commands)?;
                     state.refresh_live_models().await;
                     responder.respond(
@@ -258,10 +258,10 @@ pub(crate) async fn serve_on(
                 // blocks ACP's single dispatch loop. Spawn the transaction so
                 // permission responses and cancellation remain live.
                 cx.spawn(async move {
-                    // The mode and the effort apply mid-turn (live settings,
+                    // The mode, effort and profile apply mid-turn (live settings,
                     // like `session/set_mode`); every other option waits for
                     // the prompt boundary.
-                    let _prompt = if matches!(config_id.as_str(), "mode" | "effort") {
+                    let _prompt = if matches!(config_id.as_str(), "mode" | "effort" | "profile") {
                         None
                     } else {
                         Some(state.prompt.lock().await)
@@ -272,7 +272,7 @@ pub(crate) async fn serve_on(
                     {
                         return responder.respond_with_error(error);
                     }
-                    let commands = state.refresh_commands().await;
+                    let commands = state.refresh_commands(&conversation).await;
                     state.advertise_commands(&config_cx, &session_id, commands)?;
                     // Reply with refreshed options so a model change also swaps
                     // the reasoning-effort choices to the new provider.

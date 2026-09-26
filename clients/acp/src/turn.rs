@@ -45,7 +45,7 @@ impl AcpState {
                 return self.run_command(&sid, cx, verb, arg).await;
             }
             if let Some((verb, _)) = command_parts(&text) {
-                let commands = self.refresh_commands().await;
+                let commands = self.refresh_commands(&self.conversation_for(&sid)).await;
                 self.advertise_commands(cx, &sid, commands)?;
                 if let Some((verb, arg)) = self.parse_command(&text) {
                     return self.run_command(&sid, cx, verb, arg).await;

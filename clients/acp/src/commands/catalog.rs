@@ -23,6 +23,7 @@ const ACP_LOCAL_COMMANDS: &[LocalCommand] = &[
     LocalCommand::new("model", "Show or switch the active model").input("provider:model"),
     LocalCommand::new("permissions", "Show or set permission mode")
         .input("default | auto | bypass | cycle"),
+    LocalCommand::new("profile", "Show or set the convention profile").input("agents | claude"),
     LocalCommand::new("retry", "Run the last question again from scratch"),
     LocalCommand::new("session", "List, load, or delete saved sessions")
         .input("list | load <id> | delete <id>"),
@@ -81,7 +82,8 @@ impl AcpState {
         // The session id is the one the conversation will be saved under,
         // so the editor can hand it back to `session/load` after a restart.
         let id = SessionId::from(self.mint_conversation_id(cwd).await);
-        let commands = self.refresh_commands().await;
+        // A new thread has chosen nothing yet: the configured defaults.
+        let commands = self.refresh_commands("").await;
         // The model picker lists what the endpoint offers, not only what
         // the config names; asked once here, within the same budget the
         // agent's metadata probe uses, so a dead endpoint costs seconds.
@@ -154,13 +156,18 @@ impl AcpState {
         .await
     }
 
-    /// Ask the agent for its headless command set, merge ACP-local commands,
-    /// and update the command table used to route future `/verb` prompts.
-    pub(crate) async fn refresh_commands(&self) -> Vec<AvailableCommand> {
+    /// Ask the agent for its headless command set as `conversation` sees it
+    /// (its skills follow its profile; empty names none), merge ACP-local
+    /// commands, and update the command table used to route future `/verb`
+    /// prompts.
+    pub(crate) async fn refresh_commands(&self, conversation: &str) -> Vec<AvailableCommand> {
         let (tx, rx) = oneshot::channel();
         let commands = if self
             .op_tx
-            .send(AgentOp::SlashCommands { reply: tx })
+            .send(AgentOp::SlashCommands {
+                session_id: conversation.to_string(),
+                reply: tx,
+            })
             .await
             .is_ok()
         {

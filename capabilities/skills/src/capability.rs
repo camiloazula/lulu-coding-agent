@@ -2,7 +2,8 @@ use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, SlashCmd, SlashCommandSpec, SlashOutcome,
+    Capability, CapabilityContext, CapabilityKind, RequestEdit, SlashCmd, SlashCommandSpec,
+    SlashOutcome,
 };
 use model::Tool;
 use serde_json::Value;
@@ -38,8 +39,8 @@ impl Capability for SkillsCapability {
         &presentation::SKILLS_SLASH
     }
 
-    fn dynamic_slash_commands(&self) -> Vec<SlashCommandSpec> {
-        presentation::dynamic_slash_commands(self)
+    fn dynamic_slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
+        presentation::dynamic_slash_commands(self, ctx)
     }
 
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {
@@ -54,10 +55,6 @@ impl Capability for SkillsCapability {
         self.configure_state(cfg);
     }
 
-    fn instructions(&self) -> Option<String> {
-        presentation::instructions(self)
-    }
-
     fn default_config(&self) -> serde_json::Map<String, Value> {
         let mut m = serde_json::Map::new();
         m.insert(
@@ -65,6 +62,17 @@ impl Capability for SkillsCapability {
             Value::String(DEFAULT_TRUST_PROJECT_SKILLS.as_str().to_string()),
         );
         m
+    }
+
+    /// The session's Skills index goes at the end of its system prompt:
+    /// its profile names the skill folders, and a session can change it.
+    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        if let Some(index) = presentation::index(self, ctx) {
+            if !edit.system_suffix.is_empty() {
+                edit.system_suffix.push_str("\n\n");
+            }
+            edit.system_suffix.push_str(&index);
+        }
     }
 
     async fn handle_slash(&self, verb: &str, arg: &str, ctx: &CapabilityContext) -> SlashOutcome {

@@ -450,7 +450,7 @@ mod tests {
             None,
             vec![],
         );
-        app.panel = ActivePanel::Profile(ProfilePanel::new(&app.settings.config));
+        app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
         app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
             .unwrap();
 

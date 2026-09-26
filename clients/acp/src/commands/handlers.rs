@@ -21,11 +21,14 @@ impl AcpState {
         }
 
         if verb == "profile" {
-            let (text, changed) = self.profile_command(&arg).await;
+            let conversation = self.conversation_for(sid);
+            let (text, changed) = self.profile_command(&conversation, &arg).await;
             self.emit_agent_text(cx, sid, text)?;
             if changed {
-                let commands = self.refresh_commands().await;
+                // The thread's skill commands and its profile selector follow.
+                let commands = self.refresh_commands(&conversation).await;
                 self.advertise_commands(cx, sid, commands)?;
+                self.announce_config_options(cx, sid, &conversation)?;
             }
             return Ok(StopReason::EndTurn);
         }
@@ -64,7 +67,11 @@ impl AcpState {
             if reset {
                 // The thread runs in a conversation at the configured
                 // default now: a loaded one, or a fresh one after a delete.
-                self.announce_mode(cx, sid, &self.conversation_for(sid))?;
+                // Its commands follow the configured profile again.
+                let conversation = self.conversation_for(sid);
+                self.announce_mode(cx, sid, &conversation)?;
+                let commands = self.refresh_commands(&conversation).await;
+                self.advertise_commands(cx, sid, commands)?;
             }
             return Ok(StopReason::EndTurn);
         }
@@ -108,8 +115,10 @@ impl AcpState {
             drop(order_guard);
             self.announce_mode(cx, sid, &conversation)?;
         }
-        if verb == "skills" {
-            let commands = self.refresh_commands().await;
+        // A reload finds new skills; a clear returns the thread to the
+        // configured profile's.
+        if verb == "skills" || clear {
+            let commands = self.refresh_commands(&conversation).await;
             self.advertise_commands(cx, sid, commands)?;
         }
         match outcome {
@@ -125,20 +134,27 @@ impl AcpState {
         }
     }
 
-    pub(crate) async fn profile_command(&self, arg: &str) -> (String, bool) {
+    /// `/profile [profile]` for the thread whose conversation is
+    /// `conversation`: list the profiles with its current one, or switch it
+    /// for this session only (the next model request reads the new
+    /// profile's instruction files and skills, mid-turn included). Returns
+    /// the text and whether the profile changed.
+    pub(crate) async fn profile_command(&self, conversation: &str, arg: &str) -> (String, bool) {
+        let current = self.session_profile(conversation);
         if arg.trim().is_empty() {
-            return (
-                format_profiles_markdown(capability_profile::profile_from_config(
-                    &self.current_config(),
-                )),
-                false,
-            );
+            return (format_profiles_markdown(current), false);
         }
-        if let Some(profile) = capability_profile::Profile::parse(arg) {
-            return match self.apply_profile(profile).await {
-                Ok(_) => (format_profile_status_markdown(profile), true),
+        if let Some(profile) = config::Profile::parse(arg) {
+            return match self.apply_profile(conversation, profile).await {
+                Ok(()) => (
+                    format!(
+                        "{}\n\nFor this session.",
+                        format_profile_status_markdown(profile)
+                    ),
+                    true,
+                ),
                 Err(error) => (
-                    command_failure(format!("Profile change failed: {error}")),
+                    command_failure(format!("Profile unchanged: {error}")),
                     false,
                 ),
             };
@@ -147,9 +163,7 @@ impl AcpState {
             command_failure(format!(
                 "Unknown profile `{}`.\n\n{}",
                 arg.trim(),
-                format_profiles_markdown(capability_profile::profile_from_config(
-                    &self.current_config(),
-                ))
+                format_profiles_markdown(current)
             )),
             false,
         )

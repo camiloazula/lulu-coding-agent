@@ -57,9 +57,10 @@ const BUILTINS: &[SlashCmd] = &[
 ];
 
 impl Agent {
-    /// The slash commands a headless frontend can run: the agent built-ins
-    /// plus every loaded capability's contributed commands.
-    pub(super) fn slash_command_list(&self) -> Vec<SlashCommandSpec> {
+    /// The slash commands a headless frontend can run in `session_id`: the
+    /// agent built-ins plus every loaded capability's contributed commands
+    /// (see [`crate::AgentBundle::slash_commands`]).
+    pub(super) fn slash_command_list(&self, session_id: &str) -> Vec<SlashCommandSpec> {
         let mut out = Vec::new();
         let mut claimed = HashSet::new();
         for command in BUILTINS {
@@ -69,7 +70,7 @@ impl Agent {
         // The bundle lists capability verbs in routing precedence (static
         // before dynamic, then registration order), so the first claim here
         // is also the capability `run_slash` routes to.
-        for command in self.bundle.slash_commands() {
+        for command in self.bundle.slash_commands(session_id) {
             push_command(&mut out, &mut claimed, command);
         }
         out.sort_by(|left, right| left.name.cmp(&right.name));
@@ -136,7 +137,7 @@ impl Agent {
                 "Conversation history cleared.".to_string()
             }
             "help" => self
-                .slash_command_list()
+                .slash_command_list(session_id)
                 .into_iter()
                 .map(|command| format!("/{} — {}", command.name, command.description))
                 .collect::<Vec<_>>()

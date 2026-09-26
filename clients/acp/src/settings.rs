@@ -9,6 +9,7 @@ use super::{
 /// a hung session start.
 const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 use capability_permission::PermissionConfigExt;
+use config::Profile;
 use model::ModelRef;
 
 impl AcpState {
@@ -87,8 +88,8 @@ impl AcpState {
             );
         }
 
-        let current_profile = capability_profile::profile_from_config(&cfg);
-        let profile_choices = capability_profile::Profile::ALL
+        let current_profile = self.session_profile(conversation);
+        let profile_choices = Profile::ALL
             .iter()
             .map(|profile| {
                 SessionConfigSelectOption::new(
@@ -187,9 +188,9 @@ impl AcpState {
     }
 
     /// Apply a `session/set_config_option` for the thread whose conversation
-    /// is `conversation`: its permission mode or reasoning effort (live
-    /// settings of that session; the effort is the active provider's), the
-    /// model (via `SetModel`) or the profile.
+    /// is `conversation`: its permission mode, reasoning effort or profile
+    /// (live settings of that session; the effort is the active provider's),
+    /// or the model (via `SetModel`).
     pub(super) async fn set_config_option(
         &self,
         conversation: &str,
@@ -206,14 +207,12 @@ impl AcpState {
                     .map_err(util::internal_error)?;
             }
             "profile" => {
-                let profile = capability_profile::Profile::parse(&value).ok_or_else(|| {
+                let profile = Profile::parse(&value).ok_or_else(|| {
                     Error::invalid_params().data(format!("unknown profile `{value}`"))
                 })?;
-                let text = self
-                    .apply_profile(profile)
+                self.apply_profile(conversation, profile)
                     .await
                     .map_err(util::internal_error)?;
-                tracing::info!(message = %text, "updated ACP profile setting");
             }
             "model" => {
                 // THE wire boundary: a protocol string becomes a typed
@@ -255,28 +254,41 @@ impl AcpState {
         Ok(())
     }
 
+    /// The convention profile `conversation` uses: the one it chose this
+    /// session, else the configured default.
+    pub(super) fn session_profile(&self, conversation: &str) -> Profile {
+        self.session_settings
+            .profile(conversation)
+            .unwrap_or_else(|| self.current_config().profile())
+    }
+
+    /// Switch `conversation`'s convention profile. The agent applies it at
+    /// once, mid-turn included (the next model request reads that profile's
+    /// instruction files and skills), to that session only. Nothing is
+    /// written to the config and nothing is rebuilt.
     pub(super) async fn apply_profile(
         &self,
-        profile: capability_profile::Profile,
-    ) -> std::result::Result<String, String> {
-        let _settings = self.settings.lock().await;
-        let mut runtime = self.current_config();
-        capability_profile::set_config_profile(&mut runtime, profile);
-        self.reload_runtime_config(runtime.clone()).await?;
-        if let Ok(mut cfg) = self.config.lock() {
-            *cfg = runtime;
-        }
-        {
-            let mut cfg = self
-                .global_config
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            capability_profile::set_config_profile(&mut cfg, profile);
-            if let Err(error) = config::save_user_config(&cfg) {
-                tracing::warn!(error = %error, "failed to save ACP profile setting");
-            }
-        }
-        Ok(capability_profile::format_status(profile))
+        conversation: &str,
+        profile: Profile,
+    ) -> std::result::Result<(), String> {
+        let order = self.session_settings.order(conversation);
+        let _order = order.lock().await;
+        let (reply, answer) = oneshot::channel();
+        self.op_tx
+            .send(AgentOp::SetSessionSetting {
+                session_id: conversation.to_string(),
+                name: agent::PROFILE_SETTING.to_string(),
+                value: profile.as_str().to_string(),
+                reply,
+            })
+            .await
+            .map_err(|_| "agent channel closed".to_string())?;
+        answer
+            .await
+            .map_err(|_| "agent dropped the reply".to_string())??;
+        self.session_settings
+            .profile_answered(conversation, profile);
+        Ok(())
     }
 
     pub(super) async fn switch_model(
@@ -411,24 +423,6 @@ impl AcpState {
             answer.as_deref().ok().map(Mode::from_config_str),
         );
         answer.map(drop)
-    }
-
-    pub(super) async fn reload_runtime_config(
-        &self,
-        cfg: Config,
-    ) -> std::result::Result<Option<ModelRef>, String> {
-        let (reply, response) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::ReloadConfig {
-                cfg,
-                session_id: self.active_conversation(),
-                reply,
-            })
-            .await
-            .map_err(|_| "agent channel closed".to_string())?;
-        response
-            .await
-            .map_err(|_| "agent dropped the reply".to_string())?
     }
 
     /// The reasoning effort `conversation` runs at for `provider`: the one it

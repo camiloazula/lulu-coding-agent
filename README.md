@@ -78,9 +78,8 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `io-local` | Reads, writes, edits files, runs shell commands and searches text. | Workspace-aware local IO slot. |
 | `code` | Builds repo maps, performs AST search and detects languages. | Structural code understanding on top of local files. |
 | `grounding` | Tracks tool observations and rejects unverified final claims. | Prevents "I did X" answers when X was not observed. |
-| `profile` | Selects agent conventions for project instructions and skill roots. | Configure with `/profile` or ACP session settings. |
 | `redaction` | Scrubs common secrets from tool results and model-bound requests. | Mandatory serialization-boundary pass. |
-| `workspace-context` | Injects the date, working directory, git branch, project languages and project guide into each request. | Rebuilt every request, so the values stay current. |
+| `workspace-context` | Injects the date, working directory, git branch, project languages and the session profile's project guide into each request. | Rebuilt every request, so the values stay current. |
 | `memory` | Owns each session: its id, its saved transcript, and its workspace files (spills, artifacts, events journal). Recalls spilled outputs and task state on every request and offers `history_lookup`. | Mandatory. Deleting a session removes its transcript and its workspace directory. |
 | `compaction` | Summarises long conversations when context grows. | Available through `/compact`. |
 | `tool-search` | Keeps deferred tools hidden until the model asks for them. | Reduces the active tool surface. |
@@ -89,7 +88,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `web-search-tavily` | Tavily search backend. | Requires a Tavily API key. |
 | `web-fetch-direct` | Fetches HTTP and HTTPS URLs behind an SSRF gate. | Separate `web-fetch` slot. |
 | `browser` | Drives a local Chrome instance: navigation, snapshots, clicks, typing, screenshots. | Deferred tools; configure with `/browser`. |
-| `skills` | Discovers Agent Skills from configured roots and enforces trust when they are used. | Manage with `/skills`. |
+| `skills` | Discovers Agent Skills from the session profile's skill folders and enforces trust when they are used. | Manage with `/skills`. |
 | `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
 | `vision` | Sends an image file to the model and returns a description or an answer about it. | `describe_image`; needs a model that accepts images. |
 
@@ -119,7 +118,7 @@ or act on the conversation:
 | --- | --- |
 | `/help`, `/status`, `/context` | Discover commands; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
-| `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. The mode and the effort apply to this session only, at once; `--save` makes them the default. |
+| `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/ddg`, `/exa`, `/tavily` | Configure the web-search backends. |
@@ -138,7 +137,7 @@ loaded capabilities and discovered skills.
 
 Configure an editor that speaks the Agent Client Protocol to launch
 `lulu acp`. LULU advertises its slash commands with descriptions and
-argument hints, exposes the permission mode, model and reasoning effort as
+argument hints, exposes the permission mode, model, reasoning effort and profile as
 session settings, and reopens saved sessions from the editor's thread
 list. Commands that open a panel in the TUI report their state in the
 editor instead.

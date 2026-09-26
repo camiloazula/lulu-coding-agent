@@ -120,45 +120,6 @@ pub(crate) async fn start_config_reload(
     true
 }
 
-/// Stage a profile change in an agent rebuild. The App/global config and live
-/// profile are committed only after the agent acknowledges the candidate;
-/// failed rebuilds therefore leave every TUI-side surface on the old profile.
-pub(crate) async fn start_profile_change(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    profile: capability_profile::Profile,
-) -> bool {
-    let Some(generation) = begin(app, PendingAgentReplyKind::ProfileChange) else {
-        return false;
-    };
-    let mut cfg = (*app.settings.config).clone();
-    capability_profile::set_config_profile(&mut cfg, profile);
-    let profile = profile.as_str().to_string();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    if op_tx
-        .send(AgentOp::ReloadConfig {
-            cfg,
-            session_id: app.conversation_id(),
-            reply: tx,
-        })
-        .await
-        .is_err()
-    {
-        send_failed(app, generation, PendingAgentReplyKind::ProfileChange);
-        return false;
-    }
-    let pending_tx = pending_tx.clone();
-    tokio::spawn(async move {
-        let result = agent_reply(rx).await;
-        let _ = pending_tx.send(PendingReplyEvent::new(
-            generation,
-            PendingReplyPayload::ProfileChange { profile, result },
-        ));
-    });
-    true
-}
-
 /// Reserve the config mutation lane for the whole asynchronous MCP reload.
 /// Discovery happens in the background; once it completes, the event-loop
 /// handler snapshots the then-current App config and starts an acknowledged

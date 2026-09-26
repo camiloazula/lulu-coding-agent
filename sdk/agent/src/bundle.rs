@@ -152,12 +152,15 @@ impl AgentBundle {
     }
 
     /// Every live setting: the SDK's own first (the reasoning `effort`, when
-    /// the model has a provider; see [`crate::effort`]), then what the loaded
-    /// capabilities declare (see [`CapabilitySet::live_settings`]). The first
-    /// declaration of a name owns it, so no capability can take `effort`.
+    /// the model has a provider, see [`crate::effort`]; then the convention
+    /// `profile`, see [`capabilities_core::profile_setting`]), then what the
+    /// loaded capabilities declare (see [`CapabilitySet::live_settings`]). The
+    /// first declaration of a name owns it, so no capability can take the
+    /// SDK's names.
     #[must_use]
     pub fn live_settings(&self) -> Vec<LiveSetting> {
         let mut settings: Vec<LiveSetting> = self.runner.effort().cloned().into_iter().collect();
+        settings.push(capabilities_core::profile_setting(self.config.profile()));
         for setting in self.runner.capability_set().live_settings() {
             if settings.iter().any(|known| known.name == setting.name) {
                 tracing::warn!(
@@ -265,10 +268,18 @@ impl AgentBundle {
             .await;
     }
 
-    /// Every capability-contributed slash command, in routing precedence.
+    /// Every capability-contributed slash command, in routing precedence, as
+    /// `session_id` sees them (a session's skills follow its profile). An
+    /// empty id names no session: the configured defaults apply, and nothing
+    /// is registered under the empty id.
     #[must_use]
-    pub fn slash_commands(&self) -> Vec<SlashCommandSpec> {
-        self.runner.capability_set().slash_commands()
+    pub fn slash_commands(&self, session_id: &str) -> Vec<SlashCommandSpec> {
+        let ctx = if session_id.is_empty() {
+            self.stateless_context()
+        } else {
+            self.session_context(session_id)
+        };
+        self.runner.capability_set().slash_commands(&ctx)
     }
 
     /// Run a capability slash command through its single owner.
@@ -284,16 +295,18 @@ impl AgentBundle {
             .await
     }
 
-    /// `/status` rows for `ctx`'s session: its reasoning effort, then every
-    /// capability's rows in registration order.
+    /// `/status` rows for `ctx`'s session: its reasoning effort and its
+    /// profile, then every capability's rows in registration order.
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
         let effort = self
             .runner
             .effort()
             .map(|setting| StatusRow::new("reasoning", setting.current(&ctx.session_state)));
+        let profile = ctx.session_state.profile(self.config.profile());
         effort
             .into_iter()
+            .chain([StatusRow::new("profile", profile.as_str())])
             .chain(self.runner.capability_set().status_rows(ctx))
             .collect()
     }
@@ -1359,7 +1372,8 @@ mod tests {
 
         let bundle = build(Some("anthropic:test-model".parse().unwrap()));
         let settings = bundle.live_settings();
-        assert_eq!(settings.len(), 1, "the capability's `effort` is ignored");
+        assert_eq!(settings.len(), 2, "the capability's `effort` is ignored");
+        assert_eq!(settings[1].name, capabilities_core::PROFILE_SETTING);
         assert_eq!(settings[0].default, "max");
         assert_eq!(
             settings[0].key,
@@ -1373,12 +1387,83 @@ mod tests {
         assert_eq!(bundle.session_setting("other", "effort"), Some("max"));
         assert_eq!(
             bundle.status_rows(&bundle.session_context("s")),
-            vec![StatusRow::new("reasoning", "high")]
+            vec![
+                StatusRow::new("reasoning", "high"),
+                StatusRow::new("profile", "agents")
+            ]
         );
 
         let unset = build(None);
-        assert!(unset.live_settings().iter().all(|s| s.default == "x"));
+        let effort = unset.live_settings();
+        let effort = effort.iter().find(|s| s.name == crate::EFFORT_SETTING);
+        assert_eq!(effort.map(|s| s.default), Some("x"), "the capability's");
         assert!(unset.set_session_setting("s", "effort", "high").is_err());
+    }
+
+    /// The SDK declares `profile` itself, at the configured default, for
+    /// every bundle; no capability can take the name. Each session keeps its
+    /// own, which its `/status` rows and its slash commands follow.
+    #[test]
+    fn the_sdk_declares_the_profile_and_each_session_keeps_its_own() {
+        struct ProfileCap;
+        impl Capability for ProfileCap {
+            fn name(&self) -> &'static str {
+                "profile-cap"
+            }
+            fn live_settings(&self) -> Vec<LiveSetting> {
+                vec![LiveSetting::new(
+                    capabilities_core::PROFILE_SETTING,
+                    vec!["x"],
+                    "x",
+                )]
+            }
+            fn dynamic_slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
+                // A real capability keeps the configured default from `configure`.
+                let profile = ctx.session_state.profile(config::Profile::Claude);
+                vec![SlashCommandSpec::new(
+                    format!("{}-skill", profile.as_str()),
+                    "a skill",
+                )]
+            }
+        }
+        let registry = Arc::new(Registry::new());
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(ProfileCap) as Arc<dyn Capability>
+        });
+        let mut cfg = Config::default();
+        cfg.set_profile(config::Profile::Claude);
+        let bundle = build_agent(BuildAgentOptions {
+            model: None,
+            config: Some(cfg),
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+        .expect("valid bundle");
+
+        let settings = bundle.live_settings();
+        assert_eq!(settings.len(), 1, "the capability's `profile` is ignored");
+        assert_eq!(settings[0].default, "claude");
+        assert_eq!(
+            bundle.set_session_setting("a", "profile", "AGENTS"),
+            Ok("agents")
+        );
+        assert!(bundle.set_session_setting("a", "profile", "x").is_err());
+        assert_eq!(bundle.session_setting("a", "profile"), Some("agents"));
+        assert_eq!(bundle.session_setting("b", "profile"), Some("claude"));
+        assert_eq!(
+            bundle.status_rows(&bundle.session_context("a")),
+            vec![StatusRow::new("profile", "agents")]
+        );
+        let skills = |session_id: &str| -> Vec<String> {
+            bundle
+                .slash_commands(session_id)
+                .into_iter()
+                .map(|command| command.name)
+                .collect()
+        };
+        assert_eq!(skills("a"), ["agents-skill"]);
+        assert_eq!(skills("b"), ["claude-skill"]);
+        assert_eq!(skills(""), ["claude-skill"], "no session: the default");
     }
 
     fn plain_bundle(registry: Arc<Registry>) -> AgentBundle {

@@ -89,10 +89,14 @@ impl Agent {
     /// Publish the agent-authoritative slash catalog after a bundle rebuild.
     /// This includes runtime-generated commands (currently one per discovered
     /// skill), so a frontend never has to rediscover capabilities on its own.
-    pub(super) async fn emit_slash_commands(&self, event_tx: &mpsc::Sender<AgentEvent>) {
+    pub(super) async fn emit_slash_commands(
+        &self,
+        session_id: &str,
+        event_tx: &mpsc::Sender<AgentEvent>,
+    ) {
         let _ = event_tx
             .send(AgentEvent::SlashCommandsUpdated {
-                commands: self.slash_command_list(),
+                commands: self.slash_command_list(session_id),
             })
             .await;
     }
@@ -159,10 +163,10 @@ impl Agent {
                 // busy error for a command the user already submitted.
                 self.deferred.push_back(op);
             }
-            AgentOp::SlashCommands { reply } => {
+            AgentOp::SlashCommands { session_id, reply } => {
                 // Read-only: capabilities are fixed for the in-flight work, so
                 // the list is safe to answer inline (like ContextReport).
-                let _ = reply.send(self.slash_command_list());
+                let _ = reply.send(self.slash_command_list(&session_id));
             }
             AgentOp::NewSession => {
                 // A session reset is a destructive boundary, not ordinary

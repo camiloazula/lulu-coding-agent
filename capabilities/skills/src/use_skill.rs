@@ -86,8 +86,8 @@ impl SkillsCapability {
         ctx: CapabilityContext,
         args: UseSkillArgs,
     ) -> Result<ToolResponse<UseSkillData>, String> {
-        let skill = self.lookup_skill(&args.name).ok_or_else(|| {
-            let names = self.skill_names().join(", ");
+        let skill = self.lookup_skill(&ctx, &args.name).ok_or_else(|| {
+            let names = self.skill_names(&ctx).join(", ");
             if names.is_empty() {
                 "Unknown skill; no skills are currently loaded.".to_string()
             } else {

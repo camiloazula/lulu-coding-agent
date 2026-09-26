@@ -74,9 +74,12 @@ async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool
     // active work and purges deferred chats before clearing history. One op
     // keeps `/clear` atomic and avoids a Cancel/NewSession ordering race.
     let reset_sent = op_tx.send(AgentOp::NewSession).await.is_ok();
+    let had_profile = app.settings.session_profile.is_some();
     app.clear_conversation_view();
     app.session_id = None;
-    if !reset_sent {
+    if reset_sent {
+        super::profile::after_boundary(app, op_tx, had_profile).await;
+    } else {
         app.turn.suppress_agent_events_until_session_cleared = false;
         app.finish_stream();
     }

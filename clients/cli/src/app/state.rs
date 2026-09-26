@@ -20,6 +20,7 @@ const TRANSCRIPT_CELL_CAP: usize = 10_000;
 mod effort;
 mod input;
 mod permission;
+mod profile;
 mod session;
 mod stream;
 
@@ -55,7 +56,6 @@ impl App {
             .and_then(|pending| match pending.kind {
                 PendingAgentReplyKind::ModelChange
                 | PendingAgentReplyKind::ConfigReload
-                | PendingAgentReplyKind::ProfileChange
                 | PendingAgentReplyKind::McpReload => Some(pending.kind.label()),
                 PendingAgentReplyKind::SessionLoad
                 | PendingAgentReplyKind::Compact
@@ -238,26 +238,6 @@ impl App {
     pub(crate) fn persist_model(&mut self, resolved: &model::ModelRef) {
         let resolved = resolved.clone();
         self.persist_config("model selection", move |c| c.model = Some(resolved.clone()));
-    }
-
-    /// Apply and persist the active agent convention profile. Profile affects
-    /// project instruction discovery and skill roots, so callers should refresh
-    /// the agent bundle after this succeeds.
-    pub(crate) fn apply_profile(&mut self, profile: &str) -> String {
-        let Some(profile) = capability_profile::Profile::parse(profile) else {
-            return format!(
-                "Unknown profile `{profile}`. Available: {}",
-                capability_profile::Profile::ALL
-                    .iter()
-                    .map(|profile| profile.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        };
-        self.persist_config("profile", |cfg| {
-            capability_profile::set_config_profile(cfg, profile);
-        });
-        capability_profile::format_status(profile)
     }
 
     /// Mark a turn as actively streaming and reset the per-turn counters.

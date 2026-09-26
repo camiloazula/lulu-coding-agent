@@ -31,10 +31,13 @@ pub(crate) enum PanelAction {
         mode: capability_permission::Mode,
         save: bool,
     },
-    /// Apply an agent convention profile and persist it. The CLI routes this
-    /// through `App::apply_profile` so the profile capability, runtime config,
-    /// and global config file update together.
-    SetProfile(String),
+    /// Switch the session's convention profile, and with `save` make it the
+    /// configured default. The CLI routes this through
+    /// `slash::profile::set_profile`, as `/profile` does.
+    SetProfile {
+        profile: config::Profile,
+        save: bool,
+    },
     /// Tell the agent that `app.settings.config` was mutated and persisted — it
     /// should rebuild its agent bundle so the new `api_key` / `base_url` /
     /// capability slots take effect without a restart.

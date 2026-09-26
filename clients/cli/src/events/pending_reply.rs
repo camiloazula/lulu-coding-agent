@@ -9,7 +9,7 @@ mod start;
 pub(crate) use complete::handle_pending_reply;
 pub(crate) use start::{
     start_compact, start_config_reload, start_context_report, start_mcp_reload, start_model_change,
-    start_profile_change, start_session_load,
+    start_session_load,
 };
 
 pub(crate) type PendingReplySender = mpsc::UnboundedSender<PendingReplyEvent>;
@@ -28,10 +28,6 @@ pub(super) enum PendingReplyPayload {
     ConfigReload {
         success_message: Option<String>,
         commit: Option<Box<ConfigCommit>>,
-        result: ReplyResult<Result<Option<model::ModelRef>, String>>,
-    },
-    ProfileChange {
-        profile: String,
         result: ReplyResult<Result<Option<model::ModelRef>, String>>,
     },
     McpDiscovery {
@@ -84,7 +80,6 @@ impl PendingReplyEvent {
         match &self.payload {
             PendingReplyPayload::ModelChange { .. } => PendingAgentReplyKind::ModelChange,
             PendingReplyPayload::ConfigReload { .. } => PendingAgentReplyKind::ConfigReload,
-            PendingReplyPayload::ProfileChange { .. } => PendingAgentReplyKind::ProfileChange,
             PendingReplyPayload::McpDiscovery { .. } | PendingReplyPayload::McpApplied { .. } => {
                 PendingAgentReplyKind::McpReload
             }
@@ -284,35 +279,6 @@ mod tests {
             app.settings.global_config.profile.as_deref(),
             Some("claude")
         );
-    }
-
-    #[tokio::test]
-    async fn failed_profile_rebuild_does_not_commit_tui_state() {
-        let mut app = test_app();
-        let (op_tx, mut op_rx) = mpsc::channel(2);
-        let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
-
-        assert!(
-            start_profile_change(
-                &mut app,
-                &op_tx,
-                &pending_tx,
-                capability_profile::Profile::Claude,
-            )
-            .await
-        );
-        assert!(app.settings.config.profile.is_none());
-        let AgentOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
-            panic!("expected profile ReloadConfig");
-        };
-        assert_eq!(cfg.profile.as_deref(), Some("claude"));
-        reply.send(Err("rebuild failed".to_string())).unwrap();
-        let event = pending_rx.recv().await.unwrap();
-        handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
-
-        assert!(app.settings.config.profile.is_none());
-        assert!(app.settings.global_config.profile.is_none());
-        assert!(app.pending_reply.pending.is_none());
     }
 
     #[tokio::test]

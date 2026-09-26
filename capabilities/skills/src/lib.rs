@@ -16,7 +16,7 @@ mod use_skill;
 
 pub use capability::SkillsCapability;
 pub use config_access::SkillsConfigExt;
-pub use discovery::{discover_for_config, MAX_SKILLS};
+pub use discovery::{discover_for_profile, MAX_SKILLS};
 pub use presentation::format_skills_list;
 pub use skill::{Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
 pub use trust::{skill_trust_key, trust_key, trust_state_from_config, SkillTrustState};

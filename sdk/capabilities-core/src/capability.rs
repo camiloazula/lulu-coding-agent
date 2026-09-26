@@ -359,10 +359,11 @@ pub trait Capability: Send + Sync + 'static {
         &[]
     }
 
-    /// Runtime command metadata in addition to [`Self::slash_commands`]. Use
-    /// this for command names discovered after startup. Frontends refresh this
-    /// list whenever their command menus are rebuilt.
-    fn dynamic_slash_commands(&self) -> Vec<SlashCommandSpec> {
+    /// Runtime command metadata in addition to [`Self::slash_commands`], for
+    /// the session in `ctx`. Use this for command names discovered after
+    /// startup or that depend on the session (its skills follow its profile).
+    /// Frontends refresh this list whenever their command menus are rebuilt.
+    fn dynamic_slash_commands(&self, _ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         Vec::new()
     }
 

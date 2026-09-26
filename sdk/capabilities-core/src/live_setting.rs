@@ -2,9 +2,9 @@
 //! permission mode or the reasoning effort.
 //!
 //! A capability ([`crate::Capability::live_settings`]) or the SDK itself
-//! (the agent's `effort`) declares each one with a name, its allowed values
-//! and a default read from config. The value a
-//! session chose lives in that session's [`SessionState`], so two sessions
+//! (the agent's `effort`, the [`crate::profile_setting`]) declares each one
+//! with a name, its allowed values and a default read from config. The value
+//! a session chose lives in that session's [`SessionState`], so two sessions
 //! never share one, and a running turn sees a change on its next read because
 //! it holds the same state. Nothing is a process static, and a change never
 //! writes the config: saving a new default is a separate, explicit action.

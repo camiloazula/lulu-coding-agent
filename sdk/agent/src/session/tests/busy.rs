@@ -58,7 +58,7 @@ async fn set_session_setting_rejects_an_unknown_name_or_value() {
         (
             "colour",
             "red",
-            "unknown setting `colour`; known settings: mode",
+            "unknown setting `colour`; known settings: profile, mode",
         ),
         (
             "mode",

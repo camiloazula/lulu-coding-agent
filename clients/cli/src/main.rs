@@ -384,7 +384,11 @@ async fn main() -> Result<std::process::ExitCode> {
     let slash_commands = run_headless_until_termination(
         async {
             op_tx
-                .send(AgentOp::SlashCommands { reply: slash_tx })
+                .send(AgentOp::SlashCommands {
+                    // No session yet: the configured profile's skills.
+                    session_id: String::new(),
+                    reply: slash_tx,
+                })
                 .await
                 .map_err(|_| anyhow!("agent stopped before listing slash commands"))?;
             slash_rx

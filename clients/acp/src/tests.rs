@@ -374,14 +374,15 @@ async fn local_command_failures_are_marked_without_marking_information() {
         test_memory(),
     );
 
-    let (profile_info, _) = state.profile_command("").await;
-    let (profile_error, _) = state.profile_command("not-a-profile").await;
-    let (profile_failure, _) = state
-        .profile_command(capability_profile::Profile::ALL[0].as_str())
+    let (profile_info, _) = state.profile_command("", "").await;
+    let (profile_error, _) = state.profile_command("", "not-a-profile").await;
+    let (profile_failure, changed) = state
+        .profile_command("", config::Profile::ALL[0].as_str())
         .await;
     assert!(!profile_info.starts_with('⚠'));
     assert!(profile_error.starts_with("⚠ Unknown profile"));
-    assert!(profile_failure.starts_with("⚠ Profile change failed"));
+    assert!(profile_failure.starts_with("⚠ Profile unchanged"));
+    assert!(!changed);
 
     assert!(!state.model_command("").await.starts_with('⚠'));
     assert!(state

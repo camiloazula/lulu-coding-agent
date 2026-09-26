@@ -6,6 +6,7 @@ mod access;
 mod logger;
 mod model_access;
 mod model_ref_compat;
+mod profile;
 mod provider;
 mod redacted_debug;
 mod telemetry;
@@ -14,6 +15,7 @@ mod telemetry_compat;
 pub use access::DEFAULT_EFFORT;
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, SECRET_ENV_VARS};
+pub use profile::{Profile, DEFAULT_PROFILE};
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
 pub use telemetry::TelemetrySettings;
@@ -57,8 +59,8 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub model: Option<ModelRef>,
-    /// Active agent convention profile (`agents` or `claude`). Consumers fold
-    /// the default at read time so older configs behave like `agents`.
+    /// The default agent convention profile (`agents` or `claude`); read it
+    /// with [`Config::profile`], which folds in [`DEFAULT_PROFILE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
     /// Configured providers — credentials/endpoint plus the models each knows

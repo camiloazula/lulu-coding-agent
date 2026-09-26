@@ -13,6 +13,11 @@ use crate::{trust_key, Skill, SkillRoot, SkillsCapability, SkillsConfigExt, MAX_
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// The Skills index a session that chose no profile gets.
+fn index(cap: &SkillsCapability) -> Option<String> {
+    crate::presentation::index(cap, &CapabilityContext::detached())
+}
+
 #[test]
 fn skill_config_access_owns_trust_pin_round_trips() {
     let mut cfg = config::Config::default();
@@ -84,7 +89,7 @@ fn index_renders_only_visible_skills() {
         .write()
         .unwrap_or_else(PoisonError::into_inner) = HashMap::from([(key, "p".to_string())]);
 
-    let instructions = cap.instructions().unwrap();
+    let instructions = index(&cap).unwrap();
     assert!(instructions.contains("- global: Global desc"));
     assert!(instructions.contains("- project: Project desc"));
 }
@@ -101,7 +106,7 @@ fn untrusted_project_skill_is_absent_from_index() {
         "p",
     )]);
 
-    assert!(cap.instructions().is_none());
+    assert!(index(&cap).is_none());
 }
 
 #[test]
@@ -128,9 +133,7 @@ fn untrusted_description_never_reaches_a_rendered_index() {
         ),
     ]);
 
-    let instructions = cap
-        .instructions()
-        .expect("global skill makes the index non-empty");
+    let instructions = index(&cap).expect("global skill makes the index non-empty");
     assert!(instructions.contains("- global: Global desc"));
     assert!(
         !instructions.contains("INJECT_ME"),
@@ -159,12 +162,12 @@ fn edited_trusted_skill_drops_from_index_on_hash_mismatch() {
         .unwrap_or_else(PoisonError::into_inner) = HashMap::from([(key, "old-hash".to_string())]);
 
     // Pin no longer matches current content → not visible.
-    assert!(cap.instructions().is_none());
+    assert!(index(&cap).is_none());
 }
 
 #[test]
 fn empty_index_is_none() {
-    assert!(SkillsCapability::default().instructions().is_none());
+    assert!(index(&SkillsCapability::default()).is_none());
 }
 
 #[test]
@@ -237,7 +240,7 @@ async fn discovered_skill_is_a_dynamic_chat_command() {
         "g",
     )]);
 
-    let commands = cap.dynamic_slash_commands();
+    let commands = cap.dynamic_slash_commands(&CapabilityContext::detached());
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].name, "review");
     assert_eq!(commands[0].description, "Review the current changes");
@@ -721,4 +724,107 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
         error.contains("not valid UTF-8"),
         "expected UTF-8 rejection, got: {error}"
     );
+}
+
+/// A context for a session that chose `profile`.
+fn session_with_profile(profile: config::Profile) -> CapabilityContext {
+    let ctx = CapabilityContext::detached();
+    capabilities_core::profile_setting(config::DEFAULT_PROFILE)
+        .set(&ctx.session_state, profile.as_str())
+        .expect("every profile is a value of the setting");
+    ctx
+}
+
+/// Two sessions with different profiles each get their own profile's skills:
+/// the index, the chat commands, the listing and `use_skill` all follow the
+/// session, and a session that chose none reads the configured default.
+#[tokio::test]
+async fn each_session_reads_its_own_profiles_skills() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cap = SkillsCapability::default();
+    let global = |name: &str| skill(SkillRoot::Global, workspace.path(), name, name, name);
+    cap.set_test_skills_for(config::Profile::Agents, vec![global("agents-only")]);
+    cap.set_test_skills_for(config::Profile::Claude, vec![global("claude-only")]);
+    let agents = session_with_profile(config::Profile::Agents);
+    let claude = session_with_profile(config::Profile::Claude);
+
+    for (ctx, own, other) in [
+        (&agents, "agents-only", "claude-only"),
+        (&claude, "claude-only", "agents-only"),
+    ] {
+        let index = crate::presentation::index(&cap, ctx).expect("a visible skill");
+        assert!(index.contains(&format!("- {own}:")), "{index}");
+        assert!(!index.contains(other), "{index}");
+        let commands: Vec<String> = cap
+            .dynamic_slash_commands(ctx)
+            .into_iter()
+            .map(|command| command.name)
+            .collect();
+        assert_eq!(commands, [own]);
+        assert!(cap.list_message(ctx).contains(own));
+        let args = |name: &str| UseSkillArgs {
+            name: name.to_string(),
+            file: None,
+        };
+        assert!(cap.use_skill(ctx.clone(), args(own)).await.is_ok());
+        let error = cap.use_skill(ctx.clone(), args(other)).await.unwrap_err();
+        assert!(
+            error.contains(&format!("Available skills: {own}.")),
+            "{error}"
+        );
+        assert!(matches!(
+            cap.handle_slash(other, "", ctx).await,
+            SlashOutcome::Unhandled
+        ));
+    }
+    assert_eq!(index(&cap), crate::presentation::index(&cap, &agents));
+
+    // The index reaches each session's own requests, at the end of the
+    // system prompt.
+    let mut messages = Vec::new();
+    let mut tool_defs = Vec::new();
+    let mut suffix = "earlier".to_string();
+    let mut edit = capabilities_core::RequestEdit {
+        messages: &mut messages,
+        system_suffix: &mut suffix,
+        tool_defs: &mut tool_defs,
+    };
+    cap.before_request(&claude, &mut edit).await;
+    assert!(suffix.starts_with("earlier\n\n## Skills\n"), "{suffix}");
+    assert!(suffix.contains("- claude-only:") && !suffix.contains("agents-only"));
+}
+
+/// Configuring discovers every profile's folders, and the configured profile
+/// is the default a session that chose none reads.
+#[test]
+fn configure_discovers_every_profile_and_keeps_the_configured_default() {
+    let workspace = tempfile::tempdir().unwrap();
+    for (folder, name) in [
+        (".agents/skills", "from-agents"),
+        (".claude/skills", "from-claude"),
+    ] {
+        let dir = workspace.path().join(folder).join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {name}\n---\nBody"),
+        )
+        .unwrap();
+    }
+    let cap = SkillsCapability::default();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![workspace.path().to_path_buf()]),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Claude);
+    cap.configure(&cfg);
+
+    let names = |ctx: &CapabilityContext| cap.skill_names(ctx);
+    let default = names(&CapabilityContext::detached());
+    assert!(default.contains(&"from-claude".to_string()), "{default:?}");
+    assert!(!default.contains(&"from-agents".to_string()), "{default:?}");
+    let agents = names(&session_with_profile(config::Profile::Agents));
+    assert!(agents.contains(&"from-agents".to_string()), "{agents:?}");
+    assert!(!agents.contains(&"from-claude".to_string()), "{agents:?}");
 }

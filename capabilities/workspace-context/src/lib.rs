@@ -3,10 +3,11 @@
 //! Uses the `before_request` lifecycle hook to append a small transient block to
 //! *this request's* tail context (never the durable history) with: the current
 //! date, working directory, and git branch; the repo's language/ecosystem
-//! identity (supplied by the active I/O backend); and the active profile's project
-//! guide (`AGENTS.md`, `CLAUDE.md`, etc.). Models otherwise have no idea what
-//! day it is, where they're working, or what the project IS; this grounds them
-//! each turn without baking stale values into the static system prompt.
+//! identity (supplied by the active I/O backend); and the project guide of the
+//! session's profile (`AGENTS.md`, `CLAUDE.md`, etc.). Models otherwise have
+//! no idea what day it is, where they're working, or what the project IS; this
+//! grounds them each turn without baking stale values into the static system
+//! prompt.
 //!
 //! A short guide that points at another markdown file in the workspace root
 //! (a `CLAUDE.md` that says "see `GUIDELINES.md`") is followed one hop, and
@@ -16,7 +17,7 @@
 //! guide. The cap covers the text of both files, truncation marker included.
 //!
 //! Every fact here is a property of the workspace, so the block is the same for
-//! any conversation running in it.
+//! any conversation running in it with the same profile.
 //!
 //! `Open` capability (toggleable). Re-evaluated every request, so the values
 //! stay current across a long session.

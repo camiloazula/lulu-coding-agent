@@ -14,7 +14,6 @@ workspace = true
 
 [dependencies]
 capabilities-core = { path = "../../sdk/capabilities-core" }
-capability-profile = { path = "../../sdk/profile" }
 config             = { path = "../../sdk/config" }
 model              = { path = "../../sdk/model" }
 tool-macro         = { path = "../../sdk/tool-macro" }

@@ -529,7 +529,7 @@ impl Agent {
                         // request breakdown now so the status meter cannot keep
                         // showing the old model's usage until the next turn.
                         self.emit_context_usage(&session_id, &event_tx).await;
-                        self.emit_slash_commands(&event_tx).await;
+                        self.emit_slash_commands(&session_id, &event_tx).await;
                     }
                     let _ = reply.send(result);
                 }
@@ -548,7 +548,7 @@ impl Agent {
                     // context_window edit), not at the next turn.
                     self.emit_context_usage(&session_id, &event_tx).await;
                     if result.is_ok() {
-                        self.emit_slash_commands(&event_tx).await;
+                        self.emit_slash_commands(&session_id, &event_tx).await;
                     }
                     let _ = reply.send(result);
                 }
@@ -562,7 +562,7 @@ impl Agent {
                     let result = self.reload_from_config(cfg, &session_id).await;
                     self.emit_context_usage(&session_id, &event_tx).await;
                     if result.is_ok() {
-                        self.emit_slash_commands(&event_tx).await;
+                        self.emit_slash_commands(&session_id, &event_tx).await;
                     }
                 }
 
@@ -611,8 +611,8 @@ impl Agent {
                     let _ = reply.send(self.bundle.status_report(&session_id).await);
                 }
 
-                AgentOp::SlashCommands { reply } => {
-                    let _ = reply.send(self.slash_command_list());
+                AgentOp::SlashCommands { session_id, reply } => {
+                    let _ = reply.send(self.slash_command_list(&session_id));
                 }
 
                 AgentOp::Slash {
