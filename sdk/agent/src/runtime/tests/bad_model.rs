@@ -8,6 +8,7 @@
 use super::*;
 use capability_io::LocalIo;
 use capability_permission::{Mode, PermissionCapability};
+use model::ToolChoice;
 
 /// A temporary workspace holding `files`, and a context rooted in it.
 fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
@@ -340,4 +341,189 @@ async fn a_write_restores_the_gathering_budget() {
     let last = results.last().expect("the read after the write");
     assert!(last.contains(&format!("content-{budget}")), "{last}");
     assert_eq!(result.end, RunEnd::Output("done".into()));
+}
+
+/// A reply of `text` that ends with `stop` and carries no tool call.
+fn stop_turn(text: &str, stop: StopReason) -> Vec<StreamEvent> {
+    let mut frames = Vec::new();
+    if !text.is_empty() {
+        frames.push(StreamEvent::TextDelta(text.into()));
+    }
+    frames.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(stop),
+    });
+    frames
+}
+
+/// How many messages of `request` carry a stall nudge.
+fn stall_nudges(request: &CompletionRequest) -> usize {
+    request
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::User && m.text_content().contains("nothing ran"))
+        .count()
+}
+
+/// Run `turns` against a notes workspace and return the result and every
+/// request the model received.
+async fn run_stall(turns: Vec<Vec<StreamEvent>>) -> (AgentResult<String>, Vec<CompletionRequest>) {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+    let result = runner(model, &dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("the run ends");
+    let requests = requests.lock().unwrap().clone();
+    (result, requests)
+}
+
+/// The #38 stall: the model announces a read and stops. It is kept, nudged
+/// once with a tool call required, and the real call it then makes runs.
+#[tokio::test]
+async fn a_stall_then_a_real_call_recovers_and_the_retry_requires_a_call() {
+    let workspace_dir = tempfile::tempdir().expect("temp workspace");
+    std::fs::write(workspace_dir.path().join("notes.md"), "alpha-marker\n").expect("fixture");
+    let home = tempfile::tempdir().expect("temp home");
+    let memory: Arc<dyn capabilities_core::SessionMemory> =
+        Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    let session_id = "20260926-stall-nudged";
+    let layout = memory.layout(session_id).expect("valid test session id");
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = Arc::from(session_id);
+    ctx.workspace_dirs = Arc::from([workspace_dir.path().to_path_buf()]);
+    ctx.session_memory = Some(memory);
+    let model = ScriptedModel::new(vec![
+        text_turn("Let me read the remaining notes:\n\n\n"),
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("It says alpha-marker."),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &workspace_dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 1);
+    assert!(results[0].contains("alpha-marker"), "{results:?}");
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    let choices: Vec<_> = requests.iter().map(|r| r.tool_choice).collect();
+    assert_eq!(
+        choices,
+        [ToolChoice::Auto, ToolChoice::Required, ToolChoice::Auto],
+        "only the retry after the stall forces a call"
+    );
+    // The retry keeps what the model said, then nudges it once.
+    let tail = &requests[1].messages[requests[1].messages.len() - 2..];
+    assert_eq!(tail[0].role, Role::Assistant);
+    assert_eq!(
+        tail[0].text_content(),
+        "Let me read the remaining notes:\n\n\n"
+    );
+    assert_eq!(stall_nudges(&requests[1]), 1);
+    assert_eq!(stall_nudges(&requests[2]), 1, "nudged once, not again");
+
+    let events = history::read_events_nofollow(workspace_dir.path(), &layout)
+        .expect("journal should be readable");
+    let nudged: Vec<_> = events
+        .iter()
+        .filter(|event| event.kind == history::HistoryKind::StallNudged)
+        .collect();
+    assert_eq!(nudged.len(), 1, "{events:?}");
+    assert_eq!(
+        nudged[0].summary.as_deref(),
+        Some("ends_with_colon: Let me read the remaining notes:")
+    );
+}
+
+/// A model that stalls on every try is nudged once, then its text is the
+/// answer: the guard cannot loop the turn.
+#[tokio::test]
+async fn a_model_that_always_stalls_is_nudged_once_then_the_turn_ends() {
+    let (result, requests) = run_stall(vec![
+        text_turn("Let me read the remaining crates:"),
+        text_turn("I'll read the key crates next."),
+        text_turn("never requested"),
+    ])
+    .await;
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output("I'll read the key crates next.".into())
+    );
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].tool_choice, ToolChoice::Required);
+    assert_eq!(stall_nudges(&requests[1]), 1);
+}
+
+/// Answers that only look like announcements are accepted as they are.
+#[tokio::test]
+async fn a_listed_answer_or_let_me_know_is_not_nudged() {
+    for answer in [
+        "Here are the options:\n\n1. keep the cache\n2. drop it",
+        "notes.md says alpha-marker. Let me know if you want more.",
+        "Let me know if you want more.",
+    ] {
+        let (result, requests) = run_stall(vec![text_turn(answer)]).await;
+        assert_eq!(result.end, RunEnd::Output(answer.into()), "{answer}");
+        assert_eq!(requests.len(), 1, "{answer}");
+    }
+}
+
+/// The newlines a model writes before a tool call, with no call after
+/// them, are a stall even when no sentence announces one.
+#[tokio::test]
+async fn a_blank_line_gap_is_nudged() {
+    let gap = "\n".repeat(STALL_BLANK_RUN + 2);
+    let (result, requests) = run_stall(vec![
+        text_turn(&format!("Reading the notes.{gap}Reading the notes again.")),
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .await;
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].tool_choice, ToolChoice::Required);
+    assert_eq!(stall_nudges(&requests[1]), 1);
+}
+
+/// The server says the reply stopped to call a tool, but no call arrived:
+/// believe the stop reason, with or without text.
+#[tokio::test]
+async fn a_tool_use_stop_with_no_call_is_nudged() {
+    for text in ["notes.md holds one marker.", ""] {
+        let (result, requests) = run_stall(vec![
+            stop_turn(text, StopReason::ToolUse),
+            call_turn("r1", "read", &read_args("notes.md")),
+            text_turn("It says alpha-marker."),
+        ])
+        .await;
+
+        assert_eq!(
+            result.end,
+            RunEnd::Output("It says alpha-marker.".into()),
+            "{text:?}"
+        );
+        assert_eq!(requests.len(), 3, "{text:?}");
+        assert_eq!(requests[1].tool_choice, ToolChoice::Required, "{text:?}");
+        let nudge = requests[1]
+            .messages
+            .last()
+            .map(Message::text_content)
+            .unwrap_or_default();
+        assert!(nudge.contains("no tool call arrived"), "{nudge}");
+        // An empty reply is kept as a placeholder, never as empty parts.
+        let kept = &requests[1].messages[requests[1].messages.len() - 2];
+        assert_eq!(kept.role, Role::Assistant);
+        assert!(!kept.parts.is_empty(), "{text:?}");
+    }
 }

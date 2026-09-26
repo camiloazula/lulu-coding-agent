@@ -55,7 +55,8 @@ use model::{CompletionRequest, Part, Role, StreamEvent, ToolDef};
 use request::append_transient_user_context;
 #[cfg(test)]
 use tool_recovery::{
-    balanced_object, infer_json_value, looks_like_tool_call, recover_tool_call, tool_alias,
+    announces_action, balanced_object, infer_json_value, looks_like_tool_call, recover_tool_call,
+    tool_alias, StallSignal, STALL_BLANK_RUN,
 };
 #[cfg(test)]
 use turn_history::TurnHistory;
@@ -224,6 +225,12 @@ const RECOVERED_CALL_LIMIT: u32 = 5;
 /// agnostic fallback behind [`recover_tool_call`]: catches dialects we don't
 /// parse and unknown/typo'd tool names without an endless loop.
 const MALFORMED_TOOL_RETRY_LIMIT: u32 = 2;
+
+/// How many times a run may send back a reply that announced an action but
+/// made no tool call (see [`tool_recovery::announces_action`]), or that
+/// stopped to call a tool and carried none. Once: after that the text is
+/// accepted, so a model that always stalls cannot loop the turn.
+const STALL_NUDGE_LIMIT: u32 = 1;
 
 /// How many of the most-recent tool results the proactive context-budget
 /// shedder keeps verbatim. Older results are stubbed once the request

@@ -255,10 +255,7 @@ where
                         &tx,
                         use_structured,
                         finish_tool,
-                        &mut state.repair_left,
-                        &mut state.malformed_tool_retries,
-                        &mut state.empty_turn_nudges,
-                        &mut state.finish_retries,
+                        &mut state.budgets,
                         &mut state.next_tool_choice,
                         &state.run_id,
                     )
@@ -308,8 +305,7 @@ where
                         &ret_id,
                         &tc_order,
                         &tc_args,
-                        &mut state.repair_left,
-                        &mut state.finish_retries,
+                        &mut state.budgets,
                         &state.run_id,
                     )
                     .await

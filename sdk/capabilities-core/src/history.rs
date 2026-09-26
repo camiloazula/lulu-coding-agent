@@ -41,6 +41,11 @@ pub enum HistoryKind {
     /// A capability's `before_finish` rejected the final answer and sent the
     /// model back for another pass. The summary is `"<capability>: <reason>"`.
     FinishRejected,
+    /// A reply announced an action but made no tool call (or stopped to call
+    /// a tool and carried none), and the run nudged the model once with a
+    /// tool call required. The summary is `"<signal>: <first line>"`. A
+    /// reader older than this kind skips the line as unparseable.
+    StallNudged,
 }
 
 /// One observed event. Most fields are optional because tool families differ;

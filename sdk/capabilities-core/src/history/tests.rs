@@ -266,3 +266,43 @@ fn finish_rejection_is_searchable_and_not_an_error() {
         "answer rejected (grounding: the count is unsupported)"
     );
 }
+
+#[test]
+fn stall_nudge_is_searchable_and_ignored_by_task_state() {
+    let mut nudged = HistoryEvent::new("s1", "r1", 2, HistoryKind::StallNudged);
+    nudged.summary = Some("ends_with_colon: Let me read the remaining crates:".to_string());
+    let line = serde_json::to_string(&nudged).unwrap();
+    assert!(line.contains(r#""kind":"stall_nudged""#), "{line}");
+    let events = parse_events(&line, "s1");
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        task_state_from_events(&events, &layout("s1")),
+        TaskState::default(),
+        "task-state derivation ignores a stall nudge"
+    );
+    assert_eq!(
+        lookup(&events, "search remaining crates"),
+        "stall nudged (ends_with_colon: Let me read the remaining crates:)"
+    );
+}
+
+#[test]
+fn a_kind_this_reader_does_not_know_is_skipped() {
+    // What an older reader sees when a newer build journals a kind it lacks
+    // (as `stall_nudged` once was): that line is skipped, the rest is read.
+    let journal = concat!(
+        r#"{"timestamp_ms":1,"session_id":"s1","run_id":"r1","step":0,"kind":"user_request","summary":"hi"}"#,
+        "\n",
+        r#"{"timestamp_ms":2,"session_id":"s1","run_id":"r1","step":1,"kind":"some_future_kind","summary":"x"}"#,
+        "\n",
+        r#"{"timestamp_ms":3,"session_id":"s1","run_id":"r1","step":1,"kind":"turn_completed"}"#,
+    );
+    let kinds: Vec<_> = parse_events(journal, "s1")
+        .into_iter()
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![HistoryKind::UserRequest, HistoryKind::TurnCompleted]
+    );
+}

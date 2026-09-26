@@ -159,3 +159,94 @@ fn recovers_a_bare_mistral_call_array() {
     assert!(recover_tool_call(r#"[{"name":"nope","arguments":{}}]"#, &valid()).is_none());
     assert!(!looks_like_tool_call("[1, 2, 3] are the first three."));
 }
+
+#[test]
+fn a_reply_ending_in_a_colon_announces_an_action() {
+    assert_eq!(
+        announces_action("I'll look at the remaining crates to examine:\n\n"),
+        Some(StallSignal::EndsWithColon)
+    );
+    // A colon that introduces a list is followed by the list.
+    assert_eq!(
+        announces_action("Here are the options:\n\n1. keep it\n2. drop it"),
+        None
+    );
+    assert_eq!(announces_action("Ratio 3:2 holds."), None);
+}
+
+#[test]
+fn a_short_intent_line_announces_an_action() {
+    for line in [
+        "Let me check the tests.",
+        "I'll read the config next.",
+        "I\u{2019}ll read the config next.",
+        "I will open lib.rs.",
+        "Now I'll run the build.",
+        "The parser is wrong.\n\nLet me fix it.",
+    ] {
+        assert_eq!(
+            announces_action(line),
+            Some(StallSignal::IntentLine),
+            "{line}"
+        );
+    }
+    for line in [
+        "Let me know if you want more.",
+        "If you want, I'll add tests. Let me know.",
+        "I'll leave it here; let me know if the fix works.",
+        "Let me explain.\n\nThe parser is wrong because it skips the colon.",
+        "Illustrative only.",
+        "Letting it run is fine.",
+    ] {
+        assert_eq!(announces_action(line), None, "{line}");
+    }
+    let long = format!(
+        "Let me {}",
+        "explain the whole design in one line ".repeat(6)
+    );
+    assert_eq!(announces_action(&long), None, "a long last line is prose");
+}
+
+#[test]
+fn a_run_of_blank_lines_inside_a_reply_announces_an_action() {
+    let gap = "\n".repeat(STALL_BLANK_RUN + 1);
+    assert_eq!(
+        announces_action(&format!("Reading the crates now.{gap}Done reading.")),
+        Some(StallSignal::BlankRun)
+    );
+    // One short of the run, or blank lines only at the edges, is not a gap.
+    let short = "\n".repeat(STALL_BLANK_RUN);
+    assert_eq!(
+        announces_action(&format!("First part.{short}Second part.")),
+        None
+    );
+    assert_eq!(announces_action(&format!("{gap}The answer.{gap}")), None);
+    assert_eq!(announces_action(""), None);
+    assert_eq!(announces_action(&gap), None);
+}
+
+#[test]
+fn the_incident_reply_announces_an_action() {
+    // The #38 reply: two announcements with 37 newlines between them.
+    let reply = format!(
+        "Let me read the remaining crates I need to understand the full picture:{}\
+         Let me read the remaining key crates to understand the full dependency structure:",
+        "\n".repeat(37)
+    );
+    assert!(announces_action(&reply).is_some());
+}
+
+#[test]
+fn every_stall_signal_has_its_own_name_and_a_nudge() {
+    let signals = [
+        StallSignal::EndsWithColon,
+        StallSignal::IntentLine,
+        StallSignal::BlankRun,
+        StallSignal::ToolUseWithoutCall,
+    ];
+    let names: HashSet<_> = signals.iter().map(|s| s.as_str()).collect();
+    assert_eq!(names.len(), signals.len());
+    for signal in signals {
+        assert!(signal.nudge().contains("tool call"), "{signal:?}");
+    }
+}
