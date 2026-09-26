@@ -3,6 +3,7 @@ use super::super::{
     merge_command_lists, oneshot, requested_permission_mode, AcpState, AgentOp, Client,
     ConnectionTo, Mode, Result, SessionId, SlashOutcome, StopReason,
 };
+use crate::settings::EffortRefusal;
 
 impl AcpState {
     /// Execute an advertised slash command headlessly (via `AgentOp::Slash`)
@@ -407,19 +408,25 @@ impl AcpState {
             );
             return (text, false);
         }
-        if !levels.iter().any(|level| level.eq_ignore_ascii_case(value)) {
-            return (
+        // Validated by `apply_effort` against the provider it holds under the
+        // settings lock: a model switch in flight may change it.
+        match self.apply_effort(conversation, value).await {
+            Ok(level) => (format!("Thinking: `{level}` for this session."), true),
+            Err(EffortRefusal::NoModel) => (
+                command_failure(
+                    "Assign a model first with /model before setting a thinking effort.",
+                ),
+                false,
+            ),
+            Err(EffortRefusal::Unknown { provider, levels }) => (
                 command_failure(format!(
                     "Unknown thinking effort `{value}` for {}. Use one of: {}",
                     provider.as_str(),
                     levels.join(", ")
                 )),
                 false,
-            );
-        }
-        match self.apply_effort(conversation, provider, value).await {
-            Ok(level) => (format!("Thinking: `{level}` for this session."), true),
-            Err(error) => (
+            ),
+            Err(EffortRefusal::Agent(error)) => (
                 command_failure(format!("Thinking unchanged: {error}")),
                 false,
             ),

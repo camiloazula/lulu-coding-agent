@@ -504,7 +504,12 @@ Paths use the new layout from PR 1 onward.
   `session_settings.rs`, which also mirrors each conversation's effort per
   provider from the agent's reply; the
   `effort` option and `/thinking` apply mid-turn without the prompt lock,
-  write no config, and `/thinking` sends `config_option_update`.
+  write no config, and `/thinking` sends `config_option_update`. Both
+  frontends wait out a rebuild in flight (never a turn), since the valid
+  levels and the `effort.<provider>` slot follow the model: the TUI refuses
+  the change while `config_change_blocker` names one, and ACP's
+  `apply_effort` validates, sends and records under the `settings` lock that
+  model and profile changes hold.
   `CAPABILITY_STATE_LOCK` is gone too. `GUIDELINES.md` pays for the SDK
   declaration by dropping "(Actions budget exhausted)" and tightening the
   `#[tool]` and `capabilities-core` bullets; `AGENTS.md` follows `CLAUDE.md`.

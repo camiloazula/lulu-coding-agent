@@ -233,24 +233,21 @@ impl AcpState {
                     self.refresh_live_models().await;
                 }
             }
-            "effort" => {
-                let Some(current_model) = self.current_model() else {
+            "effort" => match self.apply_effort(conversation, &value).await {
+                Ok(_) => {}
+                Err(EffortRefusal::NoModel) => {
                     return Err(Error::invalid_params()
                         .data("assign a model before selecting reasoning effort"));
-                };
-                let provider = current_model.provider;
-                let valid = providers::effort_level_names(provider);
-                if !valid.iter().any(|level| level.eq_ignore_ascii_case(&value)) {
+                }
+                Err(EffortRefusal::Unknown { provider, levels }) => {
                     return Err(Error::invalid_params().data(format!(
                         "unknown reasoning effort `{value}` for {}; use one of: {}",
                         provider.as_str(),
-                        valid.join(", ")
+                        levels.join(", ")
                     )));
                 }
-                self.apply_effort(conversation, provider, &value)
-                    .await
-                    .map_err(util::internal_error)?;
-            }
+                Err(EffortRefusal::Agent(error)) => return Err(util::internal_error(error)),
+            },
             _ => {
                 return Err(Error::invalid_params().data(format!("unknown config option `{id}`")));
             }
@@ -449,14 +446,24 @@ impl AcpState {
     /// Switch `conversation`'s reasoning effort for the active model's
     /// provider. The agent applies it at once, mid-turn included (the next
     /// model request carries it), to that session only. Nothing is written
-    /// to the config. Returns the level's canonical spelling, or why the
-    /// agent rejected it.
+    /// to the config. Returns the level's canonical spelling, or why it was
+    /// refused.
+    ///
+    /// Holds `settings` throughout: the valid levels and the provider the
+    /// agent files the level under both follow the model, so a switch in
+    /// flight lands first. Model changes take `settings` only after the
+    /// prompt lock, so this waits for a rebuild, never for a turn.
     pub(super) async fn apply_effort(
         &self,
         conversation: &str,
-        provider: Provider,
         level: &str,
-    ) -> std::result::Result<String, String> {
+    ) -> std::result::Result<String, EffortRefusal> {
+        let _settings = self.settings.lock().await;
+        let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
+        let levels = providers::effort_level_names(provider);
+        if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
+            return Err(EffortRefusal::Unknown { provider, levels });
+        }
         let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
         let (reply, answer) = oneshot::channel();
@@ -468,10 +475,11 @@ impl AcpState {
                 reply,
             })
             .await
-            .map_err(|_| "agent channel closed".to_string())?;
+            .map_err(|_| EffortRefusal::Agent("agent channel closed".to_string()))?;
         let level = answer
             .await
-            .map_err(|_| "agent dropped the reply".to_string())??;
+            .map_err(|_| EffortRefusal::Agent("agent dropped the reply".to_string()))?
+            .map_err(EffortRefusal::Agent)?;
         self.session_settings
             .effort_answered(conversation, provider, &level);
         Ok(level)
@@ -489,4 +497,18 @@ impl AcpState {
             }
         }
     }
+}
+
+/// Why [`AcpState::apply_effort`] left the effort unchanged.
+#[derive(Debug)]
+pub(super) enum EffortRefusal {
+    /// No model is assigned, so no provider's levels apply.
+    NoModel,
+    /// `provider` does not accept the level; `levels` are the ones it does.
+    Unknown {
+        provider: Provider,
+        levels: Vec<&'static str>,
+    },
+    /// The agent is gone or rejected the level.
+    Agent(String),
 }

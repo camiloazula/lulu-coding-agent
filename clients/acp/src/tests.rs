@@ -502,6 +502,86 @@ async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
     assert_eq!(state.session_mode("thread-a"), Mode::Auto);
 }
 
+/// An effort change waits out a model switch in flight (`switch_model`
+/// holds `settings` until the agent adopts the new model), then validates
+/// and records the level against the provider the switch landed on: `none`
+/// is an `openai` level, not an `anthropic` one, and an accepted `high` is
+/// filed under `anthropic`.
+#[tokio::test]
+async fn an_effort_change_waits_for_a_model_switch_in_flight() {
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some("openai:test".parse().unwrap()),
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+        test_memory(),
+    );
+    // Stand in for `switch_model`: hold `settings`, let the effort change
+    // start, then adopt the new model and release.
+    let switch_to_anthropic = |state: &Arc<AcpState>| {
+        *state.model.lock().unwrap() = Some("anthropic:test".parse().unwrap());
+    };
+    async fn waits<F: std::future::Future>(change: &mut std::pin::Pin<&mut F>) {
+        for _ in 0..8 {
+            tokio::select! {
+                biased;
+                _ = change.as_mut() => panic!("an effort change ran during a model switch"),
+                () = tokio::task::yield_now() => {}
+            }
+        }
+    }
+
+    let settings = state.settings.lock().await;
+    let config_option = state.set_config_option("thread-a", "effort", "none".to_string());
+    let command = state.thinking_command("thread-a", "none");
+    tokio::pin!(config_option, command);
+    waits(&mut config_option).await;
+    waits(&mut command).await;
+    assert!(op_rx.try_recv().is_err(), "nothing sent mid-switch");
+    switch_to_anthropic(&state);
+    drop(settings);
+    assert!(
+        config_option.await.is_err(),
+        "`none` is not an Anthropic level"
+    );
+    let (text, changed) = command.await;
+    assert!(text.starts_with("⚠ Unknown thinking effort"), "{text}");
+    assert!(!changed);
+    assert!(op_rx.try_recv().is_err());
+
+    *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
+    let settings = state.settings.lock().await;
+    let change = state.set_config_option("thread-a", "effort", "high".to_string());
+    tokio::pin!(change);
+    waits(&mut change).await;
+    switch_to_anthropic(&state);
+    drop(settings);
+    let agent = async {
+        let Some(AgentOp::SetSessionSetting {
+            name, value, reply, ..
+        }) = op_rx.recv().await
+        else {
+            panic!("expected an effort change");
+        };
+        assert_eq!((name.as_str(), value.as_str()), ("effort", "high"));
+        let _ = reply.send(Ok(value));
+    };
+    let (result, ()) = tokio::join!(change, agent);
+    result.unwrap();
+    assert_eq!(
+        state.session_effort("thread-a", Provider::Anthropic),
+        "high"
+    );
+    assert_eq!(
+        state.session_settings.effort("thread-a", Provider::OpenAi),
+        None,
+        "not filed under the outgoing provider"
+    );
+}
+
 #[tokio::test]
 async fn event_router_drains_state_updates_and_refreshes_commands() {
     let (op_tx, _op_rx) = mpsc::channel(1);

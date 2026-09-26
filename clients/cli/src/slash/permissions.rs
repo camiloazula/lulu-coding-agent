@@ -45,6 +45,11 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
         app.panel = ActivePanel::Thinking(panels::ThinkingPanel::new(levels, &current));
         return;
     }
+    // Checked before validating: while a rebuild is pending, `levels` may be
+    // the outgoing provider's, not the one the agent will check against.
+    if effort_change_blocked(app, arg) {
+        return;
+    }
     let current = app.thinking_level();
     let requested = match words.as_slice() {
         [] => Some(current.as_str()),
@@ -85,19 +90,8 @@ pub(crate) async fn set_thinking(
     let Some(provider) = app.settings.model.as_ref().map(|model| model.provider) else {
         return;
     };
-    // Saving writes the config and rebuilds the agent, so it waits for any
-    // rebuild already in flight; a session-only change never does.
-    if save {
-        if let Some(label) = app.config_change_blocker() {
-            command_output(
-                app,
-                "thinking",
-                Some(level),
-                CommandResultTone::Warning,
-                format!("Still waiting for {label}; cannot save the thinking effort yet."),
-            );
-            return;
-        }
+    if effort_change_blocked(app, level) {
+        return;
     }
     if !app.request_effort(op_tx, level).await {
         command_output(
@@ -125,6 +119,27 @@ pub(crate) async fn set_thinking(
         CommandResultTone::Success,
         message,
     );
+}
+
+/// Whether an effort change must wait for a rebuild in flight, saying so in
+/// the transcript. The valid levels and the `effort.<provider>` slot the agent
+/// stores a level under both follow the provider it is rebuilding for, which
+/// the TUI learns only from the reply; checking against the outgoing one
+/// could report success for a level the agent then rejects, or file an
+/// accepted one under the wrong provider. A turn never blocks it: only a
+/// model, config, profile or MCP rebuild does, so mid-turn changes still apply.
+fn effort_change_blocked(app: &mut App, arg: &str) -> bool {
+    let Some(label) = app.config_change_blocker() else {
+        return false;
+    };
+    command_output(
+        app,
+        "thinking",
+        Some(arg),
+        CommandResultTone::Warning,
+        format!("Still waiting for {label}; the thinking effort is unchanged."),
+    );
+    true
 }
 
 /// `/permissions`: open the picker. `/permissions <mode>|cycle` switches the

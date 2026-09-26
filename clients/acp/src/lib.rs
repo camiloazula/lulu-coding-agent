@@ -103,8 +103,9 @@ struct AcpState {
     /// Serialize settings transactions that rebuild the bundle or update a
     /// process-global capability knob. This is separate from `prompt`: mode
     /// and effort changes (per-session live settings, no rebuild) are allowed
-    /// during a turn and take neither lock, while model/profile changes wait
-    /// for the prompt boundary.
+    /// during a turn, while model/profile changes wait for the prompt
+    /// boundary. An effort change takes this lock alone: its levels and its
+    /// per-provider slot follow the model, so it waits out a switch.
     settings: Mutex<()>,
     /// Turn events forwarded by the continuous agent router. A prompt locks
     /// this receiver for its full model turn; state-only events never enter it.

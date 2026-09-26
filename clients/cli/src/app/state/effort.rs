@@ -44,8 +44,10 @@ impl App {
         level: &str,
     ) -> bool {
         let session_id = self.session_for_turn().await;
-        // The answer comes back as `SessionSettingChanged`; a level of the
-        // selected provider is never rejected, so the reply is not awaited.
+        // The answer comes back as `SessionSettingChanged`. Callers send only
+        // while no rebuild is pending (`config_change_blocker`), so the agent
+        // checks against the selected provider, never rejects a level of it,
+        // and the reply is not awaited.
         let (reply, _answer) = tokio::sync::oneshot::channel();
         op_tx
             .send(AgentOp::SetSessionSetting {
