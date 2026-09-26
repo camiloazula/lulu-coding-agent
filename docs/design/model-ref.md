@@ -49,7 +49,7 @@ Note the config tree is *already* structured this way — models are nested unde
 their provider and keyed by bare id. The top-level flat string was a redundant
 second encoding of a relationship the document already expressed.
 
-Backed by one typed value in `crates/model`:
+Backed by one typed value in `sdk/model`:
 
 ```rust
 /// Which model to talk to: a provider and that provider's own model id.
@@ -78,8 +78,8 @@ not a parse-and-guess:
 | Boundary | Why |
 |---|---|
 | `-m/--model` flag | shells pass strings |
-| ACP wire | `SessionConfigOption::select("model", …)` and the `session/set_config_option` handler (`set_config_option`) in `crates/acp/src/settings.rs` are protocol-defined strings — not ours to change |
-| `SessionMeta.model` / `SessionFile.model` | a historical label of what ran, not a selector (`crates/sessions/src/store.rs`) |
+| ACP wire | `SessionConfigOption::select("model", …)` and the `session/set_config_option` handler (`set_config_option`) in `clients/acp/src/settings.rs` are protocol-defined strings — not ours to change |
+| `SessionMeta.model` / `SessionFile.model` | a historical label of what ran, not a selector (`capabilities/sessions/src/store.rs`) |
 
 So `ModelRef` gets `Display` (canonical `provider:id`) and `FromStr`, with one
 rule that removes the ambiguity:
@@ -145,7 +145,7 @@ an old config would have seen `Model: none`, an empty `/model`, and a first turn
 that 401s, with nothing saying their config stopped parsing.
 
 So the flat form is refused by a hand-written visitor
-(`crates/config/src/schema/model_ref_compat.rs`) whose whole job is the error
+(`sdk/config/src/schema/model_ref_compat.rs`) whose whole job is the error
 message: it names the old shape and prints the replacement, including the id with
 its own colons intact. Rejecting is the policy; rejecting *silently* was never
 the policy.

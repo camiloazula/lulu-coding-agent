@@ -45,7 +45,8 @@ locally or start the Coverage workflow by hand on that branch.
 
 - Architecture and repository conventions live in [GUIDELINES.md](GUIDELINES.md)
   (written for contributors and coding agents). The short version: add
-  features as `capability-*` crates, not as agent edits.
+  features as `capability-*` crates under `capabilities/`, not as agent
+  edits. Clients live in `clients/`, the loop and its contracts in `sdk/`.
 - `unsafe` is forbidden workspace-wide.
 - `cargo lint` (the clippy alias in `.cargo/config.toml`) must pass with
   zero warnings; don't re-enable the documented per-lint opt-outs.

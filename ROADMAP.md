@@ -149,7 +149,7 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 1. Layout and dependency rules (#3, phases 0–1)
 
-- [ ] **PR 1. Move crates into `clients/`, `sdk/`, `capabilities/`.** (M)
+- [x] **PR 1. Move crates into `clients/`, `sdk/`, `capabilities/`.** (M)
   A pure move with `git mv`; no Rust logic changes. Folder names drop the
   `capability-` prefix; package names stay the same.
 
@@ -174,6 +174,12 @@ Paths use the new layout from PR 1 onward.
   *Accept:* `git grep -n 'crates/'` shows only history (`CHANGELOG.md`);
   `cargo metadata` lists the same packages as before; the diff contains no
   Rust changes other than path strings; every gate passes.
+  *As built:* `git grep -n 'crates/'` also matches this file's own plan text
+  and the crates.io API URL in `capabilities/grounding` (`/api/v1/crates/`),
+  which is not a path. Test fixtures that used `crates/` as a sample path
+  (`crates/foo/tests/it.rs`, `grep -rn memory crates/`) now say `sdk/`. To
+  stay inside the guide budget, `GUIDELINES.md` pays for its new folder
+  sentence by tightening two sentences in its introduction and "Commands".
 
 - [ ] **PR 2. Split the redaction engine into `sdk/redaction`.** (M)
   A new library crate, `sdk/redaction` (package `redaction`), takes the

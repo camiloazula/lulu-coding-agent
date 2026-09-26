@@ -1,0 +1,25 @@
+[package]
+publish = false
+name = "capability-workspace-context"
+description = "Injects workspace facts into each request: date, working directory, git branch, project languages, and the project guide."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../../sdk/capabilities-core" }
+capability-profile = { path = "../../sdk/profile" }
+config            = { path = "../../sdk/config" }
+async-trait       = { workspace = true }
+chrono            = { workspace = true }
+tokio             = { workspace = true, features = ["fs"] }
+
+[dev-dependencies]
+tokio    = { workspace = true, features = ["macros", "rt"] }
+tempfile = "3"

@@ -5,7 +5,7 @@ This product includes software adapted from the OpenAI Codex CLI
 (https://github.com/openai/codex), Copyright OpenAI, licensed under the
 Apache License, Version 2.0.
 
-The adapted portions live in crates/cli/src/runtime/terminal/:
+The adapted portions live in clients/cli/src/runtime/terminal/:
   - mod.rs    — inline-viewport Terminal, ported (slim) from custom_terminal.rs
   - paint.rs  — cell-diff painting derived from diff_buffers
   - scroll.rs — scrollback insertion adapted from insert_history_lines

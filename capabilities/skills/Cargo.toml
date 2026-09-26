@@ -1,0 +1,35 @@
+[package]
+publish = false
+name = "capability-skills"
+description = "Discovers SKILL.md procedural guides and lets the model load one with the use_skill tool."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../../sdk/capabilities-core" }
+capability-profile = { path = "../../sdk/profile" }
+config             = { path = "../../sdk/config" }
+model              = { path = "../../sdk/model" }
+tool-macro         = { path = "../../sdk/tool-macro" }
+async-trait        = { workspace = true }
+schemars           = { workspace = true }
+serde              = { workspace = true }
+serde_json         = { workspace = true }
+serde_yaml         = { workspace = true }
+sha2               = { workspace = true }
+thiserror          = { workspace = true }
+tracing            = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+# Only the async tests use tokio — production code is sync. Keep it out of the
+# real dependency set (unlike serde_json, which the #[tool] macro expansion
+# genuinely needs at build time).
+tokio    = { workspace = true, features = ["macros", "rt"] }
