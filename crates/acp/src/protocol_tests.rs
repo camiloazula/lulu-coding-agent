@@ -146,6 +146,18 @@ fn scripted_agent(
                             result: result.to_string(),
                         })
                         .await;
+                    // A draft a capability sends back, then the answer.
+                    let _ = event_tx
+                        .send(AgentEvent::TextDelta {
+                            data: "It printed something.".to_string(),
+                        })
+                        .await;
+                    let _ = event_tx
+                        .send(AgentEvent::DraftRejected {
+                            capability: "grounding".to_string(),
+                            reason: "say what it printed\nquote the output".to_string(),
+                        })
+                        .await;
                     let _ = event_tx
                         .send(AgentEvent::TextDelta {
                             data: "The command printed hi.".to_string(),
@@ -372,6 +384,22 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
         assert!(
             kinds.contains(&"call") && kinds.contains(&"call_update") && kinds.contains(&"agent"),
             "{decision}: {kinds:?}"
+        );
+        let thoughts: Vec<String> = client
+            .updates
+            .iter()
+            .filter_map(|u| match u {
+                SessionUpdate::AgentThoughtChunk(chunk) => match &chunk.content {
+                    ContentBlock::Text(text) => Some(text.text.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            thoughts,
+            ["\n↻ grounding rejected the draft: say what it printed\n"],
+            "{decision}: the rejection reaches the editor as a thought"
         );
         let last_status = client.updates.iter().rev().find_map(|u| match u {
             SessionUpdate::ToolCallUpdate(update) => update.fields.status,

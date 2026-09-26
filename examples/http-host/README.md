@@ -51,7 +51,9 @@ these forms:
 The response is `text/event-stream`, one JSON object per `data:` line.
 
 - **Progress frames:** `text_delta`, `thinking_delta`, `tool_start`,
-  `tool_end`, and `usage`.
+  `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
+  text streamed since the last tool call was a rejected draft, and the model
+  is trying again.
 - **Terminal frame:** the last frame is always one of these three:
   - `{"type": "output", "text": ..., "history": [...], "usage": {...}}`
   - `{"type": "deferred", "calls": [{"call_id", "tool_name", "args"}], "history": [...], "usage": {...}}`

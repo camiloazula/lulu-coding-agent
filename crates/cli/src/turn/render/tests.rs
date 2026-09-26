@@ -200,6 +200,7 @@ fn finalized_turn_blocks_share_left_gutter() {
         TurnBlock::Text {
             text: "assistant reply".into(),
         },
+        rejected_draft(true),
         TurnBlock::ToolCall {
             call_id: "call-1".into(),
             name: "read".into(),
@@ -258,6 +259,12 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         TurnBlock::Text {
             text: hostile.to_string(),
         },
+        TurnBlock::RejectedDraft {
+            text: hostile.to_string(),
+            capability: hostile.to_string(),
+            reason: hostile.to_string(),
+            expanded: true,
+        },
         TurnBlock::ToolCall {
             call_id: "c".to_string(),
             name: "bash".to_string(),
@@ -291,4 +298,48 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(rendered.contains("safe]0;x[2Jtext"), "{rendered:?}");
+}
+
+fn rejected_draft(expanded: bool) -> TurnBlock {
+    TurnBlock::RejectedDraft {
+        text: "There are 12.\n\nAll in src.".to_string(),
+        capability: "grounding".to_string(),
+        reason: "\nthe count 12 is not supported\nquote the search".to_string(),
+        expanded,
+    }
+}
+
+#[test]
+fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
+    let lines = block_to_lines(&rejected_draft(false), 80);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let row = &lines[0];
+    assert_eq!(
+        line_text(row),
+        "  ↻ grounding rejected this draft: the count 12 is not supported  ▸"
+    );
+    assert_eq!(
+        row.spans[1].style.fg,
+        Some(PRIMARY),
+        "the glyph is accented"
+    );
+    assert_eq!(row.spans[2].style.fg, Some(DIM_COLOR));
+    assert!(row.spans[2].style.add_modifier.contains(Modifier::ITALIC));
+
+    let narrow = block_to_lines(&rejected_draft(false), 30);
+    assert!(
+        crate::ui_text::line_width(&narrow[0]) <= 30 - RIGHT_MARGIN as usize,
+        "a long reason is cut to the row: {:?}",
+        line_text(&narrow[0])
+    );
+    assert!(line_text(&narrow[0]).contains('…'));
+}
+
+#[test]
+fn an_expanded_rejected_draft_shows_the_draft_dimmed() {
+    let lines = block_to_lines(&rejected_draft(true), 80);
+    let texts: Vec<String> = lines.iter().map(line_text).collect();
+    assert!(texts[0].ends_with('▾'), "{texts:?}");
+    assert_eq!(texts[1..], ["  There are 12.", "", "  All in src."]);
+    assert_eq!(lines[1].spans[0].style.fg, Some(DIM_COLOR));
 }

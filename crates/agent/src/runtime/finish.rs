@@ -162,6 +162,7 @@ where
                     iteration_n,
                     total_usage,
                     run_id,
+                    tx,
                     &veto,
                     *finish_retries,
                     "text",
@@ -283,6 +284,7 @@ where
                             iteration_n,
                             total_usage,
                             run_id,
+                            tx,
                             &veto,
                             *finish_retries,
                             "structured",
@@ -349,10 +351,11 @@ where
     }
 
     /// Make a `before_finish` rejection visible: log which capability sent the
-    /// answer back and why, and journal it as
-    /// [`history::HistoryKind::FinishRejected`]. `retry` is this rejection's
-    /// count against [`FINISH_RETRY_LIMIT`]; `path` names the terminal path
-    /// (`"text"` or `"structured"`).
+    /// answer back and why, journal it as
+    /// [`history::HistoryKind::FinishRejected`], and tell the frontend with
+    /// [`RunEvent::FinishRejected`] that the streamed answer was a draft.
+    /// `retry` is this rejection's count against [`FINISH_RETRY_LIMIT`];
+    /// `path` names the terminal path (`"text"` or `"structured"`).
     #[allow(
         clippy::too_many_arguments,
         reason = "veto context threaded from the two terminal paths, its only callers"
@@ -363,6 +366,7 @@ where
         iteration_n: u32,
         total_usage: &Usage,
         run_id: &str,
+        tx: &mpsc::Sender<RunEvent<O>>,
         veto: &FinishVeto,
         retry: u32,
         path: &'static str,
@@ -378,6 +382,12 @@ where
             reason = %reason,
             "before_finish rejected the final answer; retrying"
         );
+        let _ = tx
+            .send(RunEvent::FinishRejected {
+                capability: veto.capability.clone(),
+                reason: veto.feedback.clone(),
+            })
+            .await;
         if let Some(ctx) = self.hook_ctx(deps, iteration_n, total_usage, run_id) {
             let mut event = history::HistoryEvent::new(
                 &ctx.session_id,

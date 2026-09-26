@@ -675,6 +675,21 @@ async fn run_one_shot(
                 print!("{}", sanitize::sanitize_text(&data));
                 let _ = std::io::stdout().flush();
             }
+            // The draft already went to stdout; say on stderr that it was
+            // rejected, after ending its line so the retry starts fresh.
+            Some(agent::AgentEvent::DraftRejected { capability, reason }) => {
+                if wrote_text {
+                    println!();
+                    wrote_text = false;
+                }
+                eprintln!(
+                    "{}",
+                    sanitize::sanitize_text(&format!(
+                        "↻ {capability} rejected the draft: {}",
+                        ui_text::first_line(&reason)
+                    ))
+                );
+            }
             Some(agent::AgentEvent::Done { .. }) => {
                 if !output_done {
                     println!();
@@ -878,6 +893,37 @@ mod cli_tests {
         run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
             .await
             .expect("idle boundary completes one-shot");
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    #[tokio::test]
+    async fn one_shot_carries_on_past_a_rejected_draft() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "draft".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "answer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
+            .await
+            .expect("a rejection is a notice, not a failure");
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }

@@ -67,6 +67,60 @@ async fn before_finish_retry_is_bounded() {
 }
 
 #[tokio::test]
+async fn each_before_finish_rejection_streams_one_notice_after_its_draft() {
+    // A frontend learns a streamed answer was a draft from FinishRejected:
+    // one per veto, each after that draft's text and before the next pass.
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(u32::MAX)),
+        ..RecordingCap::new(log)
+    });
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(vec![
+                text_turn("a1"),
+                text_turn("a2"),
+                text_turn("a3"),
+                text_turn("a4"),
+            ])))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(CapabilityContext::detached(), "go", vec![]);
+    let mut seen = Vec::new();
+    while let Some(event) = rx.recv().await {
+        match event {
+            RunEvent::TextDelta(text) => seen.push(text),
+            RunEvent::FinishRejected { capability, reason } => {
+                seen.push(format!("<{capability}: {reason}>"));
+            }
+            RunEvent::FinalOutput(output) => seen.push(format!("final {output}")),
+            _ => {}
+        }
+    }
+    handle
+        .await
+        .expect("run task joins")
+        .expect("run should succeed");
+    assert_eq!(
+        seen,
+        [
+            "a1",
+            "<recording: try again>",
+            "a2",
+            "<recording: try again>",
+            "a3",
+            "<recording: try again>",
+            "a4",
+            "final a4",
+        ],
+        "FINISH_RETRY_LIMIT vetoes, then the unchecked answer"
+    );
+}
+
+#[tokio::test]
 async fn before_finish_rejection_is_journalled() {
     // A veto must leave a trace: the session journal names the capability
     // that sent the answer back and the first line of its reason.

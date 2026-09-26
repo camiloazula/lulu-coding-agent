@@ -99,6 +99,22 @@ impl AcpState {
                     )
                     .await?;
                 }
+                // The text already sent was a draft a capability rejected.
+                // Message chunks cannot be taken back, so say so in the
+                // thought stream before the retry's text arrives.
+                AgentEvent::DraftRejected { capability, reason } => {
+                    let notice = format!(
+                        "\n↻ {capability} rejected the draft: {}\n",
+                        first_line(&reason)
+                    );
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentThoughtChunk(text_chunk(notice)),
+                        &mut rx,
+                    )
+                    .await?;
+                }
                 AgentEvent::ToolStart {
                     name,
                     args,
@@ -450,6 +466,7 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         event,
         AgentEvent::TextDelta { .. }
             | AgentEvent::ThinkingDelta { .. }
+            | AgentEvent::DraftRejected { .. }
             | AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::ApprovalRequest { .. }
@@ -457,6 +474,15 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
             | AgentEvent::TurnIdle
             | AgentEvent::Error { .. }
     )
+}
+
+/// The first non-blank line of a capability's feedback, which may run to
+/// several lines.
+fn first_line(text: &str) -> &str {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
 }
 
 pub(super) fn is_terminal_event(event: &AgentEvent) -> bool {

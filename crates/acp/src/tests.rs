@@ -651,6 +651,19 @@ fn output_done_is_not_the_agent_idle_boundary() {
 }
 
 #[test]
+fn a_rejected_draft_notice_belongs_to_the_turn() {
+    let rejected = AgentEvent::DraftRejected {
+        capability: "grounding".to_string(),
+        reason: "unsupported".to_string(),
+    };
+    assert!(
+        is_turn_event(&rejected),
+        "dropped events never reach the editor"
+    );
+    assert!(!is_terminal_event(&rejected), "the retry follows");
+}
+
+#[test]
 fn argument_parts_accept_general_whitespace() {
     assert_eq!(
         argument_parts("LOAD\t session-id "),

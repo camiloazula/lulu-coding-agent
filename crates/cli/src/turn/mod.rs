@@ -61,6 +61,19 @@ pub(crate) enum TurnBlock {
     /// only the partial trailing line during streaming; complete lines
     /// flow into scrollback as they arrive.
     Text { text: String },
+    /// An answer a capability's `before_finish` sent back for another pass.
+    /// Its streamed `Text` blocks collapse into this one when the rejection
+    /// arrives, so the draft is not mistaken for the final answer. Renders as
+    /// a compact `↻ … rejected this draft` row; `expanded` (toggled with
+    /// `Ctrl+R`, like `Thinking`) adds the draft text.
+    RejectedDraft {
+        text: String,
+        capability: String,
+        /// The capability's feedback to the model; may run to several
+        /// lines, and the row shows the first.
+        reason: String,
+        expanded: bool,
+    },
     /// Tool invocation. Single-line render; goes to scrollback as one
     /// unit when `ToolEnd` fires.
     ToolCall {
@@ -95,7 +108,9 @@ impl TurnBlock {
     pub(crate) fn kind(&self) -> BlockKind {
         match self {
             TurnBlock::UserBar { .. } => BlockKind::UserBar,
-            TurnBlock::Thinking { .. } => BlockKind::Thinking,
+            // A rejected draft is a compact activity row, like a settled
+            // thought: the two cluster without a separator.
+            TurnBlock::Thinking { .. } | TurnBlock::RejectedDraft { .. } => BlockKind::Thinking,
             TurnBlock::Text { .. } => BlockKind::Text,
             TurnBlock::ToolCall { .. } => BlockKind::ToolCall,
             TurnBlock::Stats { .. } | TurnBlock::Cancelled => BlockKind::Stats,

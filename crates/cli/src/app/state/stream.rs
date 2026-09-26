@@ -64,6 +64,58 @@ impl App {
         }
     }
 
+    /// Collapse the draft a capability's `before_finish` just rejected into
+    /// one [`TurnBlock::RejectedDraft`]. The draft is every `Text` block since
+    /// the last other block, and it may sit in three places, oldest first:
+    /// paragraphs already peeled into `transcript_cells` (and printed), blocks
+    /// finalized into `pending_blocks`, and the active block's tail. When
+    /// printed cells are replaced, a reflow reprints scrollback without them.
+    /// The retry's text opens a new `Text` block (nothing is left active), and
+    /// `/copy` starts over so it holds only the final answer.
+    pub(crate) fn reject_draft(&mut self, capability: String, reason: String) {
+        self.flush_active();
+        // Pieces of the draft, newest first.
+        let mut pieces = Vec::new();
+        let pending = &mut self.conversation.pending_blocks;
+        while matches!(pending.last(), Some(TurnBlock::Text { .. })) {
+            if let Some(TurnBlock::Text { text }) = pending.pop() {
+                pieces.push(text);
+            }
+        }
+        // Printed cells are part of the draft only when nothing else is
+        // waiting between them and the tail.
+        let mut reprint = false;
+        if pending.is_empty() {
+            let cells = &mut self.conversation.transcript_cells;
+            while cells
+                .last()
+                .is_some_and(|cell| matches!(cell.block, TurnBlock::Text { .. }))
+            {
+                if let Some(TurnBlock::Text { text }) = cells.pop().map(|cell| cell.block) {
+                    pieces.push(text);
+                    reprint = true;
+                }
+            }
+        }
+        pieces.reverse();
+        let block = TurnBlock::RejectedDraft {
+            text: pieces.concat(),
+            capability,
+            reason,
+            // Match the turn's Ctrl+R state, as a settling thought does.
+            expanded: self.turn.thinking_expanded,
+        };
+        if reprint {
+            // `pending_blocks` is empty, so the row belongs right after the
+            // remaining cells; the reflow prints it in place of the draft.
+            self.push_transcript_cell(block);
+            self.conversation.reflow.schedule(None);
+        } else {
+            self.conversation.pending_blocks.push(block);
+        }
+        self.conversation.last_response.clear();
+    }
+
     /// Same shape as `append_text`, for Thinking deltas. Thinking blocks default
     /// to collapsed; `Ctrl+R` expands an individual block. (There is no global
     /// compact/expanded preference — see `capability-thinking`.)

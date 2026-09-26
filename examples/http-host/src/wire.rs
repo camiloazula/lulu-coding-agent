@@ -73,6 +73,12 @@ pub enum Frame {
         input: u32,
         output: u32,
     },
+    /// A capability rejected the answer streamed since the last tool call and
+    /// the model is taking another pass: that text was a draft.
+    FinishRejected {
+        capability: String,
+        reason: String,
+    },
     /// The run finished with the model's answer.
     Output {
         text: String,
@@ -111,6 +117,9 @@ impl Frame {
             }),
             RunEvent::ToolEnd { call_id, result } => Some(Self::ToolEnd { call_id, result }),
             RunEvent::UsageUpdate { input, output } => Some(Self::Usage { input, output }),
+            RunEvent::FinishRejected { capability, reason } => {
+                Some(Self::FinishRejected { capability, reason })
+            }
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::Done { .. }

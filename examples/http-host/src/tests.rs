@@ -252,6 +252,19 @@ async fn a_denied_call_never_runs_and_the_run_still_answers() {
     assert!(output["history"].to_string().contains("not today"));
 }
 
+#[test]
+fn a_rejected_draft_is_a_progress_frame() {
+    let frame = Frame::progress(agent::RunEvent::FinishRejected {
+        capability: "grounding".to_string(),
+        reason: "unsupported".to_string(),
+    })
+    .expect("the client learns the streamed text was a draft");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({"type": "finish_rejected", "capability": "grounding", "reason": "unsupported"})
+    );
+}
+
 #[tokio::test]
 async fn text_streams_before_the_terminal_frame() {
     let workspace = tempfile::tempdir().expect("temp workspace");
