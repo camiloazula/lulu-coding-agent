@@ -106,7 +106,7 @@ impl LlmSummaryCompactor {
             max_tokens: Some(SUMMARY_MAX_TOKENS),
             tool_choice: model::ToolChoice::Auto,
         };
-        let redaction_hits = capability_redaction::scrub_messages(&mut request.messages);
+        let redaction_hits = redaction::scrub_messages(&mut request.messages);
         if redaction_hits > 0 {
             tracing::debug!(
                 pattern_kinds = redaction_hits,

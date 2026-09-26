@@ -3,8 +3,7 @@ use super::*;
 static OPTION_LOCK: Mutex<()> = Mutex::new(());
 
 fn reset_options() {
-    ENTROPY_ON.store(false, Ordering::Relaxed);
-    PHONE_ON.store(false, Ordering::Relaxed);
+    set_options(Options::default());
 }
 
 fn scrub(s: &str) -> String {
@@ -51,21 +50,36 @@ fn all_patterns_compile() {
 }
 
 #[test]
-fn redaction_is_mandatory_not_toggleable_open_capability() {
-    assert_eq!(register().kind(), CapabilityKind::Mandatory);
+fn opt_in_passes_are_off_by_default() {
+    assert_eq!(
+        Options::default(),
+        Options {
+            entropy: false,
+            phone: false
+        }
+    );
 }
 
 #[test]
-fn configure_seeds_phone_flag_from_config() {
+fn set_options_turns_the_phone_pass_on_and_off() {
     let _guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    reset_options();
-    let mut cfg = config::Config::default();
-    cfg.set_capability_config_str("redaction", "phone", "true");
+    let phone = "Call +12025550199 anytime";
+    set_options(Options {
+        entropy: false,
+        phone: true,
+    });
+    assert_eq!(
+        options(),
+        Options {
+            entropy: false,
+            phone: true
+        }
+    );
+    assert!(scrub(phone).contains("[redacted:phone]"));
 
-    RedactionCapability {}.configure(&cfg);
-
-    assert!(scrub("Call +12025550199 anytime").contains("[redacted:phone]"));
     reset_options();
+    assert_eq!(options(), Options::default());
+    assert_eq!(scrub(phone), phone);
 }
 
 #[test]
@@ -190,7 +204,10 @@ fn entropy_off_keeps_git_sha() {
 fn entropy_on_redacts_high_entropy_token() {
     let _guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     reset_options();
-    ENTROPY_ON.store(true, Ordering::Relaxed);
+    set_options(Options {
+        entropy: true,
+        phone: false,
+    });
     let out = scrub("token Xk9Qm2Lp7Rt4Wv1Zb8Nc3Yd6 done");
     reset_options();
     assert!(out.contains("[redacted:high-entropy]"), "got: {out}");

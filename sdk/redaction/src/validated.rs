@@ -73,7 +73,7 @@ fn redact_cards<'t>(text: &'t str, changed: &Cell<bool>) -> Cow<'t, str> {
 
 /// Phone redaction is OPT-IN (off by default). Phone-shaped strings commonly
 /// appear in docs/examples, and the payoff (phone PII in tool output) is low.
-/// Seeded by [`configure_from`].
+/// Seeded by [`set_options`](crate::set_options).
 pub(super) static PHONE_ON: AtomicBool = AtomicBool::new(false);
 
 /// Replace `+`-prefixed phone-shaped runs only when they look like E.164.

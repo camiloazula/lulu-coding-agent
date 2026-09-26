@@ -82,7 +82,7 @@ to understand first is **agent -> capabilities**:
 - **`dbg!` / `unimplemented!` / `mem::forget` are `deny`.** `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests). Prefer `Result` + `?`; gate a deliberate panic behind `#[allow(clippy::expect_used, reason = "...")]`.
 - **tokio features are enumerated, not `full`.** Need a new module? Add its feature to `[workspace.dependencies].tokio`; do not switch to `full`.
 - **Permission is fail-safe, never fail-open.** With no approval channel installed a writable call defers (it does not run); a gate outcome other than allowed never reaches tool execution. A tool's empty/zero result is never proof of "absence." The CLI's `!cmd` bang-shell is the user's own action - it runs without an approval gate; do not add one.
-- **Redaction is mandatory and final.** `capability-redaction` runs as a serialization-boundary pass over fully assembled requests; never move it back into a peer `before_request` hook. The `agent` -> `capability-redaction` dependency is deliberate.
+- **Redaction is mandatory and final.** `sdk/redaction` scrubs each assembled request at the serialization boundary, not in a `before_request` hook; `agent` -> `redaction` is deliberate. `capability-redaction` is only config and `after_tool`.
 - **All workspace file traversal goes through `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.
 
 ## More Detail

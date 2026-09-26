@@ -186,12 +186,9 @@ where
         }
 
         let redaction_hits = if let Some(context) = &request_context {
-            capability_redaction::scrub_messages_for_session(
-                &mut req_messages,
-                &context.session_state,
-            )
+            redaction::scrub_messages_for_session(&mut req_messages, &context.session_state)
         } else {
-            capability_redaction::scrub_messages(&mut req_messages)
+            redaction::scrub_messages(&mut req_messages)
         };
         if redaction_hits > 0 {
             tracing::debug!(

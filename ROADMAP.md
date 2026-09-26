@@ -181,7 +181,7 @@ Paths use the new layout from PR 1 onward.
   stay inside the guide budget, `GUIDELINES.md` pays for its new folder
   sentence by tightening two sentences in its introduction and "Commands".
 
-- [ ] **PR 2. Split the redaction engine into `sdk/redaction`.** (M)
+- [x] **PR 2. Split the redaction engine into `sdk/redaction`.** (M)
   A new library crate, `sdk/redaction` (package `redaction`), takes the
   patterns, `scrub_text`, `scrub_messages`, `scrub_messages_for_session` and
   `RedactingModel`. `capability-redaction` keeps only its controls, status
@@ -192,6 +192,12 @@ Paths use the new layout from PR 1 onward.
   *Accept:* `sdk/agent/Cargo.toml` lists no `capability-*` crate under
   `[dependencies]`; the registration pin "redaction before grounding in
   `after_tool`" and `runtime/tests/redaction_order.rs` still pass.
+  *As built:* the opt-in entropy and phone passes are engine state, so the
+  library also owns `Options`, `set_options` and `options`; the capability's
+  `configure` seeds them from config and its `after_tool` calls
+  `scrub_text`. `agent` keeps `capability-redaction` as a dev-dependency,
+  for `redaction_order.rs`. `docs/crates-tree.html` gains the `redaction`
+  node.
 
 - [ ] **PR 3. Architecture rule test.** (S)
   `clients/cli/tests/architecture.rs` runs `cargo metadata --format-version 1`

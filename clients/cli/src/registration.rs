@@ -13,8 +13,8 @@
 //!   default search backend only because it is registered first, and it is
 //!   the one that works with no API key (offline-first).
 //!
-//! Mandatory redaction also runs as a final request-boundary pass inside the
-//! agent, independent of this list.
+//! The `redaction` engine also runs as a final request-boundary pass inside
+//! the agent, independent of this list.
 
 use std::sync::Arc;
 

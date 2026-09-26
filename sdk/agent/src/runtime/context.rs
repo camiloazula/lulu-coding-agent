@@ -145,9 +145,7 @@ where
         // on the handle instead — every auxiliary caller is covered without
         // knowing it. Metadata (provider, settings, effort levels) is forwarded,
         // so the wrapped handle answers exactly as the client would.
-        ctx.model = Some(Arc::new(capability_redaction::RedactingModel::new(
-            self.model.clone(),
-        )));
+        ctx.model = Some(Arc::new(redaction::RedactingModel::new(self.model.clone())));
         ctx.context_window = context_window;
         Some(ctx)
     }
