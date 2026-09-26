@@ -41,6 +41,9 @@ impl Capability for PanickyCap {
         assert!(self.at != "before_finish", "boom");
         OutputVerdict::Accept
     }
+    async fn after_finish(&self, _ctx: &CapabilityContext, _a: &mut String) {
+        assert!(self.at != "after_finish", "boom");
+    }
     async fn after_turn(&self, _ctx: &CapabilityContext) {
         assert!(self.at != "after_turn", "boom");
     }
@@ -54,6 +57,7 @@ async fn panicking_non_gate_hooks_are_isolated_turn_completes() {
         "before_request",
         "after_tool",
         "before_finish",
+        "after_finish",
         "after_turn",
     ] {
         let seen = Arc::new(HookMutex::new(None));

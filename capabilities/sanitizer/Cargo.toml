@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-sanitizer"
-description = "Cleans noisy tool output (colour codes, progress bars, repeated lines) before the model sees it."
+description = "Cleans noisy tool output (colour codes, progress bars, repeated lines) before the model sees it, and the prose of its final answer."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

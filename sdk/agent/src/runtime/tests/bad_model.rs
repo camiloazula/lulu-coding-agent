@@ -1,7 +1,7 @@
 //! The bad-model suite (roadmap check 3): a scripted model plays the habits
 //! of a weak local model, and the harness has to hold with the real tools
 //! behind it. Every test runs the real `io` capability over a temporary
-//! workspace, with the real grounding and permission capabilities, so what
+//! workspace, with the real sanitizer, grounding and permission capabilities, so what
 //! is asserted is what a user of `lulu` would see, not what a fake tool
 //! returns.
 
@@ -22,8 +22,8 @@ fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
     (dir, ctx)
 }
 
-/// A runner with the real local tools over `dir`, and the grounding and
-/// permission capabilities. Bash runs only when the test sets
+/// A runner with the real local tools over `dir`, and the sanitizer,
+/// grounding and permission capabilities. Bash runs only when the test sets
 /// [`Mode::Bypass`]; the default mode defers it with nobody to ask.
 fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<CapabilityContext, String>> {
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
@@ -38,6 +38,7 @@ fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<Capabilit
         builder
             .capabilities(vec![
                 Arc::new(io) as Arc<dyn Capability>,
+                capability_sanitizer::register(),
                 capability_grounding::register(),
                 Arc::new(PermissionCapability::default()),
             ])
@@ -738,6 +739,35 @@ async fn a_blank_line_gap_is_nudged() {
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[1].tool_choice, ToolChoice::Required);
     assert_eq!(stall_nudges(&requests[1]), 1);
+}
+
+/// The stall checks judge the raw reply, never the cleaned one: with the
+/// sanitizer registered, a blank-line gap (which cleaning would collapse into
+/// a paragraph break) is still caught and nudged, the retry carries the reply
+/// as the model wrote it, and only the accepted answer is cleaned, its code
+/// block byte for byte as written.
+#[tokio::test]
+async fn a_blank_line_gap_is_caught_before_the_answer_is_cleaned() {
+    let gap = "\n".repeat(STALL_BLANK_RUN + 2);
+    let stalled = format!("Reading the notes.   {gap}Reading the notes again.");
+    let code = "```text\nalpha-marker  \n\n\n\n```\n";
+    let (result, requests) = run_stall(vec![
+        text_turn(&stalled),
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn(&format!("notes.md says:  \n\n\n\n{code}")),
+    ])
+    .await;
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output(format!("notes.md says:\n\n{code}"))
+    );
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[1].tool_choice, ToolChoice::Required);
+    assert_eq!(stall_nudges(&requests[1]), 1);
+    let kept = &requests[1].messages[requests[1].messages.len() - 2];
+    assert_eq!(kept.role, Role::Assistant);
+    assert_eq!(kept.text_content(), stalled);
 }
 
 /// The server says the reply stopped to call a tool, but no call arrived:

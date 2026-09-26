@@ -77,6 +77,12 @@ impl Capability for OrderCap {
         self.push("before_finish");
         OutputVerdict::Accept
     }
+    async fn after_finish(&self, _ctx: &CapabilityContext, answer: &mut String) {
+        self.push("after_finish");
+        answer.push_str(" [");
+        answer.push_str(self.tag);
+        answer.push(']');
+    }
 }
 
 fn system_text(messages: &[Message]) -> String {
@@ -134,11 +140,13 @@ async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
             .build()
             .expect("test agent has a model"),
     );
-    agent
+    let result = agent
         .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("run succeeds");
 
+    // `after_finish` is a pipeline: b sees the answer a left.
+    assert_eq!(result.end, RunEnd::Output("done [a] [b]".into()));
     assert_eq!(
         *log.lock().expect("log lock"),
         vec![
@@ -154,6 +162,8 @@ async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
             "b:before_request",
             "a:before_finish",
             "b:before_finish",
+            "a:after_finish",
+            "b:after_finish",
             "b:after_turn",
             "a:after_turn",
         ]

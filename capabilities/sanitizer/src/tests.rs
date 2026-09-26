@@ -182,3 +182,41 @@ fn the_sanitizer_can_be_switched_off() {
     assert_eq!(capability.kind(), CapabilityKind::Open);
     assert!(!capability.locked());
 }
+
+/// Run the answer hook on `answer`, capturing the log. Returns the answer as
+/// the hook left it and the logged events.
+async fn after_finish(answer: &str) -> (String, Vec<BTreeMap<String, String>>) {
+    let captured = Captured::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
+    let mut answer = answer.to_string();
+    SanitizerCapability {}
+        .after_finish(&CapabilityContext::detached(), &mut answer)
+        .await;
+    (answer, captured.events())
+}
+
+#[tokio::test]
+async fn the_final_answer_is_cleaned_and_the_clean_up_logged_with_counts() {
+    let code = "```yaml\nkey:  \n\n\n\n  value: 1\n```\n";
+    let answer =
+        format!("Fi\u{200B}xed.  \n\n\n\n{code}<tool_call>{{}}</tool_call>\x1b[1mDone\x1b[0m\x07");
+    let (out, events) = after_finish(&answer).await;
+    assert_eq!(out, format!("Fixed.\n\n{code}Done"));
+    assert_eq!(events.len(), 1, "{events:?}");
+    let event = &events[0];
+    assert_eq!(event["message"], "cleaned the final answer");
+    assert_eq!(event["blank_lines"], "2");
+    assert_eq!(event["trailing_spaces"], "1");
+    assert_eq!(event["control_chars"], "3");
+    assert_eq!(event["zero_width"], "1");
+    assert_eq!(event["markup"], "1");
+}
+
+#[tokio::test]
+async fn a_clean_answer_is_untouched_and_nothing_is_logged() {
+    let answer = "All tests pass.\n\n```\n\n\n\nkept   \n```\n";
+    let (out, events) = after_finish(answer).await;
+    assert_eq!(out, answer);
+    assert!(events.is_empty(), "{events:?}");
+}

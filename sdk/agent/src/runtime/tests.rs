@@ -363,6 +363,9 @@ impl Capability for RecordingCap {
             OutputVerdict::Accept
         }
     }
+    async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {
+        self.push("after_finish");
+    }
 }
 
 mod auxiliary_model;
