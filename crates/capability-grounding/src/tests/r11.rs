@@ -249,8 +249,21 @@ async fn r11b_bounces_a_quote_from_the_unseen_middle() {
         ws.path(),
     )
     .await;
-    assert!(feedback.is_some(), "unseen-middle quote must bounce");
-    assert!(feedback.unwrap().contains("UNSEEN middle"));
+    let feedback = feedback.expect("unseen-middle quote must bounce");
+    assert!(feedback.contains("UNSEEN middle"), "{feedback}");
+    // The model is told what it quoted and where, so it can fix that span.
+    assert!(feedback.contains(&format!("`{secret}`")), "{feedback}");
+    assert!(feedback.contains("(line 2)"), "{feedback}");
+}
+
+#[test]
+fn r11b_feedback_previews_a_long_span() {
+    let long = "x".repeat(200);
+    let cut = crate::r11::preview(&long, 80);
+    assert_eq!(cut.chars().count(), 81);
+    assert!(cut.ends_with('…'));
+    assert_eq!(crate::r11::preview("short span", 80), "short span");
+    assert_eq!(crate::r11::preview("first\nsecond", 80), "first…");
 }
 
 #[tokio::test]

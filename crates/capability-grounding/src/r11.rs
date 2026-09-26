@@ -10,6 +10,8 @@ use super::spill_evidence::verbatim_spans;
 pub(super) const R11_MIN_SPAN_CHARS: usize = 40;
 /// R11: most spans checked per answer (bounds the string-search work).
 pub(super) const R11_MAX_SPANS: usize = 5;
+/// R11: most chars of a matched span quoted back in the bounce feedback.
+const R11_PREVIEW_CHARS: usize = 80;
 /// R11: most spill files inspected per answer.
 const R11_MAX_FILES: usize = 5;
 /// R11: largest spill file inspected. Bigger files are skipped (abstain) —
@@ -158,19 +160,37 @@ pub(super) async fn r11_feedback(
         }) {
             continue;
         }
-        if let Some((path, _, _, _, _)) = scanned
-            .iter()
-            .find(|(_, content, _, _, _)| content.contains(span))
-        {
+        if let Some((path, line)) = scanned.iter().find_map(|(path, content, _, _, _)| {
+            content.find(span).map(|at| (path, line_of(content, at)))
+        }) {
+            let preview = preview(span, R11_PREVIEW_CHARS);
             return Some(format!(
-                "Your answer quotes content that exists only in the UNSEEN middle of \
-                 `{path}` — that region was truncated out of your context, so the \
-                 quote is a reconstruction, not an observation. `read` {path} to \
-                 verify it (and fix it if it differs), then finish."
+                "Your answer quotes `{preview}`, which appears only in the UNSEEN middle of \
+                 `{path}` (line {line}) — that region was truncated out of your context, so \
+                 the quote is a reconstruction, not an observation. `read` {path} with \
+                 start_line/end_line around {line} to verify it (and fix it if it \
+                 differs), or drop the quote, then finish."
             ));
         }
     }
     None
+}
+
+/// The 1-based line of `content` holding byte offset `at`.
+fn line_of(content: &str, at: usize) -> usize {
+    content[..at].matches('\n').count() + 1
+}
+
+/// `span` cut to its first `max` chars, with `…` when cut. A multi-line span
+/// (a fenced block) keeps only its first line, marked the same way.
+pub(super) fn preview(span: &str, max: usize) -> String {
+    let first = span.lines().next().unwrap_or_default();
+    let cut: String = first.chars().take(max).collect();
+    if cut.len() < span.len() {
+        format!("{cut}…")
+    } else {
+        cut
+    }
 }
 
 /// A span that names a path in the workspace (one read this turn, or one on
