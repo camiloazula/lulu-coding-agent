@@ -74,6 +74,10 @@ struct ScriptedModel {
     calls: Arc<std::sync::atomic::AtomicU32>,
     requests: Arc<Mutex<Vec<CompletionRequest>>>,
     context_window: usize,
+    /// The calls (0-based) whose stream breaks in the middle of a tool call:
+    /// their scripted frames arrive without the closing `Done`, then a
+    /// `Truncated` stream error.
+    truncated_calls: Vec<u32>,
 }
 
 impl ScriptedModel {
@@ -83,11 +87,19 @@ impl ScriptedModel {
             calls: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             requests: Arc::new(Mutex::new(Vec::new())),
             context_window: 128_000,
+            truncated_calls: Vec::new(),
         }
     }
 
     fn with_context_window(mut self, context_window: usize) -> Self {
         self.context_window = context_window;
+        self
+    }
+
+    /// Break the stream of each call in `calls` (0-based) as a provider does
+    /// when it ends before a tool call's arguments are whole.
+    fn truncating(mut self, calls: &[u32]) -> Self {
+        self.truncated_calls = calls.to_vec();
         self
     }
 }
@@ -112,7 +124,7 @@ impl Model for ScriptedModel {
         ))
     }
     fn stream(&self, req: CompletionRequest) -> model::BoxStream {
-        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         #[allow(
             clippy::expect_used,
             reason = "test-only mock; lock can't be poisoned here"
@@ -136,8 +148,19 @@ impl Model for ScriptedModel {
                     stop: Some(StopReason::EndTurn),
                 }]
             });
-        let events: Vec<Result<StreamEvent, model::ModelError>> =
-            frames.into_iter().map(Ok).collect();
+        let truncated = self.truncated_calls.contains(&call);
+        let mut events: Vec<Result<StreamEvent, model::ModelError>> = frames
+            .into_iter()
+            .filter(|frame| !(truncated && matches!(frame, StreamEvent::Done { .. })))
+            .map(Ok)
+            .collect();
+        if truncated {
+            events.push(Err(model::ModelError::stream(
+                model::StreamErrorKind::Truncated,
+                "model stream ended before finishing its tool call(s); arguments truncated",
+                false,
+            )));
+        }
         Box::pin(futures::stream::iter(events))
     }
 }

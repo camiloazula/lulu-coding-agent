@@ -1,0 +1,198 @@
+//! The third way a turn ends: **incomplete**. Beside an answer and an error,
+//! a run can stop because the model did not finish what it started, after the
+//! loop's one retry for that cause was spent. The run says so instead of
+//! passing the unfinished text off as the answer.
+
+use serde::Serialize;
+
+/// Why a turn ended incomplete. Each cause had one retry inside the turn
+/// before the run gave up on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IncompleteReason {
+    /// The reply announced an action but made no tool call (or stopped to
+    /// call a tool and carried none), again after its one nudge.
+    Stalled,
+    /// The reply was cut off at the length limit, again after one request to
+    /// continue.
+    MaxTokens,
+    /// The stream broke during a tool call, again after the request was sent
+    /// once more.
+    Truncated,
+}
+
+impl IncompleteReason {
+    /// Every reason, in declaration order.
+    pub const ALL: [Self; 3] = [Self::Stalled, Self::MaxTokens, Self::Truncated];
+
+    /// The stable spelling the journal and the wire use.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stalled => "stalled",
+            Self::MaxTokens => "max_tokens",
+            Self::Truncated => "truncated",
+        }
+    }
+
+    /// The one line every frontend shows for an incomplete turn, so the
+    /// terminal, an editor and a script read the same words. `promised` is
+    /// what the model said it would do (for a stall, the line it ended on;
+    /// for a broken stream, the tool it was calling); it may be empty.
+    #[must_use]
+    pub fn notice(self, promised: &str) -> String {
+        format!(
+            "Stopped before finishing: {}. Send a message to try again.",
+            self.detail(promised)
+        )
+    }
+
+    /// What went wrong, as a clause: the middle of [`Self::notice`].
+    #[must_use]
+    pub fn detail(self, promised: &str) -> String {
+        let promised = promised.trim();
+        match self {
+            Self::Stalled if promised.is_empty() => {
+                "it said it would act but made no tool call".to_string()
+            }
+            Self::Stalled => format!("it said \"{promised}\" but made no tool call"),
+            Self::MaxTokens => "the reply was cut off at the length limit twice".to_string(),
+            Self::Truncated if promised.is_empty() => {
+                "the stream broke twice during a tool call".to_string()
+            }
+            Self::Truncated => {
+                format!("the stream broke twice while it was calling `{promised}`")
+            }
+        }
+    }
+}
+
+/// A turn that ended without finishing: why, and what the model had promised
+/// to do. Carried by [`super::RunEnd::Incomplete`] and
+/// [`super::RunEvent::TurnIncomplete`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TurnIncomplete {
+    pub reason: IncompleteReason,
+    /// What the model said it would do, or the tool it was calling; may be
+    /// empty.
+    pub promised: String,
+}
+
+impl TurnIncomplete {
+    /// See [`IncompleteReason::notice`].
+    #[must_use]
+    pub fn notice(&self) -> String {
+        self.reason.notice(&self.promised)
+    }
+
+    /// See [`IncompleteReason::detail`].
+    #[must_use]
+    pub fn detail(&self) -> String {
+        self.reason.detail(&self.promised)
+    }
+
+    /// The journal summary: `"<reason>"`, or `"<reason>: <promised>"`.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        if self.promised.is_empty() {
+            self.reason.as_str().to_string()
+        } else {
+            format!("{}: {}", self.reason.as_str(), self.promised)
+        }
+    }
+}
+
+/// What a stalled reply promised: its last non-blank line, trimmed and cut to
+/// [`PROMISE_MAX_CHARS`] characters.
+pub(super) fn promised_action(text: &str) -> String {
+    let line = text
+        .lines()
+        .map(str::trim)
+        .rev()
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let mut promised: String = line.chars().take(PROMISE_MAX_CHARS).collect();
+    if line.chars().count() > PROMISE_MAX_CHARS {
+        promised.push('…');
+    }
+    promised
+}
+
+/// The longest promise kept, in characters: one short line.
+const PROMISE_MAX_CHARS: usize = 160;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_reason_has_its_own_spelling() {
+        let spellings: Vec<_> = IncompleteReason::ALL
+            .iter()
+            .map(|reason| reason.as_str())
+            .collect();
+        assert_eq!(spellings, ["stalled", "max_tokens", "truncated"]);
+        for reason in IncompleteReason::ALL {
+            assert_eq!(
+                serde_json::to_value(reason).expect("reasons serialize"),
+                serde_json::json!(reason.as_str())
+            );
+        }
+    }
+
+    #[test]
+    fn the_notice_names_what_was_promised() {
+        assert_eq!(
+            IncompleteReason::Stalled.notice("Let me read the remaining crates:"),
+            "Stopped before finishing: it said \"Let me read the remaining crates:\" but \
+             made no tool call. Send a message to try again."
+        );
+        assert_eq!(
+            IncompleteReason::Stalled.notice(""),
+            "Stopped before finishing: it said it would act but made no tool call. \
+             Send a message to try again."
+        );
+        assert_eq!(
+            IncompleteReason::Truncated.notice("read"),
+            "Stopped before finishing: the stream broke twice while it was calling `read`. \
+             Send a message to try again."
+        );
+        assert!(IncompleteReason::Truncated
+            .notice(" ")
+            .contains("the stream broke twice during a tool call"));
+        assert!(IncompleteReason::MaxTokens
+            .notice("")
+            .contains("cut off at the length limit"));
+    }
+
+    #[test]
+    fn the_summary_leaves_out_an_empty_promise() {
+        let stalled = TurnIncomplete {
+            reason: IncompleteReason::Stalled,
+            promised: "Let me read:".into(),
+        };
+        assert_eq!(stalled.summary(), "stalled: Let me read:");
+        assert_eq!(
+            stalled.notice(),
+            IncompleteReason::Stalled.notice("Let me read:")
+        );
+        let cut = TurnIncomplete {
+            reason: IncompleteReason::MaxTokens,
+            promised: String::new(),
+        };
+        assert_eq!(cut.summary(), "max_tokens");
+    }
+
+    #[test]
+    fn the_promise_is_the_last_line_cut_short() {
+        assert_eq!(
+            promised_action("I looked.\n\n  Let me read the rest:  \n\n"),
+            "Let me read the rest:"
+        );
+        assert_eq!(promised_action(""), "");
+        let long = "x".repeat(PROMISE_MAX_CHARS + 5);
+        let promised = promised_action(&long);
+        assert_eq!(promised.chars().count(), PROMISE_MAX_CHARS + 1);
+        assert!(promised.ends_with('…'));
+    }
+}

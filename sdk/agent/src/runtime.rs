@@ -30,6 +30,7 @@ mod builder;
 mod capability_set;
 mod context;
 mod finish;
+mod incomplete;
 mod iteration;
 mod lifecycle;
 mod request;
@@ -114,14 +115,20 @@ pub enum RunEvent<O> {
         result: String,
     },
     FinalOutput(O),
-    /// A capability's `before_finish` rejected the answer just produced and
-    /// the run is going back for another pass. Any text streamed for that
-    /// answer was a draft, not the final output. `reason` is the feedback the
-    /// model receives, and may run to several lines.
+    /// The answer just streamed was a draft, not the final output, and the
+    /// run is going back for another pass: a capability's `before_finish`
+    /// rejected it (`capability` names it, and `reason` is the feedback the
+    /// model receives, which may run to several lines), or the stream broke
+    /// during a tool call and the run is sending the request again
+    /// (`capability` is [`RUN_LOOP_NAME`]).
     FinishRejected {
         capability: String,
         reason: String,
     },
+    /// The run ended without finishing (see [`RunEnd::Incomplete`]); `Done`
+    /// follows, and no `FinalOutput` is sent. Text streamed since the last
+    /// tool call was the model's unfinished narration, not an answer.
+    TurnIncomplete(TurnIncomplete),
     /// The run ended on tool calls that need the caller's decision; `Done`
     /// follows. None of these calls ran. The first one may already have had
     /// a `ToolStart` (it is emitted before the gate); it gets no `ToolEnd`.
@@ -232,6 +239,20 @@ const MALFORMED_TOOL_RETRY_LIMIT: u32 = 2;
 /// accepted, so a model that always stalls cannot loop the turn.
 const STALL_NUDGE_LIMIT: u32 = 1;
 
+/// How many times a run may ask the model to continue a reply that stopped
+/// at the length limit (`StopReason::MaxTokens`). Once: a reply cut off again
+/// ends the turn [`RunEnd::Incomplete`].
+const MAX_TOKENS_CONTINUE_LIMIT: u32 = 1;
+
+/// How many times a run may send a request again after its stream broke
+/// during a tool call (`StreamErrorKind::Truncated`). Once: a stream that
+/// breaks again ends the turn [`RunEnd::Incomplete`].
+const TRUNCATED_RESEND_LIMIT: u32 = 1;
+
+/// The name a draft notice carries when the run loop itself, not a
+/// capability, set the streamed text aside ([`RunEvent::FinishRejected`]).
+pub const RUN_LOOP_NAME: &str = "lulu";
+
 /// How many of the most-recent tool results the proactive context-budget
 /// shedder keeps verbatim. Older results are stubbed once the request
 /// estimate crosses the window, so a deep investigation stays bounded while
@@ -290,6 +311,12 @@ pub enum RunEnd<O> {
     /// [`AgentResult::messages`] as the history: the unanswered tool calls at
     /// its end are exactly these.
     Deferred(Vec<DeferredCall>),
+    /// The model stopped before finishing, after the loop's one retry for
+    /// that cause: it announced an action and made no call, its reply was
+    /// cut off at the length limit, or its stream broke during a tool call.
+    /// There is no answer; the last assistant message in
+    /// [`AgentResult::new_messages`] holds whatever text it wrote.
+    Incomplete(TurnIncomplete),
 }
 
 pub struct AgentResult<O> {
@@ -306,19 +333,27 @@ pub struct AgentResult<O> {
 }
 
 impl<O> AgentResult<O> {
-    /// The final output, or `None` when the run ended deferred.
+    /// The final output, or `None` when the run ended deferred or incomplete.
     pub fn output(&self) -> Option<&O> {
         match &self.end {
             RunEnd::Output(output) => Some(output),
-            RunEnd::Deferred(_) => None,
+            RunEnd::Deferred(_) | RunEnd::Incomplete(_) => None,
         }
     }
 
-    /// The tool calls awaiting a decision; empty when the run finished.
+    /// The tool calls awaiting a decision; empty when the run did not defer.
     pub fn deferred(&self) -> &[DeferredCall] {
         match &self.end {
-            RunEnd::Output(_) => &[],
             RunEnd::Deferred(calls) => calls,
+            RunEnd::Output(_) | RunEnd::Incomplete(_) => &[],
+        }
+    }
+
+    /// Why the run stopped before finishing, or `None` when it did not.
+    pub fn incomplete(&self) -> Option<&TurnIncomplete> {
+        match &self.end {
+            RunEnd::Incomplete(incomplete) => Some(incomplete),
+            RunEnd::Output(_) | RunEnd::Deferred(_) => None,
         }
     }
 }
@@ -335,6 +370,7 @@ pub type RunStream<O> = (
 );
 
 pub use capability_set::{CapabilitySet, CAPABILITY_LIFECYCLE_TIMEOUT};
+pub use incomplete::{IncompleteReason, TurnIncomplete};
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///

@@ -172,6 +172,7 @@ where
         let (tx, mut rx) = mpsc::channel::<RunEvent<O>>(256);
         let mut output: Option<O> = None;
         let mut deferred = None;
+        let mut incomplete = None;
         let mut usage = Usage::default();
         let mut error: Option<AgentError> = None;
 
@@ -192,6 +193,12 @@ where
                         deferred = Some(calls.clone());
                         if let Some(sink) = &events {
                             sink.send(RunEvent::Deferred(calls)).await.ok();
+                        }
+                    }
+                    RunEvent::TurnIncomplete(ending) => {
+                        incomplete = Some(ending.clone());
+                        if let Some(sink) = &events {
+                            sink.send(RunEvent::TurnIncomplete(ending)).await.ok();
                         }
                     }
                     RunEvent::Done { usage: u, .. } => {
@@ -217,10 +224,11 @@ where
             return Err(e);
         }
         let messages = joined?;
-        let end = match (deferred, output) {
-            (Some(calls), _) => RunEnd::Deferred(calls),
-            (None, Some(output)) => RunEnd::Output(output),
-            (None, None) => {
+        let end = match (deferred, incomplete, output) {
+            (Some(calls), _, _) => RunEnd::Deferred(calls),
+            (None, Some(incomplete), _) => RunEnd::Incomplete(incomplete),
+            (None, None, Some(output)) => RunEnd::Output(output),
+            (None, None, None) => {
                 return Err(AgentError::OutputParse(
                     "output parse: no output produced".into(),
                 ))

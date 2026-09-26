@@ -80,9 +80,11 @@ where
                                                     // this iteration's tokens (M2).
         let mut saw_done = false;
         let mut last_stream_usage: Option<(u32, u32)> = None;
-        // Why this iteration's generation stopped, threaded to before_finish
-        // so a validator can tell a MaxTokens-truncated answer from a
-        // natural stop. Previously discarded at the `Done` arm.
+        // Why this iteration's generation stopped. The terminal text path
+        // continues a MaxTokens reply itself (and ends the turn incomplete
+        // when it is cut off again); both terminal paths thread it to
+        // before_finish so a validator can tell a truncated answer from a
+        // natural stop.
         let mut last_stop: Option<StopReason> = None;
         let mut usage_delta = Usage::default();
 

@@ -6,13 +6,19 @@ use capabilities_core::history;
 use model::{Message, StopReason, ToolChoice, Usage};
 
 use super::capability_set::FinishVeto;
+use super::incomplete::{promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
-use super::run_state::RetryBudgets;
+use super::run_state::{RetryBudgets, RunState};
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
 use super::{
-    AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT, STALL_NUDGE_LIMIT,
+    AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
+    MAX_TOKENS_CONTINUE_LIMIT, STALL_NUDGE_LIMIT,
 };
+
+/// What the model is told when its reply stopped at the length limit.
+pub(super) const MAX_TOKENS_CONTINUE_NUDGE: &str = "Your last reply was cut off at the length \
+     limit. Continue exactly where it stopped, without repeating what you already wrote.";
 
 /// What [`Runner::handle_terminal_text`] decided for a turn that ended with no
 /// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
@@ -25,6 +31,9 @@ pub(super) enum TerminalAction {
     Finish,
     /// End the turn with an error event already sent.
     Abort(AgentError),
+    /// End the turn without an answer: `TurnIncomplete` + `Done` were
+    /// already sent.
+    Incomplete(TurnIncomplete),
 }
 
 /// What [`Runner::handle_return_output`] decided for an assistant turn that
@@ -50,12 +59,14 @@ where
 {
     /// Handle a terminal turn that ended with NO tool calls — the free-text
     /// terminal-end policies, in order, collapsed onto a small returned enum:
-    /// structured-no-call repair, malformed-tool retry, stall nudge, empty-turn
-    /// nudge, `before_finish` veto, then the final decode. Each spends its own
-    /// counter in `budgets`. A retry path pushes its nudge (after a placeholder
-    /// where the reply may be empty) and signals [`TerminalAction::Continue`];
-    /// the accept/error paths emit their events and return
-    /// [`TerminalAction::Finish`] or [`TerminalAction::Abort`].
+    /// structured-no-call repair, length-limit continuation, malformed-tool
+    /// retry, stall nudge, empty-turn nudge, `before_finish` veto, then the
+    /// final decode. Each spends its own counter in `state.budgets`. A retry
+    /// path pushes its nudge (after a placeholder where the reply may be
+    /// empty) and signals [`TerminalAction::Continue`]; the accept/error paths
+    /// emit their events and return [`TerminalAction::Finish`] or
+    /// [`TerminalAction::Abort`]; a cut-off reply or a stall whose one retry
+    /// is spent ends [`TerminalAction::Incomplete`].
     #[allow(
         clippy::too_many_arguments,
         reason = "terminal-turn state threaded explicitly; run_loop is the sole caller"
@@ -63,18 +74,20 @@ where
     pub(super) async fn handle_terminal_text(
         &self,
         deps: &D,
-        iteration_n: u32,
-        total_usage: &Usage,
+        state: &mut RunState,
         last_stop: Option<StopReason>,
         history: &mut TurnHistory,
         tx: &mpsc::Sender<RunEvent<O>>,
         use_structured: bool,
         finish_tool: &str,
-        budgets: &mut RetryBudgets,
-        next_tool_choice: &mut ToolChoice,
-        run_id: &str,
     ) -> TerminalAction {
+        let iteration_n = state.iteration;
+        let total_usage = state.total_usage.clone();
+        let total_usage = &total_usage;
+        let run_id = state.run_id.clone();
+        let run_id = run_id.as_str();
         if use_structured {
+            let budgets = &mut state.budgets;
             // Structured output expected but the model didn't call
             // `_return_output`. With repair budget left, nudge it to
             // call the tool and retry; otherwise keep legacy behavior
@@ -97,11 +110,42 @@ where
                 "model did not call {finish_tool}"
             )));
         }
-        // O = String: wrap accumulated text as a JSON string value
-        let text = history
+        // O = String: wrap accumulated text as a JSON string value. After a
+        // length-limit continuation, the answer is the cut-off text followed
+        // by this reply.
+        let reply = history
             .last()
             .map(Message::text_content)
             .unwrap_or_default();
+
+        // The reply stopped at the length limit: it is not an answer yet. Ask
+        // once for the rest, keeping what it wrote; cut off again, the turn
+        // ends incomplete.
+        if last_stop == Some(StopReason::MaxTokens) {
+            if state.budgets.max_tokens_continues >= MAX_TOKENS_CONTINUE_LIMIT {
+                let ending = TurnIncomplete {
+                    reason: IncompleteReason::MaxTokens,
+                    promised: String::new(),
+                };
+                return self.end_incomplete(tx, total_usage, run_id, ending).await;
+            }
+            state.budgets.max_tokens_continues += 1;
+            state.continued_text.push_str(&reply);
+            tracing::info!(
+                run_id,
+                step = iteration_n,
+                reply_chars = reply.chars().count(),
+                "reply cut off at the length limit; asking the model to continue"
+            );
+            backfill_placeholder(history);
+            history.push(Message::user(MAX_TOKENS_CONTINUE_NUDGE));
+            return TerminalAction::Continue;
+        }
+        // The cut-off prefix belongs to this reply only: taking it leaves every
+        // later retry (a veto's rewrite, a nudge's answer) starting clean.
+        let text = format!("{}{reply}", std::mem::take(&mut state.continued_text));
+        let budgets = &mut state.budgets;
+        let next_tool_choice = &mut state.next_tool_choice;
 
         // The text LOOKS like a tool call but recovery couldn't turn it
         // into one (a dialect we don't parse, or an unknown/typo'd tool
@@ -132,23 +176,29 @@ where
         // The reply announced an action ("Let me read …:") but made no tool
         // call, or the server said it stopped to call a tool and none
         // arrived: keep the text, nudge once, and require a call on the
-        // retry. After one nudge the text is accepted as it is.
-        if budgets.stall_nudges < STALL_NUDGE_LIMIT {
-            let signal = if last_stop == Some(StopReason::ToolUse) {
-                Some(StallSignal::ToolUseWithoutCall)
-            } else {
-                announces_action(&text)
-            };
-            if let Some(signal) = signal {
-                budgets.stall_nudges += 1;
-                *next_tool_choice = ToolChoice::Required;
-                self.record_stall(deps, iteration_n, total_usage, run_id, signal, &text)
-                    .await;
-                // A `ToolUse` stop can carry no text at all.
-                backfill_placeholder(history);
-                history.push(Message::user(signal.nudge()));
-                return TerminalAction::Continue;
+        // retry. Once the nudge is spent, a stall ends the turn incomplete
+        // rather than passing the announcement off as the answer.
+        let signal = if last_stop == Some(StopReason::ToolUse) {
+            Some(StallSignal::ToolUseWithoutCall)
+        } else {
+            announces_action(&text)
+        };
+        if let Some(signal) = signal {
+            if budgets.stall_nudges >= STALL_NUDGE_LIMIT {
+                let ending = TurnIncomplete {
+                    reason: IncompleteReason::Stalled,
+                    promised: promised_action(&text),
+                };
+                return self.end_incomplete(tx, total_usage, run_id, ending).await;
             }
+            budgets.stall_nudges += 1;
+            *next_tool_choice = ToolChoice::Required;
+            self.record_stall(deps, iteration_n, total_usage, run_id, signal, &text)
+                .await;
+            // A `ToolUse` stop can carry no text at all.
+            backfill_placeholder(history);
+            history.push(Message::user(signal.nudge()));
+            return TerminalAction::Continue;
         }
 
         // Terminal turn with nothing in it: nudge once for a real
@@ -431,6 +481,32 @@ where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
+    /// End the turn incomplete: log why, tell the caller with
+    /// [`RunEvent::TurnIncomplete`] and close the output with `Done`. The run
+    /// loop journals it as [`history::HistoryKind::TurnIncomplete`] when the
+    /// turn ends.
+    pub(super) async fn end_incomplete(
+        &self,
+        tx: &mpsc::Sender<RunEvent<O>>,
+        total_usage: &Usage,
+        run_id: &str,
+        ending: TurnIncomplete,
+    ) -> TerminalAction {
+        tracing::warn!(
+            run_id,
+            reason = ending.reason.as_str(),
+            promised = %ending.promised,
+            "the turn ended before the model finished; marking it incomplete"
+        );
+        let _ = tx.send(RunEvent::TurnIncomplete(ending.clone())).await;
+        let _ = tx
+            .send(RunEvent::Done {
+                usage: total_usage.clone(),
+            })
+            .await;
+        TerminalAction::Incomplete(ending)
+    }
+
     /// Make a stall nudge visible: log which signal fired, and journal it as
     /// [`history::HistoryKind::StallNudged`] with the signal and the first
     /// line of the reply.

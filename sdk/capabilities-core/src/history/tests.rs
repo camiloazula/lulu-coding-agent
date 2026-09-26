@@ -287,6 +287,25 @@ fn stall_nudge_is_searchable_and_ignored_by_task_state() {
 }
 
 #[test]
+fn an_incomplete_turn_is_searchable_and_not_a_turn_error() {
+    let mut incomplete = HistoryEvent::new("s1", "r1", 3, HistoryKind::TurnIncomplete);
+    incomplete.summary = Some("stalled: Let me read the remaining crates:".to_string());
+    let line = serde_json::to_string(&incomplete).unwrap();
+    assert!(line.contains(r#""kind":"turn_incomplete""#), "{line}");
+    let events = parse_events(&line, "s1");
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        task_state_from_events(&events, &layout("s1")),
+        TaskState::default(),
+        "an incomplete turn is not an error in the task state"
+    );
+    assert_eq!(
+        lookup(&events, "search remaining crates"),
+        "turn incomplete (stalled: Let me read the remaining crates:)"
+    );
+}
+
+#[test]
 fn a_kind_this_reader_does_not_know_is_skipped() {
     // What an older reader sees when a newer build journals a kind it lacks
     // (as `stall_nudged` once was): that line is skipped, the rest is read.

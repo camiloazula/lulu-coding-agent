@@ -383,7 +383,7 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 4. Recover from unfinished turns (#58)
 
-- [ ] **PR 7. Retry inside the turn, and mark incomplete turns.** (L)
+- [x] **PR 7. Retry inside the turn, and mark incomplete turns.** (L)
   - **Layer 1: retry inside the turn.**
     - A `MaxTokens` reply gets one "continue from where you stopped" request
       and isn't accepted as the answer. Today the stop reason only reaches
@@ -399,6 +399,31 @@ Paths use the new layout from PR 1 onward.
     - The TUI, ACP and one-shot each show it clearly, with a test in each.
   *Accept:* bad-model cases for `MaxTokens`, a truncated tool call, and a
   stall after its nudge ending as incomplete; the frontend tests pass.
+  *As built:* the third ending is `RunEnd::Incomplete(TurnIncomplete {
+  reason, promised })`, with `IncompleteReason` `stalled`, `max_tokens` or
+  `truncated`; `RunEvent::TurnIncomplete` precedes `Done` (no
+  `FinalOutput`), and `IncompleteReason::notice(promised)` is the one line
+  every frontend shows. `promised` is the reply's last line for a stall
+  (empty for a length cut-off) and the tool name(s) for a broken stream.
+  Limits: `MAX_TOKENS_CONTINUE_LIMIT` and `TRUNCATED_RESEND_LIMIT` are 1
+  each, beside `STALL_NUDGE_LIMIT`. A continued reply's answer is the
+  cut-off text followed by the continuation; the cut-off text is used by
+  that one reply only, so a rewrite after a veto or nudge stands alone.
+  A stall is marked incomplete
+  whenever its nudge is already spent in the turn, not only right after
+  it. A truncated stream is re-sent with the same tool choice and its
+  broken reply is never recorded; the text it streamed before the call is
+  marked a draft with the existing `FinishRejected`/`DraftRejected` event
+  (`capability` = `lulu`, `agent::RUN_LOOP_NAME`), so no new event was
+  needed for the retry. The saved pair holds a `<turn_incomplete
+  reason="…">` marker instead of the narration; the journal kind is
+  `turn_incomplete` (summary `"<reason>: <promised>"`), ignored by task
+  state. Frontends: the TUI keeps the narration and adds a `⚠` row (and
+  `/copy` has no answer); ACP sends the narration as a thought, the notice
+  as the message, and ends `max_tokens` for a length cut-off; one-shot
+  keeps the narration off stdout and fails with the notice; http-host ends
+  with an `incomplete` frame. MaxTokens no longer reaches `before_finish`
+  on the text path, so grounding's R8 only guards the structured path.
 
 - [ ] **PR 8. Resume from any message, `/retry`, and a clear give-up.** (L)
   - **Check first** whether the deferred-run path (`Runner::resume`) can

@@ -189,6 +189,7 @@ async fn record_turn_spills_an_oversized_answer() {
             Message::assistant_text(huge.clone()).stamped(Some(&run), Some(&conversation)),
         ],
         output: huge.clone(),
+        incomplete: None,
         usage: Usage::default(),
     };
     let record = fixture.bundle.record_turn(settled).await;
@@ -258,6 +259,62 @@ async fn a_cancelled_turn_is_saved_as_an_interrupted_pair() {
         assert_eq!(message.conversation_id.as_deref(), Some(session_id));
         assert_eq!(message.run_id.as_deref(), Some("run-cancelled"));
     }
+}
+
+/// An incomplete turn is saved marked as incomplete: its narration is never
+/// stored as the answer, and the pair keeps the run's ids.
+#[tokio::test]
+async fn an_incomplete_turn_is_saved_marked_not_as_its_narration() {
+    let fixture = fixture("", 4_096, Vec::new());
+    let session_id = "20260926-incomplete-turn";
+    let run: Arc<str> = Arc::from("run-incomplete");
+    let conversation: Arc<str> = Arc::from(session_id);
+    let narration = "Let me read the remaining crates:";
+    let settled = SettledTurn {
+        session_id: session_id.to_string(),
+        history: Vec::new(),
+        text: "what if the acp needs to search the web?".to_string(),
+        images: Vec::new(),
+        new_messages: vec![
+            Message::user("what if the acp needs to search the web?")
+                .stamped(Some(&run), Some(&conversation)),
+            Message::assistant_text(narration).stamped(Some(&run), Some(&conversation)),
+        ],
+        output: String::new(),
+        incomplete: Some(TurnIncomplete {
+            reason: crate::IncompleteReason::Stalled,
+            promised: narration.to_string(),
+        }),
+        usage: Usage::default(),
+    };
+    let record = fixture.bundle.record_turn(settled).await;
+    assert!(matches!(
+        fixture.bundle.save_turn(record).await,
+        Some(Ok(_))
+    ));
+
+    let saved = fixture
+        .store
+        .load_transcript(session_id)
+        .await
+        .expect("incomplete turn session should load");
+    assert_eq!(saved.len(), 2);
+    let marker = saved[1].text_content();
+    assert!(
+        marker.starts_with("<turn_incomplete reason=\"stalled\">"),
+        "{marker}"
+    );
+    assert!(marker.contains("No final answer was given"), "{marker}");
+    assert!(
+        marker.contains(&format!("it said \"{narration}\" but made no tool call")),
+        "the marker names the promise, as a fact: {marker}"
+    );
+    assert!(
+        !marker.starts_with(narration),
+        "the narration is not stored as the answer"
+    );
+    assert_eq!(saved[1].run_id.as_deref(), Some("run-incomplete"));
+    assert_eq!(saved[1].conversation_id.as_deref(), Some(session_id));
 }
 
 #[tokio::test]

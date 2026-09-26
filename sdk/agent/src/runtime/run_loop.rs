@@ -6,6 +6,7 @@ use capabilities_core::history;
 use model::{CallDecision, Message, Part};
 
 use super::finish::{ReturnAction, TerminalAction};
+use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::IterationOutcome;
 use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
@@ -13,9 +14,22 @@ use super::resume::plan_resume;
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
 use super::tool_recovery::recover_tool_call;
-use super::turn_history::RunMessages;
+use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{TurnOpening, TurnStart};
-use super::{AgentError, RunEvent, Runner, RECOVERED_CALL_LIMIT};
+use super::{
+    AgentError, RunEvent, Runner, RECOVERED_CALL_LIMIT, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT,
+};
+
+/// Whether a stream ended because it broke in the middle of a tool call.
+fn is_truncated(result: &Result<(), AgentError>) -> bool {
+    matches!(
+        result,
+        Err(AgentError::Model(model::ModelError::Stream {
+            kind: model::StreamErrorKind::Truncated,
+            ..
+        }))
+    )
+}
 
 /// What a run is asked to do.
 pub(super) enum RunInput {
@@ -189,6 +203,60 @@ where
                 continue;
             }
 
+            // The stream broke in the middle of a tool call, so the call's
+            // arguments never arrived whole. Send the same request once more;
+            // broken again, the turn ends incomplete instead of in an error.
+            // The broken reply is never recorded: its call has no result.
+            if is_truncated(&stream_result) {
+                let calling = tc_order
+                    .iter()
+                    .filter_map(|id| tc_starts.get(id).map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
+                    state.budgets.truncated_resends += 1;
+                    state.next_tool_choice = state.last_tool_choice;
+                    tracing::warn!(
+                        run_id = %state.run_id,
+                        step = iteration_n,
+                        tools = %calling,
+                        "the stream broke during a tool call; sending the request again"
+                    );
+                    // The text streamed before the call is streamed again by
+                    // the retry: mark this copy a draft.
+                    if !text_buf.trim().is_empty() {
+                        let _ = tx
+                            .send(RunEvent::FinishRejected {
+                                capability: RUN_LOOP_NAME.to_string(),
+                                reason:
+                                    "the stream broke during a tool call; sending the request again"
+                                        .to_string(),
+                            })
+                            .await;
+                    }
+                    continue;
+                }
+                // Keep what it wrote, without the broken call, so the history
+                // it returns stays valid.
+                history.push(build_assistant_message(
+                    think_blocks,
+                    text_buf,
+                    &[],
+                    &tc_starts,
+                    &tc_args,
+                ));
+                backfill_placeholder(&mut history);
+                let ending = TurnIncomplete {
+                    reason: IncompleteReason::Truncated,
+                    promised: calling,
+                };
+                state.terminal_history_event =
+                    Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                self.end_incomplete(&tx, &state.total_usage, &state.run_id, ending)
+                    .await;
+                break;
+            }
+
             // Await teardown before propagating: a plain `?` here would return
             // before `after_turn_guard.run()` runs, leaving cleanup to the
             // unawaited `Drop` path (best-effort, detached, cancellation-only
@@ -248,16 +316,12 @@ where
                 match self
                     .handle_terminal_text(
                         &deps,
-                        iteration_n,
-                        &state.total_usage,
+                        &mut state,
                         last_stop.clone(),
                         &mut history,
                         &tx,
                         use_structured,
                         finish_tool,
-                        &mut state.budgets,
-                        &mut state.next_tool_choice,
-                        &state.run_id,
                     )
                     .await
                 {
@@ -274,8 +338,16 @@ where
                             Some((history::HistoryKind::TurnErrored, err.to_string()));
                         break;
                     }
+                    TerminalAction::Incomplete(ending) => {
+                        state.terminal_history_event =
+                            Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                        break;
+                    }
                 }
             }
+            // The model moved on to a tool call: text cut off at the length
+            // limit before it is no longer the start of an answer.
+            state.continued_text.clear();
 
             // `_return_output` is terminal: when the model calls it (possibly
             // alongside real tools in the same assistant turn), the structured

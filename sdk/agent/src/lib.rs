@@ -21,8 +21,9 @@
 //! Each run takes a fresh [`AgentBundle::stateless_context`] and the history
 //! the caller sent, and returns an [`AgentResult`]:
 //!
-//! - [`AgentResult::end`] is [`RunEnd::Output`] (the final text) or
-//!   [`RunEnd::Deferred`] (the tool calls that need a decision).
+//! - [`AgentResult::end`] is [`RunEnd::Output`] (the final text),
+//!   [`RunEnd::Deferred`] (the tool calls that need a decision), or
+//!   [`RunEnd::Incomplete`] (the model stopped before finishing; no answer).
 //! - [`AgentResult::messages`] is the caller's history followed by what the
 //!   run appended ([`AgentResult::new_messages`]). Hand it back unchanged:
 //!   the next run takes it as its history.
@@ -101,7 +102,8 @@ pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
 pub use runtime::{
-    AgentError, AgentResult, CapabilitySet, RunEnd, RunEvent, Runner, RunnerBuildError,
+    AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
+    RunnerBuildError, TurnIncomplete,
 };
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;

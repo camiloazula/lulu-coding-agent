@@ -46,6 +46,11 @@ pub enum HistoryKind {
     /// tool call required. The summary is `"<signal>: <first line>"`. A
     /// reader older than this kind skips the line as unparseable.
     StallNudged,
+    /// The turn ended before the model finished, after the run's one retry
+    /// for the cause: a stall after its nudge, a reply cut off at the length
+    /// limit twice, or a stream that broke twice during a tool call. There
+    /// is no answer. The summary is `"<reason>"` or `"<reason>: <promised>"`.
+    TurnIncomplete,
 }
 
 /// One observed event. Most fields are optional because tool families differ;

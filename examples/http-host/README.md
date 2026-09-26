@@ -54,14 +54,19 @@ The response is `text/event-stream`, one JSON object per `data:` line.
 - **Progress frames:** `text_delta`, `thinking_delta`, `tool_start`,
   `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
   text streamed since the last tool call was a rejected draft, and the model
-  is trying again.
-- **Terminal frame:** the last frame is always one of these three:
+  is trying again. It also comes with `capability` = `lulu` when the stream
+  broke during a tool call and the request is being sent again.
+- **Terminal frame:** the last frame is always one of these four:
   - `{"type": "output", "text": ..., "history": [...], "usage": {...}}`
+  - `{"type": "incomplete", "reason": "stalled|max_tokens|truncated", "promised": ..., "notice": ..., "history": [...], "usage": {...}}`:
+    the model stopped before it finished, so there is no answer; `notice`
+    is the line to show the user.
   - `{"type": "deferred", "calls": [{"call_id", "tool_name", "args"}], "history": [...], "usage": {...}}`
   - `{"type": "error", "message": ...}`
 
-Send `history` from `output` or `deferred` back unchanged with your next
-request. After an `error`, the history you sent is still the one to use.
+Send `history` from `output`, `incomplete` or `deferred` back unchanged with
+your next request. After an `error`, the history you sent is still the one
+to use.
 
 A request the host refuses gets a plain-text status and a line saying why:
 

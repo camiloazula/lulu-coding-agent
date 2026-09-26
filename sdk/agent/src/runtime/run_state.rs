@@ -17,6 +17,14 @@ pub(super) struct RunState {
     pub(super) call_counts: HashMap<String, u32>,
     pub(super) result_seen: HashMap<u64, (String, u32)>,
     pub(super) next_tool_choice: ToolChoice,
+    /// The tool choice the last request was sent with, so a request re-sent
+    /// after a broken stream asks for the same thing.
+    pub(super) last_tool_choice: ToolChoice,
+    /// The text of a reply cut off at the length limit, which the model was
+    /// asked to continue: the answer is this followed by the continuation.
+    /// Used once, by the next free-text reply, and cleared when the model
+    /// calls a tool instead.
+    pub(super) continued_text: String,
     pub(super) recovered_calls: u32,
     pub(super) valid_tool_names: HashSet<String>,
     pub(super) budgets: RetryBudgets,
@@ -43,6 +51,8 @@ impl RunState {
             call_counts: HashMap::new(),
             result_seen: HashMap::new(),
             next_tool_choice: ToolChoice::Auto,
+            last_tool_choice: ToolChoice::Auto,
+            continued_text: String::new(),
             recovered_calls: 0,
             valid_tool_names,
             budgets: RetryBudgets::new(if use_structured {
@@ -84,6 +94,10 @@ pub(super) struct RetryBudgets {
     pub(super) finish_retries: u32,
     /// Times a reply that announced an action with no tool call was nudged.
     pub(super) stall_nudges: u32,
+    /// Times a reply cut off at the length limit was sent back to continue.
+    pub(super) max_tokens_continues: u32,
+    /// Times a request was sent again after its stream broke in a tool call.
+    pub(super) truncated_resends: u32,
 }
 
 impl RetryBudgets {

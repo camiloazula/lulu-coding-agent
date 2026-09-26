@@ -66,6 +66,7 @@ where
             Ok(request) => request,
             Err(abort) => return IterationOutcome::Aborted(abort.history_event),
         };
+        state.last_tool_choice = request.tool_choice;
 
         let stream = self.consume_stream(request, &span, tx).await;
         state.record_usage(&stream.usage_delta);

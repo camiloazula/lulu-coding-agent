@@ -680,7 +680,9 @@ async fn run_one_shot(
 /// `before_finish` may still reject the answer being streamed, and stdout is
 /// what a script takes as the answer, so a draft must never reach it. A
 /// segment followed by a tool call, an approval request, `Done` or an error
-/// is printed; a rejected draft is dropped with a notice on `err`.
+/// is printed; a rejected draft is dropped with a notice on `err`. An
+/// incomplete turn's narration is dropped too, and the run fails with the
+/// incomplete notice as its error.
 async fn run_one_shot_to(
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     event_rx: &mut tokio::sync::mpsc::Receiver<agent::AgentEvent>,
@@ -701,6 +703,7 @@ async fn run_one_shot_to(
     let mut pending = String::new();
     let mut wrote_text = false;
     let mut output_done = false;
+    let mut incomplete: Option<String> = None;
     let outcome = loop {
         match event_rx.recv().await {
             Some(agent::AgentEvent::TextDelta { data }) => pending.push_str(&data),
@@ -715,18 +718,30 @@ async fn run_one_shot_to(
                     ))
                 );
             }
+            // The model stopped before finishing: its narration is not the
+            // answer, so it never reaches stdout, and the run fails with the
+            // shared notice once the turn is idle.
+            Some(agent::AgentEvent::TurnIncomplete { reason, promised }) => {
+                pending.clear();
+                incomplete = Some(reason.notice(&promised));
+            }
             Some(agent::AgentEvent::ToolStart { .. }) => {
                 wrote_text |= print_segment(out, &mut pending);
             }
             Some(agent::AgentEvent::Done { .. }) => {
-                print_segment(out, &mut pending);
+                wrote_text |= print_segment(out, &mut pending);
                 if !output_done {
-                    let _ = writeln!(out);
+                    if wrote_text || incomplete.is_none() {
+                        let _ = writeln!(out);
+                    }
                     output_done = true;
                 }
             }
             Some(agent::AgentEvent::TurnIdle) if output_done => {
-                break Ok(());
+                break match incomplete.take() {
+                    Some(notice) => Err(anyhow!(sanitize::sanitize_text(&notice).into_owned())),
+                    None => Ok(()),
+                };
             }
             // A live setting (the permission mode) changed mid-turn. One-shot
             // never asks for one and has no status line: not answer text, so
@@ -1014,6 +1029,93 @@ mod cli_tests {
         );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    /// An incomplete turn never puts its narration on stdout (text before a
+    /// tool call is still printed), and the run fails with the notice.
+    #[tokio::test]
+    async fn one_shot_fails_an_incomplete_turn_and_keeps_its_narration_off_stdout() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Checking.".to_string(),
+            },
+            AgentEvent::ToolStart {
+                name: "read".to_string(),
+                args: serde_json::json!({"path": "a.rs"}),
+                call_id: "call_1".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "Let me read the remaining crates:".to_string(),
+            },
+            AgentEvent::TurnIncomplete {
+                reason: agent::IncompleteReason::Stalled,
+                promised: "Let me read the remaining crates:".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let error = run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect_err("an incomplete turn is not a successful one-shot");
+        assert_eq!(
+            error.to_string(),
+            agent::IncompleteReason::Stalled.notice("Let me read the remaining crates:")
+        );
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Checking.\n",
+            "stdout never carries the narration"
+        );
+        assert!(err.is_empty());
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+
+        // With nothing printed before it, stdout stays empty.
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Let me look:".to_string(),
+            },
+            AgentEvent::TurnIncomplete {
+                reason: agent::IncompleteReason::MaxTokens,
+                promised: String::new(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect_err("an incomplete turn is not a successful one-shot");
+        assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
     }
 
     /// A setting change mid-turn is not answer text: stdout carries only the

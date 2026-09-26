@@ -261,3 +261,112 @@ async fn forwarder_flushes_the_draft_before_the_rejection_notice() {
     );
     assert_eq!(after, "final", "the filter is clean for the retry");
 }
+
+/// Announces a read on every request and never makes the call.
+struct AlwaysStallsModel;
+
+#[async_trait::async_trait]
+impl model::Model for AlwaysStallsModel {
+    fn name(&self) -> &'static str {
+        "always-stalls-model"
+    }
+
+    async fn complete(
+        &self,
+        _req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        std::future::pending().await
+    }
+
+    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        let frames = [
+            model::StreamEvent::TextDelta("Let me read the remaining crates:".into()),
+            model::StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(model::StopReason::EndTurn),
+            },
+        ];
+        Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
+    }
+}
+
+/// A turn that stalls after its nudge settles incomplete: it has no answer,
+/// and the frontend hears why after the narration it streamed.
+#[tokio::test]
+async fn a_stalled_turn_settles_incomplete_with_the_notice_after_its_text() {
+    let turn = AgentTurn {
+        bundle: bundle(
+            Runner::<CapabilityContext, String>::builder()
+                .model_arc(Arc::new(AlwaysStallsModel))
+                .system_prompt("test")
+                .build()
+                .expect("test agent has a model"),
+        ),
+        request: request(""),
+    };
+    let (event_tx, mut event_rx) = mpsc::channel(64);
+
+    let settled = turn
+        .run(event_tx)
+        .await
+        .expect("an incomplete turn settles");
+
+    assert_eq!(settled.output(), "", "an incomplete turn has no answer");
+    assert_eq!(
+        settled.incomplete(),
+        Some(&crate::TurnIncomplete {
+            reason: crate::IncompleteReason::Stalled,
+            promised: "Let me read the remaining crates:".to_string(),
+        })
+    );
+    let mut events = Vec::new();
+    while let Ok(event) = event_rx.try_recv() {
+        events.push(event);
+    }
+    let Some(AgentEvent::TurnIncomplete { reason, promised }) = events.last() else {
+        panic!("the notice is the turn's last event: {events:?}");
+    };
+    assert_eq!(*reason, crate::IncompleteReason::Stalled);
+    assert_eq!(promised, "Let me read the remaining crates:");
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::TextDelta { .. })),
+        "the narration streamed before the notice: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn forwarder_flushes_the_narration_before_the_incomplete_notice() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in [
+        RunEvent::TextDelta("Let me read [Call".to_string()),
+        RunEvent::TurnIncomplete(crate::TurnIncomplete {
+            reason: crate::IncompleteReason::Truncated,
+            promised: "read".to_string(),
+        }),
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut text = String::new();
+    let mut notice = None;
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::TextDelta { data } => {
+                assert!(notice.is_none(), "no text after the notice");
+                text.push_str(&data);
+            }
+            AgentEvent::TurnIncomplete { reason, promised } => notice = Some((reason, promised)),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert_eq!(text, "Let me read [Call");
+    assert_eq!(
+        notice,
+        Some((crate::IncompleteReason::Truncated, "read".to_string()))
+    );
+}
