@@ -67,14 +67,23 @@ impl AcpState {
         text: String,
         images: Vec<model::Part>,
     ) -> Result<StopReason> {
-        self.op_tx
-            .send(AgentOp::Chat {
-                session_id: self.conversation_for(sid),
-                text,
-                images,
-            })
-            .await
-            .map_err(|_| Self::agent_gone())?;
+        let op = AgentOp::Chat {
+            session_id: self.conversation_for(sid),
+            text,
+            images,
+        };
+        self.run_agent_turn(sid, cx, op).await
+    }
+
+    /// Send `op`, which starts a turn (a `Chat` or a `Retry`), and relay the
+    /// turn to the editor until it settles.
+    pub(super) async fn run_agent_turn(
+        &self,
+        sid: &SessionId,
+        cx: &ConnectionTo<Client>,
+        op: AgentOp,
+    ) -> Result<StopReason> {
+        self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
 
         let mut rx = self.turn.lock().await;
         let mut output_done = false;
@@ -123,7 +132,7 @@ impl AcpState {
                 // its narration, so it goes to the thought stream, and the
                 // one message the editor shows is the notice. A reply cut off
                 // at the length limit ends the turn `max_tokens`.
-                AgentEvent::TurnIncomplete { reason, promised } => {
+                AgentEvent::TurnIncomplete { ending } => {
                     let narration = std::mem::take(&mut pending);
                     if !narration.is_empty() {
                         self.chunk_or_cancel_turn(
@@ -139,12 +148,12 @@ impl AcpState {
                         sid,
                         SessionUpdate::AgentMessageChunk(text_chunk(format!(
                             "⚠ {}",
-                            reason.notice(&promised)
+                            ending.notice()
                         ))),
                         &mut rx,
                     )
                     .await?;
-                    if reason == IncompleteReason::MaxTokens {
+                    if ending.reason == IncompleteReason::MaxTokens {
                         stop_reason = StopReason::MaxTokens;
                     }
                 }

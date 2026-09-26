@@ -465,6 +465,7 @@ async fn a_model_that_always_stalls_is_nudged_once_then_the_turn_ends_incomplete
         RunEnd::Incomplete(TurnIncomplete {
             reason: IncompleteReason::Stalled,
             promised: "I'll read the key crates next.".into(),
+            recovery_spent: false,
         })
     );
     assert!(
@@ -583,6 +584,7 @@ async fn a_reply_cut_off_twice_ends_incomplete() {
         RunEnd::Incomplete(TurnIncomplete {
             reason: IncompleteReason::MaxTokens,
             promised: String::new(),
+            recovery_spent: false,
         })
     );
     let requests = requests.lock().unwrap().clone();
@@ -680,6 +682,7 @@ async fn a_tool_call_whose_stream_breaks_twice_ends_incomplete() {
         RunEnd::Incomplete(TurnIncomplete {
             reason: IncompleteReason::Truncated,
             promised: "read".into(),
+            recovery_spent: false,
         })
     );
     assert_eq!(requests.lock().unwrap().len(), 2, "re-sent once, no more");
@@ -768,3 +771,5 @@ async fn a_tool_use_stop_with_no_call_is_nudged() {
         assert!(!kept.parts.is_empty(), "{text:?}");
     }
 }
+
+mod recovery;

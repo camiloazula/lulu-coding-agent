@@ -425,7 +425,7 @@ Paths use the new layout from PR 1 onward.
   with an `incomplete` frame. MaxTokens no longer reaches `before_finish`
   on the text path, so grounding's R8 only guards the structured path.
 
-- [ ] **PR 8. Resume from any message, `/retry`, and a clear give-up.** (L)
+- [x] **PR 8. Resume from any message, `/retry`, and a clear give-up.** (L)
   - **Check first** whether the deferred-run path (`Runner::resume`) can
     carry the resume. Write the decision as an *As built* note.
   - **The next message resumes it,** whatever its words. When the session's
@@ -441,6 +441,32 @@ Paths use the new layout from PR 1 onward.
     tells the user plainly: retry, rephrase, or switch model. It never loops.
   *Accept:* the #58 test list passes; live, after a stall, one message of any
   wording gets Nemotron reading files again.
+  *As built:* `Runner::resume` does not carry it: it answers the deferred
+  calls an unchanged history ends on, and an unfinished turn leaves none
+  (its saved pair drops tool calls), so the resume is a prompt run,
+  `RunInput::Prompt { recovery }`, with the crate-private `Recovery` built
+  by `conversation/recovery.rs`. How the last turn ended comes from the
+  journal (`history::last_turn`: the runs that tried the question, how the
+  latest ended, the files they read); the question's full text and images
+  from the transcript. A failed run is now saved like a cancelled one (the
+  request and a `<turn_errored>` marker). The resuming request leaves every
+  message of those runs out, and its user message is an
+  `<unfinished_turn>` note (how it ended, the files read), "The question
+  you were answering: …", then the user's words; `ToolChoice::Required` on
+  that request only. The saved pair keeps the user's own words; the
+  journal gets `turn_recovered` (the question, `target` = the resumed
+  run), which task state reads as the latest request. Give-up: a resumed
+  run that ends incomplete has `TurnIncomplete::recovery_spent` and shows
+  `IncompleteReason::give_up_notice`; the next message is a plain turn. A
+  resumed run that errors or is cancelled is resumed again.
+  `AgentEvent::TurnIncomplete` now carries `ending: TurnIncomplete`.
+  `/retry` is `AgentOp::Retry { session_id }`: the question again (from
+  `AgentBundle::retry_question`), none of its attempts in view, no note; a
+  TUI built-in, an ACP command, and `lulu -s <id> -1 /retry`. Live:
+  `clients/cli/tests/live_resume.rs` (ignored, run by hand) replays the
+  #38 stall in a throwaway copy of the crates the question is about (in
+  `bypass` the model may edit files); "continue", "?" and "go on" each got
+  Nemotron reading files (3/3, on oMLX, which ignores `Required`).
 
 ### Phase 5. Effort and profile become SDK settings (#60, phases 2–3)
 

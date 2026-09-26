@@ -31,10 +31,33 @@ fn is_truncated(result: &Result<(), AgentError>) -> bool {
     )
 }
 
+/// How a prompt run resumes the session's unfinished last turn. The
+/// conversation layer builds it from the journal; the run puts `preamble`
+/// ahead of the user's message, journals
+/// [`history::HistoryKind::TurnRecovered`], requires a tool call on its first
+/// request, and marks an incomplete ending as the second strike.
+#[derive(Debug, Clone)]
+pub(crate) struct Recovery {
+    /// What the model reads before the user's message: a note on how the
+    /// unfinished turn ended, and its question restated.
+    pub(crate) preamble: String,
+    /// The question it restates, as journaled.
+    pub(crate) question: String,
+    /// The run it resumes.
+    pub(crate) resumes: String,
+    /// The question's images, sent again with it.
+    pub(crate) images: Vec<Part>,
+}
+
 /// What a run is asked to do.
 pub(super) enum RunInput {
-    /// Answer a new user message.
-    Prompt { text: String, images: Vec<Part> },
+    /// Answer a new user message, resuming an unfinished turn when
+    /// `recovery` says so.
+    Prompt {
+        text: String,
+        images: Vec<Part>,
+        recovery: Option<Recovery>,
+    },
     /// Resume the deferred tool calls the history ends on, with the caller's
     /// decisions (see [`super::resume`]).
     Resume(Vec<CallDecision>),
@@ -55,10 +78,15 @@ where
         // A resume is checked against the history before anything starts: an
         // invalid one fires no hook and appends nothing.
         let (opening, resume) = match &input {
-            RunInput::Prompt { text, images } => (
+            RunInput::Prompt {
+                text,
+                images,
+                recovery,
+            } => (
                 TurnOpening::Prompt {
                     text,
                     images: images.clone(),
+                    recovery: recovery.as_ref(),
                 },
                 None,
             ),
@@ -87,6 +115,17 @@ where
             use_structured,
             self.max_repair_attempts,
         );
+        // A resumed turn owes an action: its first request requires a call.
+        if matches!(
+            &input,
+            RunInput::Prompt {
+                recovery: Some(_),
+                ..
+            }
+        ) {
+            state.recovering = true;
+            state.next_tool_choice = model::ToolChoice::Required;
+        }
         let (mut history, mut after_turn_guard) = match self
             .start_turn(&deps, opening, history, &state.run_id, &tx)
             .await
@@ -249,6 +288,7 @@ where
                 let ending = TurnIncomplete {
                     reason: IncompleteReason::Truncated,
                     promised: calling,
+                    recovery_spent: state.recovering,
                 };
                 state.terminal_history_event =
                     Some((history::HistoryKind::TurnIncomplete, ending.summary()));

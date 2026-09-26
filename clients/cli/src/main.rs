@@ -41,7 +41,8 @@ struct Cli {
     #[arg(short, long)]
     session: Option<String>,
 
-    /// Run a single query and exit (non-interactive)
+    /// Run a single query and exit (non-interactive). `/retry` runs the
+    /// session's last question again from scratch.
     #[arg(
         short = '1',
         long = "one-shot",
@@ -691,12 +692,19 @@ async fn run_one_shot_to(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> Result<()> {
-    op_tx
-        .send(AgentOp::Chat {
+    // `/retry` is the one command a one-shot prompt takes: it runs the
+    // session's last question again, like the TUI's and the editor's.
+    let op = if text.trim() == "/retry" {
+        AgentOp::Retry { session_id }
+    } else {
+        AgentOp::Chat {
             session_id,
             text,
             images: Vec::new(),
-        })
+        }
+    };
+    op_tx
+        .send(op)
         .await
         .map_err(|_| anyhow!("agent stopped before accepting the one-shot prompt"))?;
 
@@ -721,9 +729,9 @@ async fn run_one_shot_to(
             // The model stopped before finishing: its narration is not the
             // answer, so it never reaches stdout, and the run fails with the
             // shared notice once the turn is idle.
-            Some(agent::AgentEvent::TurnIncomplete { reason, promised }) => {
+            Some(agent::AgentEvent::TurnIncomplete { ending }) => {
                 pending.clear();
-                incomplete = Some(reason.notice(&promised));
+                incomplete = Some(ending.notice());
             }
             Some(agent::AgentEvent::ToolStart { .. }) => {
                 wrote_text |= print_segment(out, &mut pending);
@@ -952,6 +960,44 @@ mod cli_tests {
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 
+    /// `/retry` asks the agent to run the session's last question again; the
+    /// turn it runs prints like any other.
+    #[tokio::test]
+    async fn one_shot_retry_runs_the_last_question_again() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(4);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "the answer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            "20260926-retry".to_string(),
+            " /retry ".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("the retried turn answers");
+        assert_eq!(String::from_utf8(out).unwrap(), "the answer\n");
+        assert!(matches!(
+            op_rx.recv().await,
+            Some(AgentOp::Retry { session_id }) if session_id == "20260926-retry"
+        ));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
     #[tokio::test]
     async fn one_shot_waits_for_true_idle_after_output_done() {
         let (op_tx, mut op_rx) = mpsc::channel(4);
@@ -1050,8 +1096,11 @@ mod cli_tests {
                 data: "Let me read the remaining crates:".to_string(),
             },
             AgentEvent::TurnIncomplete {
-                reason: agent::IncompleteReason::Stalled,
-                promised: "Let me read the remaining crates:".to_string(),
+                ending: agent::TurnIncomplete {
+                    reason: agent::IncompleteReason::Stalled,
+                    promised: "Let me read the remaining crates:".to_string(),
+                    recovery_spent: false,
+                },
             },
             AgentEvent::Done {
                 input_tokens: 1,
@@ -1093,8 +1142,11 @@ mod cli_tests {
                 data: "Let me look:".to_string(),
             },
             AgentEvent::TurnIncomplete {
-                reason: agent::IncompleteReason::MaxTokens,
-                promised: String::new(),
+                ending: agent::TurnIncomplete {
+                    reason: agent::IncompleteReason::MaxTokens,
+                    promised: String::new(),
+                    recovery_spent: true,
+                },
             },
             AgentEvent::Done {
                 input_tokens: 1,
@@ -1105,7 +1157,7 @@ mod cli_tests {
             event_tx.send(event).await.unwrap();
         }
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        run_one_shot_to(
+        let error = run_one_shot_to(
             &op_tx,
             &mut event_rx,
             String::new(),
@@ -1116,6 +1168,11 @@ mod cli_tests {
         .await
         .expect_err("an incomplete turn is not a successful one-shot");
         assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+        // The second strike fails with the give-up notice.
+        assert_eq!(
+            error.to_string(),
+            agent::IncompleteReason::MaxTokens.give_up_notice("")
+        );
     }
 
     /// A setting change mid-turn is not answer text: stdout carries only the

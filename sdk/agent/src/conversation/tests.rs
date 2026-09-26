@@ -96,6 +96,7 @@ fn request(session_id: &str, text: &str) -> TurnRequest {
         images: Vec::new(),
         approval: Arc::new(capabilities_core::DeniedApproval),
         cleanup_tracker: AsyncCleanupTracker::default(),
+        retry: false,
     }
 }
 
@@ -190,6 +191,7 @@ async fn record_turn_spills_an_oversized_answer() {
         ],
         output: huge.clone(),
         incomplete: None,
+        recovered: false,
         usage: Usage::default(),
     };
     let record = fixture.bundle.record_turn(settled).await;
@@ -284,7 +286,9 @@ async fn an_incomplete_turn_is_saved_marked_not_as_its_narration() {
         incomplete: Some(TurnIncomplete {
             reason: crate::IncompleteReason::Stalled,
             promised: narration.to_string(),
+            recovery_spent: false,
         }),
+        recovered: false,
         usage: Usage::default(),
     };
     let record = fixture.bundle.record_turn(settled).await;

@@ -48,6 +48,14 @@ impl<T> Drop for AbortOnDropTask<T> {
     }
 }
 
+/// What a turn sends: the expanded text and its images, and whether it is a
+/// `/retry`.
+struct TurnInput {
+    text: String,
+    images: Vec<Part>,
+    retry: bool,
+}
+
 impl Agent {
     /// Save a recorded turn through the bundle, record the result on the turn
     /// span, and tell the frontend.
@@ -182,35 +190,42 @@ impl Agent {
         disposition
     }
 
-    /// Record a cancelled turn through the bundle (the user request plus an
-    /// interruption marker, both under the aborted run's `run_id`), refresh
-    /// the gauge, and save it.
-    async fn record_cancelled_turn(
+    /// Record a turn that ended without an answer through the bundle (the
+    /// user request plus a cancelled or errored marker, both under the run's
+    /// `run_id`), refresh the gauge, and save it, so the next message can
+    /// resume it.
+    async fn record_unfinished_turn(
         &self,
+        cancelled: bool,
         session_id: &str,
         run_id: &str,
-        text: &str,
-        images: Vec<Part>,
+        input: TurnInput,
         turn_span: &tracing::Span,
         event_tx: &mpsc::Sender<AgentEvent>,
     ) {
-        match self
-            .bundle
-            .record_cancelled_turn(session_id, run_id, text, images)
-            .await
-        {
+        let TurnInput { text, images, .. } = input;
+        let recorded = if cancelled {
+            self.bundle
+                .record_cancelled_turn(session_id, run_id, &text, images)
+                .await
+        } else {
+            self.bundle
+                .record_errored_turn(session_id, run_id, &text, images)
+                .await
+        };
+        match recorded {
             Ok(record) => {
                 Self::send_context_usage(record.context(), event_tx).await;
                 self.save_and_report(
                     record,
                     turn_span,
                     event_tx,
-                    "saving the transcript failed after a cancelled turn",
+                    "saving the transcript failed after an unfinished turn",
                 )
                 .await;
             }
             Err(error) => {
-                warn!(error = %error, "could not read the conversation to record a cancelled turn");
+                warn!(error = %error, "could not read the conversation to record an unfinished turn");
             }
         }
     }
@@ -298,8 +313,8 @@ impl Agent {
     /// of every other op arm: expand the input, build the turn span, drive the
     /// turn task (multiplexing control ops), and on a clean completion record
     /// and save it under the same id. Non-completion dispositions surface a
-    /// CLI event and leave the saved conversation untouched, except a cancel,
-    /// which saves the request with an interruption marker. Returns
+    /// CLI event and leave the saved conversation untouched, except a cancel
+    /// or a failed run, which save the request with a marker. Returns
     /// [`TurnFlow::Shutdown`] iff a `Shutdown` arrived mid-turn or during the
     /// trailing auto-compaction.
     pub(super) async fn run_chat_turn(
@@ -315,12 +330,57 @@ impl Agent {
         // from `@path` mentions in the text.
         let mut images = attachments;
         images.extend(text_images);
+        let turn_span = self.build_turn_span(session_id, &text, &expanded);
+        let input = TurnInput {
+            text: expanded,
+            images,
+            retry: false,
+        };
+        self.run_turn_of(session_id, input, turn_span, op_rx, event_tx)
+            .await
+    }
 
+    /// Run `/retry` in `session_id`: the last question again, from scratch
+    /// ([`crate::TurnRequest::retry`]), as a turn like any other. It is saved
+    /// as already expanded, so it is not expanded again. With nothing to
+    /// retry the turn ends at once with an error.
+    pub(super) async fn run_retry_turn(
+        &mut self,
+        session_id: &str,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &mpsc::Sender<AgentEvent>,
+    ) -> TurnFlow {
+        let Some((question, images)) = self.bundle.retry_question(session_id).await else {
+            return Self::fail_turn(
+                event_tx,
+                AgentErrorSource::Agent,
+                "Nothing to retry: this conversation has no question yet.",
+            )
+            .await;
+        };
+        let turn_span = self.build_turn_span(session_id, &question, &question);
+        let input = TurnInput {
+            text: question,
+            images,
+            retry: true,
+        };
+        self.run_turn_of(session_id, input, turn_span, op_rx, event_tx)
+            .await
+    }
+
+    /// The shared body of a chat turn and a retry: `input` is what the run
+    /// sends.
+    async fn run_turn_of(
+        &mut self,
+        session_id: &str,
+        input: TurnInput,
+        turn_span: tracing::Span,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &mpsc::Sender<AgentEvent>,
+    ) -> TurnFlow {
         // The run tree, history/spill artifacts, and trailing save all key off
         // the id the op named. An empty id runs a turn that is neither loaded
         // nor saved.
-        let turn_span = self.build_turn_span(session_id, &text, &expanded);
-
         // lulu is one brain: a single agent with the full tool set runs the
         // whole turn. The bundle loads the session's conversation and derives
         // its capability context from the id.
@@ -332,13 +392,14 @@ impl Agent {
             request: TurnRequest {
                 session_id: session_id.to_string(),
                 run_id: run_id.clone(),
-                text: expanded.clone(),
-                // Cloned because a cancelled turn records them too.
-                images: images.clone(),
+                // Cloned because an unfinished turn records them too.
+                text: input.text.clone(),
+                images: input.images.clone(),
                 // The interactive approval channel, rebuilt per turn from the
                 // agent's stable event channel + pending map.
                 approval: self.approval_channel(event_tx),
                 cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
+                retry: input.retry,
             },
         };
 
@@ -351,6 +412,15 @@ impl Agent {
                     TurnError::Load(_) => AgentErrorSource::Agent,
                     TurnError::Agent(_) => AgentErrorSource::Run,
                 };
+                // A run that failed is recorded like a cancelled one, so the
+                // next message resumes it. A conversation that could not be
+                // loaded cannot be saved over.
+                if source == AgentErrorSource::Run {
+                    self.record_unfinished_turn(
+                        false, session_id, &run_id, input, &turn_span, event_tx,
+                    )
+                    .await;
+                }
                 return Self::fail_turn(event_tx, source, error.to_string()).await;
             }
             // User pressed Esc: the turn task was aborted on purpose. By the time
@@ -359,10 +429,8 @@ impl Agent {
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
             TurnDisposition::Cancelled => {
-                self.record_cancelled_turn(
-                    session_id, &run_id, &expanded, images, &turn_span, event_tx,
-                )
-                .await;
+                self.record_unfinished_turn(true, session_id, &run_id, input, &turn_span, event_tx)
+                    .await;
                 return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
             }
             TurnDisposition::Panicked(join_err) => {

@@ -51,6 +51,11 @@ pub enum HistoryKind {
     /// limit twice, or a stream that broke twice during a tool call. There
     /// is no answer. The summary is `"<reason>"` or `"<reason>: <promised>"`.
     TurnIncomplete,
+    /// The run resumed the session's unfinished last turn: its first request
+    /// carried a note on what that turn did, restated its question, and
+    /// required a tool call. The summary is the question; `target` is the
+    /// run it resumed.
+    TurnRecovered,
 }
 
 /// One observed event. Most fields are optional because tool families differ;
@@ -388,8 +393,10 @@ pub fn parse_events(contents: &str, session_id: &str) -> Vec<HistoryEvent> {
     events
 }
 
+mod last_turn;
 mod state;
 
+pub use last_turn::{last_turn, LastTurn, TurnEnding};
 pub use state::{lookup, render_task_state, task_state_from_events, TaskState};
 
 fn invalid_journal_path() -> std::io::Error {

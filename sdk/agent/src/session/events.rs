@@ -36,12 +36,11 @@ pub enum AgentEvent {
     /// for the cause (see [`crate::RunEnd::Incomplete`]). Arrives before
     /// `Done`; every `TextDelta` of the turn arrives before it. The text since
     /// the last tool call was unfinished narration, never the answer: a
-    /// frontend shows `IncompleteReason::notice(promised)` in its place.
+    /// frontend shows `ending.notice()` in its place, which on the second
+    /// strike (`ending.recovery_spent`) says to retry, rephrase or switch
+    /// model.
     TurnIncomplete {
-        reason: crate::IncompleteReason,
-        /// What the model said it would do, or the tool it was calling;
-        /// may be empty.
-        promised: String,
+        ending: crate::TurnIncomplete,
     },
     /// Mid-stream cumulative usage. Forwarded from the model provider
     /// when it reports incremental usage (Anthropic does this on

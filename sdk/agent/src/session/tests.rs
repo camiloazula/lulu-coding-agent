@@ -627,6 +627,14 @@ fn test_agent_with_text_model_and_capabilities(
         text: text.into(),
         context_window,
     });
+    test_agent_with_model_and_capabilities(model, workspace_dirs, capabilities)
+}
+
+fn test_agent_with_model_and_capabilities(
+    model: Arc<dyn model::Model>,
+    workspace_dirs: Vec<std::path::PathBuf>,
+    capabilities: Vec<Arc<dyn capabilities_core::Capability>>,
+) -> Agent {
     let runner = Arc::new(
         crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(model)
