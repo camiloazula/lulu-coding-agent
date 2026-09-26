@@ -573,8 +573,10 @@ Paths use the new layout from PR 1 onward.
   sequences, collapses carriage-return redraws and folds runs of 3 or more
   identical lines in every tool's result, a JSON envelope string by string.
   Besides `read`, it skips every result that carries file text: `write`,
-  `edit`, `text_search`, `ast_search`, and a `bash` inspection command such
-  as `cat`. It is registered before `redaction`, not only before
+  `edit`, `text_search`, `ast_search`, and a `bash` command whose first
+  program prints file text: an inspection command such as `cat`, a
+  sanitizer-local list (`sed`, `awk`, `nl`, `diff`, …), or `git`
+  `show`/`diff`/`blame`/`cat-file`/`log -p`. It is registered before `redaction`, not only before
   `grounding`: stripping a colour code can join a split secret, so redaction
   must scrub the cleaned text (`runtime/tests/sanitizer.rs` shows the
   counterfactual). Each clean-up is logged at `info` with its counts.

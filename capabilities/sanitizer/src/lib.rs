@@ -10,8 +10,9 @@
 //!
 //! Text the model copies into an edit must match the file byte for byte, so
 //! results that carry file text are never touched: `read`, `write`, `edit`,
-//! `text_search`, `ast_search`, and a `bash` command that only inspects files
-//! (`cat`, `grep`, …). Tool call arguments are never touched either: the hook
+//! `text_search`, `ast_search`, and a `bash` command that prints file text
+//! (`cat`, `grep`, `sed -n`, `git show`, …). Tool call arguments are never
+//! touched either: the hook
 //! only ever sees them read-only.
 //!
 //! It is tidiness, not a guarantee, so it is its own capability (separate
@@ -26,7 +27,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{
-    is_shell_inspection_command, Capability, CapabilityContext, CapabilityKind, ToolIdentity,
+    first_shell_command, is_shell_inspection_command, Capability, CapabilityContext,
+    CapabilityKind, ToolIdentity,
 };
 use serde_json::Value;
 
@@ -83,9 +85,53 @@ fn carries_file_text(name: &str, args: &Value) -> bool {
         Some(ToolIdentity::Bash) => args
             .get("command")
             .and_then(Value::as_str)
-            .is_some_and(is_shell_inspection_command),
+            .is_some_and(prints_file_text),
         _ => false,
     }
+}
+
+/// Commands besides [`SHELL_INSPECTION_COMMANDS`] that print file text: a
+/// weak model often reads a range with `sed -n 10,60p f`. Kept here, not in
+/// that list, which also drives convergence accounting.
+///
+/// [`SHELL_INSPECTION_COMMANDS`]: capabilities_core::SHELL_INSPECTION_COMMANDS
+const FILE_PRINTING_COMMANDS: &[&str] =
+    &["sed", "awk", "nl", "diff", "cmp", "xxd", "od", "hexdump"];
+
+/// `git` subcommands that print file text or patches.
+const FILE_PRINTING_GIT: &[&str] = &["show", "diff", "blame", "cat-file"];
+
+/// Whether a `bash` command's first command (after a leading `cd dir &&`)
+/// prints file text: an inspection command such as `cat`, one of
+/// [`FILE_PRINTING_COMMANDS`], or `git show`/`diff`/`blame`/`cat-file`/`log -p`.
+fn prints_file_text(command: &str) -> bool {
+    if is_shell_inspection_command(command) {
+        return true;
+    }
+    let words = first_shell_command(command);
+    match words.split_first() {
+        Some((&"git", rest)) => git_prints_file_text(rest),
+        Some((program, _)) => FILE_PRINTING_COMMANDS.contains(program),
+        None => false,
+    }
+}
+
+/// Whether `git <rest>` prints file text. Global options before the
+/// subcommand are skipped, with the value of `-C` and `-c`.
+fn git_prints_file_text(rest: &[&str]) -> bool {
+    let mut words = rest.iter();
+    let subcommand = loop {
+        match words.next() {
+            Some(&("-C" | "-c")) => {
+                words.next();
+            }
+            Some(word) if word.starts_with('-') => {}
+            Some(word) => break *word,
+            None => return false,
+        }
+    };
+    FILE_PRINTING_GIT.contains(&subcommand)
+        || (subcommand == "log" && words.any(|w| matches!(*w, "-p" | "-u" | "--patch")))
 }
 
 /// Build the sanitizer capability for the registry.

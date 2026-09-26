@@ -123,6 +123,14 @@ async fn results_that_carry_file_text_pass_through_byte_for_byte() {
         ("ast_search", json!({"pattern": "$A"})),
         ("bash", json!({"command": "cat f"})),
         ("bash", json!({"command": "cd src && grep -n '}' f"})),
+        ("bash", json!({"command": "sed -n 1,5p f"})),
+        ("bash", json!({"command": "git show HEAD:f"})),
+        ("bash", json!({"command": "cd src && nl -ba f"})),
+        ("bash", json!({"command": "awk 'NR<9' f | head"})),
+        ("bash", json!({"command": "diff a f"})),
+        ("bash", json!({"command": "git --no-pager diff"})),
+        ("bash", json!({"command": "git -C src blame f"})),
+        ("bash", json!({"command": "git log -p -3 f"})),
     ];
     for (name, args) in calls {
         let original = json!({"code": "ok", "data": {"content": file, "output": file}}).to_string();
@@ -131,6 +139,28 @@ async fn results_that_carry_file_text_pass_through_byte_for_byte() {
         assert_eq!(result, original, "{name} {args}");
         assert_eq!(args, args_before, "{name}: arguments changed");
         assert!(events.is_empty(), "{name}: {events:?}");
+    }
+}
+
+#[tokio::test]
+async fn commands_that_run_things_are_cleaned_even_when_they_mention_a_file_printer() {
+    // Only the first command decides: git's other subcommands, a pipeline
+    // that ends in `sed`, and `cd` into a build are all cleaned.
+    for command in [
+        "git log --oneline",
+        "git status",
+        "cargo build 2>&1 | sed 's/x/y/'",
+        "cd src && cargo build",
+        "git -C src fetch",
+    ] {
+        let args = json!({"command": command});
+        let (result, events) = after_tool("bash", &args, &bash_result(NOISY)).await;
+        let value: Value = serde_json::from_str(&result).expect("still an envelope");
+        assert_eq!(
+            value["data"]["output"], "ok\n100%\nretrying … (repeated 4 times)\ndone",
+            "{command}"
+        );
+        assert_eq!(events.len(), 1, "{command}: {events:?}");
     }
 }
 

@@ -811,6 +811,7 @@ dependencies = [
  "tokio",
  "tool-macro",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

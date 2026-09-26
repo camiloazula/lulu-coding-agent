@@ -126,6 +126,14 @@ pub(crate) fn inspection_hint(command: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fmt::Debug;
+    use std::sync::{Mutex, PoisonError};
+
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::layer::{Context, SubscriberExt};
+    use tracing_subscriber::Layer;
+
     use super::*;
 
     #[test]
@@ -176,5 +184,67 @@ mod tests {
         assert!(inspection_hint("cd crates && ls").is_some());
         assert!(inspection_hint("cargo test").is_none());
         assert!(inspection_hint("just verify").is_none());
+    }
+
+    /// The fields of every event logged while `f` runs, and what it returned.
+    fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<BTreeMap<String, String>>) {
+        let captured = Captured::default();
+        let out = tracing::subscriber::with_default(
+            tracing_subscriber::registry().with(captured.clone()),
+            f,
+        );
+        let events = captured
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        (out, events)
+    }
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<BTreeMap<String, String>>>>);
+
+    struct Collect<'a>(&'a mut BTreeMap<String, String>);
+
+    impl Visit for Collect<'_> {
+        fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+            self.0
+                .insert(field.name().to_string(), format!("{value:?}"));
+        }
+    }
+
+    impl<S: tracing::Subscriber> Layer<S> for Captured {
+        fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
+            let mut fields = BTreeMap::new();
+            event.record(&mut Collect(&mut fields));
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(fields);
+        }
+    }
+
+    #[test]
+    fn folding_passing_tests_is_logged_with_the_count() {
+        let run = "\
+running 3 tests
+test a ... ok
+test b ... FAILED
+test c ... ok
+
+test result: FAILED. 2 passed; 1 failed
+";
+        let (folded, events) = logged(|| fold_tests("cargo test", 101, run));
+        assert!(folded.is_some());
+        assert_eq!(events.len(), 1, "{events:?}");
+        let event = &events[0];
+        assert_eq!(event["message"], "folded passing tests in bash output");
+        assert_eq!(event["passing_tests"], "2");
+        assert_eq!(event["exit"], "101");
+
+        // A command that runs no tests is left alone, and nothing is logged.
+        let (folded, events) = logged(|| fold_tests("cat notes.txt", 0, run));
+        assert!(folded.is_none());
+        assert!(events.is_empty(), "{events:?}");
     }
 }
