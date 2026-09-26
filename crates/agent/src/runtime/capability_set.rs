@@ -50,6 +50,15 @@ pub(crate) struct BeforeTurnAbort {
     pub(crate) reason: String,
 }
 
+/// A rejected final answer: the first capability whose
+/// [`Capability::before_finish`] answered `Retry`, and the feedback it sends
+/// the model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FinishVeto {
+    pub(crate) capability: String,
+    pub(crate) feedback: String,
+}
+
 /// The combined verdict of the three tool-gate phases.
 #[derive(Debug)]
 pub(crate) enum GateOutcome {
@@ -209,19 +218,23 @@ impl CapabilitySet {
     }
 
     /// [`Capability::before_finish`] in registration order. The first
-    /// `Retry` wins and its feedback is returned; later validators are not
-    /// asked. A panic counts as `Accept`. `None` means accept.
+    /// `Retry` wins and is returned with the name of the capability that
+    /// answered it; later validators are not asked. A panic counts as
+    /// `Accept`. `None` means accept.
     pub(crate) async fn before_finish(
         &self,
         ctx: &CapabilityContext,
         output: &str,
-    ) -> Option<String> {
+    ) -> Option<FinishVeto> {
         for cap in self.caps.iter() {
             let verdict = catch_hook(cap.before_finish(ctx, output), cap.name(), "before_finish")
                 .await
                 .unwrap_or(OutputVerdict::Accept);
             if let OutputVerdict::Retry(feedback) = verdict {
-                return Some(feedback);
+                return Some(FinishVeto {
+                    capability: cap.name().to_string(),
+                    feedback,
+                });
             }
         }
         None

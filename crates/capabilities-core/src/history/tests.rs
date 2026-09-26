@@ -250,3 +250,19 @@ fn session_artifacts_are_reported_as_recoverable() {
         vec![".lulu/sessions/s1/artifacts/answer-1.md"]
     );
 }
+
+#[test]
+fn finish_rejection_is_searchable_and_not_an_error() {
+    let mut rejected = HistoryEvent::new("s1", "r1", 3, HistoryKind::FinishRejected);
+    rejected.summary = Some("grounding: the count is unsupported".to_string());
+    let events = vec![rejected];
+    let state = task_state_from_events(&events, &layout("s1"));
+    assert!(
+        state.recent_errors.is_empty(),
+        "a rejected draft is not a turn error"
+    );
+    assert_eq!(
+        lookup(&events, "search grounding"),
+        "answer rejected (grounding: the count is unsupported)"
+    );
+}

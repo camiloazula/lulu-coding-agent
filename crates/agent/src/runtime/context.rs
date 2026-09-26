@@ -5,6 +5,7 @@ use std::sync::Arc;
 use capabilities_core::{CapabilityContext, RequestEdit};
 use model::{Message, StopReason, ToolDef, Usage};
 
+use super::capability_set::FinishVeto;
 use super::request::{fold_system_suffix, request_messages};
 use super::Runner;
 
@@ -152,7 +153,8 @@ where
     }
 
     /// Fire `before_finish` over every capability for a terminal answer and
-    /// return the first [`OutputVerdict::Retry`] feedback (or `None` to accept).
+    /// return the first [`OutputVerdict::Retry`] as a [`FinishVeto`] (or `None`
+    /// to accept).
     /// Threads the generation's `stop` reason onto the context so a
     /// grounding/abstention validator can tell a `MaxTokens`-truncated answer
     /// from a natural stop before trusting it. Shared by BOTH terminal paths —
@@ -168,7 +170,7 @@ where
         stop: Option<StopReason>,
         output: &str,
         run_id: &str,
-    ) -> Option<String> {
+    ) -> Option<FinishVeto> {
         let mut ctx = self.hook_ctx(deps, step, usage, run_id)?;
         ctx.stop_reason = stop;
         self.capabilities.before_finish(&ctx, output).await

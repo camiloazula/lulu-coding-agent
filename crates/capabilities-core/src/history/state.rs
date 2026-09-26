@@ -82,7 +82,10 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
                     }
                 }
             }
-            HistoryKind::TurnCompleted | HistoryKind::TurnDeferred | HistoryKind::TurnResumed => {}
+            HistoryKind::TurnCompleted
+            | HistoryKind::TurnDeferred
+            | HistoryKind::TurnResumed
+            | HistoryKind::FinishRejected => {}
             HistoryKind::TurnErrored => {
                 if let Some(summary) = &event.summary {
                     errors.push(summary.clone());
@@ -226,6 +229,14 @@ fn render_event(event: &HistoryEvent) -> Option<String> {
         HistoryKind::TurnCancelled => Some("turn cancelled".to_string()),
         HistoryKind::TurnDeferred => Some(format!(
             "turn deferred{}",
+            event
+                .summary
+                .as_ref()
+                .map(|s| format!(" ({s})"))
+                .unwrap_or_default()
+        )),
+        HistoryKind::FinishRejected => Some(format!(
+            "answer rejected{}",
             event
                 .summary
                 .as_ref()
