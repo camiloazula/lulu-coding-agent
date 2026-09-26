@@ -5,9 +5,8 @@ written in Rust. One flat agent runs a tool-using model loop, and functionality
 is plugged in as **capabilities**. The core loop must work with no network;
 networked features degrade gracefully and never block the offline path.
 
-This file captures only what the code and `cargo`/`clippy` cannot tell you.
-For generic Rust idioms, defer to standard references; **the rules here win on
-any conflict.**
+This file holds only what the code and `cargo`/`clippy` cannot tell you;
+**its rules win on any conflict.**
 
 ## Commands
 
@@ -21,10 +20,9 @@ Individually:
 - `just format` - format (`cargo fmt --all`); `just format-check` is the CI check.
 - `just lint` - the clippy gate (`cargo lint`, the single source of truth for clippy).
 - `just test` - `cargo test --workspace --all-features --locked`, exactly as CI runs it.
-- The toolchain is pinned in `rust-toolchain.toml` to the version CI uses, so clippy
-  verdicts match. Bump it together with the `RUSTUP_TOOLCHAIN` values in
-  `.github/workflows/ci.yml` and `.github/workflows/coverage.yml`.
-- `cargo run -p lulu` - run the agent (the `lulu` binary lives in `clients/cli`).
+- The toolchain is pinned in `rust-toolchain.toml` (CI's version, so clippy agrees);
+  bump it with `RUSTUP_TOOLCHAIN` in `.github/workflows/{ci,coverage}.yml`.
+- `cargo run -p lulu` - run the agent.
 
 **While the repo is private, CI never runs** (Actions budget exhausted): ignore its checks and gate locally with `just verify`, `deny`, `coverage`, `msrv`, pasting the results in the PR.
 
@@ -33,8 +31,11 @@ Edition 2021, resolver 2, **MSRV 1.95** (`clippy.toml`) - do not use newer APIs.
 ## Architecture
 
 Cargo workspace in `clients/` (`cli`, `acp`), `sdk/` (what a client builds on)
-and `capabilities/` (features; folders drop the `capability-` prefix). The seam
-to understand first is **agent -> capabilities**:
+and `capabilities/` (features; folders drop the `capability-` prefix).
+`clients/cli/tests/architecture.rs` enforces the layers: `sdk/` uses only
+`sdk/`, capabilities never use `agent` or `providers`, nothing but `lulu` uses
+a client (`acp`), and nothing in `sdk/` implements `Capability`. The seam to understand first is
+**agent -> capabilities**:
 
 - `model` - provider-agnostic abstraction (`Model` trait, `Message`/`Part`/`Tool`, streaming). No vendor code.
 - `providers` - two backends, **`anthropic`** and **`openai`**, each speaking HTTP with a `base_url` override, so local servers such as Ollama, llama.cpp, and vLLM run through the OpenAI-compatible endpoint. `InstrumentedModel` adds telemetry at resolve time.
@@ -77,7 +78,7 @@ to understand first is **agent -> capabilities**:
 
 - **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide; there is zero `unsafe` today. Generic unsafe/FFI guidance does not apply to this repo.
 - **Only `anthropic` and `openai` providers.** Do not reintroduce other vendor names or local-engine shortcut tables - they were deliberately removed. A provider is only worth adding when its transport is genuinely different. Anything that speaks the OpenAI or Anthropic protocol goes through those two with a `base_url`.
-- **Do not re-enable the disabled clippy lints.** `too_many_lines` is intentionally `allow`ed in `Cargo.toml` (large render/handler fns are clearer in one place), as are the other documented per-lint opt-outs. Change them only with a reason.
+- **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with a reason.
 - **Coverage has a floor, and the seams have wire-level tests.** `just coverage` (cargo-llvm-cov) must stay at or above the floor in `.github/workflows/coverage.yml`, which runs on every push to `main`; raise the floor as coverage lands, never lower it to pass. The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real handlers, an in-memory duplex transport in front) and end to end (`clients/cli/tests/acp_stdio.rs`: the `lulu acp` binary on stdio against a loopback fake OpenAI server), the fetch path against a loopback fixture server (the SSRF gate has a test-only loopback allowance, nothing else is relaxed), and the configuration panels by drawing into a buffer (`panels/render_tests.rs`, `Frame::for_test`). Add to those harnesses before adding a mock of the piece next to them.
 - **`dbg!` / `unimplemented!` / `mem::forget` are `deny`.** `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests). Prefer `Result` + `?`; gate a deliberate panic behind `#[allow(clippy::expect_used, reason = "...")]`.
 - **tokio features are enumerated, not `full`.** Need a new module? Add its feature to `[workspace.dependencies].tokio`; do not switch to `full`.

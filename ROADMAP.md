@@ -199,7 +199,7 @@ Paths use the new layout from PR 1 onward.
   for `redaction_order.rs`. `docs/crates-tree.html` gains the `redaction`
   node.
 
-- [ ] **PR 3. Architecture rule test.** (S)
+- [x] **PR 3. Architecture rule test.** (S)
   `clients/cli/tests/architecture.rs` runs `cargo metadata --format-version 1`
   through `std::process::Command`, parses it with `serde_json` (no new
   dependency), and assigns every package to a folder by its manifest path.
@@ -217,6 +217,17 @@ Paths use the new layout from PR 1 onward.
   PRs 9 and 10 empty it.
   *Accept:* the test passes; breaking any rule, or adding a Capability impl
   under `sdk/`, fails it with a message naming the crate and the rule.
+  *As built:* `cargo metadata` runs with `--no-deps` (only workspace members
+  matter). `examples/http-host` follows the `clients/` rules, and a package
+  outside the four folders fails. `lulu -> acp` breaks "nothing may depend
+  on a client" (`lulu acp` serves ACP from the one binary), so it is the one
+  pinned edge in `CLIENT_EDGES`, which fails if the edge disappears. `sdk/agent`
+  and `capabilities-core` have many test doubles that implement
+  `Capability`, so the scan walks each crate's module tree from its lib and
+  bin roots and skips `#[cfg(test)]` items, comments and strings. An
+  allowlisted crate that no longer implements `Capability` fails too.
+  `GUIDELINES.md` names the test and its rules, paid for by tightening its
+  introduction, the toolchain note and the clippy-lints boundary.
 
 ### Phase 2. Per-session permission mode (#60, phase 1)
 
