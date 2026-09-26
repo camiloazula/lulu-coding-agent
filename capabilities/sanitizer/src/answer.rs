@@ -1,7 +1,9 @@
 //! Cleaning the model's final answer. Only prose is cleaned: a fenced code
 //! block (whitespace matters in Python, YAML, Makefiles and diffs) comes out
-//! byte for byte as the model wrote it, fences included.
+//! byte for byte as the model wrote it, fences included, and an inline code
+//! span such as `Vec<Parameter>` keeps its characters.
 
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -41,7 +43,7 @@ impl AnswerCleaned {
     }
 }
 
-/// `answer` cleaned outside its fenced code blocks, and what changed. `None`
+/// `answer` cleaned outside its code blocks and spans, and what changed. `None`
 /// when nothing did.
 pub(crate) fn clean_answer(answer: &str) -> Option<(String, AnswerCleaned)> {
     let mut out = String::with_capacity(answer.len());
@@ -136,18 +138,28 @@ impl Fence {
 }
 
 /// Clean one stretch of prose: drop leftover markup, control and zero-width
-/// characters, trim each line's trailing spaces, then collapse blank runs
-/// (last, so the lines markup leaves empty collapse too).
+/// characters outside its inline code spans, trim each line's trailing
+/// spaces, then collapse blank runs (last, so the lines markup leaves empty
+/// collapse too).
 fn clean_prose(prose: &str) -> (String, AnswerCleaned) {
     let mut cleaned = AnswerCleaned::default();
-    let (text, markup) = drop_markup(prose);
-    cleaned.markup = markup;
-    let (text, escapes) = strip_escapes(&text);
-    let (text, controls) = drop_controls(&text);
-    cleaned.control_chars = escapes + controls;
-    let (text, zero_width) = drop_zero_width(&text);
-    cleaned.zero_width = zero_width;
+    let mut text = String::with_capacity(prose.len());
+    let mut at = 0;
+    for span in code_spans(prose) {
+        let (piece, this) = clean_chars(&prose[at..span.start]);
+        cleaned.add(this);
+        text.push_str(&piece);
+        text.push_str(&prose[span.clone()]);
+        at = span.end;
+    }
+    let (piece, this) = clean_chars(&prose[at..]);
+    cleaned.add(this);
+    text.push_str(&piece);
 
+    // A line end inside a code span that crosses lines is code, so its
+    // trailing spaces stay. The spans are found again in the cleaned text.
+    let spans = code_spans(&text);
+    let in_span = |at: usize| spans.iter().any(|span| span.start < at && at < span.end);
     // A final newline ends the last line; it is not a blank line of its own.
     let (body, ending) = match text.strip_suffix('\n') {
         Some(body) => (body, "\n"),
@@ -155,8 +167,15 @@ fn clean_prose(prose: &str) -> (String, AnswerCleaned) {
     };
     let mut lines: Vec<&str> = Vec::new();
     let mut blank_run = 0;
+    let mut line_start = 0;
     for line in body.split('\n') {
-        let trimmed = line.trim_end_matches([' ', '\t']);
+        let line_end = line_start + line.len();
+        line_start = line_end + 1;
+        let trimmed = if in_span(line_end) {
+            line
+        } else {
+            line.trim_end_matches([' ', '\t'])
+        };
         if trimmed.len() != line.len() {
             cleaned.trailing_spaces += 1;
         }
@@ -171,6 +190,74 @@ fn clean_prose(prose: &str) -> (String, AnswerCleaned) {
     let mut out = lines.join("\n");
     out.push_str(ending);
     (out, cleaned)
+}
+
+/// Clean the characters of a piece of prose that holds no code: drop
+/// leftover markup, control and zero-width characters.
+fn clean_chars(piece: &str) -> (String, AnswerCleaned) {
+    let mut cleaned = AnswerCleaned::default();
+    let (text, markup) = drop_markup(piece);
+    cleaned.markup = markup;
+    let (text, escapes) = strip_escapes(&text);
+    let (text, controls) = drop_controls(&text);
+    cleaned.control_chars = escapes + controls;
+    let (text, zero_width) = drop_zero_width(&text);
+    cleaned.zero_width = zero_width;
+    (text, cleaned)
+}
+
+/// The inline code spans of `prose`, backticks included: a run of backticks
+/// up to the next run of the same length, as Markdown reads them. A span
+/// never crosses a blank line (a paragraph's end); a run with no match
+/// before one is a literal backtick.
+fn code_spans(prose: &str) -> Vec<Range<usize>> {
+    let bytes = prose.as_bytes();
+    let run_at = |at: usize| bytes[at..].iter().take_while(|b| **b == b'`').count();
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] != b'`' {
+            at += 1;
+            continue;
+        }
+        let open = run_at(at);
+        let limit = paragraph_end(prose, at + open);
+        let mut close = at + open;
+        let mut span = None;
+        while close < limit {
+            if bytes[close] == b'`' {
+                let run = run_at(close);
+                if run == open {
+                    span = Some(at..close + run);
+                    break;
+                }
+                close += run;
+            } else {
+                close += 1;
+            }
+        }
+        match span {
+            Some(span) => {
+                at = span.end;
+                spans.push(span);
+            }
+            None => at += open,
+        }
+    }
+    spans
+}
+
+/// Where the paragraph holding `from` ends: at the next blank line, or at
+/// the end of `prose`.
+fn paragraph_end(prose: &str, from: usize) -> usize {
+    let mut offset = from;
+    for (i, line) in prose[from..].split_inclusive('\n').enumerate() {
+        if i > 0 && line.trim().is_empty() {
+            return offset;
+        }
+        offset += line.len();
+    }
+    prose.len()
 }
 
 /// At the end of a run of `blank_run` blank lines (the last ones pushed),
@@ -188,13 +275,14 @@ fn close_blank_run(lines: &mut Vec<&str>, blank_run: &mut usize, cleaned: &mut A
 /// `<function_calls>`, `<invoke>` and `<thinking>` blocks, stray tags of those
 /// kinds, `[Calling tool …]` markers and chat-template tool tokens such as
 /// `<|tool_call_start|>` or `[TOOL_CALLS]`. The screen already hides the same
-/// markup as it streams.
+/// markup as it streams. Matching is case-sensitive: models write these tags
+/// in lowercase, and `Vec<Parameter>` in prose is a type, not markup.
 fn drop_markup(text: &str) -> (String, usize) {
     static MARKUP: OnceLock<Regex> = OnceLock::new();
     #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
     let markup = MARKUP.get_or_init(|| {
         Regex::new(concat!(
-            r"(?is)",
+            r"(?s)",
             r"<tool_call\b[^>]*>.*?</tool_call\s*>",
             r"|<function_calls\b[^>]*>.*?</function_calls\s*>",
             r"|<function\b[^>]*>.*?</function\s*>",
@@ -367,6 +455,49 @@ mod tests {
         let (out, cleaned) = clean("<thinking>plan</thinking>Answer.</think></reasoning>");
         assert_eq!(out, "Answer.");
         assert_eq!(cleaned.markup, 3);
+    }
+
+    #[test]
+    fn inline_code_that_looks_like_markup_is_kept() {
+        for answer in [
+            "It returns `Vec<Parameter>` now.",
+            "Use `Option<Think>`.",
+            "Use `Vec<parameter>` or `Box<think>`.",
+            "the `<invoke>` tag",
+            "the `<invoke>` element wraps each call, closed by `</invoke>`.",
+            "Write ``<tool_call>`x`</tool_call>`` literally.",
+            "A span `a <think>\nb` may cross a line.",
+        ] {
+            assert_eq!(clean_answer(answer), None, "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn markup_is_matched_case_sensitively() {
+        // A type in prose is not markup.
+        assert_eq!(clean_answer("It returns Vec<Parameter> now."), None);
+        assert_eq!(clean_answer("<Thinking>kept</Thinking>"), None);
+    }
+
+    #[test]
+    fn markup_around_inline_code_is_still_dropped() {
+        let (out, cleaned) =
+            clean("Use `Vec<Parameter>`.<tool_call>{}</tool_call> Then `x`</parameter>\u{200B}.");
+        assert_eq!(out, "Use `Vec<Parameter>`. Then `x`.");
+        assert_eq!(cleaned.markup, 2);
+        assert_eq!(cleaned.zero_width, 1);
+    }
+
+    #[test]
+    fn a_span_never_crosses_a_blank_line_and_an_unmatched_backtick_is_prose() {
+        // The first backtick has no match before the blank line, so the
+        // markup after it is prose and goes.
+        let (out, cleaned) = clean("a ` <think>x</think>\n\nb ` c");
+        assert_eq!(out, "a `\n\nb ` c");
+        assert_eq!(cleaned.markup, 1);
+        // A line end inside a span keeps its trailing spaces.
+        assert_eq!(clean_answer("`a  \nb` done"), None);
+        assert_eq!(code_spans("x ``a`b`` `c` ``d"), [2..9, 10..13]);
     }
 
     #[test]

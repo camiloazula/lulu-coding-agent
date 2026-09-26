@@ -603,7 +603,9 @@ Paths use the new layout from PR 1 onward.
   provider's raw capture keep the reply as the model wrote it, and the screen
   still shows the stream through the stream filter (no `AgentEvent`
   changed). Code fences are recognised at any indentation (a fence in a list
-  item), and an unclosed block runs to the end. The markup dropped is the
+  item), and an unclosed block runs to the end. Inline code spans are code
+  too: their characters stay (`` `Vec<Parameter>` ``), and a span never
+  crosses a blank line. Markup matches case-sensitively. The markup dropped is the
   kind the stream filter hides (`<tool_call>`, `<function=…>`, `<think>`
   blocks and stray tags, `[Calling tool …]`) plus `<function_calls>`,
   `<invoke>` and chat-template tool tokens. A zero-width joiner or
