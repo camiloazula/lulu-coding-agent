@@ -490,7 +490,10 @@ Paths use the new layout from PR 1 onward.
   `RunnerBuilder::effort`; the run loop sets each request's effort from the
   session's state, so `RequestEdit::thinking` is gone, and
   `AgentBundle::live_settings` lists `effort` first (a capability can't take
-  the name) and `status_rows` shows its `reasoning` row. The default stays
+  the name) and `status_rows` shows its `reasoning` row. `/status` names a
+  session (`AgentOp::StatusSnapshot { session_id }`,
+  `AgentBundle::status_report(session_id)`), so the TUI and ACP show that
+  session's level; only the empty id reads a stateless context. The default stays
   where configs already keep it, `capabilities.thinking.configurations.<provider>`
   (`Config::effort`, `set_effort`), but is no longer materialized at boot,
   and `capabilities.thinking.enabled: false` no longer turns effort off

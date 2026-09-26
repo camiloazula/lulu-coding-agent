@@ -568,6 +568,67 @@ async fn two_sessions_in_one_agent_keep_their_own_effort() {
     stop(task).await;
 }
 
+/// The `reasoning` row of `session_id`'s `/status` snapshot.
+async fn status_reasoning(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) -> String {
+    let (reply, report) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::StatusSnapshot {
+            session_id: session_id.to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    report
+        .await
+        .unwrap()
+        .capabilities
+        .into_iter()
+        .find(|row| row.field == "reasoning")
+        .map(|row| row.value)
+        .expect("a model with a provider has a reasoning row")
+}
+
+/// Roadmap PR 9: `/status` shows the session's own reasoning effort, not the
+/// configured default: the TUI's snapshot and the headless `/status` slash
+/// ACP runs both read the session they name.
+#[tokio::test]
+async fn status_shows_the_sessions_own_effort() {
+    let ((op_tx, _event_rx, task, _runs), _seen) = start_recording("default", vec![], None);
+    assert_eq!(
+        set_setting(&op_tx, "session-a", "effort", "high").await,
+        Ok("high".to_string())
+    );
+
+    assert_eq!(status_reasoning(&op_tx, "session-a").await, "high");
+    assert_eq!(status_reasoning(&op_tx, "session-b").await, "low");
+    assert_eq!(status_reasoning(&op_tx, "").await, "low");
+
+    let slash_status = |session_id: &str| {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let op = AgentOp::Slash {
+            session_id: session_id.to_string(),
+            verb: "status".to_string(),
+            arg: String::new(),
+            reply,
+        };
+        let op_tx = op_tx.clone();
+        async move {
+            op_tx.send(op).await.unwrap();
+            match answer.await.unwrap() {
+                Ok(capabilities_core::SlashOutcome::SysMsg(text)) => text,
+                other => panic!("`/status` answers with a message, got {other:?}"),
+            }
+        }
+    };
+    assert!(slash_status("session-a")
+        .await
+        .contains("| reasoning | high |"));
+    assert!(slash_status("session-b")
+        .await
+        .contains("| reasoning | low |"));
+    stop(task).await;
+}
+
 /// Roadmap PR 9: a running turn switched to a new effort sends it on its
 /// very next model request. The first request's write is held open while
 /// the level changes; the request after it carries the new level.

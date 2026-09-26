@@ -607,8 +607,8 @@ impl Agent {
                     let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
                 }
 
-                AgentOp::StatusSnapshot { reply } => {
-                    let _ = reply.send(self.bundle.status_report().await);
+                AgentOp::StatusSnapshot { session_id, reply } => {
+                    let _ = reply.send(self.bundle.status_report(&session_id).await);
                 }
 
                 AgentOp::SlashCommands { reply } => {

@@ -484,12 +484,16 @@ async fn status_slash_dispatch_opens_result_panel() {
         None,
         vec![],
     );
+    app.session_id = Some("status-session".to_string());
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let responder = tokio::spawn(async move {
-        let AgentOp::StatusSnapshot { reply } = op_rx.recv().await.unwrap() else {
+        let AgentOp::StatusSnapshot { session_id, reply } = op_rx.recv().await.unwrap() else {
             panic!("expected agent status snapshot request");
         };
+        // The status names the TUI's conversation, so its rows are that
+        // session's own (its reasoning effort among them).
+        assert_eq!(session_id, "status-session");
         reply
             .send(agent::StatusReport {
                 workspace: vec![agent::StatusRow {

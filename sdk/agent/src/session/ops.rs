@@ -130,8 +130,10 @@ pub enum AgentOp {
     },
     /// Snapshot the live bundle's model, capabilities, code-intelligence
     /// backend, and workspace root for a frontend-native `/status` view.
-    /// Read-only and safe to serve while a turn is running.
+    /// Read-only and safe to serve while a turn is running. The rows are
+    /// `session_id`'s (its reasoning effort among them); empty names none.
     StatusSnapshot {
+        session_id: String,
         reply: oneshot::Sender<StatusReport>,
     },
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run
