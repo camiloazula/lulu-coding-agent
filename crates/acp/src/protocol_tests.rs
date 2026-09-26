@@ -47,6 +47,9 @@ struct Seen {
     slash_sessions: Vec<String>,
 }
 
+/// A prompt the scripted agent answers with some text and then a run error.
+const FAILING_PROMPT: &str = "fail the run";
+
 /// An agent that answers every op the way the real one would, and runs one
 /// scripted turn per `Chat`: a `bash` call that needs approval, the tool's
 /// result, a sentence, done. The permission decision it receives is what the
@@ -107,10 +110,35 @@ fn scripted_agent(
                 AgentOp::Chat {
                     session_id, text, ..
                 } => {
+                    let fail = text == FAILING_PROMPT;
                     {
                         let mut seen = record.lock().unwrap();
                         seen.chats.push(text);
                         seen.chat_sessions.push(session_id);
+                    }
+                    if fail {
+                        // Some answer text, then the run fails.
+                        let _ = event_tx
+                            .send(AgentEvent::TextDelta {
+                                data: "Half an answer".to_string(),
+                            })
+                            .await;
+                        let _ = event_tx
+                            .send(AgentEvent::Error {
+                                source: AgentErrorSource::Run,
+                                message: "model unreachable".to_string(),
+                            })
+                            .await;
+                        let _ = event_tx.send(AgentEvent::TurnIdle).await;
+                        continue;
+                    }
+                    // Text before the call, streamed in two pieces.
+                    for piece in ["Let me ", "run it."] {
+                        let _ = event_tx
+                            .send(AgentEvent::TextDelta {
+                                data: piece.to_string(),
+                            })
+                            .await;
                     }
                     let _ = event_tx
                         .send(AgentEvent::ApprovalRequest {
@@ -385,21 +413,40 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             kinds.contains(&"call") && kinds.contains(&"call_update") && kinds.contains(&"agent"),
             "{decision}: {kinds:?}"
         );
+        let text_of = |chunk: &ContentChunk| match &chunk.content {
+            ContentBlock::Text(text) => Some(text.text.clone()),
+            _ => None,
+        };
+        let messages: Vec<String> = client
+            .updates
+            .iter()
+            .filter_map(|u| match u {
+                SessionUpdate::AgentMessageChunk(chunk) => text_of(chunk),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            messages,
+            ["Let me run it.", "The command printed hi."],
+            "{decision}: each segment arrives whole, and the draft is not a message"
+        );
+        let first = |kind: &str| kinds.iter().position(|k| *k == kind);
+        assert!(
+            first("agent") < first("call"),
+            "{decision}: the text before the call precedes it: {kinds:?}"
+        );
         let thoughts: Vec<String> = client
             .updates
             .iter()
             .filter_map(|u| match u {
-                SessionUpdate::AgentThoughtChunk(chunk) => match &chunk.content {
-                    ContentBlock::Text(text) => Some(text.text.clone()),
-                    _ => None,
-                },
+                SessionUpdate::AgentThoughtChunk(chunk) => text_of(chunk),
                 _ => None,
             })
             .collect();
         assert_eq!(
             thoughts,
-            ["\n↻ grounding rejected the draft: say what it printed\n"],
-            "{decision}: the rejection reaches the editor as a thought"
+            ["\n↻ grounding rejected this draft: say what it printed\n\nIt printed something.\n"],
+            "{decision}: the rejected draft reaches the editor as a thought"
         );
         let last_status = client.updates.iter().rev().find_map(|u| match u {
             SessionUpdate::ToolCallUpdate(update) => update.fields.status,
@@ -411,6 +458,38 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "{decision}"
         );
     }
+}
+
+#[tokio::test]
+async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    FAILING_PROMPT.to_string(),
+                ))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    let messages: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|u| match u {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages, ["Half an answer", "⚠ model unreachable"]);
 }
 
 #[tokio::test]

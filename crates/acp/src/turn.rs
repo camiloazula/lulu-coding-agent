@@ -76,21 +76,21 @@ impl AcpState {
 
         let mut rx = self.turn.lock().await;
         let mut output_done = false;
+        // Answer text held back until we know what it is. ACP cannot take a
+        // message chunk back, and a capability's `before_finish` may still
+        // reject the answer being streamed, so text is sent only at the end
+        // of its segment: as a message when a thought, a tool call or the end
+        // of the run follows it, or as a thought when it was a rejected draft.
+        // Editors see each segment whole instead of token by token.
+        let mut pending = String::new();
         loop {
             let Some(event) = rx.recv().await else {
                 return Err(Self::agent_gone());
             };
             match event {
-                AgentEvent::TextDelta { data } => {
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(data)),
-                        &mut rx,
-                    )
-                    .await?;
-                }
+                AgentEvent::TextDelta { data } => pending.push_str(&data),
                 AgentEvent::ThinkingDelta { data } => {
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -99,12 +99,13 @@ impl AcpState {
                     )
                     .await?;
                 }
-                // The text already sent was a draft a capability rejected.
-                // Message chunks cannot be taken back, so say so in the
-                // thought stream before the retry's text arrives.
+                // The held-back text was a draft a capability rejected: it
+                // goes to the thought stream, under the reason, so the only
+                // message the editor shows is the answer that was accepted.
                 AgentEvent::DraftRejected { capability, reason } => {
+                    let draft = std::mem::take(&mut pending);
                     let notice = format!(
-                        "\n↻ {capability} rejected the draft: {}\n",
+                        "\n↻ {capability} rejected this draft: {}\n\n{draft}\n",
                         first_line(&reason)
                     );
                     self.chunk_or_cancel_turn(
@@ -120,6 +121,7 @@ impl AcpState {
                     args,
                     call_id,
                 } => {
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     let call = ToolCall::new(call_id, name.clone())
                         .kind(translate::tool_kind(&name))
                         .status(ToolCallStatus::InProgress)
@@ -155,6 +157,9 @@ impl AcpState {
                     args,
                     call_id,
                 } => {
+                    // The text leading up to the call belongs before the
+                    // permission prompt, not after the user answers it.
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     match wait_for_permission_or_terminal(
                         self.request_permission(cx, sid, &tool_name, args, &call_id),
                         &mut rx,
@@ -188,21 +193,63 @@ impl AcpState {
                     }
                 }
                 AgentEvent::Done { .. } => {
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     output_done = true;
                 }
                 AgentEvent::TurnIdle => {
                     if !output_done {
                         tracing::warn!("agent reported TurnIdle before Done");
                     }
+                    // The run is over: send what is left without the cancel
+                    // path, which would wait for a second terminal event.
+                    self.send_message(cx, sid, &mut pending)?;
                     return Ok(StopReason::EndTurn);
                 }
                 terminal @ AgentEvent::Error { .. } => {
+                    // Text streamed before an error or a cancel is kept, as
+                    // it was when it streamed live.
+                    self.send_message(cx, sid, &mut pending)?;
                     return self.finish_terminal_event(cx, sid, terminal);
                 }
                 // Gauge / persistence signals with no ACP equivalent.
                 _ => {}
             }
         }
+    }
+
+    /// Send the held-back answer text as one message chunk, mid-turn.
+    async fn release_message(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        pending: &mut String,
+        rx: &mut mpsc::Receiver<AgentEvent>,
+    ) -> Result<()> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let text = std::mem::take(pending);
+        self.chunk_or_cancel_turn(
+            cx,
+            sid,
+            SessionUpdate::AgentMessageChunk(text_chunk(text)),
+            rx,
+        )
+        .await
+    }
+
+    /// Send the held-back answer text once the turn has ended.
+    fn send_message(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        pending: &mut String,
+    ) -> Result<()> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let text = std::mem::take(pending);
+        self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))
     }
 
     /// Send a live, nonterminal turn update. Once the agent has accepted the
