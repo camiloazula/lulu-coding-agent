@@ -39,6 +39,7 @@ impl Session {
             builder
                 .capabilities(vec![
                     Arc::new(io) as Arc<dyn Capability>,
+                    capability_sanitizer::register(),
                     Arc::new(memory),
                     capability_grounding::register(),
                     Arc::new(PermissionCapability::default()),

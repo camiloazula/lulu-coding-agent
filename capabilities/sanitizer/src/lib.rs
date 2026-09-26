@@ -1,4 +1,5 @@
-//! Sanitizer capability: cleans noisy tool output before the model sees it.
+//! Sanitizer capability: cleans noisy tool output before the model sees it,
+//! and the model's final answer before it is kept.
 //!
 //! Colour codes, progress bars redrawn with carriage returns, and the same
 //! line printed over and over cost tokens and distract a small model. The
@@ -15,12 +16,21 @@
 //! touched either: the hook
 //! only ever sees them read-only.
 //!
+//! The `after_finish` step tidies the accepted final answer: it collapses
+//! runs of 3 or more blank lines, trims trailing spaces, removes control and
+//! zero-width characters, and drops tool markup the model wrote as text,
+//! never inside a fenced code block. It runs only after the stall checks and
+//! every `before_finish` have judged the raw reply (the blank lines of #38
+//! were the clue that a call went missing), and the provider's raw capture
+//! keeps the reply as the model sent it.
+//!
 //! It is tidiness, not a guarantee, so it is its own capability (separate
 //! from redaction) and can be switched off in `/capabilities`. `lulu`
 //! registers it before `redaction`, which runs before `grounding`: redaction
 //! then scrubs the cleaned text (a colour code can split a secret so no rule
 //! matches it), and grounding records what the model is shown.
 
+mod answer;
 mod clean;
 
 use std::sync::Arc;
@@ -45,7 +55,8 @@ impl Capability for SanitizerCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Cleans noisy tool output (colour codes, progress bars, repeated lines)."
+        "Cleans noisy tool output (colour codes, progress bars, repeated lines) \
+         and the final answer's prose (blank runs, trailing spaces, invisible characters)."
     }
 
     async fn after_tool(
@@ -68,6 +79,21 @@ impl Capability for SanitizerCapability {
                 "cleaned tool output"
             );
         }
+    }
+
+    async fn after_finish(&self, _ctx: &CapabilityContext, answer: &mut String) {
+        let Some((clean, cleaned)) = answer::clean_answer(answer) else {
+            return;
+        };
+        tracing::info!(
+            blank_lines = cleaned.blank_lines,
+            trailing_spaces = cleaned.trailing_spaces,
+            control_chars = cleaned.control_chars,
+            zero_width = cleaned.zero_width,
+            markup = cleaned.markup,
+            "cleaned the final answer"
+        );
+        *answer = clean;
     }
 }
 

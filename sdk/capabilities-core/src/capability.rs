@@ -249,6 +249,7 @@ impl CapabilitySetting {
 /// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied | `Proceed` |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
+/// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only | no-op |
 /// | [`slash_commands`](Self::slash_commands), [`dynamic_slash_commands`](Self::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
@@ -498,6 +499,14 @@ pub trait Capability: Send + Sync + 'static {
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         OutputVerdict::Accept
     }
+
+    /// Tidy the final text answer once it is accepted: after every
+    /// [`Capability::before_finish`] (and the run loop's stall checks) has
+    /// judged the raw reply, never before. Mutate `answer` in place; what it
+    /// leaves is the run's output and the answer a session saves. It cannot
+    /// veto. A structured (`_return_output`) answer is data and never reaches
+    /// it. Default: no-op.
+    async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {}
 
     /// Contribute a [`HistoryMaintainer`] that rewrites the durable
     /// conversation in the session-memory store when it grows too long — a

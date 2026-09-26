@@ -5,7 +5,7 @@ async fn before_finish_retry_reinvokes_then_accepts() {
     let log = Arc::new(HookMutex::new(Vec::new()));
     let cap = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(1)),
-        ..RecordingCap::new(log)
+        ..RecordingCap::new(log.clone())
     });
     let model = ScriptedModel::new(vec![text_turn("first"), text_turn("second")]);
     let calls = model.calls.clone();
@@ -31,6 +31,21 @@ async fn before_finish_retry_reinvokes_then_accepts() {
         2,
         "before_finish Retry must re-invoke the model"
     );
+    assert_eq!(
+        finish_hooks(&log),
+        ["before_finish", "before_finish", "after_finish"],
+        "only the accepted answer is tidied, never the rejected draft"
+    );
+}
+
+/// The `before_finish` and `after_finish` entries of a [`RecordingCap`] log.
+fn finish_hooks(log: &HookMutex<Vec<String>>) -> Vec<String> {
+    log.lock()
+        .expect("log lock")
+        .iter()
+        .filter(|hook| hook.ends_with("_finish"))
+        .cloned()
+        .collect()
 }
 
 #[tokio::test]
@@ -40,7 +55,7 @@ async fn before_finish_retry_is_bounded() {
     let log = Arc::new(HookMutex::new(Vec::new()));
     let cap = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(u32::MAX)),
-        ..RecordingCap::new(log)
+        ..RecordingCap::new(log.clone())
     });
     let model = ScriptedModel::new(vec![
         text_turn("a1"),
@@ -64,6 +79,10 @@ async fn before_finish_retry_is_bounded() {
     // 1 initial + FINISH_RETRY_LIMIT retries = FINISH_RETRY_LIMIT + 1 calls.
     assert_eq!(calls.load(HookOrdering::SeqCst), FINISH_RETRY_LIMIT + 1);
     assert_eq!(*out.output().expect("the run finished"), "a4");
+    // The answer accepted unchecked is still tidied, once.
+    let hooks = finish_hooks(&log);
+    assert_eq!(hooks.last().map(String::as_str), Some("after_finish"));
+    assert_eq!(hooks.iter().filter(|h| *h == "after_finish").count(), 1);
 }
 
 /// A reply cut off at the length limit and its continuation form one answer;

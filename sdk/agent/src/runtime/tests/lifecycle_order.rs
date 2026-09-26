@@ -33,6 +33,7 @@ async fn lifecycle_hooks_fire_in_turn_order() {
             "after_tool:do_it",
             "before_request",
             "before_finish",
+            "after_finish",
             "after_turn",
         ]
     );

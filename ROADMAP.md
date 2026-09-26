@@ -582,7 +582,7 @@ Paths use the new layout from PR 1 onward.
   counterfactual). Each clean-up is logged at `info` with its counts.
   `docs/crates-tree.html` gains the node, and its stale crate count is fixed.
 
-- [ ] **PR 12. Clean the model's final answer.** (S)
+- [x] **PR 12. Clean the model's final answer.** (S)
   - Runs on the final text after `before_finish` and after PR 6's stall
     checks, never before.
   - Collapses runs of 3 or more blank lines, trims trailing spaces, removes
@@ -592,6 +592,25 @@ Paths use the new layout from PR 1 onward.
     count.
   *Accept:* a code block with blank lines comes out byte for byte identical;
   the stall checks still see the raw text (a bad-model case).
+  *As built:* a new `Capability::after_finish` hook, a pipeline in
+  registration order (a panic is a no-op), which the run loop fires on the
+  accepted text answer once the stall checks and every `before_finish` are
+  done, also when the retry budget accepts it unchecked; a structured
+  `_return_output` answer is data and never reaches it. The sanitizer
+  implements it (`answer.rs`), so switching the sanitizer off in
+  `/capabilities` switches both halves off. What it changes is the run's
+  output and so the answer a session saves; the run's own messages and the
+  provider's raw capture keep the reply as the model wrote it, and the screen
+  still shows the stream through the stream filter (no `AgentEvent`
+  changed). Code fences are recognised at any indentation (a fence in a list
+  item), and an unclosed block runs to the end. The markup dropped is the
+  kind the stream filter hides (`<tool_call>`, `<function=…>`, `<think>`
+  blocks and stray tags, `[Calling tool …]`) plus `<function_calls>`,
+  `<invoke>` and chat-template tool tokens. A zero-width joiner or
+  non-joiner is kept between non-ASCII characters (emoji, Persian). No
+  registration pin was needed: `after_finish` runs after every
+  `before_finish`, grounding's included, whatever the order. The bad-model
+  suite now registers the sanitizer too.
 
 ### Phase 7. SDK readiness (#3, phase 2)
 

@@ -171,4 +171,21 @@ where
         ctx.stop_reason = stop;
         self.capabilities.before_finish(&ctx, output).await
     }
+
+    /// Fire `after_finish` over every capability on an accepted text answer,
+    /// letting each tidy it in place. Runs only once the stall checks and
+    /// every `before_finish` have seen the raw reply. Without capabilities
+    /// the answer is left as it is.
+    pub(super) async fn run_after_finish(
+        &self,
+        deps: &D,
+        step: u32,
+        usage: &Usage,
+        answer: &mut String,
+        run_id: &str,
+    ) {
+        if let Some(ctx) = self.hook_ctx(deps, step, usage, run_id) {
+            self.capabilities.after_finish(&ctx, answer).await;
+        }
+    }
 }

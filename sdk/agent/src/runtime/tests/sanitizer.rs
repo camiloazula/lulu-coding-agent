@@ -210,3 +210,82 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
         "red: \x1b[31mstop\x1b[0m\ndone\n"
     );
 }
+
+/// A validator registered after the sanitizer, recording every answer
+/// `before_finish` is asked about.
+struct SeesAnswer(Arc<HookMutex<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl Capability for SeesAnswer {
+    fn name(&self) -> &'static str {
+        "sees-answer"
+    }
+    async fn before_finish(&self, _ctx: &CapabilityContext, output: &str) -> OutputVerdict {
+        self.0.lock().expect("seen lock").push(output.to_string());
+        OutputVerdict::Accept
+    }
+}
+
+/// A code block whose blank lines, trailing spaces and tabs all matter.
+const ANSWER_CODE: &str = "```make\nall:   \n\n\n\n\tcc -o app main.c\t\n```\n";
+
+#[tokio::test]
+async fn the_final_answer_is_cleaned_after_every_check_and_its_code_block_is_untouched() {
+    let raw = format!("Fixed the build.   \n\n\n\n\n{ANSWER_CODE}\u{200B}Run `make`.  \n");
+    let seen = Arc::new(HookMutex::new(Vec::new()));
+    let model = ScriptedModel::new(vec![text_turn(&raw)]);
+    let runner = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![
+                capability_sanitizer::register(),
+                Arc::new(SeesAnswer(seen.clone())) as Arc<dyn Capability>,
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = runner
+        .run(CapabilityContext::detached(), "fix the build", &[])
+        .await
+        .expect("the run ends");
+
+    let RunEnd::Output(answer) = &result.end else {
+        panic!("expected an answer, got {:?}", result.end);
+    };
+    assert_eq!(
+        *answer,
+        format!("Fixed the build.\n\n{ANSWER_CODE}Run `make`.\n")
+    );
+    assert!(answer.contains(ANSWER_CODE), "the code block changed");
+    // Registered after the sanitizer, the validator still judged the raw
+    // reply, and the run's own messages keep it as the model wrote it.
+    assert_eq!(*seen.lock().expect("seen lock"), std::slice::from_ref(&raw));
+    let last = result.new_messages.last().expect("the reply");
+    assert_eq!(last.text_content(), raw);
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, schemars::JsonSchema)]
+struct Report {
+    body: String,
+}
+
+#[tokio::test]
+async fn a_structured_answer_is_data_and_is_never_cleaned() {
+    let body = "a   \n\n\n\n\nb\u{200B}";
+    let args = serde_json::json!({ "body": body }).to_string();
+    let model = ScriptedModel::new(vec![call_turn("ret-1", "_return_output", &args)]);
+    let runner = Arc::new(
+        Runner::<CapabilityContext, Report>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![capability_sanitizer::register()])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = runner
+        .run(CapabilityContext::detached(), "report", &[])
+        .await
+        .expect("the run ends");
+    assert_eq!(result.end, RunEnd::Output(Report { body: body.into() }));
+}

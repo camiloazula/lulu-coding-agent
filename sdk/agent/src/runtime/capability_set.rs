@@ -240,6 +240,14 @@ impl CapabilitySet {
         None
     }
 
+    /// [`Capability::after_finish`] in registration order; each capability
+    /// sees the answer as the previous one left it. A panic is a no-op.
+    pub(crate) async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
+        for cap in self.caps.iter() {
+            catch_hook(cap.after_finish(ctx, answer), cap.name(), "after_finish").await;
+        }
+    }
+
     /// [`Capability::after_turn`] in REVERSE registration order, so teardown
     /// mirrors `before_turn`. Every capability runs even if a later one
     /// panicked. Exactly-once delivery is the caller's job (`AfterTurnGuard`).

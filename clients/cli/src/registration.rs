@@ -12,7 +12,9 @@
 //! - `sanitizer` before both: it cleans noisy tool output in `after_tool`, so
 //!   redaction scrubs the cleaned text (a colour code inside a secret hides it
 //!   from every rule until it is stripped), and grounding records what the
-//!   model is shown.
+//!   model is shown. Its answer clean-up needs no position: `after_finish`
+//!   runs only after every `before_finish` (grounding's included) has judged
+//!   the raw answer, whatever the order.
 //! - `web-search-ddg` first among the `web-search` candidates: it is the
 //!   default search backend only because it is registered first, and it is
 //!   the one that works with no API key (offline-first).

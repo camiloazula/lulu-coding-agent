@@ -92,7 +92,7 @@ pub(crate) fn clean_text(text: &str, cleaned: &mut Cleaned) -> Option<String> {
 /// `text` without terminal escape sequences, and how many were removed: CSI
 /// sequences (colours, cursor moves, line clears), OSC sequences (titles,
 /// hyperlinks) and two-character escapes.
-fn strip_escapes(text: &str) -> (String, usize) {
+pub(crate) fn strip_escapes(text: &str) -> (String, usize) {
     static ESCAPE: OnceLock<Regex> = OnceLock::new();
     #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
     let escape = ESCAPE.get_or_init(|| {

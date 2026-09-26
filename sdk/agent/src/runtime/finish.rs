@@ -259,6 +259,13 @@ where
             warn_finish_budget_spent(run_id, iteration_n, "text");
         }
 
+        // Accepted. Only now may a capability tidy it: every check above
+        // judged the raw reply, which the run's messages (and the provider's
+        // raw capture) keep as the model wrote it.
+        let mut text = text;
+        self.run_after_finish(deps, iteration_n, total_usage, &mut text, run_id)
+            .await;
+
         match serde_json::from_value::<O>(serde_json::Value::String(text)) {
             Ok(output) => {
                 let _ = tx.send(RunEvent::FinalOutput(output)).await;
