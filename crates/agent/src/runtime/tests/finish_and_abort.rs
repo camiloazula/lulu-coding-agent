@@ -67,6 +67,104 @@ async fn before_finish_retry_is_bounded() {
 }
 
 #[tokio::test]
+async fn each_before_finish_rejection_streams_one_notice_after_its_draft() {
+    // A frontend learns a streamed answer was a draft from FinishRejected:
+    // one per veto, each after that draft's text and before the next pass.
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(u32::MAX)),
+        ..RecordingCap::new(log)
+    });
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(vec![
+                text_turn("a1"),
+                text_turn("a2"),
+                text_turn("a3"),
+                text_turn("a4"),
+            ])))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(CapabilityContext::detached(), "go", vec![]);
+    let mut seen = Vec::new();
+    while let Some(event) = rx.recv().await {
+        match event {
+            RunEvent::TextDelta(text) => seen.push(text),
+            RunEvent::FinishRejected { capability, reason } => {
+                seen.push(format!("<{capability}: {reason}>"));
+            }
+            RunEvent::FinalOutput(output) => seen.push(format!("final {output}")),
+            _ => {}
+        }
+    }
+    handle
+        .await
+        .expect("run task joins")
+        .expect("run should succeed");
+    assert_eq!(
+        seen,
+        [
+            "a1",
+            "<recording: try again>",
+            "a2",
+            "<recording: try again>",
+            "a3",
+            "<recording: try again>",
+            "a4",
+            "final a4",
+        ],
+        "FINISH_RETRY_LIMIT vetoes, then the unchecked answer"
+    );
+}
+
+#[tokio::test]
+async fn before_finish_rejection_is_journalled() {
+    // A veto must leave a trace: the session journal names the capability
+    // that sent the answer back and the first line of its reason.
+    let workspace = AgentWorkspaceGuard::new("finish-rejected").await;
+    let session_id = "20260926-finish-rejected";
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(1)),
+        ..RecordingCap::new(log)
+    });
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(vec![
+                text_turn("first"),
+                text_turn("second"),
+            ])))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let home = tempfile::TempDir::new().unwrap();
+    let memory: Arc<dyn capabilities_core::SessionMemory> =
+        Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    let layout = memory.layout(session_id).expect("valid test session id");
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = Arc::from(session_id);
+    ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
+    ctx.session_memory = Some(memory);
+
+    let out = agent.run(ctx, "go", &[]).await.expect("run should succeed");
+    assert_eq!(*out.output().expect("the run finished"), "second");
+
+    let events = history::read_events_nofollow(workspace.path(), &layout)
+        .expect("journal should be readable");
+    let rejected: Vec<_> = events
+        .iter()
+        .filter(|event| event.kind == history::HistoryKind::FinishRejected)
+        .collect();
+    assert_eq!(rejected.len(), 1, "one veto, one event: {events:?}");
+    assert_eq!(rejected[0].summary.as_deref(), Some("recording: try again"));
+}
+
+#[tokio::test]
 async fn before_finish_retry_never_resends_empty_assistant_message() {
     // Regression: a before_finish Retry on a 2nd+ empty terminal turn must
     // backfill the empty-parts assistant message before pushing the user

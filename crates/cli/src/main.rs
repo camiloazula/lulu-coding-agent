@@ -20,7 +20,7 @@ mod ui_text;
 use agent::{Agent, AgentOp, AgentTask};
 use anyhow::{anyhow, Result};
 use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
-use std::io::Write as _;
+use std::io::Write;
 
 #[derive(Parser, Debug)]
 #[command(name = "lulu", about = "LULU - Local Coding Agent", version)]
@@ -652,6 +652,32 @@ async fn run_one_shot(
     session_id: String,
     text: String,
 ) -> Result<()> {
+    run_one_shot_to(
+        op_tx,
+        event_rx,
+        session_id,
+        text,
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    )
+    .await
+}
+
+/// [`run_one_shot`] writing the answer to `out` and notices to `err`.
+///
+/// Answer text is held until its segment ends, as ACP holds it: a capability's
+/// `before_finish` may still reject the answer being streamed, and stdout is
+/// what a script takes as the answer, so a draft must never reach it. A
+/// segment followed by a tool call, an approval request, `Done` or an error
+/// is printed; a rejected draft is dropped with a notice on `err`.
+async fn run_one_shot_to(
+    op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
+    event_rx: &mut tokio::sync::mpsc::Receiver<agent::AgentEvent>,
+    session_id: String,
+    text: String,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> Result<()> {
     op_tx
         .send(AgentOp::Chat {
             session_id,
@@ -661,23 +687,30 @@ async fn run_one_shot(
         .await
         .map_err(|_| anyhow!("agent stopped before accepting the one-shot prompt"))?;
 
+    let mut pending = String::new();
     let mut wrote_text = false;
     let mut output_done = false;
     let outcome = loop {
         match event_rx.recv().await {
-            Some(agent::AgentEvent::TextDelta { data }) => {
-                wrote_text |= !data.is_empty();
-                // Model text goes straight to stdout here, with no ratatui
-                // buffer in between, so the sanitiser is the only thing
-                // standing between a hostile delta and the user's terminal.
-                // It runs whether or not stdout is a TTY: a pipe can end in
-                // one too.
-                print!("{}", sanitize::sanitize_text(&data));
-                let _ = std::io::stdout().flush();
+            Some(agent::AgentEvent::TextDelta { data }) => pending.push_str(&data),
+            Some(agent::AgentEvent::DraftRejected { capability, reason }) => {
+                pending.clear();
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    sanitize::sanitize_text(&format!(
+                        "↻ {capability} rejected this draft: {}",
+                        ui_text::first_line(&reason)
+                    ))
+                );
+            }
+            Some(agent::AgentEvent::ToolStart { .. }) => {
+                wrote_text |= print_segment(out, &mut pending);
             }
             Some(agent::AgentEvent::Done { .. }) => {
+                print_segment(out, &mut pending);
                 if !output_done {
-                    println!();
+                    let _ = writeln!(out);
                     output_done = true;
                 }
             }
@@ -690,6 +723,7 @@ async fn run_one_shot(
             // gate awaiting a reply forever — the turn hung instead of
             // finishing with a clean refusal the model can explain.
             Some(agent::AgentEvent::ApprovalRequest { approval_id, .. }) => {
+                wrote_text |= print_segment(out, &mut pending);
                 let _ = op_tx
                     .send(AgentOp::ApprovalResponse {
                         approval_id,
@@ -698,14 +732,16 @@ async fn run_one_shot(
                     .await;
             }
             Some(agent::AgentEvent::Error { message, .. }) => {
+                wrote_text |= print_segment(out, &mut pending);
                 if wrote_text && !output_done {
-                    println!();
+                    let _ = writeln!(out);
                 }
                 break Err(anyhow!("one-shot failed: {message}"));
             }
             None => {
+                wrote_text |= print_segment(out, &mut pending);
                 if wrote_text && !output_done {
-                    println!();
+                    let _ = writeln!(out);
                 }
                 break Err(anyhow!(
                     "agent stopped before completing the one-shot prompt"
@@ -720,6 +756,20 @@ async fn run_one_shot(
     // completion behind a full ordinary op queue.
     let _ = op_tx.try_send(AgentOp::Shutdown);
     outcome
+}
+
+/// Print a held answer segment to `out`; `true` when there was one.
+fn print_segment(out: &mut impl Write, pending: &mut String) -> bool {
+    if pending.is_empty() {
+        return false;
+    }
+    // Model text goes straight to stdout here, with no ratatui buffer in
+    // between, so the sanitiser is the only thing standing between a hostile
+    // segment and the user's terminal. It runs whether or not stdout is a
+    // TTY: a pipe can end in one too.
+    let _ = write!(out, "{}", sanitize::sanitize_text(&std::mem::take(pending)));
+    let _ = out.flush();
+    true
 }
 
 #[cfg(test)]
@@ -880,6 +930,95 @@ mod cli_tests {
             .expect("idle boundary completes one-shot");
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    #[tokio::test]
+    async fn one_shot_prints_only_the_accepted_answer() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Let me ".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "look.\n".to_string(),
+            },
+            AgentEvent::ToolStart {
+                name: "read".to_string(),
+                args: serde_json::json!({"path": "a.rs"}),
+                call_id: "call_1".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "draft".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported\nmore detail".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "answer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a rejection is a notice, not a failure");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Let me look.\nanswer\n",
+            "stdout carries the answer, never the draft"
+        );
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "↻ grounding rejected this draft: unsupported\n"
+        );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    #[tokio::test]
+    async fn one_shot_keeps_the_text_before_an_error() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Half an answer".to_string(),
+            },
+            AgentEvent::Error {
+                source: AgentErrorSource::Run,
+                message: "model unreachable".to_string(),
+            },
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(String::from_utf8(out).unwrap(), "Half an answer\n");
     }
 
     #[tokio::test]

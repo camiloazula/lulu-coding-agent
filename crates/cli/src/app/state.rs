@@ -160,11 +160,12 @@ impl App {
         }
     }
 
-    /// Toggle expand/collapse on EVERY settled `Thinking` block in the most
-    /// recent turn — all cells after the last `UserBar` — as one unit. A single
-    /// turn often has several thinking segments interleaved with tool calls,
-    /// and `Ctrl+R` should reveal (or hide) the whole turn's reasoning at once,
-    /// not one segment at a time. Earlier turns are left untouched.
+    /// Toggle expand/collapse on EVERY settled `Thinking` and `RejectedDraft`
+    /// block in the most recent turn — all cells after the last `UserBar` — as
+    /// one unit. A single turn often has several thinking segments interleaved
+    /// with tool calls, and `Ctrl+R` should reveal (or hide) the whole turn's
+    /// reasoning and rejected drafts at once, not one segment at a time.
+    /// Earlier turns are left untouched.
     ///
     /// Flips the turn-level [`TurnState::thinking_expanded`](crate::app::TurnState::thinking_expanded)
     /// intent and forces every
@@ -187,7 +188,10 @@ impl App {
         let mut changed = false;
         for cell in &mut cells[turn_start..] {
             let flipped = match &mut cell.block {
-                TurnBlock::Thinking { expanded, .. } if *expanded != expand => {
+                TurnBlock::Thinking { expanded, .. }
+                | TurnBlock::RejectedDraft { expanded, .. }
+                    if *expanded != expand =>
+                {
                     *expanded = expand;
                     true
                 }

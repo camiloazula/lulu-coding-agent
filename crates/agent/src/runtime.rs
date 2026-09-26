@@ -113,6 +113,14 @@ pub enum RunEvent<O> {
         result: String,
     },
     FinalOutput(O),
+    /// A capability's `before_finish` rejected the answer just produced and
+    /// the run is going back for another pass. Any text streamed for that
+    /// answer was a draft, not the final output. `reason` is the feedback the
+    /// model receives, and may run to several lines.
+    FinishRejected {
+        capability: String,
+        reason: String,
+    },
     /// The run ended on tool calls that need the caller's decision; `Done`
     /// follows. None of these calls ran. The first one may already have had
     /// a `ToolStart` (it is emitted before the gate); it gets no `ToolEnd`.

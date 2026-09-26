@@ -43,6 +43,9 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // as the model switches mode (e.g. thinking → text).
         AgentEvent::TextDelta { data } => app.append_text(&data),
         AgentEvent::ThinkingDelta { data } => app.append_thinking(&data),
+        // The answer streamed so far was a draft a capability sent back:
+        // fold it into one collapsed row before the retry streams.
+        AgentEvent::DraftRejected { capability, reason } => app.reject_draft(capability, reason),
 
         // Tool calls are their own block — each gets its own scrollback row.
         // We don't try to group consecutive tools; they each flush as ToolEnd
@@ -383,5 +386,119 @@ mod tests {
             app.conversation.pending_blocks.last(),
             Some(TurnBlock::Error { text }) if text.contains("stopped unexpectedly")
         ));
+    }
+
+    fn text_delta(data: &str) -> AgentEvent {
+        AgentEvent::TextDelta {
+            data: data.to_string(),
+        }
+    }
+
+    fn draft_rejected() -> AgentEvent {
+        AgentEvent::DraftRejected {
+            capability: "grounding".to_string(),
+            reason: "unsupported claim\nquote the search".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rejected_draft_collapses_printed_and_live_text_into_one_row() {
+        let mut app = test_app();
+        app.push_transcript_cell(TurnBlock::Text {
+            text: "An earlier answer.".to_string(),
+        });
+        app.push_transcript_cell(TurnBlock::UserBar {
+            text: "count them".to_string(),
+        });
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("There are 12.\n\nAll in ")).await;
+        // The first paragraph is printed and peeled into the transcript.
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        assert_eq!(app.conversation.transcript_cells.len(), 3);
+        handle_agent_event(&mut app, text_delta("src.")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let blocks: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .collect();
+        assert!(
+            matches!(
+                blocks.as_slice(),
+                [
+                    TurnBlock::Text { text: earlier },
+                    TurnBlock::UserBar { .. },
+                    TurnBlock::RejectedDraft { text, capability, reason, expanded: false },
+                ] if earlier == "An earlier answer."
+                    && text == "There are 12.\n\nAll in src."
+                    && capability == "grounding"
+                    && reason.starts_with("unsupported claim")
+            ),
+            "{blocks:?}"
+        );
+        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.active_block.is_none());
+        assert!(
+            app.conversation.last_response.is_empty(),
+            "/copy must not hold the draft"
+        );
+        assert!(
+            app.conversation.reflow.pending_until().is_some(),
+            "printed draft rows are replaced by a reflow"
+        );
+
+        handle_agent_event(&mut app, text_delta("There are 3.")).await;
+        assert!(matches!(
+            &app.conversation.active_block,
+            Some(TurnBlock::Text { text }) if text == "There are 3."
+        ));
+        assert_eq!(app.conversation.last_response, "There are 3.");
+
+        assert!(
+            app.toggle_current_turn_thinking(),
+            "Ctrl+R expands the draft"
+        );
+        assert!(matches!(
+            app.conversation
+                .transcript_cells
+                .last()
+                .map(|cell| &cell.block),
+            Some(TurnBlock::RejectedDraft { expanded: true, .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_rejected_draft_stops_at_the_thought_before_it() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("draft")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [
+                    TurnBlock::Thinking { .. },
+                    TurnBlock::RejectedDraft { text, .. },
+                ] if text == "draft"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+        assert!(
+            app.conversation.reflow.pending_until().is_none(),
+            "nothing printed changed, so nothing is reprinted"
+        );
     }
 }

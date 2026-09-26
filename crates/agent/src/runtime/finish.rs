@@ -2,8 +2,11 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
+use capabilities_core::history;
 use model::{Message, StopReason, ToolChoice, Usage};
 
+use super::capability_set::FinishVeto;
+use super::lifecycle::{append_history_event, truncate_for_history};
 use super::tool_recovery::looks_like_tool_call;
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
 use super::{AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT};
@@ -149,11 +152,22 @@ where
         // answer and send the model back for another pass. Bounded by
         // FINISH_RETRY_LIMIT so a validator can't loop the turn forever.
         if *finish_retries < FINISH_RETRY_LIMIT {
-            if let Some(msg) = self
+            if let Some(veto) = self
                 .run_before_finish(deps, iteration_n, total_usage, last_stop, &text, run_id)
                 .await
             {
                 *finish_retries += 1;
+                self.record_finish_veto(
+                    deps,
+                    iteration_n,
+                    total_usage,
+                    run_id,
+                    tx,
+                    &veto,
+                    *finish_retries,
+                    "text",
+                )
+                .await;
                 // Same guard as the empty-turn-nudge and structured
                 // repair paths: on a 2nd+ empty terminal turn the
                 // just-pushed assistant message has empty parts, and an
@@ -163,9 +177,11 @@ where
                 // normal terminal turn carries answer text, so this is a
                 // no-op there.)
                 backfill_placeholder(history);
-                history.push(Message::user(msg));
+                history.push(Message::user(veto.feedback));
                 return TerminalAction::Continue;
             }
+        } else {
+            warn_finish_budget_spent(run_id, iteration_n, "text");
         }
 
         match serde_json::from_value::<O>(serde_json::Value::String(text)) {
@@ -251,7 +267,7 @@ where
                 // assistant turn carries orphaned tool_use parts (400) —
                 // mirroring the schema-repair branch below.
                 if *finish_retries < FINISH_RETRY_LIMIT {
-                    if let Some(msg) = self
+                    if let Some(veto) = self
                         .run_before_finish(
                             deps,
                             iteration_n,
@@ -263,15 +279,28 @@ where
                         .await
                     {
                         *finish_retries += 1;
+                        self.record_finish_veto(
+                            deps,
+                            iteration_n,
+                            total_usage,
+                            run_id,
+                            tx,
+                            &veto,
+                            *finish_retries,
+                            "structured",
+                        )
+                        .await;
                         history.push(pair_superseded(
                             tc_order,
                             ret_id,
-                            &format!("output rejected: {msg}"),
+                            &format!("output rejected: {}", veto.feedback),
                             finish_tool,
                         ));
-                        history.push(Message::user(msg));
+                        history.push(Message::user(veto.feedback));
                         return ReturnAction::Continue;
                     }
+                } else {
+                    warn_finish_budget_spent(run_id, iteration_n, "structured");
                 }
                 // SUCCESS is terminal — we return and end the run, so
                 // sibling tool_use parts left unpaired are harmless.
@@ -320,4 +349,80 @@ where
             }
         }
     }
+
+    /// Make a `before_finish` rejection visible: log which capability sent the
+    /// answer back and why, journal it as
+    /// [`history::HistoryKind::FinishRejected`], and tell the frontend with
+    /// [`RunEvent::FinishRejected`] that the streamed answer was a draft.
+    /// `retry` is this rejection's count against [`FINISH_RETRY_LIMIT`];
+    /// `path` names the terminal path (`"text"` or `"structured"`).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "veto context threaded from the two terminal paths, its only callers"
+    )]
+    async fn record_finish_veto(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        run_id: &str,
+        tx: &mpsc::Sender<RunEvent<O>>,
+        veto: &FinishVeto,
+        retry: u32,
+        path: &'static str,
+    ) {
+        let reason = first_line(&veto.feedback);
+        tracing::info!(
+            capability = %veto.capability,
+            run_id,
+            step = iteration_n,
+            retry,
+            limit = FINISH_RETRY_LIMIT,
+            path,
+            reason = %reason,
+            "before_finish rejected the final answer; retrying"
+        );
+        let _ = tx
+            .send(RunEvent::FinishRejected {
+                capability: veto.capability.clone(),
+                reason: veto.feedback.clone(),
+            })
+            .await;
+        if let Some(ctx) = self.hook_ctx(deps, iteration_n, total_usage, run_id) {
+            let mut event = history::HistoryEvent::new(
+                &ctx.session_id,
+                &ctx.run_id,
+                ctx.step,
+                history::HistoryKind::FinishRejected,
+            );
+            event.summary = Some(truncate_for_history(
+                &format!("{}: {reason}", veto.capability),
+                260,
+            ));
+            append_history_event(&ctx, event).await;
+        }
+    }
+}
+
+/// The retry budget is spent, so this answer is accepted without asking
+/// `before_finish`. Only rejections spend the budget, so reaching it means a
+/// capability vetoed [`FINISH_RETRY_LIMIT`] times and is being overruled.
+fn warn_finish_budget_spent(run_id: &str, step: u32, path: &'static str) {
+    tracing::warn!(
+        run_id,
+        step,
+        limit = FINISH_RETRY_LIMIT,
+        path,
+        "before_finish retry budget spent; accepting the final answer unchecked"
+    );
+}
+
+/// The first non-blank line of a capability's feedback, trimmed: the one-line
+/// reason the log and the journal show. Feedback can run to many lines.
+fn first_line(feedback: &str) -> &str {
+    feedback
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
 }

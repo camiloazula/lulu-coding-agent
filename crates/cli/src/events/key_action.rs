@@ -146,9 +146,10 @@ pub(crate) async fn dispatch_key_action(
             terminal.clear_and_anchor_top()?;
         }
         KeyAction::ToggleThinking => {
-            // Expand/collapse EVERY settled Thinking block in the most recent
-            // turn as one unit (see `App::toggle_current_turn_thinking`). Only
-            // reflow when something actually changed.
+            // Expand/collapse EVERY settled Thinking block and rejected draft
+            // in the most recent turn as one unit (see
+            // `App::toggle_current_turn_thinking`). Only reflow when
+            // something actually changed.
             if app.toggle_current_turn_thinking() {
                 // Force `reflow_now` on the next loop tick by arming the
                 // scheduler with a 0-delay deadline.

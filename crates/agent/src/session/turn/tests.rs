@@ -218,3 +218,46 @@ async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
         "no stale turn delta may cross the reset boundary"
     );
 }
+
+#[tokio::test]
+async fn forwarder_flushes_the_draft_before_the_rejection_notice() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    // `[Call` could open a leaked `[Calling tool …]` marker, so the filter
+    // holds it back until the notice forces a flush.
+    for event in [
+        RunEvent::TextDelta("draft [Call".to_string()),
+        RunEvent::FinishRejected {
+            capability: "grounding".to_string(),
+            reason: "unsupported claim\nmore detail".to_string(),
+        },
+        RunEvent::TextDelta("final".to_string()),
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut before = String::new();
+    let mut after = String::new();
+    let mut notice = None;
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::TextDelta { data } if notice.is_none() => before.push_str(&data),
+            AgentEvent::TextDelta { data } => after.push_str(&data),
+            AgentEvent::DraftRejected { capability, reason } => {
+                notice = Some((capability, reason));
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert_eq!(before, "draft [Call", "the whole draft precedes the notice");
+    assert_eq!(
+        notice,
+        Some((
+            "grounding".to_string(),
+            "unsupported claim\nmore detail".to_string()
+        ))
+    );
+    assert_eq!(after, "final", "the filter is clean for the retry");
+}

@@ -114,9 +114,23 @@ async fn forward_agent_events(
                     })
                     .await;
             }
+            RunEvent::FinishRejected { capability, reason } => {
+                // The filter may still hold the draft's tail; flush it so the
+                // draft is whole before the notice. A flush resets the
+                // filter, so the retry's text starts clean.
+                flush_text(&mut filter, &tx).await;
+                let _ = tx
+                    .send(AgentEvent::DraftRejected { capability, reason })
+                    .await;
+            }
             _ => {}
         }
     }
+    flush_text(&mut filter, &tx).await;
+}
+
+/// Send whatever text `filter` still holds back.
+async fn flush_text(filter: &mut StreamFilter, tx: &mpsc::Sender<AgentEvent>) {
     let remainder = filter.flush();
     if !remainder.is_empty() {
         let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;

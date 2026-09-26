@@ -67,6 +67,12 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
             expanded,
         } => render_thinking_block(text, *elapsed_ms, *expanded, width),
         TurnBlock::Text { text } => render_text_block(text, width),
+        TurnBlock::RejectedDraft {
+            text,
+            capability,
+            reason,
+            expanded,
+        } => render_rejected_draft(text, capability, reason, *expanded, width),
         TurnBlock::ToolCall {
             name,
             args,
@@ -130,6 +136,21 @@ fn render_thinking_block(
         return vec![header];
     }
 
+    let mut out = vec![header];
+    push_dim_body(
+        &mut out,
+        text,
+        width,
+        Style::default()
+            .fg(DIM_COLOR)
+            .add_modifier(Modifier::ITALIC),
+    );
+    out
+}
+
+/// Append `text` under a header row as an indented body in `style`, the shape
+/// of an expanded thinking block or rejected draft.
+fn push_dim_body(out: &mut Vec<Line<'static>>, text: &str, width: usize, style: Style) {
     // Pre-wrap each source line at `width - RIGHT_MARGIN` (textwrap
     // counts the leading "  " inside its width budget), with "  " as
     // both initial and subsequent indent. Each emitted row gets its
@@ -139,11 +160,6 @@ fn render_thinking_block(
     let opts = textwrap::Options::new(body_width)
         .initial_indent("  ")
         .subsequent_indent("  ");
-    let body_style = Style::default()
-        .fg(DIM_COLOR)
-        .add_modifier(Modifier::ITALIC);
-
-    let mut out = vec![header];
     for raw in text.lines() {
         if raw.trim().is_empty() {
             // Preserve paragraph-style internal blanks but drop runs —
@@ -154,10 +170,9 @@ fn render_thinking_block(
             continue;
         }
         for piece in textwrap::wrap(raw, &opts) {
-            out.push(Line::from(Span::styled(piece.to_string(), body_style)));
+            out.push(Line::from(Span::styled(piece.to_string(), style)));
         }
     }
-    out
 }
 
 /// Header row for a settled thinking block. Glyph in primary color,
@@ -182,6 +197,46 @@ fn thinking_header_line(elapsed_ms: Option<u64>, expanded: bool) -> Line<'static
         Span::raw("  "),
         Span::styled(arrow, Style::default().fg(DIM_COLOR)),
     ])
+}
+
+/// Render an answer a capability sent back. Collapsed (the default) it is one
+/// dim row naming the capability and the first line of its reason:
+///   `↻ grounding rejected this draft: <reason>  ▸`
+/// Expanded, the draft text follows, dimmed, like an expanded thought.
+fn render_rejected_draft(
+    text: &str,
+    capability: &str,
+    reason: &str,
+    expanded: bool,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let arrow = if expanded { "▾" } else { "▸" };
+    // Gutter, glyph, and the arrow with its gap come off the label's budget.
+    let budget = width.saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize);
+    let label = truncate_with_ellipsis(
+        &format!(
+            "{capability} rejected this draft: {}",
+            crate::ui_text::first_line(reason)
+        ),
+        budget,
+    );
+    let header = Line::from(vec![
+        Span::raw("  "),
+        Span::styled("↻ ", Style::default().fg(PRIMARY)),
+        Span::styled(
+            label,
+            Style::default()
+                .fg(DIM_COLOR)
+                .add_modifier(Modifier::ITALIC),
+        ),
+        Span::raw("  "),
+        Span::styled(arrow, Style::default().fg(DIM_COLOR)),
+    ]);
+    let mut out = vec![header];
+    if expanded {
+        push_dim_body(&mut out, text, width, Style::default().fg(DIM_COLOR));
+    }
+    out
 }
 
 pub(crate) fn render_text_block(text: &str, width: usize) -> Vec<Line<'static>> {

@@ -38,6 +38,9 @@ pub enum HistoryKind {
     TurnDeferred,
     /// A run resumed deferred tool calls with the caller's decisions.
     TurnResumed,
+    /// A capability's `before_finish` rejected the final answer and sent the
+    /// model back for another pass. The summary is `"<capability>: <reason>"`.
+    FinishRejected,
 }
 
 /// One observed event. Most fields are optional because tool families differ;

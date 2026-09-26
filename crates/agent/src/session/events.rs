@@ -22,6 +22,16 @@ pub enum AgentEvent {
         call_id: String,
         result: String,
     },
+    /// A capability's `before_finish` rejected the answer streamed since the
+    /// last tool call or thinking block, and the model is taking another
+    /// pass. That text was a draft: a frontend should set it apart from the
+    /// final answer. Every `TextDelta` of the draft arrives before this event.
+    /// `reason` is the feedback the model receives and may run to several
+    /// lines; show its first line.
+    DraftRejected {
+        capability: String,
+        reason: String,
+    },
     /// Mid-stream cumulative usage. Forwarded from the model provider
     /// when it reports incremental usage (Anthropic does this on
     /// `message_start` and each `message_delta`; `OpenAI`'s stream
