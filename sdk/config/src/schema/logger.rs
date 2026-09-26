@@ -28,6 +28,11 @@ pub struct LoggerSettings {
     /// them forever.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention_days: Option<u32>,
+    /// Save each model response's raw stream to an owner-only
+    /// `~/.lulu/logs/lulu.raw.YYYY-MM-DD`, pruned with the logs. Off unless
+    /// set: replies can contain code and secrets. Read at start-up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_raw_streams: Option<bool>,
 }
 
 impl LoggerSettings {
@@ -48,5 +53,11 @@ impl LoggerSettings {
     #[must_use]
     pub fn retention_days(&self) -> u32 {
         self.retention_days.unwrap_or(DEFAULT_LOG_RETENTION_DAYS)
+    }
+
+    /// Effective raw stream capture flag - `false` (off) when unset.
+    #[must_use]
+    pub fn capture_raw_streams(&self) -> bool {
+        self.capture_raw_streams.unwrap_or(false)
     }
 }

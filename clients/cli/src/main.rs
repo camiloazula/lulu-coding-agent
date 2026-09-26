@@ -194,6 +194,8 @@ async fn main() -> Result<std::process::ExitCode> {
         telemetry::init(&cfg).map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
     // Seed the model-call prompt/completion capture flag from config.
     providers::set_trace_payloads(cfg.telemetry.capture_payloads());
+    // Opt-in raw capture of every model response (off by default).
+    providers::set_raw_stream_sink(raw_stream_sink(&cfg.logger));
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -622,6 +624,15 @@ async fn await_frontend_capability_shutdown(
         .await;
 }
 
+/// The raw model stream sink `logger.capture_raw_streams` asks for: the
+/// telemetry crate's owner-only, retention-pruned file, or none (the default).
+fn raw_stream_sink(logger: &config::LoggerSettings) -> Option<providers::RawStreamSink> {
+    logger.capture_raw_streams().then(|| {
+        let sink: providers::RawStreamSink = std::sync::Arc::new(telemetry::append_raw_stream);
+        sink
+    })
+}
+
 /// The session a one-shot prompt runs in: the resumed one, else a freshly
 /// reserved id so the exchange is saved like any other. When memory cannot
 /// reserve one, the prompt still runs, unsaved.
@@ -781,6 +792,16 @@ mod cli_tests {
     use super::*;
     use agent::{AgentErrorSource, AgentEvent};
     use tokio::sync::mpsc;
+
+    #[test]
+    fn raw_stream_capture_is_wired_only_when_opted_in() {
+        assert!(raw_stream_sink(&config::LoggerSettings::default()).is_none());
+        let on = config::LoggerSettings {
+            capture_raw_streams: Some(true),
+            ..Default::default()
+        };
+        assert!(raw_stream_sink(&on).is_some());
+    }
 
     #[tokio::test]
     async fn headless_modes_surface_termination_instead_of_waiting_forever() {

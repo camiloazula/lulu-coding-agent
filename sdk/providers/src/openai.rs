@@ -272,4 +272,6 @@ impl OpenAIModel {
 
 mod model_impl;
 #[cfg(test)]
+mod stream_tests;
+#[cfg(test)]
 mod tests;

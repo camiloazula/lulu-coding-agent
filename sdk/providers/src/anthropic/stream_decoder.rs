@@ -3,19 +3,40 @@ use std::collections::HashMap;
 use futures::StreamExt;
 use model::{ModelError, StopReason, StreamErrorKind, StreamEvent, Usage};
 use serde_json::Value;
-use tracing::debug;
 
 use super::{has_prompt_usage, parse_anthropic_usage};
+use crate::http::Skipped;
+
+const PROVIDER: &str = "anthropic";
 
 struct BlockState {
     kind: String,
     id: String,
     open: bool,
+    /// A tool call's `input` when `content_block_start` already carried it.
+    /// Anthropic sends `{}` there and streams the arguments as
+    /// `input_json_delta`; a compatible server that sends the whole input up
+    /// front and no deltas would otherwise lose the arguments.
+    initial_input: Option<String>,
+    saw_args: bool,
+}
+
+/// Map Anthropic's `stop_reason`, and say whether the value is one this
+/// mapping knows exactly (anything else is logged with its raw value).
+fn map_stop_reason(raw: &str) -> (StopReason, bool) {
+    match raw {
+        "end_turn" | "stop_sequence" => (StopReason::EndTurn, true),
+        "max_tokens" => (StopReason::MaxTokens, true),
+        "tool_use" => (StopReason::ToolUse, true),
+        _ => (StopReason::EndTurn, false),
+    }
 }
 
 /// Decode Anthropic SSE payloads into the provider-neutral stream contract.
 /// The state here is intentionally provider-specific: block framing and usage
-/// placement differ from OpenAI-compatible streams.
+/// placement differ from OpenAI-compatible streams. A payload this decoder
+/// cannot parse or does not recognise is skipped with a warning
+/// ([`Skipped`]), never silently.
 pub(super) fn decode(
     response: reqwest::Response,
 ) -> impl futures::Stream<Item = Result<StreamEvent, ModelError>> {
@@ -24,15 +45,16 @@ pub(super) fn decode(
         let mut prompt_usage = Usage::default();
         let mut terminal_usage = Usage::default();
         let mut terminal_stop: Option<StopReason> = None;
+        let mut skipped = Skipped::new(PROVIDER);
 
-        let data = crate::http::sse_data(response);
+        let data = crate::http::sse_data(response, PROVIDER);
         let mut data = std::pin::pin!(data);
         while let Some(payload) = data.next().await {
             let payload = payload?;
             let value: Value = match serde_json::from_str(&payload) {
                 Ok(value) => value,
                 Err(error) => {
-                    debug!("anthropic sse parse: {error}");
+                    skipped.skip("unparseable", &format!("not JSON ({error})"));
                     continue;
                 }
             };
@@ -52,13 +74,31 @@ pub(super) fn decode(
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string();
+                    let initial_input = content
+                        .get("input")
+                        .filter(|input| input.as_object().is_some_and(|map| !map.is_empty()))
+                        .map(Value::to_string);
                     let is_tool = kind == "tool_use";
+                    match kind.as_str() {
+                        "tool_use" | "thinking" => {}
+                        "text" => {
+                            if let Some(text) = content["text"].as_str().filter(|t| !t.is_empty()) {
+                                yield StreamEvent::TextDelta(text.to_string());
+                            }
+                        }
+                        _ => skipped.skip(
+                            format!("content_block:{kind}"),
+                            "a content block this reader does not use",
+                        ),
+                    }
                     blocks.insert(
                         index,
                         BlockState {
                             kind,
                             id: id.clone(),
                             open: is_tool,
+                            initial_input,
+                            saw_args: false,
                         },
                     );
                     if is_tool {
@@ -91,16 +131,25 @@ pub(super) fn decode(
                             }
                         }
                         "input_json_delta" => {
-                            if let Some(fragment) = delta["partial_json"].as_str() {
-                                if let Some(block) = blocks.get(&index) {
+                            let fragment = delta["partial_json"].as_str().unwrap_or("");
+                            match blocks.get_mut(&index) {
+                                Some(block) if block.kind == "tool_use" => {
+                                    block.saw_args = true;
                                     yield StreamEvent::ToolCallArgsDelta {
                                         id: block.id.clone(),
                                         fragment: fragment.to_string(),
                                     };
                                 }
+                                _ => skipped.skip(
+                                    "delta:input_json_delta_without_tool_use",
+                                    "tool arguments for a block that is not an open tool call",
+                                ),
                             }
                         }
-                        _ => {}
+                        other => skipped.skip(
+                            format!("delta:{other}"),
+                            "a content delta this reader does not use",
+                        ),
                     }
                 }
                 "content_block_stop" => {
@@ -108,6 +157,14 @@ pub(super) fn decode(
                     if let Some(block) = blocks.get_mut(&index) {
                         if block.kind == "tool_use" {
                             block.open = false;
+                            if !block.saw_args {
+                                if let Some(input) = block.initial_input.take() {
+                                    yield StreamEvent::ToolCallArgsDelta {
+                                        id: block.id.clone(),
+                                        fragment: input,
+                                    };
+                                }
+                            }
                             yield StreamEvent::ToolCallEnd {
                                 id: block.id.clone(),
                             };
@@ -141,10 +198,13 @@ pub(super) fn decode(
                     terminal_stop = value["delta"]
                         .get("stop_reason")
                         .and_then(Value::as_str)
-                        .map(|reason| match reason {
-                            "max_tokens" => StopReason::MaxTokens,
-                            "tool_use" => StopReason::ToolUse,
-                            _ => StopReason::EndTurn,
+                        .map(|raw| {
+                            crate::http::record_raw_stop(raw);
+                            let (mapped, known) = map_stop_reason(raw);
+                            if !known {
+                                crate::http::warn_unrecognised_stop(PROVIDER, raw, &mapped);
+                            }
+                            mapped
                         });
                     terminal_usage = Usage {
                         input_tokens: input,
@@ -157,7 +217,12 @@ pub(super) fn decode(
                     }
                 }
                 "error" => Err(crate::http::classify_sse_error_event(&value))?,
-                _ => {}
+                "message_stop" | "ping" => {}
+                "" => skipped.skip("event:untyped", "a payload with no `type`"),
+                other => skipped.skip(
+                    format!("event:{other}"),
+                    "an event type this reader does not use",
+                ),
             }
         }
 
@@ -173,5 +238,23 @@ pub(super) fn decode(
             usage: terminal_usage,
             stop: terminal_stop,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::map_stop_reason;
+    use model::StopReason;
+
+    #[test]
+    fn stop_reasons_map_and_unknown_ones_are_flagged() {
+        assert_eq!(map_stop_reason("end_turn"), (StopReason::EndTurn, true));
+        assert_eq!(
+            map_stop_reason("stop_sequence"),
+            (StopReason::EndTurn, true)
+        );
+        assert_eq!(map_stop_reason("max_tokens"), (StopReason::MaxTokens, true));
+        assert_eq!(map_stop_reason("tool_use"), (StopReason::ToolUse, true));
+        assert_eq!(map_stop_reason("pause_turn"), (StopReason::EndTurn, false));
     }
 }

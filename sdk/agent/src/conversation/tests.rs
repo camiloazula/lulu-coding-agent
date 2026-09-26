@@ -367,3 +367,17 @@ async fn history_maintenance_hands_the_maintainer_the_session_and_its_estimate()
         fixture.bundle.context_breakdown(session).await.used_tokens
     );
 }
+
+/// #38: the recorded answer is filtered for leaked meta-tags, and a line that
+/// held only a tag survives as a blank line. A run of blank lines in a saved
+/// answer can therefore be stripped markup, which is why the strip is logged.
+#[test]
+fn stripped_markup_leaves_its_blank_lines_in_the_recorded_answer() {
+    let raw = "Let me read the crates:\n</think>\n</think>\n</tool_call>\nLet me read more:";
+    assert_eq!(
+        filter_text(raw),
+        "Let me read the crates:\n\n\n\nLet me read more:"
+    );
+    let clean = "Here are the options:\n\n- a\n- b";
+    assert_eq!(filter_text(clean), clean, "plain text passes untouched");
+}

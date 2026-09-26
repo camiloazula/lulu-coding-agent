@@ -508,11 +508,21 @@ fn durable_pair(
 }
 
 /// Run a complete string through [`StreamFilter`] once (push + flush) to strip
-/// leaked reasoning/tool meta-tags before the answer is recorded.
+/// leaked reasoning/tool meta-tags before the answer is recorded. Removing
+/// text is logged, never silent: markup stripped here leaves only its
+/// surrounding blank lines in the saved answer (#38).
 fn filter_text(s: &str) -> String {
     let mut filter = StreamFilter::new();
     let mut out = filter.push(s);
     out.push_str(&filter.flush());
+    if out.len() != s.len() {
+        warn!(
+            answer_bytes = s.len(),
+            removed_bytes = s.len().saturating_sub(out.len()),
+            leak_markers = filter.had_leaked,
+            "stripped reasoning or tool-call markup from the recorded answer"
+        );
+    }
     out
 }
 

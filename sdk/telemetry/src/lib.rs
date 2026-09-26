@@ -6,7 +6,9 @@
 //!      `PrivateDailyAppender`). Governed by [`config::LoggerSettings`]
 //!      — an on/off toggle plus a tracing level filter. The log directory and
 //!      every log file are owner-only (`0700` / `0600`) because tool payloads
-//!      can land in them.
+//!      can land in them. The opt-in raw model stream captures
+//!      ([`append_raw_stream`], `lulu.raw.YYYY-MM-DD`) share the directory,
+//!      the modes and the retention prune.
 //!   2. `tracing-opentelemetry` layer exporting spans over OTLP/HTTP to an
 //!      OpenTelemetry sink (`MLflow`). Governed by [`config::TelemetrySettings`]
 //!      — an on/off toggle plus an endpoint. Filtered by `otlp_filter` so it
@@ -111,6 +113,13 @@ fn log_dir() -> PathBuf {
 /// File-name prefix of the daily log files: `lulu.log.YYYY-MM-DD`.
 const LOG_FILE_PREFIX: &str = "lulu.log";
 
+/// File-name prefix of the daily raw model stream captures
+/// (`logger.capture_raw_streams`): `lulu.raw.YYYY-MM-DD`.
+const RAW_STREAM_FILE_PREFIX: &str = "lulu.raw";
+
+/// Every daily file the retention prune manages.
+const DAILY_FILE_PREFIXES: &[&str] = &[LOG_FILE_PREFIX, RAW_STREAM_FILE_PREFIX];
+
 /// Daily-rolling log writer whose files are owner-private.
 ///
 /// `tracing_appender::rolling::daily` opens each day's file with the umask
@@ -180,7 +189,7 @@ impl PrivateDailyAppender {
 
 /// Delete the daily log files in `dir` dated more than `retention_days`
 /// before `today`; `0` keeps everything. Only regular files named
-/// `lulu.log.YYYY-MM-DD` are touched: symlinks, directories, and any other
+/// `lulu.log.YYYY-MM-DD` or `lulu.raw.YYYY-MM-DD` are touched: symlinks, directories, and any other
 /// name are left alone. Best-effort: a file that cannot be removed is
 /// skipped.
 fn prune_old_logs(dir: &Path, today: chrono::NaiveDate, retention_days: u32) {
@@ -201,7 +210,11 @@ fn prune_old_logs(dir: &Path, today: chrono::NaiveDate, retention_days: u32) {
         let name = entry.file_name();
         let Some(date) = name
             .to_str()
-            .and_then(|name| name.strip_prefix(LOG_FILE_PREFIX))
+            .and_then(|name| {
+                DAILY_FILE_PREFIXES
+                    .iter()
+                    .find_map(|prefix| name.strip_prefix(prefix))
+            })
             .and_then(|rest| rest.strip_prefix('.'))
             .filter(|date| date.len() == "YYYY-MM-DD".len())
             .and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
@@ -225,6 +238,59 @@ impl std::io::Write for PrivateDailyAppender {
             None => Ok(()),
         }
     }
+}
+
+/// Save one model response's raw stream, as the server sent it, to today's
+/// `~/.lulu/logs/lulu.raw.YYYY-MM-DD`. This is the sink behind the opt-in
+/// `logger.capture_raw_streams` (the binary installs it with
+/// `providers::set_raw_stream_sink`); replies can contain code and secrets, so
+/// the file is owner-only and pruned with the logs after
+/// `logger.retention_days`. A failure is logged and otherwise ignored.
+pub fn append_raw_stream(label: &str, bytes: &[u8]) {
+    let retention = LOG_RETENTION_DAYS
+        .get()
+        .map(|days| days.load(Ordering::Relaxed));
+    if let Err(error) =
+        append_raw_stream_in(&log_dir(), chrono::Utc::now(), retention, label, bytes)
+    {
+        tracing::warn!(error = %error, "could not save a raw model stream");
+    }
+}
+
+/// [`append_raw_stream`] into `dir` at `now`. Opening a new day's file prunes
+/// the directory first when a retention is known, so captures age out even
+/// when nothing else rolls the log over.
+fn append_raw_stream_in(
+    dir: &Path,
+    now: chrono::DateTime<chrono::Utc>,
+    retention_days: Option<u32>,
+    label: &str,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    secure_storage::ensure_private_dir(dir)?;
+    let path = dir.join(format!(
+        "{RAW_STREAM_FILE_PREFIX}.{}",
+        now.format("%Y-%m-%d")
+    ));
+    if let Some(days) = retention_days.filter(|_| !path.exists()) {
+        prune_old_logs(dir, now.date_naive(), days);
+    }
+    let mut record = format!(
+        "--- {} {label} ({} bytes)\n",
+        now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        bytes.len()
+    )
+    .into_bytes();
+    record.extend_from_slice(bytes);
+    if !bytes.ends_with(b"\n") {
+        record.push(b'\n');
+    }
+    record.extend_from_slice(b"--- end\n");
+    // The whole record goes out in one append, not chunk by chunk as it
+    // streamed, so two responses captured at once stay separate records.
+    secure_storage::open_private_append(&path)?.write_all(&record)
 }
 
 /// Drop guard returned by [`init`]. Holds the `tracing-appender` worker guard
@@ -543,6 +609,85 @@ mod tests {
     }
 
     #[test]
+    fn raw_stream_captures_are_framed_and_appended_to_todays_file() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join("logs");
+        let now = chrono::DateTime::parse_from_rfc3339("2026-09-25T21:23:32Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        append_raw_stream_in(
+            &dir,
+            now,
+            None,
+            "anthropic http://x/v1/messages",
+            b"data: a\n\n",
+        )
+        .expect("first capture");
+        append_raw_stream_in(&dir, now, None, "openai http://y", b"data: b").expect("second");
+
+        let saved = std::fs::read_to_string(dir.join("lulu.raw.2026-09-25")).expect("raw file");
+        assert_eq!(
+            saved,
+            "--- 2026-09-25T21:23:32.000Z anthropic http://x/v1/messages (9 bytes)\n\
+             data: a\n\n--- end\n\
+             --- 2026-09-25T21:23:32.000Z openai http://y (7 bytes)\n\
+             data: b\n--- end\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn raw_stream_captures_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join("logs");
+        append_raw_stream_in(&dir, chrono::Utc::now(), Some(14), "openai u", b"x").expect("save");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700, "the log directory is owner-only");
+        let files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), 1);
+        assert_eq!(mode(&files[0]), 0o600, "the capture is owner-only");
+    }
+
+    #[test]
+    fn raw_stream_captures_are_pruned_by_retention() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 25).unwrap();
+        let name = |age: u64| {
+            let day = today - chrono::Days::new(age);
+            format!("{RAW_STREAM_FILE_PREFIX}.{}", day.format("%Y-%m-%d"))
+        };
+        for age in [1, 14, 15, 40] {
+            std::fs::write(dir.path().join(name(age)), "--- end\n").unwrap();
+        }
+
+        // The log appender's prune (at start and each rollover) covers them...
+        prune_old_logs(dir.path(), today, 14);
+        for age in [1, 14, 15, 40] {
+            assert_eq!(
+                dir.path().join(name(age)).exists(),
+                age <= 14,
+                "{}",
+                name(age)
+            );
+        }
+
+        // ...and so does opening a new day's capture, with the live retention.
+        let now = today.and_hms_opt(12, 0, 0).unwrap().and_utc();
+        append_raw_stream_in(dir.path(), now, Some(1), "openai u", b"x").expect("save");
+        assert!(dir.path().join(name(1)).exists());
+        assert!(
+            !dir.path().join(name(14)).exists(),
+            "past the 1-day retention"
+        );
+        assert!(dir.path().join(name(0)).exists(), "today's capture");
+    }
+
+    #[test]
     fn build_file_layer_is_unfiltered() {
         let dir = tempfile::tempdir().expect("tempdir");
         let appender = appender_in(dir.path());
@@ -618,7 +763,7 @@ mod tests {
         let settings = LoggerSettings {
             enabled: Some(true),
             level: Some("!!!not-a-level!!!".into()),
-            retention_days: None,
+            ..Default::default()
         };
         // An invalid directive must fall back rather than panic.
         let _filter = logger_filter(&settings);

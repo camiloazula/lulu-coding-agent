@@ -27,3 +27,7 @@ tokio        = { workspace = true }
 tracing      = { workspace = true }
 # Host extraction for the cleartext-`base_url` check in the resolver.
 url          = "2"
+
+[dev-dependencies]
+# Captures log events and span fields in the stream-visibility tests.
+tracing-subscriber = { workspace = true }

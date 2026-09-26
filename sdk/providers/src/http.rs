@@ -3,9 +3,11 @@
 //! Concrete responsibilities live in focused private modules while callers
 //! retain one provider-neutral import surface.
 
+mod capture;
 mod client;
 mod error;
 mod retry;
+mod skipped;
 mod sse;
 mod stream;
 
@@ -14,6 +16,7 @@ mod test_server;
 #[cfg(test)]
 mod tests;
 
+pub use capture::{set_raw_stream_sink, RawStreamSink};
 pub(crate) use client::build_client;
 #[cfg(test)]
 use error::{
@@ -24,6 +27,7 @@ pub(crate) use error::{classify_sse_error_event, request_error};
 #[cfg(test)]
 use retry::retry_wait;
 pub(crate) use retry::{ensure_success, send_with_retry};
+pub(crate) use skipped::{record_raw_stop, warn_unrecognised_stop, Skipped};
 pub(crate) use sse::sse_data;
 #[cfg(test)]
 pub(crate) use sse::{sse_data_capped, SSE_MAX_LINE_BYTES};

@@ -114,6 +114,7 @@ fn partial_telemetry_overlay_preserves_other_global_fields() {
             enabled: Some(true),
             level: Some("debug".into()),
             retention_days: Some(30),
+            capture_raw_streams: Some(true),
         },
         ..Default::default()
     };
@@ -133,6 +134,7 @@ fn partial_telemetry_overlay_preserves_other_global_fields() {
     assert_eq!(merged.telemetry.experiment_id(), "exp-42");
     assert_eq!(merged.logger.level(), "debug");
     assert_eq!(merged.logger.retention_days(), 30);
+    assert!(merged.logger.capture_raw_streams());
 }
 
 #[test]
@@ -154,6 +156,26 @@ fn logger_retention_overlay_wins_and_an_omitted_one_keeps_the_global() {
     };
     assert_eq!(merge(base.clone(), overlay).logger.retention_days(), 0);
     assert_eq!(merge(base, Config::default()).logger.retention_days(), 30);
+}
+
+#[test]
+fn raw_stream_capture_overlay_wins_and_an_omitted_one_keeps_the_global() {
+    let on = Config {
+        logger: crate::schema::LoggerSettings {
+            capture_raw_streams: Some(true),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let off = Config {
+        logger: crate::schema::LoggerSettings {
+            capture_raw_streams: Some(false),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(!merge(on.clone(), off).logger.capture_raw_streams());
+    assert!(merge(on, Config::default()).logger.capture_raw_streams());
 }
 
 #[test]
