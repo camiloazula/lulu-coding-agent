@@ -28,6 +28,46 @@ pub(super) fn read_excerpt_evidence(result: &str) -> Option<Vec<String>> {
     Some(evidence)
 }
 
+/// Text a `bash` result showed the model: its `data.output`, plus a copy with
+/// line-number prefixes (`grep -n`'s `12:` / `12-`, `cat -n`'s `    12\t`)
+/// stripped, so a quote of the underlying line still matches. `None` when the
+/// result carries no output, or when it is over `budget`: an offloaded result
+/// reached the model only as head + tail, so crediting all of it would
+/// overstate what was seen.
+pub(super) fn shell_output_evidence(result: &str, budget: usize) -> Option<Vec<String>> {
+    if result.chars().count() > budget {
+        return None;
+    }
+    let value: Value = serde_json::from_str(result).ok()?;
+    let output = value.get("data")?.get("output")?.as_str()?;
+    if output.is_empty() {
+        return None;
+    }
+    let stripped = output
+        .lines()
+        .map(strip_line_number)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut evidence = vec![output.to_string()];
+    if stripped != output {
+        evidence.push(stripped);
+    }
+    Some(evidence)
+}
+
+/// A shell listing's leading line number and its separator, if any.
+fn strip_line_number(line: &str) -> &str {
+    let trimmed = line.trim_start_matches(' ');
+    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return line;
+    }
+    match trimmed.as_bytes().get(digits) {
+        Some(b':' | b'-' | b'\t') => &trimmed[digits + 1..],
+        _ => line,
+    }
+}
+
 /// Verbatim-looking spans in a final answer: fenced code-block bodies (with
 /// the language info line dropped) and inline `code`, each at least
 /// [`R11_MIN_SPAN_CHARS`] chars, first [`R11_MAX_SPANS`] in order of

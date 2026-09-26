@@ -52,7 +52,9 @@
 //!   reconstruction, not an observation. Both checks are positive-evidence
 //!   string matches against the file on disk (never "quote matched nothing" —
 //!   that can't distinguish fabrication from a source we don't track), so a
-//!   quote from any visible excerpt or read file never bounces. A span that
+//!   quote from any visible excerpt or read file never bounces. Text a `bash`
+//!   call printed from the spill (`sed -n`, `head`, `grep -n`) counts as seen
+//!   when that result reached the model whole. A span that
 //!   names a workspace path is a name, not a quote, and is never checked: a
 //!   repo map lists every file, so its middle holds paths the model may know
 //!   from a listing or a read.

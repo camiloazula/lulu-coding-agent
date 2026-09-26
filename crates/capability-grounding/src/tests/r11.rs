@@ -17,16 +17,28 @@ async fn r11_feedback(
     run_id: &str,
     workspace: &Path,
 ) -> Option<String> {
-    super::r11_feedback(
-        output,
+    let evidence = crate::r11::TurnEvidence {
         baseline,
         read_norm,
         read_excerpts,
-        &r11_layout(),
-        run_id,
-        workspace,
-    )
-    .await
+        shell_views: &[],
+    };
+    super::r11_feedback(output, &evidence, &r11_layout(), run_id, workspace).await
+}
+
+/// [`r11_feedback`] for a turn whose only evidence is `shell_views`.
+async fn r11_feedback_with_shell(
+    output: &str,
+    shell_views: &[ledger::ShellView],
+    workspace: &Path,
+) -> Option<String> {
+    let evidence = crate::r11::TurnEvidence {
+        baseline: &std::collections::HashSet::new(),
+        read_norm: &std::collections::HashSet::new(),
+        read_excerpts: &no_read_evidence(),
+        shell_views,
+    };
+    super::r11_feedback(output, &evidence, &r11_layout(), "run-r11", workspace).await
 }
 
 /// A workspace with one spilled file and its manifest entry. Returns the
@@ -519,5 +531,71 @@ async fn r11b_does_not_treat_a_path_outside_the_workspace_as_a_name() {
         .await
         .is_some(),
         "only workspace paths are exempt"
+    );
+}
+
+/// A shell view of `command` whose output was `output`, as `after_tool`
+/// records it from a bash envelope.
+fn shell_view(command: &str, output: &str) -> ledger::ShellView {
+    let envelope = serde_json::json!({
+        "code": "ok",
+        "summary": "exit=0",
+        "data": {"exit": 0, "output": output, "truncated": false,
+                 "total_bytes": output.len(), "key_lines": []},
+    })
+    .to_string();
+    ledger::ShellView {
+        command: command.into(),
+        evidence: spill_evidence::shell_output_evidence(&envelope, usize::MAX)
+            .expect("an envelope with output"),
+    }
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_span_seen_through_sed_on_the_spill() {
+    let secret = "SHELL_SEEN_marker_line_printed_by_sed_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, rel) = spill_workspace(&content, 100, 50);
+    let out = format!("The output contains `{secret}`.");
+    let view = shell_view(&format!("sed -n '2,3p' {rel}"), &format!("{secret}\n"));
+    assert!(
+        r11_feedback_with_shell(&out, &[view], ws.path())
+            .await
+            .is_none(),
+        "text the shell printed from the spill was seen"
+    );
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_span_seen_through_grep_n_by_absolute_path() {
+    let secret = "SHELL_SEEN_marker_line_printed_by_grep_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, rel) = spill_workspace(&content, 100, 50);
+    let out = format!("The output contains `{secret}`.");
+    let absolute = norm_at(&rel, ws.path());
+    let view = shell_view(
+        &format!("grep -n SHELL {absolute}"),
+        &format!("2:{secret}\n"),
+    );
+    assert!(
+        r11_feedback_with_shell(&out, &[view], ws.path())
+            .await
+            .is_none(),
+        "a grep -n line prefix does not hide what was seen"
+    );
+}
+
+#[tokio::test]
+async fn r11b_ignores_a_shell_view_of_another_file() {
+    let secret = "SHELL_SEEN_marker_line_from_another_file_0123456789";
+    let content = format!("{}\n{secret}\n{}", "h".repeat(100), "t".repeat(50));
+    let (ws, _rel) = spill_workspace(&content, 100, 50);
+    let out = format!("The output contains `{secret}`.");
+    let view = shell_view("cat notes.md", &format!("{secret}\n"));
+    assert!(
+        r11_feedback_with_shell(&out, &[view], ws.path())
+            .await
+            .is_some(),
+        "a shell view only vouches for the spill its command names"
     );
 }

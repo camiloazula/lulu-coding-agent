@@ -2,6 +2,7 @@ use std::path::{Component, Path, PathBuf};
 
 use capabilities_core::{spill, SessionLayout};
 
+use super::ledger::ShellView;
 use super::spill_evidence::verbatim_spans;
 
 /// R11: shortest verbatim span worth checking against spill files. Below this,
@@ -49,9 +50,20 @@ fn manifest_entry_key(entry: &spill::SpillEntry) -> String {
     }
 }
 
-/// The R11 check. `baseline` contains manifest identities present at turn start;
-/// `read_norm` is the set of normalized paths successfully read this turn.
-/// Returns bounce feedback, or `None` to abstain/accept.
+/// What this turn saw, as R11 weighs it.
+pub(super) struct TurnEvidence<'a> {
+    /// Manifest identities present at turn start.
+    pub(super) baseline: &'a std::collections::HashSet<String>,
+    /// Normalized paths successfully read this turn.
+    pub(super) read_norm: &'a std::collections::HashSet<String>,
+    /// Text `read` returned, by normalized path.
+    pub(super) read_excerpts: &'a std::collections::HashMap<String, Vec<String>>,
+    /// Text `bash` showed whole, with the command that showed it.
+    pub(super) shell_views: &'a [ShellView],
+}
+
+/// The R11 check over this turn's `evidence`. Returns bounce feedback, or
+/// `None` to abstain/accept.
 ///
 /// Both sub-checks require POSITIVE evidence against a spill file on disk:
 /// naming an unread spill path (R11a), or a verbatim span found in a spill
@@ -60,9 +72,7 @@ fn manifest_entry_key(entry: &spill::SpillEntry) -> String {
 /// enumerate every legitimate source the model may be quoting.
 pub(super) async fn r11_feedback(
     output: &str,
-    baseline: &std::collections::HashSet<String>,
-    read_norm: &std::collections::HashSet<String>,
-    read_excerpts: &std::collections::HashMap<String, Vec<String>>,
+    evidence: &TurnEvidence<'_>,
     layout: &SessionLayout,
     run_id: &str,
     workspace: &Path,
@@ -82,9 +92,9 @@ pub(super) async fn r11_feedback(
         .filter(|e| e.session_id == layout.session_id)
         .filter(|e| {
             if e.run_id.is_empty() {
-                !baseline.contains(&manifest_entry_key(e))
+                !evidence.baseline.contains(&manifest_entry_key(e))
             } else {
-                e.run_id == run_id && !baseline.contains(&manifest_entry_key(e))
+                e.run_id == run_id && !evidence.baseline.contains(&manifest_entry_key(e))
             }
         })
         .collect();
@@ -94,7 +104,7 @@ pub(super) async fn r11_feedback(
 
     // R11a — the answer names a spill file it never read.
     for e in &current {
-        if !read_norm.contains(&norm_at(&e.path, workspace)) && output.contains(&e.path) {
+        if !evidence.read_norm.contains(&norm_at(&e.path, workspace)) && output.contains(&e.path) {
             return Some(format!(
                 "Your answer cites `{path}`, but you never read it — only the visible \
                  head/tail of that output ever entered your context. `read` {path} \
@@ -141,14 +151,23 @@ pub(super) async fn r11_feedback(
         let head: String = content.chars().take(e.head_chars).collect();
         let tail_start = content.chars().count().saturating_sub(e.tail_chars);
         let tail: String = content.chars().skip(tail_start).collect();
-        let observed = read_excerpts
-            .get(&norm_at(&e.path, workspace))
+        let normalized = norm_at(&e.path, workspace);
+        let mut observed = evidence
+            .read_excerpts
+            .get(&normalized)
             .cloned()
             .unwrap_or_default();
+        observed.extend(
+            evidence
+                .shell_views
+                .iter()
+                .filter(|view| names_spill(&view.command, &e.path, &normalized))
+                .flat_map(|view| view.evidence.iter().cloned()),
+        );
         scanned.push((e.path.as_str(), content, head, tail, observed));
     }
     for span in &spans {
-        if names_workspace_path(span, read_norm, workspace).await {
+        if names_workspace_path(span, evidence.read_norm, workspace).await {
             continue;
         }
         // A span visible in ANY spill excerpt is legitimate even if the same
@@ -174,6 +193,19 @@ pub(super) async fn r11_feedback(
         }
     }
     None
+}
+
+/// Whether a shell `command` names the spill at `path` (workspace-relative, as
+/// the manifest records it; `normalized` is its absolute form). The file name
+/// alone counts too (`cd tool-cache && head x.txt`): spill names carry the run
+/// and call ids, so they are unique.
+fn names_spill(command: &str, path: &str, normalized: &str) -> bool {
+    command.contains(path)
+        || command.contains(normalized)
+        || Path::new(path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| command.contains(name))
 }
 
 /// The 1-based line of `content` holding byte offset `at`.

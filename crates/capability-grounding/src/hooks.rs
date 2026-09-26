@@ -2,16 +2,16 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, OutputVerdict, RequestEdit, ToolGate, ToolIdentity,
+    spill, Capability, CapabilityContext, OutputVerdict, RequestEdit, ToolGate, ToolIdentity,
 };
 use model::StopReason;
 use serde_json::Value;
 
 use super::claims::{claimed_counts, claims_code_change, claims_success, claims_zero};
-use super::ledger::{Ledger, Observation, SearchHits};
-use super::r11::{manifest_entry_keys, norm_at, r11_feedback};
+use super::ledger::{Ledger, Observation, SearchHits, ShellView};
+use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::result_parse::{envelope_ok, parse_bash, parse_search_hits};
-use super::spill_evidence::read_excerpt_evidence;
+use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, GROUNDING_BLOCK, MAX_LISTED_READS, MAX_TARGET_LEN};
 
 #[async_trait]
@@ -90,8 +90,21 @@ impl Capability for GroundingCapability {
                     (norm_at(path, &workspace), excerpts)
                 })
             });
+        let shell_view = (tool == Some(ToolIdentity::Bash))
+            .then(|| {
+                let command = args.get("command").and_then(Value::as_str)?;
+                let budget = spill::offload_budget(ctx.context_window);
+                shell_output_evidence(result, budget).map(|evidence| ShellView {
+                    command: command.to_string(),
+                    evidence,
+                })
+            })
+            .flatten();
         let mut ledger = self.lock();
         ledger.record(obs);
+        if let Some(view) = shell_view {
+            ledger.shell_views.push(view);
+        }
         if let Some((path, excerpts)) = read_evidence {
             ledger
                 .read_excerpts
@@ -329,28 +342,25 @@ impl Capability for GroundingCapability {
         // only exists in a spill file's unseen middle. Snapshot the ledger
         // state first (guards are never held across an await), then do the
         // file I/O. Abstains on any I/O trouble — R7's philosophy.
-        let (baseline, read_norm, read_excerpts, session_layout, run_id) = {
+        let (baseline, read_norm, read_excerpts, shell_views, session_layout, run_id) = {
             let l = self.lock();
             (
                 l.manifest_baseline.clone(),
                 l.read_norm.clone(),
                 l.read_excerpts.clone(),
+                l.shell_views.clone(),
                 l.session_layout.clone(),
                 l.run_id.clone(),
             )
         };
         if let (Some(ws), Some(layout)) = (ctx.workspace_dirs.first(), session_layout.as_ref()) {
-            if let Some(feedback) = r11_feedback(
-                output,
-                &baseline,
-                &read_norm,
-                &read_excerpts,
-                layout,
-                &run_id,
-                ws,
-            )
-            .await
-            {
+            let evidence = TurnEvidence {
+                baseline: &baseline,
+                read_norm: &read_norm,
+                read_excerpts: &read_excerpts,
+                shell_views: &shell_views,
+            };
+            if let Some(feedback) = r11_feedback(output, &evidence, layout, &run_id, ws).await {
                 return OutputVerdict::Retry(feedback);
             }
         }
