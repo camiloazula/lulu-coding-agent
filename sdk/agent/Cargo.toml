@@ -17,7 +17,7 @@ model              = { path = "../model" }
 providers          = { path = "../providers" }
 config             = { path = "../config" }
 capabilities-core  = { path = "../capabilities-core" }
-capability-redaction = { path = "../../capabilities/redaction" }
+redaction          = { path = "../redaction" }
 async-trait        = { workspace = true }
 futures            = { workspace = true }
 regex              = { workspace = true }
@@ -37,4 +37,5 @@ capability-memory = { path = "../../capabilities/memory" }
 capability-permission = { path = "../../capabilities/permission" }
 capability-io = { path = "../../capabilities/io" }
 capability-grounding = { path = "../../capabilities/grounding" }
+capability-redaction = { path = "../../capabilities/redaction" }
 base64 = { workspace = true }

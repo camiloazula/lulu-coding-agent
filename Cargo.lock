@@ -61,6 +61,7 @@ dependencies = [
  "model",
  "opentelemetry",
  "providers",
+ "redaction",
  "regex",
  "schemars 1.2.2",
  "serde",
@@ -766,9 +767,9 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "capabilities-core",
- "capability-redaction",
  "futures",
  "model",
+ "redaction",
  "serde_json",
  "tokio",
  "tracing",
@@ -878,10 +879,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "config",
- "futures",
- "luhn3",
- "model",
- "regex",
+ "redaction",
  "serde_json",
  "tokio",
  "tracing",
@@ -4062,6 +4060,21 @@ dependencies = [
  "time",
  "unicode-segmentation",
  "unicode-width",
+]
+
+[[package]]
+name = "redaction"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "capabilities-core",
+ "futures",
+ "luhn3",
+ "model",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

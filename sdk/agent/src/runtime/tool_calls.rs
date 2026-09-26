@@ -29,7 +29,7 @@ pub(super) fn span_payload(text: &str) -> Option<String> {
         return None;
     }
     let mut scrubbed = text.to_string();
-    capability_redaction::scrub_text(&mut scrubbed);
+    redaction::scrub_text(&mut scrubbed);
     Some(scrubbed)
 }
 

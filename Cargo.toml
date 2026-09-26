@@ -76,6 +76,7 @@ members = [
     "sdk/secure-storage",
     "sdk/telemetry",
     "sdk/tool-macro",
+    "sdk/redaction",
     "sdk/profile",
     "sdk/thinking",
     "capabilities/io",

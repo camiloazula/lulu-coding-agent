@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 model             = { path = "../../sdk/model" }
 capabilities-core = { path = "../../sdk/capabilities-core" }
-capability-redaction = { path = "../redaction" }
+redaction         = { path = "../../sdk/redaction" }
 async-trait       = { workspace = true }
 serde_json        = { workspace = true }
 tracing           = { workspace = true }

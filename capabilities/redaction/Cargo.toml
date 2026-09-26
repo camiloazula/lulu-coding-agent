@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capability-redaction"
-description = "Redacts secrets from outbound model requests and tool data at the serialization boundary."
+description = "The redaction controls: config and the tool-result hook around the redaction engine."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -13,16 +13,12 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-model             = { path = "../../sdk/model" }
+redaction         = { path = "../../sdk/redaction" }
 capabilities-core = { path = "../../sdk/capabilities-core" }
 config            = { path = "../../sdk/config" }
 async-trait       = { workspace = true }
-regex             = { workspace = true }
 serde_json        = { workspace = true }
 tracing           = { workspace = true }
-# Validator that gates the over-matching credit-card regex.
-luhn3             = "1"
 
 [dev-dependencies]
-tokio = { workspace = true }
-futures = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }

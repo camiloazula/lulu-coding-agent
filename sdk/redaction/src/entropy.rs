@@ -8,7 +8,7 @@ use super::{leak_placeholder, Kind};
 
 /// Whether the entropy pass runs. OFF by default — over a coding agent's output
 /// it false-positives on hashes/base64/UUIDs/minified code. Seeded from config
-/// at boot via [`configure_from`].
+/// at boot via [`set_options`](crate::set_options).
 pub(super) static ENTROPY_ON: AtomicBool = AtomicBool::new(false);
 
 const ENTROPY_MIN_LEN: usize = 20;
