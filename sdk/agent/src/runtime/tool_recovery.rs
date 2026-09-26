@@ -174,6 +174,112 @@ pub(super) fn looks_like_tool_call(text: &str) -> bool {
             || trimmed.contains("\"args\""))
 }
 
+/// Why a reply with no tool call counts as a stall: it announced an action it
+/// never took, or the server said it stopped to call a tool and none arrived.
+/// The run loop nudges once on any of them (see [`announces_action`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StallSignal {
+    /// The trimmed reply ends with `:`, introducing something that never came.
+    EndsWithColon,
+    /// A short last line starts with an intent ("Let me …", "I'll …").
+    IntentLine,
+    /// A run of [`STALL_BLANK_RUN`] or more blank lines inside the reply.
+    BlankRun,
+    /// The stop reason was `ToolUse`, but no tool call arrived.
+    ToolUseWithoutCall,
+}
+
+impl StallSignal {
+    /// The stable name the log and the journal record.
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::EndsWithColon => "ends_with_colon",
+            Self::IntentLine => "intent_line",
+            Self::BlankRun => "blank_run",
+            Self::ToolUseWithoutCall => "tool_use_without_call",
+        }
+    }
+
+    /// The one short nudge sent back to the model for this signal.
+    pub(super) fn nudge(self) -> &'static str {
+        match self {
+            Self::ToolUseWithoutCall => {
+                "Your last reply stopped to call a tool, but no tool call arrived, so \
+                 nothing ran. Make the tool call now."
+            }
+            _ => {
+                "Your last reply said what you would do next but made no tool call, so \
+                 nothing ran. Make the tool call now."
+            }
+        }
+    }
+}
+
+/// Blank lines in a row, between two lines of text, that mark a stall: the
+/// newlines a model writes before a tool call, with no call after them.
+pub(super) const STALL_BLANK_RUN: usize = 10;
+
+/// The longest last line, in characters, that the intent rule reads: an
+/// announcement is one short sentence, a real closing paragraph is longer.
+const INTENT_LINE_MAX_CHARS: usize = 160;
+
+/// How an announcement of the next step starts, lowercased, with a straight
+/// apostrophe.
+const INTENT_OPENERS: [&str; 4] = ["let me ", "i'll ", "i will ", "now i'll "];
+
+/// Whether a reply with no tool call announced an action it never took, and
+/// which rule saw it. Fires on any of:
+/// 1. the trimmed text ends with `:` ("… to examine:");
+/// 2. its last line is short and starts with an intent ("Let me", "I'll",
+///    "I will", "Now I'll"), unless it asks the user to "let me know";
+/// 3. a run of [`STALL_BLANK_RUN`] or more blank lines between two lines of
+///    text.
+///
+/// A list introduced by a colon ends with the list, so it never fires rule 1.
+pub(super) fn announces_action(text: &str) -> Option<StallSignal> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.ends_with(':') {
+        return Some(StallSignal::EndsWithColon);
+    }
+    if trimmed.lines().last().is_some_and(is_intent_line) {
+        return Some(StallSignal::IntentLine);
+    }
+    has_inner_blank_run(trimmed).then_some(StallSignal::BlankRun)
+}
+
+/// Rule 2: a short line that opens with an intent to act.
+fn is_intent_line(line: &str) -> bool {
+    let line = line.trim();
+    if line.chars().count() > INTENT_LINE_MAX_CHARS {
+        return false;
+    }
+    let lower = line.to_lowercase().replace('\u{2019}', "'");
+    !lower.contains("let me know")
+        && INTENT_OPENERS
+            .iter()
+            .any(|opener| lower.starts_with(opener))
+}
+
+/// Rule 3: `STALL_BLANK_RUN` or more blank lines in a row inside `trimmed`,
+/// which starts and ends with text, so every run in it sits between text.
+fn has_inner_blank_run(trimmed: &str) -> bool {
+    let mut run = 0usize;
+    for line in trimmed.lines() {
+        if line.trim().is_empty() {
+            run += 1;
+            if run >= STALL_BLANK_RUN {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
+}
+
 /// Best-effort typing of a stringy parameter value so a text-emitted call decodes
 /// against typed tool args: bool, integer, float, or (stripping surrounding
 /// quotes) the string.

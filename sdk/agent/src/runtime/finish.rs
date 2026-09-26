@@ -7,9 +7,12 @@ use model::{Message, StopReason, ToolChoice, Usage};
 
 use super::capability_set::FinishVeto;
 use super::lifecycle::{append_history_event, truncate_for_history};
-use super::tool_recovery::looks_like_tool_call;
+use super::run_state::RetryBudgets;
+use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
-use super::{AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT};
+use super::{
+    AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT, STALL_NUDGE_LIMIT,
+};
 
 /// What [`Runner::handle_terminal_text`] decided for a turn that ended with no
 /// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
@@ -45,15 +48,14 @@ where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
-    /// Handle a terminal turn that ended with NO tool calls — the four
-    /// free-text terminal-end policies, collapsed onto a small returned enum:
-    /// structured-no-call repair, malformed-tool retry, empty-turn nudge,
-    /// `before_finish` veto, then the final decode. Each retry path backfills a
-    /// placeholder and pushes its nudge before signalling
-    /// [`TerminalAction::Continue`]; the accept/error paths emit their events
-    /// and return [`TerminalAction::Finish`] or [`TerminalAction::Abort`].
-    /// PRESERVES every `history.push` and the role-alternation invariants from
-    /// the inline version.
+    /// Handle a terminal turn that ended with NO tool calls — the free-text
+    /// terminal-end policies, in order, collapsed onto a small returned enum:
+    /// structured-no-call repair, malformed-tool retry, stall nudge, empty-turn
+    /// nudge, `before_finish` veto, then the final decode. Each spends its own
+    /// counter in `budgets`. A retry path pushes its nudge (after a placeholder
+    /// where the reply may be empty) and signals [`TerminalAction::Continue`];
+    /// the accept/error paths emit their events and return
+    /// [`TerminalAction::Finish`] or [`TerminalAction::Abort`].
     #[allow(
         clippy::too_many_arguments,
         reason = "terminal-turn state threaded explicitly; run_loop is the sole caller"
@@ -68,10 +70,7 @@ where
         tx: &mpsc::Sender<RunEvent<O>>,
         use_structured: bool,
         finish_tool: &str,
-        repair_left: &mut u32,
-        malformed_tool_retries: &mut u32,
-        empty_turn_nudges: &mut u32,
-        finish_retries: &mut u32,
+        budgets: &mut RetryBudgets,
         next_tool_choice: &mut ToolChoice,
         run_id: &str,
     ) -> TerminalAction {
@@ -80,8 +79,8 @@ where
             // `_return_output`. With repair budget left, nudge it to
             // call the tool and retry; otherwise keep legacy behavior
             // (surface the error and end the turn).
-            if *repair_left > 0 {
-                *repair_left -= 1;
+            if budgets.repair_left > 0 {
+                budgets.repair_left -= 1;
                 // An empty assistant turn breaks role alternation on
                 // some providers (400). Give the just-pushed message a
                 // placeholder so the transcript replays cleanly.
@@ -110,8 +109,10 @@ where
         // re-issue a real one — rather than accepting the markup as the
         // answer. The format-agnostic backstop behind `recover_tool_call`;
         // bounded, and forces a tool call on the retry.
-        if *malformed_tool_retries < MALFORMED_TOOL_RETRY_LIMIT && looks_like_tool_call(&text) {
-            *malformed_tool_retries += 1;
+        if budgets.malformed_tool_retries < MALFORMED_TOOL_RETRY_LIMIT
+            && looks_like_tool_call(&text)
+        {
+            budgets.malformed_tool_retries += 1;
             *next_tool_choice = ToolChoice::Required;
             let available = self
                 .tools
@@ -128,11 +129,33 @@ where
             return TerminalAction::Continue;
         }
 
+        // The reply announced an action ("Let me read …:") but made no tool
+        // call, or the server said it stopped to call a tool and none
+        // arrived: keep the text, nudge once, and require a call on the
+        // retry. After one nudge the text is accepted as it is.
+        if budgets.stall_nudges < STALL_NUDGE_LIMIT {
+            let signal = if last_stop == Some(StopReason::ToolUse) {
+                Some(StallSignal::ToolUseWithoutCall)
+            } else {
+                announces_action(&text)
+            };
+            if let Some(signal) = signal {
+                budgets.stall_nudges += 1;
+                *next_tool_choice = ToolChoice::Required;
+                self.record_stall(deps, iteration_n, total_usage, run_id, signal, &text)
+                    .await;
+                // A `ToolUse` stop can carry no text at all.
+                backfill_placeholder(history);
+                history.push(Message::user(signal.nudge()));
+                return TerminalAction::Continue;
+            }
+        }
+
         // Terminal turn with nothing in it: nudge once for a real
         // answer rather than accepting an empty output that would abort
         // the workflow node downstream.
-        if text.trim().is_empty() && *empty_turn_nudges < 1 {
-            *empty_turn_nudges += 1;
+        if text.trim().is_empty() && budgets.empty_turn_nudges < 1 {
+            budgets.empty_turn_nudges += 1;
             // Force a tool call on the retry so a stalled weak model
             // acts. The provider omits the constraint if no tools are
             // advertised, so this is safe even with an empty tool set.
@@ -151,12 +174,12 @@ where
         // Capability before_finish: let a capability veto the final
         // answer and send the model back for another pass. Bounded by
         // FINISH_RETRY_LIMIT so a validator can't loop the turn forever.
-        if *finish_retries < FINISH_RETRY_LIMIT {
+        if budgets.finish_retries < FINISH_RETRY_LIMIT {
             if let Some(veto) = self
                 .run_before_finish(deps, iteration_n, total_usage, last_stop, &text, run_id)
                 .await
             {
-                *finish_retries += 1;
+                budgets.finish_retries += 1;
                 self.record_finish_veto(
                     deps,
                     iteration_n,
@@ -164,7 +187,7 @@ where
                     run_id,
                     tx,
                     &veto,
-                    *finish_retries,
+                    budgets.finish_retries,
                     "text",
                 )
                 .await;
@@ -232,8 +255,7 @@ where
         ret_id: &str,
         tc_order: &[String],
         tc_args: &std::collections::HashMap<String, String>,
-        repair_left: &mut u32,
-        finish_retries: &mut u32,
+        budgets: &mut RetryBudgets,
         run_id: &str,
     ) -> ReturnAction {
         let args_str = &tc_args[ret_id];
@@ -266,7 +288,7 @@ where
                 // Pair EVERY just-pushed ToolCall before the retry or the
                 // assistant turn carries orphaned tool_use parts (400) —
                 // mirroring the schema-repair branch below.
-                if *finish_retries < FINISH_RETRY_LIMIT {
+                if budgets.finish_retries < FINISH_RETRY_LIMIT {
                     if let Some(veto) = self
                         .run_before_finish(
                             deps,
@@ -278,7 +300,7 @@ where
                         )
                         .await
                     {
-                        *finish_retries += 1;
+                        budgets.finish_retries += 1;
                         self.record_finish_veto(
                             deps,
                             iteration_n,
@@ -286,7 +308,7 @@ where
                             run_id,
                             tx,
                             &veto,
-                            *finish_retries,
+                            budgets.finish_retries,
                             "structured",
                         )
                         .await;
@@ -315,8 +337,8 @@ where
             Err(e) => {
                 // Invalid final output. With repair budget left, feed
                 // the exact serde error back and let the model retry.
-                if *repair_left > 0 {
-                    *repair_left -= 1;
+                if budgets.repair_left > 0 {
+                    budgets.repair_left -= 1;
                     // Pair EVERY ToolCall in the just-pushed assistant
                     // turn so the transcript stays valid for the retry:
                     // the `_return_output` call carries the serde error;
@@ -399,6 +421,49 @@ where
                 &format!("{}: {reason}", veto.capability),
                 260,
             ));
+            append_history_event(&ctx, event).await;
+        }
+    }
+}
+
+impl<D, O> Runner<D, O>
+where
+    D: Clone + Send + Sync + 'static,
+    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
+{
+    /// Make a stall nudge visible: log which signal fired, and journal it as
+    /// [`history::HistoryKind::StallNudged`] with the signal and the first
+    /// line of the reply.
+    async fn record_stall(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        run_id: &str,
+        signal: StallSignal,
+        text: &str,
+    ) {
+        let opening = first_line(text);
+        tracing::info!(
+            run_id,
+            step = iteration_n,
+            signal = signal.as_str(),
+            reply = %truncate_for_history(opening, 160),
+            "reply stalled without a tool call; nudging once with a tool call required"
+        );
+        if let Some(ctx) = self.hook_ctx(deps, iteration_n, total_usage, run_id) {
+            let mut event = history::HistoryEvent::new(
+                &ctx.session_id,
+                &ctx.run_id,
+                ctx.step,
+                history::HistoryKind::StallNudged,
+            );
+            let summary = if opening.is_empty() {
+                signal.as_str().to_string()
+            } else {
+                format!("{}: {opening}", signal.as_str())
+            };
+            event.summary = Some(truncate_for_history(&summary, 260));
             append_history_event(&ctx, event).await;
         }
     }

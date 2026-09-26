@@ -11,18 +11,15 @@ use super::GATHERING_BUDGET;
 /// responsible for orchestration rather than state declaration.
 pub(super) struct RunState {
     pub(super) run_id: String,
-    pub(super) finish_retries: u32,
     pub(super) total_usage: Usage,
     pub(super) iteration: u32,
     pub(super) terminal_history_event: Option<(history::HistoryKind, String)>,
     pub(super) call_counts: HashMap<String, u32>,
     pub(super) result_seen: HashMap<u64, (String, u32)>,
-    pub(super) empty_turn_nudges: u32,
     pub(super) next_tool_choice: ToolChoice,
     pub(super) recovered_calls: u32,
     pub(super) valid_tool_names: HashSet<String>,
-    pub(super) malformed_tool_retries: u32,
-    pub(super) repair_left: u32,
+    pub(super) budgets: RetryBudgets,
     pub(super) gathering: Gathering,
     pub(super) convergence_nudged: bool,
     /// Consecutive iterations in which every tool call was refused by the
@@ -40,22 +37,19 @@ impl RunState {
     ) -> Self {
         Self {
             run_id,
-            finish_retries: 0,
             total_usage: Usage::default(),
             iteration: 0,
             terminal_history_event: None,
             call_counts: HashMap::new(),
             result_seen: HashMap::new(),
-            empty_turn_nudges: 0,
             next_tool_choice: ToolChoice::Auto,
             recovered_calls: 0,
             valid_tool_names,
-            malformed_tool_retries: 0,
-            repair_left: if use_structured {
+            budgets: RetryBudgets::new(if use_structured {
                 max_repair_attempts
             } else {
                 0
-            },
+            }),
             gathering: Gathering::default(),
             convergence_nudged: false,
             refused_streak: 0,
@@ -71,6 +65,34 @@ impl RunState {
     pub(super) fn record_usage(&mut self, usage: &Usage) {
         self.total_usage.input_tokens += usage.input_tokens;
         self.total_usage.output_tokens += usage.output_tokens;
+    }
+}
+
+/// The retry budgets of one run's terminal paths: how often a turn that ended
+/// without a real answer may be sent back to the model before the loop
+/// accepts what it has (or, for a structured run, gives up). Each counter
+/// belongs to one guard; the limits live next to the guards that read them.
+#[derive(Debug, Default)]
+pub(super) struct RetryBudgets {
+    /// Structured-output repairs left (counts down; zero on a text run).
+    pub(super) repair_left: u32,
+    /// Times a text that looked like a malformed tool call was sent back.
+    pub(super) malformed_tool_retries: u32,
+    /// Times an empty terminal turn was nudged for an answer.
+    pub(super) empty_turn_nudges: u32,
+    /// Times a `before_finish` veto sent the answer back.
+    pub(super) finish_retries: u32,
+    /// Times a reply that announced an action with no tool call was nudged.
+    pub(super) stall_nudges: u32,
+}
+
+impl RetryBudgets {
+    /// Fresh budgets for a run with `repair_left` structured repairs.
+    pub(super) fn new(repair_left: u32) -> Self {
+        Self {
+            repair_left,
+            ..Self::default()
+        }
     }
 }
 

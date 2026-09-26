@@ -364,6 +364,19 @@ Paths use the new layout from PR 1 onward.
   - live, on Nemotron: the server honours `Required` over the Anthropic
     protocol, and the incident question makes the model read files;
   - `just dogfood` passes.
+  *As built:* the budgets struct is `RetryBudgets` (`RunState::budgets`,
+  with a fifth counter, `stall_nudges`, bounded by `STALL_NUDGE_LIMIT = 1`).
+  `announces_action` returns `Option<StallSignal>` (`ends_with_colon`,
+  `intent_line`, `blank_run`; the guard adds `tool_use_without_call`) so
+  the log and the journal name the rule; a "short" last line is at most
+  160 characters, and any line containing "let me know" is excluded. No
+  `AgentEvent` changes: the kept text streams like any text before a tool
+  call. **Open (stopped here):** oMLX 0.6.4 on `localhost:8000` ignores
+  `tool_choice` `any`/`required` on both protocols (only `none` is read),
+  so `Required` is a no-op there; the nudge alone made the model call a
+  tool in 5 of 5 raw replays of the stalled incident state. Two replays of
+  the incident question through `lulu` did not stall; the model answered
+  from context without reading files.
 
 ### Phase 4. Recover from unfinished turns (#58)
 
