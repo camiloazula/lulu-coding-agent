@@ -289,3 +289,31 @@ async fn a_structured_answer_is_data_and_is_never_cleaned() {
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output(Report { body: body.into() }));
 }
+
+#[tokio::test]
+async fn leaked_blocks_that_hold_inline_code_leave_the_final_answer_whole() {
+    let raw = "Done.<thinking>I should check `foo` first</thinking>\n<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"ls `pwd`\"}}</tool_call>\nRun `make`.";
+    // The reply looks like a tool call, so the loop asks for a real one until
+    // its retries are spent and then takes the reply as the answer.
+    let turns = (0..=MALFORMED_TOOL_RETRY_LIMIT)
+        .map(|_| text_turn(raw))
+        .collect();
+    let model = ScriptedModel::new(turns);
+    let runner = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![capability_sanitizer::register()])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = runner
+        .run(CapabilityContext::detached(), "check", &[])
+        .await
+        .expect("the run ends");
+    // Both blocks go whole, inline code and all; the answer's own span stays.
+    assert_eq!(
+        result.end,
+        RunEnd::Output("Done.\n\nRun `make`.".to_string())
+    );
+}

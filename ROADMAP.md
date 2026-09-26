@@ -608,7 +608,9 @@ Paths use the new layout from PR 1 onward.
   crosses a blank line. Markup matches case-sensitively. The markup dropped is the
   kind the stream filter hides (`<tool_call>`, `<function=…>`, `<think>`
   blocks and stray tags, `[Calling tool …]`) plus `<function_calls>`,
-  `<invoke>` and chat-template tool tokens. A zero-width joiner or
+  `<invoke>` and chat-template tool tokens. Whole blocks are matched on the
+  prose with its code spans masked, so a block holding `` `foo` `` goes
+  whole, while a tag inside a span neither opens nor closes one. A zero-width joiner or
   non-joiner is kept between non-ASCII characters (emoji, Persian). No
   registration pin was needed: `after_finish` runs after every
   `before_finish`, grounding's included, whatever the order. The bad-model

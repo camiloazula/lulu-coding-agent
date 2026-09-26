@@ -137,12 +137,15 @@ impl Fence {
     }
 }
 
-/// Clean one stretch of prose: drop leftover markup, control and zero-width
-/// characters outside its inline code spans, trim each line's trailing
-/// spaces, then collapse blank runs (last, so the lines markup leaves empty
-/// collapse too).
+/// Clean one stretch of prose: drop whole markup blocks (a block may hold
+/// inline code), then leftover markup, control and zero-width characters
+/// outside its inline code spans, trim each line's trailing spaces, then
+/// collapse blank runs (last, so the lines markup leaves empty collapse too).
 fn clean_prose(prose: &str) -> (String, AnswerCleaned) {
     let mut cleaned = AnswerCleaned::default();
+    let (unblocked, blocks) = drop_markup_blocks(prose);
+    cleaned.markup = blocks;
+    let prose = unblocked.as_str();
     let mut text = String::with_capacity(prose.len());
     let mut at = 0;
     for span in code_spans(prose) {
@@ -196,7 +199,7 @@ fn clean_prose(prose: &str) -> (String, AnswerCleaned) {
 /// leftover markup, control and zero-width characters.
 fn clean_chars(piece: &str) -> (String, AnswerCleaned) {
     let mut cleaned = AnswerCleaned::default();
-    let (text, markup) = drop_markup(piece);
+    let (text, markup) = drop_stray_markup(piece);
     cleaned.markup = markup;
     let (text, escapes) = strip_escapes(&text);
     let (text, controls) = drop_controls(&text);
@@ -270,17 +273,19 @@ fn close_blank_run(lines: &mut Vec<&str>, blank_run: &mut usize, cleaned: &mut A
     *blank_run = 0;
 }
 
-/// Tool-call and reasoning markup a model wrote as plain text instead of
-/// through the tool interface: whole `<tool_call>`, `<function=…>`,
-/// `<function_calls>`, `<invoke>` and `<thinking>` blocks, stray tags of those
-/// kinds, `[Calling tool …]` markers and chat-template tool tokens such as
-/// `<|tool_call_start|>` or `[TOOL_CALLS]`. The screen already hides the same
-/// markup as it streams. Matching is case-sensitive: models write these tags
-/// in lowercase, and `Vec<Parameter>` in prose is a type, not markup.
-fn drop_markup(text: &str) -> (String, usize) {
-    static MARKUP: OnceLock<Regex> = OnceLock::new();
+/// `prose` without whole tool-call and reasoning blocks a model wrote as
+/// plain text instead of through the tool interface (`<tool_call>`,
+/// `<function=…>`, `<function_calls>`, `<invoke>`, `<thinking>`, `<think>`,
+/// `<reasoning>`), and how many went. The screen already hides the same
+/// blocks as they stream. Blocks are matched on the whole prose with its
+/// inline code spans masked: a block that holds a span still goes whole,
+/// while a tag written inside a span, such as `` `<invoke>` ``, neither opens
+/// nor closes a block. Matching is case-sensitive: models write these tags in
+/// lowercase, and `<Thinking>` in prose is not markup.
+fn drop_markup_blocks(prose: &str) -> (String, usize) {
+    static BLOCKS: OnceLock<Regex> = OnceLock::new();
     #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
-    let markup = MARKUP.get_or_init(|| {
+    let blocks = BLOCKS.get_or_init(|| {
         Regex::new(concat!(
             r"(?s)",
             r"<tool_call\b[^>]*>.*?</tool_call\s*>",
@@ -290,7 +295,41 @@ fn drop_markup(text: &str) -> (String, usize) {
             r"|<thinking\b[^>]*>.*?</thinking\s*>",
             r"|<think\b[^>]*>.*?</think\s*>",
             r"|<reasoning\b[^>]*>.*?</reasoning\s*>",
-            r"|</?\s*(?:tool_call|function_calls|function|invoke|parameter|thinking|think|reasoning)\b[^>]*>",
+        ))
+        .unwrap()
+    });
+    // A span starts and ends at a backtick, so masking it byte for byte with
+    // an ASCII letter keeps the text valid UTF-8 and every offset: a match in
+    // the masked text is the same range of `prose`.
+    let mut masked = prose.as_bytes().to_vec();
+    for span in code_spans(prose) {
+        masked[span].fill(b'x');
+    }
+    let masked = String::from_utf8_lossy(&masked);
+    let mut out = String::with_capacity(prose.len());
+    let mut at = 0;
+    let mut count = 0;
+    for block in blocks.find_iter(&masked) {
+        out.push_str(&prose[at..block.start()]);
+        at = block.end();
+        count += 1;
+    }
+    out.push_str(&prose[at..]);
+    (out, count)
+}
+
+/// Leftover tool-call and reasoning markup in a piece of prose that holds no
+/// code, once whole blocks are gone: stray tags of the kinds
+/// [`drop_markup_blocks`] drops plus `<parameter>`, `[Calling tool …]`
+/// markers and chat-template tool tokens such as `<|tool_call_start|>` or
+/// `[TOOL_CALLS]`. Matching is case-sensitive: `Vec<Parameter>` in prose is
+/// a type, not markup.
+fn drop_stray_markup(text: &str) -> (String, usize) {
+    static MARKUP: OnceLock<Regex> = OnceLock::new();
+    #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
+    let markup = MARKUP.get_or_init(|| {
+        Regex::new(concat!(
+            r"</?\s*(?:tool_call|function_calls|function|invoke|parameter|thinking|think|reasoning)\b[^>]*>",
             r"|\[Calling tool[^\]]*\]",
             r"|<\|[a-z_]*tool[a-z_]*\|>",
             r"|\[/?TOOL_(?:CALLS|RESULTS)\]",
@@ -470,6 +509,43 @@ mod tests {
         ] {
             assert_eq!(clean_answer(answer), None, "{answer:?}");
         }
+    }
+
+    #[test]
+    fn a_block_holding_inline_code_is_dropped_whole() {
+        for (answer, kept) in [
+            (
+                "Answer.<thinking>I should check `foo` first</thinking>",
+                "Answer.",
+            ),
+            (
+                "Done.\n<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"ls `pwd`\"}}</tool_call>",
+                "Done.\n",
+            ),
+            (
+                "Done.<function=bash><parameter=command>echo `date`</parameter></function>",
+                "Done.",
+            ),
+            ("A<think>`x` and `y`</think>B", "AB"),
+            ("A<reasoning>\n`a`\n\n`b`\n</reasoning>B", "AB"),
+        ] {
+            let (out, cleaned) = clean(answer);
+            assert_eq!(out, kept, "{answer:?}");
+            assert_eq!(cleaned.markup, 1, "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_tag_inside_inline_code_neither_opens_nor_closes_a_block() {
+        // The `<think>` in the span opens nothing, so the block after it is
+        // still found whole.
+        let (out, cleaned) = clean("Use `<think>` tags.<think>plan</think> Done.");
+        assert_eq!(out, "Use `<think>` tags. Done.");
+        assert_eq!(cleaned.markup, 1);
+        // A closer in a span is text: the block ends at the real closer.
+        let (out, cleaned) = clean("A<think>see `</think>` here</think>B `</think>`");
+        assert_eq!(out, "AB `</think>`");
+        assert_eq!(cleaned.markup, 1);
     }
 
     #[test]
