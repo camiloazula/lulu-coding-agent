@@ -51,7 +51,9 @@ pub use registry::{
 pub use session_state::SessionState;
 pub use slash::{SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
-pub use tool_identity::{is_shell_inspection_command, ToolIdentity, SHELL_INSPECTION_COMMANDS};
+pub use tool_identity::{
+    first_shell_command, is_shell_inspection_command, ToolIdentity, SHELL_INSPECTION_COMMANDS,
+};
 pub use tool_response::{is_error_result, ToolCode, ToolResponse};
 
 #[cfg(test)]

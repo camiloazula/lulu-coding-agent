@@ -206,12 +206,13 @@ async fn main() -> Result<std::process::ExitCode> {
 
     // Register all capability crates before building the agent. Each call
     // stores a factory; nothing is constructed until discovery runs with a
-    // config. Order defines slot fallbacks and peer hook order, and two
-    // dependencies on it are pinned by `registration`'s tests: redaction
-    // masks a tool result before grounding records it as evidence (both in
-    // `after_tool`), and `web-search-ddg` is the default `web-search` pick
-    // because it is the first candidate registered. Mandatory redaction also
-    // runs as a final request-boundary pass, independent of this list.
+    // config. Order defines slot fallbacks and peer hook order, and three
+    // dependencies on it are pinned by `registration`'s tests: the sanitizer
+    // cleans a tool result, then redaction masks it, before grounding records
+    // it as evidence (all in `after_tool`), and `web-search-ddg` is the
+    // default `web-search` pick because it is the first candidate registered.
+    // Mandatory redaction also runs as a final request-boundary pass,
+    // independent of this list.
     registration::register_capabilities(
         memory_capability.clone(),
         mcp_capability.clone(),

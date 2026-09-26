@@ -170,26 +170,38 @@ pub const SHELL_INSPECTION_COMMANDS: &[&str] = &[
 /// command only: `cat f | wc -l` counts, `cargo test | tail` does not.
 #[must_use]
 pub fn is_shell_inspection_command(command: &str) -> bool {
-    let mut tokens = command.split_whitespace();
-    let Some(mut first) = tokens.next() else {
-        return false;
-    };
-    if first == "cd" {
-        let rest: Vec<&str> = tokens.collect();
-        let Some(pos) = rest.iter().position(|t| *t == "&&" || t.ends_with(';')) else {
-            return false;
-        };
-        match rest.get(pos + 1) {
-            Some(next) => first = next,
-            None => return false,
-        }
+    first_shell_command(command)
+        .first()
+        .is_some_and(|program| SHELL_INSPECTION_COMMANDS.contains(program))
+}
+
+/// The words of `command`'s first command: its program and arguments, up to
+/// the first `|`, `&&`, `||` or `;`. A leading `cd <dir> &&` (or `cd <dir>;`)
+/// is skipped, so `cd src && nl -ba f | head` gives `["nl", "-ba", "f"]`.
+/// Empty for an empty command or a bare `cd`.
+#[must_use]
+pub fn first_shell_command(command: &str) -> Vec<&str> {
+    let mut tokens = command.split_whitespace().peekable();
+    if tokens.peek() == Some(&"cd") && !tokens.any(|t| t == "&&" || t.ends_with(';')) {
+        return Vec::new();
     }
-    SHELL_INSPECTION_COMMANDS.contains(&first)
+    let mut words = Vec::new();
+    for token in tokens {
+        if matches!(token, "|" | "&&" | "||" | ";") {
+            break;
+        }
+        if let Some(word) = token.strip_suffix(';') {
+            words.extend(Some(word).filter(|w| !w.is_empty()));
+            break;
+        }
+        words.push(token);
+    }
+    words
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_shell_inspection_command, ToolIdentity};
+    use super::{first_shell_command, is_shell_inspection_command, ToolIdentity};
 
     #[test]
     fn parses_every_canonical_name_round_trip() {
@@ -244,6 +256,26 @@ mod tests {
         assert!(!is_shell_inspection_command(
             "for d in sdk/*/; do cat $d/Cargo.toml; done"
         ));
+    }
+
+    #[test]
+    fn the_first_command_is_its_words_up_to_a_separator() {
+        assert_eq!(
+            first_shell_command("cd src && nl -ba f | head"),
+            ["nl", "-ba", "f"]
+        );
+        assert_eq!(
+            first_shell_command("git show HEAD:f"),
+            ["git", "show", "HEAD:f"]
+        );
+        assert_eq!(
+            first_shell_command("cd src; sed -n 1,5p f; ls"),
+            ["sed", "-n", "1,5p", "f"]
+        );
+        assert_eq!(first_shell_command("make && cargo test"), ["make"]);
+        assert_eq!(first_shell_command("a || b"), ["a"]);
+        assert!(first_shell_command("cd src").is_empty());
+        assert!(first_shell_command("   ").is_empty());
     }
 
     #[test]

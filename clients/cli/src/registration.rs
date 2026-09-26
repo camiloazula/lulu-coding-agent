@@ -3,12 +3,16 @@
 //! Registration order is behaviour: it is the order the dispatcher runs the
 //! ordered hooks in (`before_request` and `after_tool` are pipelines over one
 //! working copy), and a slot with no configured pick falls back to its first
-//! registered candidate. Two dependencies on it are pinned by this module's
+//! registered candidate. Three dependencies on it are pinned by this module's
 //! tests:
 //!
 //! - `redaction` before `grounding`: redaction masks secrets in a tool result
 //!   in `after_tool`, and grounding records that result as evidence in the
 //!   same pipeline, so it must only ever see the masked copy.
+//! - `sanitizer` before both: it cleans noisy tool output in `after_tool`, so
+//!   redaction scrubs the cleaned text (a colour code inside a secret hides it
+//!   from every rule until it is stripped), and grounding records what the
+//!   model is shown.
 //! - `web-search-ddg` first among the `web-search` candidates: it is the
 //!   default search backend only because it is registered first, and it is
 //!   the one that works with no API key (offline-first).
@@ -31,6 +35,7 @@ pub(crate) const REGISTRATION_ORDER: &[&str] = &[
     "code",
     "permission",
     "compaction",
+    "sanitizer",
     "redaction",
     "workspace-context",
     "memory",
@@ -80,6 +85,8 @@ fn capability_factories(
         Box::new(|_cfg| capability_code::register()),
         Box::new(|_cfg| capability_permission::register()),
         Box::new(|_cfg| capability_compaction::register()),
+        // Before redaction and grounding: see the module docs.
+        Box::new(|_cfg| capability_sanitizer::register()),
         // Before grounding: see the module docs.
         Box::new(|_cfg| capability_redaction::register()),
         Box::new(|_cfg| capability_workspace_context::register()),
@@ -153,6 +160,23 @@ mod tests {
             position("redaction") < position("grounding"),
             "redaction must be registered before grounding, so grounding's \
              after_tool records tool results only after secrets are masked"
+        );
+    }
+
+    /// The sanitizer cleans a tool result in `after_tool`; redaction must scrub
+    /// the cleaned text (stripping a colour code can join a secret back
+    /// together), and grounding must record the text the model is shown.
+    #[test]
+    fn sanitizer_runs_before_redaction_and_grounding() {
+        assert!(
+            position("sanitizer") < position("redaction"),
+            "sanitizer must be registered before redaction, so redaction's \
+             after_tool scrubs the cleaned tool result"
+        );
+        assert!(
+            position("sanitizer") < position("grounding"),
+            "sanitizer must be registered before grounding, so grounding's \
+             after_tool records the tool result the model is shown"
         );
     }
 

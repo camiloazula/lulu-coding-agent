@@ -54,6 +54,7 @@ dependencies = [
  "capability-memory",
  "capability-permission",
  "capability-redaction",
+ "capability-sanitizer",
  "config",
  "futures",
  "model",
@@ -810,6 +811,7 @@ dependencies = [
  "tokio",
  "tool-macro",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -872,6 +874,19 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "capability-sanitizer"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "capabilities-core",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2800,6 +2815,7 @@ dependencies = [
  "capability-memory",
  "capability-permission",
  "capability-redaction",
+ "capability-sanitizer",
  "capability-skills",
  "capability-tool-search",
  "capability-vision",

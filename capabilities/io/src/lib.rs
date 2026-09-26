@@ -25,6 +25,7 @@ mod format;
 mod response;
 mod search;
 mod state;
+mod test_output;
 mod tools;
 
 // Public library surface for the sibling `capability-code` crate: the

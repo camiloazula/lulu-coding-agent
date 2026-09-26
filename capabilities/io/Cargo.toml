@@ -42,3 +42,5 @@ nix = { workspace = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 tempfile = "3"
+# Captures the folded-tests log line in tests.
+tracing-subscriber = { workspace = true }

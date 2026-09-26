@@ -82,6 +82,7 @@ members = [
     "capabilities/memory",
     "capabilities/sessions",
     "capabilities/redaction",
+    "capabilities/sanitizer",
     "capabilities/grounding",
     "capabilities/compaction",
     "capabilities/workspace-context",

@@ -1,6 +1,6 @@
 //! The `bash` tool implementation. Runs a shell command and returns the exit
-//! code, the output (clamped head-and-tail when long), and the key error lines
-//! for the model. The schema and wiring live with the `#[tool] bash` method in
+//! code, the output (a test run's passing tests folded into counts, then
+//! clamped head-and-tail when long), and the key error lines for the model. The schema and wiring live with the `#[tool] bash` method in
 //! `lib.rs`.
 
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use capabilities_core::{is_shell_inspection_command, CapabilityContext};
 use crate::format::{clamp_chars_with_hint, extract_key_lines, MAX_EXCERPT_CHARS};
 use crate::response::{BashData, ToolResponse};
 use crate::state::{Inner, SandboxError};
+use crate::test_output::fold_passing_tests;
 
 /// Timeout applied when the model passes none.
 pub(crate) const DEFAULT_BASH_TIMEOUT_SECS: u32 = 30;
@@ -49,15 +50,16 @@ pub(crate) async fn run_bash(
         }
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
     };
-    let combined = if output.stderr.is_empty() {
+    let raw = if output.stderr.is_empty() {
         output.stdout.clone()
     } else {
         format!("{}\n[stderr]\n{}", output.stdout, output.stderr)
     };
+    let exit_code = output.exit_code;
+    let combined = fold_tests(&command, exit_code, &raw).unwrap_or_else(|| raw.clone());
     let key_lines = extract_key_lines(&combined, 10);
     let (clamped, truncated) = clamp_output(&combined);
     let first_line = combined.trim().lines().next().unwrap_or("").to_string();
-    let exit_code = output.exit_code;
     let summary = if first_line.is_empty() {
         format!("exit={exit_code}")
     } else {
@@ -83,6 +85,18 @@ pub(crate) async fn run_bash(
             data,
         )
     }
+}
+
+/// Fold a test run's passing tests into counts (see [`crate::test_output`])
+/// and log how many were folded. `None` leaves the output as it is.
+fn fold_tests(command: &str, exit_code: i32, output: &str) -> Option<String> {
+    let folded = fold_passing_tests(command, exit_code, output)?;
+    tracing::info!(
+        passing_tests = folded.passing,
+        exit = exit_code,
+        "folded passing tests in bash output"
+    );
+    Some(folded.text)
 }
 
 /// Clamp the combined output to the excerpt budget, keeping its head and tail.
@@ -112,6 +126,14 @@ pub(crate) fn inspection_hint(command: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fmt::Debug;
+    use std::sync::{Mutex, PoisonError};
+
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::layer::{Context, SubscriberExt};
+    use tracing_subscriber::Layer;
+
     use super::*;
 
     #[test]
@@ -162,5 +184,67 @@ mod tests {
         assert!(inspection_hint("cd crates && ls").is_some());
         assert!(inspection_hint("cargo test").is_none());
         assert!(inspection_hint("just verify").is_none());
+    }
+
+    /// The fields of every event logged while `f` runs, and what it returned.
+    fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<BTreeMap<String, String>>) {
+        let captured = Captured::default();
+        let out = tracing::subscriber::with_default(
+            tracing_subscriber::registry().with(captured.clone()),
+            f,
+        );
+        let events = captured
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        (out, events)
+    }
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<BTreeMap<String, String>>>>);
+
+    struct Collect<'a>(&'a mut BTreeMap<String, String>);
+
+    impl Visit for Collect<'_> {
+        fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+            self.0
+                .insert(field.name().to_string(), format!("{value:?}"));
+        }
+    }
+
+    impl<S: tracing::Subscriber> Layer<S> for Captured {
+        fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
+            let mut fields = BTreeMap::new();
+            event.record(&mut Collect(&mut fields));
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(fields);
+        }
+    }
+
+    #[test]
+    fn folding_passing_tests_is_logged_with_the_count() {
+        let run = "\
+running 3 tests
+test a ... ok
+test b ... FAILED
+test c ... ok
+
+test result: FAILED. 2 passed; 1 failed
+";
+        let (folded, events) = logged(|| fold_tests("cargo test", 101, run));
+        assert!(folded.is_some());
+        assert_eq!(events.len(), 1, "{events:?}");
+        let event = &events[0];
+        assert_eq!(event["message"], "folded passing tests in bash output");
+        assert_eq!(event["passing_tests"], "2");
+        assert_eq!(event["exit"], "101");
+
+        // A command that runs no tests is left alone, and nothing is logged.
+        let (folded, events) = logged(|| fold_tests("cat notes.txt", 0, run));
+        assert!(folded.is_none());
+        assert!(events.is_empty(), "{events:?}");
     }
 }

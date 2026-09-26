@@ -38,4 +38,5 @@ capability-permission = { path = "../../capabilities/permission" }
 capability-io = { path = "../../capabilities/io" }
 capability-grounding = { path = "../../capabilities/grounding" }
 capability-redaction = { path = "../../capabilities/redaction" }
+capability-sanitizer = { path = "../../capabilities/sanitizer" }
 base64 = { workspace = true }

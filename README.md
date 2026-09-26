@@ -78,6 +78,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `io-local` | Reads, writes, edits files, runs shell commands and searches text. | Workspace-aware local IO slot. |
 | `code` | Builds repo maps, performs AST search and detects languages. | Structural code understanding on top of local files. |
 | `grounding` | Tracks tool observations and rejects unverified final claims. | Prevents "I did X" answers when X was not observed. |
+| `sanitizer` | Strips colour codes, collapses progress bars and folds repeated lines in tool output before the model sees it; `bash` also folds a test run's passing tests into a count. | Never touches file text (`read`, edits, searches, `cat`) or tool call arguments. |
 | `redaction` | Scrubs common secrets from tool results and model-bound requests. | Mandatory serialization-boundary pass. |
 | `workspace-context` | Injects the date, working directory, git branch, project languages and the session profile's project guide into each request. | Rebuilt every request, so the values stay current. |
 | `memory` | Owns each session: its id, its saved transcript, and its workspace files (spills, artifacts, events journal). Recalls spilled outputs and task state on every request and offers `history_lookup`. | Mandatory. Deleting a session removes its transcript and its workspace directory. |

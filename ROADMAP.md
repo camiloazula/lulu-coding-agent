@@ -551,7 +551,7 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 6. Sanitizer (#59)
 
-- [ ] **PR 11. Clean tool output going into the model.** (M)
+- [x] **PR 11. Clean tool output going into the model.** (M)
   - **Decide first** where bash clean-up lives, and write it as an *As built*
     note. The default is a split: `capability-io` handles what only it knows
     (test-runner detection, using the command and exit code), and a new
@@ -565,6 +565,22 @@ Paths use the new layout from PR 1 onward.
     grounding in `clients/cli/src/registration.rs`.
   - Log every clean-up with a count.
   *Accept:* the input-half tests from #59, plus the order pin.
+  *As built:* the default split. `capability-io`'s `bash` folds a test run's
+  passing tests into counts: only when the command runs a test suite, and on
+  a failed run only when a failing test is visible (otherwise the output
+  stays whole). The new `capabilities/sanitizer` (`capability-sanitizer`, an
+  open capability, so `/capabilities` can switch it off) strips escape
+  sequences, collapses carriage-return redraws and folds runs of 3 or more
+  identical lines in every tool's result, a JSON envelope string by string.
+  Besides `read`, it skips every result that carries file text: `write`,
+  `edit`, `text_search`, `ast_search`, and a `bash` command whose first
+  program prints file text: an inspection command such as `cat`, a
+  sanitizer-local list (`sed`, `awk`, `nl`, `diff`, …), or `git`
+  `show`/`diff`/`blame`/`cat-file`/`log -p`. It is registered before `redaction`, not only before
+  `grounding`: stripping a colour code can join a split secret, so redaction
+  must scrub the cleaned text (`runtime/tests/sanitizer.rs` shows the
+  counterfactual). Each clean-up is logged at `info` with its counts.
+  `docs/crates-tree.html` gains the node, and its stale crate count is fixed.
 
 - [ ] **PR 12. Clean the model's final answer.** (S)
   - Runs on the final text after `before_finish` and after PR 6's stall
