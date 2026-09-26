@@ -146,6 +146,9 @@ pub(super) async fn r11_feedback(
         scanned.push((e.path.as_str(), content, head, tail, observed));
     }
     for span in &spans {
+        if names_workspace_path(span, read_norm, workspace).await {
+            continue;
+        }
         // A span visible in ANY spill excerpt is legitimate even if the same
         // text also happens to occur in another spill's unseen middle.
         if scanned.iter().any(|(_, _, head, tail, observed)| {
@@ -168,6 +171,47 @@ pub(super) async fn r11_feedback(
         }
     }
     None
+}
+
+/// A span that names a path in the workspace (one read this turn, or one on
+/// disk) is a name, not a quote. The model can know it from a listing, a read,
+/// or the project guide, so finding it in a spill's unseen middle proves
+/// nothing: a repo map lists every file. Only whitespace-free spans qualify, so
+/// prose never takes this exit; a trailing `:line` / `:line:col` and a
+/// trailing `/` are ignored. A path outside the workspace never qualifies.
+async fn names_workspace_path(
+    span: &str,
+    read_norm: &std::collections::HashSet<String>,
+    workspace: &Path,
+) -> bool {
+    if span.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let path = strip_line_suffix(span).trim_end_matches('/');
+    if path.is_empty() {
+        return false;
+    }
+    let normalized = norm_at(path, workspace);
+    if !Path::new(&normalized).starts_with(workspace) {
+        return false;
+    }
+    read_norm.contains(&normalized) || tokio::fs::try_exists(&normalized).await.unwrap_or(false)
+}
+
+/// `path:12` and `path:12:5` → `path`; anything else is returned unchanged.
+fn strip_line_suffix(span: &str) -> &str {
+    let mut rest = span;
+    for _ in 0..2 {
+        match rest.rsplit_once(':') {
+            Some((head, number))
+                if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                rest = head;
+            }
+            _ => break,
+        }
+    }
+    rest
 }
 
 /// Lexically resolve `path` to an absolute, `.`/`..`-folded string against the

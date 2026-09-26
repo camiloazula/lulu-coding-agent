@@ -402,3 +402,109 @@ async fn r11b_abstains_on_unmatched_quotes_and_no_manifest() {
     .await
     .is_none());
 }
+
+/// A repo_map-shaped spill: the unseen middle lists `path` as a `"file":`
+/// entry, the way the session that found this bug did.
+fn repo_map_spill(path: &str) -> (tempfile::TempDir, String) {
+    let content = format!(
+        "{}\n    {{\n        \"file\": \"{path}\",\n        \"language\": \"rust\"\n    }},\n{}",
+        "h".repeat(100),
+        "t".repeat(50)
+    );
+    spill_workspace(&content, 100, 50)
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_workspace_path_listed_in_the_unseen_middle() {
+    let path = "crates/capabilities-core/src/session_state.rs";
+    let (ws, _rel) = repo_map_spill(path);
+    std::fs::create_dir_all(ws.path().join("crates/capabilities-core/src")).unwrap();
+    std::fs::write(ws.path().join(path), "pub struct SessionState;\n").unwrap();
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let out = format!("Capability state lives in `{path}`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_none(),
+        "a path that exists in the workspace is a name, not a quote"
+    );
+}
+
+#[tokio::test]
+async fn r11b_accepts_a_read_path_with_a_line_suffix() {
+    let path = "crates/capabilities-core/src/session_state.rs";
+    let (ws, _rel) = repo_map_spill(path);
+    let reads = [norm_at(path, ws.path())].into_iter().collect();
+    let baseline = std::collections::HashSet::new();
+    let out = format!("See `{path}:42` and `{path}:42:7`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_none(),
+        "a path read this turn is known, whatever its line suffix"
+    );
+}
+
+#[tokio::test]
+async fn r11b_still_bounces_a_path_that_does_not_exist() {
+    let path = "crates/made-up-crate/src/never_listed_anywhere.rs";
+    let (ws, _rel) = repo_map_spill(path);
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let out = format!("It is defined in `{path}`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_some(),
+        "a path known only from the unseen middle is still a reconstruction"
+    );
+}
+
+#[tokio::test]
+async fn r11b_does_not_treat_a_path_outside_the_workspace_as_a_name() {
+    // The file exists, but outside the workspace: it is not the workspace's
+    // to vouch for, so the quote is still checked.
+    let outside = tempfile::TempDir::new().unwrap();
+    let file = outside.path().join("some_file_outside_the_workspace.rs");
+    std::fs::write(&file, "fn main() {}\n").unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let (ws, _rel) = repo_map_spill(&path);
+    let baseline = std::collections::HashSet::new();
+    let reads = std::collections::HashSet::new();
+    let out = format!("It lives in `{path}`.");
+    assert!(
+        r11_feedback(
+            &out,
+            &baseline,
+            &reads,
+            &no_read_evidence(),
+            "run-r11",
+            ws.path(),
+        )
+        .await
+        .is_some(),
+        "only workspace paths are exempt"
+    );
+}
