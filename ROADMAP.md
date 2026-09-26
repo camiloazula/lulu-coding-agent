@@ -1,440 +1,440 @@
-# Architecture roadmap
+# Roadmap
 
-Agreed 2026-09-24 after a review of the crate structure, the capability
-lifecycle, session ownership, and a comparison with Pydantic AI v2. This file
-is a plan, not a description of the code; `GUIDELINES.md` remains the
-authority for how the code works today. Update the status boxes as PRs land,
-and delete a section once its acceptance test is part of CI.
+Agreed 2026-09-26 after a review of reliability (a stalled turn on the local
+model), per-session settings, and the path to an SDK. This file is a plan, not
+a description of the code; `GUIDELINES.md` remains the authority for how the
+code works today. It is written to be worked through top to bottom: take the
+first unchecked PR, do it, tick it, repeat.
 
-The interactive crate map that motivated this plan is `docs/crates-tree.html`
-(three views: Cargo dependencies, runtime channels, one turn step by step).
+It replaces the architecture roadmap agreed on 2026-09-24, which was finished
+on 2026-09-26 (roadmap PRs #2–#16 and the review follow-ups #33–#37); that
+text is in git history.
 
-## The goal, as tests
+Issues: #3 (SDK and layout), #38 (stalls), #58 (recovery), #59 (sanitizer),
+#60 (per-session settings). Each issue holds the long-form reasoning and the
+evidence; this file holds the order and the acceptance checks.
 
-The target is not a rating but seven checks that can be run or observed.
+## The goal, as checks
 
-1. **Third frontend.** A new client (for example a web UI over server-sent
-   events) is written against the `agent` crate alone. It never imports
-   `engine`.
-2. **New capability.** A capability with tools, hooks, per-session state, and
-   persistence adds code in its own crate plus one registration line in
-   `crates/cli/src/registration.rs`. Nothing else changes, except that a
-   capability with a live control (a mode, a level, a profile) also gets its
-   panel or setting in the frontends that expose it.
-3. **Model swap.** Changing provider or model touches nothing above
-   `providers`. A scripted bad-model suite (repeated calls, text-shaped tool
-   calls, whitespace-varied arguments, fabricated counts) passes in CI.
-4. **Session.** One owner. Deleting a session removes its transcript and
-   workspace state, and a frontend cannot resurrect the session it is using;
-   logs are not per-session and are bounded by `logger.retention_days`. Any
-   host can resume a session by ID with no in-process state.
-5. **Ordering.** The order in which capabilities receive each hook is written
-   on the `Capability` trait and pinned by a test. Where registration order
-   still matters (redaction before grounding in `after_tool`, the default
-   pick of a slot), the dependency is pinned by a test in
-   `crates/cli/src/registration.rs`.
-6. **Naming.** Every crate description is one true sentence, and a newcomer
-   can place each crate on the map (`docs/crates-tree.html`) from its name and
-   description. Names are kept even where they undersell a crate (`sessions`
-   is memory's file backend, `secure-storage` is private files).
-7. **Dogfood.** Lulu, running the local 3B-active model on this repository,
-   answers "which crates keep a long conversation within the model's context
-   window" correctly, naming the context budget in `capabilities-core` and
-   the compaction capability. (Reworded from "what is the crate for memory
-   management", which since PR 4 is rightly answered `capability-memory`.)
+When the roadmap is done, each of these can be run or observed.
+
+1. **Layout.** The workspace has three root folders: `clients/`, `sdk/`,
+   `capabilities/`. A test fails the build if a crate breaks the folder
+   rules, or if anything in `sdk/` implements `Capability`.
+2. **No fake answers.** A reply that promises an action but makes no tool
+   call is never accepted as the answer. The bad-model suite pins every
+   form of it.
+3. **Recovery.** A turn that didn't finish is marked incomplete, and the next
+   message resumes it, whatever its words.
+4. **Per-session settings.** Two sessions in one process keep their own
+   permission mode, effort and profile. A change mid-turn applies to the next
+   tool call or model request.
+5. **Clean context.** Noisy tool output (colour codes, progress bars, passing
+   tests, repeated lines) is folded before it reaches the model; anything
+   that must match exactly is untouched.
+6. **SDK.** A small example agent builds from a `lulu-sdk` git tag alone.
+7. **Dogfood.** `just dogfood` still passes on the local 3B-active model,
+   and the #38 incident question no longer stalls it.
 
 ## Ground rules
 
-- `main` is PR-only. One PR per row below, each leaving `just verify` green
-  and the coverage floor intact.
-- Phases run in order. Phase 4 (merging engine into agent) is deliberately
-  last: done earlier it would move the leaks inside one crate where they
-  hide. Done after phases 1 to 3 it is mechanical renaming.
-- Prefer harness mechanisms (guards, result shapes, injected context) over
-  prompt wording. The target model ignores prompt rules; it cannot ignore
-  structure.
+**Workflow**
+- `main` is PR-only. One PR per row below, in order. Branch from an
+  up-to-date `main`, named `<type>/<short-name>` (`feat/`, `fix/`,
+  `refactor/`, `test/`, `docs/`, `chore/`).
+- The PR title is a conventional commit naming its issue, for example
+  `refactor: move crates into clients/sdk/capabilities (#3)`. The body says
+  `Part of #N`, or `Closes #N` on the last PR of that issue.
+- **Claude merges its own PRs**, as a squash merge, once every gate passes
+  and an independent reviewer approves (see "How the roadmap runs"). Camilo
+  reviews merged work afterwards.
+- After merging: tick the box here, add an *As built* note wherever the
+  result differs from the plan, and comment on the issue. Commit this file's
+  update on the next PR's branch, or as a small `docs:` PR at the end of a
+  phase.
 
-## Findings this plan answers
+**Gates.** GitHub CI doesn't run while the repo is private (see "Verify
+locally" in `GUIDELINES.md`). Every gate runs locally, and its result goes in
+the PR body:
+- `just verify`: must pass before every push.
+- `just deny`, `just coverage` (floor 70%, never lowered), `just msrv`.
+- **Known flaky test, until PR 4 lands:**
+  `status_permission_label_reads_live_capability_state` can fail in a full
+  run because tests share the global permission mode. If it's the only
+  failure, rerun `just test` once. A second failure, or any other failing
+  test, is real.
+- `just debt` must not go up. Record the count before starting the PR and
+  compare after; new `unwrap`/`expect` warnings in production code are
+  fixed, not deferred.
+- `just dogfood`, on PRs that touch the run loop, prompts or guards, and the
+  live checks in PRs 5, 6 and 8. They need the local model server on
+  `localhost:8000`, which Camilo keeps running; if it isn't reachable, stop
+  and say so rather than skipping the check.
 
-Each is verified against the code as of 2026-09-24. File references point
-at the code that exhibits the finding.
+**Code rules**
+- **Rust only.** No Python, bash or JS; checks and tools are Rust tests or
+  binaries.
+- **Guards are structural, not prompt wording.** Every new weak-model guard
+  gets a case in `runtime/tests/bad_model.rs`.
+- **Every frontend shows a turn the same way.** A new or changed
+  `AgentEvent` lands in the TUI, ACP and one-shot in the same PR, with a test
+  in each (`events/agent_events.rs`, `acp/src/protocol_tests.rs`, the
+  one-shot tests in `cli/src/main.rs`).
+- **When a rule changes, `GUIDELINES.md` changes in the same PR.** The
+  known ones are listed on each PR below.
 
-- **Hook dispatch is scattered.** Eleven `for cap in capabilities` loops in
-  `crates/agent/src/runtime/` (turn_start, request_cycle, context x2,
-  tool_gate x3, tool_result, lifecycle x2) plus three in `bundle.rs`, plus
-  the engine's own fan-out. Each loop carries its own policy: gates
-  short-circuit on first deny, `before_request` is an ordered pipeline,
-  `after_turn` runs in registration order (not reverse), `reset_session` and
-  `shutdown` fan out concurrently. None of this is written down.
-  `CapabilitySet` (`runtime.rs:265`) is a bare type alias.
-- **The engine speaks the `Capability` trait directly.** `reset_session` and
-  `shutdown` fan-out (`crates/engine/src/engine.rs:234`, `:270`), slash
-  routing (`engine/slash.rs:182`), and a `capability-thinking` import for one
-  `/status` row (`status_report.rs:10`). The cli also calls `shutdown` on
-  browser and mcp directly (`crates/cli/src/main.rs:664`).
-- **A session has no owner.** Transcript in `~/.lulu/sessions/<id>.json`
-  (crate `sessions`); spills, artifacts, and the events journal in
-  `<workspace>/.lulu/sessions/<id>/` (laid out by `capabilities-core::spill`
-  and `::history`); cross-turn history and `SessionState` held in the engine;
-  recall injected by `capability-session-context`. Delete removes only the
-  transcript.
-- **`capability-session-context` is misnamed.** Five of its seven injected
-  blocks (date, cwd, git branch, languages, project guide) are workspace
-  facts. Only spills and task state are session facts.
-- **Approvals are in-process.** The permission gate awaits a oneshot parked
-  in `crates/engine/src/approval.rs`. A run cannot be resumed by a client
-  that is not co-located.
-- **The project guide never reaches the model.** Session-context injects
-  `CLAUDE.md` or `AGENTS.md`, both of which are pointers to `GUIDELINES.md`,
-  and the guide cap is 4 KB (`capability-session-context/src/context.rs:11`)
-  while the guidelines are about 8 KB.
-- **Stale descriptions.** `engine`'s Cargo description says "between the TUI
-  and agent runtime"; it also serves `acp` and owns sessions, approvals, and
-  control operations.
-- **One flaky test.** `acp::protocol_tests::a_saved_session_is_listed_and_reopens_with_its_transcript`
-  failed once in a full run and passed on rerun and in isolation.
+**Decisions already made.** Don't reopen these:
+
+| Decision | Where |
+|---|---|
+| `bypass` stays in the Shift+Tab cycle (`default → auto → bypass`); it is not opt-in | #60 |
+| Changing a setting during a session applies to that session only; saving a new default is a separate action | #60 |
+| A resumed session starts at the configured default | #60 |
+| Distribution is a git tag, not crates.io | #3 |
+| Package names stay the same; only the folder paths change | #3 |
+| `profile` and `thinking` stop being capabilities and become SDK-owned settings | #3, #60 |
+| The model is not a per-session setting (out of scope) | #60 |
+| Claude merges its own PRs when every gate passes and the reviewer approves | this file |
+| One workflow run per phase; live checks run against Camilo's local server | this file |
+
+**Stop and ask Camilo when:**
+- a decision isn't covered in this file;
+- PR 5's investigation shows the cause of the missing tool call is in the
+  model server, not in Lulu;
+- the repo needs to be made public (PR 17);
+- the plan and the code disagree in a way that changes behaviour users see;
+- a gate can only be made green by lowering a bar: the coverage floor, a
+  lint, the `debt` count, or deleting or weakening a test;
+- the reviewer and the implementer still disagree after two rounds;
+- the local model server is unreachable when a live check or `dogfood` is due.
+
+Stopping means: leave the branch and any open PR as they are, write what
+happened and what is needed on the issue, and end the run. The next run
+resumes from the first unchecked PR.
+
+## How the roadmap runs
+
+Each phase is one workflow run, started by Camilo ("run phase N of
+ROADMAP.md"). A run takes the phase's unchecked PRs in order, one at a time.
+
+For each PR:
+
+| Step | Who | What |
+|---|---|---|
+| 1 | Implementer (a fresh agent in its own git worktree) | Reads `ROADMAP.md`, `GUIDELINES.md`, its PR's row and its issue, and nothing from earlier PRs beyond what's merged on `main`. Records `just debt`. Builds the PR with its tests. |
+| 2 | Implementer | Runs every gate for the PR and fixes failures until all pass. |
+| 3 | Reviewer (a separate fresh agent) | Reviews the diff against `GUIDELINES.md` and the PR's *Accept* line: correctness, conventions, tests that really check the behaviour, no bar lowered. Approves or lists findings. |
+| 4 | Implementer | Fixes the findings, reruns the gates, goes back to step 3. At most two rounds, then stop and ask. |
+| 5 | Run | Opens the PR with the gate results, squash-merges it, ticks the box, adds *As built* notes, comments on the issue. |
+
+Context rules:
+- **Each agent starts fresh.** State between PRs lives only in `main`, this
+  file, and the issues, never in a conversation.
+- **The run keeps only summaries** of each PR: its number, gate results and
+  *As built* notes.
+- **Agents search with search tools** and read only the files they need.
+
+A run that stops can be resumed; finished PRs aren't redone.
 
 ## Phases and PRs
 
-Size: S under a day, M a few days, L about a week, each including tests.
+Size: S is under a day, M a few days, L about a week, each including tests.
+Paths use the new layout from PR 1 onward.
 
-### Phase 1. One seam for capabilities
+### Phase 1. Layout and dependency rules (#3, phases 0–1)
 
-- [x] **PR 1. Capability dispatcher.** (M)
-  Turn `CapabilitySet` into a struct in `crates/agent/src/runtime/` with one
-  method per hook and the policy written into each: `before_request` ordered
-  pipeline; `gate` three phases, first deny wins, no opinion on a writable
-  tool is a deny; `after_tool`, `before_finish`, `before_turn` ordered;
-  `after_turn` reverse order, panic-isolated, exactly once; `reset_session`
-  and `shutdown` concurrent with the per-capability timeout that currently
-  lives in the engine; `slash` verb lookup to one target. Remove the raw
-  slice accessor so no new loop can appear. Document the ordering on the
-  trait in `capabilities-core`.
-  *Accept:* the eleven runtime loops are gone; a test builds two capabilities
-  that both edit the request and asserts the order; a test asserts
-  `after_turn` reverse order. Check 5 passes.
+- [ ] **PR 1. Move crates into `clients/`, `sdk/`, `capabilities/`.** (M)
+  A pure move with `git mv`; no Rust logic changes. Folder names drop the
+  `capability-` prefix; package names stay the same.
 
-- [x] **PR 2. Lifecycle behind the bundle.** (M)
-  `AgentBundle` exposes `reset_session`, `shutdown`, `slash_commands`,
-  `handle_slash`, and `status_rows` (a new hook with a default; the thinking
-  capability contributes its effort row). The engine calls those and nothing
-  else. Delete the engine's `capability-thinking` import and the cli's
-  second `shutdown` path. Update `GUIDELINES.md` where it says the engine
-  cancels a timed-out hook (it becomes the bundle).
-  *Accept:* `crates/engine/Cargo.toml` lists no `capability-*` dependency;
-  `cargo metadata` shows `engine -> agent, capabilities-core (value types
-  only), config, model, sessions`.
-  *As built:* the cli's second shutdown path was kept on purpose and moved
-  onto the dispatcher (`agent::CapabilitySet::from(..).shutdown`): the
-  browser and MCP panel handles are live even when those capabilities are
-  disabled and absent from the bundle, so the bundle alone cannot tear them
-  down. The shutdown hooks are idempotent.
+  | New path | Package |
+  |---|---|
+  | `clients/cli`, `clients/acp` | `lulu`, `acp` |
+  | `sdk/agent`, `sdk/model`, `sdk/providers`, `sdk/capabilities-core`, `sdk/config`, `sdk/secure-storage`, `sdk/telemetry`, `sdk/tool-macro` | same names |
+  | `sdk/profile`, `sdk/thinking` | `capability-profile`, `capability-thinking` (not real capabilities; turned into settings in PRs 9–10) |
+  | `capabilities/<name>` | `capability-<name>`, for io, permission, memory, redaction, grounding, compaction, workspace-context, skills, code, browser, mcp, tool-search, vision, web-fetch, web-search-ddg, web-search-exa, web-search-tavily |
+  | `capabilities/sessions`, `capabilities/web-search-core` | `sessions`, `web-search-core` |
 
-### Phase 2. Memory owns the session
+  Update:
+  - the workspace `members` and `default-members = ["clients/cli"]`;
+  - every `path =` dependency, and `examples/http-host`;
+  - `justfile`, `.github/workflows/*`, the coverage config;
+  - `GUIDELINES.md`, `CLAUDE.md`, `AGENTS.md`, `README.md`,
+    `CONTRIBUTING.md`, `docs/crates-tree.html`;
+  - path strings in tests and fixtures;
+  - the "roadmap check 7" wording in `justfile` and `clients/cli/tests/dogfood.rs`,
+    which becomes "the dogfood gate" because the old roadmap is gone.
 
-- [x] **PR 3. Rename to workspace-context.** (S)
-  `capability-session-context` becomes `capability-workspace-context` and
-  keeps date, cwd, branch, languages, and guide. The spill manifest and task
-  state blocks move out (into PR 4). Update the crate description and
-  `GUIDELINES.md`. The `history_lookup` tool read the same session journal,
-  so it was removed with the two blocks; PR 4 rebuilds all three in memory.
-  *Accept:* the crate has no reference to session IDs or spill paths.
+  *Accept:* `git grep -n 'crates/'` shows only history (`CHANGELOG.md`);
+  `cargo metadata` lists the same packages as before; the diff contains no
+  Rust changes other than path strings; every gate passes.
 
-- [x] **PR 4. `capability-memory`.** (L)
-  A mandatory-kind capability with a selectable backend that owns: session
-  identity (minting and reservation, moved from `sessions`); the transcript
-  store (`sessions` becomes the file backend behind it); the on-disk layout
-  for both roots (spill, artifacts, events journal take their paths from
-  memory's resource, not from constants in `capabilities-core`); recall
-  injection of spills and task state in `before_request`; persistence in
-  `after_turn`; new-episode handling in `reset_session`. Frontends list,
-  load, and delete through the bundle. Delete removes both roots. The engine
-  loses `session_store`, `session_reservation`, and the save-after-turn
-  code; it keeps only the in-flight turn.
-  *Accept:* check 4 passes; `grep -rn "sessions::" crates/cli crates/acp
-  crates/engine` returns nothing; deleting a session in the picker leaves no
-  directory under `.lulu/sessions/` for that ID.
-  *As built:* persistence goes through memory's resource but is still invoked
-  by the engine's record step (`persist_transcript`), because `after_turn`
-  sees no messages and runs before the durable pair exists. PR 6 gave the
-  turn result `new_messages` but left the call in place; moving it out of the
-  engine is PR 8's (no engine function reads or writes history).
+- [ ] **PR 2. Split the redaction engine into `sdk/redaction`.** (M)
+  A new library crate, `sdk/redaction` (package `redaction`), takes the
+  patterns, `scrub_text`, `scrub_messages`, `scrub_messages_for_session` and
+  `RedactingModel`. `capability-redaction` keeps only its controls, status
+  and config, and depends on the library. `agent` and `capability-compaction`
+  depend on `redaction` instead of `capability-redaction`.
+  *GUIDELINES:* rewrite "Redaction is mandatory and final". The guarantee
+  stays; the deliberate dependency becomes `agent -> redaction`.
+  *Accept:* `sdk/agent/Cargo.toml` lists no `capability-*` crate under
+  `[dependencies]`; the registration pin "redaction before grounding in
+  `after_tool`" and `runtime/tests/redaction_order.rs` still pass.
 
-- [x] **PR 5. Compaction on memory's store.** (M)
-  `capability-compaction` reads and writes history through memory's resource
-  instead of the engine's message vector. Decide then whether it folds into
-  memory as its consolidation strategy or stays a sibling; either way there
-  is one store.
-  *Accept:* the engine no longer holds cross-turn history at all.
-  *As built:* compaction stays a sibling crate. `HistoryMaintainer::maintain`
-  takes only a context that carries the `SessionMemory` handle; the maintainer
-  loads the transcript, compacts, and saves the rewrite itself, returning
-  `Replaced { before, after }`. `Engine.messages` is gone: each turn loads the
-  prefix from the store, and the record step saves the extended conversation
-  (still invoked by the engine until PR 6). `/context` and the gauge also read
-  the store. Without a memory capability no conversation carries across
-  turns.
+- [ ] **PR 3. Architecture rule test.** (S)
+  `clients/cli/tests/architecture.rs` runs `cargo metadata --format-version 1`
+  through `std::process::Command`, parses it with `serde_json` (no new
+  dependency), and assigns every package to a folder by its manifest path.
+  It checks only `[dependencies]`; test-only dependencies are ignored.
 
-### Phase 3. Request-shaped runs
+  | Folder | May depend on | Must not depend on |
+  |---|---|---|
+  | `clients/` | `sdk/`, `capabilities/` | (nothing may depend on a client) |
+  | `sdk/` | `sdk/` | `capabilities/`, `clients/` |
+  | `capabilities/` | `sdk/` except `agent` and `providers`; other capabilities | `agent`, `providers`, `clients/` |
 
-- [x] **PR 6. IDs and new messages on every turn.** (M)
-  Every message carries `run_id` and `conversation_id`. The turn result
-  carries `new_messages`. `EngineOp::Chat` carries the session ID; the
-  engine's `session_id` and `session_state` fields go, and the bundle
-  derives per-turn context from the ID on the op.
-  *Accept:* the engine struct has no session fields; a test resumes a
-  conversation by sending a second op with the same ID after a fresh engine
-  is constructed.
-  *As built:* both ids are optional on `model::Message` and skipped when
-  absent, so old transcripts load and unstamped messages keep their shape.
-  `TurnHistory` stamps every appended message; `AgentResult::new_messages`
-  is the tail. Besides `Chat`, the ops that read or rewrite a conversation
-  (`Compact`, `ContextReport`, `Slash`) and the ones that republish its gauge
-  (`SetModel`, `ReloadConfig`, `RefreshConfig`) name the session; an empty id
-  is a conversation that is neither loaded nor saved. `AdoptSessionId` is
-  gone and `ReserveSessionId` only mints. Per-session state is
-  `agent::SessionStates` in the bundle, keyed by id, inherited across
-  rebuilds, cleared at every session boundary; `AgentBundle::session_context`
-  derives the context. The record step still saves in the engine, now taking
-  the durable pair from `new_messages` (see PR 4's note). The TUI reserves an
-  id through memory before its first turn; ACP keeps a per-thread
-  conversation id so `/session load` still redirects the thread. Because an
-  editor thread keeps its id, the engine's headless `/clear` now deletes the
-  named session; before, the next turn reloaded the pre-clear transcript
-  (a regression from PR 5).
-  `a_fresh_engine_resumes_a_conversation_from_the_id_on_the_op` is the
-  acceptance test.
+  A second check scans `sdk/**/*.rs` for `impl Capability for`, with an
+  allowlist of `capability-profile` and `capability-thinking`. The test also
+  fails if an allowlisted crate no longer exists, so the list can't go stale.
+  PRs 9 and 10 empty it.
+  *Accept:* the test passes; breaking any rule, or adding a Capability impl
+  under `sdk/`, fails it with a message naming the crate and the rule.
 
-- [x] **PR 7. Approvals as data.** (L)
-  A run may end with a deferred-requests result listing the tool calls that
-  need decisions. A follow-up run accepts decisions (approve, approve with
-  edited arguments, deny with reason) alongside the history and re-executes
-  against the original call IDs. The inline oneshot channel stays as the
-  terminal's fast path; both routes go through the same permission gate.
-  *Accept:* a test drives an approval round trip with no `ApprovalProvider`
-  installed, purely through two runs.
-  *As built:* `ToolGate::Defer` and `ApprovalDecision::Defer` are the new
-  verdicts, and `DeferredApproval` (defer every request) replaced
-  `DeniedApproval` as the detached context's default channel. `AgentResult`
-  carries `end: RunEnd<O>` (`Output` or `Deferred(Vec<DeferredCall>)`);
-  `Agent::resume` takes `CallDecision`s plus the unchanged history, runs the
-  unanswered tool calls at its end, appends their results as a new message,
-  and continues the loop. A batch stops executing at its first deferred call;
-  the calls after it are only gated, so every call that needs a decision is
-  collected in one round. The permission capability honours a decision
-  (`CapabilityContext::call_decision`) before read-only and mode logic, so a
-  deny holds even in bypass mode. `ApproveWith` arguments replace the model's
-  before the pure gates. The engine stays inline-only: it maps a deferred end
-  to a turn error, and no engine or ACP op carries decisions (PR 12's host
-  uses `agent` directly). `an_approval_round_trips_through_two_runs_with_no_provider`
-  is the acceptance test.
-  *Revised (#36):* gating the later calls dropped a caller's decision when an
-  earlier call deferred again. Now no call behind the first deferred one is
-  gated: a caller's `Deny` is answered at once, and every other later call is
-  listed, so `RunEnd::Deferred` is always exactly the unanswered calls.
+### Phase 2. Per-session permission mode (#60, phase 1)
 
-### Phase 4. Engine becomes the adapter base
+- [ ] **PR 4. Live-setting mechanism and the permission mode.** (L)
+  - **Declaration.** In `capabilities-core`: a live setting has a name,
+    allowed values and a default from config. `Capability::live_settings()`
+    defaults to empty. Values live in the session's `SessionState`.
+  - **Op and event.** `AgentOp::SetSessionSetting { session_id, name, value }`
+    is handled **immediately, including mid-turn** in `handle_busy_op`, like
+    `ApprovalResponse`; never deferred to the idle boundary like `Slash`. It
+    writes the session's state (the running turn shares it) and emits
+    `AgentEvent::SessionSettingChanged { session_id, name, value }`. An
+    unknown name or value is rejected with a reason.
+  - **Permission.** It declares `mode` and reads it from `ctx.session_state`.
+    Delete `CURRENT_MODE`, `get_mode` and `set_mode`.
+  - **Frontends.** TUI: Shift+Tab, `/permissions`, the status bar (from the
+    event). ACP: new session, set session mode, the `mode` config option, the
+    `/mode` command. `examples/http-host` uses the config default each turn.
+  - **No silent defaults.** A change no longer writes the config. Saving is
+    explicit: `/permissions <mode> --save` in the TUI, and the settings panel.
+  - **A prompt already on screen stays** until answered; the new mode applies
+    from the next tool call.
+  - **Test locks.** Delete `MODE_LOCK` and `CAPABILITY_STATE_LOCK` wherever
+    they only guarded the mode.
+  *GUIDELINES:* "process statics are only for live-switch UI knobs" becomes
+  "live settings are per session and live in `SessionState`; no process
+  statics for settings". Document the op's immediate handling next to
+  `ApprovalResponse`.
+  *Accept:*
+  - two sessions stay independent (one in `bypass`, the other still asks);
+  - an ACP wire test: `bypass` on session A leaves session B at `default`;
+  - a running turn in `bypass` switched to `default` asks on its very next
+    write;
+  - a waiting prompt survives a mode change;
+  - a change doesn't rewrite the config, and `--save` does;
+  - a loaded session starts at the default;
+  - the previously flaky `status_permission_label_reads_live_capability_state`
+    passes in 10 full `just test` runs in a row.
 
-- [x] **PR 8. Slim the engine.** (M)
-  What remains: the operation queue, cancellation, event encoding, approval
-  mapping for the inline route, model and config switching, shutdown
-  ordering. Rewrite the crate description to say exactly that.
-  *Accept:* `crates/engine/src` production lines drop by at least a third
-  from 3,938; no function in it reads or writes conversation history.
-  *As built:* the record step lives in `agent::conversation`, a conversation
-  layer on `AgentBundle`, not in memory's `after_turn` (that hook sees no
-  messages and would need a trait change). `run_turn` loads the session's
-  transcript and runs the agent; it yields an opaque `SettledTurn`.
-  `record_turn` builds the durable pair (with the spill) and measures the
-  gauge; `save_turn` saves it separately, so `Done` still precedes
-  `SessionSaved`. `record_cancelled_turn`, `context_breakdown`,
-  `history_maintenance` (a prepared pass the engine drives and can cancel),
-  `reserve_session_id`, `open_session`, `clear_session`, `expand_input`, and
-  `status_report` complete the surface. `at_expand`, `stream_filter`,
-  `status_report`, and `context_report` moved to `agent`; the engine
-  re-exports the three types frontends name, so `cli` and `acp` are
-  unchanged. Engine production lines: 2,090 counted as 3,938 was (files
-  under `crates/engine/src` minus `tests.rs` files and `tests/`
-  directories), 2,086 without inline test modules.
+### Phase 3. Detect stalls (#38)
 
-- [x] **PR 9. Merge and rename.** (L)
-  Fold the slimmed engine into the `agent` crate as its session layer. The
-  public type frontends talk to is `agent::Agent` (ops in, events out). The
-  inner turn loop's `Agent<D, O>` becomes `Runner<D, O>`; `AgentEvent`
-  becomes `RunEvent`; `EngineOp` and `EngineEvent` become `AgentOp` and
-  `AgentEvent`. Purely mechanical after PRs 1 to 8. Rename the io
-  capability's internal `engine` module to `search` at the same time.
-  *Accept:* `cargo metadata` shows `lulu -> agent` and `acp -> agent` with no
-  `engine` crate; `GUIDELINES.md` architecture section rewritten; check 6
-  passes.
-  *As built:* the session layer is `agent::session` (`session.rs` plus
-  `session/`), moved with `git mv`. The rest of the engine's surface was
-  renamed with it: `EngineTask` to `AgentTask`, and `EngineErrorSource` to
-  `AgentErrorSource`, whose variants are remapped by meaning (run-loop error
-  `Agent` to `Run`, load or panic `Engine` to `Agent`, `Cancel` kept). Names
-  that said "Agent" but meant the runner follow it: `AgentBuilder` to
-  `RunnerBuilder`, `AgentBuildError` to `RunnerBuildError`, `AgentStream` to
-  `RunStream`, and the bundle's `agent` field to `runner`. `AgentError`,
-  `AgentResult`, `AgentBundle`, and `build_agent` keep their names. The
-  engine's tests run as `agent::session::tests` (the old `tests/session.rs`
-  is `tests/turns.rs`); test names say "agent" except PR 6's acceptance
-  test, which keeps the name its note cites. Frontend vocabulary follows: the cli's
-  `events/engine.rs` is `events/agent_events.rs`, and helpers, test names,
-  and user-visible messages in `cli` and `acp` say "agent". `agent` and
-  `acp` got new one-sentence descriptions; the other crates' descriptions
-  are the alongside row's. `docs/crates-tree.html` has no `engine` node and
-  its dependency data was regenerated from `cargo metadata`.
+- [ ] **PR 5. Make the stream visible, then find the missing tool call.** (M)
+  - **No silent skips.** Both stream decoders (`providers/src/anthropic/stream_decoder.rs`,
+    `providers/src/openai/stream_decoder.rs`) log a warning for each piece
+    they can't parse or don't recognise, with its kind and a count per
+    response.
+  - **Stop reason.** Record it on the provider span, as the raw string the
+    server sent next to the mapped `StopReason`.
+  - **Raw capture.** An opt-in setting, off by default, saves each response's
+    raw stream to a private, owner-only file under `~/.lulu/logs` (through
+    `secure-storage`), pruned by `logger.retention_days`.
+  - **Investigate.** Turn capture on, replay the #38 incident question
+    against the local Nemotron server, and explain the 28 to 38 blank lines
+    in a comment on #38. If the cause is in Lulu, fix it here. If it's in
+    the server, stop and ask.
+  *Accept:*
+  - a stream with an unknown piece still decodes, and the warning is logged;
+  - the stop reason appears in the span;
+  - capture is off by default, owner-only when on, and pruned by retention;
+  - the #38 comment explains the gap.
 
-### Phase 5. The harness for weak models
+- [ ] **PR 6. Guard against announced actions with no tool call.** (M)
+  - **Refactor.** Fold `repair_left`, `malformed_tool_retries`,
+    `empty_turn_nudges` and `finish_retries` into one budgets struct in
+    `RunState`, passed as a single argument.
+  - **Detector.** `announces_action(text)` in `runtime/tool_recovery.rs`
+    fires on any of:
+    1. the trimmed text ends with `:`;
+    2. a short last line starts with an intent ("Let me", "I'll", "I will",
+       "Now I'll"), excluding "let me know";
+    3. a run of 10 or more blank lines inside a reply that has no tool call.
+  - **Guard.** In `handle_terminal_text`, run it after the malformed-call
+    check and before the empty-turn nudge. It also fires when the stop reason
+    is `ToolUse` but no call arrived. Keep the text, add one short nudge, and
+    set `ToolChoice::Required`. At most once per turn; after that the text is
+    accepted as it is today.
+  - **Record it.** Log each nudge, and journal it as a new
+    `HistoryKind::StallNudged` (task-state derivation ignores it, and old
+    readers skip unknown kinds).
+  *Accept:*
+  - `bad_model.rs` cases:
+    - stall then real call → recovered, and the retry sends `Required`;
+    - stalls every time → one nudge, then the turn ends;
+    - "Here are the options:" followed by a list → not nudged;
+    - "Let me know if…" → not nudged;
+    - a blank-line gap → nudged;
+    - `ToolUse` with no call → nudged;
+  - live, on Nemotron: the server honours `Required` over the Anthropic
+    protocol, and the incident question makes the model read files;
+  - `just dogfood` passes.
 
-- [x] **PR 10. Guide injection that works.** (S)
-  When the guide file is short and names another markdown file in the
-  workspace root, follow one hop and inject that file. Scale the cap with the
-  model's context window, floor 4 KB. Add a ten-line architecture summary to
-  this repository's `CLAUDE.md` and `AGENTS.md` above the pointer.
-  *Accept:* a test with a pointer guide sees the target's content; on this
-  repo the injected block contains the word "compaction".
-  *As built:* a guide of at most 2 KB is a pointer; the first bare `*.md`
-  name it mentions (other than itself) that reads from the workspace root,
-  through `workspace_fs`, is followed. Both are injected, each in its own
-  framed section: the pointer keeps the summary, the target follows. The cap
-  is `BudgetLadder::guide_bytes` (1/16 of the window at the estimator's
-  4 chars per token, floor 4 KB, no ceiling), applied per request from
-  `CapabilityContext::context_window`; `configure` now stores guides whole.
-  The pointer is capped first and the target gets the rest. `model`'s
-  `CHARS_PER_TOKEN` became public for the conversion.
-  `a_pointer_guide_injects_the_file_it_names` and
-  `this_repository_injects_its_guidelines` are the acceptance tests.
-  *Revised (#33):* `GUIDELINES.md` had grown to about 16 KB and was cut at
-  the floor. The cap is now 15% of the window (floor 4 KB) and 32 KB when the
-  window is unknown, the marker counts inside it, and the repository test
-  checks the GUIDELINES section itself at windows 0 and 32k.
+### Phase 4. Recover from unfinished turns (#58)
 
-- [x] **PR 11. Bad-model suite and dogfood gate.** (M)
-  A scripted-model test suite covering: identical calls with varied
-  whitespace, text-shaped tool calls in the XML and fenced dialects, reading
-  through `bash` instead of `read`, a claimed count that contradicts a tool
-  result, thirty gathering calls. A dogfood script that runs the
-  memory-management question against a configured local model and checks
-  the answer names both crates; run manually and recorded in the PR, not in
-  CI (needs a model).
-  *Accept:* checks 3 and 7 pass.
-  *As built:* the suite is `agent::runtime::tests::bad_model`: a scripted
-  model against the real `io`, grounding, and permission capabilities over a
-  temporary workspace. Three guards were missing and landed with it:
-  - A gathering call (`bash` inspection included) no longer counts as a
-    write, so a `cat` stops resetting the repeat guard.
-  - `GATHERING_BUDGET` (24, three times the nudge threshold) caps gathering
-    calls between successful writes. Past it, gathering calls are refused
-    (not counted toward the refused streak), requests drop the gathering
-    tools, and a forced `ToolChoice::Required` becomes `Auto`.
-  - Grounding R10 now rejects any count claim ("12 matches", "appears 4
-    times", "5 `unwrap(` calls") that no search for the pattern supports.
-    "10 matches" is no longer read as a zero claim. `text_search` reports
-    `truncated`, and a capped count is a floor.
+- [ ] **PR 7. Retry inside the turn, and mark incomplete turns.** (L)
+  - **Layer 1: retry inside the turn.**
+    - A `MaxTokens` reply gets one "continue from where you stopped" request
+      and isn't accepted as the answer. Today the stop reason only reaches
+      validators.
+    - A stream that breaks during a tool call (`StreamErrorKind::Truncated`,
+      currently not retryable) is re-sent once.
+  - **Layer 2: an honest end.**
+    - A turn that still ends without finishing ends as **incomplete**:
+      `AgentEvent::TurnIncomplete { reason, promised }`, and
+      `HistoryKind::TurnIncomplete` in the journal.
+    - Saved history marks the turn incomplete instead of storing the
+      narration as a final answer.
+    - The TUI, ACP and one-shot each show it clearly, with a test in each.
+  *Accept:* bad-model cases for `MaxTokens`, a truncated tool call, and a
+  stall after its nudge ending as incomplete; the frontend tests pass.
 
-  Left out on purpose: key-order normalisation of the repeat signature,
-  whitespace inside string arguments (it would break `edit` retries that fix
-  whitespace), recovery of the `<invoke>` dialect (still nudged), and
-  `sed`/`awk` as inspection. The dogfood gate is `just dogfood` (a bash
-  script, `scripts/dogfood/run.sh`, until #56 made it the ignored test
-  `crates/cli/tests/dogfood.rs`). Check 3 passes. Check 7 did not at first: on 2026-09-25
-  against Nemotron 3.5 Lightning 30B-A3B 4-bit it passed 1 of 3 runs, every
-  run answering `capability-memory`, which since PR 4 is literally the memory
-  crate. The question was reworded (see *Alongside*) and now passes 3 of 3.
+- [ ] **PR 8. Resume from any message, `/retry`, and a clear give-up.** (L)
+  - **Check first** whether the deferred-run path (`Runner::resume`) can
+    carry the resume. Write the decision as an *As built* note.
+  - **The next message resumes it,** whatever its words. When the session's
+    last turn is incomplete, errored or cancelled, the first request of the
+    next turn:
+    1. replaces the stalled text with a short factual note built from the
+       journal's task state (the question, what was promised, the files
+       already read);
+    2. restates the original question;
+    3. sets `ToolChoice::Required`.
+  - **`/retry`** re-runs the last question from scratch, in every frontend.
+  - **Give up clearly.** A second stall in a row stops automatic recovery and
+    tells the user plainly: retry, rephrase, or switch model. It never loops.
+  *Accept:* the #58 test list passes; live, after a stall, one message of any
+  wording gets Nemotron reading files again.
 
-### Phase 6. Proof
+### Phase 5. Effort and profile become SDK settings (#60, phases 2–3)
 
-- [x] **PR 12. A stateless example host.** (M)
-  `examples/http-host/`: a minimal server that accepts a message plus
-  history, runs one turn through `agent` alone, streams events, ends with
-  either text or deferred approvals, and resumes on the next request. No
-  `engine` import (no such crate by then), no session state in the process.
-  *Accept:* check 1 passes, built by reading only the `agent` crate docs.
-  *As built:* `http-host` is a workspace member with no new third-party
-  dependencies: hand-written HTTP/1.1 and SSE on a tokio `TcpListener`.
-  `POST /turn` takes `{history, message}` or `{history, decisions}`. It
-  streams progress frames and ends with exactly one `output`, `deferred`, or
-  `error` frame; `output` and `deferred` carry `AgentResult::messages` as
-  the history to send back.
-  - **Dependencies.** The host imports only `agent` plus the capabilities it
-    registers (`capability-io` and `capability-permission`), just as `cli`'s
-    `main.rs` registers its own.
-  - **What `agent` gained.**
-    - `//!` crate docs that describe the three ways in, with a compiled
-      `no_run` example of the stateless path.
-    - Re-exports of `Message`, `Part`, `Role`, `Usage`, `ModelRef`, and
-      `Registry`, so the host needs no `model` or `capabilities-core`
-      import.
-    - `AgentBundle::stateless_context`, whose capability state is fresh and
-      never registered. `session_context("")` would have kept state under
-      the empty id for the life of the process.
-  - **Acceptance test.**
-    `tests::a_deferred_write_resumes_on_a_freshly_started_host` defers a real
-    `write` on one host and resumes it with an approval on a second,
-    separately built host.
-  - **Not updated.** `docs/crates-tree.html` does not show the example.
+- [ ] **PR 9. SDK-owned live settings; effort; remove `capability-thinking`.** (M)
+  - Let the SDK itself declare live settings, not only capabilities.
+  - Effort becomes a per-session setting with one value per provider. It
+    folds into the agent's model settings, and `before_request` stops being
+    the path. Valid values keep coming from `providers::effort_level_names`.
+  - Delete `CURRENT`, the thinking registration, and `sdk/thinking`.
+  - Update TUI `/thinking`, the status bar, and ACP's `effort` option.
+  - Remove `capability-thinking` from PR 3's allowlist.
+  *Docs:* `CLAUDE.md`, `README.md` (the capability table), `GUIDELINES.md`
+  (the capability list).
+  *Accept:* per-session and mid-turn effort tests pass (the next request
+  carries the new level); `LEVEL_TEST_LOCK` is gone; the architecture test
+  passes with a shorter allowlist.
 
-### Alongside, any time
+- [ ] **PR 10. Profile; remove `capability-profile`.** (M)
+  - Profile becomes a per-session, SDK-owned setting, and the `Profile` enum
+    folds into `config`.
+  - `skills` and `workspace-context` read the session's profile instead of
+    `profile_from_config`.
+  - Remove the second copy in `capability-skills`, the registration, and
+    `sdk/profile`.
+  - Update TUI `/profile` and ACP's `profile` option.
+  - Empty PR 3's allowlist.
+  *Docs:* as PR 9.
+  *Accept:* two sessions with different profiles get their own instruction
+  files and skill folders; the architecture test passes with no allowlist,
+  so nothing in `sdk/` implements `Capability` (check 1).
 
-- [x] Fix the flaky ACP session-listing test (race between save and list in
-  the harness).
-  *As built:* not a save/list race. The harness's `TempDir` was named by pid
-  and clock only, and macOS reports microseconds, so two tests starting
-  together shared a directory and the first to finish deleted it (`io: No
-  such file or directory`). A per-process sequence number fixes it, as
-  `capability-io`'s state tests already did; `read.rs`'s tests had the same
-  helper and got the same fix. Under parallel load the test failed 3 of 40
-  runs before and 0 of 120 after.
-- [x] Refresh every crate's Cargo description to one true sentence.
-  *As built:* every description now says what the crate does, checked
-  against its code; the "for LULU - Local Coding Agent" tails and the stale
-  `Slot("web")` (the slot is `web-search`) are gone.
-- [x] Add the hook-ordering rules to `GUIDELINES.md` once PR 1 defines them.
-  *As built:* a convention that summarizes the table on the `Capability`
-  trait and names it as the authority, so the two cannot disagree for long.
-- [x] Decide check 7: since PR 4 the model answers `capability-memory` for
-  "memory management". Either reword the question (memory as context) or
-  steer the model to the budget and compaction crates. Rerun
-  `scripts/dogfood/run.sh 3` either way.
-  *As built:* reworded (see check 7); steering the model to one phrasing
-  would have been a prompt rule. On 2026-09-25 against Nemotron 3.5
-  Lightning 30B-A3B 4-bit, `scripts/dogfood/run.sh 3` passed 3 of 3: check 7
-  passes.
+### Phase 6. Sanitizer (#59)
 
-## Review follow-up (2026-09-25)
+- [ ] **PR 11. Clean tool output going into the model.** (M)
+  - **Decide first** where bash clean-up lives, and write it as an *As built*
+    note. The default is a split: `capability-io` handles what only it knows
+    (test-runner detection, using the command and exit code), and a new
+    `capabilities/sanitizer` does generic clean-up for every tool as an
+    `after_tool` step.
+  - **Clean-up:** strip colour codes, collapse carriage-return progress bars,
+    fold passing tests into a count (keeping every failure, panic, trace and
+    the summary), and fold repeated lines.
+  - **Never touch** `read` output or tool call arguments.
+  - Pin the sanitizer's `after_tool` position relative to redaction and
+    grounding in `clients/cli/src/registration.rs`.
+  - Log every clean-up with a count.
+  *Accept:* the input-half tests from #59, plus the order pin.
 
-A review of the finished plan against the code found bugs and checks that
-did not hold as worded. Each finding became an issue; all are closed.
+- [ ] **PR 12. Clean the model's final answer.** (S)
+  - Runs on the final text after `before_finish` and after PR 6's stall
+    checks, never before.
+  - Collapses runs of 3 or more blank lines, trims trailing spaces, removes
+    control and zero-width characters, and drops leftover tool markup.
+  - Never inside fenced code blocks.
+  - PR 5's raw capture keeps the original. Each clean-up is logged with a
+    count.
+  *Accept:* a code block with blank lines comes out byte for byte identical;
+  the stall checks still see the raw text (a bad-model case).
 
-| Issue | Finding | Fixed in |
-|---|---|---|
-| #31 | http-host: any web page could make it run shell commands | #35 |
-| #17 | http-host: no read timeouts, 8 MB pre-allocation, chunked ignored, unbounded connections | #35 |
-| #18 | Resume dropped a decision when an earlier call deferred again | #36 |
-| #19 | `/status` kept state under the empty session id | #36 |
-| #20 | Slash hooks not panic-isolated; raw capability escape hatches | #36 |
-| #21 | A cancelled turn lost its `run_id` | #36 |
-| #22 | `status_report` copied provider defaults | #36 |
-| #23 | Bad-model suite: weak assertion, permission mode reset by hand | #36 |
-| #24 | Deleting the active session did not stick (TUI and ACP) | #34 |
-| #25 | Logs kept forever; stale `.reserve` sidecars | #34 |
-| #26 | `session-context` config key not migrated | #34 |
-| #27 | Guide cut short below ~69k tokens; PR 10's test passed on `CLAUDE.md` alone | #33 |
-| #28 | R10 could not catch inflated `ast_search` counts | #33 |
-| #29 | Registration-order dependencies unpinned (check 5) | #33 |
-| #30 | Wrong crate descriptions, stale crate map and notes; checks 2 and 6 | this PR |
+### Phase 7. SDK readiness (#3, phase 2)
 
-Checks 2, 4, 5, and 6 were reworded to what the code guarantees (see *The
-goal, as tests*). After #33, `scripts/dogfood/run.sh 3` passed 3 of 3.
+- [ ] **PR 13. No global capability registry by default.** (M)
+  Each agent gets its own `Registry` unless the caller passes one. The
+  process-global `REGISTRY` in `capabilities-core/src/registry.rs` is removed,
+  or kept only as the CLI's explicit choice.
+  *Accept:* a test builds two agents with different capability sets in one
+  process, and neither sees the other's capabilities.
 
-## What is deliberately not in this plan
+- [ ] **PR 14. Code-first builder.** (L)
+  Something like `Agent::builder().model(..).capability(io()).tool(my_tool).build()`.
+  It works with no `~/.lulu/config.yaml`. Storage and log locations are
+  parameters, defaulting to `~/.lulu` only when a client asks for Lulu's
+  defaults.
+  *Accept:* `examples/http-host` builds through the builder, with no config
+  file and a temporary directory for storage.
 
-- Multi-agent orchestration. Lulu is one agent; the turn module says so and
-  Pydantic's guidance agrees for this class of tool.
-- Long-term memory (facts across conversations). `capability-memory` is the
-  natural home later, but nothing here depends on it.
-- A pydantic-graph style explicit node graph inside a run. `agent.iter()`
-  is the one feature worth borrowing if a frontend ever needs to pause
-  between the model step and the tool step; it is a change to the run loop,
-  not to this plan.
+- [ ] **PR 15. Clients import only the front door.** (M)
+  `agent` re-exports what a client needs (messages, model references, config
+  types, events). `cli` and `acp` stop importing `config::`, `model::` and
+  `capabilities_core::` directly.
+  *Accept:* `clients/cli` and `clients/acp` depend only on `agent` plus the
+  capabilities they register (extend the architecture test to check it).
+
+### Phase 8. Package and release (#3, phase 3)
+
+- [ ] **PR 16. `lulu-sdk` umbrella crate and example.** (M)
+  - `sdk/lulu-sdk` re-exports the curated API.
+  - Default features: the capabilities that need nothing external.
+    Opt-in flags: `browser`, `mcp`, `vision`, `web-fetch`, `web-search-ddg`,
+    `web-search-exa`, `web-search-tavily`.
+  - An example agent of about 50 lines, with a custom `#[tool]`, in
+    `examples/`.
+  - The stability promise covers only what `lulu-sdk` re-exports.
+  *Accept:* the example builds and runs a turn against a loopback fake
+  model; the SDK's README lists its features.
+
+- [ ] **PR 17. Git-tag release.** (S)
+  **Needs Camilo:** the repo must be made public first.
+  - Bump the workspace version and update `CHANGELOG.md`.
+  - Tag, for example, `v0.2.0`.
+  - Document installation as:
+    ```toml
+    lulu-sdk = { git = "https://github.com/nakedcity/lulu-coding-agent", tag = "v0.2.0" }
+    ```
+  *Accept:* a fresh crate outside the repo builds the example against the tag
+  (check 6).
+
+## Not in this roadmap
+
+- **The model as a per-session setting.** The model is part of the bundle,
+  and changing it rebuilds the bundle. It needs its own design.
+- **crates.io.** Only if wanted later. It would need `lulu-*` package names
+  first.
