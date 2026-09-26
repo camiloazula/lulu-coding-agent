@@ -158,6 +158,12 @@ whatever key value it expects. `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`
 and direct edits of the config file work for scripts and CI, but the panel
 is the normal flow.
 
+When a reply announces an action ("Let me read the file:") but makes no
+tool call, LULU sends one short nudge and asks the server to require a
+tool call on the retry. Some local servers ignore that request: oMLX
+(0.6.4) ignores `tool_choice` `required` and `any` on both protocols, so
+on oMLX the nudge alone recovers the stall.
+
 <p align="center">
   <img src="docs/screenshots/panel.png" width="720" alt="The model panel: providers, keys, base URL and the models each endpoint offers">
 </p>

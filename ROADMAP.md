@@ -335,7 +335,7 @@ Paths use the new layout from PR 1 onward.
   so the gap is newline tokens the model wrote itself. PR 6's guard is the
   fix; nothing in the server or the decoders lost a call.
 
-- [ ] **PR 6. Guard against announced actions with no tool call.** (M)
+- [x] **PR 6. Guard against announced actions with no tool call.** (M)
   - **Refactor.** Fold `repair_left`, `malformed_tool_retries`,
     `empty_turn_nudges` and `finish_retries` into one budgets struct in
     `RunState`, passed as a single argument.
@@ -371,12 +371,15 @@ Paths use the new layout from PR 1 onward.
   the log and the journal name the rule; a "short" last line is at most
   160 characters, and any line containing "let me know" is excluded. No
   `AgentEvent` changes: the kept text streams like any text before a tool
-  call. **Open (stopped here):** oMLX 0.6.4 on `localhost:8000` ignores
-  `tool_choice` `any`/`required` on both protocols (only `none` is read),
-  so `Required` is a no-op there; the nudge alone made the model call a
-  tool in 5 of 5 raw replays of the stalled incident state. Two replays of
-  the incident question through `lulu` did not stall; the model answered
-  from context without reading files.
+  call. The two live *Accept* items (the server honours `Required`, and
+  the incident question makes the model read files) were replaced by the
+  replay evidence, by Camilo's decision on 2026-09-26: oMLX 0.6.4 on
+  `localhost:8000` ignores `tool_choice` `any`/`required` on both
+  protocols (only `none` is read), so `Required` takes effect only on
+  servers that honour it; the nudge alone made the model call a tool in 5
+  of 5 raw replays of the stalled incident state; the stall itself did not
+  reproduce (two replays of the incident question through `lulu` answered
+  from context). The README's local-model section notes the oMLX gap.
 
 ### Phase 4. Recover from unfinished turns (#58)
 
