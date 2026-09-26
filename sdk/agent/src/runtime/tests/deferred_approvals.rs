@@ -16,6 +16,13 @@ fn session_ctx(id: &str) -> CapabilityContext {
     ctx
 }
 
+/// [`session_ctx`] with the session switched to `bypass`.
+fn bypass_ctx(id: &str) -> CapabilityContext {
+    let ctx = session_ctx(id);
+    set_session_mode(&ctx, Mode::Bypass);
+    ctx
+}
+
 /// A tool that records the arguments of every invocation.
 fn recording(name: &str, calls: &Calls, read_only: bool) -> Tool<CapabilityContext> {
     let calls = calls.clone();
@@ -60,7 +67,7 @@ fn agent_with_gate(
     gate: Option<Arc<dyn Capability>>,
 ) -> Arc<Runner<CapabilityContext, String>> {
     let mut capabilities: Vec<Arc<dyn Capability>> = gate.into_iter().collect();
-    capabilities.push(Arc::new(PermissionCapability));
+    capabilities.push(Arc::new(PermissionCapability::default()));
     Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
@@ -160,7 +167,6 @@ async fn deferred_save(saved: &Calls, peeked: &Calls, prefix: &[Message]) -> Age
 /// `ApprovalProvider` installed, purely through two runs.
 #[tokio::test]
 async fn an_approval_round_trips_through_two_runs_with_no_provider() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let prefix = vec![Message::user("earlier"), Message::assistant_text("reply")];
 
@@ -230,7 +236,6 @@ async fn an_approval_round_trips_through_two_runs_with_no_provider() {
 
 #[tokio::test]
 async fn a_deny_decision_reaches_the_model_as_the_refusal() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
@@ -260,7 +265,6 @@ async fn a_deny_decision_reaches_the_model_as_the_refusal() {
 
 #[tokio::test]
 async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let model = ScriptedModel::new(vec![calls_turn(&[
         ("c1", "peek", r#"{"n":1}"#),
@@ -339,7 +343,6 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
 
 #[tokio::test]
 async fn a_resume_without_a_decision_defers_again_without_asking_the_model() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
@@ -358,15 +361,13 @@ async fn a_resume_without_a_decision_defers_again_without_asking_the_model() {
 
 #[tokio::test]
 async fn a_deny_decision_holds_even_in_bypass_mode() {
-    let mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
-    mode.set(Mode::Bypass);
     let model = ScriptedModel::new(vec![text_turn("ok")]);
     let second = agent_with(model, &saved, &peeked)
         .resume(
-            session_ctx("s-1"),
+            bypass_ctx("s-1"),
             vec![decide(
                 "c1",
                 Decision::Deny {
@@ -384,7 +385,6 @@ async fn a_deny_decision_holds_even_in_bypass_mode() {
 
 #[tokio::test]
 async fn an_invalid_resume_fails_before_anything_runs() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
@@ -435,7 +435,6 @@ async fn two_deferred_saves(saved: &Calls, peeked: &Calls) -> AgentResult<String
 /// a more permissive mode can never run it.
 #[tokio::test]
 async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
-    let mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = two_deferred_saves(&saved, &peeked).await;
 
@@ -465,11 +464,10 @@ async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
     assert!(saved.lock().unwrap().is_empty());
 
     // Third run, in bypass mode: only c2 is still pending, so only c2 runs.
-    mode.set(Mode::Bypass);
     let model = ScriptedModel::new(vec![text_turn("done")]);
     let third = agent_with(model, &saved, &peeked)
         .resume(
-            session_ctx("s-1"),
+            bypass_ctx("s-1"),
             vec![decide("c2", Decision::Approve)],
             &second.messages,
         )
@@ -489,7 +487,6 @@ async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
 /// stays listed, with nothing run, until the call before it is answered.
 #[tokio::test]
 async fn an_approval_behind_a_deferred_call_waits_and_stays_listed() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = two_deferred_saves(&saved, &peeked).await;
 
@@ -513,7 +510,6 @@ async fn an_approval_behind_a_deferred_call_waits_and_stays_listed() {
 /// that asks its own approval (a skill's trust check) can honour it.
 #[tokio::test]
 async fn the_handler_of_a_decided_call_sees_the_decision() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
@@ -538,7 +534,7 @@ async fn the_handler_of_a_decided_call_sees_the_decision() {
             .model_arc(Arc::new(ScriptedModel::new(vec![text_turn("done")])))
             .system_prompt("sys")
             .tool(tool)
-            .capabilities(vec![Arc::new(PermissionCapability)])
+            .capabilities(vec![Arc::new(PermissionCapability::default())])
             .build()
             .expect("test agent has a model"),
     );
@@ -582,7 +578,6 @@ impl Capability for ArgsSeenGate {
 
 #[tokio::test]
 async fn a_pure_gate_sees_the_edited_arguments_of_an_approve_with() {
-    let _mode = ModeGuard::lock(Mode::Default).await;
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = two_deferred_saves(&saved, &peeked).await;
 

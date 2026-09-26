@@ -1,0 +1,76 @@
+//! The current session's permission mode.
+//!
+//! The mode is a live setting of the session, held by the agent. The TUI
+//! asks for a change with `AgentOp::SetSessionSetting` and shows what the
+//! agent confirms (`SessionSettingChanged`); a session that chose nothing
+//! runs at the configured default. A change never writes the config: saving
+//! a new default is the explicit `--save` (or `s` in the picker).
+
+use agent::AgentOp;
+use capability_permission::{Mode, PermissionConfigExt, MODE_SETTING};
+use tokio::sync::mpsc;
+
+use crate::app::App;
+
+impl App {
+    /// The mode the current session runs in: its own choice, else the
+    /// configured default.
+    pub(crate) fn permission_mode(&self) -> Mode {
+        self.settings
+            .session_permission_mode
+            .unwrap_or_else(|| self.settings.config.default_permission_mode())
+    }
+
+    /// Ask the agent to switch the current session to `mode`. It applies at
+    /// once, mid-turn included, from the next tool call; the status bar
+    /// follows when the agent confirms. Before the first turn the session id
+    /// is reserved here, so the choice lands on the session that turn uses.
+    /// Returns whether the agent accepted the request.
+    pub(crate) async fn request_permission_mode(
+        &mut self,
+        op_tx: &mpsc::Sender<AgentOp>,
+        mode: Mode,
+    ) -> bool {
+        let session_id = self.session_for_turn().await;
+        // The answer comes back as `SessionSettingChanged`; a valid `Mode`
+        // is never rejected, so the reply itself is not awaited here.
+        let (reply, _answer) = tokio::sync::oneshot::channel();
+        op_tx
+            .send(AgentOp::SetSessionSetting {
+                session_id,
+                name: MODE_SETTING.to_string(),
+                value: mode.as_str().to_string(),
+                reply,
+            })
+            .await
+            .is_ok()
+    }
+
+    /// Make `mode` the configured default: write it to the global config and
+    /// hand the agent the new config, so later sessions start in it.
+    pub(crate) async fn save_permission_mode(&mut self, op_tx: &mpsc::Sender<AgentOp>, mode: Mode) {
+        self.persist_config("permission mode", |cfg| {
+            cfg.set_permission_mode(mode.as_str());
+        });
+        let _ = op_tx
+            .send(AgentOp::RefreshConfig {
+                cfg: (*self.settings.config).clone(),
+                session_id: self.conversation_id(),
+            })
+            .await;
+    }
+
+    /// Record a live-setting change the agent confirmed. Only the current
+    /// session's mode is shown; other sessions' changes are not ours.
+    pub(crate) fn session_setting_changed(&mut self, session_id: &str, name: &str, value: &str) {
+        if name == MODE_SETTING && self.session_id.as_deref() == Some(session_id) {
+            self.settings.session_permission_mode = Mode::parse(value);
+        }
+    }
+
+    /// A session boundary: the agent dropped the session's settings, so the
+    /// mode is the configured default again.
+    pub(crate) fn reset_session_settings(&mut self) {
+        self.settings.session_permission_mode = None;
+    }
+}

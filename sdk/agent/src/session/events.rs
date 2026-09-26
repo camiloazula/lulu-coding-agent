@@ -83,6 +83,17 @@ pub enum AgentEvent {
     SessionSaved {
         session_id: String,
     },
+    /// `session_id`'s live setting `name` is now `value` (canonical
+    /// spelling), after an `AgentOp::SetSessionSetting`. It may arrive in the
+    /// middle of a turn. Frontends show a session's settings from this event,
+    /// never from a global. A session boundary returns settings to their
+    /// configured defaults without one: `LoadSession`, `ResetSession` and
+    /// `/clear` for the session they name, `NewSession` for every session.
+    SessionSettingChanged {
+        session_id: String,
+        name: String,
+        value: String,
+    },
     /// The agent applied `AgentOp::NewSession`: history and capability
     /// session state are now reset. The CLI uses this as the boundary for
     /// ignoring stale events after `/clear` cancels an in-flight turn.

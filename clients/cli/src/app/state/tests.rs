@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::Attachment;
+use capability_permission::PermissionConfigExt;
 use config::Provider;
 use model::Part;
 
@@ -59,7 +60,7 @@ fn runtime_save_persists_global_doc_not_project_merged_view() {
     let path = unique_tmp_path();
     app.settings.config_writer = crate::config_writer::ConfigWriter::new(path.clone());
 
-    app.persist_permission_mode("bypass");
+    app.persist_config("permission mode", |cfg| cfg.set_permission_mode("bypass"));
 
     assert_eq!(
         app.settings.config.model,

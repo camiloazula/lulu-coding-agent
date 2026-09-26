@@ -6,7 +6,7 @@ use super::{
     translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
     AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error, Mode,
     PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
-    RequestPermissionRequest, Result, SessionId, SessionNotification, SessionUpdate,
+    RequestPermissionRequest, Result, SessionId, SessionModes, SessionNotification, SessionUpdate,
     SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent, ToolCallStatus,
     ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
@@ -462,12 +462,23 @@ pub(super) async fn route_agent_events(
     turn_tx: mpsc::Sender<AgentEvent>,
     commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
     active_session: Arc<StdMutex<Option<ActiveSession>>>,
+    modes: SessionModes,
 ) {
     while let Some(event) = agent_rx.recv().await {
         if turn_tx.is_closed() {
             break;
         }
         match event {
+            // A session's mode, as the agent confirmed it, possibly mid-turn:
+            // what that session's mode picker and `/permissions` report,
+            // unless a later change or a boundary already superseded it.
+            AgentEvent::SessionSettingChanged {
+                session_id,
+                name,
+                value,
+            } if name == capability_permission::MODE_SETTING => {
+                modes.routed(&session_id, Mode::from_config_str(&value));
+            }
             AgentEvent::SlashCommandsUpdated {
                 commands: agent_commands,
             } => {
@@ -482,8 +493,9 @@ pub(super) async fn route_agent_events(
                     break;
                 }
             }
-            // Context gauges, session persistence, compaction notices, and
-            // session-boundary acknowledgements have no ACP wire equivalent.
+            // Context gauges, session persistence, compaction notices,
+            // session-boundary acknowledgements and other live settings have
+            // no ACP wire equivalent.
             _ => {}
         }
     }

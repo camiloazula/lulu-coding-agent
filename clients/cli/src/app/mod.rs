@@ -151,6 +151,10 @@ pub(crate) struct ConfigState {
     pub(crate) config_writer: ConfigWriter,
     pub(crate) slash_commands: Vec<SlashCommandSpec>,
     pub(crate) config_mtime: Option<SystemTime>,
+    /// The permission mode the current session chose, as the agent confirmed
+    /// it (`SessionSettingChanged`); `None` runs at the configured default.
+    /// Reset at every session boundary, as the agent resets it.
+    pub(crate) session_permission_mode: Option<capability_permission::Mode>,
 }
 
 /// Generation-guarded reply operation currently awaiting agent acknowledgement.
@@ -349,6 +353,7 @@ impl App {
                 config_writer: ConfigWriter::test_sink(),
                 slash_commands,
                 config_mtime,
+                session_permission_mode: None,
             },
             pending_reply: PendingReplyState {
                 pending: None,

@@ -26,8 +26,9 @@ else, such as `0.0.0.0`, because it has no authentication.
 - **Model:** the model and provider settings come from lulu's configuration
   (`~/.lulu/config.yaml`), so select a model in `lulu` first.
 - **Workspace:** the tools work in the directory you start the host from.
-- **Approvals:** the permission mode is the default. A call that reads runs
-  straight away. A call that writes ends the run as `deferred`.
+- **Approvals:** each turn runs at the configured permission mode, `default`
+  unless the config says otherwise. In `default` a call that reads runs
+  straight away and a call that writes ends the run as `deferred`.
 
 ## The wire
 

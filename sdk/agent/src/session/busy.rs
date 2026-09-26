@@ -24,6 +24,34 @@ impl Agent {
         }
     }
 
+    /// Apply an `AgentOp::SetSessionSetting`, idle or mid-turn alike: write
+    /// the value into the session's state, confirm it with
+    /// `SessionSettingChanged`, and reply with the canonical value or the
+    /// reason it was rejected.
+    pub(super) async fn set_session_setting(
+        &self,
+        session_id: &str,
+        name: &str,
+        value: &str,
+        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+        event_tx: &mpsc::Sender<AgentEvent>,
+    ) {
+        let result = self
+            .bundle
+            .set_session_setting(session_id, name, value)
+            .map(str::to_string);
+        if let Ok(value) = &result {
+            let _ = event_tx
+                .send(AgentEvent::SessionSettingChanged {
+                    session_id: session_id.to_string(),
+                    name: name.to_string(),
+                    value: value.clone(),
+                })
+                .await;
+        }
+        let _ = reply.send(result);
+    }
+
     /// Drop every unanswered approval at a turn boundary. The waiting provider
     /// sees the closed oneshot as a denial, and any late `ApprovalResponse` for
     /// the old id has no route.
@@ -75,7 +103,11 @@ impl Agent {
     /// and are deferred to the next idle boundary, `NewSession` becomes a
     /// reset barrier, and read-only / cheap ops are served inline. Interrupting
     /// ops are returned to the caller, which owns the in-flight work.
-    pub(super) async fn handle_busy_op(&mut self, op: AgentOp, _busy: &str) -> BusyDisposition {
+    pub(super) async fn handle_busy_op(
+        &mut self,
+        op: AgentOp,
+        event_tx: &mpsc::Sender<AgentEvent>,
+    ) -> BusyDisposition {
         match op {
             AgentOp::Cancel => return BusyDisposition::CancelWork,
             AgentOp::Shutdown => return BusyDisposition::Shutdown,
@@ -83,6 +115,18 @@ impl Agent {
                 // The in-flight work may be blocked awaiting exactly this
                 // answer — route it through.
                 self.route_approval(approval_id, allow);
+            }
+            AgentOp::SetSessionSetting {
+                session_id,
+                name,
+                value,
+                reply,
+            } => {
+                // Never deferred: switching a runaway turn out of `bypass`
+                // must reach its very next tool call, and the turn shares
+                // the session state this writes.
+                self.set_session_setting(&session_id, &name, &value, reply, event_tx)
+                    .await;
             }
             AgentOp::ContextReport { session_id, reply } => {
                 // Read-only against session memory: a turn saves its pair
@@ -105,6 +149,7 @@ impl Agent {
                 self.deferred.push_back(op);
             }
             op @ (AgentOp::LoadSession { .. }
+            | AgentOp::ResetSession { .. }
             | AgentOp::ReserveSessionId { .. }
             | AgentOp::Compact { .. }
             | AgentOp::Slash { .. }) => {
@@ -181,13 +226,13 @@ impl Agent {
         &mut self,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         mut fut: F,
-        busy_msg: &str,
+        event_tx: &mpsc::Sender<AgentEvent>,
     ) -> BusyResult<F::Output> {
         loop {
             tokio::select! {
                 biased;
                 Some(mid_op) = op_rx.recv() => {
-                    match self.handle_busy_op(mid_op, busy_msg).await {
+                    match self.handle_busy_op(mid_op, event_tx).await {
                         BusyDisposition::Handled => {}
                         BusyDisposition::CancelWork => return BusyResult::Cancelled,
                         BusyDisposition::Shutdown => return BusyResult::Shutdown,

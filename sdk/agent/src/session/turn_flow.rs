@@ -146,8 +146,7 @@ impl Agent {
             .instrument(turn_span.clone()),
         ));
 
-        const BUSY: &str = "agent busy: finish or cancel the current turn first";
-        let disposition = match self.multiplex_busy(op_rx, &mut chat_handle, BUSY).await {
+        let disposition = match self.multiplex_busy(op_rx, &mut chat_handle, event_tx).await {
             // The task resolved on its own: either the agent produced an
             // outcome or the turn errored. A JoinError here (panic) is
             // distinct from the deliberate abort below.

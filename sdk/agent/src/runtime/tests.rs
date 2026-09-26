@@ -172,36 +172,12 @@ fn text_turn(text: &str) -> Vec<StreamEvent> {
 
 type HookMutex<T> = Mutex<T>;
 
-/// The permission mode is process-global; every test that runs the real
-/// permission capability holds this lock and leaves the mode at `Default`,
-/// so a test that switches modes cannot leak into another.
-static MODE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// [`MODE_LOCK`] held with the permission mode set. Dropping it puts the
-/// mode back to `Default` before the lock is released, on every exit path,
-/// a failed assertion included.
-struct ModeGuard {
-    _lock: tokio::sync::MutexGuard<'static, ()>,
-}
-
-impl ModeGuard {
-    /// Take [`MODE_LOCK`] and switch the permission mode to `mode`.
-    async fn lock(mode: capability_permission::Mode) -> Self {
-        let lock = MODE_LOCK.lock().await;
-        capability_permission::set_mode(mode);
-        Self { _lock: lock }
-    }
-
-    /// Switch the mode while the lock is held.
-    fn set(&self, mode: capability_permission::Mode) {
-        capability_permission::set_mode(mode);
-    }
-}
-
-impl Drop for ModeGuard {
-    fn drop(&mut self) {
-        capability_permission::set_mode(capability_permission::Mode::Default);
-    }
+/// Put `ctx`'s session in the permission `mode`, as `SetSessionSetting`
+/// does. The mode lives in the session's own state, so tests that switch it
+/// run in parallel without a lock.
+fn set_session_mode(ctx: &CapabilityContext, mode: capability_permission::Mode) {
+    ctx.session_state
+        .set_live_setting(capability_permission::MODE_SETTING, mode.as_str());
 }
 
 fn recording_tool(seen: Arc<HookMutex<Option<serde_json::Value>>>) -> Tool<CapabilityContext> {

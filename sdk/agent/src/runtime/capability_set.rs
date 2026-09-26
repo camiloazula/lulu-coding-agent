@@ -9,8 +9,8 @@
 use std::{fmt, future::Future, sync::Arc, time::Duration};
 
 use capabilities_core::{
-    Capability, CapabilityContext, OutputVerdict, RequestEdit, SlashCmd, SlashCommandSpec,
-    SlashOutcome, StatusRow, ToolGate,
+    Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, SlashCmd,
+    SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
 };
 use futures::FutureExt as _;
 
@@ -323,6 +323,39 @@ impl CapabilitySet {
                     })
             })
             .collect()
+    }
+
+    /// Every [`Capability::live_settings`] declaration, in registration
+    /// order, keeping only the first of each name: that capability owns it.
+    /// A capability whose listing panics is logged and declares nothing.
+    #[must_use]
+    pub fn live_settings(&self) -> Vec<LiveSetting> {
+        let mut out: Vec<LiveSetting> = Vec::new();
+        for cap in self.caps.iter() {
+            let declared =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cap.live_settings()))
+                    .unwrap_or_else(|payload| {
+                        tracing::warn!(
+                            capability = cap.name(),
+                            hook = "live_settings",
+                            panic = %panic_message(payload.as_ref()),
+                            "capability live-settings listing panicked; dropping its settings"
+                        );
+                        Vec::new()
+                    });
+            for setting in declared {
+                if out.iter().any(|known| known.name == setting.name) {
+                    tracing::warn!(
+                        capability = cap.name(),
+                        setting = setting.name,
+                        "live setting already declared by an earlier capability; ignoring"
+                    );
+                } else {
+                    out.push(setting);
+                }
+            }
+        }
+        out
     }
 
     /// Route a slash verb to its one owner (see [`Self::slash_commands`] for

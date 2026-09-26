@@ -22,10 +22,14 @@ pub(crate) enum PanelAction {
     /// Set the active provider's reasoning effort. Applied live by the CLI (no
     /// agent round-trip) — the capability reads it at request time.
     SetThinking(String),
-    /// Apply a permission mode (`default` | `bypass`). The CLI routes this
-    /// through `App::apply_permission_mode` so the runtime gateway and config
-    /// file update together; the panel must NOT poke the runtime itself.
-    SetPermissionMode(String),
+    /// Switch the session's permission mode, and with `save` make it the
+    /// configured default. The CLI routes this through
+    /// `slash::permissions::set_permission_mode`, the one path that asks the
+    /// agent (and writes the config only when saving).
+    SetPermissionMode {
+        mode: capability_permission::Mode,
+        save: bool,
+    },
     /// Apply an agent convention profile and persist it. The CLI routes this
     /// through `App::apply_profile` so the profile capability, runtime config,
     /// and global config file update together.

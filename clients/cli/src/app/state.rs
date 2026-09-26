@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use capability_permission::PermissionConfigExt;
 use capability_thinking::ThinkingConfigExt;
 
 use crate::app::{App, PendingAgentReply, PendingAgentReplyKind, PendingReplyResolution};
@@ -21,6 +20,7 @@ use crate::turn::TurnBlock;
 const TRANSCRIPT_CELL_CAP: usize = 10_000;
 
 mod input;
+mod permission;
 mod session;
 mod stream;
 
@@ -139,11 +139,6 @@ impl App {
             .model
             .as_ref()
             .map_or_else(|| "none".to_string(), ToString::to_string)
-    }
-
-    /// Current permission mode, derived from the live approval gateway state.
-    pub(crate) fn permission_mode(&self) -> capability_permission::Mode {
-        capability_permission::get_mode()
     }
 
     /// Append a finalized block to the source-of-truth transcript and
@@ -295,21 +290,6 @@ impl App {
         }
     }
 
-    /// Persist the permission mode to `~/.lulu/config.yaml`. The mode is
-    /// also live-applied via `capability_permission::set_mode` by the caller; this is the
-    /// write-back so `/permissions`, the picker, and Shift+Tab survive a
-    /// restart.
-    fn persist_permission_mode(&mut self, mode: &str) {
-        self.persist_config("permission mode", |c| c.set_permission_mode(mode));
-    }
-
-    /// Apply a permission mode and persist it. `mode` must be a
-    /// [`capability_permission::Mode`] spelling (its `as_str` form).
-    pub(crate) fn apply_permission_mode(&mut self, mode: &str) {
-        capability_permission::set_mode(capability_permission::Mode::from_config_str(mode));
-        self.persist_permission_mode(mode);
-    }
-
     /// Apply and persist the active agent convention profile. Profile affects
     /// project instruction discovery and skill roots, so callers should refresh
     /// the agent bundle after this succeeds.
@@ -343,21 +323,6 @@ impl App {
                 &self.settings.config.thinking_effort(provider.as_str()),
             );
         }
-        let mode = self
-            .settings
-            .config
-            .permission_mode()
-            .map_or(capability_permission::Mode::Default, |mode| {
-                capability_permission::Mode::from_config_str(&mode)
-            });
-        capability_permission::set_mode(mode);
-    }
-
-    /// Advance to the next permission mode (see [`capability_permission::Mode::next`])
-    /// and apply it. Shared by the Shift+Tab key action and `/permissions cycle`.
-    pub(crate) fn cycle_permission_mode(&mut self) {
-        let next = self.permission_mode().next();
-        self.apply_permission_mode(next.as_str());
     }
 
     /// Mark a turn as actively streaming and reset the per-turn counters.

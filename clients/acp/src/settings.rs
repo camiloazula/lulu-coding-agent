@@ -1,6 +1,7 @@
 use super::{
-    get_mode, oneshot, set_mode, util, AcpState, AgentOp, Config, Error, Mode, Provider, Result,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption,
+    oneshot, util, AcpState, AgentOp, Client, Config, ConfigOptionUpdate, ConnectionTo,
+    CurrentModeUpdate, Error, Mode, Provider, Result, SessionConfigOption,
+    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionUpdate,
 };
 
 /// How long the picker waits for an endpoint's model list: the budget the
@@ -30,7 +31,7 @@ impl AcpState {
     /// shows every agent's mode, model and thought-level pickers. An editor
     /// that takes config options ignores `modes`, which is why the mode is
     /// here as well as there.
-    pub(super) fn config_options(&self) -> Vec<SessionConfigOption> {
+    pub(super) fn config_options(&self, conversation: &str) -> Vec<SessionConfigOption> {
         let model = self.current_model();
         let cfg = self.current_config();
         let mut options = Vec::new();
@@ -46,7 +47,7 @@ impl AcpState {
             SessionConfigOption::select(
                 "mode",
                 "Permission mode",
-                get_mode().as_str(),
+                self.session_mode(conversation).as_str(),
                 mode_choices,
             )
             .category(SessionConfigOptionCategory::Mode)
@@ -186,15 +187,24 @@ impl AcpState {
         models
     }
 
-    /// Apply a `session/set_config_option`: switch model (via `SetModel`) or set
-    /// the active provider's reasoning effort (a live process-global knob).
-    pub(super) async fn set_config_option(&self, id: &str, value: String) -> Result<()> {
+    /// Apply a `session/set_config_option` for the thread whose conversation
+    /// is `conversation`: its permission mode (a per-session live setting),
+    /// the model (via `SetModel`), the active provider's reasoning effort (a
+    /// live process-global knob) or the profile.
+    pub(super) async fn set_config_option(
+        &self,
+        conversation: &str,
+        id: &str,
+        value: String,
+    ) -> Result<()> {
         match id {
             "mode" => {
                 let mode = Mode::parse(&value).ok_or_else(|| {
                     Error::invalid_params().data(format!("unknown permission mode `{value}`"))
                 })?;
-                self.apply_permission_mode(mode).await;
+                self.apply_permission_mode(conversation, mode)
+                    .await
+                    .map_err(util::internal_error)?;
             }
             "profile" => {
                 let profile = capability_profile::Profile::parse(&value).ok_or_else(|| {
@@ -312,13 +322,88 @@ impl AcpState {
         Ok(resolved.to_string())
     }
 
-    pub(super) async fn apply_permission_mode(&self, mode: Mode) {
-        let _settings = self.settings.lock().await;
-        set_mode(mode);
-        if let Ok(mut cfg) = self.config.lock() {
-            cfg.set_permission_mode(mode.as_str());
-        }
-        self.persist_global_config(|cfg| cfg.set_permission_mode(mode.as_str()));
+    /// The permission mode `conversation` runs in: the one it chose this
+    /// session, else the configured default.
+    pub(super) fn session_mode(&self, conversation: &str) -> Mode {
+        self.modes
+            .get(conversation)
+            .unwrap_or_else(|| self.current_config().default_permission_mode())
+    }
+
+    /// Tell the editor thread `sid` its mode changed from a command or a
+    /// session boundary, so the mode picker (and the `mode` config option)
+    /// follow it.
+    pub(super) fn announce_mode(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        conversation: &str,
+    ) -> Result<()> {
+        let mode = self.session_mode(conversation);
+        self.chunk(
+            cx,
+            sid,
+            SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(mode.as_str())),
+        )?;
+        self.chunk(
+            cx,
+            sid,
+            SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(
+                self.config_options(conversation),
+            )),
+        )
+    }
+
+    /// Run a session boundary for `conversation` alone: `boundary` sends the
+    /// agent op and waits for its reply. On success the conversation is back
+    /// at the configured default; every other conversation keeps its mode,
+    /// as the agent's sessions do. No mode change for `conversation` can
+    /// cross it (see [`crate::modes`]).
+    pub(super) async fn session_boundary(
+        &self,
+        conversation: &str,
+        boundary: impl std::future::Future<Output = std::result::Result<(), String>>,
+    ) -> std::result::Result<(), String> {
+        let order = self.modes.order(conversation);
+        let _order = order.lock().await;
+        boundary.await?;
+        self.modes.boundary(conversation);
+        Ok(())
+    }
+
+    /// Switch `conversation`'s permission mode. The agent applies it at
+    /// once, mid-turn included, to that session only. Nothing is written to
+    /// the config: a change lasts for the session.
+    pub(super) async fn apply_permission_mode(
+        &self,
+        conversation: &str,
+        mode: Mode,
+    ) -> std::result::Result<(), String> {
+        let order = self.modes.order(conversation);
+        let _order = order.lock().await;
+        self.modes.issue(conversation);
+        let (reply, answer) = oneshot::channel();
+        let answer = match self
+            .op_tx
+            .send(AgentOp::SetSessionSetting {
+                session_id: conversation.to_string(),
+                name: capability_permission::MODE_SETTING.to_string(),
+                value: mode.as_str().to_string(),
+                reply,
+            })
+            .await
+        {
+            Ok(()) => answer
+                .await
+                .map_err(|_| "agent dropped the reply".to_string())
+                .and_then(|answer| answer),
+            Err(_) => Err("agent channel closed".to_string()),
+        };
+        self.modes.answered(
+            conversation,
+            answer.as_deref().ok().map(Mode::from_config_str),
+        );
+        answer.map(drop)
     }
 
     pub(super) async fn reload_runtime_config(

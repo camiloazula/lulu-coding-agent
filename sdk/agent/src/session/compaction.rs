@@ -49,8 +49,7 @@ impl Agent {
         // for the busy-op arm.
         let maintain_fut = std::pin::pin!(pass.run());
 
-        const BUSY: &str = "agent busy: finish or cancel the current compaction first";
-        let outcome = match self.multiplex_busy(op_rx, maintain_fut, BUSY).await {
+        let outcome = match self.multiplex_busy(op_rx, maintain_fut, event_tx).await {
             BusyResult::Completed(outcome) => outcome,
             BusyResult::Cancelled => return CompactOutcome::Cancelled,
             BusyResult::Shutdown => return CompactOutcome::Shutdown,

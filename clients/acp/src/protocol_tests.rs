@@ -8,6 +8,7 @@
 //! `/clear` that must keep a thread's id. The unit tests in `tests.rs` cover
 //! the pieces; these cover the seams between them, where the bugs were.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -16,7 +17,8 @@ use agent_client_protocol::schema::v1::{
     EmbeddedResource, EmbeddedResourceResource, InitializeRequest, ListSessionsRequest,
     LoadSessionRequest, NewSessionRequest, PromptRequest, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-    SetSessionConfigOptionRequest, TextResourceContents,
+    SessionConfigOption, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    TextResourceContents,
 };
 use agent_client_protocol::{Channel, ConnectionTo};
 use model::{Message, Part, Role};
@@ -37,14 +39,18 @@ struct Seen {
     chats: Vec<String>,
     approvals: Vec<bool>,
     loaded: Vec<String>,
-    /// Session boundaries (`NewSession`) the adapter asked for.
-    resets: usize,
+    /// The sessions the adapter reset (`ResetSession`), in order.
+    resets: Vec<String>,
+    /// Global boundaries (`NewSession`), which reset every session.
+    global_resets: usize,
     /// Session ids the adapter reserved.
     reservations: usize,
     slashes: Vec<String>,
     /// The session id each `Chat` and `Slash` named, in order.
     chat_sessions: Vec<String>,
     slash_sessions: Vec<String>,
+    /// Every `SetSessionSetting` as `session=name=value`, in order.
+    settings: Vec<String>,
 }
 
 /// A prompt the scripted agent answers with some text and then a run error.
@@ -54,13 +60,21 @@ const FAILING_PROMPT: &str = "fail the run";
 /// scripted turn per `Chat`: a `bash` call that needs approval, the tool's
 /// result, a sentence, done. The permission decision it receives is what the
 /// client answered, which is the round trip the tests are about.
+///
+/// It keeps each session's permission mode like the real agent: a change
+/// applies to its session, `LoadSession`, `ResetSession` and `/clear` drop
+/// the mode of the session they name, `NewSession` drops every session's,
+/// and a session that chose nothing runs at `default_mode`. A session in
+/// `bypass` runs the call without asking.
 fn scripted_agent(
     mut op_rx: mpsc::Receiver<AgentOp>,
     event_tx: mpsc::Sender<AgentEvent>,
+    default_mode: &'static str,
 ) -> Arc<StdMutex<Seen>> {
     let seen = Arc::new(StdMutex::new(Seen::default()));
     let record = seen.clone();
     tokio::spawn(async move {
+        let mut modes: HashMap<String, String> = HashMap::new();
         while let Some(op) = op_rx.recv().await {
             match op {
                 AgentOp::ReserveSessionId { reply, .. } => {
@@ -76,11 +90,18 @@ fn scripted_agent(
                     let _ = reply.send(Ok(id.to_string()));
                 }
                 AgentOp::LoadSession { session_id, reply } => {
+                    modes.remove(&session_id);
                     record.lock().unwrap().loaded.push(session_id);
                     let _ = reply.send(Ok(()));
                 }
+                AgentOp::ResetSession { session_id, reply } => {
+                    modes.remove(&session_id);
+                    record.lock().unwrap().resets.push(session_id);
+                    let _ = reply.send(());
+                }
                 AgentOp::NewSession => {
-                    record.lock().unwrap().resets += 1;
+                    modes.clear();
+                    record.lock().unwrap().global_resets += 1;
                 }
                 AgentOp::SlashCommands { reply } => {
                     let _ = reply.send(vec![SlashCommandSpec::new(
@@ -94,12 +115,36 @@ fn scripted_agent(
                     reply,
                     ..
                 } => {
+                    if verb == "clear" {
+                        modes.remove(&session_id);
+                    }
                     {
                         let mut seen = record.lock().unwrap();
                         seen.slashes.push(verb.clone());
                         seen.slash_sessions.push(session_id);
                     }
                     let _ = reply.send(Ok(SlashOutcome::SysMsg(format!("{verb} done"))));
+                }
+                AgentOp::SetSessionSetting {
+                    session_id,
+                    name,
+                    value,
+                    reply,
+                } => {
+                    record
+                        .lock()
+                        .unwrap()
+                        .settings
+                        .push(format!("{session_id}={name}={value}"));
+                    modes.insert(session_id.clone(), value.clone());
+                    let _ = event_tx
+                        .send(AgentEvent::SessionSettingChanged {
+                            session_id,
+                            name,
+                            value: value.clone(),
+                        })
+                        .await;
+                    let _ = reply.send(Ok(value));
                 }
                 AgentOp::SetModel { model, reply, .. } => {
                     let _ = reply.send(Ok(Some(model)));
@@ -111,6 +156,8 @@ fn scripted_agent(
                     session_id, text, ..
                 } => {
                     let fail = text == FAILING_PROMPT;
+                    let bypass =
+                        modes.get(&session_id).map_or(default_mode, String::as_str) == "bypass";
                     {
                         let mut seen = record.lock().unwrap();
                         seen.chats.push(text);
@@ -140,22 +187,25 @@ fn scripted_agent(
                             })
                             .await;
                     }
-                    let _ = event_tx
-                        .send(AgentEvent::ApprovalRequest {
-                            approval_id: 7,
-                            tool_name: "bash".to_string(),
-                            args: json!({ "command": "echo hi" }),
-                            call_id: "call_1".to_string(),
-                        })
-                        .await;
-                    let allow = loop {
-                        match op_rx.recv().await {
-                            Some(AgentOp::ApprovalResponse { allow, .. }) => break allow,
-                            Some(AgentOp::Cancel) | None => break false,
-                            Some(_) => {}
-                        }
+                    let allow = bypass || {
+                        let _ = event_tx
+                            .send(AgentEvent::ApprovalRequest {
+                                approval_id: 7,
+                                tool_name: "bash".to_string(),
+                                args: json!({ "command": "echo hi" }),
+                                call_id: "call_1".to_string(),
+                            })
+                            .await;
+                        let allow = loop {
+                            match op_rx.recv().await {
+                                Some(AgentOp::ApprovalResponse { allow, .. }) => break allow,
+                                Some(AgentOp::Cancel) | None => break false,
+                                Some(_) => {}
+                            }
+                        };
+                        record.lock().unwrap().approvals.push(allow);
+                        allow
                     };
-                    record.lock().unwrap().approvals.push(allow);
                     let _ = event_tx
                         .send(AgentEvent::ToolStart {
                             name: "bash".to_string(),
@@ -255,14 +305,26 @@ async fn run<R: Send + 'static>(
     model: Option<&str>,
     scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
 ) -> (R, Harness) {
+    run_in("default", decision, model, scenario).await
+}
+
+/// [`run`], with `default_mode` as the configured permission mode.
+async fn run_in<R: Send + 'static>(
+    default_mode: &'static str,
+    decision: &'static str,
+    model: Option<&str>,
+    scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
+) -> (R, Harness) {
+    use capability_permission::PermissionConfigExt;
     let dir = TempDir::new();
     let store: Arc<dyn capabilities_core::SessionMemory> = Arc::new(
         capability_memory::FileMemory::at(dir.0.join("session-records")),
     );
     let (op_tx, op_rx) = mpsc::channel(16);
     let (event_tx, event_rx) = mpsc::channel(16);
-    let seen = scripted_agent(op_rx, event_tx);
+    let seen = scripted_agent(op_rx, event_tx, default_mode);
     let mut cfg = Config::default();
+    cfg.set_permission_mode(default_mode);
     let mut provider = config::schema::ProviderConfig::default();
     provider
         .models
@@ -593,7 +655,12 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
     .await;
     let seen = harness.seen.lock().unwrap();
     assert!(seen.loaded.is_empty(), "nothing is saved to load");
-    assert_eq!(seen.resets, 1, "the reopened thread starts a fresh session");
+    assert_eq!(
+        seen.resets,
+        ["lulu-1"],
+        "the reopened thread starts a fresh session, and only it does"
+    );
+    assert_eq!(seen.global_resets, 0);
     assert_eq!(seen.chat_sessions, ["lulu-1"], "its turns run under its id");
 }
 
@@ -663,9 +730,11 @@ async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
     );
     let seen = harness.seen.lock().unwrap();
     assert_eq!(
-        seen.resets, 2,
-        "the delete runs a session boundary after the thread's first"
+        seen.resets,
+        [RESERVED_ID],
+        "the delete runs the deleted conversation's session boundary"
     );
+    assert_eq!(seen.global_resets, 0, "no other thread is reset");
     assert_eq!(
         seen.chat_sessions,
         [NEXT_RESERVED_ID],
@@ -673,9 +742,18 @@ async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
     );
 }
 
+/// The `mode` option's current value in `options`.
+fn mode_value(options: &[SessionConfigOption]) -> serde_json::Value {
+    let mode = options
+        .iter()
+        .find(|o| o.id.0.as_ref() == "mode")
+        .expect("mode option");
+    serde_json::to_value(mode).unwrap()["currentValue"].clone()
+}
+
 #[tokio::test]
 async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
-    let (options, _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+    let (options, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
         let response = cx
             .send_request(SetSessionConfigOptionRequest::new(sid, "mode", "bypass"))
@@ -684,12 +762,262 @@ async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
         Ok(response.config_options)
     })
     .await;
-    let mode = options
-        .into_iter()
-        .find(|o| o.id.0.as_ref() == "mode")
-        .expect("mode option");
-    let value = serde_json::to_value(&mode).unwrap();
-    assert_eq!(value["currentValue"], "bypass");
-    assert_eq!(get_mode(), Mode::Bypass);
-    set_mode(Mode::Default);
+    assert_eq!(mode_value(&options), "bypass");
+    assert_eq!(
+        harness.seen.lock().unwrap().settings,
+        [format!("{RESERVED_ID}=mode=bypass")],
+        "the change names the thread's own session"
+    );
+}
+
+/// Roadmap PR 4: `bypass` on session A leaves session B at `default`, over
+/// the wire. Each thread reports its own mode, through the config options
+/// and `/permissions`, and only A's session reached the agent.
+#[tokio::test]
+async fn bypass_on_one_session_leaves_another_at_default() {
+    let ((a_options, b_options), harness) =
+        run("allow", Some("openai:alpha"), async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+                .block_task()
+                .await?;
+            // B opens after A chose its mode: opening it must not reset A.
+            let b = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?
+                .session_id;
+            for sid in [&b, &a] {
+                cx.send_request(PromptRequest::new(
+                    sid.clone(),
+                    vec![ContentBlock::Text(TextContent::new(
+                        "/permissions".to_string(),
+                    ))],
+                ))
+                .block_task()
+                .await?;
+            }
+            // A no-op change on each reports each thread's options.
+            let a_options = cx
+                .send_request(SetSessionConfigOptionRequest::new(a, "mode", "bypass"))
+                .block_task()
+                .await?
+                .config_options;
+            let b_options = cx
+                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "default"))
+                .block_task()
+                .await?
+                .config_options;
+            Ok((a_options, b_options))
+        })
+        .await;
+    assert_eq!(mode_value(&a_options), "bypass");
+    assert_eq!(mode_value(&b_options), "default");
+    assert_eq!(
+        harness.seen.lock().unwrap().settings,
+        [
+            format!("{RESERVED_ID}=mode=bypass"),
+            format!("{RESERVED_ID}=mode=bypass"),
+            format!("{NEXT_RESERVED_ID}=mode=default"),
+        ]
+    );
+    let client = harness.client.lock().unwrap();
+    let reports: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) if text.text.contains("| mode |") => {
+                    Some(text.text.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    assert!(
+        reports[0].contains("| mode | default |"),
+        "B: {}",
+        reports[0]
+    );
+    assert!(
+        reports[1].contains("| mode | bypass |"),
+        "A: {}",
+        reports[1]
+    );
+}
+
+/// `/permissions <mode>` changes the thread's session and tells the editor,
+/// so its mode picker follows.
+#[tokio::test]
+async fn the_permissions_command_announces_the_new_mode() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                "/permissions auto".to_string(),
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    assert_eq!(
+        harness.seen.lock().unwrap().settings,
+        [format!("{RESERVED_ID}=mode=auto")]
+    );
+    let client = harness.client.lock().unwrap();
+    assert!(client.updates.iter().any(|update| matches!(
+        update,
+        SessionUpdate::CurrentModeUpdate(update) if update.current_mode_id.0.as_ref() == "auto"
+    )));
+    assert!(client.updates.iter().any(|update| matches!(
+        update,
+        SessionUpdate::ConfigOptionUpdate(update) if mode_value(&update.config_options) == "auto"
+    )));
+}
+
+/// Send `text` as a prompt in thread `sid` and wait for its answer.
+async fn prompt(cx: &ConnectionTo<Agent>, sid: &SessionId, text: &str) -> Result<()> {
+    cx.send_request(PromptRequest::new(
+        sid.clone(),
+        vec![ContentBlock::Text(TextContent::new(text.to_string()))],
+    ))
+    .block_task()
+    .await?;
+    Ok(())
+}
+
+/// Save a one-message transcript in `harness`'s store; returns its id.
+async fn saved_session(harness: &Harness) -> Result<String> {
+    let cwd = harness.dir.0.clone();
+    let id = harness
+        .store
+        .reserve_session_id(&cwd)
+        .await
+        .map_err(|e| util::internal_error(e.to_string()))?;
+    harness
+        .store
+        .save_transcript(
+            &id,
+            &[Message::user("earlier")],
+            "openai:alpha",
+            &cwd.to_string_lossy(),
+        )
+        .await
+        .map_err(|e| util::internal_error(e.to_string()))?;
+    Ok(id)
+}
+
+/// The `current_mode_update`s the editor received, in order.
+fn announced_modes(client: &ClientSide) -> Vec<String> {
+    client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::CurrentModeUpdate(update) => Some(update.current_mode_id.0.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Opening, loading or reopening another thread leaves a thread's own mode
+/// alone, in what ACP reports and in what the agent enforces. The configured
+/// default (`bypass`) is looser than thread A's choice (`default`), so a
+/// reset of A would silently let its writes through.
+#[tokio::test]
+async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
+    let (saved, harness) = run_in(
+        "bypass",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let cwd = harness.dir.0.clone();
+            let a = initialize_and_open(&cx, &cwd).await?;
+            cx.send_request(SetSessionModeRequest::new(a.clone(), "default"))
+                .block_task()
+                .await?;
+            let b = cx
+                .send_request(NewSessionRequest::new(cwd.clone()))
+                .block_task()
+                .await?
+                .session_id;
+            let saved = saved_session(harness).await?;
+            cx.send_request(LoadSessionRequest::new(saved.clone(), cwd.clone()))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new("lulu-9", cwd))
+                .block_task()
+                .await?;
+            for sid in [&a, &b] {
+                prompt(&cx, sid, "run it").await?;
+            }
+            prompt(&cx, &a, "/permissions").await?;
+            Ok(saved)
+        },
+    )
+    .await;
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.global_resets, 0, "no boundary reaches every thread");
+    assert_eq!(seen.loaded, [saved]);
+    assert_eq!(seen.resets, ["lulu-9"]);
+    assert_eq!(seen.chat_sessions, [RESERVED_ID, NEXT_RESERVED_ID]);
+    assert_eq!(seen.approvals, [true], "only A asked");
+    let client = harness.client.lock().unwrap();
+    let asked: Vec<&str> = client
+        .permission_requests
+        .iter()
+        .map(|request| request.session_id.0.as_ref())
+        .collect();
+    assert_eq!(asked, [RESERVED_ID], "A asks; B runs at the bypass default");
+    assert!(
+        client.updates.iter().any(|update| matches!(
+            update,
+            SessionUpdate::AgentMessageChunk(chunk)
+                if matches!(&chunk.content, ContentBlock::Text(text) if text.text.contains("| mode | default |"))
+        )),
+        "A still reports its own mode"
+    );
+    assert!(
+        announced_modes(&client).is_empty(),
+        "nothing told A's picker another mode"
+    );
+}
+
+/// Loading a saved session into a thread, or clearing it, returns that
+/// thread to the configured default, in the agent and in the editor's mode
+/// picker.
+#[tokio::test]
+async fn loading_or_clearing_a_threads_session_announces_the_default() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let saved = saved_session(harness).await?;
+        cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            .block_task()
+            .await?;
+        prompt(&cx, &a, &format!("/session load {saved}")).await?;
+        prompt(&cx, &a, "run it").await?;
+        cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            .block_task()
+            .await?;
+        prompt(&cx, &a, "/clear").await?;
+        prompt(&cx, &a, "run it").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        announced_modes(&client),
+        ["default", "default"],
+        "the load and the clear each tell the picker"
+    );
+    assert_eq!(
+        client.permission_requests.len(),
+        2,
+        "both turns ran at the default and asked"
+    );
+    assert_eq!(harness.seen.lock().unwrap().approvals, [true, true]);
 }

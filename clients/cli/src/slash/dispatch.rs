@@ -199,7 +199,7 @@ async fn dispatch_builtin(
                 }
             }
         }
-        BuiltinHandler::Permissions => permissions::permissions(app, arg),
+        BuiltinHandler::Permissions => permissions::permissions(app, op_tx, arg).await,
         BuiltinHandler::Session => session::session(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Status => status::status(app, op_tx).await,
         BuiltinHandler::Tavily => info::tavily(app),

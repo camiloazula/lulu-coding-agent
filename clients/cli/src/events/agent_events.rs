@@ -27,6 +27,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                 app.turn.suppress_agent_events_until_session_cleared = false;
                 app.finish_stream();
                 app.session_id = None;
+                app.reset_session_settings();
             }
             AgentEvent::SlashCommandsUpdated { commands } => {
                 app.settings.slash_commands = commands;
@@ -192,7 +193,15 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         }
         AgentEvent::SessionCleared => {
             app.session_id = None;
+            app.reset_session_settings();
         }
+        // A live setting the agent applied, possibly mid-turn: the status
+        // bar shows the current session's mode from here.
+        AgentEvent::SessionSettingChanged {
+            session_id,
+            name,
+            value,
+        } => app.session_setting_changed(&session_id, &name, &value),
 
         // Interactive approval request. Stash the prompt on App; the TUI
         // renders the y/n overlay and the key handler fires back an
@@ -364,6 +373,40 @@ mod tests {
         assert!(!app.turn.suppress_agent_events_until_session_cleared);
         assert!(!app.turn.is_streaming);
         assert!(app.session_id.is_none());
+    }
+
+    /// A mode change confirmed mid-turn reaches the status bar without
+    /// touching the stream; another session's change is not shown, and a
+    /// session boundary returns to the configured default.
+    #[tokio::test]
+    async fn a_setting_change_mid_turn_updates_the_status_not_the_stream() {
+        let mut app = test_app();
+        app.session_id = Some("s-1".to_string());
+        app.start_stream();
+        app.append_text("partial");
+        let changed = |session_id: &str, value: &str| AgentEvent::SessionSettingChanged {
+            session_id: session_id.to_string(),
+            name: "mode".to_string(),
+            value: value.to_string(),
+        };
+
+        handle_agent_event(&mut app, changed("s-1", "bypass")).await;
+        assert_eq!(app.permission_mode(), capability_permission::Mode::Bypass);
+        assert!(app.turn.is_streaming, "the turn keeps streaming");
+        assert!(matches!(
+            &app.conversation.active_block,
+            Some(TurnBlock::Text { text }) if text == "partial"
+        ));
+        assert!(
+            app.conversation.pending_blocks.is_empty(),
+            "no transcript row"
+        );
+
+        handle_agent_event(&mut app, changed("s-2", "auto")).await;
+        assert_eq!(app.permission_mode(), capability_permission::Mode::Bypass);
+
+        handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
+        assert_eq!(app.permission_mode(), capability_permission::Mode::Default);
     }
 
     #[test]

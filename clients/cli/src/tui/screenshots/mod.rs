@@ -268,7 +268,6 @@ fn ok_result(summary: &str, data: serde_json::Value) -> String {
 /// The tour: one session from an empty prompt to the `/model` panel. Returns
 /// the frames in order; the callers pick the stills out of the same run.
 async fn record_tour() -> Vec<Shot> {
-    capability_permission::set_mode(capability_permission::Mode::Default);
     let mut s = Session::new(session_config());
 
     // 1. A fresh start: banner, empty composer, status bar.

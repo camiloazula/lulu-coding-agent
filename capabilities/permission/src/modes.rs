@@ -19,9 +19,8 @@
 //! policy in advance — it discovers the boundary when an unsafe call is held
 //! for approval or denied.
 //!
-//! v1: process-global state — one well every reader shares.
-
-use std::sync::{OnceLock, PoisonError, RwLock};
+//! The mode is a live setting: each session holds its own in its
+//! `SessionState`, starting at the configured default.
 
 /// The selectable permission modes.
 ///
@@ -32,8 +31,9 @@ use std::sync::{OnceLock, PoisonError, RwLock};
 /// the picker panel — derives from those two, so there is no parallel list of
 /// strings to keep in sync. The `as_str` match is exhaustive, so adding a
 /// variant is a compile error until you give it a spelling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
+    #[default]
     Default,
     Auto,
     Bypass,
@@ -74,22 +74,6 @@ impl Mode {
         let i = Mode::ALL.iter().position(|&m| m == self).unwrap_or(0);
         Mode::ALL[(i + 1) % Mode::ALL.len()]
     }
-}
-
-static CURRENT_MODE: OnceLock<RwLock<Mode>> = OnceLock::new();
-
-fn global_mode() -> &'static RwLock<Mode> {
-    CURRENT_MODE.get_or_init(|| RwLock::new(Mode::Default))
-}
-
-pub fn get_mode() -> Mode {
-    *global_mode().read().unwrap_or_else(PoisonError::into_inner)
-}
-
-pub fn set_mode(mode: Mode) {
-    *global_mode()
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = mode;
 }
 
 #[cfg(test)]

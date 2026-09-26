@@ -119,7 +119,9 @@ pub use session_states::SessionStates;
 // Re-export the core capability types for ergonomic call sites in the
 // frontends (cli, acp). Capability crates themselves depend on
 // `capabilities-core` directly — none of them depend on `agent`.
-pub use capabilities_core::{Capability, CapabilityContext, Registry, SlashCommandSpec};
+pub use capabilities_core::{
+    Capability, CapabilityContext, LiveSetting, Registry, SlashCommandSpec,
+};
 
 // The one telemetry payload-capture flag. The session layer gates its turn span on
 // it through this re-export so every payload site (model decorator, tool

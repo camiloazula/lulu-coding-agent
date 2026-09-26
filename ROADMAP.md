@@ -231,7 +231,7 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 2. Per-session permission mode (#60, phase 1)
 
-- [ ] **PR 4. Live-setting mechanism and the permission mode.** (L)
+- [x] **PR 4. Live-setting mechanism and the permission mode.** (L)
   - **Declaration.** In `capabilities-core`: a live setting has a name,
     allowed values and a default from config. `Capability::live_settings()`
     defaults to empty. Values live in the session's `SessionState`.
@@ -266,6 +266,33 @@ Paths use the new layout from PR 1 onward.
   - a loaded session starts at the default;
   - the previously flaky `status_permission_label_reads_live_capability_state`
     passes in 10 full `just test` runs in a row.
+  *As built:* `capabilities_core::LiveSetting` (name, values, default) sits
+  in `live_setting.rs`, with `SessionState::live_setting` and
+  `set_live_setting`; the dispatcher's `CapabilitySet::live_settings` keeps
+  the first declaration of a name, and `AgentBundle::set_session_setting`
+  validates and writes. The op also carries a `reply`
+  (`Result<String, String>`: the canonical value, or why it was rejected),
+  since the three planned fields gave a rejection nowhere to go. ACP has no
+  `/mode`; its mode command is `/permissions`, which now also sends
+  `current_mode_update` and `config_option_update`, and
+  `session/set_config_option` for `mode` no longer waits for the prompt
+  lock. ACP keeps each session's mode from the agent's reply and
+  `SessionSettingChanged` (`acp/src/modes.rs`, which orders the two per
+  conversation so a boundary is never undone by a late event). A boundary
+  resets only the session it names: `LoadSession`, the agent's `/clear` and
+  a new `AgentOp::ResetSession { session_id }` (an ACP thread reopened
+  under an unsaved id, or moved off a deleted conversation) drop that
+  session's state; only the TUI's `NewSession` drops every session's. ACP
+  `session/new` runs no boundary, since a fresh id has no state, so opening
+  or loading a thread never resets another one; `/session load`,
+  `/session delete` and `/clear` tell the editor the thread's reset mode. The
+  TUI's explicit saves are `--save` and `s` in the `/permissions` picker;
+  both write the default and send `RefreshConfig` so the agent's default
+  follows. Shift+Tab no longer adds a transcript row, and a change before
+  the first turn reserves the session id so it lands on that turn's
+  session. `CAPABILITY_STATE_LOCK` stays for the thinking-level tests only.
+  `GUIDELINES.md` pays for the new rule by tightening the `providers`,
+  lifecycle, structured-output and decomposition bullets.
 
 ### Phase 3. Detect stalls (#38)
 

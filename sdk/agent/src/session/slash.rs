@@ -129,9 +129,9 @@ impl Agent {
                 // what is saved under it: the transcript and the session's
                 // workspace state (spills, task journal), or the next turn
                 // would reload and recall the pre-clear conversation. Then
-                // the session boundary.
+                // that session's boundary; other sessions keep their state.
                 self.bundle.clear_session(session_id).await?;
-                self.bundle.reset_session().await;
+                self.bundle.reset_session_of(session_id).await;
                 let _ = event_tx.send(AgentEvent::SessionCleared).await;
                 "Conversation history cleared.".to_string()
             }

@@ -2,8 +2,9 @@
 //! `127.0.0.1:8787`; it must be a loopback address) with the model from
 //! lulu's configuration, the local file and shell tools over the current
 //! directory, and the permission gate.
-//! The permission mode is never changed, so every writable call ends the run
-//! deferred for the client to decide.
+//! The host keeps no session, so each turn runs at the configured permission
+//! mode (`default` unless the config says otherwise); in `default` every
+//! writable call ends the run deferred for the client to decide.
 
 use std::net::SocketAddr;
 use std::sync::Arc;

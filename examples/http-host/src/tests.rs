@@ -102,7 +102,7 @@ async fn start_host_with(
     let runner = builder
         .capabilities(vec![
             Arc::new(io) as Arc<dyn Capability>,
-            Arc::new(PermissionCapability),
+            Arc::new(PermissionCapability::default()),
         ])
         .build()
         .expect("the runner has a model");

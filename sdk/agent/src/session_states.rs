@@ -3,7 +3,8 @@
 //! A frontend names the session on every operation; the bundle hands each
 //! turn and out-of-turn hook the [`SessionState`] for that id, so no host has
 //! to hold one. The registry survives bundle rebuilds (a model or config
-//! switch keeps a session's state) and is cleared at every session boundary.
+//! switch keeps a session's state). A boundary for one session drops that
+//! session's state only; `NewSession` drops every session's.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -37,6 +38,14 @@ impl SessionStates {
             .clear();
     }
 
+    /// Drop `session_id`'s state only; every other session keeps its own.
+    pub fn remove(&self, session_id: &str) {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(session_id);
+    }
+
     /// Whether state is registered under `session_id`, without creating it.
     #[cfg(test)]
     pub(crate) fn contains(&self, session_id: &str) -> bool {
@@ -67,5 +76,15 @@ mod tests {
         assert!(clone.get("a").get::<u32>("cap", "key").is_some());
         clone.clear();
         assert!(states.get("a").get::<u32>("cap", "key").is_none());
+    }
+
+    #[test]
+    fn remove_drops_one_session_and_keeps_the_others() {
+        let states = SessionStates::default();
+        states.get("a").set("cap", "key", 1_u32);
+        states.get("b").set("cap", "key", 2_u32);
+        states.remove("a");
+        assert!(states.get("a").get::<u32>("cap", "key").is_none());
+        assert_eq!(*states.get("b").get::<u32>("cap", "key").unwrap(), 2);
     }
 }
