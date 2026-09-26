@@ -27,7 +27,6 @@ dependencies = [
  "capabilities-core",
  "capability-memory",
  "capability-permission",
- "capability-profile",
  "config",
  "futures",
  "model",
@@ -863,15 +862,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "capability-profile"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "capabilities-core",
- "config",
-]
-
-[[package]]
 name = "capability-redaction"
 version = "0.1.0"
 dependencies = [
@@ -890,7 +880,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "capabilities-core",
- "capability-profile",
  "config",
  "model",
  "schemars 1.2.2",
@@ -1013,7 +1002,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "capabilities-core",
- "capability-profile",
  "chrono",
  "config",
  "tempfile",
@@ -2811,7 +2799,6 @@ dependencies = [
  "capability-mcp",
  "capability-memory",
  "capability-permission",
- "capability-profile",
  "capability-redaction",
  "capability-skills",
  "capability-tool-search",

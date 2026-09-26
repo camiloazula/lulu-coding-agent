@@ -1,6 +1,5 @@
 use super::*;
 use crate::app::{App, PendingMsg};
-use crate::events::pending_reply;
 use crate::panels::{self, CommandResultTone};
 use crate::turn::{ToolStatus, TurnBlock};
 use agent::AgentOp;
@@ -23,7 +22,7 @@ fn write_project_skill(workspace: &std::path::Path, name: &str, description: &st
 }
 
 fn skills_slash_commands(workspace_dirs: &[std::path::PathBuf]) -> Vec<SlashCommandSpec> {
-    capability_skills::discover_for_config(&config::Config::default(), workspace_dirs)
+    capability_skills::discover_for_profile(config::DEFAULT_PROFILE, workspace_dirs)
         .into_iter()
         .map(|skill| {
             SlashCommandSpec::new(skill.name, skill.description)
@@ -180,88 +179,144 @@ async fn profile_slash_dispatch_opens_panel() {
     assert!(matches!(app.panel, panels::ActivePanel::Profile(_)));
 }
 
-#[tokio::test]
-async fn profile_slash_arg_commits_after_acknowledged_reload() {
-    let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
-        None,
-        vec![],
-    );
-    let (op_tx, mut op_rx) = mpsc::channel(1);
-    let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
-
-    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile agents").await;
-
-    assert_eq!(action, SlashAction::Continue);
-    assert!(
-        app.settings.config.profile.is_none(),
-        "profile is staged until ack"
-    );
-    let AgentOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
-        panic!("expected profile ReloadConfig");
-    };
-    assert_eq!(cfg.profile.as_deref(), Some("agents"));
-    reply
-        .send(Ok(Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        ))))
-        .unwrap();
-    let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
-    assert_eq!(app.settings.config.profile.as_deref(), Some("agents"));
-    assert_eq!(
-        app.settings.global_config.profile.as_deref(),
-        Some("agents")
-    );
-    assert!(op_rx.try_recv().is_err());
+/// Answer the palette refresh a profile change asks for with `commands`,
+/// returning the ops the agent got before it.
+fn answer_command_refresh(
+    mut op_rx: mpsc::Receiver<AgentOp>,
+    commands: Vec<SlashCommandSpec>,
+) -> tokio::task::JoinHandle<(Vec<AgentOp>, mpsc::Receiver<AgentOp>)> {
+    tokio::spawn(async move {
+        let mut before = Vec::new();
+        while let Some(op) = op_rx.recv().await {
+            match op {
+                AgentOp::SlashCommands { session_id, reply } => {
+                    assert_eq!(session_id, "s-1", "the session's own commands");
+                    reply.send(commands).unwrap();
+                    return (before, op_rx);
+                }
+                op => before.push(op),
+            }
+        }
+        panic!("the agent channel closed before the command refresh");
+    })
 }
 
+/// `/profile <profile>` switches the current session at once, mid-turn
+/// included, accepts an alias, never writes the config, and refreshes the
+/// palette with that session's commands (its profile's skills).
 #[tokio::test]
-async fn profile_slash_alias_commits_canonical_agents_after_ack() {
+async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
+        Some("openai:test".parse().unwrap()),
         Arc::new(config::Config::default()),
         Arc::new(config::Config::default()),
         None,
         vec![],
     );
-    let (op_tx, mut op_rx) = mpsc::channel(1);
-    let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
+    app.session_id = Some("s-1".to_string());
+    app.start_stream();
+    let (op_tx, op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let skill = SlashCommandSpec::new("claude-skill", "a skill").model_turn();
+    let agent = answer_command_refresh(op_rx, vec![skill]);
 
-    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile codex").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/profile Claude").await;
+    let (before, mut op_rx) = agent.await.unwrap();
+    assert!(matches!(
+        before.as_slice(),
+        [AgentOp::SetSessionSetting { session_id, name, value, .. }]
+            if session_id == "s-1" && name == "profile" && value == "claude"
+    ));
+    assert_eq!(app.settings.slash_commands.len(), 1);
+    assert_eq!(app.settings.slash_commands[0].name, "claude-skill");
+    assert!(app.turn.is_streaming, "the turn keeps running");
+    assert!(app.settings.global_config.profile.is_none());
+    assert!(app.settings.config.profile.is_none());
+    assert_eq!(app.profile(), config::Profile::Agents, "until confirmed");
+    app.session_setting_changed("s-1", "profile", "claude");
+    assert_eq!(app.profile(), config::Profile::Claude);
 
-    assert_eq!(action, SlashAction::Continue);
-    assert!(
-        app.settings.config.profile.is_none(),
-        "profile is staged until ack"
+    // An alias is sent as its canonical profile.
+    let agent = answer_command_refresh(
+        std::mem::replace(&mut op_rx, mpsc::channel(1).1),
+        Vec::new(),
     );
-    let AgentOp::ReloadConfig { cfg, reply, .. } = op_rx.recv().await.unwrap() else {
-        panic!("expected profile ReloadConfig");
-    };
-    assert_eq!(cfg.profile.as_deref(), Some("agents"));
-    reply
-        .send(Ok(Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        ))))
-        .unwrap();
-    let event = pending_rx.recv().await.unwrap();
-    pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
-    assert_eq!(app.settings.config.profile.as_deref(), Some("agents"));
+    handle_slash(&mut app, &op_tx, &pending_tx, "/profile codex").await;
+    let (before, _) = agent.await.unwrap();
+    assert!(matches!(
+        before.as_slice(),
+        [AgentOp::SetSessionSetting { name, value, .. }] if name == "profile" && value == "agents"
+    ));
+
+    // A session boundary is back at the configured default.
+    app.reset_session_settings();
+    assert_eq!(app.profile(), config::Profile::Agents);
+}
+
+/// `/clear` starts a session at the configured profile: when the old one had
+/// chosen another, the palette lists the configured profile's skills again.
+#[tokio::test]
+async fn clear_after_a_profile_change_lists_the_default_profiles_skills() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![SlashCommandSpec::new("claude-skill", "a skill")],
+    );
+    app.session_id = Some("s-1".to_string());
+    app.settings.session_profile = Some(config::Profile::Claude);
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let agent = tokio::spawn(async move {
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::NewSession)));
+        match op_rx.recv().await {
+            Some(AgentOp::SlashCommands { session_id, reply }) => {
+                assert_eq!(session_id, "", "no session yet: the configured profile");
+                reply
+                    .send(vec![SlashCommandSpec::new("agents-skill", "a skill")])
+                    .unwrap();
+            }
+            other => panic!("expected a command refresh, got {other:?}"),
+        }
+    });
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/clear").await;
+    agent.await.unwrap();
+    assert_eq!(app.settings.slash_commands[0].name, "agents-skill");
+}
+
+/// `--save` also makes the profile the configured default and hands the
+/// agent the new config; the picker's `s` takes the same path.
+#[tokio::test]
+async fn profile_save_writes_the_default_and_refreshes_the_agent() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.session_id = Some("s-1".to_string());
+    let (op_tx, op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let agent = answer_command_refresh(op_rx, Vec::new());
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude --save").await;
+    let (before, mut op_rx) = agent.await.unwrap();
+    assert!(matches!(
+        before.as_slice(),
+        [AgentOp::SetSessionSetting { name, value, .. }] if name == "profile" && value == "claude"
+    ));
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { cfg, .. }) if cfg.profile.as_deref() == Some("claude")
+    ));
+    assert_eq!(app.settings.config.profile(), config::Profile::Claude);
     assert_eq!(
         app.settings.global_config.profile.as_deref(),
-        Some("agents")
+        Some("claude")
     );
-    assert!(op_rx.try_recv().is_err());
 }
 
 #[tokio::test]
@@ -1032,7 +1087,7 @@ async fn skill_slash_invocation_dispatches_as_chat() {
             other => panic!("expected agent slash dispatch, got {other:?}"),
         }
         match op_rx.recv().await.unwrap() {
-            AgentOp::SlashCommands { reply } => {
+            AgentOp::SlashCommands { reply, .. } => {
                 reply.send(Vec::new()).unwrap();
             }
             other => panic!("expected command catalog refresh, got {other:?}"),

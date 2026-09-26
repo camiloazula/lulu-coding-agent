@@ -1,20 +1,27 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use capabilities_core::workspace_fs;
+use config::Profile;
 
 use crate::skill::{Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
 
 pub const MAX_SKILLS: usize = 50;
 
-/// Discover skills for an explicit runtime config and workspace set. Frontends
-/// use this while staging profile changes so the rows they render always match
-/// their acknowledged config and active bundle.
+/// Discover `profile`'s skills in `workspace_dirs` (and the home directory).
+/// Frontends use this to list the skills of the session they show.
 #[must_use]
-pub fn discover_for_config(cfg: &config::Config, workspace_dirs: &[PathBuf]) -> Vec<Skill> {
-    let profile = capability_profile::profile_from_config(cfg);
+pub fn discover_for_profile(profile: Profile, workspace_dirs: &[PathBuf]) -> Vec<Skill> {
     discover(&roots_for_profile_in(profile, workspace_dirs))
+}
+
+/// Every profile's skills, so each session can read its own profile's.
+pub(crate) fn discover_every_profile(workspace_dirs: &[PathBuf]) -> HashMap<Profile, Vec<Skill>> {
+    Profile::ALL
+        .into_iter()
+        .map(|profile| (profile, discover_for_profile(profile, workspace_dirs)))
+        .collect()
 }
 
 /// Skill roots are relative paths — not pre-joined into the base — so the
@@ -38,10 +45,7 @@ pub(crate) struct SkillRootSpec {
     pub kind: SkillRoot,
 }
 
-pub(crate) fn roots_for_profile_in(
-    profile: capability_profile::Profile,
-    workspace_dirs: &[PathBuf],
-) -> SkillRoots {
+pub(crate) fn roots_for_profile_in(profile: Profile, workspace_dirs: &[PathBuf]) -> SkillRoots {
     let mut roots = Vec::new();
     let relatives = profile.skill_roots();
     if let Some(home) = std::env::home_dir() {

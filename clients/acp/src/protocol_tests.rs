@@ -53,6 +53,10 @@ struct Seen {
     retries: Vec<String>,
     /// Every `SetSessionSetting` as `session=name=value`, in order.
     settings: Vec<String>,
+    /// The session id each `SlashCommands` listing named, in order.
+    command_sessions: Vec<String>,
+    /// `ReloadConfig`s: a new config the adapter handed the agent.
+    config_reloads: usize,
 }
 
 /// A prompt the scripted agent answers with some text and then a run error.
@@ -80,6 +84,9 @@ const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
 /// the mode of the session they name, `NewSession` drops every session's,
 /// and a session that chose nothing runs at `default_mode`. A session in
 /// `bypass` runs the call without asking.
+///
+/// Its profile works the same way: each session lists one skill command,
+/// `<profile>-skill`, for the profile it chose (`agents` until it does).
 fn scripted_agent(
     mut op_rx: mpsc::Receiver<AgentOp>,
     event_tx: mpsc::Sender<AgentEvent>,
@@ -89,6 +96,7 @@ fn scripted_agent(
     let record = seen.clone();
     tokio::spawn(async move {
         let mut modes: HashMap<String, String> = HashMap::new();
+        let mut profiles: HashMap<String, String> = HashMap::new();
         while let Some(op) = op_rx.recv().await {
             match op {
                 AgentOp::ReserveSessionId { reply, .. } => {
@@ -105,23 +113,28 @@ fn scripted_agent(
                 }
                 AgentOp::LoadSession { session_id, reply } => {
                     modes.remove(&session_id);
+                    profiles.remove(&session_id);
                     record.lock().unwrap().loaded.push(session_id);
                     let _ = reply.send(Ok(()));
                 }
                 AgentOp::ResetSession { session_id, reply } => {
                     modes.remove(&session_id);
+                    profiles.remove(&session_id);
                     record.lock().unwrap().resets.push(session_id);
                     let _ = reply.send(());
                 }
                 AgentOp::NewSession => {
                     modes.clear();
+                    profiles.clear();
                     record.lock().unwrap().global_resets += 1;
                 }
-                AgentOp::SlashCommands { reply } => {
-                    let _ = reply.send(vec![SlashCommandSpec::new(
-                        "clear",
-                        "Clear the conversation",
-                    )]);
+                AgentOp::SlashCommands { session_id, reply } => {
+                    let profile = profiles.get(&session_id).map_or("agents", String::as_str);
+                    let _ = reply.send(vec![
+                        SlashCommandSpec::new("clear", "Clear the conversation"),
+                        SlashCommandSpec::new(format!("{profile}-skill"), "A skill").model_turn(),
+                    ]);
+                    record.lock().unwrap().command_sessions.push(session_id);
                 }
                 AgentOp::Slash {
                     session_id,
@@ -131,6 +144,7 @@ fn scripted_agent(
                 } => {
                     if verb == "clear" {
                         modes.remove(&session_id);
+                        profiles.remove(&session_id);
                     }
                     {
                         let mut seen = record.lock().unwrap();
@@ -152,6 +166,8 @@ fn scripted_agent(
                         .push(format!("{session_id}={name}={value}"));
                     if name == "mode" {
                         modes.insert(session_id.clone(), value.clone());
+                    } else if name == "profile" {
+                        profiles.insert(session_id.clone(), value.clone());
                     }
                     let _ = event_tx
                         .send(AgentEvent::SessionSettingChanged {
@@ -166,6 +182,7 @@ fn scripted_agent(
                     let _ = reply.send(Ok(Some(model)));
                 }
                 AgentOp::ReloadConfig { reply, .. } => {
+                    record.lock().unwrap().config_reloads += 1;
                     let _ = reply.send(Ok(None));
                 }
                 AgentOp::Retry { session_id } => {
@@ -1004,6 +1021,83 @@ async fn effort_on_one_session_leaves_another_at_its_default() {
         SessionUpdate::ConfigOptionUpdate(update)
             if option_value(&update.config_options, "effort") == "xhigh"
     )));
+}
+
+/// The skill commands in every `available_commands_update` the client got,
+/// in order.
+fn advertised_skills(client: &ClientSide) -> Vec<String> {
+    client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AvailableCommandsUpdate(update) => Some(update),
+            _ => None,
+        })
+        .flat_map(|update| &update.available_commands)
+        .filter(|command| command.name.ends_with("-skill"))
+        .map(|command| command.name.clone())
+        .collect()
+}
+
+/// Roadmap PR 10: a profile on session A leaves session B at the configured
+/// default, over the wire, without writing the config. The change names A's
+/// own session and applies without waiting for the prompt boundary; each
+/// thread reports its own profile and lists its own profile's skills, and
+/// `/profile` takes an alias and tells the editor, so the selector follows.
+#[tokio::test]
+async fn a_profile_on_one_session_leaves_another_at_its_default() {
+    let ((a_options, b_options), harness) = run("allow", None, async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let a_options = cx
+            .send_request(SetSessionConfigOptionRequest::new(a, "profile", "claude"))
+            .block_task()
+            .await?
+            .config_options;
+        let b = cx
+            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+            .block_task()
+            .await?
+            .session_id;
+        let b_options = cx
+            .send_request(SetSessionConfigOptionRequest::new(
+                b.clone(),
+                "mode",
+                "default",
+            ))
+            .block_task()
+            .await?
+            .config_options;
+        prompt(&cx, &b, "/profile Codex").await?;
+        Ok((a_options, b_options))
+    })
+    .await;
+    assert_eq!(option_value(&a_options, "profile"), "claude");
+    assert_eq!(option_value(&b_options, "profile"), "agents");
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(
+        seen.settings,
+        [
+            format!("{RESERVED_ID}=profile=claude"),
+            format!("{NEXT_RESERVED_ID}=mode=default"),
+            format!("{NEXT_RESERVED_ID}=profile=agents"),
+        ]
+    );
+    assert!(
+        seen.command_sessions.iter().any(|id| id == RESERVED_ID),
+        "A's commands are A's: {:?}",
+        seen.command_sessions
+    );
+    let client = harness.client.lock().unwrap();
+    let skills = advertised_skills(&client);
+    assert!(skills.contains(&"claude-skill".to_string()), "{skills:?}");
+    assert_eq!(skills.last().map(String::as_str), Some("agents-skill"));
+    assert!(client.updates.iter().any(|update| matches!(
+        update,
+        SessionUpdate::ConfigOptionUpdate(update)
+            if option_value(&update.config_options, "profile") == "agents"
+    )));
+    drop(client);
+    assert_eq!(seen.config_reloads, 0, "nothing is rebuilt or rewritten");
 }
 
 #[tokio::test]

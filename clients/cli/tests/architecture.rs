@@ -13,11 +13,10 @@
 //! `examples/` hosts follow the `clients/` rules. The one client-to-client
 //! edge is pinned in [`CLIENT_EDGES`].
 //!
-//! Second rule: nothing in `sdk/` implements `Capability`, except the crates
-//! in [`SDK_CAPABILITY_ALLOWLIST`]. The scan follows each crate's module tree
-//! from its library and binary roots and skips `#[cfg(test)]` items, so test
-//! doubles are fine. An allowlisted crate that is gone, or no longer
-//! implements `Capability`, fails the test too, so the list can't go stale.
+//! Second rule: nothing in `sdk/` implements `Capability`; SDK-owned settings
+//! (the reasoning effort, the profile) are live settings, not capabilities.
+//! The scan follows each crate's module tree from its library and binary
+//! roots and skips `#[cfg(test)]` items, so test doubles are fine.
 
 #![allow(
     clippy::expect_used,
@@ -31,10 +30,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
-
-/// `sdk/` crates still allowed to implement `Capability`. Roadmap PR 10 turns
-/// the last one into an SDK-owned setting and empties this list.
-const SDK_CAPABILITY_ALLOWLIST: &[&str] = &["capability-profile"];
 
 /// Client-to-client dependencies that are allowed: `(from, to)`. `lulu acp`
 /// runs the ACP server from the `lulu` binary, so `lulu` links `acp`.
@@ -59,9 +54,9 @@ fn every_package_follows_the_folder_rules() {
 }
 
 #[test]
-fn nothing_in_sdk_implements_capability_outside_the_allowlist() {
+fn nothing_in_sdk_implements_capability() {
     let workspace = load_workspace();
-    let violations = capability_violations(&workspace, SDK_CAPABILITY_ALLOWLIST);
+    let violations = capability_violations(&workspace);
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 
@@ -284,7 +279,7 @@ fn broken_rule(
 // Rule 2: nothing in `sdk/` implements `Capability`.
 // ---------------------------------------------------------------------------
 
-fn capability_violations(workspace: &Workspace, allowlist: &[&str]) -> Vec<String> {
+fn capability_violations(workspace: &Workspace) -> Vec<String> {
     let sdk: Vec<&Package> = workspace
         .packages
         .iter()
@@ -293,8 +288,7 @@ fn capability_violations(workspace: &Workspace, allowlist: &[&str]) -> Vec<Strin
     let mut violations = Vec::new();
     for package in &sdk {
         let impls = capability_impls(&package.roots);
-        let allowed = allowlist.contains(&package.name.as_str());
-        if !impls.is_empty() && !allowed {
+        if !impls.is_empty() {
             let at = impls
                 .iter()
                 .map(|(file, line)| {
@@ -307,21 +301,6 @@ fn capability_violations(workspace: &Workspace, allowlist: &[&str]) -> Vec<Strin
                 "`{}` (sdk/) implements `Capability` at {at}: nothing in sdk/ may \
                  implement `Capability`; a feature belongs in capabilities/",
                 package.name
-            ));
-        }
-        if impls.is_empty() && allowed {
-            violations.push(format!(
-                "`{}` is on the sdk/ Capability allowlist but no longer implements \
-                 `Capability`: remove it from SDK_CAPABILITY_ALLOWLIST",
-                package.name
-            ));
-        }
-    }
-    for name in allowlist {
-        if !sdk.iter().any(|p| p.name == *name) {
-            violations.push(format!(
-                "`{name}` is on the sdk/ Capability allowlist but is not a package \
-                 in sdk/: remove it from SDK_CAPABILITY_ALLOWLIST"
             ));
         }
     }
@@ -827,12 +806,12 @@ fn sdk_crate(root: &Path, name: &str, files: &[(&str, &str)]) -> Package {
     }
 }
 
-fn scan(root: &Path, packages: Vec<Package>, allowlist: &[&str]) -> Vec<String> {
+fn scan(root: &Path, packages: Vec<Package>) -> Vec<String> {
     let workspace = Workspace {
         root: root.to_path_buf(),
         packages,
     };
-    capability_violations(&workspace, allowlist)
+    capability_violations(&workspace)
 }
 
 #[test]
@@ -853,7 +832,7 @@ fn a_capability_impl_under_sdk_fails_and_names_the_crate() {
         ],
     );
     assert_eq!(
-        scan(root, vec![feature], &[]),
+        scan(root, vec![feature]),
         [
             "`feature` (sdk/) implements `Capability` at sdk/feature/src/outer/inner.rs:4: \
           nothing in sdk/ may implement `Capability`; a feature belongs in capabilities/"
@@ -897,31 +876,5 @@ pub mod real;
             ("src/real/mod.rs", "pub struct Real;\n"),
         ],
     );
-    assert_eq!(scan(root, vec![quiet], &[]), Vec::<String>::new());
-}
-
-#[test]
-fn the_allowlist_admits_a_crate_and_cannot_go_stale() {
-    let root = tempfile::TempDir::new().expect("temp workspace");
-    let root = root.path();
-    let allowed = sdk_crate(
-        root,
-        "allowed",
-        &[("src/lib.rs", "impl Capability for Allowed {}\n")],
-    );
-    assert_eq!(
-        scan(root, vec![allowed], &["allowed"]),
-        Vec::<String>::new()
-    );
-
-    let reformed = sdk_crate(root, "reformed", &[("src/lib.rs", "pub struct Setting;\n")]);
-    assert_eq!(
-        scan(root, vec![reformed], &["reformed", "deleted"]),
-        [
-            "`reformed` is on the sdk/ Capability allowlist but no longer implements \
-             `Capability`: remove it from SDK_CAPABILITY_ALLOWLIST",
-            "`deleted` is on the sdk/ Capability allowlist but is not a package \
-             in sdk/: remove it from SDK_CAPABILITY_ALLOWLIST",
-        ]
-    );
+    assert_eq!(scan(root, vec![quiet]), Vec::<String>::new());
 }

@@ -98,6 +98,7 @@ pub mod tool_offload;
 pub use bundle::{
     build_agent, preload_model_metadata, AgentBundle, BuildAgentError, BuildAgentOptions,
 };
+pub use capabilities_core::{profile_setting, PROFILE_SETTING};
 pub use context_report::{ContextBreakdown, ContextSegment};
 pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,

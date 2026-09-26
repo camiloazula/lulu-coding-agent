@@ -139,8 +139,11 @@ pub enum AgentOp {
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run
     /// headlessly: the agent's built-in text/action verbs plus every loaded
     /// capability's contributed commands, including aliases and input hints. The
-    /// TUI's own interactive command set is unaffected.
+    /// TUI's own interactive command set is unaffected. The list is
+    /// `session_id`'s: its skill commands follow its profile. Empty names no
+    /// session (the configured defaults).
     SlashCommands {
+        session_id: String,
         reply: oneshot::Sender<Vec<SlashCommandSpec>>,
     },
     /// Execute a slash command headlessly in `session_id` and preserve the
@@ -162,10 +165,11 @@ pub enum AgentOp {
     },
     /// Change `session_id`'s live setting `name` (a
     /// [`capabilities_core::LiveSetting`]: a capability's, such as the
-    /// permission `mode`, or the SDK's reasoning [`crate::EFFORT_SETTING`]) to
-    /// `value`. Handled at once, even mid-turn, like `ApprovalResponse`: the
-    /// running turn shares the session's state, so its next tool call or
-    /// model request uses the new value. A prompt already waiting stays until
+    /// permission `mode`, or the SDK's reasoning [`crate::EFFORT_SETTING`] or
+    /// [`crate::PROFILE_SETTING`]) to `value`. Handled at once, even
+    /// mid-turn, like `ApprovalResponse`: the running turn shares the
+    /// session's state, so its next tool call or model request uses the new
+    /// value. A prompt already waiting stays until
     /// answered. The config is never written. Emits
     /// [`super::AgentEvent::SessionSettingChanged`] and replies with the
     /// canonical value, or with why the name or value was rejected.

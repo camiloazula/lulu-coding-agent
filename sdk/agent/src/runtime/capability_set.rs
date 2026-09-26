@@ -369,7 +369,7 @@ impl CapabilitySet {
         arg: &str,
         ctx: &CapabilityContext,
     ) -> Result<SlashOutcome, String> {
-        let Some(target) = self.resolve_slash(verb) else {
+        let Some(target) = self.resolve_slash(verb, ctx) else {
             return Err(format!("Unknown command: /{verb}"));
         };
         let name = target.capability.name();
@@ -396,10 +396,10 @@ impl CapabilitySet {
     /// static [`Capability::slash_commands`] of all capabilities in
     /// registration order, then [`Capability::dynamic_slash_commands`] in the
     /// same order. Duplicates are kept; the first entry is the one a verb
-    /// routes to. A capability whose listing panics is logged and lists
-    /// nothing of that kind.
+    /// routes to. The dynamic ones are the session in `ctx`'s. A capability
+    /// whose listing panics is logged and lists nothing of that kind.
     #[must_use]
-    pub fn slash_commands(&self) -> Vec<SlashCommandSpec> {
+    pub fn slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         let mut out: Vec<SlashCommandSpec> = self
             .caps
             .iter()
@@ -412,7 +412,7 @@ impl CapabilitySet {
         out.extend(
             self.caps
                 .iter()
-                .flat_map(|cap| dynamic_slash_commands(cap.as_ref())),
+                .flat_map(|cap| dynamic_slash_commands(cap.as_ref(), ctx)),
         );
         out
     }
@@ -423,7 +423,7 @@ impl CapabilitySet {
     /// on name or alias; the target carries the canonical name. A panicking
     /// listing owns nothing, as in [`Self::slash_commands`].
     #[must_use]
-    pub(crate) fn resolve_slash(&self, verb: &str) -> Option<SlashTarget> {
+    pub(crate) fn resolve_slash(&self, verb: &str, ctx: &CapabilityContext) -> Option<SlashTarget> {
         let static_hit = self.caps.iter().find_map(|cap| {
             static_slash_commands(cap.as_ref())
                 .iter()
@@ -435,7 +435,7 @@ impl CapabilitySet {
         });
         static_hit.or_else(|| {
             self.caps.iter().find_map(|cap| {
-                dynamic_slash_commands(cap.as_ref())
+                dynamic_slash_commands(cap.as_ref(), ctx)
                     .into_iter()
                     .find(|command| command.matches(verb))
                     .map(|command| SlashTarget {
@@ -459,9 +459,9 @@ fn static_slash_commands(cap: &dyn Capability) -> &[SlashCmd] {
 
 /// `cap`'s [`Capability::dynamic_slash_commands`], or none if the call
 /// panics.
-fn dynamic_slash_commands(cap: &dyn Capability) -> Vec<SlashCommandSpec> {
+fn dynamic_slash_commands(cap: &dyn Capability, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        cap.dynamic_slash_commands()
+        cap.dynamic_slash_commands(ctx)
     }))
     .unwrap_or_else(|payload| {
         warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());

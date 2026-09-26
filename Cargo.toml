@@ -77,7 +77,6 @@ members = [
     "sdk/telemetry",
     "sdk/tool-macro",
     "sdk/redaction",
-    "sdk/profile",
     "capabilities/io",
     "capabilities/permission",
     "capabilities/memory",

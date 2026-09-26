@@ -209,19 +209,10 @@ async fn dispatch_panel_action(
             app.panel = crate::panels::ActivePanel::None;
             crate::slash::permissions::set_permission_mode(app, op_tx, mode, save).await;
         }
-        PanelAction::SetProfile(profile) => {
+        PanelAction::SetProfile { profile, save } => {
+            // Picking a profile in the panel IS `/profile <profile> [--save]`.
             app.panel = crate::panels::ActivePanel::None;
-            if let Some(parsed) = capability_profile::Profile::parse(&profile) {
-                let _ = pending_reply::start_profile_change(app, op_tx, pending_tx, parsed).await;
-            } else {
-                command_output(
-                    app,
-                    "profile",
-                    Some(&profile),
-                    CommandResultTone::Error,
-                    format!("Unknown profile: {profile}"),
-                );
-            }
+            crate::slash::profile::set_profile(app, op_tx, profile, save).await;
         }
         PanelAction::BrowserRestart => {
             if app.turn.is_streaming {

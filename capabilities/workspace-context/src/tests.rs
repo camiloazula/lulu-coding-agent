@@ -1,4 +1,4 @@
-use capabilities_core::Capability;
+use capabilities_core::{Capability, CapabilityContext};
 
 use std::path::{Path, PathBuf};
 
@@ -23,11 +23,7 @@ const SMALL_CAP: usize = 4096;
 const TRUNCATED: &str = "… (truncated)";
 
 /// Render the block `configure` would produce for `root` under `profile`.
-async fn rendered_block(
-    root: &Path,
-    profile: capability_profile::Profile,
-    window: usize,
-) -> String {
+async fn rendered_block(root: &Path, profile: config::Profile, window: usize) -> String {
     let dirs = [root.to_path_buf()];
     let project = discover_project_context(&dirs, None, profile);
     render_context(&dirs, &project, BudgetLadder::new(window).guide_bytes()).await
@@ -72,7 +68,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
             .with_workspace_dirs(vec![one.path().to_path_buf()]),
     );
     cap.configure(&config::Config::default());
-    let first_project = cap.state.project();
+    let first_project = cap.state.project(config::DEFAULT_PROFILE);
     let first = render_context(
         &[one.path().to_path_buf()],
         &first_project,
@@ -86,7 +82,7 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
             .with_workspace_dirs(vec![two.path().to_path_buf()]),
     );
     cap.configure(&config::Config::default());
-    let second_project = cap.state.project();
+    let second_project = cap.state.project(config::DEFAULT_PROFILE);
     let second = render_context(
         &[two.path().to_path_buf()],
         &second_project,
@@ -98,6 +94,50 @@ async fn configure_refreshes_project_guide_for_new_workspace() {
         !second.contains("guide-one"),
         "project guide must refresh instead of sticking to the first workspace"
     );
+}
+
+/// The block `before_request` appends for a session whose context is `ctx`.
+async fn injected_block(cap: &WorkspaceContextCapability, ctx: &CapabilityContext) -> String {
+    let mut messages = Vec::new();
+    let mut suffix = String::new();
+    let mut tool_defs = Vec::new();
+    let mut edit = capabilities_core::RequestEdit {
+        messages: &mut messages,
+        system_suffix: &mut suffix,
+        tool_defs: &mut tool_defs,
+    };
+    cap.before_request(ctx, &mut edit).await;
+    format!("{:?}", messages[0].parts)
+}
+
+/// Two sessions with different profiles each get their own instruction file,
+/// and a session that chose none gets the configured profile's. A change
+/// reaches the session's next request.
+#[tokio::test]
+async fn each_session_injects_its_own_profiles_guide() {
+    let ws = tempfile::TempDir::new().unwrap();
+    std::fs::write(ws.path().join("AGENTS.md"), "agents-guide").unwrap();
+    std::fs::write(ws.path().join("CLAUDE.md"), "claude-guide").unwrap();
+    let cap = WorkspaceContextCapability::default();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![ws.path().to_path_buf()]),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Claude);
+    cap.configure(&cfg);
+
+    let setting = capabilities_core::profile_setting(cfg.profile());
+    let (agents, claude) = (CapabilityContext::detached(), CapabilityContext::detached());
+    setting.set(&agents.session_state, "agents");
+    let default = injected_block(&cap, &claude).await;
+    assert!(default.contains("claude-guide") && !default.contains("agents-guide"));
+    let block = injected_block(&cap, &agents).await;
+    assert!(block.contains("agents-guide") && !block.contains("claude-guide"));
+
+    setting.set(&agents.session_state, "claude");
+    let block = injected_block(&cap, &agents).await;
+    assert!(block.contains("claude-guide"), "the next request follows");
 }
 
 #[test]
@@ -199,7 +239,7 @@ async fn a_pointer_guide_injects_the_file_it_names() {
     .unwrap();
     std::fs::write(ws.path().join("TARGET.md"), "Target conventions: tabs.").unwrap();
 
-    let block = rendered_block(ws.path(), capability_profile::Profile::Claude, 0).await;
+    let block = rendered_block(ws.path(), config::Profile::Claude, 0).await;
 
     // The pointer keeps its own section, and the target follows in its own.
     assert!(block.contains("--- begin CLAUDE.md ---"), "{block}");
@@ -236,7 +276,7 @@ async fn a_missing_link_falls_through_to_the_next_one() {
     .unwrap();
     std::fs::write(ws.path().join("REAL.md"), "real guide").unwrap();
 
-    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(
         block.contains("--- begin REAL.md ---\nreal guide\n"),
         "{block}"
@@ -253,12 +293,12 @@ async fn only_a_short_guide_is_followed_and_only_one_hop() {
     // A long guide is the conventions themselves: its links are not followed.
     let long = format!("{}\nSee `TARGET.md`.", "x".repeat(POINTER_MAX_BYTES));
     std::fs::write(ws.path().join("AGENTS.md"), long).unwrap();
-    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("begin TARGET.md"), "{block}");
 
     // A pointer is followed once; the target's own link is not.
     std::fs::write(ws.path().join("AGENTS.md"), "See `TARGET.md`.").unwrap();
-    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(block.contains("--- begin TARGET.md ---"), "{block}");
     assert!(!block.contains("second hop"));
 }
@@ -276,7 +316,7 @@ async fn a_symlinked_link_target_is_not_followed() {
     .unwrap();
     std::fs::write(ws.path().join("AGENTS.md"), "See `TARGET.md`.").unwrap();
 
-    let block = rendered_block(ws.path(), capability_profile::Profile::Agents, 0).await;
+    let block = rendered_block(ws.path(), config::Profile::Agents, 0).await;
     assert!(!block.contains("outside the workspace"), "{block}");
     assert!(!block.contains("begin TARGET.md"));
 }
@@ -289,7 +329,7 @@ async fn the_guide_cap_scales_with_the_model_window() {
     std::fs::write(ws.path().join("TARGET.md"), &target).unwrap();
 
     // An 8k-token window: the target is cut.
-    let small = rendered_block(ws.path(), capability_profile::Profile::Agents, 8_000).await;
+    let small = rendered_block(ws.path(), config::Profile::Agents, 8_000).await;
     assert!(
         small.contains("… (truncated)\n--- end TARGET.md ---"),
         "{small}"
@@ -298,7 +338,7 @@ async fn the_guide_cap_scales_with_the_model_window() {
 
     // A 200k-token window and an unknown one have room for all of it.
     for window in [200_000, 0] {
-        let large = rendered_block(ws.path(), capability_profile::Profile::Agents, window).await;
+        let large = rendered_block(ws.path(), config::Profile::Agents, window).await;
         assert!(!large.contains(TRUNCATED), "window {window}");
         assert!(large.contains(target.trim()), "window {window}");
     }
@@ -325,10 +365,7 @@ fn section<'a>(block: &'a str, file: &str) -> &'a str {
 async fn this_repository_injects_its_guidelines() {
     let root: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
     let root = root.canonicalize().unwrap();
-    for profile in [
-        capability_profile::Profile::Claude,
-        capability_profile::Profile::Agents,
-    ] {
+    for profile in [config::Profile::Claude, config::Profile::Agents] {
         for window in [0, 32_768] {
             let block = rendered_block(&root, profile, window).await;
             assert!(block.contains("compaction"), "{block}");

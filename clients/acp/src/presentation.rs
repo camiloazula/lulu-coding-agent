@@ -172,8 +172,8 @@ pub(super) fn markdown_cell(value: &str) -> String {
     value.replace('|', "\\|").replace('\n', "<br>")
 }
 
-pub(super) fn format_profiles_markdown(current: capability_profile::Profile) -> String {
-    let rows = capability_profile::Profile::ALL
+pub(super) fn format_profiles_markdown(current: config::Profile) -> String {
+    let rows = config::Profile::ALL
         .into_iter()
         .map(|profile| {
             vec![
@@ -190,7 +190,7 @@ pub(super) fn format_profiles_markdown(current: capability_profile::Profile) -> 
     markdown_table(&["Profile", "State", "Description"], &rows)
 }
 
-pub(super) fn format_profile_status_markdown(profile: capability_profile::Profile) -> String {
+pub(super) fn format_profile_status_markdown(profile: config::Profile) -> String {
     format!(
         "{}\n\n{}",
         markdown_table(

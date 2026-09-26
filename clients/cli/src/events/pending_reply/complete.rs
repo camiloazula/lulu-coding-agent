@@ -84,22 +84,6 @@ pub(crate) async fn handle_pending_reply(
                 },
             );
         }
-        PendingReplyPayload::ProfileChange { profile, result } => {
-            handle_command_result(
-                app,
-                resolution,
-                "profile",
-                Some(profile.as_str()),
-                "Profile change",
-                result,
-                |app, resolved| {
-                    if resolved.is_some() && resolved != app.settings.model {
-                        app.settings.model = resolved;
-                    }
-                    app.apply_profile(&profile)
-                },
-            );
-        }
         PendingReplyPayload::McpApplied {
             server_count,
             result,
@@ -124,6 +108,7 @@ pub(crate) async fn handle_pending_reply(
             prompts,
             result,
         } => {
+            let had_profile = app.settings.session_profile.is_some();
             handle_command_result(
                 app,
                 resolution,
@@ -139,6 +124,8 @@ pub(crate) async fn handle_pending_reply(
                     format!("Session loaded: {session_id}")
                 },
             );
+            let reset = app.settings.session_profile.is_none();
+            crate::slash::profile::after_boundary(app, op_tx, had_profile && reset).await;
         }
         PendingReplyPayload::Compact { result } => {
             handle_command_result(

@@ -18,7 +18,7 @@ pub struct StatusReport {
     pub openai: Vec<StatusRow>,
     /// Rows the loaded capabilities contribute through
     /// `Capability::status_rows`, in registration order, after the SDK's
-    /// own `reasoning` row (the session's effort).
+    /// own rows for the session: `reasoning` (its effort) and `profile`.
     pub capabilities: Vec<StatusRow>,
     pub checks: Vec<StatusRow>,
     pub warnings: Vec<String>,
@@ -76,11 +76,6 @@ pub async fn status_report(
         .unwrap_or_else(|| "n/a".to_string());
     let temp_label = temp.to_string();
     let max_tokens = max_tokens_label(settings.max_tokens, provider, is_local);
-    let profile_label = if cfg.profile().is_empty() {
-        "agents"
-    } else {
-        cfg.profile()
-    };
 
     let workspace_rows = vec![
         StatusRow::new(
@@ -139,10 +134,10 @@ pub async fn status_report(
         Vec::new()
     };
 
-    let checks_rows = vec![
-        StatusRow::new("grounding", if grounding_on { "on" } else { "off" }),
-        StatusRow::new("profile", profile_label),
-    ];
+    let checks_rows = vec![StatusRow::new(
+        "grounding",
+        if grounding_on { "on" } else { "off" },
+    )];
 
     let warnings = warnings(cfg, provider, is_local, has_key, temp, grounding_on);
 

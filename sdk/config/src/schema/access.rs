@@ -25,13 +25,6 @@ impl Config {
         self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
     }
 
-    /// Active profile id, with the default folded in for display/persistence
-    /// surfaces that do not depend on the profile capability crate.
-    #[must_use]
-    pub fn profile(&self) -> &str {
-        self.profile.as_deref().unwrap_or("agents")
-    }
-
     pub fn capability_config_str(&self, capability: &str, key: &str, fallback: &str) -> String {
         self.capabilities
             .get(capability)

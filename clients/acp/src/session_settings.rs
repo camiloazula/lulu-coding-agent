@@ -1,12 +1,13 @@
 //! Each conversation's live settings, as the agent confirmed them: its
-//! permission mode and its reasoning effort.
+//! permission mode, its reasoning effort and its convention profile.
 //!
-//! Both are live settings the agent keeps per session. ACP mirrors them per
-//! conversation id so the mode picker, the effort selector, `/permissions`
-//! and `/thinking` report what the agent applies. A conversation missing
-//! here runs at the configured defaults. A session boundary for one
-//! conversation (a load, a reset, a `/clear`) drops that conversation's
-//! settings only: every other open thread keeps its own, as the agent's does.
+//! All are live settings the agent keeps per session. ACP mirrors them per
+//! conversation id so the mode picker, the effort and profile selectors,
+//! `/permissions`, `/thinking` and `/profile` report what the agent applies.
+//! A conversation missing here runs at the configured defaults. A session
+//! boundary for one conversation (a load, a reset, a `/clear`) drops that
+//! conversation's settings only: every other open thread keeps its own, as
+//! the agent's does.
 //!
 //! Two paths confirm a mode change: the agent's reply to `SetSessionSetting`
 //! and the `SessionSettingChanged` event the router receives. A change and a
@@ -18,12 +19,13 @@
 //! and skips one that a later change or a boundary already superseded. An
 //! effort change is recorded from the reply alone, under the provider it was
 //! made for: the agent keeps one level per provider, and its event does not
-//! name the provider.
+//! name the provider. A profile change is recorded from the reply alone too.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use capability_permission::Mode;
+use config::Profile;
 use model::Provider;
 
 /// One conversation's settings and the counts that order the two sources
@@ -35,6 +37,8 @@ struct Entry {
     /// The effort it chose, per provider; a provider missing here runs at
     /// the configured default.
     efforts: HashMap<Provider, String>,
+    /// The profile it chose, or `None` for the configured default.
+    profile: Option<Profile>,
     /// Changes sent to the agent and not rejected: each one emits one
     /// `SessionSettingChanged`.
     issued: u64,
@@ -108,6 +112,22 @@ impl SessionSettings {
         });
     }
 
+    /// The profile `conversation` chose, or `None` when it runs at the
+    /// default.
+    pub(crate) fn profile(&self, conversation: &str) -> Option<Profile> {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(conversation)
+            .and_then(|entry| entry.profile)
+    }
+
+    /// The agent accepted `profile` as `conversation`'s. Call with its order
+    /// lock held.
+    pub(crate) fn profile_answered(&self, conversation: &str, profile: Profile) {
+        self.with(conversation, |entry| entry.profile = Some(profile));
+    }
+
     /// The agent ran a session boundary for `conversation`: it is back at
     /// the configured defaults, and events for changes issued before it are
     /// stale. Call with its order lock held.
@@ -115,6 +135,7 @@ impl SessionSettings {
         self.with(conversation, |entry| {
             entry.mode = None;
             entry.efforts.clear();
+            entry.profile = None;
             entry.boundary = entry.issued;
         });
     }
@@ -164,6 +185,18 @@ mod tests {
             settings.effort("b", Provider::OpenAi).as_deref(),
             Some("none")
         );
+    }
+
+    #[test]
+    fn the_profile_is_per_conversation_and_a_boundary_drops_it() {
+        let settings = SessionSettings::default();
+        settings.profile_answered("a", Profile::Claude);
+        settings.profile_answered("b", Profile::Agents);
+        assert_eq!(settings.profile("a"), Some(Profile::Claude));
+        assert_eq!(settings.profile("c"), None);
+        settings.boundary("a");
+        assert_eq!(settings.profile("a"), None);
+        assert_eq!(settings.profile("b"), Some(Profile::Agents));
     }
 
     #[test]

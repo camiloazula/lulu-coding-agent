@@ -35,6 +35,7 @@ pub(crate) enum BuiltinHandler {
     Mcp,
     Model,
     Permissions,
+    Profile,
     Retry,
     Session,
     Status,
@@ -196,6 +197,13 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
         usage: "default | auto | bypass | cycle [--save]",
         aliases: &[],
         handler: BuiltinHandler::Permissions,
+    },
+    BuiltinCommand {
+        name: "profile",
+        desc: "Show / set this session's convention profile",
+        usage: "agents | claude [--save]",
+        aliases: &[],
+        handler: BuiltinHandler::Profile,
     },
     BuiltinCommand {
         name: "retry",

@@ -85,8 +85,9 @@ pub enum AgentEvent {
         window_tokens: usize,
     },
     /// The command catalog changed after a live model/config/capability
-    /// rebuild. Frontends use this to replace their advertised palette rather
-    /// than keeping the capability snapshot captured at process startup.
+    /// rebuild, as the session the rebuild named sees it. Frontends use this to
+    /// replace their advertised palette rather than keeping the capability
+    /// snapshot captured at process startup.
     SlashCommandsUpdated {
         commands: Vec<SlashCommandSpec>,
     },

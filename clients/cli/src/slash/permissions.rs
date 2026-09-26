@@ -9,11 +9,12 @@ use crate::panels::{self, ActivePanel, CommandResultTone};
 
 use super::command_output;
 
-/// The flag that also makes the chosen mode or effort the configured default.
+/// The flag that also makes the chosen mode, effort or profile the configured
+/// default.
 pub(crate) const SAVE_FLAG: &str = "--save";
 
 /// `arg`'s words without [`SAVE_FLAG`], and whether it was given.
-fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
+pub(super) fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
     let (flags, words): (Vec<&str>, Vec<&str>) = arg
         .split_whitespace()
         .partition(|word| word.eq_ignore_ascii_case(SAVE_FLAG));
@@ -127,7 +128,7 @@ pub(crate) async fn set_thinking(
 /// the TUI learns only from the reply; checking against the outgoing one
 /// could report success for a level the agent then rejects, or file an
 /// accepted one under the wrong provider. A turn never blocks it: only a
-/// model, config, profile or MCP rebuild does, so mid-turn changes still apply.
+/// model, config or MCP rebuild does, so mid-turn changes still apply.
 fn effort_change_blocked(app: &mut App, arg: &str) -> bool {
     let Some(label) = app.config_change_blocker() else {
         return false;

@@ -1,10 +1,12 @@
-//! `ProfilePanel`: pick the active agent convention profile.
+//! `ProfilePanel`: pick the current session's agent convention profile.
+//!
+//! Enter picks the profile under the cursor for this session, `s` also saves
+//! it as the configured default, as in the permissions and thinking pickers.
 
 use std::sync::Arc;
 
 use crate::runtime::terminal::Frame;
-use capability_profile::Profile;
-use config::Config;
+use config::{Config, Profile};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
@@ -20,27 +22,27 @@ use super::{
 #[derive(Debug)]
 pub(crate) struct ProfilePanel {
     idx: usize,
+    /// The session's profile (the row with the `●` marker).
+    active: Profile,
 }
 
 impl ProfilePanel {
-    pub(crate) fn new(cfg: &Config) -> Self {
-        let current = capability_profile::profile_from_config(cfg);
+    pub(crate) fn new(active: Profile) -> Self {
         let idx = Profile::ALL
             .iter()
-            .position(|profile| *profile == current)
+            .position(|profile| *profile == active)
             .unwrap_or(0);
-        Self { idx }
+        Self { idx, active }
     }
 
-    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config) {
+    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, _cfg: &Config) {
         let (body, footer) = split_panel(area);
-        let active = capability_profile::profile_from_config(cfg);
         let n = Profile::ALL.len();
         let sel = self.idx.min(n - 1);
 
         render_table_list(frame, body, n, sel, |i, is_sel| {
             let profile = Profile::ALL[i];
-            let is_active = profile == active;
+            let is_active = profile == self.active;
             let marker = if is_active { "● " } else { "  " };
             let name_color = if is_sel {
                 PRIMARY
@@ -71,7 +73,12 @@ impl ProfilePanel {
         render_hints(
             frame,
             footer,
-            &[("↑↓", "navigate"), ("↵/space", "select"), ("esc", "close")],
+            &[
+                ("↑↓", "navigate"),
+                ("↵/space", "this session"),
+                ("s", "save as default"),
+                ("esc", "close"),
+            ],
         );
     }
 
@@ -79,9 +86,14 @@ impl ProfilePanel {
         if handle_arrow_navigation(key, &mut self.idx, Profile::ALL.len()) {
             return PanelAction::None;
         }
-        if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) {
-            return PanelAction::SetProfile(Profile::ALL[self.idx].as_str().to_string());
+        let save = match key.code {
+            KeyCode::Enter | KeyCode::Char(' ') => false,
+            KeyCode::Char('s' | 'S') => true,
+            _ => return PanelAction::None,
+        };
+        PanelAction::SetProfile {
+            profile: Profile::ALL[self.idx],
+            save,
         }
-        PanelAction::None
     }
 }

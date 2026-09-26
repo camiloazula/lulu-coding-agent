@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::budget::BudgetLadder;
 use capabilities_core::{Capability, CapabilityContext, RequestEdit};
+use config::Profile;
 
 use crate::context::{discover_project_context, render_context};
 use crate::state::WorkspaceContextState;
@@ -27,20 +28,27 @@ impl Capability for WorkspaceContextCapability {
         self.state.bind_resources(resources);
     }
 
+    /// Read every profile's guides once, so each session injects its own
+    /// profile's on every request without touching the disk.
     fn configure(&self, cfg: &config::Config) {
-        let code_intelligence = self.state.code_intelligence();
+        let summary = self
+            .state
+            .code_intelligence()
+            .and_then(|backend| backend.project_summary());
         let workspace_dirs = self.state.bound_workspace_dirs();
-        let project = discover_project_context(
-            &workspace_dirs,
-            code_intelligence,
-            capability_profile::profile_from_config(cfg),
-        );
-        self.state.set_project(project);
+        let projects = Profile::ALL
+            .into_iter()
+            .map(|profile| {
+                let project = discover_project_context(&workspace_dirs, summary.clone(), profile);
+                (profile, project)
+            })
+            .collect();
+        self.state.set_projects(projects, cfg.profile());
     }
 
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
-        let project = self.state.project();
+        let project = self.state.project_for(ctx);
         let guide_bytes = BudgetLadder::new(ctx.context_window).guide_bytes();
         let block = render_context(&workspace_dirs, &project, guide_bytes).await;
         edit.append_tail_context(&block);

@@ -662,7 +662,7 @@ async fn status_slash_is_listed_and_renders_report() {
     let (_op_tx, mut op_rx) = mpsc::channel(1);
 
     assert!(agent
-        .slash_command_list()
+        .slash_command_list("")
         .iter()
         .any(|command| command.name == "status"));
 
@@ -754,7 +754,10 @@ async fn status_snapshot_includes_capability_rows_from_the_bundle() {
 
     assert_eq!(
         report.capabilities,
-        vec![capabilities_core::StatusRow::new("seen provider", "none")]
+        vec![
+            capabilities_core::StatusRow::new("profile", "agents"),
+            capabilities_core::StatusRow::new("seen provider", "none")
+        ]
     );
     let markdown = report.to_markdown();
     assert!(markdown.contains("## Capabilities"));
@@ -785,7 +788,10 @@ impl capabilities_core::Capability for DynamicSlashCap {
         MOCK_SLASH
     }
 
-    fn dynamic_slash_commands(&self) -> Vec<capabilities_core::SlashCommandSpec> {
+    fn dynamic_slash_commands(
+        &self,
+        _ctx: &capabilities_core::CapabilityContext,
+    ) -> Vec<capabilities_core::SlashCommandSpec> {
         vec![
             capabilities_core::SlashCommandSpec::new("dynamic", "Run a dynamic command")
                 .input_hint("optional instructions")
@@ -812,7 +818,7 @@ async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
     let registry = Arc::new(capabilities_core::Registry::new());
     capabilities_core::register_capability_in(&registry, |_| Arc::new(DynamicSlashCap));
     let mut agent = test_agent_with_window_and_registry(8_192, Some(registry));
-    let commands = agent.slash_command_list();
+    let commands = agent.slash_command_list("");
 
     let mock = commands
         .iter()

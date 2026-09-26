@@ -1,7 +1,9 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use capabilities_core::{CapabilityContext, CapabilityResources, CodeIntelligence};
+use config::Profile;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProjectGuide {
@@ -23,7 +25,10 @@ pub(crate) struct ProjectContext {
 pub(crate) struct WorkspaceContextState {
     code_intelligence: RwLock<Option<Arc<dyn CodeIntelligence>>>,
     workspace_dirs: RwLock<Arc<[PathBuf]>>,
-    project: RwLock<ProjectContext>,
+    /// Every profile's project context: each session reads its own profile's.
+    projects: RwLock<HashMap<Profile, ProjectContext>>,
+    /// The configured profile, for a session that chose none.
+    default_profile: RwLock<Profile>,
 }
 
 impl WorkspaceContextState {
@@ -60,14 +65,38 @@ impl WorkspaceContextState {
         }
     }
 
-    pub(crate) fn set_project(&self, project: ProjectContext) {
-        *self.project.write().unwrap_or_else(PoisonError::into_inner) = project;
+    /// Keep every profile's `projects`, and `default_profile` for a session
+    /// that chose none.
+    pub(crate) fn set_projects(
+        &self,
+        projects: HashMap<Profile, ProjectContext>,
+        default_profile: Profile,
+    ) {
+        *self
+            .projects
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = projects;
+        *self
+            .default_profile
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = default_profile;
     }
 
-    pub(crate) fn project(&self) -> ProjectContext {
-        self.project
+    /// The project context of the session in `ctx`: its profile's guides.
+    pub(crate) fn project_for(&self, ctx: &CapabilityContext) -> ProjectContext {
+        let default = *self
+            .default_profile
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.project(ctx.session_state.profile(default))
+    }
+
+    pub(crate) fn project(&self, profile: Profile) -> ProjectContext {
+        self.projects
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+            .get(&profile)
+            .cloned()
+            .unwrap_or_default()
     }
 }

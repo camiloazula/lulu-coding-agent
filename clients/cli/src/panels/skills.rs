@@ -30,15 +30,22 @@ pub(crate) struct SkillsPanel {
     rows: Vec<Row>,
     idx: usize,
     workspace_dirs: Arc<[PathBuf]>,
+    /// The session's profile, whose skill folders the panel lists.
+    profile: config::Profile,
 }
 
 impl SkillsPanel {
-    pub(crate) fn new(cfg: &Config, workspace_dirs: Arc<[PathBuf]>) -> Self {
-        let rows = build_rows(cfg, &workspace_dirs);
+    pub(crate) fn new(
+        cfg: &Config,
+        profile: config::Profile,
+        workspace_dirs: Arc<[PathBuf]>,
+    ) -> Self {
+        let rows = build_rows(cfg, profile, &workspace_dirs);
         Self {
             rows,
             idx: 0,
             workspace_dirs,
+            profile,
         }
     }
 
@@ -144,7 +151,7 @@ impl SkillsPanel {
 
     fn rebuild(&mut self, cfg: &Config) {
         let selected = self.rows.get(self.idx).map(|row| row.skill.name.clone());
-        self.rows = build_rows(cfg, &self.workspace_dirs);
+        self.rows = build_rows(cfg, self.profile, &self.workspace_dirs);
         self.idx = selected
             .and_then(|name| self.rows.iter().position(|row| row.skill.name == name))
             .unwrap_or(0)
@@ -152,8 +159,8 @@ impl SkillsPanel {
     }
 }
 
-fn build_rows(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Row> {
-    capability_skills::discover_for_config(cfg, workspace_dirs)
+fn build_rows(cfg: &Config, profile: config::Profile, workspace_dirs: &[PathBuf]) -> Vec<Row> {
+    capability_skills::discover_for_profile(profile, workspace_dirs)
         .into_iter()
         .map(|skill| {
             let trust = capability_skills::trust_state_from_config(&skill, cfg);
@@ -207,7 +214,7 @@ mod tests {
                 .map_or(0, |d| d.as_nanos())
         ));
         let writer = ConfigWriter::new(path.clone());
-        let mut panel = SkillsPanel::new(&cfg, workspace_dirs);
+        let mut panel = SkillsPanel::new(&cfg, config::DEFAULT_PROFILE, workspace_dirs);
 
         assert!(matches!(
             panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
@@ -242,7 +249,7 @@ mod tests {
         let writer = ConfigWriter::new(
             std::env::temp_dir().join(format!("lulu-skills-panel-reload-{}", std::process::id())),
         );
-        let mut panel = SkillsPanel::new(&cfg, workspace_dirs);
+        let mut panel = SkillsPanel::new(&cfg, config::DEFAULT_PROFILE, workspace_dirs);
         assert_eq!(panel.rows.len(), 1);
 
         write_project_skill(workspace.path(), "two");

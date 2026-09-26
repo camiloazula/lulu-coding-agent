@@ -1,7 +1,5 @@
-use std::fmt::Write as _;
-use std::sync::PoisonError;
-
 use capabilities_core::{CapabilityContext, SlashCmd, SlashCommandSpec, SlashOutcome};
+use std::fmt::Write as _;
 
 use crate::capability::SkillsCapability;
 use crate::skill::Skill;
@@ -16,27 +14,27 @@ pub(crate) const SKILLS_SLASH: [SlashCmd; 1] = [SlashCmd {
     starts_model_turn: false,
 }];
 
-pub(crate) fn dynamic_slash_commands(capability: &SkillsCapability) -> Vec<SlashCommandSpec> {
+/// One chat command per skill of the session in `ctx`.
+pub(crate) fn dynamic_slash_commands(
+    capability: &SkillsCapability,
+    ctx: &CapabilityContext,
+) -> Vec<SlashCommandSpec> {
     capability
-        .state
-        .skills
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
+        .skills(ctx)
+        .into_iter()
         .map(|skill| {
-            SlashCommandSpec::new(skill.name.clone(), skill.description.clone())
+            SlashCommandSpec::new(skill.name, skill.description)
                 .input_hint("optional instructions")
                 .model_turn()
         })
         .collect()
 }
 
-pub(crate) fn instructions(capability: &SkillsCapability) -> Option<String> {
-    let skills = capability
-        .state
-        .skills
-        .read()
-        .unwrap_or_else(PoisonError::into_inner);
+/// The Skills index for the session in `ctx`: its profile's visible skills,
+/// or `None` when there are none. Sent at the end of that session's system
+/// prompt on every request, so a profile change reaches the next one.
+pub(crate) fn index(capability: &SkillsCapability, ctx: &CapabilityContext) -> Option<String> {
+    let skills = capability.skills(ctx);
     let visible: Vec<&Skill> = skills
         .iter()
         .filter(|skill| capability.is_visible(skill))
@@ -67,7 +65,7 @@ pub(crate) fn handle_slash(
     ctx: &CapabilityContext,
 ) -> SlashOutcome {
     if verb != "skills" {
-        return if capability.lookup_skill(verb).is_some() {
+        return if capability.lookup_skill(ctx, verb).is_some() {
             SlashOutcome::Chat(skill_invocation_prompt(verb, arg))
         } else {
             SlashOutcome::Unhandled
@@ -75,7 +73,7 @@ pub(crate) fn handle_slash(
     }
     match parse_skills_subcommand(arg) {
         SkillsSubcommand::List => SlashOutcome::SysMsg(capability.list_message(ctx)),
-        SkillsSubcommand::Reload => SlashOutcome::SysMsg(capability.reload_message()),
+        SkillsSubcommand::Reload => SlashOutcome::SysMsg(capability.reload_message(ctx)),
         SkillsSubcommand::Trust | SkillsSubcommand::Untrust => SlashOutcome::SysMsg(
             "Open /skills in the CLI and select a project skill to update durable trust pins."
                 .to_string(),
@@ -97,12 +95,7 @@ fn skill_invocation_prompt(skill_name: &str, arg: &str) -> String {
 
 impl SkillsCapability {
     pub(crate) fn list_message(&self, ctx: &CapabilityContext) -> String {
-        let skills = self
-            .state
-            .skills
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let skills = self.skills(ctx);
         format_skills_list(&skills, |skill| self.trust_state(ctx, skill))
     }
 }

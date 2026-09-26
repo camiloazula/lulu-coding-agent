@@ -10,7 +10,7 @@ use crate::panels::{self, CommandResultTone};
 
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::command_output;
-use super::{compact, context, info, model, permissions, session, status};
+use super::{compact, context, info, model, permissions, profile, session, status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlashAction {
@@ -42,10 +42,6 @@ pub(crate) async fn handle_slash(
         handle_skills_cli(app);
         return SlashAction::Continue;
     }
-    if bare == "profile" {
-        handle_profile(app, op_tx, pending_tx, arg).await;
-        return SlashAction::Continue;
-    }
     if !is_builtin_verb(bare) {
         if let Some(command) = agent_command_for_verb(app, bare) {
             let canonical = command.name.clone();
@@ -75,36 +71,9 @@ pub(crate) async fn handle_slash(
 pub(super) fn handle_skills_cli(app: &mut App) {
     app.panel = panels::ActivePanel::Skills(panels::SkillsPanel::new(
         &app.settings.config,
+        app.profile(),
         app.settings.workspace_dirs.clone(),
     ));
-}
-
-async fn handle_profile(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &PendingReplySender,
-    arg: &str,
-) {
-    if arg.trim().is_empty() {
-        app.panel = panels::ActivePanel::Profile(panels::ProfilePanel::new(&app.settings.config));
-        return;
-    }
-    let Some(profile) = capability_profile::Profile::parse(arg) else {
-        let names = capability_profile::Profile::ALL
-            .iter()
-            .map(|profile| profile.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        command_output(
-            app,
-            "profile",
-            Some(arg),
-            CommandResultTone::Error,
-            format!("Unknown profile: {arg}. Use one of: {names}"),
-        );
-        return;
-    };
-    let _ = pending_reply::start_profile_change(app, op_tx, pending_tx, profile).await;
 }
 
 async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &str, arg: &str) {
@@ -144,9 +113,16 @@ async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &st
     }
 }
 
-async fn refresh_agent_commands(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
+/// Replace the palette's agent commands with the current session's: its
+/// skills follow its profile.
+pub(super) async fn refresh_agent_commands(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     let (reply, response) = tokio::sync::oneshot::channel();
-    if op_tx.send(AgentOp::SlashCommands { reply }).await.is_ok() {
+    let session_id = app.conversation_id();
+    if op_tx
+        .send(AgentOp::SlashCommands { session_id, reply })
+        .await
+        .is_ok()
+    {
         if let Ok(commands) = response.await {
             app.settings.slash_commands = commands;
         }
@@ -200,6 +176,7 @@ async fn dispatch_builtin(
             }
         }
         BuiltinHandler::Permissions => permissions::permissions(app, op_tx, arg).await,
+        BuiltinHandler::Profile => profile::profile(app, op_tx, arg).await,
         BuiltinHandler::Retry => session::retry(app, op_tx).await,
         BuiltinHandler::Session => session::session(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Status => status::status(app, op_tx).await,

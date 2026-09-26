@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::PoisonError;
 
 use capabilities_core::CapabilityContext;
+use config::Profile;
 use model::{ApprovalDecision, Decision};
 
 use crate::capability::SkillsCapability;
@@ -43,21 +44,14 @@ impl Default for TrustMode {
 
 impl SkillsCapability {
     pub(crate) fn configure_state(&self, cfg: &config::Config) {
-        let profile = capability_profile::profile_from_config(cfg);
-        let workspace_dirs = self
-            .state
-            .workspace_dirs
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let skills =
-            discovery::discover(&discovery::roots_for_profile_in(profile, &workspace_dirs));
-        self.state.replace_skills(skills);
+        let workspace_dirs = self.workspace_dirs();
+        self.state
+            .replace_skills(discovery::discover_every_profile(&workspace_dirs));
         *self
             .state
-            .profile
+            .default_profile
             .write()
-            .unwrap_or_else(PoisonError::into_inner) = profile;
+            .unwrap_or_else(PoisonError::into_inner) = cfg.profile();
         *self
             .state
             .trust_mode
@@ -87,50 +81,50 @@ impl SkillsCapability {
             .is_some_and(|hash| hash == &skill.content_hash)
     }
 
-    pub(crate) fn lookup_skill(&self, name: &str) -> Option<Skill> {
+    fn workspace_dirs(&self) -> std::sync::Arc<[std::path::PathBuf]> {
         self.state
-            .skills
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .find(|skill| skill.name == name)
-            .cloned()
-    }
-
-    pub(crate) fn skill_names(&self) -> Vec<String> {
-        self.state
-            .skills
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|skill| skill.name.clone())
-            .collect()
-    }
-
-    pub(crate) fn reload_message(&self) -> String {
-        let before: HashSet<String> = self.skill_names().into_iter().collect();
-        let profile = *self
-            .state
-            .profile
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let workspace_dirs = self
-            .state
             .workspace_dirs
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let after_skills =
-            discovery::discover(&discovery::roots_for_profile_in(profile, &workspace_dirs));
-        let after: HashSet<String> = after_skills
-            .iter()
-            .map(|skill| skill.name.clone())
-            .collect();
-        self.state.replace_skills(after_skills);
+            .clone()
+    }
+
+    /// The profile the session in `ctx` uses: its own choice, else the
+    /// configured one.
+    pub(crate) fn profile(&self, ctx: &CapabilityContext) -> Profile {
+        ctx.session_state.profile(self.state.default_profile())
+    }
+
+    /// The skills of the session in `ctx`: its profile's.
+    pub(crate) fn skills(&self, ctx: &CapabilityContext) -> Vec<Skill> {
+        self.state.skills_of(self.profile(ctx))
+    }
+
+    pub(crate) fn lookup_skill(&self, ctx: &CapabilityContext, name: &str) -> Option<Skill> {
+        self.skills(ctx)
+            .into_iter()
+            .find(|skill| skill.name == name)
+    }
+
+    pub(crate) fn skill_names(&self, ctx: &CapabilityContext) -> Vec<String> {
+        self.skills(ctx)
+            .into_iter()
+            .map(|skill| skill.name)
+            .collect()
+    }
+
+    /// Rediscover every profile's skills, reporting the change in the
+    /// session in `ctx`'s profile. Its Skills index follows from the next
+    /// request.
+    pub(crate) fn reload_message(&self, ctx: &CapabilityContext) -> String {
+        let before: HashSet<String> = self.skill_names(ctx).into_iter().collect();
+        self.state
+            .replace_skills(discovery::discover_every_profile(&self.workspace_dirs()));
+        let after: HashSet<String> = self.skill_names(ctx).into_iter().collect();
         let added = after.difference(&before).count();
         let removed = before.difference(&after).count();
         format!(
-            "Reloaded skills: {added} added, {removed} removed. The system-prompt Skills index updates fully on the next config refresh or session rebuild."
+            "Reloaded skills: {added} added, {removed} removed. The Skills index follows from the next request."
         )
     }
 
@@ -230,8 +224,19 @@ impl SkillsCapability {
         }
     }
 
+    /// Test inventory: `skills` for the default profile.
     #[cfg(test)]
     pub(crate) fn set_test_skills(&self, skills: Vec<Skill>) {
-        self.state.replace_skills(skills);
+        self.set_test_skills_for(config::DEFAULT_PROFILE, skills);
+    }
+
+    /// Test inventory: `skills` for `profile`, keeping the other profiles'.
+    #[cfg(test)]
+    pub(crate) fn set_test_skills_for(&self, profile: Profile, skills: Vec<Skill>) {
+        self.state
+            .skills
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(profile, skills);
     }
 }

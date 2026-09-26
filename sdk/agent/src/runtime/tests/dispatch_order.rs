@@ -432,7 +432,7 @@ impl Capability for SlashCap {
     fn slash_commands(&self) -> &[SlashCmd] {
         self.statics
     }
-    fn dynamic_slash_commands(&self) -> Vec<SlashCommandSpec> {
+    fn dynamic_slash_commands(&self, _ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         self.dynamic
             .iter()
             .map(|verb| SlashCommandSpec::new(*verb, self.tag))
@@ -464,7 +464,7 @@ fn slash_set() -> CapabilitySet {
 fn slash_static_beats_dynamic_then_first_registered_wins() {
     let set = slash_set();
     let owner = |verb: &str| {
-        set.resolve_slash(verb)
+        set.resolve_slash(verb, &CapabilityContext::detached())
             .map(|target| (target.capability.name().to_string(), target.name))
     };
     assert_eq!(owner("x"), Some(("static".into(), "x".into())));
@@ -473,7 +473,7 @@ fn slash_static_beats_dynamic_then_first_registered_wins() {
     assert_eq!(owner("nope"), None);
 
     let listed: Vec<_> = set
-        .slash_commands()
+        .slash_commands(&CapabilityContext::detached())
         .into_iter()
         .map(|spec| format!("{}:{}", spec.name, spec.description))
         .collect();
@@ -656,7 +656,7 @@ impl Capability for PanickingSlashCap {
         assert_ne!(self.panics_in, "static", "slash_commands panic");
         X_COMMANDS
     }
-    fn dynamic_slash_commands(&self) -> Vec<SlashCommandSpec> {
+    fn dynamic_slash_commands(&self, _ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         assert_ne!(self.panics_in, "dynamic", "dynamic_slash_commands panic");
         vec![SlashCommandSpec::new("dyn", self.tag)]
     }
@@ -694,7 +694,7 @@ async fn a_panicking_slash_listing_drops_only_that_capabilitys_commands() {
             }),
         ]);
         let listed: Vec<_> = set
-            .slash_commands()
+            .slash_commands(&CapabilityContext::detached())
             .into_iter()
             .map(|spec| format!("{}:{}", spec.name, spec.description))
             .collect();

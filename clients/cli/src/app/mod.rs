@@ -159,6 +159,10 @@ pub(crate) struct ConfigState {
     /// agent confirmed it; a provider missing here runs at the configured
     /// default. Reset at every session boundary, as the agent resets it.
     pub(crate) session_effort: std::collections::HashMap<model::Provider, String>,
+    /// The convention profile the current session chose, as the agent
+    /// confirmed it; `None` runs at the configured default. Reset at every
+    /// session boundary, as the agent resets it.
+    pub(crate) session_profile: Option<config::Profile>,
 }
 
 /// Generation-guarded reply operation currently awaiting agent acknowledgement.
@@ -194,7 +198,6 @@ pub(crate) struct ApprovalPrompt {
 pub(crate) enum PendingAgentReplyKind {
     ModelChange,
     ConfigReload,
-    ProfileChange,
     McpReload,
     SessionLoad,
     Compact,
@@ -206,7 +209,6 @@ impl PendingAgentReplyKind {
         match self {
             Self::ModelChange => "model change",
             Self::ConfigReload => "config reload",
-            Self::ProfileChange => "profile change",
             Self::McpReload => "MCP reload",
             Self::SessionLoad => "session load",
             Self::Compact => "compaction",
@@ -220,10 +222,9 @@ impl PendingAgentReplyKind {
         use crate::slash::BuiltinHandler;
         match self {
             Self::ModelChange => BuiltinHandler::Model.command_name(),
-            // Not catalog builtins: `/profile` is routed before the catalog and
-            // a config reload comes from a panel save or the file watcher.
+            // Not a catalog builtin: a config reload comes from a panel save
+            // or the file watcher.
             Self::ConfigReload => "config",
-            Self::ProfileChange => "profile",
             Self::McpReload => BuiltinHandler::Mcp.command_name(),
             Self::SessionLoad => BuiltinHandler::Session.command_name(),
             Self::Compact => BuiltinHandler::Compact.command_name(),
@@ -359,6 +360,7 @@ impl App {
                 config_mtime,
                 session_permission_mode: None,
                 session_effort: std::collections::HashMap::new(),
+                session_profile: None,
             },
             pending_reply: PendingReplyState {
                 pending: None,

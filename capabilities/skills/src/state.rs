@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::{PoisonError, RwLock};
 
+use config::Profile;
+
 use crate::policy::TrustMode;
 use crate::skill::Skill;
 
@@ -10,8 +12,10 @@ use crate::skill::Skill;
 /// it has already published. A reload mutates this allocation in place, so
 /// handlers created before the reload observe the new inventory.
 pub(crate) struct SkillsState {
-    pub(crate) skills: RwLock<Vec<Skill>>,
-    pub(crate) profile: RwLock<capability_profile::Profile>,
+    /// Every profile's skills: each session reads its own profile's.
+    pub(crate) skills: RwLock<HashMap<Profile, Vec<Skill>>>,
+    /// The configured profile, for a session that chose none.
+    pub(crate) default_profile: RwLock<Profile>,
     pub(crate) trust_mode: RwLock<TrustMode>,
     pub(crate) trusted_pins: RwLock<HashMap<String, String>>,
     pub(crate) workspace_dirs: RwLock<Arc<[PathBuf]>>,
@@ -20,8 +24,8 @@ pub(crate) struct SkillsState {
 impl Default for SkillsState {
     fn default() -> Self {
         Self {
-            skills: RwLock::new(Vec::new()),
-            profile: RwLock::new(capability_profile::Profile::Agents),
+            skills: RwLock::new(HashMap::new()),
+            default_profile: RwLock::new(config::DEFAULT_PROFILE),
             trust_mode: RwLock::new(TrustMode::default()),
             trusted_pins: RwLock::new(HashMap::new()),
             workspace_dirs: RwLock::new(Arc::from([])),
@@ -30,7 +34,24 @@ impl Default for SkillsState {
 }
 
 impl SkillsState {
-    pub(crate) fn replace_skills(&self, skills: Vec<Skill>) {
+    pub(crate) fn replace_skills(&self, skills: HashMap<Profile, Vec<Skill>>) {
         *self.skills.write().unwrap_or_else(PoisonError::into_inner) = skills;
+    }
+
+    /// `profile`'s skills.
+    pub(crate) fn skills_of(&self, profile: Profile) -> Vec<Skill> {
+        self.skills
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&profile)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn default_profile(&self) -> Profile {
+        *self
+            .default_profile
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }

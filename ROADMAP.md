@@ -514,7 +514,7 @@ Paths use the new layout from PR 1 onward.
   declaration by dropping "(Actions budget exhausted)" and tightening the
   `#[tool]` and `capabilities-core` bullets; `AGENTS.md` follows `CLAUDE.md`.
 
-- [ ] **PR 10. Profile; remove `capability-profile`.** (M)
+- [x] **PR 10. Profile; remove `capability-profile`.** (M)
   - Profile becomes a per-session, SDK-owned setting, and the `Profile` enum
     folds into `config`.
   - `skills` and `workspace-context` read the session's profile instead of
@@ -527,6 +527,27 @@ Paths use the new layout from PR 1 onward.
   *Accept:* two sessions with different profiles get their own instruction
   files and skill folders; the architecture test passes with no allowlist,
   so nothing in `sdk/` implements `Capability` (check 1).
+  *As built:* `config::Profile` (read with `Config::profile`, saved with
+  `set_profile`) replaces the crate. The SDK's declaration is
+  `capabilities_core::profile_setting`, re-exported by `agent`, because the
+  capabilities that read it can't depend on `agent`;
+  `SessionState::profile(default)` reads a session's. `AgentBundle::live_settings`
+  lists it after `effort`, and `/status` shows the session's `profile` row
+  (moved out of the checks). `workspace-context` reads every profile's guides
+  at configure and injects the session's. `skills` discovers every profile's
+  folders, and its Skills index moved from `instructions()`, built once per
+  bundle, to the system suffix in `before_request`, so it follows the
+  session. Skill commands are per session too:
+  `Capability::dynamic_slash_commands` takes the context,
+  `AgentOp::SlashCommands` names a session, and a rebuild's
+  `SlashCommandsUpdated` lists the session the rebuild named. The TUI's
+  `/profile` became a catalog builtin like `/thinking` (this session only;
+  `--save` or `s` in the picker saves the default; a pending rebuild blocks
+  it); it refreshes the palette, as do `/clear` and a load after a change,
+  and the staged `ProfileChange` rebuild is gone. ACP's `profile` option and
+  `/profile`, now a local command, change one conversation, mid-turn, write no
+  config, and refresh that thread's commands. The architecture test has no
+  allowlist left, so its staleness test went with it.
 
 ### Phase 6. Sanitizer (#59)
 

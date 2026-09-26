@@ -101,9 +101,9 @@ struct AcpState {
     /// exactly its own ordered segment of the shared agent event stream.
     prompt: Mutex<()>,
     /// Serialize settings transactions that rebuild the bundle or update a
-    /// process-global capability knob. This is separate from `prompt`: mode
-    /// and effort changes (per-session live settings, no rebuild) are allowed
-    /// during a turn, while model/profile changes wait for the prompt
+    /// process-global capability knob. This is separate from `prompt`: mode,
+    /// effort and profile changes (per-session live settings, no rebuild) are
+    /// allowed during a turn, while model changes wait for the prompt
     /// boundary. An effort change takes this lock alone: its levels and its
     /// per-provider slot follow the model, so it waits out a switch.
     settings: Mutex<()>,

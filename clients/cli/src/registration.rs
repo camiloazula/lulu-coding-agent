@@ -30,7 +30,6 @@ pub(crate) const REGISTRATION_ORDER: &[&str] = &[
     "io-local",
     "code",
     "permission",
-    "profile",
     "compaction",
     "redaction",
     "workspace-context",
@@ -80,7 +79,6 @@ fn capability_factories(
         Box::new(|_cfg| Arc::new(LocalIo::new()) as Arc<dyn Capability>),
         Box::new(|_cfg| capability_code::register()),
         Box::new(|_cfg| capability_permission::register()),
-        Box::new(|_cfg| capability_profile::register()),
         Box::new(|_cfg| capability_compaction::register()),
         // Before grounding: see the module docs.
         Box::new(|_cfg| capability_redaction::register()),

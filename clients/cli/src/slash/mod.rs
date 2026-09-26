@@ -13,6 +13,7 @@ pub(crate) mod context;
 pub(crate) mod info;
 pub(crate) mod model;
 pub(crate) mod permissions;
+pub(crate) mod profile;
 pub(crate) mod session;
 pub(crate) mod status;
 
