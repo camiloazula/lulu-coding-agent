@@ -1,0 +1,77 @@
+[package]
+publish = false
+name = "lulu"
+description = "Builds the lulu binary: the terminal UI that registers every capability and drives the agent, and the ACP server behind `lulu acp`."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "lulu"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+acp                = { path = "../acp" }
+agent              = { path = "../../sdk/agent" }
+model              = { path = "../../sdk/model" }
+capabilities-core  = { path = "../../sdk/capabilities-core" }
+capability-io            = { path = "../../capabilities/io" }
+capability-code          = { path = "../../capabilities/code" }
+providers    = { path = "../../sdk/providers" }
+config       = { path = "../../sdk/config" }
+telemetry    = { path = "../../sdk/telemetry" }
+ratatui      = { workspace = true }
+crossterm    = { workspace = true, features = ["event-stream"] }
+clap         = { workspace = true }
+tokio        = { workspace = true }
+serde_json   = { workspace = true }
+tracing      = { workspace = true }
+anyhow       = { workspace = true }
+unicode-width = "0.2"
+textwrap     = "0.16"
+arboard      = { workspace = true }
+# Markdown renderer for assistant text. We use the event stream so we can map
+# pulldown-cmark events directly to ratatui spans without an intermediate AST,
+# and so streaming buffers can be parsed per block.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+# Unified diff computation for the edit/write tool renderer. Pure Rust,
+# small, used widely (cargo-edit, jj, etc.). We use `TextDiff::from_lines`
+# + `iter_all_changes` to build Claude-style hunks.
+similar      = "3"
+
+# Capability crates
+capability-permission    = { path = "../../capabilities/permission" }
+capability-profile       = { path = "../../sdk/profile" }
+capability-thinking      = { path = "../../sdk/thinking" }
+capability-compaction    = { path = "../../capabilities/compaction" }
+capability-redaction     = { path = "../../capabilities/redaction" }
+capability-workspace-context = { path = "../../capabilities/workspace-context" }
+capability-memory        = { path = "../../capabilities/memory" }
+capability-grounding     = { path = "../../capabilities/grounding" }
+capability-web-search-ddg = { path = "../../capabilities/web-search-ddg" }
+capability-web-search-exa = { path = "../../capabilities/web-search-exa" }
+capability-web-search-tavily = { path = "../../capabilities/web-search-tavily" }
+capability-web-fetch     = { path = "../../capabilities/web-fetch" }
+capability-tool-search   = { path = "../../capabilities/tool-search" }
+capability-skills        = { path = "../../capabilities/skills" }
+capability-mcp           = { path = "../../capabilities/mcp" }
+capability-vision        = { path = "../../capabilities/vision" }
+# Browser control (chromiumoxide → drives the user's installed Chrome). A normal
+# capability: always compiled, toggled at runtime via /capabilities (its tools are
+# deferred, so they cost nothing until loaded via search_tools).
+capability-browser       = { path = "../../capabilities/browser" }
+
+[dev-dependencies]
+serde_yaml = { workspace = true }
+tempfile = "3"
+# README visuals (`just screenshots`): the ignored `tui::screenshots` tests
+# rasterise real TUI frames with a vendored OFL font (`docs/assets/fonts`) and
+# write PNG stills + an animated GIF. Test-only: the binary never draws pixels.
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }

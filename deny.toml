@@ -65,7 +65,7 @@ yanked = "deny"
 # go here, one line each with the reason.
 ignore = [
     # `ttf-parser` (via `ab_glyph` -> `owned_ttf_parser`) is a dev-only
-    # dependency of the screenshot harness (`crates/cli/src/tui/screenshots`):
+    # dependency of the screenshot harness (`clients/cli/src/tui/screenshots`):
     # it parses the two vendored OFL font files under `docs/assets/fonts` and
     # nothing else, and never links into the `lulu` binary. Informational
     # "unmaintained" notice, not a vulnerability.

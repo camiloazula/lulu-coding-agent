@@ -44,8 +44,9 @@ things baked into the loop. So LULU does those things first:
   serialised, and every file the agent writes under your home directory
   or the workspace is owner-only.
 - **Features are capabilities.** Permission, compaction, redaction, search
-  backends, browser, MCP, skills: each is a crate that plugs into the loop
-  and shows up in `/capabilities`, where it can be inspected or switched.
+  backends, browser, MCP, skills: each is a crate under `capabilities/` that
+  plugs into the loop in `sdk/` and shows up in `/capabilities`, where it can
+  be inspected or switched. The programs you run live in `clients/`.
 
 ## Built in Rust
 

@@ -1,0 +1,27 @@
+[package]
+publish = false
+name = "capability-code"
+description = "Adds read-only code-intelligence tools (repo_map, detect_languages, ast_search) backed by the active io capability."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../../sdk/capabilities-core" }
+model             = { path = "../../sdk/model" }
+tool-macro        = { path = "../../sdk/tool-macro" }
+async-trait       = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+schemars          = { workspace = true }
+tracing           = { workspace = true }
+
+[dev-dependencies]
+capability-io = { path = "../io" }
+tokio = { workspace = true, features = ["macros", "rt"] }

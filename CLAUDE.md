@@ -2,7 +2,7 @@
 
 ## Architecture in ten lines
 
-1. `lulu` is a local, offline-first coding agent: a Rust Cargo workspace under `crates/`.
+1. `lulu` is a local, offline-first coding agent: a Rust Cargo workspace in `clients/`, `sdk/` and `capabilities/`.
 2. `model` is the provider-agnostic model interface; `providers` holds the `anthropic` and `openai` HTTP backends.
 3. `agent` drives turns: `session` (ops in, events out), `conversation`, `bundle`, and `runtime` (the run loop).
 4. Features are capabilities: each `capability-*` crate implements the `Capability` trait from `capabilities-core`.

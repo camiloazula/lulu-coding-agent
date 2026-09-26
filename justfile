@@ -41,13 +41,13 @@ debt:
     cargo clippy --workspace --all-targets --all-features 2>&1 | grep -c '^warning:' || true
 
 # Ask the configured model the context-window question on this repository
-# and check the answer (roadmap check 7; crates/cli/tests/dogfood.rs). Manual:
+# and check the answer (the dogfood gate; clients/cli/tests/dogfood.rs). Manual:
 # it needs a model. MODEL=provider:id picks another model.
 dogfood runs="1":
     DOGFOOD_RUNS={{runs}} cargo test -p lulu --locked --test dogfood -- --ignored --nocapture
 
 # Regenerate the README visuals (docs/tour.gif, docs/screenshots/*.png) from a
-# scripted headless session — see crates/cli/src/tui/screenshots/mod.rs.
+# scripted headless session — see clients/cli/src/tui/screenshots/mod.rs.
 # The tests are `#[ignore]`d, so a plain `just test` never writes to docs/.
 screenshots:
     cargo test -p lulu --all-features --locked -- --ignored screenshots --nocapture

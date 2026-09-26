@@ -1,0 +1,26 @@
+[package]
+publish = false
+name = "capability-tool-search"
+description = "Withholds deferred tools from each request and lets the model activate them with search_tools."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../../sdk/capabilities-core" }
+model             = { path = "../../sdk/model" }
+tool-macro        = { path = "../../sdk/tool-macro" }
+async-trait       = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+schemars          = { workspace = true }
+tracing           = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

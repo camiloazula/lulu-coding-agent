@@ -1,0 +1,74 @@
+//! The `history_lookup` tool: exact facts from the session's events journal.
+
+use std::sync::Arc;
+
+use capabilities_core::{history, CapabilityContext, SessionMemory, ToolResponse};
+use model::{Tool, ToolDef};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::capability::MemoryInner;
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+struct HistoryLookupArgs {
+    /// Narrow query over this session's execution journal. Use exact forms like
+    /// `last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or
+    /// `search literal text`.
+    query: String,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+struct HistoryLookupData {
+    query: String,
+    result: String,
+}
+
+pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityContext> {
+    let def = ToolDef::new(
+        "history_lookup",
+        "Look up exact prior session facts from lulu's execution journal: failed commands, files touched, or literal event text. This is for recovery, not broad semantic search.",
+        serde_json::to_value(schemars::schema_for!(HistoryLookupArgs))
+            .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
+    );
+    Tool::typed(
+        def,
+        move |ctx: CapabilityContext, args: HistoryLookupArgs| {
+            let inner = inner.clone();
+            async move {
+                let workspace_dirs = inner.workspace_dirs_for(&ctx);
+                let Some(workspace) = workspace_dirs.first().cloned() else {
+                    return Ok(ToolResponse::<HistoryLookupData>::error(
+                        "no workspace",
+                        "history lookup needs an active workspace",
+                    ));
+                };
+                let Some(layout) = inner.handle.layout(&ctx.session_id) else {
+                    return Ok(ToolResponse::error(
+                        "no session",
+                        "history lookup needs an active session",
+                    ));
+                };
+                let query = args.query;
+                let result_query = query.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    history::read_events_nofollow(&workspace, &layout)
+                        .map(|events| history::lookup(&events, &result_query))
+                })
+                .await
+                .map_err(|e| format!("history lookup worker failed: {e}"));
+                match result {
+                    Ok(Ok(result)) => Ok(ToolResponse::ok(
+                        "history lookup",
+                        HistoryLookupData { query, result },
+                    )),
+                    Ok(Err(error)) => Ok(ToolResponse::error(
+                        "history unavailable",
+                        error.to_string(),
+                    )),
+                    Err(error) => Err(error),
+                }
+            }
+        },
+    )
+    .read_only()
+}
