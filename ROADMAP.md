@@ -407,7 +407,9 @@ Paths use the new layout from PR 1 onward.
   (empty for a length cut-off) and the tool name(s) for a broken stream.
   Limits: `MAX_TOKENS_CONTINUE_LIMIT` and `TRUNCATED_RESEND_LIMIT` are 1
   each, beside `STALL_NUDGE_LIMIT`. A continued reply's answer is the
-  cut-off text followed by the continuation. A stall is marked incomplete
+  cut-off text followed by the continuation; the cut-off text is used by
+  that one reply only, so a rewrite after a veto or nudge stands alone.
+  A stall is marked incomplete
   whenever its nudge is already spent in the turn, not only right after
   it. A truncated stream is re-sent with the same tool choice and its
   broken reply is never recorded; the text it streamed before the call is

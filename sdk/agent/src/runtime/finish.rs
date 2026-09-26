@@ -141,7 +141,9 @@ where
             history.push(Message::user(MAX_TOKENS_CONTINUE_NUDGE));
             return TerminalAction::Continue;
         }
-        let text = format!("{}{reply}", state.continued_text);
+        // The cut-off prefix belongs to this reply only: taking it leaves every
+        // later retry (a veto's rewrite, a nudge's answer) starting clean.
+        let text = format!("{}{reply}", std::mem::take(&mut state.continued_text));
         let budgets = &mut state.budgets;
         let next_tool_choice = &mut state.next_tool_choice;
 

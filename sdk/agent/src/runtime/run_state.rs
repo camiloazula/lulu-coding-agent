@@ -22,7 +22,8 @@ pub(super) struct RunState {
     pub(super) last_tool_choice: ToolChoice,
     /// The text of a reply cut off at the length limit, which the model was
     /// asked to continue: the answer is this followed by the continuation.
-    /// Cleared when the model calls a tool instead.
+    /// Used once, by the next free-text reply, and cleared when the model
+    /// calls a tool instead.
     pub(super) continued_text: String,
     pub(super) recovered_calls: u32,
     pub(super) valid_tool_names: HashSet<String>,

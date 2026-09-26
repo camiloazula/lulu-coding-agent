@@ -66,6 +66,61 @@ async fn before_finish_retry_is_bounded() {
     assert_eq!(*out.output().expect("the run finished"), "a4");
 }
 
+/// A reply cut off at the length limit and its continuation form one answer;
+/// once that answer is vetoed, the rewrite stands alone. The cut-off text must
+/// not be put in front of it.
+#[tokio::test]
+async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(1)),
+        ..RecordingCap::new(log)
+    });
+    let cut_off = vec![
+        StreamEvent::TextDelta("CUT-".into()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let model = ScriptedModel::new(vec![
+        cut_off,
+        text_turn("rest"),
+        text_turn("rewritten answer"),
+        text_turn("never requested"),
+    ]);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let out = agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+
+    assert_eq!(*out.output().expect("the run finished"), "rewritten answer");
+    let requests = requests.lock().expect("requests lock").clone();
+    assert_eq!(requests.len(), 3, "cut off, continued, vetoed, rewritten");
+    let continued = &requests[1].messages;
+    assert_eq!(
+        continued.last().map(Message::text_content).as_deref(),
+        Some(finish::MAX_TOKENS_CONTINUE_NUDGE),
+        "the second request asks for the rest"
+    );
+    let vetoed = &requests[2].messages;
+    assert_eq!(
+        vetoed.last().map(Message::text_content).as_deref(),
+        Some("try again"),
+        "the third request carries the veto of the continued answer"
+    );
+}
+
 #[tokio::test]
 async fn each_before_finish_rejection_streams_one_notice_after_its_draft() {
     // A frontend learns a streamed answer was a draft from FinishRejected:
