@@ -1,0 +1,457 @@
+//! The way back from an unfinished turn (#58), with the session around the
+//! run: turns go through the bundle's conversation layer over the real
+//! memory capability, so what is loaded, resumed and saved is what a user of
+//! `lulu` gets. The next message resumes an unfinished turn whatever its
+//! words; a second stall gives up; errored and cancelled turns resume the
+//! same way; `/retry` starts the question over.
+
+use super::*;
+use crate::{AgentBundle, TurnEnd, TurnError, TurnRequest};
+
+const QUESTION: &str = "what is in notes.md?";
+
+/// A session over a fresh workspace holding `notes.md`: the bad-model runner
+/// plus the memory capability, whose transcripts stay in the workspace.
+struct Session {
+    dir: tempfile::TempDir,
+    bundle: AgentBundle,
+    id: String,
+    requests: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+impl Session {
+    fn new(model: ScriptedModel, id: &str) -> Self {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        std::fs::write(dir.path().join("notes.md"), "alpha-marker\n").expect("fixture");
+        let requests = model.requests.clone();
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+        let memory = capability_memory::MemoryCapability::with_file_backend(
+            dir.path().join(".session-records"),
+        );
+        let mut builder = Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .max_iterations(60);
+        for tool in io.tools() {
+            builder = builder.tool(tool);
+        }
+        let runner = Arc::new(
+            builder
+                .capabilities(vec![
+                    Arc::new(io) as Arc<dyn Capability>,
+                    Arc::new(memory),
+                    capability_grounding::register(),
+                    Arc::new(PermissionCapability::default()),
+                ])
+                .build()
+                .expect("test agent has a model"),
+        );
+        let bundle = AgentBundle::new(
+            runner,
+            Arc::new(config::Config::default()),
+            Some(model::ModelRef::new(model::Provider::OpenAi, "scripted")),
+            None,
+            vec![dir.path().to_path_buf()],
+        )
+        .expect("test bundle has unambiguous singleton resources");
+        Self {
+            dir,
+            bundle,
+            id: id.to_string(),
+            requests,
+        }
+    }
+
+    fn request(&self, text: &str, retry: bool) -> TurnRequest {
+        TurnRequest {
+            session_id: self.id.clone(),
+            run_id: crate::tool_offload::new_run_id(),
+            text: text.to_string(),
+            images: Vec::new(),
+            approval: Arc::new(capabilities_core::DeniedApproval),
+            cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
+            retry,
+        }
+    }
+
+    /// Run one turn and save it, as the session layer does: a settled turn
+    /// is recorded, a failed run is recorded with its marker.
+    async fn turn(&self, text: &str, retry: bool) -> Option<Ended> {
+        let request = self.request(text, retry);
+        let run_id = request.run_id.clone();
+        match self.bundle.run_turn(request, None).await {
+            Ok(TurnEnd::Settled(settled)) => {
+                let kept = Ended {
+                    output: settled.output().to_string(),
+                    incomplete: settled.incomplete().cloned(),
+                };
+                let record = self.bundle.record_turn(settled).await;
+                self.save(record).await;
+                Some(kept)
+            }
+            Ok(TurnEnd::Deferred(_)) => panic!("nothing here defers"),
+            Err(TurnError::Agent(_)) => {
+                let record = self
+                    .bundle
+                    .record_errored_turn(&self.id, &run_id, text, Vec::new())
+                    .await
+                    .expect("the conversation reads");
+                self.save(record).await;
+                None
+            }
+            Err(error) => panic!("the conversation loads: {error}"),
+        }
+    }
+
+    /// Start a turn, give up on it, and record it cancelled, as the session
+    /// layer does when the user presses Esc.
+    async fn cancelled_turn(&self, text: &str) {
+        let request = self.request(text, false);
+        let run_id = request.run_id.clone();
+        let cleanup = request.cleanup_tracker.clone();
+        let run = self.bundle.run_turn(request, None);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), run)
+                .await
+                .is_err(),
+            "the hanging turn is cancelled"
+        );
+        cleanup.wait().await;
+        let record = self
+            .bundle
+            .record_cancelled_turn(&self.id, &run_id, text, Vec::new())
+            .await
+            .expect("the conversation reads");
+        self.save(record).await;
+    }
+
+    async fn save(&self, record: crate::TurnRecord) {
+        assert!(matches!(self.bundle.save_turn(record).await, Some(Ok(_))));
+    }
+
+    /// Every request the model has received so far.
+    fn requests(&self) -> Vec<CompletionRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    /// The saved conversation's messages, as text.
+    async fn transcript(&self) -> Vec<String> {
+        let memory = self.bundle.session_memory().expect("memory is loaded");
+        memory
+            .load_transcript(&self.id)
+            .await
+            .expect("the conversation was saved")
+            .iter()
+            .map(Message::text_content)
+            .collect()
+    }
+
+    fn journal(&self) -> Vec<history::HistoryEvent> {
+        let memory = self.bundle.session_memory().expect("memory is loaded");
+        let layout = memory.layout(&self.id).expect("valid test session id");
+        history::read_events_nofollow(self.dir.path(), &layout).expect("journal reads")
+    }
+}
+
+/// How a turn ended: its answer, or why it stopped.
+struct Ended {
+    output: String,
+    incomplete: Option<TurnIncomplete>,
+}
+
+impl Ended {
+    fn output(&self) -> &str {
+        &self.output
+    }
+
+    fn incomplete(&self) -> Option<&TurnIncomplete> {
+        self.incomplete.as_ref()
+    }
+}
+
+/// What the user's message of `request` says, without the context the
+/// capabilities add for that request alone.
+fn last_message(request: &CompletionRequest) -> String {
+    let text = request
+        .messages
+        .last()
+        .map(Message::text_content)
+        .unwrap_or_default();
+    let header = format!("\n\n{}", capabilities_core::TAIL_CONTEXT_HEADER);
+    text.split(&header).next().unwrap_or_default().to_string()
+}
+
+/// Whether any message of `request` contains `needle`.
+fn mentions(request: &CompletionRequest, needle: &str) -> bool {
+    request
+        .messages
+        .iter()
+        .any(|message| message.text_content().contains(needle))
+}
+
+/// Two stalls: the nudge, then the turn ends incomplete.
+fn stall_twice() -> Vec<Vec<StreamEvent>> {
+    vec![
+        text_turn("Let me read the remaining crates:"),
+        text_turn("I'll read the key crates next."),
+    ]
+}
+
+/// After a stall, one message of any wording resumes the turn: the model no
+/// longer sees its stalled turn, but a note on it (what it said, the files it
+/// read) and the question restated, and it must call a tool. The saved
+/// conversation keeps the user's own words.
+#[tokio::test]
+async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
+    for words in ["?", "go on", "and the other file?"] {
+        let mut turns = vec![call_turn("r1", "read", &read_args("notes.md"))];
+        turns.extend(stall_twice());
+        turns.push(call_turn("r2", "read", &read_args("notes.md")));
+        turns.push(text_turn("notes.md says alpha-marker."));
+        let session = Session::new(ScriptedModel::new(turns), "20260926-resume-any-words");
+
+        let first = session.turn(QUESTION, false).await.expect("it settles");
+        let ending = first.incomplete().expect("the stall ends incomplete");
+        assert!(!ending.recovery_spent, "{words}: the first strike");
+
+        let resumed = session.turn(words, false).await.expect("it settles");
+        assert_eq!(resumed.output(), "notes.md says alpha-marker.", "{words}");
+
+        let requests = session.requests();
+        assert_eq!(requests.len(), 5, "{words}");
+        let opening = &requests[3];
+        assert_eq!(opening.tool_choice, ToolChoice::Required, "{words}");
+        assert_eq!(
+            requests[4].tool_choice,
+            ToolChoice::Auto,
+            "{words}: only the first request is forced"
+        );
+        let message = last_message(opening);
+        assert!(message.starts_with("<unfinished_turn>"), "{message}");
+        assert!(
+            message.contains("it said \"I'll read the key crates next.\" but made no tool call"),
+            "{message}"
+        );
+        assert!(
+            message.contains("Files you already read for it: `notes.md`."),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("The question you were answering: {QUESTION}")),
+            "{message}"
+        );
+        assert!(
+            message.ends_with(&format!("The user now says:\n\n{words}")),
+            "{message}"
+        );
+        // The stalled turn is out of sight: neither its narration, nor its
+        // marker, nor the question as a message of its own.
+        for gone in ["<turn_incomplete", "Let me read the remaining crates:"] {
+            assert!(!mentions(opening, gone), "{words}: {gone} is still sent");
+        }
+        assert_eq!(
+            opening
+                .messages
+                .iter()
+                .filter(|m| m.role == Role::User)
+                .count(),
+            1,
+            "{words}: the question is restated once, in the note"
+        );
+
+        let transcript = session.transcript().await;
+        assert_eq!(transcript.len(), 4, "{words}: {transcript:?}");
+        assert_eq!(transcript[0], QUESTION);
+        assert!(
+            transcript[1].starts_with("<turn_incomplete"),
+            "{transcript:?}"
+        );
+        assert_eq!(transcript[2], words, "the user's own words are saved");
+        assert_eq!(transcript[3], "notes.md says alpha-marker.");
+
+        let journal = session.journal();
+        let recovered: Vec<_> = journal
+            .iter()
+            .filter(|event| event.kind == history::HistoryKind::TurnRecovered)
+            .collect();
+        assert_eq!(recovered.len(), 1, "{journal:?}");
+        assert_eq!(recovered[0].summary.as_deref(), Some(QUESTION));
+        let asked = journal
+            .iter()
+            .find(|event| event.kind == history::HistoryKind::UserRequest)
+            .expect("the question is journaled");
+        assert_eq!(
+            recovered[0].target.as_deref(),
+            Some(asked.run_id.as_str()),
+            "it names the run it resumed"
+        );
+    }
+}
+
+/// A resumed turn that stalls again is the second strike: it ends with the
+/// plain give-up notice, and the message after it is an ordinary turn, with
+/// no note and no forced call. Nothing loops.
+#[tokio::test]
+async fn a_second_stall_gives_up_and_the_next_message_does_not_resume() {
+    let mut turns = stall_twice();
+    turns.extend(stall_twice());
+    turns.push(text_turn("Here is what I know."));
+    let session = Session::new(ScriptedModel::new(turns), "20260926-two-strikes");
+
+    let first = session.turn(QUESTION, false).await.expect("it settles");
+    assert!(!first.incomplete().expect("incomplete").recovery_spent);
+
+    let again = session.turn("continue", false).await.expect("it settles");
+    let ending = again.incomplete().expect("the resumed turn stalls too");
+    assert!(ending.recovery_spent, "the second strike");
+    let notice = ending.notice();
+    assert!(
+        notice.starts_with("Stopped again before finishing"),
+        "{notice}"
+    );
+    for choice in ["/retry", "rephrase", "stronger model"] {
+        assert!(notice.contains(choice), "{notice}");
+    }
+
+    let after = session.turn("continue", false).await.expect("it settles");
+    assert_eq!(after.output(), "Here is what I know.");
+    let requests = session.requests();
+    assert_eq!(requests.len(), 5);
+    assert_eq!(
+        requests
+            .iter()
+            .map(|request| request.tool_choice)
+            .collect::<Vec<_>>(),
+        [
+            ToolChoice::Auto,
+            ToolChoice::Required,
+            ToolChoice::Required,
+            ToolChoice::Required,
+            ToolChoice::Auto,
+        ],
+        "the first turn's nudge, the resume and its nudge, then a plain turn"
+    );
+    assert!(last_message(&requests[2]).starts_with("<unfinished_turn>"));
+    assert_eq!(
+        last_message(&requests[4]),
+        "continue",
+        "no note after giving up"
+    );
+    assert!(!mentions(&requests[4], "<unfinished_turn>"));
+}
+
+/// A turn whose run failed is saved with its question and resumes the same
+/// way: the note says it failed, the question is restated, a call is forced.
+#[tokio::test]
+async fn an_errored_turn_resumes_the_same_way() {
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("never streamed"),
+        call_turn("r2", "read", &read_args("notes.md")),
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .failing(&[1]);
+    let session = Session::new(model, "20260926-errored-resume");
+
+    assert!(
+        session.turn(QUESTION, false).await.is_none(),
+        "the run fails"
+    );
+    let transcript = session.transcript().await;
+    assert_eq!(
+        transcript[0], QUESTION,
+        "the failed turn keeps its question"
+    );
+    assert!(
+        transcript[1].starts_with("<turn_errored>"),
+        "{transcript:?}"
+    );
+
+    let resumed = session.turn("try again", false).await.expect("it settles");
+    assert_eq!(resumed.output(), "notes.md says alpha-marker.");
+    let requests = session.requests();
+    let opening = &requests[2];
+    assert_eq!(opening.tool_choice, ToolChoice::Required);
+    let message = last_message(opening);
+    assert!(
+        message.contains("it failed with an error (") && message.contains("went away"),
+        "{message}"
+    );
+    assert!(message.contains("`notes.md`"), "{message}");
+    assert!(message.contains(QUESTION), "{message}");
+    assert!(!mentions(opening, "<turn_errored>"));
+}
+
+/// A cancelled turn resumes the same way.
+#[tokio::test]
+async fn a_cancelled_turn_resumes_the_same_way() {
+    let model = ScriptedModel::new(vec![
+        text_turn("never streamed"),
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .hanging(&[0]);
+    let session = Session::new(model, "20260926-cancelled-resume");
+
+    session.cancelled_turn(QUESTION).await;
+    let resumed = session.turn("go on", false).await.expect("it settles");
+    assert_eq!(resumed.output(), "notes.md says alpha-marker.");
+    let requests = session.requests();
+    let opening = &requests[1];
+    assert_eq!(opening.tool_choice, ToolChoice::Required);
+    let message = last_message(opening);
+    assert!(message.contains("the user cancelled it"), "{message}");
+    assert!(message.contains(QUESTION), "{message}");
+    assert!(!mentions(opening, "<turn_cancelled>"));
+}
+
+/// `/retry` runs the last question again from scratch: the question as the
+/// message, none of its earlier attempts in sight, no note, no forced call.
+/// It works after the second strike too, and starts the count over.
+#[tokio::test]
+async fn retry_runs_the_last_question_from_scratch() {
+    let mut turns = stall_twice();
+    turns.extend(stall_twice());
+    turns.push(text_turn("notes.md says alpha-marker."));
+    let session = Session::new(ScriptedModel::new(turns), "20260926-retry");
+    assert!(
+        session.bundle.retry_question(&session.id).await.is_none(),
+        "nothing to retry yet"
+    );
+
+    session.turn(QUESTION, false).await.expect("it settles");
+    session.turn("go on", false).await.expect("it settles");
+    let (question, images) = session
+        .bundle
+        .retry_question(&session.id)
+        .await
+        .expect("the question can be retried");
+    assert_eq!(question, QUESTION, "the question, not the resuming message");
+    assert!(images.is_empty());
+
+    let retried = session.turn(&question, true).await.expect("it settles");
+    assert_eq!(retried.output(), "notes.md says alpha-marker.");
+    let requests = session.requests();
+    let opening = requests.last().expect("the retry asked the model");
+    assert_eq!(opening.tool_choice, ToolChoice::Auto);
+    assert_eq!(last_message(opening), QUESTION);
+    assert_eq!(
+        opening
+            .messages
+            .iter()
+            .filter(|m| m.role != Role::System)
+            .count(),
+        1,
+        "the attempts are out of sight: {:?}",
+        opening.messages
+    );
+    assert_eq!(
+        session
+            .journal()
+            .iter()
+            .filter(|event| event.kind == history::HistoryKind::TurnRecovered)
+            .count(),
+        1,
+        "only the message after the stall resumed; the retry did not"
+    );
+}

@@ -174,6 +174,7 @@ impl Agent {
                     !matches!(
                         pending,
                         AgentOp::Chat { .. }
+                            | AgentOp::Retry { .. }
                             | AgentOp::LoadSession { .. }
                             | AgentOp::Compact { .. }
                             | AgentOp::Slash { .. }
@@ -200,7 +201,7 @@ impl Agent {
             // still busy. Defer it to the next idle boundary instead of
             // dropping it: dropping silently loses the TUI message and wedges
             // an ACP prompt waiting for events from a turn that never started.
-            op @ AgentOp::Chat { .. } => {
+            op @ (AgentOp::Chat { .. } | AgentOp::Retry { .. }) => {
                 self.deferred.push_back(op);
             }
         }

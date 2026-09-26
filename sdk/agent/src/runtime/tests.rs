@@ -78,6 +78,12 @@ struct ScriptedModel {
     /// their scripted frames arrive without the closing `Done`, then a
     /// `Truncated` stream error.
     truncated_calls: Vec<u32>,
+    /// The calls (0-based) that fail at once with a provider error the run
+    /// does not retry.
+    failing_calls: Vec<u32>,
+    /// The calls (0-based) whose stream never yields: the run waits until
+    /// it is cancelled.
+    hanging_calls: Vec<u32>,
 }
 
 impl ScriptedModel {
@@ -88,6 +94,8 @@ impl ScriptedModel {
             requests: Arc::new(Mutex::new(Vec::new())),
             context_window: 128_000,
             truncated_calls: Vec::new(),
+            failing_calls: Vec::new(),
+            hanging_calls: Vec::new(),
         }
     }
 
@@ -100,6 +108,18 @@ impl ScriptedModel {
     /// when it ends before a tool call's arguments are whole.
     fn truncating(mut self, calls: &[u32]) -> Self {
         self.truncated_calls = calls.to_vec();
+        self
+    }
+
+    /// Fail each call in `calls` (0-based) with a provider error.
+    fn failing(mut self, calls: &[u32]) -> Self {
+        self.failing_calls = calls.to_vec();
+        self
+    }
+
+    /// Hang each call in `calls` (0-based) until the run is dropped.
+    fn hanging(mut self, calls: &[u32]) -> Self {
+        self.hanging_calls = calls.to_vec();
         self
     }
 }
@@ -148,6 +168,16 @@ impl Model for ScriptedModel {
                     stop: Some(StopReason::EndTurn),
                 }]
             });
+        if self.hanging_calls.contains(&call) {
+            return Box::pin(futures::stream::pending());
+        }
+        if self.failing_calls.contains(&call) {
+            return Box::pin(futures::stream::iter(vec![Err(model::ModelError::stream(
+                model::StreamErrorKind::Provider,
+                "the model server went away",
+                false,
+            ))]));
+        }
         let truncated = self.truncated_calls.contains(&call);
         let mut events: Vec<Result<StreamEvent, model::ModelError>> = frames
             .into_iter()

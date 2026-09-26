@@ -443,6 +443,15 @@ impl Agent {
                     }
                 }
 
+                AgentOp::Retry { session_id } => {
+                    if let TurnFlow::Shutdown = self
+                        .run_retry_turn(&session_id, &mut op_rx, &event_tx)
+                        .await
+                    {
+                        break 'agent;
+                    }
+                }
+
                 AgentOp::NewSession => {
                     self.bundle.reset_session().await;
                     debug!("session cleared");

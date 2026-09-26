@@ -60,6 +60,7 @@ where
         let input = RunInput::Prompt {
             text: user_prompt.to_string(),
             images,
+            recovery: None,
         };
 
         // Propagate the caller's span (typically agent's `session.turn`)
@@ -117,9 +118,26 @@ where
         history: &[Message],
         events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
+        self.run_prompt_with_events(deps, user_prompt, images, None, history, events)
+            .await
+    }
+
+    /// Like [`Self::run_with_events_images`], resuming the session's
+    /// unfinished last turn as `recovery` says: the conversation layer's
+    /// entry point for every turn it runs.
+    pub(crate) async fn run_prompt_with_events(
+        self: &Arc<Self>,
+        deps: D,
+        user_prompt: &str,
+        images: Vec<Part>,
+        recovery: Option<super::Recovery>,
+        history: &[Message],
+        events: Option<mpsc::Sender<RunEvent<O>>>,
+    ) -> Result<AgentResult<O>, AgentError> {
         let input = RunInput::Prompt {
             text: user_prompt.to_string(),
             images,
+            recovery,
         };
         self.run_input_with_events(deps, input, history, events)
             .await

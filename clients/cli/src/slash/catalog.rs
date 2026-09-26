@@ -35,6 +35,7 @@ pub(crate) enum BuiltinHandler {
     Mcp,
     Model,
     Permissions,
+    Retry,
     Session,
     Status,
     Telemetry,
@@ -197,6 +198,13 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
         handler: BuiltinHandler::Permissions,
     },
     BuiltinCommand {
+        name: "retry",
+        desc: "Run the last question again from scratch",
+        usage: "",
+        aliases: &[],
+        handler: BuiltinHandler::Retry,
+    },
+    BuiltinCommand {
         name: "session",
         desc: "Browse, load, or delete saved sessions",
         usage: "list | load <id> | delete <id>",
@@ -286,7 +294,8 @@ pub(crate) fn is_agent_verb(app: &App, verb: &str) -> bool {
 
 pub(crate) fn requires_idle(app: &App, verb: &str) -> bool {
     let normalized = verb.trim().trim_start_matches('/').to_lowercase();
-    normalized == "mcp" || is_agent_verb(app, &normalized)
+    // `/retry` starts a model turn, so it waits for the one in flight.
+    matches!(normalized.as_str(), "mcp" | "retry") || is_agent_verb(app, &normalized)
 }
 
 pub(crate) fn cmd_matches(app: &App) -> Vec<Cmd> {

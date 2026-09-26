@@ -270,6 +270,7 @@ fn an_incomplete_run_ends_in_an_incomplete_frame() {
     let ending = agent::TurnIncomplete {
         reason: agent::IncompleteReason::Stalled,
         promised: "Let me read:".to_string(),
+        recovery_spent: false,
     };
     assert!(
         Frame::progress(agent::RunEvent::TurnIncomplete(ending.clone())).is_none(),

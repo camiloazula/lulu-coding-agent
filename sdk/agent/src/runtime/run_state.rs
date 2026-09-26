@@ -25,6 +25,9 @@ pub(super) struct RunState {
     /// Used once, by the next free-text reply, and cleared when the model
     /// calls a tool instead.
     pub(super) continued_text: String,
+    /// The run resumes an unfinished turn (see [`super::run_loop::Recovery`]):
+    /// ending incomplete again is the second strike.
+    pub(super) recovering: bool,
     pub(super) recovered_calls: u32,
     pub(super) valid_tool_names: HashSet<String>,
     pub(super) budgets: RetryBudgets,
@@ -53,6 +56,7 @@ impl RunState {
             next_tool_choice: ToolChoice::Auto,
             last_tool_choice: ToolChoice::Auto,
             continued_text: String::new(),
+            recovering: false,
             recovered_calls: 0,
             valid_tool_names,
             budgets: RetryBudgets::new(if use_structured {

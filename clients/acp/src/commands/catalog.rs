@@ -23,6 +23,7 @@ const ACP_LOCAL_COMMANDS: &[LocalCommand] = &[
     LocalCommand::new("model", "Show or switch the active model").input("provider:model"),
     LocalCommand::new("permissions", "Show or set permission mode")
         .input("default | auto | bypass | cycle"),
+    LocalCommand::new("retry", "Run the last question again from scratch"),
     LocalCommand::new("session", "List, load, or delete saved sessions")
         .input("list | load <id> | delete <id>"),
     LocalCommand::new("tavily", "Show Tavily web-search settings"),

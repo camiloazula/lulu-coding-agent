@@ -126,6 +126,7 @@ where
                 let ending = TurnIncomplete {
                     reason: IncompleteReason::MaxTokens,
                     promised: String::new(),
+                    recovery_spent: state.recovering,
                 };
                 return self.end_incomplete(tx, total_usage, run_id, ending).await;
             }
@@ -188,6 +189,7 @@ where
                 let ending = TurnIncomplete {
                     reason: IncompleteReason::Stalled,
                     promised: promised_action(&text),
+                    recovery_spent: state.recovering,
                 };
                 return self.end_incomplete(tx, total_usage, run_id, ending).await;
             }

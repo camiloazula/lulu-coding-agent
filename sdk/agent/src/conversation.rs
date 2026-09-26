@@ -40,6 +40,12 @@ const CANCELLED_TURN_MARKER: &str = "\
 The previous assistant turn was cancelled by the user before completion. The user's request is preserved above for continuity, but no assistant answer was completed or saved. Any tool calls or shell commands from that interrupted turn may have partially executed.
 </turn_cancelled>";
 
+/// The assistant half of the durable pair a failed turn leaves behind.
+const ERRORED_TURN_MARKER: &str = "\
+<turn_errored>
+The previous assistant turn failed with an error before completion. The user's request is preserved above, but no assistant answer was completed or saved. Any tool calls from that turn did run.
+</turn_errored>";
+
 /// The assistant half of the durable pair an incomplete turn leaves behind:
 /// the turn is marked unfinished, and the model's narration (which a small
 /// model tends to copy on the next turn) is not kept as its answer.
@@ -76,6 +82,11 @@ pub struct TurnRequest {
     /// caller that may abort the turn keeps a clone and awaits it before its
     /// next boundary.
     pub cleanup_tracker: AsyncCleanupTracker,
+    /// `/retry`: `text` is the last question ([`AgentBundle::retry_question`])
+    /// run again from scratch. The model does not see that question's
+    /// earlier attempts, and nothing is resumed. Otherwise the turn resumes
+    /// the session's unfinished last turn, if there is one.
+    pub retry: bool,
 }
 
 /// How a turn ended.
@@ -113,6 +124,9 @@ pub struct SettledTurn {
     output: String,
     /// Why the turn stopped before finishing, when it did.
     incomplete: Option<TurnIncomplete>,
+    /// The turn resumed an unfinished one: the message the model saw led
+    /// with the recovery note, and the durable pair keeps the user's words.
+    recovered: bool,
     usage: Usage,
 }
 
@@ -259,9 +273,10 @@ impl AgentBundle {
 
     /// Run one turn of the agent in `request.session_id`: load the saved
     /// conversation, run the agent over it with the session's capability
-    /// context, and forward every intermediate event to `events`. The
-    /// returned [`SettledTurn`] carries the filtered answer; nothing is saved
-    /// until it is recorded and saved.
+    /// context, and forward every intermediate event to `events`. After an
+    /// unfinished turn the run resumes it (see [`recovery`]). The returned
+    /// [`SettledTurn`] carries the filtered answer; nothing is saved until it
+    /// is recorded and saved.
     pub async fn run_turn(
         &self,
         request: TurnRequest,
@@ -274,11 +289,14 @@ impl AgentBundle {
             images,
             approval,
             cleanup_tracker,
+            retry,
         } = request;
         let history = self
             .load_history(&session_id)
             .await
             .map_err(TurnError::Load)?;
+        let plan = self.turn_plan(&session_id, &history, retry).await;
+        let recovered = plan.recovery.is_some();
         let mut ctx = self.session_context(&session_id);
         ctx.run_id = Arc::from(run_id);
         ctx.approval = approval;
@@ -286,7 +304,14 @@ impl AgentBundle {
 
         let result = self
             .runner
-            .run_with_events_images(ctx, &text, images.clone(), &history, events)
+            .run_prompt_with_events(
+                ctx,
+                &text,
+                images.clone(),
+                plan.recovery,
+                plan.view.as_deref().unwrap_or(&history),
+                events,
+            )
             .await?;
         Ok(match result.end {
             RunEnd::Output(output) => TurnEnd::Settled(SettledTurn {
@@ -299,6 +324,7 @@ impl AgentBundle {
                 // answer the same way before it is recorded.
                 output: filter_text(&output),
                 incomplete: None,
+                recovered,
                 usage: result.usage,
             }),
             // Settled like an answer, so it is recorded and saved, but marked:
@@ -311,6 +337,7 @@ impl AgentBundle {
                 new_messages: result.new_messages,
                 output: String::new(),
                 incomplete: Some(incomplete),
+                recovered,
                 usage: result.usage,
             }),
             RunEnd::Deferred(calls) => TurnEnd::Deferred(calls),
@@ -330,14 +357,23 @@ impl AgentBundle {
             new_messages,
             output,
             incomplete,
+            recovered,
             usage: _,
         } = settled;
         let durable_response = match incomplete {
             Some(incomplete) => incomplete_turn_marker(&incomplete),
             None => self.durable_assistant_response(&session_id, &output).await,
         };
-        let [user, answer] =
-            durable_pair(&session_id, new_messages, &text, images, durable_response);
+        let [mut user, answer] = durable_pair(
+            &session_id,
+            new_messages,
+            &text,
+            images.clone(),
+            durable_response,
+        );
+        if recovered {
+            user = recovery::own_words(&user, &text, images);
+        }
         history.push(user);
         history.push(answer);
         self.turn_record(session_id, history).await
@@ -356,6 +392,32 @@ impl AgentBundle {
         text: &str,
         images: Vec<Part>,
     ) -> Result<TurnRecord, MemoryError> {
+        self.record_unfinished_turn(session_id, run_id, text, images, CANCELLED_TURN_MARKER)
+            .await
+    }
+
+    /// Record a turn whose run failed, the way a cancelled one is recorded:
+    /// the request and a marker saying it failed, so the question is kept
+    /// for the next message to resume and for `/retry`.
+    pub async fn record_errored_turn(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        text: &str,
+        images: Vec<Part>,
+    ) -> Result<TurnRecord, MemoryError> {
+        self.record_unfinished_turn(session_id, run_id, text, images, ERRORED_TURN_MARKER)
+            .await
+    }
+
+    async fn record_unfinished_turn(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        text: &str,
+        images: Vec<Part>,
+        marker: &str,
+    ) -> Result<TurnRecord, MemoryError> {
         let mut history = self.load_history(session_id).await?;
         let conversation_id: Option<Arc<str>> =
             (!session_id.is_empty()).then(|| Arc::from(session_id));
@@ -365,8 +427,7 @@ impl AgentBundle {
                 .stamped(run_id.as_ref(), conversation_id.as_ref()),
         );
         history.push(
-            Message::assistant_text(CANCELLED_TURN_MARKER)
-                .stamped(run_id.as_ref(), conversation_id.as_ref()),
+            Message::assistant_text(marker).stamped(run_id.as_ref(), conversation_id.as_ref()),
         );
         Ok(self.turn_record(session_id.to_string(), history).await)
     }
@@ -417,25 +478,9 @@ impl AgentBundle {
             return response.to_string();
         };
         let workspace_dirs = self.workspace_dirs();
-        let historical = || {
-            (
-                capabilities_core::spill::FreshnessBasis::Historical,
-                Vec::new(),
-            )
-        };
-        let evidence = if let Some(workspace) = workspace_dirs.first().cloned() {
-            let journal_layout = layout.clone();
-            tokio::task::spawn_blocking(move || {
-                capabilities_core::history::read_events_nofollow(&workspace, &journal_layout)
-                    .map(|events| capabilities_core::history::deliverable_evidence(&events))
-            })
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_else(historical)
-        } else {
-            historical()
-        };
+        // An unreadable journal is no evidence: the answer is historical.
+        let evidence =
+            capabilities_core::history::deliverable_evidence(&self.journal(session_id).await);
         let artifact_run_id = crate::tool_offload::new_run_id();
         crate::tool_offload::spill_deliverable_in(crate::tool_offload::DeliverableOffloadRequest {
             workspace_dirs: &workspace_dirs,
@@ -565,6 +610,8 @@ fn filter_text(s: &str) -> String {
     }
     out
 }
+
+mod recovery;
 
 #[cfg(test)]
 mod tests;

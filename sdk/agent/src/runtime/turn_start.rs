@@ -7,13 +7,19 @@ use model::{Message, Part, Usage};
 
 use super::capability_set::BeforeTurnAbort;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
+use super::run_loop::Recovery;
 use super::turn_history::{RunMessages, TurnHistory};
 use super::{AgentError, RunEvent, Runner};
 
 /// What opens a run's tail.
 pub(super) enum TurnOpening<'a> {
-    /// A new user message: the prompt and any attached images.
-    Prompt { text: &'a str, images: Vec<Part> },
+    /// A new user message: the prompt and any attached images, and how it
+    /// resumes an unfinished turn, if it does.
+    Prompt {
+        text: &'a str,
+        images: Vec<Part>,
+        recovery: Option<&'a Recovery>,
+    },
     /// A resume of deferred tool calls. Nothing is appended here: the
     /// history already ends on those calls, and their results must be the
     /// next message. `summary` is journaled as the `TurnResumed` event.
@@ -55,9 +61,28 @@ where
         // history.
         // `user_with_images` is byte-identical to `Message::user` when there
         // are no images, so the text-only path is unchanged.
+        // A resumed turn's message leads with the recovery preamble and the
+        // question's images; the journal keeps the user's own words.
+        let mut resumed = None;
         let (kind, summary) = match opening {
-            TurnOpening::Prompt { text, images } => {
-                history.push(Message::user_with_images(text, images));
+            TurnOpening::Prompt {
+                text,
+                images,
+                recovery,
+            } => {
+                let message = match recovery {
+                    Some(recovery) => {
+                        resumed = Some(recovery);
+                        let mut all_images = recovery.images.clone();
+                        all_images.extend(images);
+                        Message::user_with_images(
+                            format!("{}\n\n{text}", recovery.preamble),
+                            all_images,
+                        )
+                    }
+                    None => Message::user_with_images(text, images),
+                };
+                history.push(message);
                 (
                     history::HistoryKind::UserRequest,
                     truncate_for_history(text, 260),
@@ -69,6 +94,17 @@ where
             let mut event = history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, 0, kind);
             event.summary = Some(summary);
             append_history_event(&ctx, event).await;
+            if let Some(recovery) = resumed {
+                let mut event = history::HistoryEvent::new(
+                    &ctx.session_id,
+                    &ctx.run_id,
+                    0,
+                    history::HistoryKind::TurnRecovered,
+                );
+                event.summary = Some(truncate_for_history(&recovery.question, 260));
+                event.target = Some(recovery.resumes.clone());
+                append_history_event(&ctx, event).await;
+            }
         }
 
         // Arm the after_turn teardown guard FIRST (before before_turn), so a

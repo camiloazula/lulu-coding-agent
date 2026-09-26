@@ -126,12 +126,7 @@ async fn forward_agent_events(
             RunEvent::TurnIncomplete(ending) => {
                 // The narration is whole before the notice that replaces it.
                 flush_text(&mut filter, &tx).await;
-                let _ = tx
-                    .send(AgentEvent::TurnIncomplete {
-                        reason: ending.reason,
-                        promised: ending.promised,
-                    })
-                    .await;
+                let _ = tx.send(AgentEvent::TurnIncomplete { ending }).await;
             }
             _ => {}
         }

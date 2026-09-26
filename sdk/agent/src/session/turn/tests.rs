@@ -26,6 +26,7 @@ fn request(session_id: &str) -> TurnRequest {
         images: Vec::new(),
         approval: Arc::new(capabilities_core::DeniedApproval),
         cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
+        retry: false,
     }
 }
 
@@ -317,17 +318,18 @@ async fn a_stalled_turn_settles_incomplete_with_the_notice_after_its_text() {
         Some(&crate::TurnIncomplete {
             reason: crate::IncompleteReason::Stalled,
             promised: "Let me read the remaining crates:".to_string(),
+            recovery_spent: false,
         })
     );
     let mut events = Vec::new();
     while let Ok(event) = event_rx.try_recv() {
         events.push(event);
     }
-    let Some(AgentEvent::TurnIncomplete { reason, promised }) = events.last() else {
+    let Some(AgentEvent::TurnIncomplete { ending }) = events.last() else {
         panic!("the notice is the turn's last event: {events:?}");
     };
-    assert_eq!(*reason, crate::IncompleteReason::Stalled);
-    assert_eq!(promised, "Let me read the remaining crates:");
+    assert_eq!(ending.reason, crate::IncompleteReason::Stalled);
+    assert_eq!(ending.promised, "Let me read the remaining crates:");
     assert!(
         events
             .iter()
@@ -345,6 +347,7 @@ async fn forwarder_flushes_the_narration_before_the_incomplete_notice() {
         RunEvent::TurnIncomplete(crate::TurnIncomplete {
             reason: crate::IncompleteReason::Truncated,
             promised: "read".to_string(),
+            recovery_spent: false,
         }),
     ] {
         run_tx.send(event).await.expect("forwarder input is open");
@@ -360,7 +363,9 @@ async fn forwarder_flushes_the_narration_before_the_incomplete_notice() {
                 assert!(notice.is_none(), "no text after the notice");
                 text.push_str(&data);
             }
-            AgentEvent::TurnIncomplete { reason, promised } => notice = Some((reason, promised)),
+            AgentEvent::TurnIncomplete { ending } => {
+                notice = Some((ending.reason, ending.promised));
+            }
             other => panic!("unexpected event: {other:?}"),
         }
     }

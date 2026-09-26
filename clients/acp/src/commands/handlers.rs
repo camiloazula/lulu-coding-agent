@@ -29,6 +29,14 @@ impl AcpState {
             return Ok(StopReason::EndTurn);
         }
 
+        if verb == "retry" {
+            // A turn like any other, over the thread's last question.
+            let session_id = self.conversation_for(sid);
+            return self
+                .run_agent_turn(sid, cx, AgentOp::Retry { session_id })
+                .await;
+        }
+
         if verb == "permissions" {
             let conversation = self.conversation_for(sid);
             let (text, changed) = self.permissions_command(&conversation, &arg).await;

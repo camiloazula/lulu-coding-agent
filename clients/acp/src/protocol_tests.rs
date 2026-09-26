@@ -49,6 +49,8 @@ struct Seen {
     /// The session id each `Chat` and `Slash` named, in order.
     chat_sessions: Vec<String>,
     slash_sessions: Vec<String>,
+    /// The session id each `Retry` named, in order.
+    retries: Vec<String>,
     /// Every `SetSessionSetting` as `session=name=value`, in order.
     settings: Vec<String>,
 }
@@ -57,10 +59,15 @@ struct Seen {
 const FAILING_PROMPT: &str = "fail the run";
 
 /// Prompts the scripted agent answers with some narration and then ends the
-/// turn incomplete, for that reason.
-const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason); 2] = [
-    ("stall", agent::IncompleteReason::Stalled),
-    ("run out of tokens", agent::IncompleteReason::MaxTokens),
+/// turn incomplete, for that reason, and whether it was the second strike.
+const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
+    ("stall", agent::IncompleteReason::Stalled, false),
+    (
+        "run out of tokens",
+        agent::IncompleteReason::MaxTokens,
+        false,
+    ),
+    ("stall again", agent::IncompleteReason::Stalled, true),
 ];
 
 /// An agent that answers every op the way the real one would, and runs one
@@ -159,14 +166,30 @@ fn scripted_agent(
                 AgentOp::ReloadConfig { reply, .. } => {
                     let _ = reply.send(Ok(None));
                 }
+                AgentOp::Retry { session_id } => {
+                    // The last question again: a turn that answers.
+                    record.lock().unwrap().retries.push(session_id);
+                    let _ = event_tx
+                        .send(AgentEvent::TextDelta {
+                            data: "Answered on the retry.".to_string(),
+                        })
+                        .await;
+                    let _ = event_tx
+                        .send(AgentEvent::Done {
+                            input_tokens: 1,
+                            output_tokens: 1,
+                        })
+                        .await;
+                    let _ = event_tx.send(AgentEvent::TurnIdle).await;
+                }
                 AgentOp::Chat {
                     session_id, text, ..
                 } => {
                     let fail = text == FAILING_PROMPT;
                     let incomplete = INCOMPLETE_PROMPTS
                         .iter()
-                        .find(|(prompt, _)| *prompt == text)
-                        .map(|(_, reason)| *reason);
+                        .find(|(prompt, ..)| *prompt == text)
+                        .map(|(_, reason, spent)| (*reason, *spent));
                     let bypass =
                         modes.get(&session_id).map_or(default_mode, String::as_str) == "bypass";
                     {
@@ -190,7 +213,7 @@ fn scripted_agent(
                         let _ = event_tx.send(AgentEvent::TurnIdle).await;
                         continue;
                     }
-                    if let Some(reason) = incomplete {
+                    if let Some((reason, recovery_spent)) = incomplete {
                         // Narration, then the turn stops before finishing.
                         let _ = event_tx
                             .send(AgentEvent::TextDelta {
@@ -199,8 +222,11 @@ fn scripted_agent(
                             .await;
                         let _ = event_tx
                             .send(AgentEvent::TurnIncomplete {
-                                reason,
-                                promised: "Let me read the rest:".to_string(),
+                                ending: agent::TurnIncomplete {
+                                    reason,
+                                    promised: "Let me read the rest:".to_string(),
+                                    recovery_spent,
+                                },
                             })
                             .await;
                         let _ = event_tx
@@ -592,7 +618,7 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
 /// ends the prompt `max_tokens`.
 #[tokio::test]
 async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
-    for (text, reason) in INCOMPLETE_PROMPTS {
+    for (text, reason, recovery_spent) in INCOMPLETE_PROMPTS {
         let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
@@ -626,8 +652,21 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
             .collect();
         assert_eq!(
             messages,
-            [format!("⚠ {}", reason.notice("Let me read the rest:"))],
+            [format!(
+                "⚠ {}",
+                agent::TurnIncomplete {
+                    reason,
+                    promised: "Let me read the rest:".to_string(),
+                    recovery_spent,
+                }
+                .notice()
+            )],
             "{text}: the notice is the only message"
+        );
+        assert_eq!(
+            messages[0].contains("Stopped again") && messages[0].contains("/retry"),
+            recovery_spent,
+            "{text}: only the second strike gives up: {messages:?}"
         );
         let thoughts: Vec<String> = client
             .updates
@@ -749,6 +788,50 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
     );
     assert_eq!(seen.global_resets, 0);
     assert_eq!(seen.chat_sessions, ["lulu-1"], "its turns run under its id");
+}
+
+/// `/retry` is advertised, and runs the thread's last question again as a
+/// turn the editor sees like any other: never a slash command's text.
+#[tokio::test]
+async fn retry_runs_the_threads_last_question_as_a_turn() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new("/retry".to_string()))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.retries, [RESERVED_ID]);
+    assert!(seen.chats.is_empty(), "{:?}", seen.chats);
+    assert!(seen.slashes.is_empty(), "{:?}", seen.slashes);
+    let client = harness.client.lock().unwrap();
+    let messages: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|u| match u {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages, ["Answered on the retry."]);
+    let advertised = client.updates.iter().any(|u| match u {
+        SessionUpdate::AvailableCommandsUpdate(update) => update
+            .available_commands
+            .iter()
+            .any(|command| command.name == "retry"),
+        _ => false,
+    });
+    assert!(advertised, "the editor's `/` menu offers /retry");
 }
 
 #[tokio::test]

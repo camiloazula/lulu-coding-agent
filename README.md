@@ -108,7 +108,8 @@ One binary, three ways to run it:
 is a global option, so `lulu --model <MODEL> acp` and `lulu acp --model
 <MODEL>` are both valid. `--session <ID>` (`-s`) resumes a saved
 conversation in the TUI or one-shot mode; ACP clients manage their own
-sessions, so it cannot be combined with `acp`.
+sessions, so it cannot be combined with `acp`. With `--session`, the one-shot
+prompt `/retry` runs that conversation's last question again.
 
 ### The terminal UI
 
@@ -118,7 +119,7 @@ or act on the conversation:
 | Command | Purpose |
 | --- | --- |
 | `/help`, `/status`, `/context` | Discover commands; inspect workspace, model, configuration and context usage. |
-| `/clear`, `/compact`, `/copy` | Manage conversation history and copy the latest response. |
+| `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
 | `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
@@ -163,6 +164,13 @@ tool call, LULU sends one short nudge and asks the server to require a
 tool call on the retry. Some local servers ignore that request: oMLX
 (0.6.4) ignores `tool_choice` `required` and `any` on both protocols, so
 on oMLX the nudge alone recovers the stall.
+
+A turn that still stops before finishing (or fails, or is cancelled) says
+so instead of passing its last words off as the answer, and your next
+message resumes it, whatever it says: the model gets a short note on what
+that turn did, the question again, and must make a tool call. If the
+resumed turn stops too, LULU stops retrying on its own and suggests
+`/retry`, rephrasing, or a stronger model.
 
 <p align="center">
   <img src="docs/screenshots/panel.png" width="720" alt="The model panel: providers, keys, base URL and the models each endpoint offers">

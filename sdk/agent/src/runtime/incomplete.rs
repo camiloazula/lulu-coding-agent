@@ -35,6 +35,12 @@ impl IncompleteReason {
         }
     }
 
+    /// The reason spelled `name` ([`Self::as_str`]), if any.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.as_str() == name)
+    }
+
     /// The one line every frontend shows for an incomplete turn, so the
     /// terminal, an editor and a script read the same words. `promised` is
     /// what the model said it would do (for a stall, the line it ended on;
@@ -43,6 +49,19 @@ impl IncompleteReason {
     pub fn notice(self, promised: &str) -> String {
         format!(
             "Stopped before finishing: {}. Send a message to try again.",
+            self.detail(promised)
+        )
+    }
+
+    /// The line shown instead of [`Self::notice`] when the turn that stopped
+    /// had already resumed an unfinished one: the second strike, after which
+    /// nothing resumes it on its own.
+    #[must_use]
+    pub fn give_up_notice(self, promised: &str) -> String {
+        format!(
+            "Stopped again before finishing: {}. Lulu will not resume this on its own: \
+             /retry to run the question again from scratch, rephrase it, or switch to a \
+             stronger model.",
             self.detail(promised)
         )
     }
@@ -76,13 +95,21 @@ pub struct TurnIncomplete {
     /// What the model said it would do, or the tool it was calling; may be
     /// empty.
     pub promised: String,
+    /// The turn had already resumed an unfinished one, so this is the second
+    /// strike: nothing resumes it on its own any more.
+    pub recovery_spent: bool,
 }
 
 impl TurnIncomplete {
-    /// See [`IncompleteReason::notice`].
+    /// What every frontend shows: [`IncompleteReason::notice`], or
+    /// [`IncompleteReason::give_up_notice`] once recovery is spent.
     #[must_use]
     pub fn notice(&self) -> String {
-        self.reason.notice(&self.promised)
+        if self.recovery_spent {
+            self.reason.give_up_notice(&self.promised)
+        } else {
+            self.reason.notice(&self.promised)
+        }
     }
 
     /// See [`IncompleteReason::detail`].
@@ -170,6 +197,7 @@ mod tests {
         let stalled = TurnIncomplete {
             reason: IncompleteReason::Stalled,
             promised: "Let me read:".into(),
+            recovery_spent: false,
         };
         assert_eq!(stalled.summary(), "stalled: Let me read:");
         assert_eq!(
@@ -179,8 +207,37 @@ mod tests {
         let cut = TurnIncomplete {
             reason: IncompleteReason::MaxTokens,
             promised: String::new(),
+            recovery_spent: false,
         };
         assert_eq!(cut.summary(), "max_tokens");
+    }
+
+    #[test]
+    fn every_reason_parses_back_from_its_spelling() {
+        for reason in IncompleteReason::ALL {
+            assert_eq!(IncompleteReason::parse(reason.as_str()), Some(reason));
+        }
+        assert_eq!(IncompleteReason::parse("stalled: x"), None);
+    }
+
+    #[test]
+    fn the_second_strike_says_plainly_what_to_do_next() {
+        let again = TurnIncomplete {
+            reason: IncompleteReason::Stalled,
+            promised: "Let me read the rest:".into(),
+            recovery_spent: true,
+        };
+        assert_eq!(
+            again.notice(),
+            "Stopped again before finishing: it said \"Let me read the rest:\" but made no \
+             tool call. Lulu will not resume this on its own: /retry to run the question \
+             again from scratch, rephrase it, or switch to a stronger model."
+        );
+        assert_eq!(
+            again.summary(),
+            "stalled: Let me read the rest:",
+            "the journal summary is the same on either strike"
+        );
     }
 
     #[test]

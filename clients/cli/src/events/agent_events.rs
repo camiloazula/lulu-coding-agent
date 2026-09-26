@@ -49,12 +49,12 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         AgentEvent::DraftRejected { capability, reason } => app.reject_draft(capability, reason),
         // The model stopped before finishing: the narration stays where it
         // streamed, and a `⚠` row closes it where an answer would be.
-        AgentEvent::TurnIncomplete { reason, promised } => {
+        AgentEvent::TurnIncomplete { ending } => {
             app.flush_active();
             // `/copy` takes the last answer; the narration is not one.
             app.conversation.last_response.clear();
             app.conversation.pending_blocks.push(TurnBlock::Incomplete {
-                text: reason.notice(&promised),
+                text: ending.notice(),
             });
         }
 
@@ -535,8 +535,11 @@ mod tests {
         handle_agent_event(
             &mut app,
             AgentEvent::TurnIncomplete {
-                reason: agent::IncompleteReason::Stalled,
-                promised: "Let me read the remaining crates:".to_string(),
+                ending: agent::TurnIncomplete {
+                    reason: agent::IncompleteReason::Stalled,
+                    promised: "Let me read the remaining crates:".to_string(),
+                    recovery_spent: false,
+                },
             },
         )
         .await;
@@ -566,6 +569,33 @@ mod tests {
             app.conversation.last_response.is_empty(),
             "/copy must not take the narration as the answer"
         );
+    }
+
+    /// The second strike ends on the give-up notice: retry, rephrase, or
+    /// switch model.
+    #[tokio::test]
+    async fn a_second_strike_ends_on_the_give_up_notice() {
+        let mut app = test_app();
+        app.start_stream();
+        let ending = agent::TurnIncomplete {
+            reason: agent::IncompleteReason::Stalled,
+            promised: "Let me read the rest:".to_string(),
+            recovery_spent: true,
+        };
+        handle_agent_event(
+            &mut app,
+            AgentEvent::TurnIncomplete {
+                ending: ending.clone(),
+            },
+        )
+        .await;
+
+        let Some(TurnBlock::Incomplete { text }) = app.conversation.pending_blocks.last() else {
+            panic!("{:?}", app.conversation.pending_blocks);
+        };
+        assert_eq!(*text, ending.notice());
+        assert!(text.starts_with("Stopped again before finishing"), "{text}");
+        assert!(text.contains("/retry"), "{text}");
     }
 
     #[tokio::test]

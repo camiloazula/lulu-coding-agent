@@ -28,6 +28,13 @@ pub enum AgentOp {
         /// text turn.
         images: Vec<Part>,
     },
+    /// `/retry` in `session_id`: run its last question again from scratch,
+    /// as a turn that emits what a `Chat` turn does. The model does not see
+    /// that question's earlier attempts, and nothing is resumed. With no
+    /// question saved the turn ends at once with an `Error`.
+    Retry {
+        session_id: String,
+    },
     /// Session boundary: reset every session's capability state. If work is
     /// in flight, this acts as a reset barrier: cancel the work, discard
     /// already-deferred conversation work, then apply the reset before other

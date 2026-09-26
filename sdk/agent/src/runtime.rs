@@ -371,6 +371,7 @@ pub type RunStream<O> = (
 
 pub use capability_set::{CapabilitySet, CAPABILITY_LIFECYCLE_TIMEOUT};
 pub use incomplete::{IncompleteReason, TurnIncomplete};
+pub(crate) use run_loop::Recovery;
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///

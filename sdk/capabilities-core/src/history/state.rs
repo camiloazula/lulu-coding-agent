@@ -4,7 +4,7 @@ use crate::{SessionLayout, ToolIdentity};
 
 use super::{HistoryEvent, HistoryKind};
 
-const MAX_RENDERED_ITEMS: usize = 8;
+pub(super) const MAX_RENDERED_ITEMS: usize = 8;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TaskState {
@@ -32,7 +32,9 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
 
     for event in events {
         match event.kind {
-            HistoryKind::UserRequest => {
+            // A resumed turn works on the question it restated, whatever
+            // the message that resumed it said.
+            HistoryKind::UserRequest | HistoryKind::TurnRecovered => {
                 if let Some(summary) = &event.summary {
                     state.latest_user_request = Some(summary.clone());
                 }
@@ -269,6 +271,14 @@ fn render_event(event: &HistoryEvent) -> Option<String> {
                 .map(|s| format!(" ({s})"))
                 .unwrap_or_default()
         )),
+        HistoryKind::TurnRecovered => Some(format!(
+            "turn recovered{}",
+            event
+                .summary
+                .as_ref()
+                .map(|s| format!(" ({s})"))
+                .unwrap_or_default()
+        )),
     }
 }
 
@@ -279,14 +289,14 @@ fn push_items(lines: &mut Vec<String>, label: &str, items: &[String]) {
     lines.push(format!("- {label}: {}", items.join(", ")));
 }
 
-fn tail(mut items: Vec<String>) -> Vec<String> {
+pub(super) fn tail(mut items: Vec<String>) -> Vec<String> {
     if items.len() > MAX_RENDERED_ITEMS {
         items.drain(..items.len() - MAX_RENDERED_ITEMS);
     }
     items
 }
 
-fn push_latest_unique(items: &mut Vec<String>, item: String) {
+pub(super) fn push_latest_unique(items: &mut Vec<String>, item: String) {
     items.retain(|existing| existing != &item);
     items.push(item);
 }

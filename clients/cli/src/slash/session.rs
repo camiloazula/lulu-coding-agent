@@ -29,6 +29,33 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     );
 }
 
+/// `/retry`: ask the agent to run the conversation's last question again
+/// from scratch. The agent answers with a turn like any other (or an error
+/// when there is nothing to retry), so the stream starts here, as it does
+/// for a message.
+pub(crate) async fn retry(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
+    command_output(
+        app,
+        "retry",
+        None,
+        CommandResultTone::Info,
+        "Running the last question again from scratch.",
+    );
+    app.start_stream();
+    // Nothing to retry before the first turn: no id is reserved for it.
+    let session_id = app.conversation_id();
+    if op_tx.send(AgentOp::Retry { session_id }).await.is_err() {
+        app.finish_stream();
+        command_output(
+            app,
+            "retry",
+            None,
+            CommandResultTone::Error,
+            "Retry could not start a turn because the agent is unavailable.",
+        );
+    }
+}
+
 /// Drop the TUI's conversation and session id and reset the agent, as
 /// `/clear` does; the next message reserves a new id. Returns whether the
 /// agent took the reset.

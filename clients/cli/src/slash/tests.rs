@@ -815,6 +815,50 @@ async fn turn_driving_command_send_failure_finishes_with_error() {
     ));
 }
 
+/// `/retry` asks the agent to run the conversation's last question again,
+/// under the conversation's id, and starts the stream its turn fills. It
+/// waits for a turn in flight, since it starts one.
+#[tokio::test]
+async fn retry_starts_a_turn_over_the_last_question() {
+    let mut app = App::new(
+        Some(::model::ModelRef::new(
+            ::model::Provider::OpenAi,
+            "test-model",
+        )),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.session_id = Some("20260926-retry".to_string());
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let action = handle_slash(&mut app, &op_tx, &pending_tx, "/retry").await;
+
+    assert_eq!(action, SlashAction::Continue);
+    assert!(app.turn.is_streaming, "the retried turn streams");
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::Retry { session_id }) if session_id == "20260926-retry"
+    ));
+    assert!(requires_idle(&app, "retry"));
+    assert!(palette(&app).iter().any(|command| command.name == "retry"));
+
+    // With the agent gone, the stream closes on an error row.
+    let (op_tx, op_rx) = mpsc::channel(1);
+    drop(op_rx);
+    let mut app = App::new(
+        None,
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    handle_slash(&mut app, &op_tx, &pending_tx, "/retry").await;
+    assert!(!app.turn.is_streaming);
+}
+
 #[tokio::test]
 async fn web_search_provider_slash_dispatch_opens_settings_panel() {
     let mut app = App::new(
