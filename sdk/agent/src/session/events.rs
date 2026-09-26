@@ -86,8 +86,9 @@ pub enum AgentEvent {
     /// `session_id`'s live setting `name` is now `value` (canonical
     /// spelling), after an `AgentOp::SetSessionSetting`. It may arrive in the
     /// middle of a turn. Frontends show a session's settings from this event,
-    /// never from a global; a session boundary returns every setting to its
-    /// configured default without one.
+    /// never from a global. A session boundary returns settings to their
+    /// configured defaults without one: `LoadSession`, `ResetSession` and
+    /// `/clear` for the session they name, `NewSession` for every session.
     SessionSettingChanged {
         session_id: String,
         name: String,

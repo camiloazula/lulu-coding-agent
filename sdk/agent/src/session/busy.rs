@@ -149,6 +149,7 @@ impl Agent {
                 self.deferred.push_back(op);
             }
             op @ (AgentOp::LoadSession { .. }
+            | AgentOp::ResetSession { .. }
             | AgentOp::ReserveSessionId { .. }
             | AgentOp::Compact { .. }
             | AgentOp::Slash { .. }) => {

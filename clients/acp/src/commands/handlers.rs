@@ -39,24 +39,43 @@ impl AcpState {
             return Ok(StopReason::EndTurn);
         }
 
+        if verb == "session" {
+            let (text, reset) = self.session_command(&arg).await;
+            self.emit_agent_text(cx, sid, text)?;
+            if reset {
+                // The thread runs in a conversation at the configured
+                // default now: a loaded one, or a fresh one after a delete.
+                self.announce_mode(cx, sid, &self.conversation_for(sid))?;
+            }
+            return Ok(StopReason::EndTurn);
+        }
+
         if let Some(text) = self.run_local_command(&verb, &arg).await {
             self.emit_agent_text(cx, sid, text)?;
             return Ok(StopReason::EndTurn);
         }
 
+        // Every agent op names the thread's conversation. The agent's
+        // `/clear` deletes what is saved under it and runs that session's
+        // boundary, so a cleared thread keeps its id, its next turn starts
+        // empty, and its mode is back at the configured default.
+        let conversation = self.conversation_for(sid);
+        let clear = verb == "clear";
+        let order = clear.then(|| self.modes.order(&conversation));
+        let order_guard = match order {
+            Some(order) => Some(order.lock_owned().await),
+            None => None,
+        };
         let (tx, rx) = oneshot::channel();
         self.op_tx
             .send(AgentOp::Slash {
-                session_id: self.conversation_for(sid),
+                session_id: conversation.clone(),
                 verb: verb.clone(),
                 arg: arg.clone(),
                 reply: tx,
             })
             .await
             .map_err(|_| Self::agent_gone())?;
-        // Every agent op names the thread's conversation. The agent's
-        // `/clear` deletes what is saved under it, so a cleared thread keeps
-        // its id and its next turn starts empty.
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => {
@@ -65,6 +84,11 @@ impl AcpState {
             }
             Err(_) => return Err(Self::agent_gone()),
         };
+        if clear {
+            self.modes.boundary(&conversation);
+            drop(order_guard);
+            self.announce_mode(cx, sid, &conversation)?;
+        }
         if verb == "skills" {
             let commands = self.refresh_commands().await;
             self.advertise_commands(cx, sid, commands)?;
@@ -140,7 +164,6 @@ impl AcpState {
                     .to_string(),
             ),
             "model" => Some(self.model_command(arg).await),
-            "session" => Some(self.session_command(arg).await),
             "tavily" => Some(self.format_web_search("Tavily", "web-search-tavily")),
             "telemetry" => Some(self.format_telemetry()),
             "thinking" => Some(self.thinking_command(arg).await),
@@ -233,13 +256,17 @@ impl AcpState {
         }
     }
 
-    pub(crate) async fn session_command(&self, arg: &str) -> String {
+    /// `/session list | load <id> | delete <id>`. Returns the text and
+    /// whether the active thread now runs in a conversation reset to the
+    /// configured defaults (a load, or a delete of its own conversation), so
+    /// the caller can tell the editor its mode.
+    pub(crate) async fn session_command(&self, arg: &str) -> (String, bool) {
         let (subcommand, value) = argument_parts(arg);
         match subcommand.as_str() {
             "" | "list" => {
                 let sessions = self.memory.list_sessions(20).await;
                 if sessions.is_empty() {
-                    return "No saved sessions found.".to_string();
+                    return ("No saved sessions found.".to_string(), false);
                 }
                 let rows = sessions
                     .into_iter()
@@ -252,50 +279,77 @@ impl AcpState {
                         ]
                     })
                     .collect::<Vec<_>>();
-                markdown_table(&["Session", "Turns", "Saved", "Model"], &rows)
+                (
+                    markdown_table(&["Session", "Turns", "Saved", "Model"], &rows),
+                    false,
+                )
             }
-            "load" if value.is_empty() => command_failure("Usage: /session load <id>"),
+            "load" if value.is_empty() => (command_failure("Usage: /session load <id>"), false),
             "load" => match self.load_agent_session(&value).await {
                 Ok(()) => {
                     self.switch_conversation(&value);
-                    format!("Session loaded: `{value}`.")
+                    (format!("Session loaded: `{value}`."), true)
                 }
-                Err(error) => command_failure(format!("Session load failed: {error}")),
+                Err(error) => (
+                    command_failure(format!("Session load failed: {error}")),
+                    false,
+                ),
             },
-            "delete" if value.is_empty() => command_failure("Usage: /session delete <id>"),
+            "delete" if value.is_empty() => {
+                (command_failure("Usage: /session delete <id>"), false)
+            }
             "delete" => match self.memory.delete_session(&value).await {
                 Ok(true) if value == self.active_conversation() => {
                     self.replace_active_conversation(&value).await
                 }
-                Ok(true) => format!("Session deleted: `{value}`."),
-                Ok(false) => command_failure(format!("Session not found: `{value}`.")),
-                Err(error) => command_failure(format!("Session delete failed: {error}")),
+                Ok(true) => (format!("Session deleted: `{value}`."), false),
+                Ok(false) => (
+                    command_failure(format!("Session not found: `{value}`.")),
+                    false,
+                ),
+                Err(error) => (
+                    command_failure(format!("Session delete failed: {error}")),
+                    false,
+                ),
             },
-            _ => command_failure(format!(
-                "Unknown session subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
-            )),
+            _ => (
+                command_failure(format!(
+                    "Unknown session subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
+                )),
+                false,
+            ),
         }
     }
 
     /// After the active thread's conversation `deleted` is gone, point the
     /// thread at a fresh one: every turn saves under the id it names, so the
     /// next prompt would otherwise recreate the deleted session. The agent's
-    /// session boundary drops the capability state kept under the old id.
+    /// session boundary for `deleted` drops the capability state kept under
+    /// it; other threads keep theirs. Returns the text and whether the
+    /// thread moved.
     ///
     /// No turn can be running in the deleted conversation here. `/session`
     /// is itself a prompt, so it holds the `prompt` lock that serializes
     /// every turn, and the agent saves a turn before the terminal event that
     /// releases that lock.
-    async fn replace_active_conversation(&self, deleted: &str) -> String {
-        if let Err(error) = self.reset_agent_session().await {
-            return command_failure(format!(
-                "Session deleted: `{deleted}`, but the agent is unavailable: {error}"
-            ));
+    async fn replace_active_conversation(&self, deleted: &str) -> (String, bool) {
+        if let Err(error) = self.reset_agent_session(deleted).await {
+            return (
+                command_failure(format!(
+                    "Session deleted: `{deleted}`, but the agent is unavailable: {error}"
+                )),
+                false,
+            );
         }
         let cwd = self.active_cwd().unwrap_or_default();
         let fresh = self.mint_conversation_id(&cwd).await;
         self.switch_conversation(&fresh);
-        format!("Session deleted: `{deleted}`. This thread continues in a new session: `{fresh}`.")
+        (
+            format!(
+                "Session deleted: `{deleted}`. This thread continues in a new session: `{fresh}`."
+            ),
+            true,
+        )
     }
 
     pub(crate) async fn thinking_command(&self, arg: &str) -> String {

@@ -134,6 +134,15 @@ impl AgentBundle {
         self.runner.capability_set().reset_session().await;
     }
 
+    /// Session boundary for `session_id` alone: its capability state is
+    /// dropped, so its live settings are back at their defaults, while every
+    /// other session keeps its own; then every capability's `reset_session`
+    /// runs, as in [`Self::reset_session`].
+    pub async fn reset_session_of(&self, session_id: &str) {
+        self.session_states.remove(session_id);
+        self.runner.capability_set().reset_session().await;
+    }
+
     /// The per-session state registry, handed to a rebuild
     /// ([`BuildAgentOptions::existing_capabilities`]) so a model or config
     /// switch keeps every session's state.
@@ -1314,6 +1323,27 @@ mod tests {
             .is_none());
         assert_eq!(again.workspace_dirs, bundle.workspace_dirs());
 
+        // A boundary for another session leaves this one's state alone.
+        bundle.reset_session_of("session-b").await;
+        assert_eq!(
+            *bundle
+                .session_context("session-a")
+                .session_state
+                .get::<u32>("cap", "key")
+                .unwrap(),
+            1
+        );
+        bundle.reset_session_of("session-a").await;
+        assert!(bundle
+            .session_context("session-a")
+            .session_state
+            .get::<u32>("cap", "key")
+            .is_none());
+
+        bundle
+            .session_context("session-a")
+            .session_state
+            .set("cap", "key", 1_u32);
         bundle.reset_session().await;
         assert!(bundle
             .session_context("session-a")

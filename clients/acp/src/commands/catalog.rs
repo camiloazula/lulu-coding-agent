@@ -68,15 +68,15 @@ impl LocalCommand {
 }
 
 impl AcpState {
-    /// Mint a fresh ACP session id, reset the agent conversation so a new
-    /// session starts from empty history, and advertise lulu's headless slash
+    /// Mint a fresh ACP session id and advertise lulu's headless slash
     /// commands to the client (populating the `/` menu). The id is opaque.
+    /// No session boundary runs: a freshly minted id has no history and no
+    /// state yet, and the agent's global `NewSession` would reset every
+    /// other open thread too (its settings, and any turn it is running).
     pub(crate) async fn new_session(
         &self,
         cwd: &std::path::Path,
     ) -> (SessionId, Vec<AvailableCommand>) {
-        let _ = self.op_tx.send(AgentOp::NewSession).await;
-        self.forget_session_modes();
         // The session id is the one the conversation will be saved under,
         // so the editor can hand it back to `session/load` after a restart.
         let id = SessionId::from(self.mint_conversation_id(cwd).await);
@@ -115,33 +115,42 @@ impl AcpState {
             .map_err(|_| "agent dropped the reply".to_string())?
     }
 
-    /// Run the agent's session boundary (fresh capability state) without
-    /// loading anything: a thread reopened under an id the store never saved
-    /// starts empty, and its turns save under that id.
-    pub(crate) async fn reset_agent_session(&self) -> Result<(), String> {
-        self.op_tx
-            .send(AgentOp::NewSession)
-            .await
-            .map_err(|_| "agent channel closed".to_string())?;
-        self.forget_session_modes();
-        Ok(())
+    /// Run the agent's session boundary for `conversation` alone (fresh
+    /// capability state, settings back at their defaults) without loading
+    /// anything: a thread reopened under an id the store never saved starts
+    /// empty, and its turns save under that id. Other threads keep theirs.
+    pub(crate) async fn reset_agent_session(&self, conversation: &str) -> Result<(), String> {
+        self.session_boundary(conversation, async {
+            let (tx, rx) = oneshot::channel();
+            self.op_tx
+                .send(AgentOp::ResetSession {
+                    session_id: conversation.to_string(),
+                    reply: tx,
+                })
+                .await
+                .map_err(|_| "agent channel closed".to_string())?;
+            rx.await.map_err(|_| "agent dropped the reply".to_string())
+        })
+        .await
     }
 
-    /// Check a saved session reads and run the agent's session boundary.
-    /// The agent stores nothing: the caller decides which thread names it.
+    /// Check a saved session reads and run the agent's session boundary for
+    /// it alone; other threads keep their state. The agent stores nothing:
+    /// the caller decides which thread names it.
     pub(crate) async fn load_agent_session(&self, session_id: &str) -> Result<(), String> {
-        let (tx, rx) = oneshot::channel();
-        self.op_tx
-            .send(AgentOp::LoadSession {
-                session_id: session_id.to_string(),
-                reply: tx,
-            })
-            .await
-            .map_err(|_| "agent channel closed".to_string())?;
-        rx.await
-            .map_err(|_| "agent dropped the reply".to_string())??;
-        self.forget_session_modes();
-        Ok(())
+        self.session_boundary(session_id, async {
+            let (tx, rx) = oneshot::channel();
+            self.op_tx
+                .send(AgentOp::LoadSession {
+                    session_id: session_id.to_string(),
+                    reply: tx,
+                })
+                .await
+                .map_err(|_| "agent channel closed".to_string())?;
+            rx.await
+                .map_err(|_| "agent dropped the reply".to_string())?
+        })
+        .await
     }
 
     /// Ask the agent for its headless command set, merge ACP-local commands,

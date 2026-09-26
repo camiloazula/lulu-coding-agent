@@ -326,14 +326,13 @@ impl AcpState {
     /// session, else the configured default.
     pub(super) fn session_mode(&self, conversation: &str) -> Mode {
         self.modes
-            .lock()
-            .ok()
-            .and_then(|modes| modes.get(conversation).copied())
+            .get(conversation)
             .unwrap_or_else(|| self.current_config().default_permission_mode())
     }
 
-    /// Tell the editor thread `sid` its mode changed from a command, so the
-    /// mode picker (and the `mode` config option) follow it.
+    /// Tell the editor thread `sid` its mode changed from a command or a
+    /// session boundary, so the mode picker (and the `mode` config option)
+    /// follow it.
     pub(super) fn announce_mode(
         &self,
         cx: &ConnectionTo<Client>,
@@ -355,12 +354,21 @@ impl AcpState {
         )
     }
 
-    /// Forget every session's mode: the agent just dropped them all at a
-    /// session boundary, so each session is back at the configured default.
-    pub(super) fn forget_session_modes(&self) {
-        if let Ok(mut modes) = self.modes.lock() {
-            modes.clear();
-        }
+    /// Run a session boundary for `conversation` alone: `boundary` sends the
+    /// agent op and waits for its reply. On success the conversation is back
+    /// at the configured default; every other conversation keeps its mode,
+    /// as the agent's sessions do. No mode change for `conversation` can
+    /// cross it (see [`crate::modes`]).
+    pub(super) async fn session_boundary(
+        &self,
+        conversation: &str,
+        boundary: impl std::future::Future<Output = std::result::Result<(), String>>,
+    ) -> std::result::Result<(), String> {
+        let order = self.modes.order(conversation);
+        let _order = order.lock().await;
+        boundary.await?;
+        self.modes.boundary(conversation);
+        Ok(())
     }
 
     /// Switch `conversation`'s permission mode. The agent applies it at
@@ -371,8 +379,12 @@ impl AcpState {
         conversation: &str,
         mode: Mode,
     ) -> std::result::Result<(), String> {
+        let order = self.modes.order(conversation);
+        let _order = order.lock().await;
+        self.modes.issue(conversation);
         let (reply, answer) = oneshot::channel();
-        self.op_tx
+        let answer = match self
+            .op_tx
             .send(AgentOp::SetSessionSetting {
                 session_id: conversation.to_string(),
                 name: capability_permission::MODE_SETTING.to_string(),
@@ -380,14 +392,18 @@ impl AcpState {
                 reply,
             })
             .await
-            .map_err(|_| "agent channel closed".to_string())?;
-        let value = answer
-            .await
-            .map_err(|_| "agent dropped the reply".to_string())??;
-        if let Ok(mut modes) = self.modes.lock() {
-            modes.insert(conversation.to_string(), Mode::from_config_str(&value));
-        }
-        Ok(())
+        {
+            Ok(()) => answer
+                .await
+                .map_err(|_| "agent dropped the reply".to_string())
+                .and_then(|answer| answer),
+            Err(_) => Err("agent channel closed".to_string()),
+        };
+        self.modes.answered(
+            conversation,
+            answer.as_deref().ok().map(Mode::from_config_str),
+        );
+        answer.map(drop)
     }
 
     pub(super) async fn reload_runtime_config(

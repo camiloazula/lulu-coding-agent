@@ -411,24 +411,31 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .await
         .starts_with("⚠ Thinking change failed"));
 
-    assert!(state.session_command("load").await.starts_with("⚠ Usage:"));
+    assert!(state
+        .session_command("load")
+        .await
+        .0
+        .starts_with("⚠ Usage:"));
     assert!(state
         .session_command("load missing")
         .await
+        .0
         .starts_with("⚠ Session load failed"));
     assert!(state
         .session_command("delete")
         .await
+        .0
         .starts_with("⚠ Usage:"));
     assert!(state
         .session_command("unknown")
         .await
+        .0
         .starts_with("⚠ Unknown session subcommand"));
 }
 
 /// A mode change lasts for its session: the agent is told, no config is
-/// written, another session keeps the configured default, and a session
-/// boundary returns every session to it.
+/// written, another session keeps the configured default, and only the
+/// session's own boundary returns it there.
 #[tokio::test]
 async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
     use capability_permission::PermissionConfigExt;
@@ -480,7 +487,17 @@ async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
             "no config write"
         );
     }
-    state.forget_session_modes();
+    // A boundary for another session leaves this one's mode; its own
+    // boundary returns it to the configured default.
+    state
+        .session_boundary("thread-b", async { Ok(()) })
+        .await
+        .unwrap();
+    assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
+    state
+        .session_boundary("thread-a", async { Ok(()) })
+        .await
+        .unwrap();
     assert_eq!(state.session_mode("thread-a"), Mode::Auto);
 }
 

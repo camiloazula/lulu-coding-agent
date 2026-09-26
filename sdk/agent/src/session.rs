@@ -465,7 +465,7 @@ impl Agent {
                     // transcript by the id they carry.
                     match self.bundle.open_session(&session_id).await {
                         Ok(()) => {
-                            self.bundle.reset_session().await;
+                            self.bundle.reset_session_of(&session_id).await;
                             self.emit_context_usage(&session_id, &event_tx).await;
                             let _ = reply.send(Ok(()));
                         }
@@ -473,6 +473,11 @@ impl Agent {
                             let _ = reply.send(Err(error));
                         }
                     }
+                }
+
+                AgentOp::ResetSession { session_id, reply } => {
+                    self.bundle.reset_session_of(&session_id).await;
+                    let _ = reply.send(());
                 }
 
                 AgentOp::Cancel => {

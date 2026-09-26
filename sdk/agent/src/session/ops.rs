@@ -44,11 +44,22 @@ pub enum AgentOp {
         reply: oneshot::Sender<Result<String, String>>,
     },
     /// Switch to a saved session: check its transcript can be read, run the
-    /// session boundary, and publish its context gauge. The agent stores
-    /// nothing; later ops name the id themselves.
+    /// session boundary for `session_id` alone (its capability state is
+    /// dropped, so it starts at the configured defaults; other sessions keep
+    /// theirs), and publish its context gauge. The agent stores nothing;
+    /// later ops name the id themselves.
     LoadSession {
         session_id: String,
         reply: oneshot::Sender<Result<(), String>>,
+    },
+    /// Session boundary for `session_id` alone, with nothing to load: its
+    /// capability state is dropped and every other session keeps its own.
+    /// For a frontend with several open sessions, such as an editor thread
+    /// reopened under an id the store never saved. Deferred while work is
+    /// in flight, like `LoadSession`; replies once applied.
+    ResetSession {
+        session_id: String,
+        reply: oneshot::Sender<()>,
     },
     /// Request cancellation of the active chat turn. The agent aborts the
     /// spawned turn task (`chat_handle.abort()`); the resulting cancelled

@@ -12,6 +12,7 @@
 
 mod commands;
 mod history;
+mod modes;
 mod presentation;
 mod server;
 mod settings;
@@ -68,17 +69,14 @@ use capabilities_core::SlashOutcome;
 use capability_permission::Mode;
 use config::Config;
 use model::{ModelRef, Provider};
-use std::collections::{BTreeMap, HashMap};
+use modes::SessionModes;
+use std::collections::BTreeMap;
 use std::sync::Mutex as StdMutex;
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 /// Same hard cap as the TUI's `!cmd` shell escape, so a runaway editor command
 /// cannot keep an ACP prompt task alive forever.
 const LOCAL_SHELL_TIMEOUT: Duration = Duration::from_mins(2);
-
-/// The permission mode each session chose, keyed by conversation id; shared
-/// with the event router.
-type SessionModes = Arc<StdMutex<HashMap<String, Mode>>>;
 
 #[derive(Clone)]
 struct ActiveSession {
@@ -145,11 +143,9 @@ struct AcpState {
     /// The writable user-global config. ACP settings persist here without
     /// leaking project-local overlays into `~/.lulu/config.yaml`.
     global_config: StdMutex<Config>,
-    /// The permission mode each session chose, by conversation id: what
-    /// the agent confirmed (its reply, and `SessionSettingChanged` through
-    /// the event router). A session missing here runs at the configured
-    /// default. Emptied at every session boundary ACP asks the agent for,
-    /// since the agent drops every session's settings there too.
+    /// The permission mode each conversation chose, as the agent confirmed
+    /// it, shared with the event router. A boundary for one conversation
+    /// drops its mode only, as the agent does (see [`modes`]).
     modes: SessionModes,
 }
 

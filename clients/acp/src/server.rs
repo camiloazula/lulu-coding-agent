@@ -165,7 +165,7 @@ pub(crate) async fn serve_on(
                         Ok(messages) => messages,
                         Err(capabilities_core::MemoryError::NotFound(_)) => {
                             tracing::info!(session = %id, "no saved session; reopening empty");
-                            if let Err(error) = state.reset_agent_session().await {
+                            if let Err(error) = state.reset_agent_session(&id).await {
                                 return responder.respond_with_error(util::internal_error(error));
                             }
                             Vec::new()

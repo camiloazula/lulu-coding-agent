@@ -343,6 +343,7 @@ async fn set_model_is_deferred_while_busy() {
 async fn conversation_mutations_keep_their_replies_until_idle() {
     let mut agent = test_agent();
     let (load_tx, mut load_rx) = tokio::sync::oneshot::channel();
+    let (reset_tx, mut reset_rx) = tokio::sync::oneshot::channel();
     let (compact_tx, mut compact_rx) = tokio::sync::oneshot::channel();
     let (slash_tx, mut slash_rx) = tokio::sync::oneshot::channel();
 
@@ -350,6 +351,10 @@ async fn conversation_mutations_keep_their_replies_until_idle() {
         AgentOp::LoadSession {
             session_id: "saved".to_string(),
             reply: load_tx,
+        },
+        AgentOp::ResetSession {
+            session_id: "unsaved".to_string(),
+            reply: reset_tx,
         },
         AgentOp::Compact {
             session_id: String::new(),
@@ -368,9 +373,13 @@ async fn conversation_mutations_keep_their_replies_until_idle() {
         ));
     }
 
-    assert_eq!(agent.deferred.len(), 3);
+    assert_eq!(agent.deferred.len(), 4);
     assert!(matches!(
         load_rx.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    ));
+    assert!(matches!(
+        reset_rx.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Empty)
     ));
     assert!(matches!(

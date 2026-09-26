@@ -1,7 +1,8 @@
 //! Live settings through the running agent: `SetSessionSetting` reaches a
 //! turn in flight, leaves a waiting prompt alone, keeps two sessions apart,
-//! and is gone after a session boundary. Every test runs the real
-//! permission capability behind the real op loop.
+//! and is gone after that session's boundary, which leaves the others
+//! alone. Every test runs the real permission capability behind the real op
+//! loop.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -84,18 +85,27 @@ struct SaveTool {
     release: Option<Arc<Notify>>,
 }
 
-/// A started agent whose model plays `turns`, with the `save` tool and the
-/// real permission capability. Returns the op sender, the event receiver,
-/// the task, and the count of `save` runs.
-fn start(
-    turns: Vec<Vec<StreamEvent>>,
-    release: Option<Arc<Notify>>,
-) -> (
+/// What [`start`] and [`start_in`] return: the op sender, the event
+/// receiver, the task, and the count of `save` runs.
+type Started = (
     mpsc::Sender<AgentOp>,
     mpsc::Receiver<AgentEvent>,
     AgentTask,
     Arc<AtomicUsize>,
-) {
+);
+
+/// A started agent whose model plays `turns`, with the `save` tool and the
+/// real permission capability at the `default` mode.
+fn start(turns: Vec<Vec<StreamEvent>>, release: Option<Arc<Notify>>) -> Started {
+    start_in("default", turns, release)
+}
+
+/// [`start`], with `default_mode` as the configured default.
+fn start_in(
+    default_mode: &str,
+    turns: Vec<Vec<StreamEvent>>,
+    release: Option<Arc<Notify>>,
+) -> Started {
     let save = SaveTool {
         runs: Arc::new(AtomicUsize::new(0)),
         release,
@@ -124,7 +134,7 @@ fn start(
             .system_prompt("sys")
             .tool(tool)
             .capabilities(vec![
-                Arc::new(PermissionCapability::default()) as Arc<dyn capabilities_core::Capability>
+                permission_in(default_mode) as Arc<dyn capabilities_core::Capability>
             ])
             .build()
             .expect("test agent has a model"),
@@ -139,6 +149,16 @@ fn start(
     .expect("a valid bundle");
     let (op_tx, event_rx, task) = Agent::new(bundle).start();
     (op_tx, event_rx, task, runs)
+}
+
+/// The real permission capability, configured with `default_mode` as the
+/// default.
+fn permission_in(default_mode: &str) -> Arc<PermissionCapability> {
+    let mut cfg = config::Config::default();
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, default_mode);
+    let permission = PermissionCapability::default();
+    capabilities_core::Capability::configure(&permission, &cfg);
+    Arc::new(permission)
 }
 
 async fn set_mode(op_tx: &mpsc::Sender<AgentOp>, session_id: &str, mode: &str) {
@@ -356,5 +376,111 @@ async fn a_loaded_session_starts_at_the_default() {
     assert_eq!(loaded.await.unwrap(), Ok(()));
     ctx.session_state = states.get(id);
     assert_eq!(permission.mode(&ctx), capability_permission::Mode::Default);
+    stop(task).await;
+}
+
+/// A boundary for one session leaves every other session's mode alone, even
+/// when the configured default is looser than what that session chose:
+/// with `bypass` configured, session A picks `default`; resetting session B
+/// must not put A back in `bypass`.
+#[tokio::test]
+async fn resetting_one_session_keeps_another_sessions_stricter_mode() {
+    let (op_tx, mut event_rx, task, runs) = start_in(
+        "bypass",
+        vec![
+            write_call("b1"),
+            text("b done"),
+            write_call("a1"),
+            text("a done"),
+        ],
+        None,
+    );
+    set_mode(&op_tx, "session-a", "default").await;
+    set_mode(&op_tx, "session-b", "default").await;
+
+    let (reply, reset) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::ResetSession {
+            session_id: "session-b".to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    reset.await.unwrap();
+
+    chat(&op_tx, "session-b").await;
+    let (_, during) = until(&mut event_rx, is_idle).await;
+    assert!(
+        !during.iter().any(is_approval),
+        "session b is back at the configured bypass"
+    );
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+
+    chat(&op_tx, "session-a").await;
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    answer(&op_tx, approval_id(&request), false).await;
+    until(&mut event_rx, is_idle).await;
+    assert_eq!(
+        runs.load(Ordering::SeqCst),
+        1,
+        "session a kept its own mode: it asked, and was told no"
+    );
+    stop(task).await;
+}
+
+/// Loading or clearing one session drops that session's settings only.
+#[tokio::test]
+async fn loading_or_clearing_one_session_keeps_the_others_modes() {
+    let workspace = WorkspaceGuard::new("live-load-other");
+    let memory = workspace.memory();
+    let store = memory.handle();
+    let permission = permission_in("bypass");
+    let agent = test_agent_with_text_model_and_capabilities(
+        "ok",
+        128_000,
+        vec![workspace.path().to_path_buf()],
+        vec![memory, permission.clone()],
+    );
+    let states = agent.bundle.session_states();
+    let loaded = "20260926-live-load-b";
+    store
+        .save_transcript(loaded, &[Message::user("hi")], "text-test-model", ".")
+        .await
+        .unwrap();
+    let (op_tx, _event_rx, task) = agent.start();
+    let mode_of = |id: &str| {
+        let mut ctx = crate::CapabilityContext::detached();
+        ctx.session_state = states.get(id);
+        permission.mode(&ctx)
+    };
+    set_mode(&op_tx, "session-a", "default").await;
+    set_mode(&op_tx, loaded, "auto").await;
+    set_mode(&op_tx, "session-c", "auto").await;
+
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::LoadSession {
+            session_id: loaded.to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    assert_eq!(answer.await.unwrap(), Ok(()));
+    assert_eq!(mode_of(loaded), capability_permission::Mode::Bypass);
+    assert_eq!(mode_of("session-a"), capability_permission::Mode::Default);
+
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::Slash {
+            session_id: "session-c".to_string(),
+            verb: "clear".to_string(),
+            arg: String::new(),
+            reply,
+        })
+        .await
+        .unwrap();
+    assert!(answer.await.unwrap().is_ok());
+    assert_eq!(mode_of("session-c"), capability_permission::Mode::Bypass);
+    assert_eq!(mode_of("session-a"), capability_permission::Mode::Default);
     stop(task).await;
 }

@@ -277,9 +277,15 @@ Paths use the new layout from PR 1 onward.
   `current_mode_update` and `config_option_update`, and
   `session/set_config_option` for `mode` no longer waits for the prompt
   lock. ACP keeps each session's mode from the agent's reply and
-  `SessionSettingChanged`. `NewSession` and `LoadSession` still drop every
-  session's state, so a new session (TUI `/clear`, ACP `session/new`, which
-  resets the other threads too) starts at the configured default. The
+  `SessionSettingChanged` (`acp/src/modes.rs`, which orders the two per
+  conversation so a boundary is never undone by a late event). A boundary
+  resets only the session it names: `LoadSession`, the agent's `/clear` and
+  a new `AgentOp::ResetSession { session_id }` (an ACP thread reopened
+  under an unsaved id, or moved off a deleted conversation) drop that
+  session's state; only the TUI's `NewSession` drops every session's. ACP
+  `session/new` runs no boundary, since a fresh id has no state, so opening
+  or loading a thread never resets another one; `/session load`,
+  `/session delete` and `/clear` tell the editor the thread's reset mode. The
   TUI's explicit saves are `--save` and `s` in the `/permissions` picker;
   both write the default and send `RefreshConfig` so the agent's default
   follows. Shift+Tab no longer adds a transcript row, and a change before

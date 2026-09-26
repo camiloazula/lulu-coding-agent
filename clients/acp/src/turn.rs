@@ -470,15 +470,14 @@ pub(super) async fn route_agent_events(
         }
         match event {
             // A session's mode, as the agent confirmed it, possibly mid-turn:
-            // what that session's mode picker and `/permissions` report.
+            // what that session's mode picker and `/permissions` report,
+            // unless a later change or a boundary already superseded it.
             AgentEvent::SessionSettingChanged {
                 session_id,
                 name,
                 value,
             } if name == capability_permission::MODE_SETTING => {
-                if let Ok(mut modes) = modes.lock() {
-                    modes.insert(session_id, Mode::from_config_str(&value));
-                }
+                modes.routed(&session_id, Mode::from_config_str(&value));
             }
             AgentEvent::SlashCommandsUpdated {
                 commands: agent_commands,
