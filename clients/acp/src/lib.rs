@@ -12,9 +12,9 @@
 
 mod commands;
 mod history;
-mod modes;
 mod presentation;
 mod server;
+mod session_settings;
 mod settings;
 mod terminal;
 mod translate;
@@ -69,7 +69,7 @@ use capabilities_core::SlashOutcome;
 use capability_permission::Mode;
 use config::Config;
 use model::{ModelRef, Provider};
-use modes::SessionModes;
+use session_settings::SessionSettings;
 use std::collections::BTreeMap;
 use std::sync::Mutex as StdMutex;
 use tokio::sync::{mpsc, oneshot, Mutex};
@@ -102,8 +102,8 @@ struct AcpState {
     prompt: Mutex<()>,
     /// Serialize settings transactions that rebuild the bundle or update a
     /// process-global capability knob. This is separate from `prompt`: mode
-    /// changes (a per-session live setting, no rebuild) are allowed during a
-    /// turn and take neither lock, while model/profile/thinking changes wait
+    /// and effort changes (per-session live settings, no rebuild) are allowed
+    /// during a turn and take neither lock, while model/profile changes wait
     /// for the prompt boundary.
     settings: Mutex<()>,
     /// Turn events forwarded by the continuous agent router. A prompt locks
@@ -143,10 +143,11 @@ struct AcpState {
     /// The writable user-global config. ACP settings persist here without
     /// leaking project-local overlays into `~/.lulu/config.yaml`.
     global_config: StdMutex<Config>,
-    /// The permission mode each conversation chose, as the agent confirmed
-    /// it, shared with the event router. A boundary for one conversation
-    /// drops its mode only, as the agent does (see [`modes`]).
-    modes: SessionModes,
+    /// The permission mode and reasoning effort each conversation chose, as
+    /// the agent confirmed them, shared with the event router. A boundary for
+    /// one conversation drops its own only, as the agent does (see
+    /// [`session_settings`]).
+    session_settings: SessionSettings,
 }
 
 impl AcpState {
@@ -160,7 +161,7 @@ impl AcpState {
     ) -> Arc<Self> {
         let commands = Arc::new(StdMutex::new(Vec::new()));
         let active_session = Arc::new(StdMutex::new(None));
-        let modes = SessionModes::default();
+        let session_settings = SessionSettings::default();
         let (turn_tx, turn_rx) = mpsc::channel(1_024);
         let state = Arc::new(Self {
             op_tx,
@@ -177,14 +178,14 @@ impl AcpState {
             memory,
             config: StdMutex::new((*config).clone()),
             global_config: StdMutex::new((*global_config).clone()),
-            modes: modes.clone(),
+            session_settings: session_settings.clone(),
         });
         tokio::spawn(route_agent_events(
             event_rx,
             turn_tx,
             commands,
             active_session,
-            modes,
+            session_settings,
         ));
         state
     }

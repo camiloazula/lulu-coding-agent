@@ -83,7 +83,6 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `workspace-context` | Injects the date, working directory, git branch, project languages and project guide into each request. | Rebuilt every request, so the values stay current. |
 | `memory` | Owns each session: its id, its saved transcript, and its workspace files (spills, artifacts, events journal). Recalls spilled outputs and task state on every request and offers `history_lookup`. | Mandatory. Deleting a session removes its transcript and its workspace directory. |
 | `compaction` | Summarises long conversations when context grows. | Available through `/compact`. |
-| `thinking` | Applies per-provider reasoning effort controls. | Configure per provider from the TUI. |
 | `tool-search` | Keeps deferred tools hidden until the model asks for them. | Reduces the active tool surface. |
 | `web-search-ddg` | DuckDuckGo search backend. | Default `web-search` slot candidate. |
 | `web-search-exa` | Exa search backend. | Requires an Exa API key. |
@@ -120,7 +119,7 @@ or act on the conversation:
 | --- | --- |
 | `/help`, `/status`, `/context` | Discover commands; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
-| `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. |
+| `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. The mode and the effort apply to this session only, at once; `--save` makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/ddg`, `/exa`, `/tavily` | Configure the web-search backends. |

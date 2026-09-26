@@ -28,6 +28,12 @@ where
         &self.system_prompt
     }
 
+    /// The reasoning-effort setting requests carry, when one was given
+    /// ([`RunnerBuilder::effort`]).
+    pub fn effort(&self) -> Option<&capabilities_core::LiveSetting> {
+        self.effort.as_ref()
+    }
+
     /// The capability dispatcher. Hooks are fired through its methods; there
     /// is deliberately no raw slice accessor on the agent.
     pub fn capability_set(&self) -> &CapabilitySet {

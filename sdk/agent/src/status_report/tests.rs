@@ -72,7 +72,7 @@ async fn unset_model_does_not_invent_an_anthropic_configuration() {
     assert_eq!(
         row("reasoning"),
         None,
-        "reasoning is the thinking capability's row"
+        "reasoning is the effort setting's row, read per session"
     );
     assert!(report.capabilities.is_empty());
     assert!(report.openai.is_empty());

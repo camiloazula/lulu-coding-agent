@@ -258,9 +258,10 @@ pub(crate) async fn serve_on(
                 // blocks ACP's single dispatch loop. Spawn the transaction so
                 // permission responses and cancellation remain live.
                 cx.spawn(async move {
-                    // The mode applies mid-turn, like `session/set_mode`;
-                    // every other option waits for the prompt boundary.
-                    let _prompt = if config_id == "mode" {
+                    // The mode and the effort apply mid-turn (live settings,
+                    // like `session/set_mode`); every other option waits for
+                    // the prompt boundary.
+                    let _prompt = if matches!(config_id.as_str(), "mode" | "effort") {
                         None
                     } else {
                         Some(state.prompt.lock().await)

@@ -118,7 +118,7 @@ impl App {
 
     /// Same shape as `append_text`, for Thinking deltas. Thinking blocks default
     /// to collapsed; `Ctrl+R` expands an individual block. (There is no global
-    /// compact/expanded preference — see `capability-thinking`.)
+    /// compact/expanded preference.)
     pub(crate) fn append_thinking(&mut self, data: &str) {
         if !matches!(
             self.conversation.active_block,

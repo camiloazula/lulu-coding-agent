@@ -751,7 +751,7 @@ async fn run_one_shot_to(
                     None => Ok(()),
                 };
             }
-            // A live setting (the permission mode) changed mid-turn. One-shot
+            // A live setting (the mode or the effort) changed mid-turn. One-shot
             // never asks for one and has no status line: not answer text, so
             // it stays off stdout and the segment in progress is kept whole.
             Some(agent::AgentEvent::SessionSettingChanged { .. }) => {}
@@ -1191,7 +1191,15 @@ mod cli_tests {
                 value: "bypass".to_string(),
             },
             AgentEvent::TextDelta {
-                data: "wer".to_string(),
+                data: "w".to_string(),
+            },
+            AgentEvent::SessionSettingChanged {
+                session_id: "s-1".to_string(),
+                name: agent::EFFORT_SETTING.to_string(),
+                value: "high".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "er".to_string(),
             },
             AgentEvent::Done {
                 input_tokens: 1,

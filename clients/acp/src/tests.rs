@@ -397,19 +397,20 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .starts_with("⚠ Unknown permission mode"));
 
     assert!(state
-        .thinking_command("")
+        .thinking_command("", "")
         .await
+        .0
         .starts_with("⚠ Assign a model"));
     *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
-    assert!(!state.thinking_command("").await.starts_with('⚠'));
+    assert!(!state.thinking_command("", "").await.0.starts_with('⚠'));
     assert!(state
-        .thinking_command("impossible")
+        .thinking_command("", "impossible")
         .await
+        .0
         .starts_with("⚠ Unknown thinking effort"));
-    assert!(state
-        .thinking_command("low")
-        .await
-        .starts_with("⚠ Thinking change failed"));
+    let (failed, changed) = state.thinking_command("", "low").await;
+    assert!(failed.starts_with("⚠ Thinking unchanged"), "{failed}");
+    assert!(!changed);
 
     assert!(state
         .session_command("load")

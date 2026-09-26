@@ -17,8 +17,8 @@ pub struct StatusReport {
     pub model: Vec<StatusRow>,
     pub openai: Vec<StatusRow>,
     /// Rows the loaded capabilities contribute through
-    /// `Capability::status_rows`, in registration order (for example the
-    /// thinking capability's `reasoning` level).
+    /// `Capability::status_rows`, in registration order, after the SDK's
+    /// own `reasoning` row (the session's effort).
     pub capabilities: Vec<StatusRow>,
     pub checks: Vec<StatusRow>,
     pub warnings: Vec<String>,

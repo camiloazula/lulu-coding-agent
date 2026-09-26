@@ -48,7 +48,6 @@ similar      = "3"
 # Capability crates
 capability-permission    = { path = "../../capabilities/permission" }
 capability-profile       = { path = "../../sdk/profile" }
-capability-thinking      = { path = "../../sdk/thinking" }
 capability-compaction    = { path = "../../capabilities/compaction" }
 capability-redaction     = { path = "../../capabilities/redaction" }
 capability-workspace-context = { path = "../../capabilities/workspace-context" }

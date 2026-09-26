@@ -419,6 +419,37 @@ mod tests {
         assert_eq!(app.permission_mode(), capability_permission::Mode::Default);
     }
 
+    /// An effort change confirmed mid-turn reaches the status bar the same
+    /// way: no transcript row, the stream untouched, and a boundary returns
+    /// to the configured default.
+    #[tokio::test]
+    async fn an_effort_change_mid_turn_updates_the_status_not_the_stream() {
+        let mut app = test_app();
+        app.session_id = Some("s-1".to_string());
+        app.start_stream();
+        app.append_text("partial");
+        let changed = |session_id: &str, value: &str| AgentEvent::SessionSettingChanged {
+            session_id: session_id.to_string(),
+            name: "effort".to_string(),
+            value: value.to_string(),
+        };
+
+        handle_agent_event(&mut app, changed("s-1", "xhigh")).await;
+        assert_eq!(app.thinking_level(), "xhigh");
+        assert!(app.turn.is_streaming, "the turn keeps streaming");
+        assert!(matches!(
+            &app.conversation.active_block,
+            Some(TurnBlock::Text { text }) if text == "partial"
+        ));
+        assert!(app.conversation.pending_blocks.is_empty());
+
+        handle_agent_event(&mut app, changed("s-2", "none")).await;
+        assert_eq!(app.thinking_level(), "xhigh", "another session's");
+
+        handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
+        assert_eq!(app.thinking_level(), config::DEFAULT_EFFORT);
+    }
+
     #[test]
     fn agent_disconnect_settles_stream_and_discards_unrunnable_queue() {
         let mut app = test_app();

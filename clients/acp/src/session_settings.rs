@@ -1,31 +1,40 @@
-//! Each conversation's permission mode, as the agent confirmed it.
+//! Each conversation's live settings, as the agent confirmed them: its
+//! permission mode and its reasoning effort.
 //!
-//! The mode is a live setting the agent keeps per session. ACP mirrors it
-//! per conversation id so the mode picker and `/permissions` report what
-//! the agent applies. A conversation missing here runs at the configured
-//! default. A session boundary for one conversation (a load, a reset, a
-//! `/clear`) drops that conversation's mode only: every other open thread
-//! keeps its own, as the agent's does.
+//! Both are live settings the agent keeps per session. ACP mirrors them per
+//! conversation id so the mode picker, the effort selector, `/permissions`
+//! and `/thinking` report what the agent applies. A conversation missing
+//! here runs at the configured defaults. A session boundary for one
+//! conversation (a load, a reset, a `/clear`) drops that conversation's
+//! settings only: every other open thread keeps its own, as the agent's does.
 //!
-//! Two paths confirm a change: the agent's reply to `SetSessionSetting` and
-//! the `SessionSettingChanged` event the router receives. A change and a
+//! Two paths confirm a mode change: the agent's reply to `SetSessionSetting`
+//! and the `SessionSettingChanged` event the router receives. A change and a
 //! boundary for the same conversation never overlap: each holds that
-//! conversation's [`SessionModes::order`] lock from sending its op until
+//! conversation's [`SessionSettings::order`] lock from sending its op until
 //! its reply is recorded, so the agent applies them in the order recorded
 //! here, even when it defers the boundary behind work in flight. The router
-//! lags the replies, so it counts the events it sees per conversation and
-//! skips one that a later change or a boundary already superseded.
+//! lags the replies, so it counts the mode events it sees per conversation
+//! and skips one that a later change or a boundary already superseded. An
+//! effort change is recorded from the reply alone, under the provider it was
+//! made for: the agent keeps one level per provider, and its event does not
+//! name the provider.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use capability_permission::Mode;
+use model::Provider;
 
-/// One conversation's mode and the counts that order its two sources.
+/// One conversation's settings and the counts that order the two sources
+/// of its mode.
 #[derive(Default)]
 struct Entry {
     /// The mode it chose, or `None` for the configured default.
     mode: Option<Mode>,
+    /// The effort it chose, per provider; a provider missing here runs at
+    /// the configured default.
+    efforts: HashMap<Provider, String>,
     /// Changes sent to the agent and not rejected: each one emits one
     /// `SessionSettingChanged`.
     issued: u64,
@@ -37,14 +46,14 @@ struct Entry {
     order: Arc<tokio::sync::Mutex<()>>,
 }
 
-/// The permission mode of every conversation, shared by the ACP state and
-/// the event router. Cheap to clone; clones share the map.
+/// The live settings of every conversation, shared by the ACP state and the
+/// event router. Cheap to clone; clones share the map.
 #[derive(Clone, Default)]
-pub(crate) struct SessionModes {
+pub(crate) struct SessionSettings {
     inner: Arc<Mutex<HashMap<String, Entry>>>,
 }
 
-impl SessionModes {
+impl SessionSettings {
     fn with<R>(&self, conversation: &str, f: impl FnOnce(&mut Entry) -> R) -> R {
         let mut map = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         f(map.entry(conversation.to_string()).or_default())
@@ -81,12 +90,31 @@ impl SessionModes {
         });
     }
 
+    /// The effort `conversation` chose for `provider`, or `None` when it runs
+    /// at the default.
+    pub(crate) fn effort(&self, conversation: &str, provider: Provider) -> Option<String> {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(conversation)
+            .and_then(|entry| entry.efforts.get(&provider).cloned())
+    }
+
+    /// The agent accepted `level` as `conversation`'s effort for `provider`.
+    /// Call with its order lock held.
+    pub(crate) fn effort_answered(&self, conversation: &str, provider: Provider, level: &str) {
+        self.with(conversation, |entry| {
+            entry.efforts.insert(provider, level.to_string());
+        });
+    }
+
     /// The agent ran a session boundary for `conversation`: it is back at
-    /// the configured default, and events for changes issued before it are
+    /// the configured defaults, and events for changes issued before it are
     /// stale. Call with its order lock held.
     pub(crate) fn boundary(&self, conversation: &str) {
         self.with(conversation, |entry| {
             entry.mode = None;
+            entry.efforts.clear();
             entry.boundary = entry.issued;
         });
     }
@@ -110,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_boundary_drops_one_conversation_and_keeps_the_others() {
-        let modes = SessionModes::default();
+        let modes = SessionSettings::default();
         for (conversation, mode) in [("a", Mode::Default), ("b", Mode::Bypass)] {
             modes.issue(conversation);
             modes.answered(conversation, Some(mode));
@@ -121,8 +149,26 @@ mod tests {
     }
 
     #[test]
+    fn effort_is_per_conversation_and_provider_and_a_boundary_drops_it() {
+        let settings = SessionSettings::default();
+        settings.effort_answered("a", Provider::OpenAi, "high");
+        settings.effort_answered("b", Provider::OpenAi, "none");
+        assert_eq!(
+            settings.effort("a", Provider::OpenAi).as_deref(),
+            Some("high")
+        );
+        assert_eq!(settings.effort("a", Provider::Anthropic), None);
+        settings.boundary("a");
+        assert_eq!(settings.effort("a", Provider::OpenAi), None);
+        assert_eq!(
+            settings.effort("b", Provider::OpenAi).as_deref(),
+            Some("none")
+        );
+    }
+
+    #[test]
     fn an_event_from_before_the_boundary_is_ignored() {
-        let modes = SessionModes::default();
+        let modes = SessionSettings::default();
         modes.issue("a");
         modes.answered("a", Some(Mode::Bypass));
         modes.boundary("a");
@@ -139,7 +185,7 @@ mod tests {
 
     #[test]
     fn a_late_event_never_undoes_a_newer_reply() {
-        let modes = SessionModes::default();
+        let modes = SessionSettings::default();
         for mode in [Mode::Bypass, Mode::Default] {
             modes.issue("a");
             modes.answered("a", Some(mode));
@@ -152,7 +198,7 @@ mod tests {
 
     #[test]
     fn a_rejected_change_expects_no_event_and_an_unasked_one_applies() {
-        let modes = SessionModes::default();
+        let modes = SessionSettings::default();
         modes.issue("a");
         modes.answered("a", None);
         assert_eq!(modes.get("a"), None);

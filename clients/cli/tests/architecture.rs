@@ -32,9 +32,9 @@ use std::process::Command;
 
 use serde_json::Value;
 
-/// `sdk/` crates still allowed to implement `Capability`. Roadmap PRs 9 and
-/// 10 turn them into SDK-owned settings and empty this list.
-const SDK_CAPABILITY_ALLOWLIST: &[&str] = &["capability-profile", "capability-thinking"];
+/// `sdk/` crates still allowed to implement `Capability`. Roadmap PR 10 turns
+/// the last one into an SDK-owned setting and empties this list.
+const SDK_CAPABILITY_ALLOWLIST: &[&str] = &["capability-profile"];
 
 /// Client-to-client dependencies that are allowed: `(from, to)`. `lulu acp`
 /// runs the ACP server from the `lulu` binary, so `lulu` links `acp`.

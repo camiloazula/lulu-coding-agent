@@ -1,9 +1,30 @@
 use std::collections::HashMap;
 
 use super::Config;
+use model::Provider;
 use serde_json::Value;
 
+/// The reasoning effort a session starts at when the config names none for
+/// its provider. `low` is a level every supported provider accepts.
+pub const DEFAULT_EFFORT: &str = "low";
+
+/// Where the default effort is kept: the section the `thinking` capability
+/// used before effort became an SDK setting, so existing configs keep theirs.
+const EFFORT_SECTION: &str = "thinking";
+
 impl Config {
+    /// The configured default reasoning effort for `provider`: `off` or one of
+    /// that provider's own levels, as written (the agent validates it).
+    #[must_use]
+    pub fn effort(&self, provider: Provider) -> String {
+        self.capability_config_str(EFFORT_SECTION, provider.as_str(), DEFAULT_EFFORT)
+    }
+
+    /// Make `level` the default reasoning effort for `provider`.
+    pub fn set_effort(&mut self, provider: Provider, level: &str) {
+        self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
+    }
+
     /// Active profile id, with the default folded in for display/persistence
     /// surfaces that do not depend on the profile capability crate.
     #[must_use]

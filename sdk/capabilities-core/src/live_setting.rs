@@ -1,8 +1,9 @@
 //! Live settings: values a user changes during a session, such as the
-//! permission mode.
+//! permission mode or the reasoning effort.
 //!
-//! A capability declares each one ([`crate::Capability::live_settings`]) with
-//! a name, its allowed values and a default read from config. The value a
+//! A capability ([`crate::Capability::live_settings`]) or the SDK itself
+//! (the agent's `effort`) declares each one with a name, its allowed values
+//! and a default read from config. The value a
 //! session chose lives in that session's [`SessionState`], so two sessions
 //! never share one, and a running turn sees a change on its next read because
 //! it holds the same state. Nothing is a process static, and a change never
@@ -15,11 +16,17 @@ use std::sync::{PoisonError, RwLock};
 
 use crate::SessionState;
 
-/// One live setting a capability declares.
+/// One live setting a capability or the SDK declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveSetting {
-    /// The name frontends change it by, unique across loaded capabilities.
+    /// The name frontends change it by, unique across the SDK and the loaded
+    /// capabilities.
     pub name: &'static str,
+    /// Where a session keeps its value in its [`SessionState`]: the name,
+    /// unless the setting keeps one value per scope. The agent's `effort`
+    /// keeps one per provider, since each provider names its levels
+    /// differently, so switching models never carries a level across.
+    pub key: &'static str,
     /// Every value it accepts, in its canonical spelling.
     pub values: Vec<&'static str>,
     /// The value a session has until it chooses another: the configured one.
@@ -28,6 +35,32 @@ pub struct LiveSetting {
 }
 
 impl LiveSetting {
+    /// A setting kept under its own name.
+    #[must_use]
+    pub fn new(name: &'static str, values: Vec<&'static str>, default: &'static str) -> Self {
+        Self {
+            name,
+            key: name,
+            values,
+            default,
+        }
+    }
+
+    /// This setting, kept under `key` instead of its name.
+    #[must_use]
+    pub fn keyed(self, key: &'static str) -> Self {
+        Self { key, ..self }
+    }
+
+    /// Record `value` for this setting in `state`, when the setting accepts
+    /// it. Returns the canonical spelling, or `None` when it is rejected
+    /// (and nothing is written).
+    pub fn set(&self, state: &SessionState, value: &str) -> Option<&'static str> {
+        let canonical = self.canonical(value)?;
+        state.set_live_setting(self.key, canonical);
+        Some(canonical)
+    }
+
     /// The canonical spelling of `value`, matched without regard to case, or
     /// `None` when the setting does not accept it.
     #[must_use]
@@ -43,7 +76,7 @@ impl LiveSetting {
     #[must_use]
     pub fn current(&self, state: &SessionState) -> &'static str {
         state
-            .live_setting(self.name)
+            .live_setting(self.key)
             .and_then(|value| self.canonical(&value))
             .unwrap_or(self.default)
     }
@@ -86,11 +119,19 @@ mod tests {
     use super::*;
 
     fn mode(default: &'static str) -> LiveSetting {
-        LiveSetting {
-            name: "mode",
-            values: vec!["default", "auto", "bypass"],
-            default,
-        }
+        LiveSetting::new("mode", vec!["default", "auto", "bypass"], default)
+    }
+
+    #[test]
+    fn a_keyed_setting_keeps_one_value_per_key() {
+        let state = SessionState::new();
+        let first = LiveSetting::new("effort", vec!["low", "max"], "low").keyed("effort.a");
+        let second = LiveSetting::new("effort", vec!["low", "none"], "low").keyed("effort.b");
+        assert_eq!(first.set(&state, "MAX"), Some("max"));
+        assert_eq!(second.set(&state, "max"), None, "rejected, nothing written");
+        assert_eq!(first.current(&state), "max");
+        assert_eq!(second.current(&state), "low", "the other key is untouched");
+        assert_eq!(state.live_setting("effort"), None, "never kept by name");
     }
 
     #[test]

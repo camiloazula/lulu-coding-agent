@@ -7,7 +7,6 @@ use agent::AgentOp;
 use capabilities_core::{SlashCommandSpec, SlashOutcome};
 use capability_permission::PermissionConfigExt;
 use capability_skills::SkillsConfigExt;
-use capability_thinking::ThinkingConfigExt;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -312,13 +311,48 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/permissions default --save").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high --save").await;
     handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
 
     assert!(app.settings.config.permission_mode().is_none());
-    assert_eq!(app.settings.config.thinking_effort("openai"), "low");
+    assert_eq!(
+        app.settings.config.effort(::model::Provider::OpenAi),
+        config::DEFAULT_EFFORT
+    );
     assert!(app.settings.config.profile.is_none());
     assert!(op_rx.try_recv().is_err());
+}
+
+/// `/thinking <level>` switches the current session at once, mid-turn
+/// included, and never writes the config; a level the selected provider does
+/// not accept is rejected before anything is sent.
+#[tokio::test]
+async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.session_id = Some("s-1".to_string());
+    app.start_stream();
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking HIGH").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
+            if session_id == "s-1" && name == "effort" && value == "high"
+    ));
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking max").await;
+    assert!(op_rx.try_recv().is_err(), "`max` is not an OpenAI level");
+    assert_eq!(
+        app.settings.global_config.effort(::model::Provider::OpenAi),
+        config::DEFAULT_EFFORT
+    );
 }
 
 #[tokio::test]

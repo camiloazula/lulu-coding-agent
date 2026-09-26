@@ -57,12 +57,10 @@ async fn run_before_request(cap: &MemoryCapability, ctx: &CapabilityContext) -> 
     let mut messages = vec![Message::user("question")];
     let mut system_suffix = String::new();
     let mut tool_defs = Vec::new();
-    let mut thinking = None;
     let mut edit = RequestEdit {
         messages: &mut messages,
         system_suffix: &mut system_suffix,
         tool_defs: &mut tool_defs,
-        thinking: &mut thinking,
     };
     cap.before_request(ctx, &mut edit).await;
     messages

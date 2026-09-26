@@ -3,8 +3,8 @@
 //! The level list is built dynamically from the active provider's supported
 //! efforts (owned by the provider crate, plus the universal "off"), so the
 //! picker shows ONLY valid levels for the current model — no cross-provider
-//! annotations. Enter commits the effort under the cursor; effort applies to the
-//! active provider (see `capability-thinking`).
+//! annotations. Enter picks the effort under the cursor for this session, `s`
+//! also saves it as the provider's default (see `agent::effort`).
 
 use std::sync::Arc;
 
@@ -61,7 +61,12 @@ impl ThinkingPanel {
         render_hints(
             frame,
             hints,
-            &[("↑↓", "navigate"), ("↵/space", "select"), ("esc", "close")],
+            &[
+                ("↑↓", "navigate"),
+                ("↵/space", "this session"),
+                ("s", "save as default"),
+                ("esc", "close"),
+            ],
         );
     }
 
@@ -69,11 +74,18 @@ impl ThinkingPanel {
         if handle_arrow_navigation(key, &mut self.idx, self.levels.len()) {
             return PanelAction::None;
         }
-        if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) {
-            self.sel = self.idx;
-            return PanelAction::SetThinking(self.levels[self.sel].to_string());
+        // Enter picks the level for this session; `s` also saves it as the
+        // configured default, as in the permissions picker.
+        let save = match key.code {
+            KeyCode::Enter | KeyCode::Char(' ') => false,
+            KeyCode::Char('s' | 'S') => true,
+            _ => return PanelAction::None,
+        };
+        self.sel = self.idx;
+        PanelAction::SetThinking {
+            level: self.levels[self.sel].to_string(),
+            save,
         }
-        PanelAction::None
     }
 }
 

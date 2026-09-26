@@ -372,12 +372,10 @@ fn tail_context_blocks_share_one_header() {
     let mut messages = vec![model::Message::user("question")];
     let mut system_suffix = String::new();
     let mut tool_defs = Vec::new();
-    let mut thinking = None;
     let mut edit = RequestEdit {
         messages: &mut messages,
         system_suffix: &mut system_suffix,
         tool_defs: &mut tool_defs,
-        thinking: &mut thinking,
     };
     edit.append_tail_context("# Workspace context");
     edit.append_tail_context("   ");
@@ -395,12 +393,10 @@ fn tail_context_opens_a_user_message_after_an_assistant_turn() {
     let mut messages = vec![model::Message::assistant_text("done")];
     let mut system_suffix = String::new();
     let mut tool_defs = Vec::new();
-    let mut thinking = None;
     let mut edit = RequestEdit {
         messages: &mut messages,
         system_suffix: &mut system_suffix,
         tool_defs: &mut tool_defs,
-        thinking: &mut thinking,
     };
     edit.append_tail_context("# Recall");
     assert_eq!(messages.len(), 2);

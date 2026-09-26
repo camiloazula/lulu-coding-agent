@@ -522,6 +522,8 @@ pub trait Capability: Send + Sync + 'static {
     /// a session, per session, read back from
     /// [`CapabilityContext::session_state`] (see [`LiveSetting`]). Each
     /// default comes from the config applied in [`Capability::configure`].
+    /// The SDK declares its own first (the agent's `effort`), and the first
+    /// declaration of a name owns it.
     /// Default: none.
     fn live_settings(&self) -> Vec<LiveSetting> {
         Vec::new()

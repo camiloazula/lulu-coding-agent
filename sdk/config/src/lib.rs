@@ -7,7 +7,7 @@ pub use loader::{
 };
 pub use schema::{
     api_key_env_var, Config, LoggerSettings, TelemetrySettings, AGENT_DEFAULT_TEMPERATURE,
-    SECRET_ENV_VARS,
+    DEFAULT_EFFORT, SECRET_ENV_VARS,
 };
 
 /// Re-exported so config consumers (e.g. the CLI's model-settings editor) can

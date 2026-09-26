@@ -100,12 +100,18 @@ where
             append_transient_user_context(&mut req_messages, &ledger);
         }
         let mut req_tools = tool_defs.to_vec();
-        // Reasoning depth for this request: defaults to none and is set by the
-        // `thinking` capability's `before_request` hook. There is no
-        // agent-level thinking field — thinking is a capability now.
-        let mut req_thinking: Option<String> = None;
         let request_context =
             self.hook_ctx_with_window(deps, iteration_n, total_usage, run_id, budget_ladder.window);
+        // Reasoning effort for this request: the level the session holds now,
+        // so a change mid-turn reaches the very next request. With no session
+        // (a generic runner) the configured default applies.
+        let req_thinking = self.effort.as_ref().and_then(|setting| {
+            let fresh = capabilities_core::SessionState::default();
+            let state = request_context
+                .as_ref()
+                .map_or(&fresh, |ctx| &ctx.session_state);
+            crate::effort::request_effort(setting, state)
+        });
         if let Some(ctx) = &request_context {
             let mut system_suffix = String::new();
             {
@@ -113,7 +119,6 @@ where
                     messages: &mut req_messages,
                     system_suffix: &mut system_suffix,
                     tool_defs: &mut req_tools,
-                    thinking: &mut req_thinking,
                 };
                 self.capabilities.before_request(ctx, &mut edit).await;
             }

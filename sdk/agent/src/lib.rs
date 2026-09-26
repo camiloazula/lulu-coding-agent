@@ -86,6 +86,7 @@ pub mod at_expand;
 pub mod bundle;
 pub mod context_report;
 pub mod conversation;
+pub mod effort;
 pub mod runtime;
 pub mod session;
 pub mod session_states;
@@ -101,6 +102,7 @@ pub use context_report::{ContextBreakdown, ContextSegment};
 pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
+pub use effort::{effort_key, effort_setting, EFFORT_SETTING};
 pub use runtime::{
     AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
     RunnerBuildError, TurnIncomplete,

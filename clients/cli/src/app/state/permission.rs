@@ -60,17 +60,24 @@ impl App {
             .await;
     }
 
-    /// Record a live-setting change the agent confirmed. Only the current
-    /// session's mode is shown; other sessions' changes are not ours.
+    /// Record a live-setting change the agent confirmed: the mode or the
+    /// reasoning effort. Only the current session's are shown; other
+    /// sessions' changes are not ours.
     pub(crate) fn session_setting_changed(&mut self, session_id: &str, name: &str, value: &str) {
-        if name == MODE_SETTING && self.session_id.as_deref() == Some(session_id) {
+        if self.session_id.as_deref() != Some(session_id) {
+            return;
+        }
+        if name == MODE_SETTING {
             self.settings.session_permission_mode = Mode::parse(value);
+        } else if name == agent::EFFORT_SETTING {
+            self.effort_changed(value);
         }
     }
 
     /// A session boundary: the agent dropped the session's settings, so the
-    /// mode is the configured default again.
+    /// mode and the effort are the configured defaults again.
     pub(crate) fn reset_session_settings(&mut self) {
         self.settings.session_permission_mode = None;
+        self.settings.session_effort.clear();
     }
 }

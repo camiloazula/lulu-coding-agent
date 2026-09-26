@@ -155,6 +155,10 @@ pub(crate) struct ConfigState {
     /// it (`SessionSettingChanged`); `None` runs at the configured default.
     /// Reset at every session boundary, as the agent resets it.
     pub(crate) session_permission_mode: Option<capability_permission::Mode>,
+    /// The reasoning effort the current session chose, per provider, as the
+    /// agent confirmed it; a provider missing here runs at the configured
+    /// default. Reset at every session boundary, as the agent resets it.
+    pub(crate) session_effort: std::collections::HashMap<model::Provider, String>,
 }
 
 /// Generation-guarded reply operation currently awaiting agent acknowledgement.
@@ -354,6 +358,7 @@ impl App {
                 slash_commands,
                 config_mtime,
                 session_permission_mode: None,
+                session_effort: std::collections::HashMap::new(),
             },
             pending_reply: PendingReplyState {
                 pending: None,

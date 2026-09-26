@@ -5,13 +5,11 @@
 
 use capabilities_core::{discover_external, register_capability};
 use capability_permission::PermissionConfigExt;
-use capability_thinking::ThinkingConfigExt;
 
 #[test]
 fn permission_and_compaction_capabilities_are_discovered() {
     register_capability(|_cfg| capability_permission::register());
     register_capability(|_cfg| capability_compaction::register());
-    register_capability(|_cfg| capability_thinking::register());
 
     let cfg = config::load_config();
     let caps = discover_external(&cfg);
@@ -26,10 +24,6 @@ fn permission_and_compaction_capabilities_are_discovered() {
         "the compaction capability must be discovered; got {names:?}"
     );
     assert!(
-        names.contains(&"thinking"),
-        "the thinking capability (Open, enabled by default) must be discovered; got {names:?}"
-    );
-    assert!(
         caps.iter().any(|c| c.history_maintainer().is_some()),
         "a discovered capability must contribute a HistoryMaintainer"
     );
@@ -42,15 +36,5 @@ fn permission_and_compaction_capabilities_are_discovered() {
         fresh.permission_mode().as_deref(),
         Some("default"),
         "permission default mode materialized"
-    );
-    assert_eq!(
-        fresh.thinking_effort("anthropic"),
-        "low",
-        "anthropic thinking effort materialized"
-    );
-    assert_eq!(
-        fresh.thinking_effort("openai"),
-        "low",
-        "openai thinking effort materialized"
     );
 }

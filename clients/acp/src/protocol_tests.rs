@@ -150,7 +150,9 @@ fn scripted_agent(
                         .unwrap()
                         .settings
                         .push(format!("{session_id}={name}={value}"));
-                    modes.insert(session_id.clone(), value.clone());
+                    if name == "mode" {
+                        modes.insert(session_id.clone(), value.clone());
+                    }
                     let _ = event_tx
                         .send(AgentEvent::SessionSettingChanged {
                             session_id,
@@ -914,11 +916,94 @@ async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
 
 /// The `mode` option's current value in `options`.
 fn mode_value(options: &[SessionConfigOption]) -> serde_json::Value {
-    let mode = options
+    option_value(options, "mode")
+}
+
+/// The current value of option `id` in `options`.
+fn option_value(options: &[SessionConfigOption], id: &str) -> serde_json::Value {
+    let option = options
         .iter()
-        .find(|o| o.id.0.as_ref() == "mode")
-        .expect("mode option");
-    serde_json::to_value(mode).unwrap()["currentValue"].clone()
+        .find(|o| o.id.0.as_ref() == id)
+        .unwrap_or_else(|| panic!("{id} option"));
+    serde_json::to_value(option).unwrap()["currentValue"].clone()
+}
+
+/// Roadmap PR 9: a different effort on session A leaves session B at the
+/// configured default, over the wire. The change applies without waiting
+/// for the prompt boundary, names A's own session, and each thread reports
+/// its own level through the config options and `/thinking`; `/thinking`
+/// tells the editor, so the effort selector follows.
+#[tokio::test]
+async fn effort_on_one_session_leaves_another_at_its_default() {
+    let ((a_options, b_options), harness) =
+        run("allow", Some("openai:alpha"), async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let a_options = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    a.clone(),
+                    "effort",
+                    "high",
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            let b = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?
+                .session_id;
+            for sid in [&b, &a] {
+                prompt(&cx, sid, "/thinking").await?;
+            }
+            prompt(&cx, &b, "/thinking xhigh").await?;
+            let b_options = cx
+                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "default"))
+                .block_task()
+                .await?
+                .config_options;
+            Ok((a_options, b_options))
+        })
+        .await;
+    assert_eq!(option_value(&a_options, "effort"), "high");
+    assert_eq!(option_value(&b_options, "effort"), "xhigh");
+    assert_eq!(
+        harness.seen.lock().unwrap().settings,
+        [
+            format!("{RESERVED_ID}=effort=high"),
+            format!("{NEXT_RESERVED_ID}=effort=xhigh"),
+            format!("{NEXT_RESERVED_ID}=mode=default"),
+        ]
+    );
+    let client = harness.client.lock().unwrap();
+    let reports: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) if text.text.contains("| current |") => {
+                    Some(text.text.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    assert!(
+        reports[0].contains("| current | low |"),
+        "B: {}",
+        reports[0]
+    );
+    assert!(
+        reports[1].contains("| current | high |"),
+        "A: {}",
+        reports[1]
+    );
+    assert!(client.updates.iter().any(|update| matches!(
+        update,
+        SessionUpdate::ConfigOptionUpdate(update)
+            if option_value(&update.config_options, "effort") == "xhigh"
+    )));
 }
 
 #[tokio::test]

@@ -73,11 +73,11 @@ impl PermissionCapability {
     }
 
     fn mode_setting(&self) -> LiveSetting {
-        LiveSetting {
-            name: MODE_SETTING,
-            values: Mode::ALL.into_iter().map(Mode::as_str).collect(),
-            default: self.default_mode().as_str(),
-        }
+        LiveSetting::new(
+            MODE_SETTING,
+            Mode::ALL.into_iter().map(Mode::as_str).collect(),
+            self.default_mode().as_str(),
+        )
     }
 }
 

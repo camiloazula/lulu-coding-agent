@@ -76,13 +76,11 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
     let ctx = CapabilityContext::detached();
     let mut messages = Vec::new();
     let mut suffix = String::new();
-    let mut thinking = None;
     {
         let mut edit = RequestEdit {
             messages: &mut messages,
             system_suffix: &mut suffix,
             tool_defs: &mut defs,
-            thinking: &mut thinking,
         };
         cap.before_request(&ctx, &mut edit).await;
     }

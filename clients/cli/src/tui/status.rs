@@ -247,11 +247,6 @@ fn compact_status_right(app: &App, width: usize, include_thinking: bool) -> Line
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Mutex, PoisonError};
-
-    /// Guards the process-global thinking level (until effort becomes a
-    /// live setting too); the permission mode no longer needs it.
-    static CAPABILITY_STATE_LOCK: Mutex<()> = Mutex::new(());
 
     fn test_app(model: Option<model::ModelRef>) -> App {
         App::new(
@@ -317,25 +312,39 @@ mod tests {
         assert_eq!(status_permission_mode_label(&app), "default");
     }
 
+    /// The effort shown is the current session's for the selected provider,
+    /// from the agent's `SessionSettingChanged`, else the configured
+    /// default: no process static, so no lock.
     #[test]
-    fn status_thinking_label_reads_live_capability_state() {
-        let _guard = CAPABILITY_STATE_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let app = test_app(Some("openai:gpt-test".parse().unwrap()));
-        capability_thinking::set_level(config::Provider::OpenAi, "high");
-        assert_eq!(status_thinking_level_label(&app), "high");
-        capability_thinking::set_level(
-            config::Provider::OpenAi,
-            capability_thinking::DEFAULT_THINKING,
+    fn status_thinking_label_reads_the_sessions_effort() {
+        let mut cfg = config::Config::default();
+        cfg.set_effort(model::Provider::OpenAi, "medium");
+        let mut app = App::new(
+            Some("openai:gpt-test".parse().unwrap()),
+            std::sync::Arc::new(cfg.clone()),
+            std::sync::Arc::new(cfg),
+            None,
+            Vec::new(),
         );
+        assert_eq!(status_thinking_level_label(&app), "medium", "the default");
+        app.session_id = Some("s-1".to_string());
+        app.session_setting_changed("s-1", "effort", "high");
+        assert_eq!(status_thinking_level_label(&app), "high");
+        app.session_setting_changed("s-2", "effort", "none");
+        assert_eq!(status_thinking_level_label(&app), "high", "not ours");
+        app.settings.model = Some("anthropic:claude-test".parse().unwrap());
+        assert_eq!(
+            status_thinking_level_label(&app),
+            config::DEFAULT_EFFORT,
+            "another provider keeps its own level"
+        );
+        app.reset_session_settings();
+        app.settings.model = Some("openai:gpt-test".parse().unwrap());
+        assert_eq!(status_thinking_level_label(&app), "medium");
     }
 
     #[test]
     fn status_content_keeps_both_sides_visible_across_common_widths() {
-        let _guard = CAPABILITY_STATE_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
         let app = test_app(Some(
             "openai:本地模型-with-a-very-long-name".parse().unwrap(),
         ));

@@ -205,7 +205,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Status => status::status(app, op_tx).await,
         BuiltinHandler::Tavily => info::tavily(app),
         BuiltinHandler::Telemetry => info::telemetry(app),
-        BuiltinHandler::Thinking => permissions::thinking(app, arg),
+        BuiltinHandler::Thinking => permissions::thinking(app, op_tx, arg).await,
     }
     SlashAction::Continue
 }

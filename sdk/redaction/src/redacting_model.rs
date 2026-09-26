@@ -202,7 +202,7 @@ mod tests {
     }
 
     /// Every metadata accessor is the inner model's. A capability keying
-    /// per-provider behaviour off the handle (the thinking capability, the
+    /// per-provider behaviour off the handle (the effort setting, the
     /// `/thinking` picker) must see exactly what the agent sees.
     #[test]
     fn metadata_is_forwarded_not_defaulted() {
