@@ -32,7 +32,8 @@ When the roadmap is done, each of these can be run or observed.
 5. **Clean context.** Noisy tool output (colour codes, progress bars, passing
    tests, repeated lines) is folded before it reaches the model; anything
    that must match exactly is untouched.
-6. **SDK.** A small example agent builds from a `lulu-sdk` git tag alone.
+6. **SDK.** A small example agent in the private repository builds against
+   `lulu-sdk` alone.
 7. **Dogfood.** `just dogfood` still passes on the local 3B-active model,
    and the #38 incident question no longer stalls it.
 
@@ -96,7 +97,7 @@ the PR body:
 | `bypass` stays in the Shift+Tab cycle (`default → auto → bypass`); it is not opt-in | #60 |
 | Changing a setting during a session applies to that session only; saving a new default is a separate action | #60 |
 | A resumed session starts at the configured default | #60 |
-| Distribution is a git tag, not crates.io | #3 |
+| Nothing is released: the repository stays private, with no tags, no crates.io and no public packages. The SDK is for building agents inside this repository. | #3 |
 | Package names stay the same; only the folder paths change | #3 |
 | `profile` and `thinking` stop being capabilities and become SDK-owned settings | #3, #60 |
 | The model is not a per-session setting (out of scope) | #60 |
@@ -107,7 +108,6 @@ the PR body:
 - a decision isn't covered in this file;
 - PR 5's investigation shows the cause of the missing tool call is in the
   model server, not in Lulu;
-- the repo needs to be made public (PR 17);
 - the plan and the code disagree in a way that changes behaviour users see;
 - a gate can only be made green by lowering a bar: the coverage floor, a
   lint, the `debt` count, or deleting or weakening a test;
@@ -131,7 +131,7 @@ For each PR:
 | 2 | Implementer | Runs every gate for the PR and fixes failures until all pass. |
 | 3 | Reviewer (a separate fresh agent) | Reviews the diff against `GUIDELINES.md` and the PR's *Accept* line: correctness, conventions, tests that really check the behaviour, no bar lowered. Approves or lists findings. |
 | 4 | Implementer | Fixes the findings, reruns the gates, goes back to step 3. At most two rounds, then stop and ask. |
-| 5 | Run | Opens the PR with the gate results, squash-merges it, ticks the box, adds *As built* notes, comments on the issue. |
+| 5 | Run, then the main session | The run opens the PR with the gate results and checks its description; the implementer already ticked the box and wrote any *As built* note. The main session (which holds Camilo's authorization) squash-merges it, comments on the issue, and starts the next run. Sub-agents are blocked from merging. |
 
 Context rules:
 - **Each agent starts fresh.** State between PRs lives only in `main`, this
@@ -437,7 +437,7 @@ Paths use the new layout from PR 1 onward.
   *Accept:* `clients/cli` and `clients/acp` depend only on `agent` plus the
   capabilities they register (extend the architecture test to check it).
 
-### Phase 8. Package and release (#3, phase 3)
+### Phase 8. Package the SDK (#3, phase 3)
 
 - [ ] **PR 16. `lulu-sdk` umbrella crate and example.** (M)
   - `sdk/lulu-sdk` re-exports the curated API.
@@ -446,24 +446,14 @@ Paths use the new layout from PR 1 onward.
     `web-search-exa`, `web-search-tavily`.
   - An example agent of about 50 lines, with a custom `#[tool]`, in
     `examples/`.
-  - The stability promise covers only what `lulu-sdk` re-exports.
+  - `lulu-sdk` is the one crate an agent in this repository depends on; the
+    internal crates behind it stay free to change.
   *Accept:* the example builds and runs a turn against a loopback fake
-  model; the SDK's README lists its features.
-
-- [ ] **PR 17. Git-tag release.** (S)
-  **Needs Camilo:** the repo must be made public first.
-  - Bump the workspace version and update `CHANGELOG.md`.
-  - Tag, for example, `v0.2.0`.
-  - Document installation as:
-    ```toml
-    lulu-sdk = { git = "https://github.com/nakedcity/lulu-coding-agent", tag = "v0.2.0" }
-    ```
-  *Accept:* a fresh crate outside the repo builds the example against the tag
-  (check 6).
+  model; the SDK's README lists its features (check 6).
 
 ## Not in this roadmap
 
 - **The model as a per-session setting.** The model is part of the bundle,
   and changing it rebuilds the bundle. It needs its own design.
-- **crates.io.** Only if wanted later. It would need `lulu-*` package names
-  first.
+- **Any release.** No tags, no crates.io, no public packages: the repository
+  stays private.
