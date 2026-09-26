@@ -27,21 +27,7 @@ Individually:
   `.github/workflows/ci.yml` and `.github/workflows/coverage.yml`.
 - `cargo run -p lulu` - run the agent (the `lulu` binary lives in `crates/cli`).
 
-**Verify locally: GitHub CI does not run while the repository is private.**
-The GitHub Actions budget is exhausted, so CI jobs never start and their checks
-stay failed or pending. Those checks say nothing about the code: ignore them,
-and never wait on them or retry them. Before opening or updating a PR, run
-every gate locally and paste the results into the PR description:
-
-```
-just verify     # format, lint, test
-just deny       # licences, bans, sources, RustSec advisories
-just coverage   # line coverage, floor 70% (never lower it)
-just msrv       # cargo check on MSRV 1.95
-```
-
-This applies until the repository is public or the budget is restored; then
-CI becomes the gate again.
+**While the repo is private, CI never runs** (Actions budget exhausted): ignore its checks and gate locally with `just verify`, `deny`, `coverage`, `msrv`, pasting the results in the PR.
 
 Edition 2021, resolver 2, **MSRV 1.95** (`clippy.toml`) - do not use newer APIs.
 

@@ -82,6 +82,12 @@ the PR body:
   one-shot tests in `cli/src/main.rs`).
 - **When a rule changes, `GUIDELINES.md` changes in the same PR.** The
   known ones are listed on each PR below.
+- **`GUIDELINES.md` is at its size budget.** Together with `CLAUDE.md`, it
+  must fit the guide share of a 32K-token window (about 19.6 KB). The test
+  `this_repository_injects_its_guidelines` fails the build if it doesn't.
+  Every addition has to be paid for by tightening or removing existing text:
+  rewrite a rule rather than appending, and never raise the budget to make
+  room.
 
 **Decisions already made.** Don't reopen these:
 
