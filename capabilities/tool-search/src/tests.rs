@@ -79,7 +79,6 @@ async fn before_request_filters_and_search_tools_activates() {
     let mut messages = Vec::new();
     let mut suffix = String::new();
     let mut tools = vec![def("read", false), def("web_fetch", true)];
-    let mut thinking = None;
 
     // First request: web_fetch is hidden, discovery note mentions it.
     {
@@ -87,7 +86,6 @@ async fn before_request_filters_and_search_tools_activates() {
             messages: &mut messages,
             system_suffix: &mut suffix,
             tool_defs: &mut tools,
-            thinking: &mut thinking,
         };
         cap.before_request(&ctx, &mut edit).await;
     }
@@ -117,7 +115,6 @@ async fn before_request_filters_and_search_tools_activates() {
             messages: &mut messages,
             system_suffix: &mut suffix2,
             tool_defs: &mut tools2,
-            thinking: &mut thinking,
         };
         cap.before_request(&ctx, &mut edit).await;
     }
@@ -134,7 +131,6 @@ async fn before_request_filters_and_search_tools_activates() {
             messages: &mut messages,
             system_suffix: &mut suffix3,
             tool_defs: &mut tools3,
-            thinking: &mut thinking,
         };
         cap.before_request(&ctx, &mut edit).await;
     }
@@ -151,7 +147,6 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
     let cap = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let mut messages = Vec::new();
-    let mut thinking = None;
 
     let mut live_suffix = String::new();
     let mut live_tools = vec![def("read", false), def("web_fetch", true)];
@@ -160,7 +155,6 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
             messages: &mut messages,
             system_suffix: &mut live_suffix,
             tool_defs: &mut live_tools,
-            thinking: &mut thinking,
         };
         cap.before_request(&ctx, &mut edit).await;
     }
@@ -174,7 +168,6 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
             messages: &mut messages,
             system_suffix: &mut preview_suffix,
             tool_defs: &mut preview_tools,
-            thinking: &mut thinking,
         };
         cap.before_request(&preview_ctx, &mut edit).await;
     }
@@ -220,7 +213,6 @@ async fn activated_deferred_tools_are_session_scoped() {
     let ctx_one = CapabilityContext::detached();
     let ctx_two = CapabilityContext::detached();
     let mut messages = Vec::new();
-    let mut thinking = None;
 
     for ctx in [&ctx_one, &ctx_two] {
         let mut suffix = String::new();
@@ -229,7 +221,6 @@ async fn activated_deferred_tools_are_session_scoped() {
             messages: &mut messages,
             system_suffix: &mut suffix,
             tool_defs: &mut tools,
-            thinking: &mut thinking,
         };
         cap.before_request(ctx, &mut edit).await;
     }
@@ -249,7 +240,6 @@ async fn activated_deferred_tools_are_session_scoped() {
         messages: &mut messages,
         system_suffix: &mut suffix_one,
         tool_defs: &mut tools_one,
-        thinking: &mut thinking,
     };
     cap.before_request(&ctx_one, &mut edit_one).await;
 
@@ -259,7 +249,6 @@ async fn activated_deferred_tools_are_session_scoped() {
         messages: &mut messages,
         system_suffix: &mut suffix_two,
         tool_defs: &mut tools_two,
-        thinking: &mut thinking,
     };
     cap.before_request(&ctx_two, &mut edit_two).await;
 

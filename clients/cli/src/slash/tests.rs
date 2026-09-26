@@ -7,7 +7,6 @@ use agent::AgentOp;
 use capabilities_core::{SlashCommandSpec, SlashOutcome};
 use capability_permission::PermissionConfigExt;
 use capability_skills::SkillsConfigExt;
-use capability_thinking::ThinkingConfigExt;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -312,13 +311,113 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/permissions default --save").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high --save").await;
     handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
 
     assert!(app.settings.config.permission_mode().is_none());
-    assert_eq!(app.settings.config.thinking_effort("openai"), "low");
+    assert_eq!(
+        app.settings.config.effort(::model::Provider::OpenAi),
+        config::DEFAULT_EFFORT
+    );
     assert!(app.settings.config.profile.is_none());
     assert!(op_rx.try_recv().is_err());
+}
+
+/// `/thinking <level>` switches the current session at once, mid-turn
+/// included, and never writes the config; a level the selected provider does
+/// not accept is rejected before anything is sent.
+#[tokio::test]
+async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.session_id = Some("s-1".to_string());
+    app.start_stream();
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking HIGH").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
+            if session_id == "s-1" && name == "effort" && value == "high"
+    ));
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking max").await;
+    assert!(op_rx.try_recv().is_err(), "`max` is not an OpenAI level");
+    assert_eq!(
+        app.settings.global_config.effort(::model::Provider::OpenAi),
+        config::DEFAULT_EFFORT
+    );
+}
+
+/// An effort change waits for a pending model switch, mid-turn included:
+/// the TUI still holds the outgoing provider, so it can neither vouch for a
+/// level (`none` is an `openai` level, not an `anthropic` one) nor tell
+/// which provider the agent files it under. Nothing is sent or reported as
+/// applied; once the switch lands, levels are checked and recorded against
+/// the new provider.
+#[tokio::test]
+async fn an_effort_change_waits_for_a_pending_model_switch() {
+    use ::model::Provider;
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(config::Config::default()),
+        Arc::new(config::Config::default()),
+        None,
+        vec![],
+    );
+    app.session_id = Some("s-1".to_string());
+    app.start_stream();
+    let generation = app
+        .begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
+        .unwrap();
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking none").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
+    // The picker's path.
+    permissions::set_thinking(&mut app, &op_tx, "high", false).await;
+
+    assert!(op_rx.try_recv().is_err(), "nothing sent mid-switch");
+    assert!(app.settings.session_effort.is_empty());
+    let blocks = std::mem::take(&mut app.conversation.pending_blocks);
+    assert_eq!(blocks.len(), 3);
+    assert!(blocks.iter().all(|block| matches!(
+        block,
+        TurnBlock::ToolCall { name, status: ToolStatus::Warning, result: Some(result), .. }
+            if name == "thinking" && result.contains("Still waiting for model change")
+    )));
+
+    // The switch lands: the agent now runs Anthropic.
+    let _ = app.finish_agent_reply(generation, crate::app::PendingAgentReplyKind::ModelChange);
+    app.settings.model = Some("anthropic:test".parse().unwrap());
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking none").await;
+    assert!(
+        op_rx.try_recv().is_err(),
+        "`none` is not an Anthropic level"
+    );
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
+            if session_id == "s-1" && name == "effort" && value == "high"
+    ));
+    app.session_setting_changed("s-1", "effort", "high");
+    assert_eq!(
+        app.settings
+            .session_effort
+            .get(&Provider::Anthropic)
+            .map(String::as_str),
+        Some("high")
+    );
+    assert!(!app.settings.session_effort.contains_key(&Provider::OpenAi));
 }
 
 #[tokio::test]
@@ -450,12 +549,16 @@ async fn status_slash_dispatch_opens_result_panel() {
         None,
         vec![],
     );
+    app.session_id = Some("status-session".to_string());
     let (op_tx, mut op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let responder = tokio::spawn(async move {
-        let AgentOp::StatusSnapshot { reply } = op_rx.recv().await.unwrap() else {
+        let AgentOp::StatusSnapshot { session_id, reply } = op_rx.recv().await.unwrap() else {
             panic!("expected agent status snapshot request");
         };
+        // The status names the TUI's conversation, so its rows are that
+        // session's own (its reasoning effort among them).
+        assert_eq!(session_id, "status-session");
         reply
             .send(agent::StatusReport {
                 workspace: vec![agent::StatusRow {

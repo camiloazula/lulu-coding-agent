@@ -78,7 +78,6 @@ members = [
     "sdk/tool-macro",
     "sdk/redaction",
     "sdk/profile",
-    "sdk/thinking",
     "capabilities/io",
     "capabilities/permission",
     "capabilities/memory",

@@ -19,9 +19,10 @@ pub(crate) enum PanelAction {
     /// open so the user stays on the list (the active marker just moves). The
     /// CLI handles the oneshot reply through pending-reply state.
     SwapModel(model::ModelRef),
-    /// Set the active provider's reasoning effort. Applied live by the CLI (no
-    /// agent round-trip) — the capability reads it at request time.
-    SetThinking(String),
+    /// Switch the session's reasoning effort for the selected provider, and
+    /// with `save` make it the configured default. The CLI routes this
+    /// through `slash::permissions::set_thinking`, as `/thinking` does.
+    SetThinking { level: String, save: bool },
     /// Switch the session's permission mode, and with `save` make it the
     /// configured default. The CLI routes this through
     /// `slash::permissions::set_permission_mode`, the one path that asks the

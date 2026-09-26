@@ -470,7 +470,7 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 5. Effort and profile become SDK settings (#60, phases 2–3)
 
-- [ ] **PR 9. SDK-owned live settings; effort; remove `capability-thinking`.** (M)
+- [x] **PR 9. SDK-owned live settings; effort; remove `capability-thinking`.** (M)
   - Let the SDK itself declare live settings, not only capabilities.
   - Effort becomes a per-session setting with one value per provider. It
     folds into the agent's model settings, and `before_request` stops being
@@ -483,6 +483,36 @@ Paths use the new layout from PR 1 onward.
   *Accept:* per-session and mid-turn effort tests pass (the next request
   carries the new level); `LEVEL_TEST_LOCK` is gone; the architecture test
   passes with a shorter allowlist.
+  *As built:* `LiveSetting` gains a `key` (with `new`, `keyed` and `set`):
+  the session-state slot, which is the name except for effort, kept under
+  `effort.<provider>` so a model switch never carries a level across. The
+  SDK's declaration is `agent::effort_setting`, handed to the runner with
+  `RunnerBuilder::effort`; the run loop sets each request's effort from the
+  session's state, so `RequestEdit::thinking` is gone, and
+  `AgentBundle::live_settings` lists `effort` first (a capability can't take
+  the name) and `status_rows` shows its `reasoning` row. `/status` names a
+  session (`AgentOp::StatusSnapshot { session_id }`,
+  `AgentBundle::status_report(session_id)`), so the TUI and ACP show that
+  session's level; only the empty id reads a stateless context. The default stays
+  where configs already keep it, `capabilities.thinking.configurations.<provider>`
+  (`Config::effort`, `set_effort`), but is no longer materialized at boot,
+  and `capabilities.thinking.enabled: false` no longer turns effort off
+  (`off` does). The TUI's `/thinking` changes the session only, mid-turn
+  included (the old "finish the turn first" guard is gone: it protected the
+  retired `thinking` switch, and effort is `output_config.effort` now), and
+  `--save` or `s` in the picker saves the default. ACP's `modes.rs` became
+  `session_settings.rs`, which also mirrors each conversation's effort per
+  provider from the agent's reply; the
+  `effort` option and `/thinking` apply mid-turn without the prompt lock,
+  write no config, and `/thinking` sends `config_option_update`. Both
+  frontends wait out a rebuild in flight (never a turn), since the valid
+  levels and the `effort.<provider>` slot follow the model: the TUI refuses
+  the change while `config_change_blocker` names one, and ACP's
+  `apply_effort` validates, sends and records under the `settings` lock that
+  model and profile changes hold.
+  `CAPABILITY_STATE_LOCK` is gone too. `GUIDELINES.md` pays for the SDK
+  declaration by dropping "(Actions budget exhausted)" and tightening the
+  `#[tool]` and `capabilities-core` bullets; `AGENTS.md` follows `CLAUDE.md`.
 
 - [ ] **PR 10. Profile; remove `capability-profile`.** (M)
   - Profile becomes a per-session, SDK-owned setting, and the `Profile` enum

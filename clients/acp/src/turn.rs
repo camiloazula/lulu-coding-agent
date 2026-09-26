@@ -8,9 +8,9 @@ use super::{
     translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
     AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error, Mode,
     PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
-    RequestPermissionRequest, Result, SessionId, SessionModes, SessionNotification, SessionUpdate,
-    SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent, ToolCallStatus,
-    ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    RequestPermissionRequest, Result, SessionId, SessionNotification, SessionSettings,
+    SessionUpdate, SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent,
+    ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 
 impl AcpState {
@@ -503,7 +503,7 @@ pub(super) async fn route_agent_events(
     turn_tx: mpsc::Sender<AgentEvent>,
     commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
     active_session: Arc<StdMutex<Option<ActiveSession>>>,
-    modes: SessionModes,
+    session_settings: SessionSettings,
 ) {
     while let Some(event) = agent_rx.recv().await {
         if turn_tx.is_closed() {
@@ -518,7 +518,7 @@ pub(super) async fn route_agent_events(
                 name,
                 value,
             } if name == capability_permission::MODE_SETTING => {
-                modes.routed(&session_id, Mode::from_config_str(&value));
+                session_settings.routed(&session_id, Mode::from_config_str(&value));
             }
             AgentEvent::SlashCommandsUpdated {
                 commands: agent_commands,
@@ -536,7 +536,8 @@ pub(super) async fn route_agent_events(
             }
             // Context gauges, session persistence, compaction notices,
             // session-boundary acknowledgements and other live settings have
-            // no ACP wire equivalent.
+            // no ACP wire equivalent here (the effort is recorded from the
+            // agent's reply to the change, under its provider).
             _ => {}
         }
     }

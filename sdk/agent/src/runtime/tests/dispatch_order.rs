@@ -607,15 +607,11 @@ impl Capability for LiveCap {
     fn name(&self) -> &str {
         self.tag
     }
-    fn live_settings(&self) -> Vec<capabilities_core::LiveSetting> {
+    fn live_settings(&self) -> Vec<LiveSetting> {
         assert!(!self.names.is_empty(), "live settings panic");
         self.names
             .iter()
-            .map(|name| capabilities_core::LiveSetting {
-                name,
-                values: vec![self.tag],
-                default: self.tag,
-            })
+            .map(|name| LiveSetting::new(name, vec![self.tag], self.tag))
             .collect()
     }
 }

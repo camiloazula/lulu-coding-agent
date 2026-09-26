@@ -62,14 +62,12 @@ where
     ) -> (Vec<Message>, Vec<ToolDef>) {
         let mut messages = request_messages(&self.system_prompt, history, &[]);
         let mut tools = self.tool_defs();
-        let mut thinking: Option<String> = None;
         let mut system_suffix = String::new();
         {
             let mut edit = RequestEdit {
                 messages: &mut messages,
                 system_suffix: &mut system_suffix,
                 tool_defs: &mut tools,
-                thinking: &mut thinking,
             };
             self.capabilities.before_request(ctx, &mut edit).await;
         }

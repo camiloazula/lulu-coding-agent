@@ -7,7 +7,12 @@ use tokio::sync::mpsc;
 
 pub(crate) async fn status(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     let (reply, response) = tokio::sync::oneshot::channel();
-    if op_tx.send(AgentOp::StatusSnapshot { reply }).await.is_err() {
+    let session_id = app.conversation_id();
+    if op_tx
+        .send(AgentOp::StatusSnapshot { session_id, reply })
+        .await
+        .is_err()
+    {
         show_error(app, "Status is unavailable because the agent stopped.");
         return;
     }

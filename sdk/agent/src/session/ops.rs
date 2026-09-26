@@ -130,8 +130,10 @@ pub enum AgentOp {
     },
     /// Snapshot the live bundle's model, capabilities, code-intelligence
     /// backend, and workspace root for a frontend-native `/status` view.
-    /// Read-only and safe to serve while a turn is running.
+    /// Read-only and safe to serve while a turn is running. The rows are
+    /// `session_id`'s (its reasoning effort among them); empty names none.
     StatusSnapshot {
+        session_id: String,
         reply: oneshot::Sender<StatusReport>,
     },
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run
@@ -158,8 +160,9 @@ pub enum AgentOp {
         approval_id: u64,
         allow: bool,
     },
-    /// Change `session_id`'s live setting `name` (a capability's
-    /// [`capabilities_core::LiveSetting`], such as the permission `mode`) to
+    /// Change `session_id`'s live setting `name` (a
+    /// [`capabilities_core::LiveSetting`]: a capability's, such as the
+    /// permission `mode`, or the SDK's reasoning [`crate::EFFORT_SETTING`]) to
     /// `value`. Handled at once, even mid-turn, like `ApprovalResponse`: the
     /// running turn shares the session's state, so its next tool call or
     /// model request uses the new value. A prompt already waiting stays until

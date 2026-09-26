@@ -151,11 +151,24 @@ impl AgentBundle {
         self.session_states.clone()
     }
 
-    /// Every live setting the loaded capabilities declare (see
-    /// [`CapabilitySet::live_settings`]).
+    /// Every live setting: the SDK's own first (the reasoning `effort`, when
+    /// the model has a provider; see [`crate::effort`]), then what the loaded
+    /// capabilities declare (see [`CapabilitySet::live_settings`]). The first
+    /// declaration of a name owns it, so no capability can take `effort`.
     #[must_use]
     pub fn live_settings(&self) -> Vec<LiveSetting> {
-        self.runner.capability_set().live_settings()
+        let mut settings: Vec<LiveSetting> = self.runner.effort().cloned().into_iter().collect();
+        for setting in self.runner.capability_set().live_settings() {
+            if settings.iter().any(|known| known.name == setting.name) {
+                tracing::warn!(
+                    setting = setting.name,
+                    "live setting already declared by the SDK; ignoring the capability's"
+                );
+            } else {
+                settings.push(setting);
+            }
+        }
+        settings
     }
 
     /// Set `session_id`'s live setting `name` to `value`, in the state a
@@ -180,16 +193,14 @@ impl AgentBundle {
                 }
             ));
         };
-        let Some(canonical) = setting.canonical(value) else {
-            return Err(format!(
-                "`{value}` is not a value of `{name}`; use one of: {}",
-                setting.values.join(", ")
-            ));
-        };
-        self.session_states
-            .get(session_id)
-            .set_live_setting(name, canonical);
-        Ok(canonical)
+        setting
+            .set(&self.session_states.get(session_id), value)
+            .ok_or_else(|| {
+                format!(
+                    "`{value}` is not a value of `{name}`; use one of: {}",
+                    setting.values.join(", ")
+                )
+            })
     }
 
     /// The value `session_id` holds for the live setting `name`: its own
@@ -273,10 +284,18 @@ impl AgentBundle {
             .await
     }
 
-    /// Capability-contributed `/status` rows, in registration order.
+    /// `/status` rows for `ctx`'s session: its reasoning effort, then every
+    /// capability's rows in registration order.
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
-        self.runner.capability_set().status_rows(ctx)
+        let effort = self
+            .runner
+            .effort()
+            .map(|setting| StatusRow::new("reasoning", setting.current(&ctx.session_state)));
+        effort
+            .into_iter()
+            .chain(self.runner.capability_set().status_rows(ctx))
+            .collect()
     }
 
     /// An out-of-turn capability context for `session_id`: the session's
@@ -289,13 +308,19 @@ impl AgentBundle {
         ctx
     }
 
-    /// A frontend-friendly `/status` snapshot of this bundle: model and
-    /// config, capability count and rows, code-intelligence backend, and the
-    /// workspace root. The report names no session, so its rows read a
-    /// stateless context: nothing is registered under the empty id.
-    pub async fn status_report(&self) -> StatusReport {
-        let mut ctx = self.stateless_context();
-        ctx.run_id = Arc::from("status");
+    /// A frontend-friendly `/status` snapshot of this bundle for
+    /// `session_id`: model and config, capability count, that session's rows
+    /// (its reasoning effort first), code-intelligence backend, and the
+    /// workspace root. An empty id names no session, so its rows read a
+    /// stateless context and nothing is registered under the empty id.
+    pub async fn status_report(&self, session_id: &str) -> StatusReport {
+        let ctx = if session_id.is_empty() {
+            let mut ctx = self.stateless_context();
+            ctx.run_id = Arc::from("status");
+            ctx
+        } else {
+            self.detached_context(session_id, "status")
+        };
         crate::status_report::status_report(
             &self.config,
             self.model.as_ref(),
@@ -623,6 +648,11 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         // their lifecycle hooks. AgentBundle exposes this same allocation via
         // accessors rather than keeping a second shadow list.
         .capabilities(loaded_caps);
+    // Reasoning effort is the SDK's own live setting, one value per
+    // provider: with no provider there is no level to send.
+    if let Some(provider) = model_ref.as_ref().map(|reference| reference.provider) {
+        builder = builder.effort(crate::effort_setting(&cfg, provider));
+    }
     for t in cap_tools {
         builder = builder.tool(t);
     }
@@ -1297,6 +1327,60 @@ mod tests {
         assert_eq!(bundle_set.as_slice()[0].name(), "marker-cap");
     }
 
+    /// The SDK declares `effort` itself, for the model's provider and at the
+    /// configured default; no capability can take the name, and `/status`
+    /// shows the session's level. With no model there is no effort.
+    #[test]
+    fn the_sdk_declares_effort_for_the_models_provider() {
+        struct EffortCap;
+        impl Capability for EffortCap {
+            fn name(&self) -> &'static str {
+                "effort-cap"
+            }
+            fn live_settings(&self) -> Vec<LiveSetting> {
+                vec![LiveSetting::new(crate::EFFORT_SETTING, vec!["x"], "x")]
+            }
+        }
+        let registry = Arc::new(Registry::new());
+        capabilities_core::register_capability_in(&registry, |_| {
+            Arc::new(EffortCap) as Arc<dyn Capability>
+        });
+        let mut cfg = Config::default();
+        cfg.set_effort(model::Provider::Anthropic, "max");
+        let build = |model: Option<ModelRef>| {
+            build_agent(BuildAgentOptions {
+                model,
+                config: Some(cfg.clone()),
+                registry: Some(registry.clone()),
+                existing_capabilities: None,
+            })
+            .expect("valid bundle")
+        };
+
+        let bundle = build(Some("anthropic:test-model".parse().unwrap()));
+        let settings = bundle.live_settings();
+        assert_eq!(settings.len(), 1, "the capability's `effort` is ignored");
+        assert_eq!(settings[0].default, "max");
+        assert_eq!(
+            settings[0].key,
+            crate::effort_key(model::Provider::Anthropic)
+        );
+        assert_eq!(
+            bundle.set_session_setting("s", "effort", "HIGH"),
+            Ok("high")
+        );
+        assert_eq!(bundle.session_setting("s", "effort"), Some("high"));
+        assert_eq!(bundle.session_setting("other", "effort"), Some("max"));
+        assert_eq!(
+            bundle.status_rows(&bundle.session_context("s")),
+            vec![StatusRow::new("reasoning", "high")]
+        );
+
+        let unset = build(None);
+        assert!(unset.live_settings().iter().all(|s| s.default == "x"));
+        assert!(unset.set_session_setting("s", "effort", "high").is_err());
+    }
+
     fn plain_bundle(registry: Arc<Registry>) -> AgentBundle {
         build_agent(BuildAgentOptions {
             model: Some("openai:test-model".parse().unwrap()),
@@ -1372,7 +1456,7 @@ mod tests {
     #[tokio::test]
     async fn a_status_report_registers_no_session_state() {
         let bundle = plain_bundle(Arc::new(Registry::new()));
-        let _ = bundle.status_report().await;
+        let _ = bundle.status_report("").await;
         assert!(!bundle.session_states.contains(""));
     }
 

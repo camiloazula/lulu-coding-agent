@@ -3,6 +3,7 @@ use super::super::{
     merge_command_lists, oneshot, requested_permission_mode, AcpState, AgentOp, Client,
     ConnectionTo, Mode, Result, SessionId, SlashOutcome, StopReason,
 };
+use crate::settings::EffortRefusal;
 
 impl AcpState {
     /// Execute an advertised slash command headlessly (via `AgentOp::Slash`)
@@ -47,6 +48,16 @@ impl AcpState {
             return Ok(StopReason::EndTurn);
         }
 
+        if verb == "thinking" {
+            let conversation = self.conversation_for(sid);
+            let (text, changed) = self.thinking_command(&conversation, &arg).await;
+            self.emit_agent_text(cx, sid, text)?;
+            if changed {
+                self.announce_config_options(cx, sid, &conversation)?;
+            }
+            return Ok(StopReason::EndTurn);
+        }
+
         if verb == "session" {
             let (text, reset) = self.session_command(&arg).await;
             self.emit_agent_text(cx, sid, text)?;
@@ -69,7 +80,7 @@ impl AcpState {
         // empty, and its mode is back at the configured default.
         let conversation = self.conversation_for(sid);
         let clear = verb == "clear";
-        let order = clear.then(|| self.modes.order(&conversation));
+        let order = clear.then(|| self.session_settings.order(&conversation));
         let order_guard = match order {
             Some(order) => Some(order.lock_owned().await),
             None => None,
@@ -93,7 +104,7 @@ impl AcpState {
             Err(_) => return Err(Self::agent_gone()),
         };
         if clear {
-            self.modes.boundary(&conversation);
+            self.session_settings.boundary(&conversation);
             drop(order_guard);
             self.announce_mode(cx, sid, &conversation)?;
         }
@@ -174,7 +185,6 @@ impl AcpState {
             "model" => Some(self.model_command(arg).await),
             "tavily" => Some(self.format_web_search("Tavily", "web-search-tavily")),
             "telemetry" => Some(self.format_telemetry()),
-            "thinking" => Some(self.thinking_command(arg).await),
             _ => None,
         }
     }
@@ -360,10 +370,17 @@ impl AcpState {
         )
     }
 
-    pub(crate) async fn thinking_command(&self, arg: &str) -> String {
+    /// `/thinking [level]` for the thread whose conversation is
+    /// `conversation`: show its reasoning effort for the active provider, or
+    /// switch it for this session only (the next model request carries it,
+    /// mid-turn included). Returns the text and whether the effort changed.
+    pub(crate) async fn thinking_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let Some(model) = self.current_model() else {
-            return command_failure(
-                "Assign a model first with /model before setting a thinking effort.",
+            return (
+                command_failure(
+                    "Assign a model first with /model before setting a thinking effort.",
+                ),
+                false,
             );
         };
         // The selection already carries its provider; nothing to parse.
@@ -371,14 +388,14 @@ impl AcpState {
         let levels = providers::effort_level_names(provider);
         let value = arg.trim();
         if value.is_empty() {
-            return format!(
-                "{}\n\nAvailable levels: {}\n\nUse `/thinking <level>` or the ACP reasoning-effort selector to change this.",
+            let text = format!(
+                "{}\n\nAvailable levels: {}\n\nUse `/thinking <level>` or the ACP reasoning-effort selector to change it for this session.",
                 markdown_table(
                     &["Field", "Value"],
                     &[
                         vec![
                             "current".to_string(),
-                            capability_thinking::current_level(provider),
+                            self.session_effort(conversation, provider),
                         ],
                         vec!["provider".to_string(), provider.as_str().to_string()],
                     ]
@@ -389,17 +406,30 @@ impl AcpState {
                     .collect::<Vec<_>>()
                     .join(", ")
             );
+            return (text, false);
         }
-        if !levels.iter().any(|level| level.eq_ignore_ascii_case(value)) {
-            return command_failure(format!(
-                "Unknown thinking effort `{value}` for {}. Use one of: {}",
-                provider.as_str(),
-                levels.join(", ")
-            ));
-        }
-        match self.apply_thinking(provider, value).await {
-            Ok(canon) => format!("Thinking set to `{canon}`."),
-            Err(error) => command_failure(format!("Thinking change failed: {error}")),
+        // Validated by `apply_effort` against the provider it holds under the
+        // settings lock: a model switch in flight may change it.
+        match self.apply_effort(conversation, value).await {
+            Ok(level) => (format!("Thinking: `{level}` for this session."), true),
+            Err(EffortRefusal::NoModel) => (
+                command_failure(
+                    "Assign a model first with /model before setting a thinking effort.",
+                ),
+                false,
+            ),
+            Err(EffortRefusal::Unknown { provider, levels }) => (
+                command_failure(format!(
+                    "Unknown thinking effort `{value}` for {}. Use one of: {}",
+                    provider.as_str(),
+                    levels.join(", ")
+                )),
+                false,
+            ),
+            Err(EffortRefusal::Agent(error)) => (
+                command_failure(format!("Thinking unchanged: {error}")),
+                false,
+            ),
         }
     }
 }

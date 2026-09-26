@@ -91,6 +91,23 @@ fn capability_config_strings_are_isolated_by_key_with_a_caller_owned_default() {
     );
 }
 
+/// The default effort is one per provider, falls back to `low`, and stays
+/// where earlier configs saved it.
+#[test]
+fn effort_defaults_are_per_provider_and_read_existing_configs() {
+    let mut cfg = Config::default();
+    assert_eq!(cfg.effort(Provider::Anthropic), DEFAULT_EFFORT);
+    cfg.set_effort(Provider::OpenAi, "xhigh");
+    assert_eq!(cfg.effort(Provider::OpenAi), "xhigh");
+    assert_eq!(cfg.effort(Provider::Anthropic), DEFAULT_EFFORT);
+
+    let existing: Config = serde_yaml::from_str(
+        "capabilities:\n  thinking:\n    configurations:\n      anthropic: max\n",
+    )
+    .unwrap();
+    assert_eq!(existing.effort(Provider::Anthropic), "max");
+}
+
 #[test]
 fn capability_config_values_can_be_typed_and_reset() {
     let mut cfg = Config::default();

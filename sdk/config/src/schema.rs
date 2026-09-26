@@ -11,6 +11,7 @@ mod redacted_debug;
 mod telemetry;
 mod telemetry_compat;
 
+pub use access::DEFAULT_EFFORT;
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, SECRET_ENV_VARS};
 pub use provider::ProviderConfig;

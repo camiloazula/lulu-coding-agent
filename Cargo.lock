@@ -28,7 +28,6 @@ dependencies = [
  "capability-memory",
  "capability-permission",
  "capability-profile",
- "capability-thinking",
  "config",
  "futures",
  "model",
@@ -904,18 +903,6 @@ dependencies = [
  "tokio",
  "tool-macro",
  "tracing",
-]
-
-[[package]]
-name = "capability-thinking"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "capabilities-core",
- "config",
- "model",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -2827,7 +2814,6 @@ dependencies = [
  "capability-profile",
  "capability-redaction",
  "capability-skills",
- "capability-thinking",
  "capability-tool-search",
  "capability-vision",
  "capability-web-fetch",

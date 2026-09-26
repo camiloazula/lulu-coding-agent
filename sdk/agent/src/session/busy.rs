@@ -136,11 +136,11 @@ impl Agent {
                 // responsive instead of dropping the reply (M1).
                 let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
             }
-            AgentOp::StatusSnapshot { reply } => {
+            AgentOp::StatusSnapshot { session_id, reply } => {
                 // Read-only against the immutable live bundle, just like the
                 // command catalog. Keep `/status` responsive mid-turn without
                 // making the frontend rediscover capabilities.
-                let _ = reply.send(self.bundle.status_report().await);
+                let _ = reply.send(self.bundle.status_report(&session_id).await);
             }
             op @ (AgentOp::SetModel { .. } | AgentOp::ReloadConfig { .. }) => {
                 // Settings can be selected deliberately while a turn is still

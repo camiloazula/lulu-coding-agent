@@ -216,7 +216,13 @@ async fn status_snapshot_is_served_inline_while_busy() {
     let (reply, response) = tokio::sync::oneshot::channel();
 
     let disposition = agent
-        .handle_busy_op(AgentOp::StatusSnapshot { reply }, &discard_events())
+        .handle_busy_op(
+            AgentOp::StatusSnapshot {
+                session_id: String::new(),
+                reply,
+            },
+            &discard_events(),
+        )
         .await;
     let report = response.await.expect("status reply stays live");
 

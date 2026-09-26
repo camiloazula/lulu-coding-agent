@@ -141,7 +141,7 @@ impl Agent {
                 .map(|command| format!("/{} — {}", command.name, command.description))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            "status" => self.bundle.status_report().await.to_markdown(),
+            "status" => self.bundle.status_report(session_id).await.to_markdown(),
             _ => {
                 let ctx = self.bundle.detached_context(session_id, "");
                 return self.bundle.handle_slash(&verb, arg, &ctx).await;

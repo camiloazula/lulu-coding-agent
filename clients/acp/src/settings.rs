@@ -9,7 +9,6 @@ use super::{
 /// a hung session start.
 const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 use capability_permission::PermissionConfigExt;
-use capability_thinking::ThinkingConfigExt;
 use model::ModelRef;
 
 impl AcpState {
@@ -76,7 +75,7 @@ impl AcpState {
 
         if let Some(reference) = &model {
             let provider = reference.provider;
-            let current = capability_thinking::current_level(provider);
+            let current = self.session_effort(conversation, provider);
             let choices = providers::effort_level_names(provider)
                 .into_iter()
                 .map(|level| SessionConfigSelectOption::new(level, level))
@@ -188,9 +187,9 @@ impl AcpState {
     }
 
     /// Apply a `session/set_config_option` for the thread whose conversation
-    /// is `conversation`: its permission mode (a per-session live setting),
-    /// the model (via `SetModel`), the active provider's reasoning effort (a
-    /// live process-global knob) or the profile.
+    /// is `conversation`: its permission mode or reasoning effort (live
+    /// settings of that session; the effort is the active provider's), the
+    /// model (via `SetModel`) or the profile.
     pub(super) async fn set_config_option(
         &self,
         conversation: &str,
@@ -234,24 +233,21 @@ impl AcpState {
                     self.refresh_live_models().await;
                 }
             }
-            "effort" => {
-                let Some(current_model) = self.current_model() else {
+            "effort" => match self.apply_effort(conversation, &value).await {
+                Ok(_) => {}
+                Err(EffortRefusal::NoModel) => {
                     return Err(Error::invalid_params()
                         .data("assign a model before selecting reasoning effort"));
-                };
-                let provider = current_model.provider;
-                let valid = providers::effort_level_names(provider);
-                if !valid.iter().any(|level| level.eq_ignore_ascii_case(&value)) {
+                }
+                Err(EffortRefusal::Unknown { provider, levels }) => {
                     return Err(Error::invalid_params().data(format!(
                         "unknown reasoning effort `{value}` for {}; use one of: {}",
                         provider.as_str(),
-                        valid.join(", ")
+                        levels.join(", ")
                     )));
                 }
-                self.apply_thinking(provider, &value)
-                    .await
-                    .map_err(util::internal_error)?;
-            }
+                Err(EffortRefusal::Agent(error)) => return Err(util::internal_error(error)),
+            },
             _ => {
                 return Err(Error::invalid_params().data(format!("unknown config option `{id}`")));
             }
@@ -325,7 +321,7 @@ impl AcpState {
     /// The permission mode `conversation` runs in: the one it chose this
     /// session, else the configured default.
     pub(super) fn session_mode(&self, conversation: &str) -> Mode {
-        self.modes
+        self.session_settings
             .get(conversation)
             .unwrap_or_else(|| self.current_config().default_permission_mode())
     }
@@ -345,6 +341,17 @@ impl AcpState {
             sid,
             SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(mode.as_str())),
         )?;
+        self.announce_config_options(cx, sid, conversation)
+    }
+
+    /// Tell the editor thread `sid` its config options changed from a
+    /// command, so its pickers (the effort selector among them) follow.
+    pub(super) fn announce_config_options(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        conversation: &str,
+    ) -> Result<()> {
         self.chunk(
             cx,
             sid,
@@ -358,16 +365,16 @@ impl AcpState {
     /// agent op and waits for its reply. On success the conversation is back
     /// at the configured default; every other conversation keeps its mode,
     /// as the agent's sessions do. No mode change for `conversation` can
-    /// cross it (see [`crate::modes`]).
+    /// cross it (see [`crate::session_settings`]).
     pub(super) async fn session_boundary(
         &self,
         conversation: &str,
         boundary: impl std::future::Future<Output = std::result::Result<(), String>>,
     ) -> std::result::Result<(), String> {
-        let order = self.modes.order(conversation);
+        let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
         boundary.await?;
-        self.modes.boundary(conversation);
+        self.session_settings.boundary(conversation);
         Ok(())
     }
 
@@ -379,9 +386,9 @@ impl AcpState {
         conversation: &str,
         mode: Mode,
     ) -> std::result::Result<(), String> {
-        let order = self.modes.order(conversation);
+        let order = self.session_settings.order(conversation);
         let _order = order.lock().await;
-        self.modes.issue(conversation);
+        self.session_settings.issue(conversation);
         let (reply, answer) = oneshot::channel();
         let answer = match self
             .op_tx
@@ -399,7 +406,7 @@ impl AcpState {
                 .and_then(|answer| answer),
             Err(_) => Err("agent channel closed".to_string()),
         };
-        self.modes.answered(
+        self.session_settings.answered(
             conversation,
             answer.as_deref().ok().map(Mode::from_config_str),
         );
@@ -424,28 +431,58 @@ impl AcpState {
             .map_err(|_| "agent dropped the reply".to_string())?
     }
 
-    pub(super) async fn apply_thinking(
+    /// The reasoning effort `conversation` runs at for `provider`: the one it
+    /// chose this session, else the configured default.
+    pub(super) fn session_effort(&self, conversation: &str, provider: Provider) -> String {
+        self.session_settings
+            .effort(conversation, provider)
+            .unwrap_or_else(|| {
+                agent::effort_setting(&self.current_config(), provider)
+                    .default
+                    .to_string()
+            })
+    }
+
+    /// Switch `conversation`'s reasoning effort for the active model's
+    /// provider. The agent applies it at once, mid-turn included (the next
+    /// model request carries it), to that session only. Nothing is written
+    /// to the config. Returns the level's canonical spelling, or why it was
+    /// refused.
+    ///
+    /// Holds `settings` throughout: the valid levels and the provider the
+    /// agent files the level under both follow the model, so a switch in
+    /// flight lands first. Model changes take `settings` only after the
+    /// prompt lock, so this waits for a rebuild, never for a turn.
+    pub(super) async fn apply_effort(
         &self,
-        provider: Provider,
-        value: &str,
-    ) -> std::result::Result<String, String> {
+        conversation: &str,
+        level: &str,
+    ) -> std::result::Result<String, EffortRefusal> {
         let _settings = self.settings.lock().await;
-        let previous = capability_thinking::current_level(provider);
-        let canonical = value.to_ascii_lowercase();
-        let mut runtime = self.current_config();
-        runtime.set_thinking_effort(provider.as_str(), &canonical);
-        if let Err(error) = self.reload_runtime_config(runtime.clone()).await {
-            capability_thinking::set_level(provider, &previous);
-            return Err(error);
+        let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
+        let levels = providers::effort_level_names(provider);
+        if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
+            return Err(EffortRefusal::Unknown { provider, levels });
         }
-        if let Ok(mut cfg) = self.config.lock() {
-            *cfg = runtime;
-        }
-        capability_thinking::set_level(provider, &canonical);
-        self.persist_global_config(|cfg| {
-            cfg.set_thinking_effort(provider.as_str(), &canonical);
-        });
-        Ok(canonical)
+        let order = self.session_settings.order(conversation);
+        let _order = order.lock().await;
+        let (reply, answer) = oneshot::channel();
+        self.op_tx
+            .send(AgentOp::SetSessionSetting {
+                session_id: conversation.to_string(),
+                name: agent::EFFORT_SETTING.to_string(),
+                value: level.to_string(),
+                reply,
+            })
+            .await
+            .map_err(|_| EffortRefusal::Agent("agent channel closed".to_string()))?;
+        let level = answer
+            .await
+            .map_err(|_| EffortRefusal::Agent("agent dropped the reply".to_string()))?
+            .map_err(EffortRefusal::Agent)?;
+        self.session_settings
+            .effort_answered(conversation, provider, &level);
+        Ok(level)
     }
 
     fn persist_global_config(&self, f: impl FnOnce(&mut Config)) {
@@ -460,4 +497,18 @@ impl AcpState {
             }
         }
     }
+}
+
+/// Why [`AcpState::apply_effort`] left the effort unchanged.
+#[derive(Debug)]
+pub(super) enum EffortRefusal {
+    /// No model is assigned, so no provider's levels apply.
+    NoModel,
+    /// `provider` does not accept the level; `levels` are the ones it does.
+    Unknown {
+        provider: Provider,
+        levels: Vec<&'static str>,
+    },
+    /// The agent is gone or rejected the level.
+    Agent(String),
 }

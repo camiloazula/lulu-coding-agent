@@ -31,7 +31,6 @@ pub(crate) const REGISTRATION_ORDER: &[&str] = &[
     "code",
     "permission",
     "profile",
-    "thinking",
     "compaction",
     "redaction",
     "workspace-context",
@@ -82,7 +81,6 @@ fn capability_factories(
         Box::new(|_cfg| capability_code::register()),
         Box::new(|_cfg| capability_permission::register()),
         Box::new(|_cfg| capability_profile::register()),
-        Box::new(|_cfg| capability_thinking::register()),
         Box::new(|_cfg| capability_compaction::register()),
         // Before grounding: see the module docs.
         Box::new(|_cfg| capability_redaction::register()),

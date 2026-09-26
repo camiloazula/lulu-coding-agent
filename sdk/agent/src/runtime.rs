@@ -21,7 +21,7 @@
 use std::{marker::PhantomData, sync::Arc};
 use tokio::sync::mpsc;
 
-use capabilities_core::{Capability, CapabilityContext, ToolIdentity};
+use capabilities_core::{Capability, CapabilityContext, LiveSetting, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Model, Tool, Usage};
 use thiserror::Error;
 
@@ -153,6 +153,7 @@ pub struct RunnerBuilder<D, O> {
     tools: Vec<Tool<D>>,
     capabilities: Vec<Arc<dyn Capability>>,
     capability_adapter: Option<CapabilityAdapter<D>>,
+    effort: Option<LiveSetting>,
     max_iterations: u32,
     max_repair_attempts: u32,
     finish_tool_name: &'static str,
@@ -416,6 +417,10 @@ pub struct Runner<D, O> {
     /// Present only when capabilities were installed through the typed
     /// `RunnerBuilder<CapabilityContext, _>` API.
     capability_adapter: Option<CapabilityAdapter<D>>,
+    /// The reasoning-effort setting for this runner's model (see
+    /// [`crate::effort`]): each request carries the level its session holds,
+    /// read when the request is built. `None` sends no effort.
+    effort: Option<LiveSetting>,
     max_iterations: u32,
     /// Structured-output repair budget. `0` (the default) preserves the
     /// legacy abort-on-first-invalid-output behavior; `> 0` lets a weak model

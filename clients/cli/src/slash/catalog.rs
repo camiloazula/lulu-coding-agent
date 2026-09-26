@@ -234,8 +234,8 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
     },
     BuiltinCommand {
         name: "thinking",
-        desc: "Set thinking level",
-        usage: "reasoning level",
+        desc: "Show / set this session's reasoning effort",
+        usage: "reasoning level [--save]",
         aliases: &[],
         handler: BuiltinHandler::Thinking,
     },

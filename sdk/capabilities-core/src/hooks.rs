@@ -31,11 +31,6 @@ pub struct RequestEdit<'a> {
     /// The tool schemas advertised for this request (a working copy). Filter to
     /// hide tools for this step.
     pub tool_defs: &'a mut Vec<ToolDef>,
-    /// The provider-native reasoning-effort value for this request. `None` =
-    /// send no effort param (off). Owned by the `thinking` capability, which
-    /// sets it in `before_request`; the run loop forwards it onto the
-    /// `CompletionRequest`.
-    pub thinking: &'a mut Option<String>,
 }
 
 /// Header opening the per-request context appended to the last user message.

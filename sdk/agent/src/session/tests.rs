@@ -692,7 +692,13 @@ async fn status_snapshot_op_reads_the_live_bundle_workspace_and_model() {
     let (op_tx, _event_rx, _agent_task) = agent.start();
     let (reply, response) = tokio::sync::oneshot::channel();
 
-    op_tx.send(AgentOp::StatusSnapshot { reply }).await.unwrap();
+    op_tx
+        .send(AgentOp::StatusSnapshot {
+            session_id: String::new(),
+            reply,
+        })
+        .await
+        .unwrap();
     let report = response.await.unwrap();
 
     let row = |field: &str| {
@@ -744,7 +750,7 @@ impl capabilities_core::Capability for StatusRowCap {
 #[tokio::test]
 async fn status_snapshot_includes_capability_rows_from_the_bundle() {
     let agent = test_agent_with_capability(Arc::new(StatusRowCap));
-    let report = agent.bundle.status_report().await;
+    let report = agent.bundle.status_report("").await;
 
     assert_eq!(
         report.capabilities,

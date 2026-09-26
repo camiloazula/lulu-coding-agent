@@ -14,8 +14,15 @@ use tokio::sync::{mpsc, Notify};
 
 use super::*;
 
-/// A model that replays one scripted turn per request.
-struct ScriptedTurns(Mutex<VecDeque<Vec<StreamEvent>>>);
+/// The reasoning effort each request carried, in order.
+type SeenEfforts = Arc<Mutex<Vec<Option<String>>>>;
+
+/// A model that replays one scripted turn per request and records the
+/// effort each request carried.
+struct ScriptedTurns {
+    turns: Mutex<VecDeque<Vec<StreamEvent>>>,
+    efforts: SeenEfforts,
+}
 
 #[async_trait::async_trait]
 impl model::Model for ScriptedTurns {
@@ -39,9 +46,13 @@ impl model::Model for ScriptedTurns {
         ))
     }
 
-    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
+        self.efforts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(req.thinking);
         let frames = self
-            .0
+            .turns
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pop_front()
@@ -106,6 +117,21 @@ fn start_in(
     turns: Vec<Vec<StreamEvent>>,
     release: Option<Arc<Notify>>,
 ) -> Started {
+    start_recording(default_mode, turns, release).0
+}
+
+/// [`start_in`], also returning the effort each model request carries. The
+/// agent's model is an `OpenAI` one at the default effort (`low`).
+fn start_recording(
+    default_mode: &str,
+    turns: Vec<Vec<StreamEvent>>,
+    release: Option<Arc<Notify>>,
+) -> (Started, SeenEfforts) {
+    let efforts = SeenEfforts::default();
+    let model = ScriptedTurns {
+        turns: Mutex::new(turns.into()),
+        efforts: efforts.clone(),
+    };
     let save = SaveTool {
         runs: Arc::new(AtomicUsize::new(0)),
         release,
@@ -130,12 +156,16 @@ fn start_in(
     );
     let runner = Arc::new(
         crate::Runner::<crate::CapabilityContext, String>::builder()
-            .model_arc(Arc::new(ScriptedTurns(Mutex::new(turns.into()))))
+            .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(tool)
             .capabilities(vec![
                 permission_in(default_mode) as Arc<dyn capabilities_core::Capability>
             ])
+            .effort(crate::effort_setting(
+                &config::Config::default(),
+                Provider::OpenAi,
+            ))
             .build()
             .expect("test agent has a model"),
     );
@@ -148,7 +178,7 @@ fn start_in(
     )
     .expect("a valid bundle");
     let (op_tx, event_rx, task) = Agent::new(bundle).start();
-    (op_tx, event_rx, task, runs)
+    ((op_tx, event_rx, task, runs), efforts)
 }
 
 /// The real permission capability, configured with `default_mode` as the
@@ -162,17 +192,29 @@ fn permission_in(default_mode: &str) -> Arc<PermissionCapability> {
 }
 
 async fn set_mode(op_tx: &mpsc::Sender<AgentOp>, session_id: &str, mode: &str) {
+    assert_eq!(
+        set_setting(op_tx, session_id, "mode", mode).await,
+        Ok(mode.to_string())
+    );
+}
+
+async fn set_setting(
+    op_tx: &mpsc::Sender<AgentOp>,
+    session_id: &str,
+    name: &str,
+    value: &str,
+) -> Result<String, String> {
     let (reply, answer) = tokio::sync::oneshot::channel();
     op_tx
         .send(AgentOp::SetSessionSetting {
             session_id: session_id.to_string(),
-            name: "mode".to_string(),
-            value: mode.to_string(),
+            name: name.to_string(),
+            value: value.to_string(),
             reply,
         })
         .await
         .unwrap();
-    assert_eq!(answer.await.unwrap(), Ok(mode.to_string()));
+    answer.await.unwrap()
 }
 
 async fn chat(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
@@ -482,5 +524,148 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
     assert!(answer.await.unwrap().is_ok());
     assert_eq!(mode_of("session-c"), capability_permission::Mode::Bypass);
     assert_eq!(mode_of("session-a"), capability_permission::Mode::Default);
+    stop(task).await;
+}
+
+/// The efforts `seen` so far.
+fn efforts(seen: &SeenEfforts) -> Vec<Option<String>> {
+    seen.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Roadmap PR 9: two sessions of one agent keep their own reasoning effort,
+/// each request carries its session's level, `off` sends none, and a level
+/// the model's provider does not accept is rejected.
+#[tokio::test]
+async fn two_sessions_in_one_agent_keep_their_own_effort() {
+    let ((op_tx, mut event_rx, task, _runs), seen) =
+        start_recording("default", vec![text("a"), text("b"), text("b again")], None);
+    assert_eq!(
+        set_setting(&op_tx, "session-a", "effort", "HIGH").await,
+        Ok("high".to_string())
+    );
+    assert!(
+        set_setting(&op_tx, "session-b", "effort", "max")
+            .await
+            .is_err_and(|reason| reason.contains("xhigh")),
+        "`max` is Anthropic's; the reason lists OpenAI's levels"
+    );
+
+    chat(&op_tx, "session-a").await;
+    until(&mut event_rx, is_idle).await;
+    chat(&op_tx, "session-b").await;
+    until(&mut event_rx, is_idle).await;
+    set_setting(&op_tx, "session-b", "effort", "off")
+        .await
+        .unwrap();
+    chat(&op_tx, "session-b").await;
+    until(&mut event_rx, is_idle).await;
+
+    assert_eq!(
+        efforts(&seen),
+        vec![Some("high".to_string()), Some("low".to_string()), None],
+        "a's own level, b's default, then b's `off`"
+    );
+    stop(task).await;
+}
+
+/// The `reasoning` row of `session_id`'s `/status` snapshot.
+async fn status_reasoning(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) -> String {
+    let (reply, report) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::StatusSnapshot {
+            session_id: session_id.to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    report
+        .await
+        .unwrap()
+        .capabilities
+        .into_iter()
+        .find(|row| row.field == "reasoning")
+        .map(|row| row.value)
+        .expect("a model with a provider has a reasoning row")
+}
+
+/// Roadmap PR 9: `/status` shows the session's own reasoning effort, not the
+/// configured default: the TUI's snapshot and the headless `/status` slash
+/// ACP runs both read the session they name.
+#[tokio::test]
+async fn status_shows_the_sessions_own_effort() {
+    let ((op_tx, _event_rx, task, _runs), _seen) = start_recording("default", vec![], None);
+    assert_eq!(
+        set_setting(&op_tx, "session-a", "effort", "high").await,
+        Ok("high".to_string())
+    );
+
+    assert_eq!(status_reasoning(&op_tx, "session-a").await, "high");
+    assert_eq!(status_reasoning(&op_tx, "session-b").await, "low");
+    assert_eq!(status_reasoning(&op_tx, "").await, "low");
+
+    let slash_status = |session_id: &str| {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let op = AgentOp::Slash {
+            session_id: session_id.to_string(),
+            verb: "status".to_string(),
+            arg: String::new(),
+            reply,
+        };
+        let op_tx = op_tx.clone();
+        async move {
+            op_tx.send(op).await.unwrap();
+            match answer.await.unwrap() {
+                Ok(capabilities_core::SlashOutcome::SysMsg(text)) => text,
+                other => panic!("`/status` answers with a message, got {other:?}"),
+            }
+        }
+    };
+    assert!(slash_status("session-a")
+        .await
+        .contains("| reasoning | high |"));
+    assert!(slash_status("session-b")
+        .await
+        .contains("| reasoning | low |"));
+    stop(task).await;
+}
+
+/// Roadmap PR 9: a running turn switched to a new effort sends it on its
+/// very next model request. The first request's write is held open while
+/// the level changes; the request after it carries the new level.
+#[tokio::test]
+async fn a_running_turn_switched_to_a_new_effort_sends_it_on_its_next_request() {
+    let release = Arc::new(Notify::new());
+    let ((op_tx, mut event_rx, task, runs), seen) = start_recording(
+        "bypass",
+        vec![write_call("c1"), text("done")],
+        Some(release.clone()),
+    );
+    chat(&op_tx, "s-1").await;
+    until(
+        &mut event_rx,
+        |event| matches!(event, AgentEvent::ToolStart { call_id, .. } if call_id == "c1"),
+    )
+    .await;
+    assert_eq!(
+        set_setting(&op_tx, "s-1", "effort", "xhigh").await,
+        Ok("xhigh".to_string())
+    );
+    let (changed, _) = until(&mut event_rx, |event| {
+        matches!(event, AgentEvent::SessionSettingChanged { .. })
+    })
+    .await;
+    assert!(matches!(
+        changed,
+        AgentEvent::SessionSettingChanged { session_id, name, value }
+            if session_id == "s-1" && name == "effort" && value == "xhigh"
+    ));
+    release.notify_one();
+    until(&mut event_rx, is_idle).await;
+
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        efforts(&seen),
+        vec![Some("low".to_string()), Some("xhigh".to_string())]
+    );
     stop(task).await;
 }

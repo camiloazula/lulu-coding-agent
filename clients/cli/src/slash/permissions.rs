@@ -9,11 +9,25 @@ use crate::panels::{self, ActivePanel, CommandResultTone};
 
 use super::command_output;
 
-pub(crate) fn thinking(app: &mut App, arg: &str) {
-    // Effort is per-provider, and the selection carries its provider, so this is
-    // the one check needed: no selection means there is nothing to configure.
-    // (It used to also guard against a model id whose provider would not parse —
-    // a state `ModelRef` cannot represent.)
+/// The flag that also makes the chosen mode or effort the configured default.
+pub(crate) const SAVE_FLAG: &str = "--save";
+
+/// `arg`'s words without [`SAVE_FLAG`], and whether it was given.
+fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
+    let (flags, words): (Vec<&str>, Vec<&str>) = arg
+        .split_whitespace()
+        .partition(|word| word.eq_ignore_ascii_case(SAVE_FLAG));
+    (words, !flags.is_empty())
+}
+
+/// `/thinking`: open the picker. `/thinking <level>` switches the current
+/// session's reasoning effort for the selected provider, applied by the
+/// agent at once (the next model request carries it, mid-turn included) and
+/// never written to the config. `--save` also makes it the configured
+/// default; `/thinking --save` alone saves the current one.
+pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
+    // Effort is per provider, and the selection carries its provider: no
+    // selection means there is nothing to configure.
     let Some(provider) = app.settings.model.as_ref().map(|model| model.provider) else {
         command_output(
             app,
@@ -25,72 +39,115 @@ pub(crate) fn thinking(app: &mut App, arg: &str) {
         return;
     };
     let levels: Vec<&'static str> = providers::effort_level_names(provider);
-
-    if arg.is_empty() {
+    let (words, save) = split_save_flag(arg);
+    if words.is_empty() && !save {
         let current = app.thinking_level();
         app.panel = ActivePanel::Thinking(panels::ThinkingPanel::new(levels, &current));
         return;
     }
-    if let Some(label) = app.config_change_blocker() {
-        command_output(
-            app,
-            "thinking",
-            Some(arg),
-            CommandResultTone::Warning,
-            format!("Still waiting for {label}; cannot change thinking yet."),
-        );
+    // Checked before validating: while a rebuild is pending, `levels` may be
+    // the outgoing provider's, not the one the agent will check against.
+    if effort_change_blocked(app, arg) {
         return;
     }
-    // Thinking is a capability: applied live (no agent round-trip / rebuild) by
-    // setting the active provider's level + persisting it; the next request picks
-    // it up. Validate against THIS provider's levels so e.g. `max` is rejected on
+    let current = app.thinking_level();
+    let requested = match words.as_slice() {
+        [] => Some(current.as_str()),
+        [word] => Some(*word),
+        _ => None,
+    };
+    // Validate against THIS provider's levels, so `max` is rejected on
     // OpenAI rather than silently clamped.
-    if levels.iter().any(|l| l.eq_ignore_ascii_case(arg)) {
-        // Don't switch effort mid-turn: an in-flight turn re-sends signed
-        // `Part::Thinking` blocks every iteration, and dropping thinking under
-        // them 400s the request.
-        if app.turn.is_streaming {
-            command_output(
-                app,
-                "thinking",
-                Some(arg),
-                CommandResultTone::Warning,
-                "Finish or cancel the current turn before changing thinking.".to_string(),
-            );
-            return;
-        }
-        let msg = app.apply_thinking_level(arg);
-        command_output(app, "thinking", Some(arg), CommandResultTone::Success, msg);
-    } else {
+    let level =
+        requested.and_then(|requested| levels.iter().find(|l| l.eq_ignore_ascii_case(requested)));
+    let Some(&level) = level else {
         command_output(
             app,
             "thinking",
             Some(arg),
             CommandResultTone::Error,
             format!(
-                "Unknown thinking effort '{arg}' for {}. Use one of: {}",
+                "Unknown thinking effort '{arg}' for {}. Use one of: {} \
+                 (add {SAVE_FLAG} to make it the default)",
                 provider.as_str(),
                 levels.join(", ")
             ),
         );
-    }
+        return;
+    };
+    set_thinking(app, op_tx, level, save).await;
 }
 
-/// The flag that also makes the chosen mode the configured default.
-pub(crate) const SAVE_FLAG: &str = "--save";
+/// Switch the current session's effort to `level` and, with `save`, make it
+/// the configured default for the selected provider. Shared by `/thinking`
+/// and the picker, so both read the same in the transcript.
+pub(crate) async fn set_thinking(
+    app: &mut App,
+    op_tx: &mpsc::Sender<AgentOp>,
+    level: &str,
+    save: bool,
+) {
+    let Some(provider) = app.settings.model.as_ref().map(|model| model.provider) else {
+        return;
+    };
+    if effort_change_blocked(app, level) {
+        return;
+    }
+    if !app.request_effort(op_tx, level).await {
+        command_output(
+            app,
+            "thinking",
+            Some(level),
+            CommandResultTone::Error,
+            "The agent is not running; the thinking effort is unchanged.".to_string(),
+        );
+        return;
+    }
+    let message = if save {
+        app.save_effort(op_tx, provider, level).await;
+        format!(
+            "Thinking: {level} (saved as the {} default)",
+            provider.as_str()
+        )
+    } else {
+        format!("Thinking: {level} for this session")
+    };
+    command_output(
+        app,
+        "thinking",
+        Some(level),
+        CommandResultTone::Success,
+        message,
+    );
+}
+
+/// Whether an effort change must wait for a rebuild in flight, saying so in
+/// the transcript. The valid levels and the `effort.<provider>` slot the agent
+/// stores a level under both follow the provider it is rebuilding for, which
+/// the TUI learns only from the reply; checking against the outgoing one
+/// could report success for a level the agent then rejects, or file an
+/// accepted one under the wrong provider. A turn never blocks it: only a
+/// model, config, profile or MCP rebuild does, so mid-turn changes still apply.
+fn effort_change_blocked(app: &mut App, arg: &str) -> bool {
+    let Some(label) = app.config_change_blocker() else {
+        return false;
+    };
+    command_output(
+        app,
+        "thinking",
+        Some(arg),
+        CommandResultTone::Warning,
+        format!("Still waiting for {label}; the thinking effort is unchanged."),
+    );
+    true
+}
 
 /// `/permissions`: open the picker. `/permissions <mode>|cycle` switches the
 /// current session only, applied by the agent at once (mid-turn included)
 /// and never written to the config. `--save` also makes the mode the
 /// configured default; `/permissions --save` alone saves the current one.
 pub(crate) async fn permissions(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
-    let save = arg
-        .split_whitespace()
-        .any(|word| word.eq_ignore_ascii_case(SAVE_FLAG));
-    let words: Vec<&str> = arg
-        .split_whitespace()
-        .filter(|word| !word.eq_ignore_ascii_case(SAVE_FLAG))
-        .collect();
+    let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
         app.panel = ActivePanel::Permissions(panels::PermissionsPanel::new(
             app.permission_mode().as_str(),

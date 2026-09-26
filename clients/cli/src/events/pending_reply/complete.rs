@@ -65,7 +65,6 @@ pub(crate) async fn handle_pending_reply(
             commit,
             result,
         } => {
-            let failed = !matches!(&result, Ok(Ok(_)));
             handle_command_result(
                 app,
                 resolution,
@@ -77,7 +76,6 @@ pub(crate) async fn handle_pending_reply(
                     if let Some(commit) = commit {
                         app.settings.config = Arc::new(commit.runtime);
                         app.settings.global_config = Arc::new(commit.global);
-                        app.resync_from_config();
                     }
                     if resolved.is_some() && resolved != app.settings.model {
                         app.settings.model = resolved;
@@ -85,15 +83,8 @@ pub(crate) async fn handle_pending_reply(
                     success_message.unwrap_or_default()
                 },
             );
-            if failed {
-                // Bundle construction may have touched process-live capability
-                // knobs before returning an error. Restore them from the App's
-                // still-authoritative config snapshot.
-                app.resync_from_config();
-            }
         }
         PendingReplyPayload::ProfileChange { profile, result } => {
-            let failed = !matches!(&result, Ok(Ok(_)));
             handle_command_result(
                 app,
                 resolution,
@@ -108,15 +99,11 @@ pub(crate) async fn handle_pending_reply(
                     app.apply_profile(&profile)
                 },
             );
-            if failed {
-                app.resync_from_config();
-            }
         }
         PendingReplyPayload::McpApplied {
             server_count,
             result,
         } => {
-            let failed = !matches!(&result, Ok(Ok(_)));
             handle_command_result(
                 app,
                 resolution,
@@ -131,9 +118,6 @@ pub(crate) async fn handle_pending_reply(
                     format!("MCP reloaded: {server_count} server(s).")
                 },
             );
-            if failed {
-                app.resync_from_config();
-            }
         }
         PendingReplyPayload::SessionLoad {
             session_id,

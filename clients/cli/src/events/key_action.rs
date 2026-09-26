@@ -197,11 +197,12 @@ async fn dispatch_panel_action(
             // user stays on the list and the active marker moves to the new row.
             pending_reply::start_model_change(app, op_tx, pending_tx, model).await;
         }
-        PanelAction::SetThinking(level) => {
-            // Picking a level in the panel IS `/thinking <level>`: one code
-            // path, so the guards and the transcript row are identical.
+        PanelAction::SetThinking { level, save } => {
+            // Picking a level in the panel IS `/thinking <level> [--save]`:
+            // one code path, so the guards and the transcript row are
+            // identical.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::thinking(app, &level);
+            crate::slash::permissions::set_thinking(app, op_tx, &level, save).await;
         }
         PanelAction::SetPermissionMode { mode, save } => {
             // Picking a mode in the panel IS `/permissions <mode> [--save]`.
@@ -491,8 +492,9 @@ mod tests {
     #[tokio::test]
     async fn selecting_a_thinking_level_renders_like_the_typed_command() {
         let mut app = app();
+        app.session_id = Some("s-1".to_string());
         app.panel = ActivePanel::Thinking(ThinkingPanel::new(vec!["low", "high"], "low"));
-        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
@@ -501,25 +503,71 @@ mod tests {
             &op_tx,
             &local_tx,
             &pending_tx,
-            PanelAction::SetThinking("high".to_string()),
+            PanelAction::SetThinking {
+                level: "high".to_string(),
+                save: false,
+            },
         )
         .await;
 
         assert!(!app.panel.is_open());
-        // The live level is a process-wide static shared by every test in this
-        // binary, and both the message and the persisted value are read back
-        // from it, so only the row's identity and its typed value are
-        // deterministic here.
+        // The session's effort goes to the agent; the config is untouched.
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
+                if session_id == "s-1" && name == "effort" && value == "high"
+        ));
+        assert!(op_rx.try_recv().is_err(), "no config reload");
+        assert_eq!(
+            app.settings.global_config.effort(model::Provider::OpenAi),
+            config::DEFAULT_EFFORT
+        );
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
             [TurnBlock::ToolCall {
                 name,
                 args,
                 status: ToolStatus::Done,
-                result: Some(_),
+                result: Some(result),
                 ..
             }] if name == "thinking" && args["value"] == "high"
+                && result.contains("Thinking: high for this session")
         ));
+    }
+
+    /// `s` in the thinking picker is the explicit save: the session
+    /// switches, the provider's default is written, and the agent is handed
+    /// that config.
+    #[tokio::test]
+    async fn saving_a_thinking_level_from_the_picker_writes_the_default() {
+        let mut app = app();
+        app.session_id = Some("s-1".to_string());
+        let mut panel = ThinkingPanel::new(vec!["low", "high"], "low");
+        let mut cfg = app.settings.config.clone();
+        let down = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Down);
+        let save = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('s'));
+        let _ = panel.handle_key(down, &mut cfg);
+        let action = panel.handle_key(save, &mut cfg);
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, action).await;
+
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::SetSessionSetting { name, value, .. })
+                if name == "effort" && value == "high"
+        ));
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::RefreshConfig { cfg, .. })
+                if cfg.effort(model::Provider::OpenAi) == "high"
+        ));
+        assert_eq!(
+            app.settings.global_config.effort(model::Provider::OpenAi),
+            "high"
+        );
     }
 
     #[tokio::test]

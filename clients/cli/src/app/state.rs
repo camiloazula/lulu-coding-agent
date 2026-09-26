@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use capability_thinking::ThinkingConfigExt;
-
 use crate::app::{App, PendingAgentReply, PendingAgentReplyKind, PendingReplyResolution};
 use crate::turn::TurnBlock;
 
@@ -19,6 +17,7 @@ use crate::turn::TurnBlock;
 /// terminals' native scrollback retention anyway.
 const TRANSCRIPT_CELL_CAP: usize = 10_000;
 
+mod effort;
 mod input;
 mod permission;
 mod session;
@@ -119,17 +118,6 @@ impl App {
             }
             _ => PendingReplyResolution::Stale,
         }
-    }
-
-    /// Current thinking label for the active provider, derived from live
-    /// capability state at the read site. `n/a` when the configured id carries
-    /// no recognised provider — there is no per-provider level to report, and
-    /// naming one would misreport which levels are in force.
-    pub(crate) fn thinking_level(&self) -> String {
-        self.settings.model.as_ref().map_or_else(
-            || "n/a".to_string(),
-            |model| capability_thinking::current_level(model.provider),
-        )
     }
 
     /// The selection rendered for display — `none` when nothing is selected.
@@ -252,44 +240,6 @@ impl App {
         self.persist_config("model selection", move |c| c.model = Some(resolved.clone()));
     }
 
-    /// Persist the thinking level to `~/.lulu/config.yaml` (the `thinking`
-    /// capability's config slot). The write-back so the `/thinking` command +
-    /// picker survive a restart; the live value is set via
-    /// `capability_thinking::set_level` in [`Self::apply_thinking_level`].
-    pub(crate) fn persist_thinking(&mut self, provider: &str, level: &str) {
-        let (provider, level) = (provider.to_string(), level.to_string());
-        self.persist_config("thinking level", |c| {
-            c.set_thinking_effort(&provider, &level);
-        });
-    }
-
-    /// Apply a thinking level for the ACTIVE model's provider: set the live
-    /// capability state and persist it.
-    /// Effort differs per provider, so this targets the selection's provider.
-    /// No agent round-trip — the capability reads the level at request time.
-    ///
-    /// Persists and mirrors the capability's *canonical* spelling (not the raw
-    /// arg), so mixed-case `/thinking HIGH` doesn't diverge config/status from
-    /// the live level. Returns the user-facing confirmation, which notes when
-    /// the thinking capability is disabled (saved but inert until re-enabled).
-    pub(crate) fn apply_thinking_level(&mut self, level: &str) -> String {
-        let Some(provider) = self.settings.model.as_ref().map(|m| m.provider) else {
-            return "Cannot set thinking: no model selected. Pick one with /model first."
-                .to_string();
-        };
-        capability_thinking::set_level(provider, level);
-        let canon = capability_thinking::current_level(provider);
-        self.persist_thinking(provider.as_str(), &canon);
-        if self.settings.config.capability_enabled("thinking") {
-            format!("Thinking set to: {canon}")
-        } else {
-            format!(
-                "Thinking saved: {canon} (the thinking capability is disabled — \
-                 enable it in /capabilities for this to take effect)"
-            )
-        }
-    }
-
     /// Apply and persist the active agent convention profile. Profile affects
     /// project instruction discovery and skill roots, so callers should refresh
     /// the agent bundle after this succeeds.
@@ -308,21 +258,6 @@ impl App {
             capability_profile::set_config_profile(cfg, profile);
         });
         capability_profile::format_status(profile)
-    }
-
-    /// Refresh live capability state after the active `config` Arc was swapped
-    /// (external-editor reload, etc.).
-    /// `model_name` is resynced separately from the agent's reload reply
-    /// because the agent may resolve a different concrete model than the bare
-    /// `config.model` string.
-    pub(crate) fn resync_from_config(&mut self) {
-        // Re-seed each provider's live thinking level from the reloaded config.
-        for provider in config::Provider::ALL {
-            capability_thinking::set_level(
-                provider,
-                &self.settings.config.thinking_effort(provider.as_str()),
-            );
-        }
     }
 
     /// Mark a turn as actively streaming and reset the per-turn counters.

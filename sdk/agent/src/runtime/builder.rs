@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use std::{marker::PhantomData, sync::Arc};
 
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, LiveSetting};
 use model::{Model, Tool};
 
 use super::{
@@ -22,6 +22,7 @@ impl<
             tools: Vec::new(),
             capabilities: Vec::new(),
             capability_adapter: None,
+            effort: None,
             max_iterations: DEFAULT_MAX_ITERATIONS,
             max_repair_attempts: 0,
             finish_tool_name: "_return_output",
@@ -46,6 +47,13 @@ impl<
 
     pub fn tool(mut self, t: Tool<D>) -> Self {
         self.tools.push(t);
+        self
+    }
+
+    /// Send each request the reasoning effort `setting` holds for its session
+    /// (see [`crate::effort_setting`]). Without it, no effort is sent.
+    pub fn effort(mut self, setting: LiveSetting) -> Self {
+        self.effort = Some(setting);
         self
     }
 
@@ -75,6 +83,7 @@ impl<
             tools: self.tools,
             capabilities: CapabilitySet::from(self.capabilities),
             capability_adapter: self.capability_adapter,
+            effort: self.effort,
             max_iterations: self.max_iterations,
             max_repair_attempts: self.max_repair_attempts,
             finish_tool_name: self.finish_tool_name,
