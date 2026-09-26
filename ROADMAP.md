@@ -336,8 +336,9 @@ Size: S under a day, M a few days, L about a week, each including tests.
   Left out on purpose: key-order normalisation of the repeat signature,
   whitespace inside string arguments (it would break `edit` retries that fix
   whitespace), recovery of the `<invoke>` dialect (still nudged), and
-  `sed`/`awk` as inspection. The dogfood script is `scripts/dogfood/run.sh`
-  (`just dogfood`). Check 3 passes. Check 7 did not at first: on 2026-09-25
+  `sed`/`awk` as inspection. The dogfood gate is `just dogfood` (a bash
+  script, `scripts/dogfood/run.sh`, until #56 made it the ignored test
+  `crates/cli/tests/dogfood.rs`). Check 3 passes. Check 7 did not at first: on 2026-09-25
   against Nemotron 3.5 Lightning 30B-A3B 4-bit it passed 1 of 3 runs, every
   run answering `capability-memory`, which since PR 4 is literally the memory
   crate. The question was reworded (see *Alongside*) and now passes 3 of 3.
