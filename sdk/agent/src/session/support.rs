@@ -22,7 +22,7 @@ pub(super) fn build_main_agent_options(
     BuildAgentOptions {
         model,
         config: Some(cfg),
-        registry: existing.and_then(|b| b.registry.clone()),
+        registry: existing.map(|b| Arc::clone(&b.registry)),
         existing_capabilities: existing.map(|b| {
             (
                 Arc::clone(&b.config),

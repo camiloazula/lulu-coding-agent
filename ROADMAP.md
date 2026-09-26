@@ -618,12 +618,23 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 7. SDK readiness (#3, phase 2)
 
-- [ ] **PR 13. No global capability registry by default.** (M)
+- [x] **PR 13. No global capability registry by default.** (M)
   Each agent gets its own `Registry` unless the caller passes one. The
   process-global `REGISTRY` in `capabilities-core/src/registry.rs` is removed,
   or kept only as the CLI's explicit choice.
   *Accept:* a test builds two agents with different capability sets in one
   process, and neither sees the other's capabilities.
+  *As built:* the global is removed outright, not kept for the CLI. The
+  registry functions take a `&Registry` and lose their `_with_registry`
+  twins (`register_capability`, `discover_external`, `capability_statuses`,
+  `instantiate_all`, `materialize_defaults`). `build_agent` with no registry
+  gives the agent its own empty one, and `AgentBundle::registry` is always
+  set, so a rebuild discovers from the same one. The CLI builds its registry
+  in `registration::capability_registry` and hands it to the agent, the TUI
+  panels (`CapabilityHandles`) and ACP (`acp::serve`), so `/capabilities`
+  lists exactly that agent's set. The test is
+  `agent/src/session/tests/registries.rs`: two agents, a rebuild of one, and
+  an agent given no registry.
 
 - [ ] **PR 14. Code-first builder.** (L)
   Something like `Agent::builder().model(..).capability(io()).tool(my_tool).build()`.

@@ -561,6 +561,7 @@ async fn session_subcommands_are_case_insensitive_like_acp() {
             capability_browser::register(),
             capability_mcp::register(),
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf())),
+            Arc::default(),
         ),
     );
     let (op_tx, _op_rx) = mpsc::channel(1);

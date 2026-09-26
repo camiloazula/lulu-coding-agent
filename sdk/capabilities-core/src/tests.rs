@@ -60,7 +60,7 @@ impl Capability for MandatoryCap {
 #[test]
 fn materialize_fills_missing_keys_without_overwriting() {
     let registry = Registry::new();
-    register_capability_in(&registry, |_| Arc::new(CfgCap) as Arc<dyn Capability>);
+    register_capability(&registry, |_| Arc::new(CfgCap) as Arc<dyn Capability>);
     let mut cfg = Config::default();
     // Pre-set one key; materialize must keep it and add the missing one.
     cfg.capabilities
@@ -71,11 +71,11 @@ fn materialize_fills_missing_keys_without_overwriting() {
 
     // First pass adds the missing key -> dirty; a second pass is a no-op.
     assert!(
-        materialize_defaults_with_registry(&mut cfg, &registry),
+        materialize_defaults(&mut cfg, &registry),
         "added a key -> dirty"
     );
     assert!(
-        !materialize_defaults_with_registry(&mut cfg, &registry),
+        !materialize_defaults(&mut cfg, &registry),
         "nothing left to add -> not dirty"
     );
 
@@ -91,7 +91,7 @@ fn materialize_fills_missing_keys_without_overwriting() {
 #[test]
 fn mandatory_capability_survives_master_and_per_capability_disable() {
     let registry = Registry::new();
-    register_capability_in(&registry, |_| Arc::new(MandatoryCap) as Arc<dyn Capability>);
+    register_capability(&registry, |_| Arc::new(MandatoryCap) as Arc<dyn Capability>);
     let mut cfg = Config {
         capabilities_active: Some(false),
         ..Config::default()
@@ -101,7 +101,7 @@ fn mandatory_capability_survives_master_and_per_capability_disable() {
         .or_default()
         .enabled = false;
 
-    let discovered = discover_external_with_registry(&cfg, &registry);
+    let discovered = discover_external(&cfg, &registry);
     assert!(
         discovered
             .iter()
@@ -123,14 +123,14 @@ fn duplicate_capability_names_are_deduped_first_wins() {
     }
 
     let registry = Registry::new();
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(DupCap("first")) as Arc<dyn Capability>
     });
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(DupCap("second")) as Arc<dyn Capability>
     });
 
-    let discovered = discover_external_with_registry(&Config::default(), &registry);
+    let discovered = discover_external(&Config::default(), &registry);
     assert_eq!(discovered.len(), 1);
     assert_eq!(discovered[0].name(), "duplicate-test-cap");
     assert_eq!(discovered[0].description(), "first");
@@ -147,15 +147,15 @@ fn scoped_registries_do_not_see_each_others_capabilities() {
 
     let left = Registry::new();
     let right = Registry::new();
-    register_capability_in(&left, |_| {
+    register_capability(&left, |_| {
         Arc::new(NamedCap("left-cap")) as Arc<dyn Capability>
     });
-    register_capability_in(&right, |_| {
+    register_capability(&right, |_| {
         Arc::new(NamedCap("right-cap")) as Arc<dyn Capability>
     });
 
-    let left_caps = discover_external_with_registry(&Config::default(), &left);
-    let right_caps = discover_external_with_registry(&Config::default(), &right);
+    let left_caps = discover_external(&Config::default(), &left);
+    let right_caps = discover_external(&Config::default(), &right);
 
     assert_eq!(left_caps.len(), 1);
     assert_eq!(left_caps[0].name(), "left-cap");
@@ -176,13 +176,13 @@ fn unknown_configured_slot_pick_leaves_slot_unfilled() {
     }
 
     let registry = Registry::new();
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(IoCap("local-io")) as Arc<dyn Capability>
     });
     let mut cfg = Config::default();
     cfg.set_capability_slot("io", "remote-io-typo");
 
-    let discovered = discover_external_with_registry(&cfg, &registry);
+    let discovered = discover_external(&cfg, &registry);
     assert!(
         discovered.iter().all(|cap| cap.name() != "local-io"),
         "a configured-but-unknown io slot pick must not fall back to local io"
@@ -203,14 +203,14 @@ fn missing_slot_pick_uses_first_registered_enabled_default() {
     }
 
     let registry = Registry::new();
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(IoCap("local-io-default")) as Arc<dyn Capability>
     });
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(IoCap("remote-io")) as Arc<dyn Capability>
     });
 
-    let discovered = discover_external_with_registry(&Config::default(), &registry);
+    let discovered = discover_external(&Config::default(), &registry);
     assert_eq!(discovered.len(), 1);
     assert_eq!(discovered[0].name(), "local-io-default");
 }
@@ -228,7 +228,7 @@ fn disabled_configured_slot_pick_leaves_slot_unfilled() {
     }
 
     let registry = Registry::new();
-    register_capability_in(&registry, |_| Arc::new(IoCap) as Arc<dyn Capability>);
+    register_capability(&registry, |_| Arc::new(IoCap) as Arc<dyn Capability>);
     let mut cfg = Config::default();
     cfg.set_capability_slot("io", "local-io");
     cfg.capabilities
@@ -236,13 +236,13 @@ fn disabled_configured_slot_pick_leaves_slot_unfilled() {
         .or_default()
         .enabled = false;
 
-    let discovered = discover_external_with_registry(&cfg, &registry);
+    let discovered = discover_external(&cfg, &registry);
     assert!(
         discovered.is_empty(),
         "disabled Slot capabilities are not loaded"
     );
 
-    let statuses = capability_statuses_with_registry(&cfg, &registry);
+    let statuses = capability_statuses(&cfg, &registry);
     let status = &statuses[0];
     assert!(!status.enabled());
     assert!(!status.selected());
@@ -262,13 +262,13 @@ fn status_projection_uses_first_enabled_slot_candidate_only_without_a_pick() {
     }
 
     let registry = Registry::new();
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(SlotCap("first")) as Arc<dyn Capability>
     });
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(SlotCap("second")) as Arc<dyn Capability>
     });
-    let statuses = capability_statuses_with_registry(&Config::default(), &registry);
+    let statuses = capability_statuses(&Config::default(), &registry);
 
     assert!(statuses[0].enabled());
     assert!(statuses[0].selected());
@@ -322,7 +322,7 @@ fn locked_open_capability_survives_disable() {
     }
 
     let registry = Registry::new();
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(LockedOpenCap) as Arc<dyn Capability>
     });
     let mut cfg = Config::default();
@@ -331,7 +331,7 @@ fn locked_open_capability_survives_disable() {
         .or_default()
         .enabled = false;
 
-    let discovered = discover_external_with_registry(&cfg, &registry);
+    let discovered = discover_external(&cfg, &registry);
     assert_eq!(discovered.len(), 1);
     assert_eq!(discovered[0].name(), "locked-open");
 }
@@ -352,7 +352,7 @@ fn locked_slot_capability_survives_disable() {
     }
 
     let registry = Registry::new();
-    register_capability_in(&registry, |_| {
+    register_capability(&registry, |_| {
         Arc::new(LockedSlotCap) as Arc<dyn Capability>
     });
     let mut cfg = Config::default();
@@ -362,7 +362,7 @@ fn locked_slot_capability_survives_disable() {
         .or_default()
         .enabled = false;
 
-    let discovered = discover_external_with_registry(&cfg, &registry);
+    let discovered = discover_external(&cfg, &registry);
     assert_eq!(discovered.len(), 1);
     assert_eq!(discovered[0].name(), "locked-slot");
 }

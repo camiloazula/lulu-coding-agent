@@ -204,20 +204,22 @@ async fn main() -> Result<std::process::ExitCode> {
     let browser_capability = capability_browser::register();
     let mcp_capability = capability_mcp::register();
 
-    // Register all capability crates before building the agent. Each call
-    // stores a factory; nothing is constructed until discovery runs with a
-    // config. Order defines slot fallbacks and peer hook order, and three
-    // dependencies on it are pinned by `registration`'s tests: the sanitizer
-    // cleans a tool result, then redaction masks it, before grounding records
-    // it as evidence (all in `after_tool`), and `web-search-ddg` is the
-    // default `web-search` pick because it is the first candidate registered.
+    // Build lulu's capability registry before the agent: there is no
+    // process-global one, so this registry goes to the agent and to the
+    // frontend that lists its capabilities. Each entry stores a factory;
+    // nothing is constructed until discovery runs with a config. Order
+    // defines slot fallbacks and peer hook order, and three dependencies on
+    // it are pinned by `registration`'s tests: the sanitizer cleans a tool
+    // result, then redaction masks it, before grounding records it as
+    // evidence (all in `after_tool`), and `web-search-ddg` is the default
+    // `web-search` pick because it is the first candidate registered.
     // Mandatory redaction also runs as a final request-boundary pass,
     // independent of this list.
-    registration::register_capabilities(
+    let registry = std::sync::Arc::new(registration::capability_registry(
         memory_capability.clone(),
         mcp_capability.clone(),
         browser_capability.clone(),
-    );
+    ));
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -231,7 +233,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // stay unset until set from the `/model` settings drill-in; the heuristic window is not
     // frozen into the file.)
     let mut global_cfg = config::load_global_config();
-    if capabilities_core::materialize_defaults(&mut global_cfg) {
+    if capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
         let _ = config::save_user_config(&global_cfg);
     }
     if let Some(signal) = poll_pending_termination(&mut termination).await {
@@ -241,7 +243,7 @@ async fn main() -> Result<std::process::ExitCode> {
     let build_options = agent::BuildAgentOptions {
         model: cli.model.clone(),
         config: Some(cfg),
-        registry: None,
+        registry: Some(std::sync::Arc::clone(&registry)),
         existing_capabilities: None,
     };
     // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
@@ -310,6 +312,7 @@ async fn main() -> Result<std::process::ExitCode> {
                 cfg.clone(),
                 std::sync::Arc::new(global_cfg.clone()),
                 session_memory.clone(),
+                std::sync::Arc::clone(&registry),
             ),
             termination.recv(),
         )
@@ -435,6 +438,7 @@ async fn main() -> Result<std::process::ExitCode> {
                 browser_capability.clone(),
                 mcp_capability.clone(),
                 session_memory.clone(),
+                registry,
             ),
         },
         cli.session,

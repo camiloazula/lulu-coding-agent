@@ -31,7 +31,7 @@ pub use code_intelligence::{
     AstSearchRequest, CapabilityResources, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,
 };
 pub use context::{AsyncCleanupTracker, CapabilityContext};
-pub use defaults::{materialize_defaults, materialize_defaults_with_registry};
+pub use defaults::materialize_defaults;
 pub use history_maintenance::{
     HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger,
@@ -43,10 +43,8 @@ pub use live_setting::LiveSetting;
 pub use memory::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
 pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{
-    capability_statuses, capability_statuses_from, capability_statuses_with_registry,
-    discover_external, discover_external_cached, discover_external_cached_with_registry,
-    discover_external_with_registry, instantiate_all, instantiate_all_with_registry,
-    register_capability, register_capability_in, CapabilityStatus, Registry,
+    capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
+    instantiate_all, register_capability, CapabilityStatus, Registry,
 };
 pub use session_state::SessionState;
 pub use slash::{SlashCmd, SlashCommandSpec, SlashOutcome};

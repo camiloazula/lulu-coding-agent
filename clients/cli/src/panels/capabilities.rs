@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
+use capabilities_core::Registry;
 use config::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
@@ -37,16 +38,22 @@ const CHILD_INDENT: &str = "  ";
 const NAME_COLUMN_WIDTH: usize = 20;
 #[derive(Debug)]
 pub(crate) struct CapabilitiesPanel {
+    /// The agent's registry: the panel lists its capabilities, no others.
+    registry: Arc<Registry>,
     rows: Vec<Row>,
     /// Selected row index (skips locked rows on navigation).
     idx: usize,
 }
 
 impl CapabilitiesPanel {
-    pub(crate) fn new(cfg: &Config) -> Self {
-        let rows = build_rows(cfg);
+    pub(crate) fn new(cfg: &Config, registry: Arc<Registry>) -> Self {
+        let rows = build_rows(cfg, &registry);
         let idx = first_actionable_row(&rows).unwrap_or(0);
-        Self { rows, idx }
+        Self {
+            registry,
+            rows,
+            idx,
+        }
     }
 
     pub(crate) fn render(&self, frame: &mut Frame, area: Rect, _cfg: &Config) {
@@ -138,7 +145,7 @@ impl CapabilitiesPanel {
         };
 
         if changed {
-            self.rows = build_rows(cfg);
+            self.rows = build_rows(cfg, &self.registry);
             self.idx = self.idx.min(self.rows.len().saturating_sub(1));
             if !self.rows.get(self.idx).is_some_and(Row::actionable) {
                 if let Some(idx) = first_actionable_row(&self.rows) {

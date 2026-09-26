@@ -416,6 +416,7 @@ async fn run_in<R: Send + 'static>(
         cfg.clone(),
         cfg,
         store.clone(),
+        Arc::new(capabilities_core::Registry::new()),
     );
     let (agent_side, client_side) = Channel::duplex();
     let server = tokio::spawn(serve_on(agent_side, state));

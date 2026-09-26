@@ -1,18 +1,18 @@
 //! Integration check: the permission and compaction capabilities register and
 //! are discovered, and the compaction capability contributes a history
-//! maintainer. Runs in its own test binary, so registering into the
-//! process-global registry here does not affect other crates' tests.
+//! maintainer.
 
-use capabilities_core::{discover_external, register_capability};
+use capabilities_core::{discover_external, register_capability, Registry};
 use capability_permission::PermissionConfigExt;
 
 #[test]
 fn permission_and_compaction_capabilities_are_discovered() {
-    register_capability(|_cfg| capability_permission::register());
-    register_capability(|_cfg| capability_compaction::register());
+    let registry = Registry::new();
+    register_capability(&registry, |_cfg| capability_permission::register());
+    register_capability(&registry, |_cfg| capability_compaction::register());
 
     let cfg = config::load_config();
-    let caps = discover_external(&cfg);
+    let caps = discover_external(&cfg, &registry);
     let names: Vec<&str> = caps.iter().map(|c| c.name()).collect();
 
     assert!(
@@ -31,7 +31,7 @@ fn permission_and_compaction_capabilities_are_discovered() {
     // Boot materialization fills each capability's declared defaults into the
     // config (the values the file gets written back with).
     let mut fresh = config::Config::default();
-    capabilities_core::materialize_defaults(&mut fresh);
+    capabilities_core::materialize_defaults(&mut fresh, &registry);
     assert_eq!(
         fresh.permission_mode().as_deref(),
         Some("default"),

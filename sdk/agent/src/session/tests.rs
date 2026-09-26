@@ -816,7 +816,7 @@ impl capabilities_core::Capability for DynamicSlashCap {
 #[tokio::test]
 async fn headless_slash_metadata_and_chat_outcome_are_preserved() {
     let registry = Arc::new(capabilities_core::Registry::new());
-    capabilities_core::register_capability_in(&registry, |_| Arc::new(DynamicSlashCap));
+    capabilities_core::register_capability(&registry, |_| Arc::new(DynamicSlashCap));
     let mut agent = test_agent_with_window_and_registry(8_192, Some(registry));
     let commands = agent.slash_command_list("");
 
@@ -925,7 +925,7 @@ async fn rebuild_awaits_shutdown_for_a_disabled_capability() {
     });
     let registry = Arc::new(capabilities_core::Registry::new());
     let registered = capability.clone();
-    capabilities_core::register_capability_in(&registry, move |_| registered.clone());
+    capabilities_core::register_capability(&registry, move |_| registered.clone());
 
     let mut initial = build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
@@ -1006,7 +1006,7 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
     });
     let registry = Arc::new(capabilities_core::Registry::new());
     let registered = capability.clone();
-    capabilities_core::register_capability_in(&registry, move |_| registered.clone());
+    capabilities_core::register_capability(&registry, move |_| registered.clone());
 
     let mut initial_cfg = config::Config::default();
     initial_cfg
@@ -1059,7 +1059,7 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
 #[tokio::test]
 async fn rebuild_distinguishes_unexpected_capability_panics() {
     let registry = Arc::new(capabilities_core::Registry::new());
-    capabilities_core::register_capability_in(
+    capabilities_core::register_capability(
         &registry,
         |_| -> Arc<dyn capabilities_core::Capability> {
             panic!("broken capability factory");
@@ -1143,4 +1143,5 @@ impl Drop for WorkspaceGuard {
 mod busy;
 mod compaction;
 mod live_settings;
+mod registries;
 mod turns;

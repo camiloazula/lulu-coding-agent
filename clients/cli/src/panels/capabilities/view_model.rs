@@ -2,7 +2,9 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use capabilities_core::{capability_statuses, Capability, CapabilityKind, CapabilityStatus};
+use capabilities_core::{
+    capability_statuses, Capability, CapabilityKind, CapabilityStatus, Registry,
+};
 use config::Config;
 
 #[derive(Debug, Clone)]
@@ -50,9 +52,9 @@ impl Row {
     }
 }
 
-/// Build the row list from the current registry + config state.
-pub(super) fn build_rows(cfg: &Config) -> Vec<Row> {
-    let statuses = capability_statuses(cfg);
+/// Build the row list from the agent's registry + config state.
+pub(super) fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
+    let statuses = capability_statuses(cfg, registry);
     let all = statuses
         .iter()
         .map(|status| Arc::clone(status.capability()))

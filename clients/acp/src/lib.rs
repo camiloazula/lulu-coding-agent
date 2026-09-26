@@ -138,6 +138,9 @@ struct AcpState {
     /// the `/session` command list, load, and delete saved sessions. The
     /// user's store in production, a scratch one in tests.
     memory: Arc<dyn capabilities_core::SessionMemory>,
+    /// The capability registry the agent was built from: `/capabilities` and
+    /// the web-search commands list its capabilities, and no other agent's.
+    registry: Arc<capabilities_core::Registry>,
     /// The runtime config, used to enumerate the configured models for the
     /// model dropdown.
     config: StdMutex<Config>,
@@ -159,6 +162,7 @@ impl AcpState {
         config: Arc<Config>,
         global_config: Arc<Config>,
         memory: Arc<dyn capabilities_core::SessionMemory>,
+        registry: Arc<capabilities_core::Registry>,
     ) -> Arc<Self> {
         let commands = Arc::new(StdMutex::new(Vec::new()));
         let active_session = Arc::new(StdMutex::new(None));
@@ -177,6 +181,7 @@ impl AcpState {
             model: StdMutex::new(model),
             live_models: StdMutex::new(BTreeMap::new()),
             memory,
+            registry,
             config: StdMutex::new((*config).clone()),
             global_config: StdMutex::new((*global_config).clone()),
             session_settings: session_settings.clone(),

@@ -565,6 +565,7 @@ mod tests {
                 capability_browser::register(),
                 capability_mcp::register(),
                 memory,
+                Arc::default(),
             ),
         );
         let (op_tx, mut op_rx) = mpsc::channel(4);

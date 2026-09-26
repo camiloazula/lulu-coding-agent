@@ -1,9 +1,9 @@
 //! The agent: everything a frontend needs to drive a model through tools.
 //!
 //! Build an [`AgentBundle`] with [`build_agent`]: it resolves the configured
-//! model, loads the capabilities registered in a [`Registry`] (or the
-//! process-global one), and assembles the [`Runner`]. Then drive it one of
-//! three ways, outermost first.
+//! model, loads the capabilities registered in the [`Registry`] the caller
+//! passes (each agent has its own; none passed means none loaded), and
+//! assembles the [`Runner`]. Then drive it one of three ways, outermost first.
 //!
 //! - **[`Agent`]**, ops in and events out ([`AgentOp`], [`AgentEvent`]). The
 //!   operation queue the terminal and ACP frontends use: a frontend names a

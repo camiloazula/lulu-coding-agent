@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use capabilities_core::{instantiate_all, CapabilitySetting};
+use capabilities_core::{instantiate_all, CapabilitySetting, Registry};
 use config::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{layout::Rect, text::Line};
@@ -68,8 +68,8 @@ impl std::fmt::Debug for CapabilitySettingsPanel {
 }
 
 impl CapabilitySettingsPanel {
-    pub(crate) fn new(capability: &str, cfg: &Config) -> Self {
-        let settings = instantiate_all(cfg)
+    pub(crate) fn new(capability: &str, cfg: &Config, registry: &Registry) -> Self {
+        let settings = instantiate_all(cfg, registry)
             .into_iter()
             .find(|candidate| candidate.name() == capability)
             .map_or_else(Vec::new, |candidate| candidate.settings().to_vec());

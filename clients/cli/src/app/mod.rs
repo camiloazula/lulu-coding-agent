@@ -101,11 +101,14 @@ pub(crate) struct TurnState {
 /// panel actions and model tools always observe one browser/MCP state rather
 /// than consulting process-global fallbacks. `memory` is the bundle's session
 /// memory: the session picker lists, loads, and deletes through it.
+/// `registry` is the one the agent was built from: the capability panels list
+/// its capabilities.
 #[derive(Clone)]
 pub(crate) struct CapabilityHandles {
     pub(crate) browser: Arc<capability_browser::BrowserCapability>,
     pub(crate) mcp: Arc<capability_mcp::McpCapability>,
     pub(crate) memory: Arc<dyn capabilities_core::SessionMemory>,
+    pub(crate) registry: Arc<capabilities_core::Registry>,
 }
 
 impl CapabilityHandles {
@@ -113,11 +116,13 @@ impl CapabilityHandles {
         browser: Arc<capability_browser::BrowserCapability>,
         mcp: Arc<capability_mcp::McpCapability>,
         memory: Arc<dyn capabilities_core::SessionMemory>,
+        registry: Arc<capabilities_core::Registry>,
     ) -> Self {
         Self {
             browser,
             mcp,
             memory,
+            registry,
         }
     }
 }
@@ -134,6 +139,7 @@ impl Default for CapabilityHandles {
                 std::env::temp_dir().join(format!("lulu-cli-test-sessions-{}", std::process::id())),
             )
             .handle(),
+            Arc::default(),
         )
     }
 }
