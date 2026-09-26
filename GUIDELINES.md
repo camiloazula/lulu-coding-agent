@@ -27,6 +27,8 @@ Individually:
   `.github/workflows/ci.yml` and `.github/workflows/coverage.yml`.
 - `cargo run -p lulu` - run the agent (the `lulu` binary lives in `crates/cli`).
 
+**While the repo is private, CI never runs** (Actions budget exhausted): ignore its checks and gate locally with `just verify`, `deny`, `coverage`, `msrv`, pasting the results in the PR.
+
 Edition 2021, resolver 2, **MSRV 1.95** (`clippy.toml`) - do not use newer APIs.
 
 ## Architecture
