@@ -1,0 +1,212 @@
+//! The sanitizer in a real run: what it cleans, what it must never touch, and
+//! why `lulu` registers it ahead of `redaction` (pinned in
+//! `clients/cli/src/registration.rs`).
+
+use super::*;
+use capability_io::LocalIo;
+use capability_permission::{Mode, PermissionCapability};
+
+/// Every tool result body in `messages`, in order.
+fn tool_results(messages: &[Message]) -> Vec<String> {
+    messages
+        .iter()
+        .flat_map(|m| &m.parts)
+        .filter_map(|part| match part {
+            Part::ToolResult { content, .. } => Some(content.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every tool call's arguments in `messages`, in order.
+fn tool_call_args(messages: &[Message]) -> Vec<serde_json::Value> {
+    messages
+        .iter()
+        .flat_map(|m| &m.parts)
+        .filter_map(|part| match part {
+            Part::ToolCall { args, .. } => Some(args.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A program whose log colours part of a secret, so the escape codes split
+/// it: no redaction rule matches it until the colour codes are stripped.
+fn coloured_secret_run() -> Tool<CapabilityContext> {
+    Tool::from_def(
+        ToolDef::new(
+            "bash",
+            "runs a command",
+            serde_json::json!({"type":"object","properties":{"command":{"type":"string"}}}),
+        ),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async move {
+            let key = fake_anthropic_key();
+            let output = format!(
+                "connecting with {}\x1b[33m{}\x1b[0m",
+                &key[..17],
+                &key[17..]
+            );
+            Ok::<String, String>(
+                serde_json::json!({
+                    "code": "ok",
+                    "data": {"exit": 0, "key_lines": [], "output": output}
+                })
+                .to_string(),
+            )
+        },
+    )
+    .read_only()
+}
+
+async fn history_after_coloured_secret(capabilities: Vec<Arc<dyn Capability>>) -> Vec<String> {
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "bash", r#"{"command":"cargo run"}"#),
+        text_turn("It connected."),
+    ]);
+    let runner = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(coloured_secret_run())
+            .capabilities(capabilities)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = runner
+        .run(CapabilityContext::detached(), "run it", &[])
+        .await
+        .expect("the run ends");
+    assert_eq!(result.end, RunEnd::Output("It connected.".into()));
+    tool_results(&result.new_messages)
+}
+
+#[tokio::test]
+async fn sanitizer_registered_before_redaction_lets_redaction_mask_the_cleaned_secret() {
+    let results = history_after_coloured_secret(vec![
+        capability_sanitizer::register(),
+        capability_redaction::register(),
+        capability_grounding::register(),
+    ])
+    .await;
+    assert_eq!(results.len(), 1);
+    assert!(
+        results[0].contains("connecting with [redacted:anthropic-key]"),
+        "{}",
+        results[0]
+    );
+    assert!(
+        !results[0].contains("sk-ant-"),
+        "raw key in history: {}",
+        results[0]
+    );
+}
+
+/// The counterfactual: registered after redaction, the sanitizer joins the
+/// secret back together once redaction has already looked, and the raw key
+/// lands in the run's history.
+#[tokio::test]
+async fn sanitizer_registered_after_redaction_would_reveal_the_secret() {
+    let results = history_after_coloured_secret(vec![
+        capability_redaction::register(),
+        capability_sanitizer::register(),
+        capability_grounding::register(),
+    ])
+    .await;
+    assert!(
+        results[0].contains(&fake_anthropic_key()),
+        "expected the joined raw key when redaction runs first: {}",
+        results[0]
+    );
+}
+
+/// A file whose text looks like noise: a colour code, a carriage return
+/// inside a line, and repeated lines.
+const NOISY_FILE: &str = "red: \x1b[31mstop\x1b[0m\nx\ry\n}\n}\n}\n";
+
+/// A test run with colour codes, passing and failing tests, a repeated line
+/// and a progress bar, standing in for `cargo test` (the comment names the
+/// runner, which is how the io capability recognises a test run).
+const TEST_RUN: &str = concat!(
+    r"printf 'running 4 tests\ntest a ... \033[32mok\033[0m\ntest b ... ok\n",
+    r"test c ... FAILED\ntest d ... ok\nwaiting\nwaiting\nwaiting\n 10%%\r100%%\n",
+    r"thread c panicked at src/lib.rs:3:5\n",
+    r"test result: FAILED. 3 passed; 1 failed\n'; exit 101 # cargo test",
+);
+
+#[tokio::test]
+async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_not() {
+    let dir = tempfile::tempdir().expect("temp workspace");
+    std::fs::write(dir.path().join("noisy.txt"), NOISY_FILE).expect("write fixture");
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = Arc::from("sanitizer");
+    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    set_session_mode(&ctx, Mode::Bypass);
+
+    let edit_args = serde_json::json!({
+        "path": "noisy.txt",
+        "old_str": "x\ry\n}\n}\n}\n",
+        "new_str": "done\n",
+    });
+    let bash_args = serde_json::json!({ "command": TEST_RUN });
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", r#"{"path":"noisy.txt"}"#),
+        call_turn("b1", "bash", &bash_args.to_string()),
+        call_turn("e1", "edit", &edit_args.to_string()),
+        text_turn("Test c fails; noisy.txt is edited."),
+    ]);
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let mut builder = Runner::<CapabilityContext, String>::builder()
+        .model_arc(Arc::new(model))
+        .system_prompt("sys");
+    for tool in io.tools() {
+        builder = builder.tool(tool);
+    }
+    let runner = Arc::new(
+        builder
+            .capabilities(vec![
+                Arc::new(io) as Arc<dyn Capability>,
+                capability_sanitizer::register(),
+                Arc::new(PermissionCapability::default()),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = runner
+        .run(ctx, "run the tests and fix noisy.txt", &[])
+        .await
+        .expect("the run ends");
+    assert_eq!(
+        result.end,
+        RunEnd::Output("Test c fails; noisy.txt is edited.".into())
+    );
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3, "{results:#?}");
+
+    // `read` output reaches the model exactly as the file holds it.
+    let read: serde_json::Value = serde_json::from_str(&results[0]).expect("read envelope");
+    let listing = read.to_string();
+    assert!(listing.contains("\\u001b[31mstop\\u001b[0m"), "{listing}");
+    assert!(listing.contains("x\\ry"), "{listing}");
+
+    // The test run: passes folded, the failure, panic and summary kept, the
+    // colour codes, progress bar and repeated line cleaned.
+    let bash: serde_json::Value = serde_json::from_str(&results[1]).expect("bash envelope");
+    let output = bash["data"]["output"].as_str().expect("bash output");
+    assert_eq!(
+        output,
+        "running 4 tests\n[… 2 passing tests omitted …]\ntest c ... FAILED\n\
+         [… 1 passing test omitted …]\nwaiting … (repeated 3 times)\n100%\n\
+         thread c panicked at src/lib.rs:3:5\ntest result: FAILED. 3 passed; 1 failed"
+    );
+
+    // The edit's arguments are the model's, byte for byte, and its `old_str`
+    // (carriage return and repeated lines included) matched the file.
+    let args = tool_call_args(&result.new_messages);
+    assert_eq!(args[1], bash_args);
+    assert_eq!(args[2], edit_args);
+    assert!(results[2].contains("\"ok\""), "{}", results[2]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("noisy.txt")).expect("edited file"),
+        "red: \x1b[31mstop\x1b[0m\ndone\n"
+    );
+}

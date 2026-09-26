@@ -379,5 +379,6 @@ mod redaction_order;
 mod request_boundary;
 mod request_history;
 mod run_limits;
+mod sanitizer;
 mod structured_output;
 mod tool_progress;

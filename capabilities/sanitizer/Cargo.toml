@@ -1,0 +1,25 @@
+[package]
+publish = false
+name = "capability-sanitizer"
+description = "Cleans noisy tool output (colour codes, progress bars, repeated lines) before the model sees it."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../../sdk/capabilities-core" }
+async-trait       = { workspace = true }
+regex             = { workspace = true }
+serde_json        = { workspace = true }
+tracing           = { workspace = true }
+
+[dev-dependencies]
+tokio              = { workspace = true, features = ["macros", "rt"] }
+# Captures the clean-up log line in tests.
+tracing-subscriber = { workspace = true }
