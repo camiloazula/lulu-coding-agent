@@ -154,11 +154,16 @@ async fn main() -> Result<std::process::ExitCode> {
     // on awaited Agent teardown instead of taking the OS default exit path.
     let mut termination = runtime::terminal::TerminationSignals::install();
 
+    // Lulu asks for its own defaults: config, transcripts and logs all live
+    // under `~/.lulu`. The SDK picks no location on its own.
+    let storage = config::StorageDirs::lulu_home();
+
     // The memory capability owns every session. One instance serves the
     // bundle and the frontends, so it is built first: an explicit `--session`
     // must fail before telemetry, model probing, or terminal setup when the
     // session cannot be resumed.
-    let memory_capability = capability_memory::register();
+    let memory_capability =
+        std::sync::Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
     let loaded_session = if let Some(session_id) = cli.session.as_deref() {
         let memory = memory_capability.handle();
         let loaded =
@@ -191,8 +196,8 @@ async fn main() -> Result<std::process::ExitCode> {
     // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
     // The guard must outlive every span we want flushed; binding it to `_`
     // would drop it immediately.
-    let _telemetry =
-        telemetry::init(&cfg).map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
+    let _telemetry = telemetry::init(&cfg, &storage.logs())
+        .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
     // Seed the model-call prompt/completion capture flag from config.
     providers::set_trace_payloads(cfg.telemetry.capture_payloads());
     // Opt-in raw capture of every model response (off by default).
@@ -245,6 +250,8 @@ async fn main() -> Result<std::process::ExitCode> {
         config: Some(cfg),
         registry: Some(std::sync::Arc::clone(&registry)),
         existing_capabilities: None,
+        storage: Some(storage),
+        ..agent::BuildAgentOptions::default()
     };
     // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
     // a startup signal return from `#[tokio::main]` even if a buggy capability

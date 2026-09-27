@@ -1,7 +1,7 @@
 //! Tracing + OpenTelemetry bootstrap for the `lulu` binary.
 //!
 //! Two layers, one subscriber, both live-reloadable:
-//!   1. A daily-rolling file at `~/.lulu/logs/lulu.log.YYYY-MM-DD` (JSON,
+//!   1. A daily-rolling file `lulu.log.YYYY-MM-DD` in the log directory (JSON,
 //!      `tracing-appender` non-blocking writer over an owner-private
 //!      `PrivateDailyAppender`). Governed by [`config::LoggerSettings`]
 //!      — an on/off toggle plus a tracing level filter. The log directory and
@@ -22,8 +22,9 @@
 //! # Lifecycle
 //!
 //! Call [`init`] once at process start with the loaded [`config::Config`] and
-//! hold the returned [`TelemetryGuard`] for the lifetime of `main()`. The
-//! `/logger` and `/telemetry` slash commands mutate the config and then call
+//! the log directory (lulu uses `~/.lulu/logs`, see
+//! [`config::StorageDirs::lulu_home`]), and hold the returned
+//! [`TelemetryGuard`] for the lifetime of `main()`. The `/logger` and `/telemetry` slash commands mutate the config and then call
 //! [`apply_logger`] / [`apply_telemetry`] to swap the live layers in place —
 //! no restart required.
 //!
@@ -102,13 +103,9 @@ static OTEL_PROVIDER: Mutex<Option<SdkTracerProvider>> = Mutex::new(None);
 /// The log retention the file appender reads at each rollover (updated on
 /// `/logger` changes).
 static LOG_RETENTION_DAYS: OnceLock<Arc<AtomicU32>> = OnceLock::new();
-/// Directory holding the rolling log file: `~/.lulu/logs`.
-fn log_dir() -> PathBuf {
-    std::env::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".lulu")
-        .join("logs")
-}
+/// The directory [`init`] was given (lulu's is `~/.lulu/logs`). The raw
+/// stream captures land there too.
+static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// File-name prefix of the daily log files: `lulu.log.YYYY-MM-DD`.
 const LOG_FILE_PREFIX: &str = "lulu.log";
@@ -241,18 +238,20 @@ impl std::io::Write for PrivateDailyAppender {
 }
 
 /// Save one model response's raw stream, as the server sent it, to today's
-/// `~/.lulu/logs/lulu.raw.YYYY-MM-DD`. This is the sink behind the opt-in
-/// `logger.capture_raw_streams` (the binary installs it with
-/// `providers::set_raw_stream_sink`); replies can contain code and secrets, so
-/// the file is owner-only and pruned with the logs after
-/// `logger.retention_days`. A failure is logged and otherwise ignored.
+/// `lulu.raw.YYYY-MM-DD` in the log directory [`init`] was given. This is the
+/// sink behind the opt-in `logger.capture_raw_streams` (the binary installs it
+/// with `providers::set_raw_stream_sink`); replies can contain code and
+/// secrets, so the file is owner-only and pruned with the logs after
+/// `logger.retention_days`. Before [`init`] there is no log directory and
+/// nothing is saved. A failure is logged and otherwise ignored.
 pub fn append_raw_stream(label: &str, bytes: &[u8]) {
+    let Some(dir) = LOG_DIR.get() else {
+        return;
+    };
     let retention = LOG_RETENTION_DAYS
         .get()
         .map(|days| days.load(Ordering::Relaxed));
-    if let Err(error) =
-        append_raw_stream_in(&log_dir(), chrono::Utc::now(), retention, label, bytes)
-    {
+    if let Err(error) = append_raw_stream_in(dir, chrono::Utc::now(), retention, label, bytes) {
         tracing::warn!(error = %error, "could not save a raw model stream");
     }
 }
@@ -338,16 +337,20 @@ fn shutdown_provider(provider: SdkTracerProvider, timeout: std::time::Duration) 
     }
 }
 
-/// Initialize the global `tracing` subscriber from `cfg`. Installs a
-/// rolling-file layer and an OTLP layer, both behind reload handles.
+/// Initialize the global `tracing` subscriber from `cfg`, logging into
+/// `log_dir` (lulu passes `config::StorageDirs::lulu_home().logs()`).
+/// Installs a rolling-file layer and an OTLP layer, both behind reload
+/// handles. The subscriber is process-wide, so the first call's directory is
+/// the one used.
 ///
 /// # Errors
 /// Returns an error if the log directory can't be created, the OTLP exporter
 /// fails to build, or a subscriber is already installed.
-pub fn init(cfg: &Config) -> Result<TelemetryGuard> {
-    let dir = log_dir();
+pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard> {
+    let dir = log_dir.to_path_buf();
     secure_storage::ensure_private_dir(&dir)
         .with_context(|| format!("creating log dir {}", dir.display()))?;
+    let _ = LOG_DIR.set(dir.clone());
 
     let retention = LOG_RETENTION_DAYS
         .get_or_init(|| Arc::new(AtomicU32::new(cfg.logger.retention_days())))

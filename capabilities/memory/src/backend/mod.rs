@@ -9,8 +9,10 @@ use capabilities_core::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
 use model::Message;
 
 pub(crate) mod file;
+mod unplaced;
 
 pub(crate) use file::FileMemory;
+use unplaced::UnplacedMemory;
 
 /// The config key that selects the backend.
 pub const CONFIG_BACKEND: &str = "backend";
@@ -19,8 +21,8 @@ pub const CONFIG_BACKEND: &str = "backend";
 /// the `backend` setting's accepted values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind {
-    /// Transcripts as JSON files under `~/.lulu/sessions`, workspace state
-    /// under `<workspace>/.lulu/sessions`.
+    /// Transcripts as JSON files in a sessions directory (lulu's is
+    /// `~/.lulu/sessions`), workspace state under `<workspace>/.lulu/sessions`.
     File,
 }
 
@@ -44,9 +46,12 @@ impl BackendKind {
             .find(|kind| kind.as_str().eq_ignore_ascii_case(value))
     }
 
-    fn build(self) -> Arc<dyn MemoryBackend> {
-        match self {
-            Self::File => Arc::new(FileMemory::default()),
+    /// Build the backend for this kind, keeping transcripts under
+    /// `sessions_dir`; with none it stores nothing and says so.
+    fn build(self, sessions_dir: Option<&Path>) -> Arc<dyn MemoryBackend> {
+        match (self, sessions_dir) {
+            (Self::File, Some(dir)) => Arc::new(FileMemory::at(dir.to_path_buf())),
+            (Self::File, None) => Arc::new(UnplacedMemory),
         }
     }
 }
@@ -65,17 +70,48 @@ pub(crate) trait MemoryBackend: SessionMemory {
     async fn sweep_orphans(self: Arc<Self>, workspaces: Vec<PathBuf>, min_age: Duration) -> usize;
 }
 
+/// Where the transcripts go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Placement {
+    /// A directory named when the capability was built. The agent's storage
+    /// never moves it.
+    Fixed(PathBuf),
+    /// The sessions directory of the agent's storage, once the agent binds
+    /// it; `None` until then, or when the agent has no storage.
+    Agent(Option<PathBuf>),
+}
+
+impl Placement {
+    fn sessions_dir(&self) -> Option<&Path> {
+        match self {
+            Self::Fixed(dir) => Some(dir),
+            Self::Agent(dir) => dir.as_deref(),
+        }
+    }
+}
+
+struct Selected {
+    kind: BackendKind,
+    placement: Placement,
+    backend: Arc<dyn MemoryBackend>,
+}
+
 /// The stable handle every consumer holds. It forwards to the selected
-/// backend, so a config change can swap the backend without invalidating the
-/// handle the frontends and the agent already have.
+/// backend, so a config change or the agent's storage can swap the backend
+/// without invalidating the handle the frontends and the agent already have.
 pub(crate) struct MemoryHandle {
-    selected: RwLock<(BackendKind, Arc<dyn MemoryBackend>)>,
+    selected: RwLock<Selected>,
 }
 
 impl MemoryHandle {
-    pub(crate) fn new(kind: BackendKind, backend: Arc<dyn MemoryBackend>) -> Self {
+    pub(crate) fn new(kind: BackendKind, placement: Placement) -> Self {
+        let backend = kind.build(placement.sessions_dir());
         Self {
-            selected: RwLock::new((kind, backend)),
+            selected: RwLock::new(Selected {
+                kind,
+                placement,
+                backend,
+            }),
         }
     }
 
@@ -83,7 +119,7 @@ impl MemoryHandle {
         self.selected
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .1
+            .backend
             .clone()
     }
 
@@ -91,7 +127,7 @@ impl MemoryHandle {
         self.selected
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .0
+            .kind
     }
 
     /// Switch to `kind`, building a fresh backend only when it differs from
@@ -101,11 +137,30 @@ impl MemoryHandle {
             .selected
             .write()
             .unwrap_or_else(PoisonError::into_inner);
-        if selected.0 == kind {
+        if selected.kind == kind {
             return;
         }
-        selected.1.release_claims();
-        *selected = (kind, kind.build());
+        selected.backend.release_claims();
+        selected.backend = kind.build(selected.placement.sessions_dir());
+        selected.kind = kind;
+    }
+
+    /// Follow the agent's storage: keep transcripts in its sessions
+    /// directory, or nowhere when it has none. A [`Placement::Fixed`] handle
+    /// stays where it is. The backend is rebuilt only when the directory
+    /// changes, releasing the old one's claims.
+    pub(crate) fn follow(&self, storage: Option<&config::StorageDirs>) {
+        let mut selected = self
+            .selected
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let placement = Placement::Agent(storage.map(config::StorageDirs::sessions));
+        if matches!(selected.placement, Placement::Fixed(_)) || selected.placement == placement {
+            return;
+        }
+        selected.backend.release_claims();
+        selected.backend = selected.kind.build(placement.sessions_dir());
+        selected.placement = placement;
     }
 }
 

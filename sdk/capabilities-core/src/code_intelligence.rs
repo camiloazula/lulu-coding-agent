@@ -66,6 +66,7 @@ pub struct CapabilityResources {
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     workspace_dirs: Arc<[PathBuf]>,
     session_memory: Option<Arc<dyn SessionMemory>>,
+    storage: Option<config::StorageDirs>,
 }
 
 impl CapabilityResources {
@@ -75,6 +76,7 @@ impl CapabilityResources {
             code_intelligence,
             workspace_dirs: Arc::from([]),
             session_memory: None,
+            storage: None,
         }
     }
 
@@ -87,6 +89,14 @@ impl CapabilityResources {
     #[must_use]
     pub fn with_session_memory(mut self, session_memory: Option<Arc<dyn SessionMemory>>) -> Self {
         self.session_memory = session_memory;
+        self
+    }
+
+    /// Where the agent stores what it keeps outside the workspace, or `None`
+    /// when it was given no storage and keeps nothing there.
+    #[must_use]
+    pub fn with_storage(mut self, storage: Option<config::StorageDirs>) -> Self {
+        self.storage = storage;
         self
     }
 
@@ -103,5 +113,11 @@ impl CapabilityResources {
     #[must_use]
     pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
         self.session_memory.clone()
+    }
+
+    /// The agent's storage directories (see [`Self::with_storage`]).
+    #[must_use]
+    pub fn storage(&self) -> Option<&config::StorageDirs> {
+        self.storage.as_ref()
     }
 }

@@ -636,13 +636,33 @@ Paths use the new layout from PR 1 onward.
   `agent/src/session/tests/registries.rs`: two agents, a rebuild of one, and
   an agent given no registry.
 
-- [ ] **PR 14. Code-first builder.** (L)
+- [x] **PR 14. Code-first builder.** (L)
   Something like `Agent::builder().model(..).capability(io()).tool(my_tool).build()`.
   It works with no `~/.lulu/config.yaml`. Storage and log locations are
   parameters, defaulting to `~/.lulu` only when a client asks for Lulu's
   defaults.
   *Accept:* `examples/http-host` builds through the builder, with no config
   file and a temporary directory for storage.
+  *As built:* `Agent::builder()` returns `agent::AgentBuilder`, whose
+  `build()` gives the `AgentBundle` (drive its runner, or wrap it in
+  `Agent::new`). It takes `model` or `model_impl` (the caller's own
+  `Model`), `provider`, `config`, `capability`/`capability_arc`,
+  `registry`, `tool` and `storage`/`storage_dir`; `lulu_defaults()` loads
+  the config files and sets storage to `~/.lulu`. `build_agent` with no
+  config now uses `Config::default()` instead of reading the files. Storage
+  is `config::StorageDirs` (config file, `sessions`, `logs` under one root;
+  `StorageDirs::lulu_home()` is Lulu's), handed to capabilities as
+  `CapabilityResources::storage` and kept, with the own tools and model,
+  across a rebuild. `MemoryCapability::default()` now follows the agent's
+  storage and, with none, stores nothing and says why; `in_storage` and
+  `with_file_backend` fix a directory, and `register()` and the CLI use
+  `~/.lulu`. `telemetry::init` takes the log directory, and `SessionStore`
+  lost its home default. `agent` re-exports what the builder takes
+  (`Config`, `StorageDirs`, `ProviderConfig`, `Model`, `Provider`, `Tool`,
+  `ToolDef`). `http-host` takes `--model`, `--base-url` and `--storage`
+  (default: a temporary directory) and reads no config; its tests build
+  through the builder. Left as is: `capability-mcp`'s `configure` still
+  reads the global config file instead of the agent's config.
 
 - [ ] **PR 15. Clients import only the front door.** (M)
   `agent` re-exports what a client needs (messages, model references, config

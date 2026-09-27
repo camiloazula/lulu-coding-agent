@@ -1,5 +1,5 @@
-//! The file backend: transcripts in `~/.lulu/sessions/<id>.json` (through the
-//! `sessions` crate), workspace-local state in `<workspace>/.lulu/sessions/<id>/`.
+//! The file backend: transcripts in `<sessions dir>/<id>.json` (through the
+//! `sessions` crate; lulu keeps them in `~/.lulu/sessions`), workspace-local state in `<workspace>/.lulu/sessions/<id>/`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -30,16 +30,8 @@ pub struct FileMemory {
     claims: Mutex<HashMap<String, SessionClaim>>,
 }
 
-impl Default for FileMemory {
-    /// Transcripts under the user's `~/.lulu/sessions`.
-    fn default() -> Self {
-        Self::with_store(SessionStore::default())
-    }
-}
-
 impl FileMemory {
-    /// Transcripts under `transcripts_dir` instead of the user's home. Tests
-    /// and embedders use this to stay isolated from the user's sessions.
+    /// Transcripts under `transcripts_dir`.
     #[must_use]
     pub fn at(transcripts_dir: PathBuf) -> Self {
         Self::with_store(SessionStore::new(transcripts_dir))

@@ -160,7 +160,7 @@ async fn one_message_after_a_stall_gets_the_model_reading_files() {
         .ok()
         .filter(|model| !model.is_empty());
     let repository: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
-    let memory = capability_memory::MemoryCapability::default().handle();
+    let memory = capability_memory::register().handle();
 
     let mut passed = 0;
     for words in WORDINGS {

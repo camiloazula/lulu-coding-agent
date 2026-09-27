@@ -1,5 +1,6 @@
 //! File backend for the memory capability's transcripts: one owner-only JSON
-//! file per session under `~/.lulu/sessions`.
+//! file per session in the directory the store is given (lulu's is
+//! `~/.lulu/sessions`).
 //!
 //! Only `capability-memory` depends on this crate. Session identity, the
 //! workspace-local layout (spills, artifacts, events journal), and deleting a
