@@ -46,7 +46,9 @@ things baked into the loop. So LULU does those things first:
 - **Features are capabilities.** Permission, compaction, redaction, search
   backends, browser, MCP, skills: each is a crate under `capabilities/` that
   plugs into the loop in `sdk/` and shows up in `/capabilities`, where it can
-  be inspected or switched. The programs you run live in `clients/`.
+  be inspected or switched. The programs you run live in `clients/`; an
+  agent of your own is built on `sdk/lulu-sdk` alone (see
+  `examples/sdk-agent`).
 
 ## Built in Rust
 

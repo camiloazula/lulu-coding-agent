@@ -2834,6 +2834,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "lulu-sdk"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "capability-browser",
+ "capability-code",
+ "capability-compaction",
+ "capability-grounding",
+ "capability-io",
+ "capability-mcp",
+ "capability-memory",
+ "capability-permission",
+ "capability-redaction",
+ "capability-sanitizer",
+ "capability-skills",
+ "capability-tool-search",
+ "capability-vision",
+ "capability-web-fetch",
+ "capability-web-search-ddg",
+ "capability-web-search-exa",
+ "capability-web-search-tavily",
+ "capability-workspace-context",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tool-macro",
+]
+
+[[package]]
 name = "mac_address"
 version = "1.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4377,6 +4408,17 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "sdk-agent"
+version = "0.1.0"
+dependencies = [
+ "lulu-sdk",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "secrecy"

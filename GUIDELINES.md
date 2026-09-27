@@ -33,10 +33,10 @@ Edition 2021, resolver 2, **MSRV 1.95** (`clippy.toml`) - do not use newer APIs.
 Cargo workspace in `clients/` (`cli`, `acp`), `sdk/` (what a client builds on)
 and `capabilities/` (features; folders drop the `capability-` prefix).
 `clients/cli/tests/architecture.rs` enforces the layers: clients use only `agent`
-from `sdk/` (it re-exports the rest), `sdk/` uses only `sdk/`, capabilities never
-use `agent` or `providers`, only `lulu` uses a client (`acp`), and nothing in
-`sdk/` implements `Capability`. The seam to understand first is
-**agent -> capabilities**:
+(it re-exports the rest) or `lulu-sdk` from `sdk/`, `sdk/` uses only `sdk/` (bar
+`lulu-sdk`), capabilities never use `agent` or `providers`, only `lulu` uses a
+client (`acp`), and nothing in `sdk/` implements `Capability`. The seam to
+understand first is **agent -> capabilities**:
 
 - `model` - provider-agnostic abstraction (`Model` trait, `Message`/`Part`/`Tool`, streaming). No vendor code.
 - `providers` - the **`anthropic`** and **`openai`** HTTP backends, each with a `base_url` override. `InstrumentedModel` adds telemetry at resolve time. Decoders log every stream piece they skip.
@@ -49,7 +49,8 @@ use `agent` or `providers`, only `lulu` uses a client (`acp`), and nothing in
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot` exclusivity, `CapabilityContext`, `LiveSetting`, the `Registry` (per agent, never global). **Must not depend on `agent`.**
 - `capability-*` - pluggable features: `permission` (`Slot("approval")`, the gate authority), `io` (`Slot("io")` - local FS/shell backend and the ast-grep/ripgrep `search` module), `code` (thin repo_map/ast_search surface over `io`), `browser`, `web-search-{ddg,exa,tavily}` (`Slot("web-search")`, picked in `/capabilities`), `web-fetch`, `compaction`, `sanitizer` (tidies tool output and, last, answer prose; never file text, call args or code blocks), `redaction`, `workspace-context`, `memory` (Mandatory; owns session identity, transcripts and the on-disk layout; recalls spills and task state per request), `vision`, `skills`, `mcp`, `tool-search`, `grounding`.
 - `cli` - the `lulu` TUI and the `lulu acp` entry point; `registration.rs` builds its `Registry`, in `REGISTRATION_ORDER`. `acp` - the Agent Client Protocol frontend for editors. Both drive `agent::Agent`.
-- `examples/http-host` - the stateless host and the reference for a new frontend, built with `Agent::builder()`: `POST /turn` carries the history and a message or decisions, one turn runs on `bundle.runner` with a fresh `AgentBundle::stateless_context`, events stream as SSE, and the run ends with text or deferred calls; the `agent` crate docs describe this path.
+- `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh `AgentBundle::stateless_context`), the reference frontend.
+- `lulu-sdk` - the one crate an agent here depends on (see `examples/sdk-agent`): curated `agent` re-exports, `#[tool]`, one feature per capability (local ones by default; its README lists them).
 - `config` - the config schema, `StorageDirs`, and the loader merging `~/.lulu/config.yaml` with a project's `.lulu/config.yaml`. `secure-storage` - owner-only private files (atomic writes, private appends). `web-search-core` - the `web_search` contract the search backends share, plus HTTP plumbing for the keyed ones.
 - `tool-macro` - the `#[tool]` proc macro. `telemetry` - private daily logs and opt-in raw model streams in the directory `init` is given, pruned after `logger.retention_days`, and optional OTLP -> MLflow tracing.
 
@@ -57,7 +58,7 @@ use `agent` or `providers`, only `lulu` uses a client (`acp`), and nothing in
 
 - **Add features as capabilities, not as agent edits.** A feature = a `capability-*` crate impl'ing `Capability`; expose tools via the `#[tool]` macro + `Tool::typed`; register it in `registration.rs`. Permission and compaction are themselves capabilities - follow that pattern.
 - **The SDK picks no location.** `Agent::builder()` reads no config file and stores only under the `StorageDirs` it is given (a default `MemoryCapability` follows them); `~/.lulu` (`StorageDirs::lulu_home`) is a client's choice.
-- **`#[tool]` crates need `serde_json` as a real dependency** - macro expansion uses it even when `machete` sees only test use; never move it to dev-deps.
+- **`#[tool]` crates need `serde_json` as a real dependency** (never dev-deps, whatever `machete` says); an agent gets the macro's paths from `lulu_sdk::prelude`.
 - **An enum is the single source of truth for its variants.** No parallel `const` arrays of an enum's values - make the enum authoritative (`ALL`, `as_str`) and key tables by the variant, not magic strings.
 - **Provider/tool identity variants are canonical.** Use `model::Provider` and `capabilities_core::ToolIdentity`; key logic on variants, never raw strings.
 - **Hook order is the dispatcher's, not the capability's.** `agent::CapabilitySet` fires every hook; the table on the `Capability` trait (`capabilities-core`, "Hook ordering") is the authority and tests pin it. In short: `before_turn`, `before_request`, `after_tool`, `before_finish`, `after_finish` run in registration order (`before_request`, `after_tool` and `after_finish` are pipelines; the first `before_turn` error or `before_finish` retry wins); `after_turn` runs in **reverse** registration order, exactly once on every exit path; `reset_session` and `shutdown` run concurrently, each under its own deadline; a slash verb has one target. A panicking hook is caught and counts as its fail-safe value. Never loop over capabilities outside the dispatcher. Registration order in `registration.rs` still decides the ordered pipelines and a slot's default pick; its tests pin what depends on it (`after_tool`: sanitizer, redaction, then grounding; `web-search-ddg` first). A new order dependency gets a pin there.
