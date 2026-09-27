@@ -11,6 +11,8 @@
     reason = "test setup: a failed step should fail the check loudly"
 )]
 
+pub(crate) mod fake_openai;
+
 use std::path::Path;
 use std::process::Command;
 
