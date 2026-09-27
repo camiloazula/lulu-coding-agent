@@ -1,4 +1,4 @@
-use model::ModelRef;
+use agent::ModelRef;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -85,8 +85,8 @@ pub async fn serve(
     model: Option<ModelRef>,
     config: Arc<Config>,
     global_config: Arc<Config>,
-    memory: Arc<dyn capabilities_core::SessionMemory>,
-    registry: Arc<capabilities_core::Registry>,
+    memory: Arc<dyn agent::capabilities_core::SessionMemory>,
+    registry: Arc<agent::Registry>,
 ) -> Result<()> {
     let state = AcpState::new(
         op_tx,
@@ -173,7 +173,7 @@ pub(crate) async fn serve_on(
                     // thread; any other failure to read it is an error.
                     let messages = match state.memory.load_transcript(&id).await {
                         Ok(messages) => messages,
-                        Err(capabilities_core::MemoryError::NotFound(_)) => {
+                        Err(agent::capabilities_core::MemoryError::NotFound(_)) => {
                             tracing::info!(session = %id, "no saved session; reopening empty");
                             if let Err(error) = state.reset_agent_session(&id).await {
                                 return responder.respond_with_error(util::internal_error(error));

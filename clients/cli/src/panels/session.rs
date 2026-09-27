@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::runtime::terminal::Frame;
-use config::Config;
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
@@ -18,12 +18,12 @@ use super::{
 
 #[derive(Debug)]
 pub(crate) struct SessionPanel {
-    sessions: Vec<capabilities_core::SessionMeta>,
+    sessions: Vec<agent::capabilities_core::SessionMeta>,
     idx: usize,
 }
 
 impl SessionPanel {
-    pub(crate) fn new(sessions: Vec<capabilities_core::SessionMeta>) -> Self {
+    pub(crate) fn new(sessions: Vec<agent::capabilities_core::SessionMeta>) -> Self {
         Self { sessions, idx: 0 }
     }
 

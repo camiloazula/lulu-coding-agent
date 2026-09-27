@@ -8,9 +8,9 @@ use super::{
 /// agent's metadata probe uses, so a dead local server costs seconds, not
 /// a hung session start.
 const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+use agent::config::Profile;
+use agent::ModelRef;
 use capability_permission::PermissionConfigExt;
-use config::Profile;
-use model::ModelRef;
 
 impl AcpState {
     pub(super) fn current_model(&self) -> Option<ModelRef> {
@@ -77,7 +77,7 @@ impl AcpState {
         if let Some(reference) = &model {
             let provider = reference.provider;
             let current = self.session_effort(conversation, provider);
-            let choices = providers::effort_level_names(provider)
+            let choices = agent::providers::effort_level_names(provider)
                 .into_iter()
                 .map(|level| SessionConfigSelectOption::new(level, level))
                 .collect::<Vec<_>>();
@@ -127,7 +127,8 @@ impl AcpState {
             async move {
                 (
                     provider,
-                    providers::resolver::list_models(provider, &cfg, LIVE_MODELS_TIMEOUT).await,
+                    agent::providers::resolver::list_models(provider, &cfg, LIVE_MODELS_TIMEOUT)
+                        .await,
                 )
             }
         });
@@ -218,9 +219,11 @@ impl AcpState {
                 // THE wire boundary: a protocol string becomes a typed
                 // selection here, once, and nothing downstream re-parses it.
                 let reference: ModelRef =
-                    value.parse().map_err(|error: model::ModelRefParseError| {
-                        Error::invalid_params().data(error.to_string())
-                    })?;
+                    value
+                        .parse()
+                        .map_err(|error: agent::model::ModelRefParseError| {
+                            Error::invalid_params().data(error.to_string())
+                        })?;
                 let provider_changed = self
                     .current_model()
                     .is_none_or(|current| current.provider != reference.provider);
@@ -454,7 +457,7 @@ impl AcpState {
     ) -> std::result::Result<String, EffortRefusal> {
         let _settings = self.settings.lock().await;
         let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
-        let levels = providers::effort_level_names(provider);
+        let levels = agent::providers::effort_level_names(provider);
         if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
             return Err(EffortRefusal::Unknown { provider, levels });
         }
@@ -486,7 +489,7 @@ impl AcpState {
             saved = Some(cfg.clone());
         }
         if let Some(cfg) = saved {
-            if let Err(error) = config::save_user_config(&cfg) {
+            if let Err(error) = agent::config::save_user_config(&cfg) {
                 tracing::warn!(error = %error, "failed to save ACP command setting");
             }
         }

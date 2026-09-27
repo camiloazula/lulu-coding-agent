@@ -7,7 +7,7 @@
 //! thinking as agent chunks, each tool call as a call followed by the update
 //! that carries its result.
 
-use model::{Message, Part, Role};
+use agent::model::{Message, Part, Role};
 
 use super::server::text_chunk;
 use super::{
@@ -30,7 +30,7 @@ pub(super) fn history_updates(messages: &[Message]) -> Vec<SessionUpdate> {
                     )));
                 }
                 (Role::User, Part::ToolResult { call_id, content }) => {
-                    let status = if capabilities_core::is_error_result(content) {
+                    let status = if agent::capabilities_core::is_error_result(content) {
                         ToolCallStatus::Failed
                     } else {
                         ToolCallStatus::Completed

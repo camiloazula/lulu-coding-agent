@@ -2,13 +2,13 @@
 //!
 //! Two controls in one list: an enabled toggle (row 0) and the tracing
 //! level (rows 1+). Changes persist to `~/.lulu/config.yaml` and are
-//! applied live via `telemetry::apply_logger` — no restart needed.
+//! applied live via `agent::telemetry::apply_logger` — no restart needed.
 
 use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
-use config::Config;
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
@@ -134,7 +134,7 @@ impl LoggerPanel {
                     }
                 },
                 // Live-swap the file layer so the change takes effect immediately.
-                |c| telemetry::apply_logger(&c.logger),
+                |c| agent::telemetry::apply_logger(&c.logger),
             );
         }
         PanelAction::None

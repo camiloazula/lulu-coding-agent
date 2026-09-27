@@ -8,8 +8,8 @@
 //! configured default. A change never writes the config: saving a new default
 //! is the explicit `--save` (or `s` in the picker).
 
+use agent::Provider;
 use agent::{AgentOp, EFFORT_SETTING};
-use model::Provider;
 use tokio::sync::mpsc;
 
 use crate::app::App;

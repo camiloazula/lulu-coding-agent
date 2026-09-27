@@ -149,7 +149,7 @@ pub(super) async fn run_local_shell(cmd: &str) -> LocalShellOutput {
         .kill_on_drop(true);
     // Capped capture (the same reader the `bash` tool uses), so a verbose
     // command cannot grow the server's memory without bound.
-    let run = capabilities_core::process::output_capped(&mut command);
+    let run = agent::capabilities_core::process::output_capped(&mut command);
     match tokio::time::timeout(LOCAL_SHELL_TIMEOUT, run).await {
         Ok(Ok(output)) => {
             let out = String::from_utf8_lossy(&output.stdout);

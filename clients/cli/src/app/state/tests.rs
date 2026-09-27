@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::Attachment;
+use agent::config::Provider;
+use agent::Part;
 use capability_permission::PermissionConfigExt;
-use config::Provider;
-use model::Part;
 
 fn img(id: usize) -> Attachment {
     Attachment {
@@ -16,9 +16,9 @@ fn img(id: usize) -> Attachment {
 
 fn test_app() -> App {
     App::new(
-        Some(model::ModelRef::new(Provider::OpenAi, "test-model")),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         Vec::new(),
     )
@@ -37,9 +37,9 @@ fn unique_tmp_path() -> std::path::PathBuf {
 
 #[test]
 fn runtime_save_persists_global_doc_not_project_merged_view() {
-    let global = config::Config {
+    let global = agent::Config {
         model: Some("anthropic:global".parse().unwrap()),
-        ..config::Config::default()
+        ..agent::Config::default()
     };
 
     let mut merged = global.clone();

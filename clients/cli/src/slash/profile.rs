@@ -1,7 +1,7 @@
 //! `/profile`: the current session's agent convention profile.
 
+use agent::config::Profile;
 use agent::AgentOp;
-use config::Profile;
 use tokio::sync::mpsc;
 
 use crate::app::App;

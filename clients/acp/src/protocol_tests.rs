@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use agent::model::{Message, Part, Role};
 use agent_client_protocol::schema::v1::{
     EmbeddedResource, EmbeddedResourceResource, InitializeRequest, ListSessionsRequest,
     LoadSessionRequest, NewSessionRequest, PromptRequest, RequestPermissionOutcome,
@@ -21,7 +22,6 @@ use agent_client_protocol::schema::v1::{
     TextResourceContents,
 };
 use agent_client_protocol::{Channel, ConnectionTo};
-use model::{Message, Part, Role};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -344,7 +344,7 @@ struct ClientSide {
 struct Harness {
     seen: Arc<StdMutex<Seen>>,
     client: Arc<StdMutex<ClientSide>>,
-    store: Arc<dyn capabilities_core::SessionMemory>,
+    store: Arc<dyn agent::capabilities_core::SessionMemory>,
     dir: TempDir,
 }
 
@@ -395,7 +395,7 @@ async fn run_in<R: Send + 'static>(
 ) -> (R, Harness) {
     use capability_permission::PermissionConfigExt;
     let dir = TempDir::new();
-    let store: Arc<dyn capabilities_core::SessionMemory> = Arc::new(
+    let store: Arc<dyn agent::capabilities_core::SessionMemory> = Arc::new(
         capability_memory::FileMemory::at(dir.0.join("session-records")),
     );
     let (op_tx, op_rx) = mpsc::channel(16);
@@ -403,10 +403,10 @@ async fn run_in<R: Send + 'static>(
     let seen = scripted_agent(op_rx, event_tx, default_mode);
     let mut cfg = Config::default();
     cfg.set_permission_mode(default_mode);
-    let mut provider = config::schema::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig::default();
     provider
         .models
-        .insert("alpha".to_string(), config::ModelSettings::default());
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
     cfg.providers.insert(Provider::OpenAi, provider);
     let cfg = Arc::new(cfg);
     let state = AcpState::new(
@@ -416,7 +416,7 @@ async fn run_in<R: Send + 'static>(
         cfg.clone(),
         cfg,
         store.clone(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     let (agent_side, client_side) = Channel::duplex();
     let server = tokio::spawn(serve_on(agent_side, state));

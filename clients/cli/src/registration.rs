@@ -24,11 +24,11 @@
 
 use std::sync::Arc;
 
-use capabilities_core::{Capability, Registry};
+use agent::capabilities_core::{Capability, Registry};
 use capability_io::LocalIo;
 
 /// A registry factory: builds a capability for a config.
-type CapabilityFactory = Box<dyn Fn(&config::Config) -> Arc<dyn Capability> + Send + Sync>;
+type CapabilityFactory = Box<dyn Fn(&agent::Config) -> Arc<dyn Capability> + Send + Sync>;
 
 /// Every registered capability's name, in registration order. The tests keep
 /// it equal to what [`capability_factories`] builds.
@@ -71,7 +71,7 @@ pub(crate) fn capability_registry(
     );
     let registry = Registry::new();
     for factory in factories {
-        capabilities_core::register_capability(&registry, factory);
+        agent::capabilities_core::register_capability(&registry, factory);
     }
     registry
 }
@@ -117,7 +117,7 @@ fn capability_factories(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use capabilities_core::{capability_statuses_from, instantiate_all, CapabilityKind};
+    use agent::capabilities_core::{capability_statuses_from, instantiate_all, CapabilityKind};
 
     /// Every capability the binary registers, in registration order: the
     /// registry `main` builds, instantiated.
@@ -127,7 +127,7 @@ mod tests {
             capability_mcp::register(),
             capability_browser::register(),
         );
-        instantiate_all(&config::Config::default(), &registry)
+        instantiate_all(&agent::Config::default(), &registry)
     }
 
     fn position(name: &str) -> usize {
@@ -190,7 +190,7 @@ mod tests {
              an unconfigured slot picks the first, and it is the backend that \
              needs no API key; candidates: {candidates:?}"
         );
-        let statuses = capability_statuses_from(&config::Config::default(), &caps);
+        let statuses = capability_statuses_from(&agent::Config::default(), &caps);
         let selected: Vec<&str> = statuses
             .iter()
             .filter(|status| status.selected())

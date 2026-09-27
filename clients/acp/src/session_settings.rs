@@ -24,9 +24,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use agent::config::Profile;
+use agent::Provider;
 use capability_permission::Mode;
-use config::Profile;
-use model::Provider;
 
 /// One conversation's settings and the counts that order the two sources
 /// of its mode.

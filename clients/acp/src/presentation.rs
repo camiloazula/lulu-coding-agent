@@ -1,4 +1,4 @@
-use capabilities_core::{Capability, CapabilityStatus};
+use agent::capabilities_core::{Capability, CapabilityStatus};
 
 use super::{AcpState, Config};
 
@@ -10,7 +10,7 @@ impl AcpState {
 
     pub(super) fn format_capabilities(&self) -> String {
         let cfg = self.current_config();
-        let statuses = capabilities_core::capability_statuses(&cfg, &self.registry);
+        let statuses = agent::capabilities_core::capability_statuses(&cfg, &self.registry);
         let mut rows = statuses
             .iter()
             .map(|status| {
@@ -59,7 +59,7 @@ impl AcpState {
 
     pub(super) fn format_web_search(&self, label: &str, capability: &str) -> String {
         let cfg = self.current_config();
-        let statuses = capabilities_core::capability_statuses(&cfg, &self.registry);
+        let statuses = agent::capabilities_core::capability_statuses(&cfg, &self.registry);
         let status = statuses
             .iter()
             .find(|status| status.capability().name() == capability);
@@ -172,8 +172,8 @@ pub(super) fn markdown_cell(value: &str) -> String {
     value.replace('|', "\\|").replace('\n', "<br>")
 }
 
-pub(super) fn format_profiles_markdown(current: config::Profile) -> String {
-    let rows = config::Profile::ALL
+pub(super) fn format_profiles_markdown(current: agent::config::Profile) -> String {
+    let rows = agent::config::Profile::ALL
         .into_iter()
         .map(|profile| {
             vec![
@@ -190,7 +190,7 @@ pub(super) fn format_profiles_markdown(current: config::Profile) -> String {
     markdown_table(&["Profile", "State", "Description"], &rows)
 }
 
-pub(super) fn format_profile_status_markdown(profile: config::Profile) -> String {
+pub(super) fn format_profile_status_markdown(profile: agent::config::Profile) -> String {
     format!(
         "{}\n\n{}",
         markdown_table(

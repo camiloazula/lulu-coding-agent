@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
+use agent::Config;
 use capability_skills::{Skill, SkillRoot, SkillTrustState, SkillsConfigExt};
-use config::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
@@ -31,13 +31,13 @@ pub(crate) struct SkillsPanel {
     idx: usize,
     workspace_dirs: Arc<[PathBuf]>,
     /// The session's profile, whose skill folders the panel lists.
-    profile: config::Profile,
+    profile: agent::config::Profile,
 }
 
 impl SkillsPanel {
     pub(crate) fn new(
         cfg: &Config,
-        profile: config::Profile,
+        profile: agent::config::Profile,
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
         let rows = build_rows(cfg, profile, &workspace_dirs);
@@ -159,7 +159,11 @@ impl SkillsPanel {
     }
 }
 
-fn build_rows(cfg: &Config, profile: config::Profile, workspace_dirs: &[PathBuf]) -> Vec<Row> {
+fn build_rows(
+    cfg: &Config,
+    profile: agent::config::Profile,
+    workspace_dirs: &[PathBuf],
+) -> Vec<Row> {
     capability_skills::discover_for_profile(profile, workspace_dirs)
         .into_iter()
         .map(|skill| {
@@ -214,7 +218,7 @@ mod tests {
                 .map_or(0, |d| d.as_nanos())
         ));
         let writer = ConfigWriter::new(path.clone());
-        let mut panel = SkillsPanel::new(&cfg, config::DEFAULT_PROFILE, workspace_dirs);
+        let mut panel = SkillsPanel::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
 
         assert!(matches!(
             panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
@@ -249,7 +253,7 @@ mod tests {
         let writer = ConfigWriter::new(
             std::env::temp_dir().join(format!("lulu-skills-panel-reload-{}", std::process::id())),
         );
-        let mut panel = SkillsPanel::new(&cfg, config::DEFAULT_PROFILE, workspace_dirs);
+        let mut panel = SkillsPanel::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
         assert_eq!(panel.rows.len(), 1);
 
         write_project_skill(workspace.path(), "two");

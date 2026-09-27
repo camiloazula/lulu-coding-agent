@@ -207,7 +207,7 @@ impl App {
     /// Apply a runtime settings mutation to both config views, then enqueue the
     /// GLOBAL doc for the single config writer. The merged runtime view stays
     /// current for the TUI/agent, but project-only keys are never persisted.
-    pub(crate) fn persist_config(&mut self, _label: &str, mutate: impl Fn(&mut config::Config)) {
+    pub(crate) fn persist_config(&mut self, _label: &str, mutate: impl Fn(&mut agent::Config)) {
         let mut global = (*self.settings.global_config).clone();
         mutate(&mut global);
         let mut runtime = (*self.settings.config).clone();
@@ -227,7 +227,7 @@ impl App {
         if let Err(e) = self.settings.config_writer.flush() {
             tracing::warn!(error = %e, "failed to flush config writer");
         }
-        self.settings.config_mtime = crate::app::file_mtime(&config::user_config_path());
+        self.settings.config_mtime = crate::app::file_mtime(&agent::config::user_config_path());
     }
 
     /// Persist the active model to `~/.lulu/config.yaml` and update the
@@ -235,7 +235,7 @@ impl App {
     /// agent swap; without writing it back, the choice is lost on the next
     /// launch — `build_agent` reads `config.model`, and a missing model
     /// drops the agent onto the bare-model code path (wrong `base_url`, etc.).
-    pub(crate) fn persist_model(&mut self, resolved: &model::ModelRef) {
+    pub(crate) fn persist_model(&mut self, resolved: &agent::ModelRef) {
         let resolved = resolved.clone();
         self.persist_config("model selection", move |c| c.model = Some(resolved.clone()));
     }

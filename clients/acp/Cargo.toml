@@ -16,10 +16,6 @@ workspace = true
 futures = { workspace = true }
 agent-client-protocol = "2.2"
 agent = { path = "../../sdk/agent" }
-model = { path = "../../sdk/model" }
-config = { path = "../../sdk/config" }
-capabilities-core = { path = "../../sdk/capabilities-core" }
-providers = { path = "../../sdk/providers" }
 capability-permission = { path = "../../capabilities/permission" }
 tokio = { workspace = true, features = ["io-std"] }
 serde_json = { workspace = true }

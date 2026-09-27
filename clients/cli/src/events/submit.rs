@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use agent::AgentOp;
-use model::Part;
+use agent::Part;
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -42,7 +42,7 @@ async fn run_local_shell(
 
     // Capped capture (the same reader the `bash` tool uses): a `!yes` or an
     // uncapped build log must not grow lulu's memory for two minutes.
-    let run = capabilities_core::process::output_capped(&mut command);
+    let run = agent::capabilities_core::process::output_capped(&mut command);
     let outcome = tokio::select! {
         biased;
         // `local_rx` belongs to the TUI run loop. Its closure means quit,
@@ -230,9 +230,9 @@ mod tests {
 
     fn test_app() -> App {
         App::new(
-            Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             Vec::new(),
         )
@@ -552,12 +552,12 @@ mod tests {
     #[tokio::test]
     async fn chat_turns_name_one_reserved_session_until_cleared() {
         let home = tempfile::tempdir().unwrap();
-        let memory: Arc<dyn capabilities_core::SessionMemory> =
+        let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
         let mut app = App::new_with_runtime_capabilities(
-            Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             Vec::new(),
             Arc::from([home.path().to_path_buf()]),

@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use capabilities_core::history::{self, HistoryEvent, HistoryKind};
-use capabilities_core::{SessionMemory, ToolIdentity};
+use agent::capabilities_core::history::{self, HistoryEvent, HistoryKind};
+use agent::capabilities_core::{SessionMemory, ToolIdentity};
 
 const QUESTION: &str = "what if the acp needs to search the web?";
 const STALLED: &str = "Let me read the remaining crates:";

@@ -396,9 +396,9 @@ mod tests {
     #[test]
     fn enter_on_help_command_submits_command_and_closes_panel() {
         let mut app = App::new(
-            Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             vec![],
         );
@@ -416,8 +416,8 @@ mod tests {
     fn approval_prompt_has_precedence_over_an_open_panel() {
         let mut app = App::new(
             Some("openai:test".parse().unwrap()),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             vec![],
         );
@@ -445,8 +445,8 @@ mod tests {
     fn pending_rebuild_blocks_panel_mutation_before_handler_runs() {
         let mut app = App::new(
             Some("openai:test".parse().unwrap()),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             vec![],
         );
@@ -469,8 +469,8 @@ mod tests {
     fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
         let mut app = App::new(
             Some("openai:test".parse().unwrap()),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             vec![],
         );

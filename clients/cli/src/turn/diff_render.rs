@@ -23,7 +23,7 @@
 
 use std::path::Path;
 
-use capabilities_core::ToolIdentity;
+use agent::capabilities_core::ToolIdentity;
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},

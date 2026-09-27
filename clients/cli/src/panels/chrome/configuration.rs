@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use config::Config;
+use agent::Config;
 use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 

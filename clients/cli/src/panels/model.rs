@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
-use config::{Config, ModelRef, Provider};
+use agent::config::{Config, ModelRef, Provider};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -260,7 +260,7 @@ impl ModelPanel {
             let custom_endpoint = cfg.provider_base_url(provider).is_some();
             let strict = cfg
                 .constrain_tools(provider)
-                .unwrap_or_else(|| providers::strict_tools_default(custom_endpoint));
+                .unwrap_or_else(|| agent::providers::strict_tools_default(custom_endpoint));
             out.push(Row::Field {
                 provider,
                 field: ProviderField::Tools,
@@ -568,7 +568,7 @@ impl ModelPanel {
                     let custom_endpoint = cfg.provider_base_url(provider).is_some();
                     let on = !cfg
                         .constrain_tools(provider)
-                        .unwrap_or_else(|| providers::strict_tools_default(custom_endpoint));
+                        .unwrap_or_else(|| agent::providers::strict_tools_default(custom_endpoint));
                     super::apply_config_change(cfg, global_cfg, writer, |c| {
                         c.providers.entry(provider).or_default().constrain_tools = Some(on);
                     });
@@ -641,7 +641,7 @@ fn spawn_models_fetch_within(
     Some(tokio::spawn(async move {
         // The panel is interactive, so it needs a deadline the transport does
         // not give it; the helper explains a timeout in terms of the endpoint.
-        let next = match providers::resolver::list_models(provider, &cfg, timeout).await {
+        let next = match agent::providers::resolver::list_models(provider, &cfg, timeout).await {
             Ok(ids) => ModelListState::Loaded(ids),
             Err(message) => ModelListState::Error(message),
         };

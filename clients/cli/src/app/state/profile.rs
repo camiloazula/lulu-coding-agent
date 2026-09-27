@@ -9,8 +9,8 @@
 //! config: saving a new default is the explicit `--save` (or `s` in the
 //! picker).
 
+use agent::config::Profile;
 use agent::{AgentOp, PROFILE_SETTING};
-use config::Profile;
 use tokio::sync::mpsc;
 
 use crate::app::App;

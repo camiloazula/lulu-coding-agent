@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use crate::runtime::terminal::Frame;
+use agent::Config;
 use capability_permission::Mode;
-use config::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,

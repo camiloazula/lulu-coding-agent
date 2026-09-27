@@ -5,9 +5,9 @@ use std::io::stdout;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use agent::Config;
 use agent::{AgentEvent, AgentOp};
 use anyhow::Result;
-use config::Config;
 use tokio::sync::mpsc;
 
 use crate::app::{App, CapabilityHandles};
@@ -41,7 +41,7 @@ impl RunOutcome {
 pub(crate) async fn run(
     op_tx: mpsc::Sender<AgentOp>,
     mut event_rx: mpsc::Receiver<AgentEvent>,
-    model: Option<model::ModelRef>,
+    model: Option<agent::ModelRef>,
     config: RunConfig,
     initial_session: Option<String>,
     slash_commands: Vec<agent::SlashCommandSpec>,

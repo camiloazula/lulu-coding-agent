@@ -23,6 +23,5 @@ anyhow     = { workspace = true }
 tempfile   = "3"
 
 [dev-dependencies]
-model       = { path = "../../sdk/model" }
 async-trait = { workspace = true }
 futures     = { workspace = true }

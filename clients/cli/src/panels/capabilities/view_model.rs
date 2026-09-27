@@ -2,10 +2,10 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use capabilities_core::{
+use agent::capabilities_core::{
     capability_statuses, Capability, CapabilityKind, CapabilityStatus, Registry,
 };
-use config::Config;
+use agent::Config;
 
 #[derive(Debug, Clone)]
 pub(super) struct CapabilityNode {

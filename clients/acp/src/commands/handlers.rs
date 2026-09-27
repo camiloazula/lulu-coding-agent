@@ -144,7 +144,7 @@ impl AcpState {
         if arg.trim().is_empty() {
             return (format_profiles_markdown(current), false);
         }
-        if let Some(profile) = config::Profile::parse(arg) {
+        if let Some(profile) = agent::config::Profile::parse(arg) {
             return match self.apply_profile(conversation, profile).await {
                 Ok(()) => (
                     format!(
@@ -231,7 +231,7 @@ impl AcpState {
         }
 
         // Slash-command text is another string boundary: parse once, here.
-        let reference = match requested.parse::<model::ModelRef>() {
+        let reference = match requested.parse::<agent::ModelRef>() {
             Ok(reference) => reference,
             Err(error) => return command_failure(error.to_string()),
         };
@@ -399,7 +399,7 @@ impl AcpState {
         };
         // The selection already carries its provider; nothing to parse.
         let provider = model.provider;
-        let levels = providers::effort_level_names(provider);
+        let levels = agent::providers::effort_level_names(provider);
         let value = arg.trim();
         if value.is_empty() {
             let text = format!(

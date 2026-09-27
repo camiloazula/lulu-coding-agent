@@ -1,7 +1,7 @@
 //! The configuration panels drawn into a buffer and read back as text: the
 //! rows, labels and states a user sees, at the size the panel asks for.
 
-use config::Config;
+use agent::Config;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 

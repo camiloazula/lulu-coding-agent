@@ -10,10 +10,10 @@ use crate::turn::{ToolStatus, TurnBlock};
 /// The status glyph for a settled tool result: failure → [`ToolStatus::Error`],
 /// otherwise [`ToolStatus::Done`]. The failure classification (both envelope
 /// shapes, incl. the bare `{"error":…}` handler-`Err` form) is the shared
-/// [`capabilities_core::is_error_result`], so the TUI and the ACP frontend can't
+/// [`agent::capabilities_core::is_error_result`], so the TUI and the ACP frontend can't
 /// drift on what counts as a failed tool.
 fn tool_status_from_result(result: &str) -> ToolStatus {
-    if capabilities_core::is_error_result(result) {
+    if agent::capabilities_core::is_error_result(result) {
         ToolStatus::Error
     } else {
         ToolStatus::Done
@@ -255,9 +255,9 @@ mod tests {
 
     fn test_app() -> App {
         App::new(
-            Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             Vec::new(),
         )
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(app.thinking_level(), "xhigh", "another session's");
 
         handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
-        assert_eq!(app.thinking_level(), config::DEFAULT_EFFORT);
+        assert_eq!(app.thinking_level(), agent::config::DEFAULT_EFFORT);
     }
 
     /// A profile change confirmed mid-turn is recorded the same way: no
@@ -466,7 +466,7 @@ mod tests {
         };
 
         handle_agent_event(&mut app, changed("s-1", "claude")).await;
-        assert_eq!(app.profile(), config::Profile::Claude);
+        assert_eq!(app.profile(), agent::config::Profile::Claude);
         assert!(app.turn.is_streaming, "the turn keeps streaming");
         assert!(matches!(
             &app.conversation.active_block,
@@ -475,10 +475,14 @@ mod tests {
         assert!(app.conversation.pending_blocks.is_empty());
 
         handle_agent_event(&mut app, changed("s-2", "agents")).await;
-        assert_eq!(app.profile(), config::Profile::Claude, "another session's");
+        assert_eq!(
+            app.profile(),
+            agent::config::Profile::Claude,
+            "another session's"
+        );
 
         handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
-        assert_eq!(app.profile(), config::DEFAULT_PROFILE);
+        assert_eq!(app.profile(), agent::config::DEFAULT_PROFILE);
     }
 
     #[test]

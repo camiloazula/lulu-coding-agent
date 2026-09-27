@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
-use config::Config;
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{json, Value};
 

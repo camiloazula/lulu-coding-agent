@@ -1,4 +1,4 @@
-use model::Part;
+use agent::Part;
 
 use crate::app::{App, Attachment};
 use crate::file_picker;
@@ -199,12 +199,12 @@ impl App {
     /// [`Attachment`] and return the `[Image #id]` chip text to insert into the
     /// buffer in place of the raw path. Returns `None` when the paste isn't a
     /// lone image (the caller then inserts it as ordinary text). Decoding lives
-    /// in `capabilities_core::attach::load_dropped_image` — the single source of
+    /// in `agent::capabilities_core::attach::load_dropped_image` — the single source of
     /// truth for "path string -> `Part::Image`", shared with the agent's
     /// `@`-expansion rather than reached for through the orchestrator crate.
     pub(crate) fn try_attach_dropped_image(&mut self, pasted: &str) -> Option<String> {
         let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-        let (_name, part) = capabilities_core::attach::load_dropped_image(pasted, &cwd)?;
+        let (_name, part) = agent::capabilities_core::attach::load_dropped_image(pasted, &cwd)?;
         let id = self.composer.next_attachment_id;
         self.composer.next_attachment_id += 1;
         let att = Attachment { id, part };
