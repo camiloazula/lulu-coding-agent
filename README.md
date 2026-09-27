@@ -111,6 +111,10 @@ is a global option, so `lulu --model <MODEL> acp` and `lulu acp --model
 conversation in the TUI or one-shot mode; ACP clients manage their own
 sessions, so it cannot be combined with `acp`. With `--session`, the one-shot
 prompt `/retry` runs that conversation's last question again.
+`--permission-mode <MODE>` (`default`, `auto` or `bypass`) sets the permission
+mode for one one-shot run without changing the configured default. One-shot
+denies every approval, so `--permission-mode default` keeps a run read-only
+even when the configuration says `bypass`.
 
 ### The terminal UI
 
