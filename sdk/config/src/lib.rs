@@ -1,5 +1,6 @@
 pub mod loader;
 pub mod schema;
+mod storage;
 
 pub use loader::{
     load_config, load_global_config, save_config_to_path, save_user_config, try_load_config,
@@ -9,6 +10,7 @@ pub use schema::{
     api_key_env_var, Config, LoggerSettings, Profile, TelemetrySettings, AGENT_DEFAULT_TEMPERATURE,
     DEFAULT_EFFORT, DEFAULT_PROFILE, SECRET_ENV_VARS,
 };
+pub use storage::StorageDirs;
 
 /// Re-exported so config consumers (e.g. the CLI's model-settings editor) can
 /// name the per `provider:model` sampling bag without depending on `model`.

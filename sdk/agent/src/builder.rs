@@ -1,0 +1,173 @@
+//! Code-first assembly: an agent described in code, with no config file and
+//! no storage location unless the caller names one.
+//!
+//! ```no_run
+//! use agent::{Agent, Capability, CapabilityContext, StorageDirs, Tool, ToolDef};
+//! # fn io() -> std::sync::Arc<dyn Capability> { unimplemented!() }
+//!
+//! # fn build(storage: &std::path::Path) -> Result<(), agent::BuildAgentError> {
+//! let my_tool = Tool::<CapabilityContext>::from_def(
+//!     ToolDef::new("ping", "Answer pong.", serde_json::json!({"type": "object"})),
+//!     |_ctx, _args| async { Ok("pong".to_string()) },
+//! )
+//! .read_only();
+//! let bundle = Agent::builder()
+//!     .model("openai:local-model".parse().expect("a model reference"))
+//!     .capability_arc(io())
+//!     .tool(my_tool)
+//!     .storage(StorageDirs::at(storage))
+//!     .build()?;
+//! # let _ = bundle;
+//! # Ok(())
+//! # }
+//! ```
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use capabilities_core::{Capability, CapabilityContext, Registry};
+use config::{schema::ProviderConfig, Config, StorageDirs};
+use model::{Model, ModelRef, Provider, Tool};
+
+use crate::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions};
+
+/// Builds an [`AgentBundle`] from code: [`crate::Agent::builder`] starts one.
+///
+/// Nothing is read from or written to `~/.lulu` unless the caller asks:
+///
+/// - the configuration is [`Config::default`] until [`Self::config`] or
+///   [`Self::lulu_defaults`] gives another;
+/// - there is no storage until [`Self::storage`] (or [`Self::lulu_defaults`])
+///   names one, so a memory capability that follows the agent stores nothing;
+/// - the capabilities are exactly those added, in the order added (that
+///   order is their hook order and decides a slot's default pick).
+///
+/// Drive the result directly (its [`AgentBundle::runner`], as
+/// `examples/http-host` does) or put it behind the op queue with
+/// [`crate::Agent::new`].
+#[derive(Default)]
+#[must_use]
+pub struct AgentBuilder {
+    config: Option<Config>,
+    model: Option<ModelRef>,
+    model_impl: Option<Arc<dyn Model>>,
+    registry: Option<Arc<Registry>>,
+    capabilities: Vec<Arc<dyn Capability>>,
+    tools: Vec<Tool<CapabilityContext>>,
+    storage: Option<StorageDirs>,
+}
+
+impl AgentBuilder {
+    /// An empty builder: default config, no model, no capabilities, no
+    /// storage.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Lulu's defaults: the configuration from `~/.lulu/config.yaml` merged
+    /// with the project's `.lulu/config.yaml`, and storage in `~/.lulu`.
+    /// Later calls to [`Self::config`] or [`Self::storage`] replace either.
+    pub fn lulu_defaults(mut self) -> Self {
+        self.config = Some(config::load_config());
+        self.storage = Some(StorageDirs::lulu_home());
+        self
+    }
+
+    /// Use `config` as the whole configuration, replacing what earlier calls
+    /// set (including [`Self::provider`]).
+    pub fn config(mut self, config: Config) -> Self {
+        self.config = Some(config);
+        self
+    }
+
+    /// Set one provider's settings (endpoint, key, per-model settings) in
+    /// the configuration.
+    pub fn provider(mut self, provider: Provider, settings: ProviderConfig) -> Self {
+        self.config
+            .get_or_insert_with(Config::default)
+            .providers
+            .insert(provider, settings);
+        self
+    }
+
+    /// The model to run, resolved against the configured providers. Replaces
+    /// a [`Self::model_impl`].
+    pub fn model(mut self, model: ModelRef) -> Self {
+        self.model = Some(model);
+        self.model_impl = None;
+        self
+    }
+
+    /// Run this model as is, instead of resolving a selection: a model the
+    /// caller implements. Replaces a [`Self::model`].
+    pub fn model_impl(mut self, model: Arc<dyn Model>) -> Self {
+        self.model_impl = Some(model);
+        self.model = None;
+        self
+    }
+
+    /// Load `capability`, after the ones already added.
+    pub fn capability(self, capability: impl Capability + 'static) -> Self {
+        self.capability_arc(Arc::new(capability))
+    }
+
+    /// Load a capability the caller keeps a handle to, after the ones
+    /// already added.
+    pub fn capability_arc(mut self, capability: Arc<dyn Capability>) -> Self {
+        self.capabilities.push(capability);
+        self
+    }
+
+    /// Discover capabilities from `registry` (a client's full set, whose
+    /// config toggles and slot picks apply). Capabilities added with
+    /// [`Self::capability`] are registered into it after its own.
+    pub fn registry(mut self, registry: Arc<Registry>) -> Self {
+        self.registry = Some(registry);
+        self
+    }
+
+    /// Attach one of the caller's own tools, beside the capabilities' tools.
+    /// Its name must not clash with another tool's.
+    pub fn tool(mut self, tool: Tool<CapabilityContext>) -> Self {
+        self.tools.push(tool);
+        self
+    }
+
+    /// Keep what the agent stores outside the workspace under `storage`.
+    pub fn storage(mut self, storage: StorageDirs) -> Self {
+        self.storage = Some(storage);
+        self
+    }
+
+    /// Keep what the agent stores outside the workspace under `root`
+    /// (shorthand for [`Self::storage`] with [`StorageDirs::at`]).
+    pub fn storage_dir(self, root: impl Into<PathBuf>) -> Self {
+        self.storage(StorageDirs::at(root))
+    }
+
+    /// Assemble the agent. Capability factories and `configure` run here, so
+    /// call it off the async workers (for example in `spawn_blocking`).
+    ///
+    /// # Errors
+    ///
+    /// When two tools share a name, a tool's metadata is invalid, or two
+    /// capabilities contribute the same singleton resource.
+    pub fn build(self) -> Result<AgentBundle, BuildAgentError> {
+        let registry = self.registry.unwrap_or_default();
+        for capability in self.capabilities {
+            registry.register(move |_| capability.clone());
+        }
+        build_agent(BuildAgentOptions {
+            model: self.model,
+            model_impl: self.model_impl,
+            config: Some(self.config.unwrap_or_default()),
+            storage: self.storage,
+            tools: self.tools,
+            registry: Some(registry),
+            existing_capabilities: None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

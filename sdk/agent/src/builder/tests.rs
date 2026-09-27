@@ -1,0 +1,298 @@
+//! The builder assembles an agent from code alone: no config file, storage
+//! only where the caller names it, and the caller's own model and tools,
+//! all kept across a rebuild.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use capabilities_core::{Capability, CapabilityContext, CapabilityResources};
+use config::StorageDirs;
+use model::{
+    BoxStream, CompletionRequest, CompletionResponse, Model, ModelError, StopReason,
+    StreamErrorKind, StreamEvent, Tool, ToolDef, Usage,
+};
+use serde_json::json;
+
+use crate::session::support::build_main_agent_options;
+use crate::{build_agent, Agent, BuildAgentError, RunEnd};
+
+/// Replays one scripted assistant turn per request and records the tool
+/// names each request offered.
+#[derive(Default)]
+struct ScriptedModel {
+    turns: Mutex<VecDeque<Vec<StreamEvent>>>,
+    offered: Mutex<Vec<Vec<String>>>,
+}
+
+impl ScriptedModel {
+    fn new(turns: Vec<Vec<StreamEvent>>) -> Arc<Self> {
+        Arc::new(Self {
+            turns: Mutex::new(turns.into()),
+            offered: Mutex::default(),
+        })
+    }
+
+    fn offered(&self) -> Vec<Vec<String>> {
+        self.offered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl Model for ScriptedModel {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "scripted"
+    }
+
+    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        Err(ModelError::stream(
+            StreamErrorKind::Provider,
+            "the test streams",
+            false,
+        ))
+    }
+
+    fn stream(&self, req: CompletionRequest) -> BoxStream {
+        self.offered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(req.tools.iter().map(|tool| tool.name.clone()).collect());
+        let frames = self
+            .turns
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .expect("the test scripted enough turns");
+        Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
+    }
+}
+
+fn done(stop: StopReason) -> StreamEvent {
+    StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(stop),
+    }
+}
+
+fn call_turn(id: &str, name: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::ToolCallStart {
+            id: id.into(),
+            name: name.into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: id.into(),
+            fragment: "{}".into(),
+        },
+        StreamEvent::ToolCallEnd { id: id.into() },
+        done(StopReason::ToolUse),
+    ]
+}
+
+fn text_turn(text: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::TextDelta(text.into()),
+        done(StopReason::EndTurn),
+    ]
+}
+
+/// A read-only tool named `name` that records that it ran.
+fn own_tool(name: &str, ran: Arc<AtomicBool>) -> Tool<CapabilityContext> {
+    Tool::from_def(
+        ToolDef::new(name, "Answer pong.", json!({"type": "object"})),
+        move |_ctx, _args| {
+            let ran = ran.clone();
+            async move {
+                ran.store(true, Ordering::SeqCst);
+                Ok("pong".to_string())
+            }
+        },
+    )
+    .read_only()
+}
+
+/// A capability with one tool, which records the storage of every binding.
+struct ToolCap {
+    name: &'static str,
+    tool: &'static str,
+    bound_storage: Mutex<Vec<Option<StorageDirs>>>,
+}
+
+impl ToolCap {
+    fn new(name: &'static str, tool: &'static str) -> Arc<Self> {
+        Arc::new(Self {
+            name,
+            tool,
+            bound_storage: Mutex::default(),
+        })
+    }
+
+    fn bound_storage(&self) -> Vec<Option<StorageDirs>> {
+        self.bound_storage
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Capability for ToolCap {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn tools(&self) -> Vec<Tool<CapabilityContext>> {
+        vec![own_tool(self.tool, Arc::new(AtomicBool::new(false)))]
+    }
+
+    fn bind_resources(&self, resources: &CapabilityResources) {
+        self.bound_storage
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(resources.storage().cloned());
+    }
+}
+
+#[test]
+fn an_empty_builder_reads_no_config_and_keeps_no_storage() {
+    let bundle = Agent::builder().build().expect("an empty agent builds");
+    // `~/.lulu/config.yaml` may select a model and providers; the builder
+    // never reads it.
+    assert!(bundle.config.model.is_none());
+    assert!(bundle.config.providers.is_empty());
+    assert!(bundle.model.is_none());
+    assert!(bundle.storage().is_none());
+    assert_eq!(bundle.capability_count(), 0);
+
+    // Nor does `build_agent` given no config.
+    let options = build_agent(crate::BuildAgentOptions::default()).expect("the agent builds");
+    assert!(options.config.model.is_none());
+    assert!(options.config.providers.is_empty());
+}
+
+#[test]
+fn storage_reaches_every_capability_and_the_bundle() {
+    let root = tempfile::tempdir().expect("a storage root");
+    let cap = ToolCap::new("tools", "look");
+    let bundle = Agent::builder()
+        .capability_arc(cap.clone())
+        .storage_dir(root.path())
+        .build()
+        .expect("the agent builds");
+    let storage = StorageDirs::at(root.path());
+    assert_eq!(bundle.storage(), Some(&storage));
+    assert_eq!(cap.bound_storage(), [Some(storage)]);
+
+    let unplaced = ToolCap::new("tools", "look");
+    Agent::builder()
+        .capability_arc(unplaced.clone())
+        .build()
+        .expect("the agent builds");
+    assert_eq!(unplaced.bound_storage(), [None]);
+}
+
+#[test]
+fn provider_settings_and_the_model_land_in_the_config_the_agent_runs() {
+    let settings = crate::ProviderConfig {
+        base_url: Some("http://127.0.0.1:9/v1".into()),
+        ..crate::ProviderConfig::default()
+    };
+    let bundle = Agent::builder()
+        .provider(model::Provider::OpenAi, settings)
+        .model("openai:local-model".parse().expect("a model reference"))
+        .build()
+        .expect("the agent builds");
+    assert_eq!(
+        bundle.model.as_ref().map(ToString::to_string).as_deref(),
+        Some("openai:local-model")
+    );
+    assert_eq!(
+        bundle.config.providers[&model::Provider::OpenAi]
+            .base_url
+            .as_deref(),
+        Some("http://127.0.0.1:9/v1")
+    );
+    // A later `config` replaces the whole configuration.
+    let replaced = Agent::builder()
+        .provider(model::Provider::OpenAi, crate::ProviderConfig::default())
+        .config(config::Config::default())
+        .build()
+        .expect("the agent builds");
+    assert!(replaced.config.providers.is_empty());
+}
+
+#[tokio::test]
+async fn a_turn_runs_the_callers_model_capabilities_and_own_tool() {
+    let ran = Arc::new(AtomicBool::new(false));
+    let model = ScriptedModel::new(vec![call_turn("c1", "ping"), text_turn("pong it is")]);
+    let bundle = Agent::builder()
+        .model_impl(model.clone())
+        .capability_arc(ToolCap::new("first", "look"))
+        .capability_arc(ToolCap::new("second", "peek"))
+        .tool(own_tool("ping", ran.clone()))
+        .build()
+        .expect("the agent builds");
+
+    let run = bundle
+        .runner
+        .run(bundle.stateless_context(), "ping please", &[])
+        .await
+        .expect("the run finishes");
+
+    assert!(matches!(&run.end, RunEnd::Output(text) if text == "pong it is"));
+    assert!(ran.load(Ordering::SeqCst), "the own tool ran");
+    // Capability tools in the order the capabilities were added, then the
+    // caller's own.
+    assert_eq!(model.offered()[0], ["look", "peek", "ping"]);
+}
+
+#[test]
+fn an_own_tool_may_not_take_a_capabilitys_tool_name() {
+    let error = Agent::builder()
+        .capability_arc(ToolCap::new("tools", "look"))
+        .tool(own_tool("look", Arc::new(AtomicBool::new(false))))
+        .build()
+        .err()
+        .expect("a clashing name fails the build");
+    assert!(matches!(
+        error,
+        BuildAgentError::ToolNameCollision { tool_name, first_capability, second_capability }
+            if tool_name == "look" && first_capability == "tools" && second_capability == "agent"
+    ));
+}
+
+#[test]
+fn a_rebuild_keeps_storage_own_tools_and_the_callers_model() {
+    let root = tempfile::tempdir().expect("a storage root");
+    let model: Arc<dyn Model> = ScriptedModel::new(Vec::new());
+    let bundle = Agent::builder()
+        .model_impl(model.clone())
+        .tool(own_tool("ping", Arc::new(AtomicBool::new(false))))
+        .storage_dir(root.path())
+        .build()
+        .expect("the agent builds");
+
+    let rebuilt = build_agent(build_main_agent_options(
+        None,
+        (*bundle.config).clone(),
+        Some(&bundle),
+    ))
+    .expect("the rebuild builds");
+    assert_eq!(rebuilt.storage(), bundle.storage());
+    assert_eq!(rebuilt.own_tools()[0].def.name, "ping");
+    assert!(Arc::ptr_eq(rebuilt.runner.model(), &model));
+
+    // Selecting a model replaces the caller's.
+    let selected = build_agent(build_main_agent_options(
+        Some("openai:local-model".parse().expect("a model reference")),
+        (*bundle.config).clone(),
+        Some(&bundle),
+    ))
+    .expect("the rebuild builds");
+    assert!(!Arc::ptr_eq(selected.runner.model(), &model));
+    assert!(selected.model.is_some());
+    assert_eq!(selected.own_tools().len(), 1);
+}

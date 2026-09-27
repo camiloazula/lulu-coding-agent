@@ -117,13 +117,6 @@ struct SessionLocation {
     cwd: String,
 }
 
-fn sessions_dir() -> PathBuf {
-    std::env::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".lulu")
-        .join("sessions")
-}
-
 /// Transcript files rooted at one directory: `<dir>/<id>.json`, owner-only.
 ///
 /// This is the file backend of the memory capability, which owns session
@@ -269,12 +262,6 @@ impl SessionStore {
     }
 }
 
-impl Default for SessionStore {
-    fn default() -> Self {
-        Self::new(sessions_dir())
-    }
-}
-
 // Atomic-write discipline for session JSON, kept local to this store. The
 // directory is owner-only (0700) and the files owner-rw (0600); without the
 // explicit chmod they would inherit the process umask and typically be
@@ -329,7 +316,7 @@ fn session_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, Session
 
 #[cfg(test)]
 fn session_file_path(session_id: &str) -> Result<PathBuf, SessionError> {
-    session_file_path_in(&sessions_dir(), session_id)
+    session_file_path_in(Path::new("sessions"), session_id)
 }
 
 fn is_valid_session_id(session_id: &str) -> bool {

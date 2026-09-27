@@ -20,10 +20,9 @@ tokio      = { workspace = true }
 serde      = { workspace = true }
 serde_json = { workspace = true }
 anyhow     = { workspace = true }
+tempfile   = "3"
 
 [dev-dependencies]
 model       = { path = "../../sdk/model" }
-config      = { path = "../../sdk/config" }
 async-trait = { workspace = true }
 futures     = { workspace = true }
-tempfile    = "3"

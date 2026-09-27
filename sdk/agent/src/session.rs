@@ -24,7 +24,7 @@ mod compaction;
 mod events;
 mod ops;
 mod slash;
-mod support;
+pub(crate) mod support;
 mod turn;
 mod turn_flow;
 
@@ -164,6 +164,13 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// Describe an agent in code: its model, capabilities, own tools and
+    /// storage (see [`crate::AgentBuilder`]). `build` gives the bundle; put
+    /// it behind the op queue with [`Agent::new`].
+    pub fn builder() -> crate::AgentBuilder {
+        crate::AgentBuilder::new()
+    }
+
     pub fn new(bundle: AgentBundle) -> Self {
         Self {
             bundle: Arc::new(bundle),

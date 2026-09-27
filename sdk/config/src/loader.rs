@@ -93,10 +93,7 @@ fn migrate_capability_keys(cfg: &mut Config) {
 /// tightening it if an older build left it world-readable: it holds the
 /// config (provider keys), session transcripts and logs.
 pub fn user_config_path() -> PathBuf {
-    let path = std::env::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".lulu")
-        .join("config.yaml");
+    let path = crate::StorageDirs::lulu_home().config_file();
     if let Some(parent) = path.parent() {
         let _ = secure_storage::ensure_private_dir(parent);
     }
@@ -161,8 +158,8 @@ pub fn load_global_config() -> Config {
 /// persist one.
 pub fn try_load_global_config() -> Result<Config, ConfigError> {
     let mut cfg = Config::default();
-    let home_cfg = std::env::home_dir().map(|h| h.join(".lulu").join("config.yaml"));
-    if let Some(path) = home_cfg.filter(|p| p.exists()) {
+    let path = crate::StorageDirs::lulu_home().config_file();
+    if path.exists() {
         let global = parse_file(&path)?;
         cfg = merge(cfg, global);
     }

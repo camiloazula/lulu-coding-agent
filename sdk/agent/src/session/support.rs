@@ -13,15 +13,23 @@ use model::ModelRef;
 /// skip re-instantiating every capability factory when nothing
 /// discovery-relevant changed — see
 /// [`capabilities_core::discover_external_cached`] — and so every session's
-/// capability state survives the rebuild.
-pub(super) fn build_main_agent_options(
+/// capability state survives the rebuild. Its storage and own tools carry
+/// over, and so does its own model while no `model` is selected.
+pub(crate) fn build_main_agent_options(
     model: Option<ModelRef>,
     cfg: config::Config,
     existing: Option<&AgentBundle>,
 ) -> BuildAgentOptions {
     BuildAgentOptions {
+        model_impl: if model.is_none() {
+            existing.and_then(AgentBundle::custom_model)
+        } else {
+            None
+        },
         model,
         config: Some(cfg),
+        storage: existing.and_then(|b| b.storage().cloned()),
+        tools: existing.map(AgentBundle::own_tools).unwrap_or_default(),
         registry: existing.map(|b| Arc::clone(&b.registry)),
         existing_capabilities: existing.map(|b| {
             (

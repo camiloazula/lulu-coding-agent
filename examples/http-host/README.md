@@ -15,20 +15,26 @@ request reaches a host process that was just started.
 ## Run it
 
 ```sh
-cargo run -p http-host              # serves http://127.0.0.1:8787/turn
-cargo run -p http-host 127.0.0.1:9000
-cargo run -p http-host '[::1]:9000'
+# serves http://127.0.0.1:8787/turn with a local OpenAI-compatible server
+cargo run -p http-host -- --model openai:my-model --base-url http://localhost:8000/v1
+cargo run -p http-host -- --model openai:my-model --base-url http://localhost:8000/v1 '[::1]:9000'
+cargo run -p http-host -- --model anthropic:claude-model --storage ./host-data
 ```
 
 The address must be a loopback IP. The host refuses to listen on anything
 else, such as `0.0.0.0`, because it has no authentication.
 
-- **Model:** the model and provider settings come from lulu's configuration
-  (`~/.lulu/config.yaml`), so select a model in `lulu` first.
+The agent is built in code (`Agent::builder()` in `src/main.rs`), so the host
+reads no configuration file and writes nothing to `~/.lulu`.
+
+- **Model:** `--model provider:id`, with `--base-url` for a local server. A
+  cloud provider's key comes from `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`.
+- **Storage:** what the agent stores goes under `--storage`, or a temporary
+  directory removed when the host exits.
 - **Workspace:** the tools work in the directory you start the host from.
-- **Approvals:** each turn runs at the configured permission mode, `default`
-  unless the config says otherwise. In `default` a call that reads runs
-  straight away and a call that writes ends the run as `deferred`.
+- **Approvals:** each turn runs in the `default` permission mode: a call
+  that reads runs straight away and a call that writes ends the run as
+  `deferred`.
 
 ## The wire
 

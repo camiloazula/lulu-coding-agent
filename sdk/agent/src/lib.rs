@@ -1,9 +1,12 @@
 //! The agent: everything a frontend needs to drive a model through tools.
 //!
-//! Build an [`AgentBundle`] with [`build_agent`]: it resolves the configured
-//! model, loads the capabilities registered in the [`Registry`] the caller
-//! passes (each agent has its own; none passed means none loaded), and
-//! assembles the [`Runner`]. Then drive it one of three ways, outermost first.
+//! Build an [`AgentBundle`] in code with [`Agent::builder`] (see
+//! [`AgentBuilder`]): the model, the capabilities, the caller's own tools and
+//! where to store things, with no config file read and nothing kept in
+//! `~/.lulu` unless the caller asks for Lulu's defaults. It resolves the
+//! model, loads the capabilities (each agent has its own [`Registry`]), and
+//! assembles the [`Runner`]; [`build_agent`] is the same assembly from
+//! [`BuildAgentOptions`]. Then drive it one of three ways, outermost first.
 //!
 //! - **[`Agent`]**, ops in and events out ([`AgentOp`], [`AgentEvent`]). The
 //!   operation queue the terminal and ACP frontends use: a frontend names a
@@ -40,12 +43,12 @@
 //! serialize, so all of this can cross a wire.
 //!
 //! ```no_run
-//! use agent::{
-//!     build_agent, BuildAgentOptions, CallDecision, Decision, Message, RunEnd, RunEvent,
-//! };
+//! use agent::{Agent, CallDecision, Decision, Message, RunEnd, RunEvent};
 //!
 //! # async fn host() -> Result<(), Box<dyn std::error::Error>> {
-//! let bundle = build_agent(BuildAgentOptions::default())?;
+//! let bundle = Agent::builder()
+//!     .model("openai:local-model".parse()?)
+//!     .build()?;
 //! let history: Vec<Message> = Vec::new(); // what the caller sent
 //!
 //! let (events, mut received) = tokio::sync::mpsc::channel::<RunEvent<String>>(64);
@@ -83,6 +86,7 @@
 //! ```
 
 pub mod at_expand;
+pub mod builder;
 pub mod bundle;
 pub mod context_report;
 pub mod conversation;
@@ -95,15 +99,22 @@ pub mod stream_filter;
 pub mod system_prompt;
 pub mod tool_offload;
 
+pub use builder::AgentBuilder;
 pub use bundle::{
     build_agent, preload_model_metadata, AgentBundle, BuildAgentError, BuildAgentOptions,
 };
+
+// What the builder takes, so an agent described in code needs no other
+// crate: the configuration, the storage directories, a provider's settings,
+// a model of the caller's own, and the caller's own tools.
 pub use capabilities_core::{profile_setting, PROFILE_SETTING};
+pub use config::{schema::ProviderConfig, Config, StorageDirs};
 pub use context_report::{ContextBreakdown, ContextSegment};
 pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
 pub use effort::{effort_key, effort_setting, EFFORT_SETTING};
+pub use model::{Model, Provider, Tool, ToolDef};
 pub use runtime::{
     AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
     RunnerBuildError, TurnIncomplete,

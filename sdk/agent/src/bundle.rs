@@ -8,9 +8,9 @@ use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
 };
-use config::Config;
-use model::ModelRef;
+use config::{Config, StorageDirs};
 use model::Tool;
+use model::{Model, ModelRef};
 use providers::{resolve_model, unconfigured_model};
 use std::sync::Arc;
 use thiserror::Error;
@@ -28,6 +28,10 @@ fn find_tool_name_collision(tools: &[(String, String)]) -> Option<(String, Strin
     }
     None
 }
+
+/// The owner a tool-name collision names for the caller's own tools
+/// ([`BuildAgentOptions::tools`]).
+const OWN_TOOLS_OWNER: &str = "agent";
 
 fn ensure_unique_tool_names(tools: &[(String, String)]) -> Result<(), BuildAgentError> {
     if let Some((tool_name, first_capability, second_capability)) = find_tool_name_collision(tools)
@@ -104,6 +108,15 @@ pub struct AgentBundle {
     /// The registry this agent discovers from, its own unless the caller
     /// shared one. A rebuild discovers from it again.
     pub registry: Arc<Registry>,
+    /// Where the agent keeps what it stores outside the workspace, or `None`
+    /// when it keeps nothing there. A rebuild keeps it.
+    storage: Option<StorageDirs>,
+    /// The caller's own tools, beside the capabilities' ones. A rebuild
+    /// keeps them.
+    tools: Vec<Tool<CapabilityContext>>,
+    /// The caller's own model, when it gave one instead of a selection. A
+    /// rebuild keeps it until a model is selected.
+    custom_model: Option<Arc<dyn Model>>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
@@ -351,6 +364,25 @@ impl AgentBundle {
         self.workspace_dirs.clone()
     }
 
+    /// Where the agent keeps what it stores outside the workspace (session
+    /// transcripts, for a memory capability that follows it), or `None` when
+    /// it was given no storage.
+    #[must_use]
+    pub fn storage(&self) -> Option<&StorageDirs> {
+        self.storage.as_ref()
+    }
+
+    /// The caller's own tools ([`BuildAgentOptions::tools`]), for a rebuild.
+    pub(crate) fn own_tools(&self) -> Vec<Tool<CapabilityContext>> {
+        self.tools.clone()
+    }
+
+    /// The caller's own model ([`BuildAgentOptions::model_impl`]), for a
+    /// rebuild.
+    pub(crate) fn custom_model(&self) -> Option<Arc<dyn Model>> {
+        self.custom_model.clone()
+    }
+
     /// The selection rendered for humans and for records that only store a label
     /// — the `session.model` span field, `SessionMeta.model`. Empty when nothing
     /// is selected. Never parse this back: read [`Self::model`] for logic.
@@ -448,6 +480,9 @@ impl AgentBundle {
             config,
             model,
             registry: registry.unwrap_or_default(),
+            storage: None,
+            tools: Vec::new(),
+            custom_model: None,
             workspace_dirs: Arc::from(workspace_dirs),
             code_intelligence,
             history_maintainer,
@@ -463,14 +498,28 @@ impl AgentBundle {
 /// every session's state.
 pub type ExistingCapabilities = (Arc<Config>, CapabilitySet, SessionStates);
 
-/// Options for building lulu's single agent. There is one brain, so the only
-/// knobs are the model selection and the config; the system prompt is always
-/// composed (the base persona plus every loaded capability's instruction
-/// block) and the full discovered tool set is always attached.
+/// Options for building an agent; [`crate::AgentBuilder`] fills them from
+/// code. There is one brain: the system prompt is always composed (the base
+/// persona plus every loaded capability's instruction block) and the full
+/// discovered tool set, plus [`Self::tools`], is always attached. Nothing is
+/// read from disk: a client that wants Lulu's config file loads it and passes
+/// it as `config`.
 #[derive(Default)]
 pub struct BuildAgentOptions {
+    /// The model to resolve; `None` takes the config's selection.
     pub model: Option<ModelRef>,
+    /// The caller's own model, used as is instead of resolving `model` or
+    /// the config's selection. The bundle then has no [`AgentBundle::model`].
+    pub model_impl: Option<Arc<dyn Model>>,
+    /// The configuration; `None` is [`Config::default`], never a file.
     pub config: Option<Config>,
+    /// Where the agent keeps what it stores outside the workspace, handed to
+    /// every capability through `CapabilityResources::storage`. `None` keeps
+    /// nothing there.
+    pub storage: Option<StorageDirs>,
+    /// The caller's own tools, attached after the capabilities' tools. A name
+    /// must not clash with any other tool's.
+    pub tools: Vec<Tool<CapabilityContext>>,
     /// Capability registry to discover from. There is no process-global
     /// registry: `None` gives this agent its own empty one, so it loads no
     /// capabilities. A client fills a registry and passes it here.
@@ -492,20 +541,28 @@ pub async fn preload_model_metadata(model: Option<&ModelRef>, cfg: &Config) -> O
     providers::preload_model_metadata(reference, cfg).await
 }
 
-/// Build lulu's agent: a single free-text (`O = String`) capability agent with
+/// Build an agent: a single free-text (`O = String`) capability agent with
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.
 pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentError> {
-    let cfg = Arc::new(opts.config.unwrap_or_else(config::load_config));
-    // No selection is a real state (fresh install, or `model:` removed), and it
-    // now has its own model handle instead of an empty-string id that resolved to
-    // a live Anthropic client aimed at nothing.
-    let model_ref = opts.model.or_else(|| cfg.model.clone());
-    let model_impl = model_ref
-        .as_ref()
-        .map_or_else(unconfigured_model, |reference| {
-            resolve_model(reference, &cfg)
-        });
+    let cfg = Arc::new(opts.config.unwrap_or_default());
+    // The caller's own model serves as given, with no selection. Otherwise no
+    // selection is a real state (fresh install, or `model:` removed) with its
+    // own model handle instead of an empty-string id that resolved to a live
+    // Anthropic client aimed at nothing.
+    let custom_model = opts.model_impl;
+    let model_ref = if custom_model.is_some() {
+        None
+    } else {
+        opts.model.or_else(|| cfg.model.clone())
+    };
+    let model_impl = custom_model.clone().unwrap_or_else(|| {
+        model_ref
+            .as_ref()
+            .map_or_else(unconfigured_model, |reference| {
+                resolve_model(reference, &cfg)
+            })
+    });
     // Walk the registered capability factories and filter by config (slot
     // picks for `Slot(_)` caps, enable/disable for `Open` caps) — reusing the
     // previous bundle's capability set when nothing discovery-relevant
@@ -590,6 +647,11 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
             cap_tools.push(tool);
         }
     }
+    // The caller's own tools go last and answer to the same rules.
+    for tool in &opts.tools {
+        tool_origins.push((tool.def.name.clone(), OWN_TOOLS_OWNER.to_string()));
+        cap_tools.push(tool.clone());
+    }
     ensure_unique_tool_names(&tool_origins)?;
     ensure_tool_metadata(&cap_tools)?;
 
@@ -615,7 +677,8 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .map(|(_, memory)| memory);
     let resources = CapabilityResources::new(code_intelligence.clone())
         .with_workspace_dirs(workspace_roots.clone())
-        .with_session_memory(session_memory.clone());
+        .with_session_memory(session_memory.clone())
+        .with_storage(opts.storage.clone());
     for cap in &loaded_caps {
         cap.bind_resources(&resources);
     }
@@ -672,6 +735,9 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         config: cfg,
         model: model_ref,
         registry,
+        storage: opts.storage,
+        tools: opts.tools,
+        custom_model,
         workspace_dirs: Arc::from(workspace_roots),
         code_intelligence,
         history_maintainer,
@@ -861,6 +927,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .err()
         .expect("ambiguous workspace providers must fail assembly");
@@ -890,6 +957,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .err()
         .expect("ambiguous code-intelligence providers must fail assembly");
@@ -912,6 +980,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .err()
         .expect("ambiguous history maintainers must fail assembly");
@@ -1002,6 +1071,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry.clone()),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .expect("one memory provider is valid");
         assert!(bundle.session_memory().is_some());
@@ -1016,6 +1086,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .err()
         .expect("two memory providers must fail assembly");
@@ -1078,6 +1149,7 @@ mod tests {
             config: Some(cfg1),
             registry: Some(registry.clone()),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .expect("valid first bundle");
 
@@ -1092,6 +1164,7 @@ mod tests {
                 bundle1.capability_set(),
                 bundle1.session_states(),
             )),
+            ..BuildAgentOptions::default()
         })
         .expect("valid rebuilt bundle");
 
@@ -1180,6 +1253,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .expect("valid bundle with typed resource provider");
 
@@ -1273,6 +1347,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry.clone()),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .expect("initial bundle should bind the original workspace");
         assert_eq!(
@@ -1292,6 +1367,7 @@ mod tests {
                 bundle.capability_set(),
                 bundle.session_states(),
             )),
+            ..BuildAgentOptions::default()
         })
         .err()
         .expect("invalid candidate metadata must reject the rebuild");
@@ -1323,6 +1399,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .expect("valid bundle");
 
@@ -1362,6 +1439,7 @@ mod tests {
                 config: Some(cfg.clone()),
                 registry: Some(registry.clone()),
                 existing_capabilities: None,
+                ..BuildAgentOptions::default()
             })
             .expect("valid bundle")
         };
@@ -1433,6 +1511,7 @@ mod tests {
             config: Some(cfg),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .expect("valid bundle");
 
@@ -1468,6 +1547,7 @@ mod tests {
             config: Some(Config::default()),
             registry: Some(registry),
             existing_capabilities: None,
+            ..BuildAgentOptions::default()
         })
         .expect("valid bundle")
     }
@@ -1558,6 +1638,7 @@ mod tests {
                 bundle.capability_set(),
                 bundle.session_states(),
             )),
+            ..BuildAgentOptions::default()
         })
         .expect("valid rebuild");
         assert_eq!(

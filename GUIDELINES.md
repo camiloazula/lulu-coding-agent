@@ -44,17 +44,18 @@ a client (`acp`), and nothing in `sdk/` implements `Capability`. The seam to und
   - `conversation.rs` - the bundle's conversation layer: it loads a session's transcript, runs a turn over it (`AgentBundle::run_turn`), records the durable pair (`record_turn`, `save_turn`), measures the context gauge, and prepares compaction passes.
   - `bundle.rs` - assembles the runner and the capabilities into an `AgentBundle`.
   - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder` + `run_loop` (turn loop, tool dispatch, structured-output repair), streaming `RunEvent`s; `Runner::resume` continues a deferred run.
-- `sessions` - the file backend of `capability-memory` (transcript JSON under `~/.lulu/sessions`). Nothing else may depend on it.
+- `sessions` - `capability-memory`'s transcript file backend; nothing else may use it.
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot` exclusivity, `CapabilityContext`, `LiveSetting`, the `Registry` (per agent, never global). **Must not depend on `agent`.**
 - `capability-*` - pluggable features: `permission` (`Slot("approval")`, the gate authority), `io` (`Slot("io")` - local FS/shell backend and the ast-grep/ripgrep `search` module), `code` (thin repo_map/ast_search surface over `io`), `browser`, `web-search-{ddg,exa,tavily}` (`Slot("web-search")`, picked in `/capabilities`), `web-fetch`, `compaction`, `sanitizer` (tidies tool output and, last, answer prose; never file text, call args or code blocks), `redaction`, `workspace-context`, `memory` (Mandatory; owns session identity, transcripts and the on-disk layout; recalls spills and task state per request), `vision`, `skills`, `mcp`, `tool-search`, `grounding`.
 - `cli` - the `lulu` TUI and the `lulu acp` entry point; `registration.rs` builds its `Registry`, in `REGISTRATION_ORDER`. `acp` - the Agent Client Protocol frontend for editors. Both drive `agent::Agent`.
-- `examples/http-host` - the stateless host and the reference for a new frontend: `POST /turn` carries the history and a message or decisions, one turn runs on `bundle.runner` with a fresh `AgentBundle::stateless_context`, events stream as SSE, and the run ends with text or deferred calls. It imports only `agent` plus the capabilities it registers (`io`, `permission`). The `agent` crate docs describe this path.
-- `config` - the configuration schema and the loader that merges `~/.lulu/config.yaml` with a project's `.lulu/config.yaml`. `secure-storage` - owner-only private files (atomic writes, private appends) under config, transcripts, and logs. `web-search-core` - the `web_search` contract every search backend shares, plus HTTP plumbing for the keyed ones.
-- `tool-macro` - the `#[tool]` proc macro. `telemetry` - private daily logs and opt-in raw model streams in `~/.lulu/logs`, pruned after `logger.retention_days`, and optional OTLP -> MLflow tracing.
+- `examples/http-host` - the stateless host and the reference for a new frontend, built with `Agent::builder()`: `POST /turn` carries the history and a message or decisions, one turn runs on `bundle.runner` with a fresh `AgentBundle::stateless_context`, events stream as SSE, and the run ends with text or deferred calls. It imports only `agent`, `io` and `permission`; the `agent` crate docs describe this path.
+- `config` - the config schema, `StorageDirs`, and the loader merging `~/.lulu/config.yaml` with a project's `.lulu/config.yaml`. `secure-storage` - owner-only private files (atomic writes, private appends). `web-search-core` - the `web_search` contract the search backends share, plus HTTP plumbing for the keyed ones.
+- `tool-macro` - the `#[tool]` proc macro. `telemetry` - private daily logs and opt-in raw model streams in the directory `init` is given, pruned after `logger.retention_days`, and optional OTLP -> MLflow tracing.
 
 ## Conventions
 
 - **Add features as capabilities, not as agent edits.** A feature = a `capability-*` crate impl'ing `Capability`; expose tools via the `#[tool]` macro + `Tool::typed`; register it in `registration.rs`. Permission and compaction are themselves capabilities - follow that pattern.
+- **The SDK picks no location.** `Agent::builder()` reads no config file and stores only under the `StorageDirs` it is given (a default `MemoryCapability` follows them); `~/.lulu` (`StorageDirs::lulu_home`) is a client's choice.
 - **`#[tool]` crates need `serde_json` as a real dependency** - macro expansion uses it even when `machete` sees only test use; never move it to dev-deps.
 - **An enum is the single source of truth for its variants.** No parallel `const` arrays of an enum's values - make the enum authoritative (`ALL`, `as_str`) and key tables by the variant, not magic strings.
 - **Provider/tool identity variants are canonical.** Use `model::Provider` and `capabilities_core::ToolIdentity`; key logic on variants, never raw strings.
@@ -72,11 +73,11 @@ a client (`acp`), and nothing in `sdk/` implements `Capability`. The seam to und
 - **Context-budget thresholds come from `capabilities_core::BudgetLadder`.** Never introduce a free-standing fraction constant.
 - **Capabilities own their config defaults** (`Capability::default_config`); boot materializes the **global** doc only - never write project-scoped keys back.
 - **The structured-output path (`Runner<D, O>`, `_return_output`, the repair ladder) is intentional foundation, not dead code** (only tests use it today); do not delete it.
-- **Decompose by responsibility, not by line count.** The smell is a giant *method*, not a long file. Treat ~500 *production* lines as a soft review trigger; `#[cfg(test)]` modules don't count.
+- **Decompose by responsibility, not line count.** The smell is a giant *method*; ~500 *production* lines (tests excluded) is a soft review trigger.
 
 ## Boundaries
 
-- **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide; there is zero `unsafe` today. Generic unsafe/FFI guidance does not apply to this repo.
+- **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide.
 - **Only `anthropic` and `openai` providers.** Do not reintroduce other vendor names or local-engine shortcut tables - they were deliberately removed. A provider is only worth adding when its transport is genuinely different. Anything that speaks the OpenAI or Anthropic protocol goes through those two with a `base_url`.
 - **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with a reason.
 - **Coverage has a floor, and the seams have wire-level tests.** `just coverage` (cargo-llvm-cov) must stay at or above the floor in `.github/workflows/coverage.yml`, which runs on every push to `main`; raise the floor as coverage lands, never lower it to pass. The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real handlers, an in-memory duplex transport in front) and end to end (`clients/cli/tests/acp_stdio.rs`: the `lulu acp` binary on stdio against a loopback fake OpenAI server), the fetch path against a loopback fixture server (the SSRF gate has a test-only loopback allowance, nothing else is relaxed), and the configuration panels by drawing into a buffer (`panels/render_tests.rs`, `Frame::for_test`). Add to those harnesses before adding a mock of the piece next to them.

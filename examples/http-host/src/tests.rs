@@ -2,7 +2,7 @@
 //! and permission capabilities over a temporary workspace.
 
 use super::*;
-use agent::{Capability, CapabilityContext, Runner};
+use agent::Agent;
 use capability_io::LocalIo;
 use capability_permission::PermissionCapability;
 use model::{
@@ -90,36 +90,29 @@ async fn start_host_with(
     turns: Vec<Vec<StreamEvent>>,
     limits: Limits,
 ) -> std::net::SocketAddr {
-    let io = LocalIo::with_workspace(vec![workspace.to_path_buf()]).expect("a workspace root");
-    let mut builder = Runner::<CapabilityContext, String>::builder()
-        .model_arc(Arc::new(ScriptedModel {
+    // Built as `main` builds it: through the builder, with no config file and
+    // a temporary directory for storage.
+    let storage = tempfile::tempdir().expect("a storage directory");
+    let bundle = Agent::builder()
+        .model_impl(Arc::new(ScriptedModel {
             turns: Mutex::new(turns.into()),
         }))
-        .system_prompt("sys");
-    for tool in io.tools() {
-        builder = builder.tool(tool);
-    }
-    let runner = builder
-        .capabilities(vec![
-            Arc::new(io) as Arc<dyn Capability>,
-            Arc::new(PermissionCapability::default()),
-        ])
+        .capability(LocalIo::with_workspace(vec![workspace.to_path_buf()]).expect("a workspace"))
+        .capability(PermissionCapability::default())
+        .storage_dir(storage.path())
         .build()
-        .expect("the runner has a model");
-    let bundle = AgentBundle::new(
-        Arc::new(runner),
-        Arc::new(config::Config::default()),
-        None,
-        None,
-        vec![workspace.to_path_buf()],
-    )
-    .expect("a valid bundle");
+        .expect("the host's agent builds");
+    assert!(bundle.config.model.is_none(), "no config file was read");
 
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("bind the host");
     let addr = listener.local_addr().expect("host address");
-    tokio::spawn(serve_with(listener, Arc::new(bundle), limits));
+    tokio::spawn(async move {
+        // The storage lives as long as the host does.
+        let _storage = storage;
+        serve_with(listener, Arc::new(bundle), limits).await
+    });
     addr
 }
 

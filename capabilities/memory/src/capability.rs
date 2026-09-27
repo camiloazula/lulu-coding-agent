@@ -10,7 +10,7 @@ use capabilities_core::{
 use model::Tool;
 
 use crate::backend::file::WORKSPACE_ORPHAN_MIN_AGE;
-use crate::backend::{BackendKind, FileMemory, MemoryBackend, MemoryHandle, CONFIG_BACKEND};
+use crate::backend::{BackendKind, MemoryHandle, Placement, CONFIG_BACKEND};
 use crate::recall::recall_block;
 
 /// The capability's registered name.
@@ -53,24 +53,36 @@ pub struct MemoryCapability {
 }
 
 impl Default for MemoryCapability {
-    /// The file backend on the user's `~/.lulu/sessions`.
+    /// The file backend in the agent's storage: transcripts go to the
+    /// sessions directory of the storage the agent binds (see
+    /// `capabilities_core::CapabilityResources::storage`). Until it binds
+    /// one, or when the agent has no storage, nothing is stored and every
+    /// call that needs a transcript fails saying so.
     fn default() -> Self {
-        Self::with_backend(BackendKind::File, Arc::new(FileMemory::default()))
+        Self::placed(BackendKind::File, Placement::Agent(None))
     }
 }
 
 impl MemoryCapability {
-    /// The file backend with transcripts under `transcripts_dir` instead of
-    /// the user's home. Tests and embedders use this for isolation.
+    /// The file backend with transcripts under `transcripts_dir`, whatever
+    /// storage the agent has.
     #[must_use]
     pub fn with_file_backend(transcripts_dir: PathBuf) -> Self {
-        Self::with_backend(BackendKind::File, Arc::new(FileMemory::at(transcripts_dir)))
+        Self::placed(BackendKind::File, Placement::Fixed(transcripts_dir))
     }
 
-    fn with_backend(kind: BackendKind, backend: Arc<dyn MemoryBackend>) -> Self {
+    /// The file backend with transcripts in `storage`'s sessions directory,
+    /// whatever storage the agent has. Lulu's clients pass
+    /// [`config::StorageDirs::lulu_home`].
+    #[must_use]
+    pub fn in_storage(storage: &config::StorageDirs) -> Self {
+        Self::with_file_backend(storage.sessions())
+    }
+
+    fn placed(kind: BackendKind, placement: Placement) -> Self {
         Self {
             inner: Arc::new(MemoryInner {
-                handle: Arc::new(MemoryHandle::new(kind, backend)),
+                handle: Arc::new(MemoryHandle::new(kind, placement)),
                 workspace_dirs: RwLock::new(Arc::from([])),
                 swept: AtomicBool::new(false),
             }),
@@ -144,6 +156,7 @@ impl Capability for MemoryCapability {
             .workspace_dirs
             .write()
             .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
+        self.inner.handle.follow(resources.storage());
     }
 
     fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {

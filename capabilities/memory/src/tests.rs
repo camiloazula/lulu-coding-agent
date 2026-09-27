@@ -589,3 +589,58 @@ fn bound_workspace_is_the_fallback_for_detached_contexts() {
         [workspace.path().to_path_buf()]
     );
 }
+
+#[tokio::test]
+async fn default_memory_stores_in_the_storage_the_agent_binds() {
+    let storage = tempfile::TempDir::new().unwrap();
+    let cap = MemoryCapability::default();
+    cap.bind_resources(
+        &CapabilityResources::new(None).with_storage(Some(config::StorageDirs::at(storage.path()))),
+    );
+    cap.handle()
+        .save_transcript("placed", &[Message::user("q")], "m", "/w")
+        .await
+        .unwrap();
+    assert!(storage.path().join("sessions").join("placed.json").exists());
+}
+
+#[tokio::test]
+async fn default_memory_with_no_storage_stores_nothing_and_says_why() {
+    let cap = MemoryCapability::default();
+    cap.bind_resources(&CapabilityResources::new(None));
+    let error = cap
+        .handle()
+        .save_transcript("nowhere", &[Message::user("q")], "m", "/w")
+        .await
+        .expect_err("no storage, no transcript");
+    assert!(
+        error.to_string().contains("no storage directory"),
+        "{error}"
+    );
+    assert!(cap.handle().layout("nowhere").is_none());
+    assert!(cap.handle().list_sessions(10).await.is_empty());
+    assert!(cap
+        .handle()
+        .reserve_session_id(Path::new("/w"))
+        .await
+        .is_err());
+    assert!(cap.handle().load_transcript("nowhere").await.is_err());
+    assert!(cap.handle().delete_session("nowhere").await.is_err());
+    assert_eq!(cap.unsaved_claims(), 0);
+}
+
+#[tokio::test]
+async fn a_memory_given_its_directory_ignores_the_agents_storage() {
+    let own = tempfile::TempDir::new().unwrap();
+    let agents = tempfile::TempDir::new().unwrap();
+    let cap = MemoryCapability::in_storage(&config::StorageDirs::at(own.path()));
+    cap.bind_resources(
+        &CapabilityResources::new(None).with_storage(Some(config::StorageDirs::at(agents.path()))),
+    );
+    cap.handle()
+        .save_transcript("own", &[Message::user("q")], "m", "/w")
+        .await
+        .unwrap();
+    assert!(own.path().join("sessions").join("own.json").exists());
+    assert!(!agents.path().join("sessions").exists());
+}
