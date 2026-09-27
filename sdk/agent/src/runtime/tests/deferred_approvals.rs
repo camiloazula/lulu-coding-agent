@@ -163,7 +163,7 @@ async fn deferred_save(saved: &Calls, peeked: &Calls, prefix: &[Message]) -> Age
         .expect("a deferred run is not an error")
 }
 
-/// Roadmap PR 7's acceptance test: an approval round trip with no
+/// An approval round trip with no
 /// `ApprovalProvider` installed, purely through two runs.
 #[tokio::test]
 async fn an_approval_round_trips_through_two_runs_with_no_provider() {

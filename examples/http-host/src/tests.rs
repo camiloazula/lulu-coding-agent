@@ -180,7 +180,7 @@ async fn deferred_write(workspace: &Path) -> Value {
     terminal(&frames).clone()
 }
 
-/// Roadmap check 1: the approval round trip crosses two requests to two
+/// The approval round trip crosses two requests to two
 /// separately built hosts, with the conversation carried by the client.
 #[tokio::test]
 async fn a_deferred_write_resumes_on_a_freshly_started_host() {

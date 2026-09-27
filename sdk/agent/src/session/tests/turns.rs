@@ -384,7 +384,7 @@ async fn reserved_id_is_the_id_the_first_turn_saves_under() {
     agent_task.await.unwrap();
 }
 
-/// Roadmap PR 6 acceptance: a conversation resumes by sending a second `Chat`
+/// A conversation resumes by sending a second `Chat`
 /// with the same id to a freshly constructed agent. Nothing is carried in
 /// process and no `LoadSession` is sent: the id on the op is enough.
 #[tokio::test]

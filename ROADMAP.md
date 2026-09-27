@@ -1,5 +1,10 @@
 # Roadmap
 
+**Status: finished on 2026-09-27.** All 16 PRs are merged (#62–#79) and
+issues #3, #38, #58, #59 and #60 are closed. Nothing was released. The
+follow-up #71 (run `just dogfood` in a throwaway copy) is open. New work needs
+a new plan.
+
 Agreed 2026-09-26 after a review of reliability (a stalled turn on the local
 model), per-session settings, and the path to an SDK. This file is a plan, not
 a description of the code; `GUIDELINES.md` remains the authority for how the
