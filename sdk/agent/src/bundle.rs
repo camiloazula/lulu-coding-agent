@@ -17,7 +17,7 @@ use thiserror::Error;
 
 /// First `(tool_name, owner_a, owner_b)` where two entries share a tool name,
 /// or `None` if every name in `tools` (a list of `(tool_name, capability_name)`)
-/// is unique. Pure so the collision logic is unit-testable without the global
+/// is unique. Pure so the collision logic is unit-testable without a
 /// capability registry.
 fn find_tool_name_collision(tools: &[(String, String)]) -> Option<(String, String, String)> {
     let mut owner: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
@@ -101,7 +101,9 @@ pub struct AgentBundle {
     /// state on a fresh install). Typed, so no `provider:model` string has to be
     /// taken apart downstream.
     pub model: Option<ModelRef>,
-    pub registry: Option<Arc<Registry>>,
+    /// The registry this agent discovers from, its own unless the caller
+    /// shared one. A rebuild discovers from it again.
+    pub registry: Arc<Registry>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
@@ -379,7 +381,8 @@ impl AgentBundle {
     }
 
     /// Construct a bundle around an already-built runner. Primarily useful to
-    /// embedders and tests that supply their own model implementation.
+    /// embedders and tests that supply their own model implementation. With no
+    /// `registry` the bundle gets its own empty one, as [`build_agent`] does.
     pub fn new(
         runner: Arc<Runner<CapabilityContext, String>>,
         config: Arc<Config>,
@@ -444,7 +447,7 @@ impl AgentBundle {
             runner,
             config,
             model,
-            registry,
+            registry: registry.unwrap_or_default(),
             workspace_dirs: Arc::from(workspace_dirs),
             code_intelligence,
             history_maintainer,
@@ -468,9 +471,9 @@ pub type ExistingCapabilities = (Arc<Config>, CapabilitySet, SessionStates);
 pub struct BuildAgentOptions {
     pub model: Option<ModelRef>,
     pub config: Option<Config>,
-    /// Capability registry to discover from. Production uses the process-global
-    /// registry; tests can pass an isolated registry to avoid cross-test
-    /// pollution.
+    /// Capability registry to discover from. There is no process-global
+    /// registry: `None` gives this agent its own empty one, so it loads no
+    /// capabilities. A client fills a registry and passes it here.
     pub registry: Option<Arc<Registry>>,
     /// The previous bundle's config + discovered capabilities, if any. When
     /// `config`'s discovery-relevant fields (slot picks, enable flags) match
@@ -512,23 +515,16 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .as_ref()
         .map(|(_, _, states)| states.clone())
         .unwrap_or_default();
-    let loaded_caps = match &opts.existing_capabilities {
-        Some((prev_cfg, prev_caps, _)) => match opts.registry.as_deref() {
-            Some(registry) => capabilities_core::discover_external_cached_with_registry(
-                &cfg,
-                Some((prev_cfg.as_ref(), prev_caps.as_slice())),
-                registry,
-            ),
-            None => capabilities_core::discover_external_cached(
-                &cfg,
-                Some((prev_cfg.as_ref(), prev_caps.as_slice())),
-            ),
-        },
-        None => match opts.registry.as_deref() {
-            Some(registry) => capabilities_core::discover_external_with_registry(&cfg, registry),
-            None => capabilities_core::discover_external(&cfg),
-        },
-    };
+    // No registry given: this agent gets its own, empty one. Nothing is shared
+    // with another agent in the process unless the caller shares it.
+    let registry = opts.registry.unwrap_or_default();
+    let loaded_caps = capabilities_core::discover_external_cached(
+        &cfg,
+        opts.existing_capabilities
+            .as_ref()
+            .map(|(prev_cfg, prev_caps, _)| (prev_cfg.as_ref(), prev_caps.as_slice())),
+        &registry,
+    );
 
     // Resolve singleton resources once per bundle. Registration order must not
     // silently choose between two providers: tools already reject ambiguous
@@ -675,7 +671,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         runner,
         config: cfg,
         model: model_ref,
-        registry: opts.registry,
+        registry,
         workspace_dirs: Arc::from(workspace_roots),
         code_intelligence,
         history_maintainer,
@@ -853,10 +849,10 @@ mod tests {
         }
 
         let registry = Arc::new(Registry::new());
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(WorkspaceCap("workspace-a")) as Arc<dyn Capability>
         });
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(WorkspaceCap("workspace-b")) as Arc<dyn Capability>
         });
 
@@ -882,10 +878,10 @@ mod tests {
     #[test]
     fn build_agent_rejects_ambiguous_code_intelligence_providers() {
         let registry = Arc::new(Registry::new());
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(CodeProviderCap("code-a")) as Arc<dyn Capability>
         });
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(CodeProviderCap("code-b")) as Arc<dyn Capability>
         });
 
@@ -904,10 +900,10 @@ mod tests {
     #[test]
     fn build_agent_rejects_ambiguous_history_maintainers() {
         let registry = Arc::new(Registry::new());
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(HistoryProviderCap("history-a")) as Arc<dyn Capability>
         });
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(HistoryProviderCap("history-b")) as Arc<dyn Capability>
         });
 
@@ -993,12 +989,12 @@ mod tests {
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
         let registry = Arc::new(Registry::new());
         let first = memory.clone();
-        capabilities_core::register_capability_in(&registry, move |_| {
+        capabilities_core::register_capability(&registry, move |_| {
             Arc::new(MemoryCap("memory-a", first.clone())) as Arc<dyn Capability>
         });
         let bound = Arc::new(Mutex::new(false));
         let probe_bound = bound.clone();
-        capabilities_core::register_capability_in(&registry, move |_| {
+        capabilities_core::register_capability(&registry, move |_| {
             Arc::new(Probe(probe_bound.clone())) as Arc<dyn Capability>
         });
         let bundle = build_agent(BuildAgentOptions {
@@ -1012,7 +1008,7 @@ mod tests {
         assert!(*bound.lock().unwrap_or_else(PoisonError::into_inner));
 
         let second = memory.clone();
-        capabilities_core::register_capability_in(&registry, move |_| {
+        capabilities_core::register_capability(&registry, move |_| {
             Arc::new(MemoryCap("memory-b", second.clone())) as Arc<dyn Capability>
         });
         let error = build_agent(BuildAgentOptions {
@@ -1069,7 +1065,7 @@ mod tests {
         let registry = Arc::new(Registry::new());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let seen_for_factory = seen.clone();
-        capabilities_core::register_capability_in(&registry, move |_| {
+        capabilities_core::register_capability(&registry, move |_| {
             Arc::new(ConfigureCap {
                 seen: seen_for_factory.clone(),
             }) as Arc<dyn Capability>
@@ -1168,12 +1164,12 @@ mod tests {
         }
 
         let registry = Arc::new(Registry::new());
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(ProviderCap) as Arc<dyn Capability>
         });
         let events = Arc::new(Mutex::new(Vec::new()));
         let consumer_events = events.clone();
-        capabilities_core::register_capability_in(&registry, move |_| {
+        capabilities_core::register_capability(&registry, move |_| {
             Arc::new(ConsumerCap {
                 events: consumer_events.clone(),
             }) as Arc<dyn Capability>
@@ -1268,9 +1264,9 @@ mod tests {
         let conditional_tool: Arc<dyn Capability> = Arc::new(ConditionalToolCap {
             invalid: invalid.clone(),
         });
-        capabilities_core::register_capability_in(&registry, move |_| workspace.clone());
-        capabilities_core::register_capability_in(&registry, move |_| probe.clone());
-        capabilities_core::register_capability_in(&registry, move |_| conditional_tool.clone());
+        capabilities_core::register_capability(&registry, move |_| workspace.clone());
+        capabilities_core::register_capability(&registry, move |_| probe.clone());
+        capabilities_core::register_capability(&registry, move |_| conditional_tool.clone());
 
         let bundle = build_agent(BuildAgentOptions {
             model: Some("openai:test-model".parse().unwrap()),
@@ -1318,7 +1314,7 @@ mod tests {
         }
 
         let registry = Arc::new(Registry::new());
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(MarkerCap) as Arc<dyn Capability>
         });
 
@@ -1355,7 +1351,7 @@ mod tests {
             }
         }
         let registry = Arc::new(Registry::new());
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(EffortCap) as Arc<dyn Capability>
         });
         let mut cfg = Config::default();
@@ -1427,7 +1423,7 @@ mod tests {
             }
         }
         let registry = Arc::new(Registry::new());
-        capabilities_core::register_capability_in(&registry, |_| {
+        capabilities_core::register_capability(&registry, |_| {
             Arc::new(ProfileCap) as Arc<dyn Capability>
         });
         let mut cfg = Config::default();

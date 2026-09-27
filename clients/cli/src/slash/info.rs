@@ -1,5 +1,7 @@
 //! `/provider`, `/logger`, `/telemetry`, `/help`, `/exit`, `/quit`.
 
+use std::sync::Arc;
+
 use crate::app::App;
 use crate::panels::{self, ActivePanel};
 
@@ -17,7 +19,10 @@ pub(crate) fn help(app: &mut App) {
 }
 
 pub(crate) fn capabilities(app: &mut App) {
-    app.panel = ActivePanel::Capabilities(panels::CapabilitiesPanel::new(&app.settings.config));
+    app.panel = ActivePanel::Capabilities(panels::CapabilitiesPanel::new(
+        &app.settings.config,
+        Arc::clone(&app.settings.capabilities.registry),
+    ));
 }
 
 pub(crate) fn logger(app: &mut App) {
@@ -38,6 +43,7 @@ pub(crate) fn ddg(app: &mut App) {
     app.panel = ActivePanel::CapabilitySettings(panels::CapabilitySettingsPanel::new(
         "web-search-ddg",
         &app.settings.config,
+        &app.settings.capabilities.registry,
     ));
 }
 
@@ -45,6 +51,7 @@ pub(crate) fn exa(app: &mut App) {
     app.panel = ActivePanel::CapabilitySettings(panels::CapabilitySettingsPanel::new(
         "web-search-exa",
         &app.settings.config,
+        &app.settings.capabilities.registry,
     ));
 }
 
@@ -52,5 +59,6 @@ pub(crate) fn tavily(app: &mut App) {
     app.panel = ActivePanel::CapabilitySettings(panels::CapabilitySettingsPanel::new(
         "web-search-tavily",
         &app.settings.config,
+        &app.settings.capabilities.registry,
     ));
 }

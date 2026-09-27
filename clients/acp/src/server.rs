@@ -77,7 +77,8 @@ fn permission_mode_state(current: Mode) -> SessionModeState {
 /// Run the ACP agent loop over stdio until the client disconnects. `op_tx` /
 /// `event_rx` are a started agent's channels (built by the caller with the
 /// same bootstrap the TUI uses). Drives the JSON-RPC I/O to completion on the
-/// current tokio task.
+/// current tokio task. `registry` is the one the agent was built from, so
+/// `/capabilities` lists exactly what that agent can load.
 pub async fn serve(
     op_tx: mpsc::Sender<AgentOp>,
     event_rx: mpsc::Receiver<AgentEvent>,
@@ -85,8 +86,17 @@ pub async fn serve(
     config: Arc<Config>,
     global_config: Arc<Config>,
     memory: Arc<dyn capabilities_core::SessionMemory>,
+    registry: Arc<capabilities_core::Registry>,
 ) -> Result<()> {
-    let state = AcpState::new(op_tx, event_rx, model, config, global_config, memory);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        model,
+        config,
+        global_config,
+        memory,
+        registry,
+    );
     serve_on(Stdio::new(), state).await
 }
 

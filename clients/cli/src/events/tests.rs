@@ -87,6 +87,7 @@ fn app_with_memory(memory: Arc<dyn capabilities_core::SessionMemory>) -> App {
             capability_browser::register(),
             capability_mcp::register(),
             memory,
+            Arc::default(),
         ),
     )
 }

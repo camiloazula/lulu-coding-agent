@@ -1,7 +1,9 @@
-//! Process-global factory registry. Capability crates call
-//! [`register_capability`] once at startup; [`discover_external`] walks
-//! the registry to build the active `Arc<dyn Capability>` set for a given
-//! config.
+//! Capability factory registries. There is no process-global registry: each
+//! agent discovers from the [`Registry`] its caller hands it (an empty one
+//! when none is given), so two agents in one process load only their own
+//! capabilities. A client fills its registry with [`register_capability`];
+//! [`discover_external`] walks it to build the active `Arc<dyn Capability>`
+//! set for a given config.
 //!
 //! "External" means "everything registered via this registry" — i.e.
 //! the universe of capabilities the agent picks up at runtime.
@@ -52,6 +54,20 @@ impl Default for Registry {
     }
 }
 
+impl std::fmt::Debug for Registry {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let factories = self
+            .factories
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len();
+        formatter
+            .debug_struct("Registry")
+            .field("factories", &factories)
+            .finish()
+    }
+}
+
 /// One registered capability plus its effective state under a [`Config`].
 ///
 /// This is the shared projection used by discovery and by frontends. In
@@ -91,78 +107,43 @@ impl CapabilityStatus {
     }
 }
 
-static REGISTRY: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
-
-fn global_registry() -> &'static Registry {
-    REGISTRY.get_or_init(Registry::new)
-}
-
-/// Register an external capability factory. Called once per capability at
-/// startup. The capability's name, kind, and everything else the registry
-/// consumers need come from the [`Capability`] the factory builds — nothing is
-/// constructed at registration time.
+/// Register a capability factory in `registry`. Called once per capability
+/// while the registry is set up. The capability's name, kind, and everything
+/// else the registry consumers need come from the [`Capability`] the factory
+/// builds — nothing is constructed at registration time.
 pub fn register_capability(
-    factory: impl Fn(&Config) -> Arc<dyn Capability> + Send + Sync + 'static,
-) {
-    global_registry().register(factory);
-}
-
-/// Register a capability factory into an isolated registry. Tests use this to
-/// avoid polluting the process-global registry.
-pub fn register_capability_in(
     registry: &Registry,
     factory: impl Fn(&Config) -> Arc<dyn Capability> + Send + Sync + 'static,
 ) {
     registry.register(factory);
 }
 
-/// Instantiate every registered factory without applying any filters.
+/// Instantiate every factory in `registry` without applying any filters.
 /// Used by `/capabilities` to surface the full list of choices (active
 /// + inactive) for the user.
-pub fn instantiate_all(cfg: &Config) -> Vec<Arc<dyn Capability>> {
-    instantiate_all_with_registry(cfg, global_registry())
-}
-
-pub fn instantiate_all_with_registry(
-    cfg: &Config,
-    registry: &Registry,
-) -> Vec<Arc<dyn Capability>> {
+pub fn instantiate_all(cfg: &Config, registry: &Registry) -> Vec<Arc<dyn Capability>> {
     dedup_by_name(registry.instantiate_all_raw(cfg))
 }
 
-/// Instantiate every registered factory, then filter by:
+/// Instantiate every factory in `registry`, then filter by:
 ///   1. `cfg.capabilities.slots` — for each `Slot(s)`, only the
 ///      configured name wins (or the first registered candidate if no
 ///      config exists for that slot).
 ///   2. `cfg.capability_enabled(name)` — for `Open` and `Slot` caps, the
 ///      independent on/off toggle, unless the capability is locked.
 ///   3. `Mandatory` caps are always loaded.
-pub fn discover_external(cfg: &Config) -> Vec<Arc<dyn Capability>> {
-    discover_external_with_registry(cfg, global_registry())
-}
-
-pub fn discover_external_with_registry(
-    cfg: &Config,
-    registry: &Registry,
-) -> Vec<Arc<dyn Capability>> {
-    capability_statuses_with_registry(cfg, registry)
+pub fn discover_external(cfg: &Config, registry: &Registry) -> Vec<Arc<dyn Capability>> {
+    capability_statuses(cfg, registry)
         .into_iter()
         .filter(CapabilityStatus::active)
         .map(|status| status.capability)
         .collect()
 }
 
-/// Project every registered capability into the same effective state used by
-/// [`discover_external`], without dropping inactive choices.
-pub fn capability_statuses(cfg: &Config) -> Vec<CapabilityStatus> {
-    capability_statuses_with_registry(cfg, global_registry())
-}
-
-pub fn capability_statuses_with_registry(
-    cfg: &Config,
-    registry: &Registry,
-) -> Vec<CapabilityStatus> {
-    let caps = instantiate_all_with_registry(cfg, registry);
+/// Project every capability in `registry` into the same effective state used
+/// by [`discover_external`], without dropping inactive choices.
+pub fn capability_statuses(cfg: &Config, registry: &Registry) -> Vec<CapabilityStatus> {
+    let caps = instantiate_all(cfg, registry);
     capability_statuses_from(cfg, &caps)
 }
 
@@ -341,13 +322,6 @@ impl DiscoveryFingerprint {
 pub fn discover_external_cached(
     cfg: &Config,
     prev: Option<(&Config, &[Arc<dyn Capability>])>,
-) -> Vec<Arc<dyn Capability>> {
-    discover_external_cached_with_registry(cfg, prev, global_registry())
-}
-
-pub fn discover_external_cached_with_registry(
-    cfg: &Config,
-    prev: Option<(&Config, &[Arc<dyn Capability>])>,
     registry: &Registry,
 ) -> Vec<Arc<dyn Capability>> {
     if let Some((prev_cfg, prev_caps)) = prev {
@@ -355,5 +329,5 @@ pub fn discover_external_cached_with_registry(
             return prev_caps.to_vec();
         }
     }
-    discover_external_with_registry(cfg, registry)
+    discover_external(cfg, registry)
 }

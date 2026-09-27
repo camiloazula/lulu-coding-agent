@@ -58,10 +58,10 @@ fn the_logger_panel_lists_the_toggle_and_every_level() {
 
 #[test]
 fn the_capabilities_panel_says_when_the_registry_is_empty() {
-    // Capabilities register at startup in `main`; a test process has none,
+    // Capabilities live in the registry `main` fills; an empty one has none,
     // and the panel must say so rather than draw an empty list.
     let cfg = Config::default();
-    let panel = CapabilitiesPanel::new(&cfg);
+    let panel = CapabilitiesPanel::new(&cfg, std::sync::Arc::default());
     let lines = draw(|frame, area| panel.render(frame, area, &cfg));
     assert!(
         lines.iter().any(|line| line.trim() == "(nothing to show)"),

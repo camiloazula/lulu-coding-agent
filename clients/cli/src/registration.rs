@@ -24,7 +24,7 @@
 
 use std::sync::Arc;
 
-use capabilities_core::Capability;
+use capabilities_core::{Capability, Registry};
 use capability_io::LocalIo;
 
 /// A registry factory: builds a capability for a config.
@@ -53,27 +53,30 @@ pub(crate) const REGISTRATION_ORDER: &[&str] = &[
     "browser",
 ];
 
-/// Register every capability in the process-global registry, in
-/// [`REGISTRATION_ORDER`]. Each call stores a factory; nothing is constructed
-/// until discovery runs with a config. `memory`, `mcp`, and `browser` are the
+/// `lulu`'s registry: every capability, in [`REGISTRATION_ORDER`]. There is no
+/// process-global registry; `main` builds this one and hands it to the agent
+/// and the frontends. Each entry is a factory; nothing is constructed until
+/// discovery runs with a config. `memory`, `mcp`, and `browser` are the
 /// instances the frontends also hold, so every factory hands out the same one.
-pub(crate) fn register_capabilities(
+pub(crate) fn capability_registry(
     memory: Arc<dyn Capability>,
     mcp: Arc<dyn Capability>,
     browser: Arc<dyn Capability>,
-) {
+) -> Registry {
     let factories = capability_factories(memory, mcp, browser);
     debug_assert_eq!(
         factories.len(),
         REGISTRATION_ORDER.len(),
         "REGISTRATION_ORDER must name every registered capability"
     );
+    let registry = Registry::new();
     for factory in factories {
-        capabilities_core::register_capability(factory);
+        capabilities_core::register_capability(&registry, factory);
     }
+    registry
 }
 
-/// The factories [`register_capabilities`] registers, in order.
+/// The factories [`capability_registry`] registers, in order.
 fn capability_factories(
     memory: Arc<dyn Capability>,
     mcp: Arc<dyn Capability>,
@@ -114,29 +117,17 @@ fn capability_factories(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use capabilities_core::{
-        capability_statuses_from, instantiate_all_with_registry, register_capability_in,
-        CapabilityKind, Registry,
-    };
+    use capabilities_core::{capability_statuses_from, instantiate_all, CapabilityKind};
 
-    /// Every capability the binary registers, built in a fresh registry (never
-    /// the process-global one), in registration order.
+    /// Every capability the binary registers, in registration order: the
+    /// registry `main` builds, instantiated.
     fn registered() -> Vec<Arc<dyn Capability>> {
-        let factories = capability_factories(
+        let registry = capability_registry(
             capability_memory::register(),
             capability_mcp::register(),
             capability_browser::register(),
         );
-        assert_eq!(
-            factories.len(),
-            REGISTRATION_ORDER.len(),
-            "every factory has a name in REGISTRATION_ORDER"
-        );
-        let registry = Registry::new();
-        for factory in factories {
-            register_capability_in(&registry, factory);
-        }
-        instantiate_all_with_registry(&config::Config::default(), &registry)
+        instantiate_all(&config::Config::default(), &registry)
     }
 
     fn position(name: &str) -> usize {

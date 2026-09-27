@@ -190,16 +190,16 @@ async fn fixture(maintainer: Option<Arc<dyn Capability>>, with_memory: bool) -> 
     let workspace = WorkspaceGuard::new("compaction");
     let registry = Arc::new(capabilities_core::Registry::new());
     if let Some(maintainer) = maintainer {
-        capabilities_core::register_capability_in(&registry, move |_cfg| maintainer.clone());
+        capabilities_core::register_capability(&registry, move |_cfg| maintainer.clone());
     }
     let workspace_root = workspace.path().to_path_buf();
-    capabilities_core::register_capability_in(&registry, move |_cfg| {
+    capabilities_core::register_capability(&registry, move |_cfg| {
         Arc::new(TestWorkspaceCap(workspace_root.clone())) as Arc<dyn Capability>
     });
     let memory = workspace.memory();
     let store = memory.handle();
     if with_memory {
-        capabilities_core::register_capability_in(&registry, move |_cfg| {
+        capabilities_core::register_capability(&registry, move |_cfg| {
             memory.clone() as Arc<dyn Capability>
         });
     }
