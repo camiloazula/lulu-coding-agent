@@ -1,0 +1,62 @@
+//! Throwaway workspaces for the manual live checks (`dogfood.rs`,
+//! `live_resume.rs`). A live run lets the configured model use its tools, so
+//! it runs in a temporary copy, never in this repository.
+
+#![allow(
+    dead_code,
+    reason = "each integration test compiles this module on its own and uses only its part"
+)]
+#![allow(
+    clippy::expect_used,
+    reason = "test setup: a failed step should fail the check loudly"
+)]
+
+use std::path::Path;
+use std::process::Command;
+
+/// Copy `from` (a file or a directory, without build output) to `to`.
+pub(crate) fn copy_tree(from: &Path, to: &Path) {
+    if from.is_file() {
+        std::fs::create_dir_all(to.parent().expect("a parent")).expect("create the parent");
+        std::fs::copy(from, to).expect("copy a file");
+        return;
+    }
+    std::fs::create_dir_all(to).expect("create a directory");
+    for entry in std::fs::read_dir(from).expect("read a directory") {
+        let entry = entry.expect("a directory entry");
+        if entry.file_name() == "target" {
+            continue;
+        }
+        copy_tree(&entry.path(), &to.join(entry.file_name()));
+    }
+}
+
+/// A throwaway copy of the files git tracks in `repository`: exactly the
+/// repository's content, without build output, `.git`, local session state
+/// or agent worktrees.
+pub(crate) fn tracked_workspace(repository: &Path) -> tempfile::TempDir {
+    let listed = Command::new("git")
+        .arg("-C")
+        .arg(repository)
+        .args(["ls-files", "-z"])
+        .output()
+        .expect("run git ls-files");
+    assert!(
+        listed.status.success(),
+        "git ls-files failed: {}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let workspace = tempfile::tempdir().expect("a temporary workspace");
+    for path in listed.stdout.split(|byte| *byte == 0) {
+        if path.is_empty() {
+            continue;
+        }
+        let path = Path::new(std::str::from_utf8(path).expect("a UTF-8 tracked path"));
+        let from = repository.join(path);
+        // A tracked file deleted in the working tree has nothing to copy.
+        if from.is_file() {
+            copy_tree(&from, &workspace.path().join(path));
+        }
+    }
+    workspace
+}

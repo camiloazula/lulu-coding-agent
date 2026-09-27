@@ -8,9 +8,11 @@
 //! resumed the question (`turn_recovered` in the journal) and the model read
 //! or searched at least one file.
 //!
-//! The question invites changes, and the configured permission mode may let
-//! the model make them, so each replay runs in a throwaway copy of the
-//! crates the question is about, never in this repository.
+//! The question invites changes, so each replay runs in a throwaway copy of
+//! the crates the question is about, never in this repository, and with
+//! `--permission-mode default`: one-shot denies every approval, so the model
+//! can read and search but not write or run `bash`, whatever mode is
+//! configured.
 //!
 //! It needs a model, so it is `#[ignore]`d and runs by hand, like the
 //! dogfood gate; its output goes in the pull request:
@@ -26,6 +28,8 @@
     clippy::expect_used,
     reason = "a manual check: a failed step should fail it loudly"
 )]
+
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -48,28 +52,11 @@ const COPIED: [&str; 6] = [
     "capabilities/web-search-tavily",
 ];
 
-/// Copy `from` (a file or a directory, without build output) to `to`.
-fn copy_tree(from: &Path, to: &Path) {
-    if from.is_file() {
-        std::fs::create_dir_all(to.parent().expect("a parent")).expect("create the parent");
-        std::fs::copy(from, to).expect("copy a file");
-        return;
-    }
-    std::fs::create_dir_all(to).expect("create a directory");
-    for entry in std::fs::read_dir(from).expect("read a directory") {
-        let entry = entry.expect("a directory entry");
-        if entry.file_name() == "target" {
-            continue;
-        }
-        copy_tree(&entry.path(), &to.join(entry.file_name()));
-    }
-}
-
 /// A throwaway workspace holding [`COPIED`].
 fn replay_workspace(repository: &Path) -> tempfile::TempDir {
     let workspace = tempfile::tempdir().expect("a temporary workspace");
     for path in COPIED {
-        copy_tree(&repository.join(path), &workspace.path().join(path));
+        common::copy_tree(&repository.join(path), &workspace.path().join(path));
     }
     workspace
 }
@@ -176,7 +163,7 @@ async fn one_message_after_a_stall_gets_the_model_reading_files() {
             lulu.args(["-m", model]);
         }
         let output = lulu
-            .args(["-s", &id, "-1", words])
+            .args(["--permission-mode", "default", "-s", &id, "-1", words])
             .current_dir(&root)
             .output()
             .expect("run lulu");

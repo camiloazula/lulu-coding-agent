@@ -51,6 +51,16 @@ struct Cli {
     )]
     one_shot: Option<String>,
 
+    /// Permission mode for this one-shot run only (`default`, `auto` or
+    /// `bypass`). The configured default is not changed.
+    #[arg(
+        long = "permission-mode",
+        value_name = "MODE",
+        requires = "one_shot",
+        value_parser = parse_permission_mode
+    )]
+    permission_mode: Option<capability_permission::Mode>,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -109,6 +119,20 @@ fn parse_model_id(value: &str) -> std::result::Result<agent::ModelRef, String> {
     value
         .parse()
         .map_err(|error: agent::model::ModelRefParseError| error.to_string())
+}
+
+/// Parse `--permission-mode` against the permission capability's own modes.
+fn parse_permission_mode(value: &str) -> std::result::Result<capability_permission::Mode, String> {
+    capability_permission::Mode::parse(value).ok_or_else(|| {
+        let modes: Vec<&str> = capability_permission::Mode::ALL
+            .iter()
+            .map(|mode| mode.as_str())
+            .collect();
+        format!(
+            "unknown permission mode `{value}`; use one of: {}",
+            modes.join(", ")
+        )
+    })
 }
 
 enum StartupBuildResult {
@@ -355,10 +379,14 @@ async fn main() -> Result<std::process::ExitCode> {
     // text-only drain loop that doesn't touch the TUI terminal at all —
     // separating it keeps runtime::run focused on the interactive path.
     if let Some(text) = cli.one_shot {
+        let permission_mode = cli.permission_mode;
         let outcome = run_headless_until_termination(
             async {
                 let session_id =
                     one_shot_session(loaded_session, &session_memory, &workspace_dirs).await;
+                if let Some(mode) = permission_mode {
+                    set_one_shot_permission_mode(&op_tx, &session_id, mode).await?;
+                }
                 run_one_shot(&op_tx, &mut event_rx, session_id, text).await
             },
             termination.recv(),
@@ -676,6 +704,35 @@ async fn one_shot_session(
         })
 }
 
+/// Put the one-shot session in `mode` for this run only, and wait until the
+/// agent has accepted it, so the turn's first tool call is already gated by
+/// it. Like any live setting, it is never written to the config.
+async fn set_one_shot_permission_mode(
+    op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
+    session_id: &str,
+    mode: capability_permission::Mode,
+) -> Result<()> {
+    let stopped = || anyhow!("the agent stopped before the permission mode was set");
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::SetSessionSetting {
+            session_id: session_id.to_string(),
+            name: capability_permission::MODE_SETTING.to_string(),
+            value: mode.as_str().to_string(),
+            reply,
+        })
+        .await
+        .map_err(|_| stopped())?;
+    match answer.await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(reason)) => Err(anyhow!(
+            "permission mode `{}` was not applied: {reason}",
+            mode.as_str()
+        )),
+        Err(_) => Err(stopped()),
+    }
+}
+
 async fn run_one_shot(
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     event_rx: &mut tokio::sync::mpsc::Receiver<agent::AgentEvent>,
@@ -935,6 +992,89 @@ mod cli_tests {
             assert_eq!(error.exit_code(), 2);
             assert!(error.to_string().contains("cannot be used with"));
         }
+    }
+
+    #[test]
+    fn permission_mode_parses_every_mode_and_needs_one_shot() {
+        for mode in capability_permission::Mode::ALL {
+            let cli = Cli::try_parse_validated_from([
+                "lulu",
+                "--permission-mode",
+                mode.as_str(),
+                "-1",
+                "hello",
+            ])
+            .expect("every permission mode parses with --one-shot");
+            assert_eq!(cli.permission_mode, Some(mode));
+        }
+
+        let unknown =
+            Cli::try_parse_validated_from(["lulu", "--permission-mode", "yolo", "-1", "x"])
+                .expect_err("an unknown mode is rejected");
+        assert_eq!(unknown.kind(), ErrorKind::ValueValidation);
+        assert!(unknown.to_string().contains("default, auto, bypass"));
+
+        let alone = Cli::try_parse_validated_from(["lulu", "--permission-mode", "default"])
+            .expect_err("the flag only applies to a one-shot run");
+        assert_eq!(alone.kind(), ErrorKind::MissingRequiredArgument);
+    }
+
+    #[tokio::test]
+    async fn a_one_shot_permission_mode_is_set_on_its_session_before_the_turn() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let agent = tokio::spawn(async move {
+            let Some(AgentOp::SetSessionSetting {
+                session_id,
+                name,
+                value,
+                reply,
+            }) = op_rx.recv().await
+            else {
+                panic!("expected SetSessionSetting");
+            };
+            let _ = reply.send(Ok(value.clone()));
+            (session_id, name, value)
+        });
+
+        set_one_shot_permission_mode(&op_tx, "one-shot-id", capability_permission::Mode::Default)
+            .await
+            .expect("the agent accepted the mode");
+        let (session_id, name, value) = agent.await.expect("the agent task");
+        assert_eq!(session_id, "one-shot-id");
+        assert_eq!(name, capability_permission::MODE_SETTING);
+        assert_eq!(value, "default");
+    }
+
+    #[tokio::test]
+    async fn a_rejected_one_shot_permission_mode_fails_the_run() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        tokio::spawn(async move {
+            if let Some(AgentOp::SetSessionSetting { reply, .. }) = op_rx.recv().await {
+                let _ = reply.send(Err("no permission capability is loaded".to_string()));
+            }
+        });
+
+        let error = set_one_shot_permission_mode(
+            &op_tx,
+            "one-shot-id",
+            capability_permission::Mode::Bypass,
+        )
+        .await
+        .expect_err("a rejected mode stops the one-shot run");
+        let message = error.to_string();
+        assert!(message.contains("`bypass` was not applied"), "{message}");
+        assert!(
+            message.contains("no permission capability is loaded"),
+            "{message}"
+        );
+
+        let (closed_tx, closed_rx) = mpsc::channel(1);
+        drop(closed_rx);
+        let error =
+            set_one_shot_permission_mode(&closed_tx, "id", capability_permission::Mode::Default)
+                .await
+                .expect_err("a stopped agent fails the run");
+        assert!(error.to_string().contains("the agent stopped"));
     }
 
     #[test]

@@ -10,9 +10,11 @@
 //! just dogfood 3
 //! ```
 //!
-//! Each run asks the question one-shot (`lulu -1`) from the repository root.
-//! One-shot denies every approval, so the model can read and search but not
-//! run `bash`. A small model is not deterministic, so `DOGFOOD_RUNS` repeats
+//! Each run asks the question one-shot (`lulu -1`) in a throwaway copy of the
+//! files git tracks here, never in this repository, and with
+//! `--permission-mode default`: one-shot denies every approval, so the model
+//! can read and search but not write or run `bash`, whatever mode is
+//! configured (#71). A small model is not deterministic, so `DOGFOOD_RUNS` repeats
 //! the question (once by default) and the test passes only when every run
 //! did. `MODEL=provider:id` overrides the model in `~/.lulu/config.yaml`, for
 //! example a local server behind the `openai` provider's `base_url`. Each run
@@ -22,6 +24,8 @@
     clippy::expect_used,
     reason = "a manual gate: a failed step should fail it loudly"
 )]
+
+mod common;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -52,17 +56,23 @@ fn dogfood() {
     let model = std::env::var("MODEL")
         .ok()
         .filter(|model| !model.is_empty());
-    let root: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
+    let repository: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
 
     let mut passed = 0;
     for run in 1..=runs {
         println!("── run {run}/{runs}: {QUESTION}");
+        // A fresh copy per run, so one run's leftovers never reach the next.
+        let workspace = common::tracked_workspace(&repository);
+        let root = workspace
+            .path()
+            .canonicalize()
+            .expect("the run's workspace");
         let mut lulu = Command::new(env!("CARGO_BIN_EXE_lulu"));
         if let Some(model) = &model {
             lulu.args(["-m", model]);
         }
         let output = lulu
-            .args(["-1", QUESTION])
+            .args(["--permission-mode", "default", "-1", QUESTION])
             .current_dir(&root)
             .output()
             .expect("run lulu");
@@ -97,4 +107,53 @@ fn an_answer_passes_only_when_it_names_both_crates() {
         missing_from("capabilities-core holds the budget"),
         ["compaction"]
     );
+}
+
+#[test]
+fn a_run_workspace_holds_exactly_the_tracked_files() {
+    let repository = tempfile::tempdir().expect("a temporary repository");
+    let root = repository.path();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .status()
+            .expect("run git");
+        assert!(status.success(), "git {args:?} failed");
+    };
+    let write = |path: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("create the parent");
+        std::fs::write(path, "content").expect("write a file");
+    };
+    git(&["init", "-q"]);
+    for path in ["Cargo.toml", "sdk/agent/src/lib.rs", "gone.rs"] {
+        write(path);
+    }
+    git(&["add", "Cargo.toml", "sdk/agent/src/lib.rs", "gone.rs"]);
+    std::fs::remove_file(root.join("gone.rs")).expect("delete a tracked file");
+    for path in [
+        "untracked.rs",
+        "target/debug/lulu",
+        ".lulu/sessions/x.json",
+        ".claude/worktrees/w/a.rs",
+    ] {
+        write(path);
+    }
+
+    let workspace = common::tracked_workspace(root);
+    let copied = |path: &str| workspace.path().join(path).exists();
+    assert!(copied("Cargo.toml") && copied("sdk/agent/src/lib.rs"));
+    for left_out in [
+        "gone.rs",
+        "untracked.rs",
+        "target",
+        ".git",
+        ".lulu",
+        ".claude",
+    ] {
+        assert!(!copied(left_out), "{left_out} must not be copied");
+    }
+    assert!(!workspace.path().starts_with(root));
 }
