@@ -1,7 +1,7 @@
 use crate::panels::{inset_panel_content, prefix_span, set_cursor_at_field_end};
 use crate::runtime::terminal::Frame;
 use crate::theme::ERROR_COLOR;
-use config::Config;
+use agent::Config;
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},

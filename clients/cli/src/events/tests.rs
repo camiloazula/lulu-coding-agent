@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::{can_dispatch_queued_turn, session_user_prompts};
 use crate::app::{App, PendingAgentReplyKind};
-use model::{Message, Part, Role};
+use agent::model::{Message, Part, Role};
 
 fn msg(role: Role, parts: Vec<Part>) -> Message {
     Message::new(role, parts)
@@ -57,8 +57,8 @@ fn keeps_only_text_from_a_mixed_user_message() {
 fn queued_turn_waits_for_deferred_config_rebuild_reply() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -75,11 +75,11 @@ fn queued_turn_waits_for_deferred_config_rebuild_reply() {
 }
 
 /// An app whose session memory is a private temporary store.
-fn app_with_memory(memory: Arc<dyn capabilities_core::SessionMemory>) -> App {
+fn app_with_memory(memory: Arc<dyn agent::capabilities_core::SessionMemory>) -> App {
     App::new_with_runtime_capabilities(
         None,
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
         Arc::from([]),
@@ -98,7 +98,7 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
 
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let memory: Arc<dyn capabilities_core::SessionMemory> =
+    let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let id = memory.reserve_session_id(workspace.path()).await.unwrap();
     let layout = memory.layout(&id).unwrap();
@@ -142,7 +142,7 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
 
 /// A saved one-message session in `workspace`, returned by id.
 async fn saved_session(
-    memory: &Arc<dyn capabilities_core::SessionMemory>,
+    memory: &Arc<dyn agent::capabilities_core::SessionMemory>,
     workspace: &std::path::Path,
 ) -> String {
     let id = memory.reserve_session_id(workspace).await.unwrap();
@@ -172,7 +172,7 @@ fn last_command_row(app: &App) -> (crate::turn::ToolStatus, String) {
 async fn deleting_the_active_session_mid_turn_is_refused() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let memory: Arc<dyn capabilities_core::SessionMemory> =
+    let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let id = saved_session(&memory, workspace.path()).await;
 
@@ -203,7 +203,7 @@ async fn deleting_the_active_session_mid_turn_is_refused() {
 async fn deleting_the_active_session_when_idle_starts_a_new_one() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let memory: Arc<dyn capabilities_core::SessionMemory> =
+    let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let id = saved_session(&memory, workspace.path()).await;
 
@@ -237,7 +237,7 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
 
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
-    let memory: Arc<dyn capabilities_core::SessionMemory> =
+    let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let id = saved_session(&memory, workspace.path()).await;
 

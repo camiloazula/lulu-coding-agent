@@ -1,7 +1,7 @@
 use super::*;
+use agent::capabilities_core::{Capability, CapabilitySetting};
+use agent::Provider;
 use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOptions};
-use capabilities_core::{Capability, CapabilitySetting};
-use model::Provider;
 
 const SEARCH_SETTINGS: &[CapabilitySetting] = &[
     CapabilitySetting::text("api_key", "API key", "", true),
@@ -191,7 +191,7 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     *state.commands.lock().unwrap() = merge_command_lists(Vec::new());
 
@@ -219,7 +219,7 @@ async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
 
     assert!(state
@@ -251,7 +251,7 @@ async fn unset_model_hides_and_rejects_reasoning_effort() {
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
 
     assert!(state
@@ -271,13 +271,13 @@ async fn unset_model_hides_and_rejects_reasoning_effort() {
 #[tokio::test]
 async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
     let mut cfg = Config::default();
-    let mut provider = config::schema::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig::default();
     provider
         .models
-        .insert("alpha".to_string(), config::ModelSettings::default());
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
     provider
         .models
-        .insert("beta".to_string(), config::ModelSettings::default());
+        .insert("beta".to_string(), agent::config::ModelSettings::default());
     cfg.providers.insert(Provider::OpenAi, provider);
 
     let (op_tx, _op_rx) = mpsc::channel(1);
@@ -289,7 +289,7 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
         Arc::new(cfg),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
 
     let option = state
@@ -322,10 +322,10 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
 #[tokio::test]
 async fn unset_model_with_one_configured_model_still_advertises_selector() {
     let mut cfg = Config::default();
-    let mut provider = config::schema::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig::default();
     provider
         .models
-        .insert("only".to_string(), config::ModelSettings::default());
+        .insert("only".to_string(), agent::config::ModelSettings::default());
     cfg.providers.insert(Provider::OpenAi, provider);
 
     let (op_tx, _op_rx) = mpsc::channel(1);
@@ -337,7 +337,7 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
         Arc::new(cfg),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
 
     let option = state
@@ -377,13 +377,13 @@ async fn local_command_failures_are_marked_without_marking_information() {
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
 
     let (profile_info, _) = state.profile_command("", "").await;
     let (profile_error, _) = state.profile_command("", "not-a-profile").await;
     let (profile_failure, changed) = state
-        .profile_command("", config::Profile::ALL[0].as_str())
+        .profile_command("", agent::config::Profile::ALL[0].as_str())
         .await;
     assert!(!profile_info.starts_with('⚠'));
     assert!(profile_error.starts_with("⚠ Unknown profile"));
@@ -458,7 +458,7 @@ async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
         Arc::new(configured.clone()),
         Arc::new(configured),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     let agent = tokio::spawn(async move {
         let Some(AgentOp::SetSessionSetting {
@@ -526,7 +526,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     // Stand in for `switch_model`: hold `settings`, let the effort change
     // start, then adopt the new model and release.
@@ -602,7 +602,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
 
     // More state events than the source channel can hold proves the pump
@@ -701,7 +701,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     let drain_state = Arc::clone(&state);
     let drain = tokio::spawn(async move {
@@ -776,7 +776,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     let failed_state = Arc::clone(&state);
     let failed = tokio::spawn(async move {
@@ -877,10 +877,10 @@ async fn local_shell_marks_nonzero_as_failed() {
 async fn config_options_carry_mode_model_and_effort_with_categories() {
     use crate::SessionConfigOptionCategory as Category;
     let mut cfg = Config::default();
-    let mut provider = config::schema::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig::default();
     provider
         .models
-        .insert("alpha".to_string(), config::ModelSettings::default());
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
     cfg.providers.insert(Provider::OpenAi, provider);
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
@@ -891,7 +891,7 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
         Arc::new(cfg),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     let options = state.config_options("");
     let ids: Vec<&str> = options.iter().map(|o| o.id.0.as_ref()).collect();
@@ -925,10 +925,10 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
 #[tokio::test]
 async fn the_model_picker_merges_the_live_list_with_the_config() {
     let mut cfg = Config::default();
-    let mut provider = config::schema::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig::default();
     provider
         .models
-        .insert("alpha".to_string(), config::ModelSettings::default());
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
     cfg.providers.insert(Provider::OpenAi, provider);
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
@@ -939,7 +939,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
         Arc::new(cfg),
         Arc::new(Config::default()),
         test_memory(),
-        Arc::new(capabilities_core::Registry::new()),
+        Arc::new(agent::Registry::new()),
     );
     state.set_live_models(
         Provider::OpenAi,
@@ -970,7 +970,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
 
 /// Session memory on a directory that is never created unless a test saves:
 /// these tests must never touch the user's `~/.lulu/sessions`.
-fn test_memory() -> Arc<dyn capabilities_core::SessionMemory> {
+fn test_memory() -> Arc<dyn agent::capabilities_core::SessionMemory> {
     Arc::new(capability_memory::FileMemory::at(
         std::env::temp_dir().join(format!("lulu-acp-tests-unused-{}", std::process::id())),
     ))

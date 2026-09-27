@@ -6,7 +6,7 @@
 //!
 //! | Folder | May depend on | Must not depend on |
 //! |---|---|---|
-//! | `clients/` | `sdk/`, `capabilities/` | (nothing may depend on a client) |
+//! | `clients/` | `agent` (the front door), `capabilities/` | the rest of `sdk/` (nothing may depend on a client) |
 //! | `sdk/` | `sdk/` | `capabilities/`, `clients/` |
 //! | `capabilities/` | `sdk/` except `agent` and `providers`; other capabilities | `agent`, `providers`, `clients/` |
 //!
@@ -38,6 +38,11 @@ const CLIENT_EDGES: &[(&str, &str)] = &[("lulu", "acp")];
 /// `sdk/` crates a capability must not depend on: capabilities plug into the
 /// loop through `capabilities-core`; they don't drive it or pick a model.
 const LOOP_CRATES: &[&str] = &["agent", "providers"];
+
+/// The one `sdk/` crate a client may depend on. `agent` re-exports what a
+/// client needs, the crates beneath it included, so a client never names
+/// `config`, `model` or `capabilities-core` in its manifest.
+const FRONT_DOOR: &str = "agent";
 
 #[test]
 fn every_package_follows_the_folder_rules() {
@@ -268,6 +273,9 @@ fn broken_rule(
     }
     match (from, to) {
         (Folder::Sdk, Folder::Capabilities) => Some("sdk/ may depend only on sdk/"),
+        (Folder::Clients | Folder::Examples, Folder::Sdk) if dep != FRONT_DOOR => {
+            Some("a client may depend only on `agent` from sdk/")
+        }
         (Folder::Capabilities, Folder::Sdk) if LOOP_CRATES.contains(&dep) => {
             Some("capabilities/ may not depend on `agent` or `providers`")
         }
@@ -704,7 +712,7 @@ fn package(name: &str, dir: &str, deps: &[&str]) -> Package {
 fn packages_with(extra: Package) -> Vec<Package> {
     vec![
         package("lulu", "clients/cli", &["acp", "agent", "capability-io"]),
-        package("acp", "clients/acp", &["agent", "providers"]),
+        package("acp", "clients/acp", &["agent", "capability-io"]),
         package(
             "http-host",
             "examples/http-host",
@@ -761,6 +769,18 @@ fn breaking_a_folder_rule_names_the_crate_and_the_rule() {
         (
             package("config", "sdk/config", &["lulu"]),
             "`config` (sdk/) depends on `lulu` (clients/): nothing may depend on a client",
+        ),
+        (
+            package("zed", "clients/zed", &["agent", "providers"]),
+            "`zed` (clients/) depends on `providers` (sdk/): a client may depend only on `agent` from sdk/",
+        ),
+        (
+            package("zed", "clients/zed", &["capabilities-core"]),
+            "`zed` (clients/) depends on `capabilities-core` (sdk/): a client may depend only on `agent` from sdk/",
+        ),
+        (
+            package("host", "examples/host", &["agent", "model"]),
+            "`host` (examples/) depends on `model` (sdk/): a client may depend only on `agent` from sdk/",
         ),
         (
             package("zed", "clients/zed", &["acp"]),

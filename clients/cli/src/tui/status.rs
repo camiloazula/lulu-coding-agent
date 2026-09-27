@@ -248,11 +248,11 @@ fn compact_status_right(app: &App, width: usize, include_thinking: bool) -> Line
 mod tests {
     use super::*;
 
-    fn test_app(model: Option<model::ModelRef>) -> App {
+    fn test_app(model: Option<agent::ModelRef>) -> App {
         App::new(
             model,
-            std::sync::Arc::new(config::Config::default()),
-            std::sync::Arc::new(config::Config::default()),
+            std::sync::Arc::new(agent::Config::default()),
+            std::sync::Arc::new(agent::Config::default()),
             None,
             Vec::new(),
         )
@@ -317,8 +317,8 @@ mod tests {
     /// default: no process static, so no lock.
     #[test]
     fn status_thinking_label_reads_the_sessions_effort() {
-        let mut cfg = config::Config::default();
-        cfg.set_effort(model::Provider::OpenAi, "medium");
+        let mut cfg = agent::Config::default();
+        cfg.set_effort(agent::Provider::OpenAi, "medium");
         let mut app = App::new(
             Some("openai:gpt-test".parse().unwrap()),
             std::sync::Arc::new(cfg.clone()),
@@ -335,7 +335,7 @@ mod tests {
         app.settings.model = Some("anthropic:claude-test".parse().unwrap());
         assert_eq!(
             status_thinking_level_label(&app),
-            config::DEFAULT_EFFORT,
+            agent::config::DEFAULT_EFFORT,
             "another provider keeps its own level"
         );
         app.reset_session_settings();

@@ -5,13 +5,13 @@
 //! `x-mlflow-experiment-id` header — `MLflow`'s OTLP endpoint replies 403
 //! without it). Unlike the logger there is no level — span export is
 //! all-or-nothing. Changes persist to `~/.lulu/config.yaml` and apply live
-//! (`telemetry::apply_telemetry`, `providers::set_trace_payloads`).
+//! (`agent::telemetry::apply_telemetry`, `agent::providers::set_trace_payloads`).
 
 use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
-use config::Config;
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{layout::Rect, style::Color, text::Line};
 
@@ -137,7 +137,7 @@ impl TelemetryPanel {
                                 c.telemetry.experiment_id = Some(val.clone());
                             }
                         },
-                        |c| telemetry::apply_telemetry(&c.telemetry),
+                        |c| agent::telemetry::apply_telemetry(&c.telemetry),
                     );
                 }
                 KeyCode::Esc => {
@@ -169,7 +169,7 @@ impl TelemetryPanel {
                     global_cfg,
                     writer,
                     |c| c.telemetry.enabled = Some(!c.telemetry.enabled()),
-                    |c| telemetry::apply_telemetry(&c.telemetry),
+                    |c| agent::telemetry::apply_telemetry(&c.telemetry),
                 );
             }
             ROW_PAYLOADS => {
@@ -178,7 +178,7 @@ impl TelemetryPanel {
                     global_cfg,
                     writer,
                     |c| c.telemetry.capture_payloads = Some(!c.telemetry.capture_payloads()),
-                    |c| providers::set_trace_payloads(c.telemetry.capture_payloads()),
+                    |c| agent::providers::set_trace_payloads(c.telemetry.capture_payloads()),
                 );
             }
             ROW_ENDPOINT => {

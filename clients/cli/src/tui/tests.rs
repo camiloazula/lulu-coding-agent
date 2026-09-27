@@ -4,9 +4,9 @@ use serde_json::Value;
 
 fn test_app() -> App {
     App::new(
-        Some(model::ModelRef::new(model::Provider::OpenAi, "test-model")),
-        std::sync::Arc::new(config::Config::default()),
-        std::sync::Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        std::sync::Arc::new(agent::Config::default()),
+        std::sync::Arc::new(agent::Config::default()),
         None,
         Vec::new(),
     )

@@ -2,13 +2,13 @@
 //! and permission capabilities over a temporary workspace.
 
 use super::*;
-use agent::Agent;
-use capability_io::LocalIo;
-use capability_permission::PermissionCapability;
-use model::{
+use agent::model::{
     BoxStream, CompletionRequest, CompletionResponse, Model, ModelError, StopReason,
     StreamErrorKind, StreamEvent, Usage,
 };
+use agent::Agent;
+use capability_io::LocalIo;
+use capability_permission::PermissionCapability;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::Path;

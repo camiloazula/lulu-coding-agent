@@ -23,19 +23,19 @@ pub(crate) struct PendingReplyEvent {
 #[derive(Debug)]
 pub(super) enum PendingReplyPayload {
     ModelChange {
-        result: ReplyResult<Result<Option<model::ModelRef>, String>>,
+        result: ReplyResult<Result<Option<agent::ModelRef>, String>>,
     },
     ConfigReload {
         success_message: Option<String>,
         commit: Option<Box<ConfigCommit>>,
-        result: ReplyResult<Result<Option<model::ModelRef>, String>>,
+        result: ReplyResult<Result<Option<agent::ModelRef>, String>>,
     },
     McpDiscovery {
         result: Result<usize, String>,
     },
     McpApplied {
         server_count: usize,
-        result: ReplyResult<Result<Option<model::ModelRef>, String>>,
+        result: ReplyResult<Result<Option<agent::ModelRef>, String>>,
     },
     SessionLoad {
         session_id: String,
@@ -54,12 +54,12 @@ type ReplyResult<T> = Result<T, &'static str>;
 
 #[derive(Debug)]
 pub(crate) struct ConfigCommit {
-    runtime: config::Config,
-    global: config::Config,
+    runtime: agent::Config,
+    global: agent::Config,
 }
 
 impl ConfigCommit {
-    pub(crate) fn new(runtime: config::Config, global: config::Config) -> Self {
+    pub(crate) fn new(runtime: agent::Config, global: agent::Config) -> Self {
         Self { runtime, global }
     }
 }
@@ -100,8 +100,8 @@ mod tests {
     fn test_app() -> App {
         App::new(
             Some("openai:old".parse().unwrap()),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             Vec::new(),
         )
@@ -231,9 +231,9 @@ mod tests {
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
             .unwrap();
-        let runtime = config::Config {
+        let runtime = agent::Config {
             profile: Some("claude".to_string()),
-            ..config::Config::default()
+            ..agent::Config::default()
         };
         let global = runtime.clone();
 
@@ -256,9 +256,9 @@ mod tests {
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
             .unwrap();
-        let runtime = config::Config {
+        let runtime = agent::Config {
             profile: Some("claude".to_string()),
-            ..config::Config::default()
+            ..agent::Config::default()
         };
         let global = runtime.clone();
         deliver(

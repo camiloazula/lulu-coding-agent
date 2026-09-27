@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use config::{
+use agent::config::{
     schema::{is_secret_key, CapabilityEntry},
     Config,
 };

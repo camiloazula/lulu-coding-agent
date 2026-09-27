@@ -85,6 +85,20 @@
 //! # }
 //! ```
 
+// The front door. A client (`clients/`, `examples/`) depends on this crate
+// and no other `sdk/` crate; `clients/cli/tests/architecture.rs` checks it.
+// The common types are re-exported by name below. The crates beneath are
+// re-exported whole, for the rest of what a full frontend reads: the
+// configuration file and its schema (`agent::config`), the model interface
+// (`agent::model`), the capability contract, history and workspace helpers
+// (`agent::capabilities_core`), model listing and effort levels
+// (`agent::providers`), and logging and tracing (`agent::telemetry`).
+pub use capabilities_core;
+pub use config;
+pub use model;
+pub use providers;
+pub use telemetry;
+
 pub mod at_expand;
 pub mod builder;
 pub mod bundle;

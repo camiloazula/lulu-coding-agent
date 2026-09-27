@@ -375,8 +375,8 @@ mod tests {
     fn app() -> App {
         App::new(
             Some("openai:test".parse().unwrap()),
-            Arc::new(config::Config::default()),
-            Arc::new(config::Config::default()),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
             None,
             vec![],
         )
@@ -510,8 +510,8 @@ mod tests {
         ));
         assert!(op_rx.try_recv().is_err(), "no config reload");
         assert_eq!(
-            app.settings.global_config.effort(model::Provider::OpenAi),
-            config::DEFAULT_EFFORT
+            app.settings.global_config.effort(agent::Provider::OpenAi),
+            agent::config::DEFAULT_EFFORT
         );
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
@@ -553,10 +553,10 @@ mod tests {
         assert!(matches!(
             op_rx.try_recv(),
             Ok(AgentOp::RefreshConfig { cfg, .. })
-                if cfg.effort(model::Provider::OpenAi) == "high"
+                if cfg.effort(agent::Provider::OpenAi) == "high"
         ));
         assert_eq!(
-            app.settings.global_config.effort(model::Provider::OpenAi),
+            app.settings.global_config.effort(agent::Provider::OpenAi),
             "high"
         );
     }

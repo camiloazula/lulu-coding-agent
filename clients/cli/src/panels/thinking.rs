@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use crate::runtime::terminal::Frame;
-use config::Config;
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
@@ -95,13 +95,13 @@ mod tests {
     /// `OpenAI`'s `none`/`xhigh` and Anthropic's `max` are not interchangeable.
     #[test]
     fn picker_shows_each_providers_own_levels() {
-        let openai = providers::effort_level_names(model::Provider::OpenAi);
+        let openai = agent::providers::effort_level_names(agent::Provider::OpenAi);
         assert_eq!(openai[0], "off");
         assert!(openai.contains(&"none"), "openai exposes its own `none`");
         assert!(openai.contains(&"xhigh"), "openai exposes `xhigh`");
         assert!(!openai.contains(&"max"), "`max` is Anthropic-only");
 
-        let anthropic = providers::effort_level_names(model::Provider::Anthropic);
+        let anthropic = agent::providers::effort_level_names(agent::Provider::Anthropic);
         assert_eq!(anthropic[0], "off");
         assert!(anthropic.contains(&"max"), "anthropic exposes `max`");
         assert!(!anthropic.contains(&"none"), "`none` is OpenAI-only");

@@ -1,7 +1,7 @@
 //! Slash-command parsing and dispatch.
 
+use agent::capabilities_core::SlashOutcome;
 use agent::AgentOp;
-use capabilities_core::SlashOutcome;
 use tokio::sync::mpsc;
 
 use crate::app::App;
@@ -161,7 +161,7 @@ async fn dispatch_builtin(
                 model::model(app);
             } else {
                 // `/model <id>` is a string boundary: parse strictly, once.
-                match arg.parse::<::model::ModelRef>() {
+                match arg.parse::<agent::ModelRef>() {
                     Ok(reference) => {
                         pending_reply::start_model_change(app, op_tx, pending_tx, reference).await;
                     }

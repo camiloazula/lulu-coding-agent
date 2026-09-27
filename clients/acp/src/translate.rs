@@ -1,9 +1,9 @@
 //! Pure translation between ACP wire types and lulu's agent types. No I/O,
 //! no agent handles — just value mapping, so it is unit-testable in isolation.
 
+use agent::capabilities_core::ToolIdentity;
+use agent::Part;
 use agent_client_protocol::schema::v1::{ContentBlock, EmbeddedResourceResource, ToolKind};
-use capabilities_core::ToolIdentity;
-use model::Part;
 
 /// Turn an ACP prompt (a list of content blocks) into lulu's `(text, images)`
 /// input for `AgentOp::Chat`. Text blocks concatenate; image blocks become

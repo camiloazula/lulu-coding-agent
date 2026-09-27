@@ -35,7 +35,7 @@ struct Cli {
         value_name = "MODEL",
         value_parser = parse_model_id
     )]
-    model: Option<model::ModelRef>,
+    model: Option<agent::ModelRef>,
 
     /// Session ID to resume
     #[arg(short, long)]
@@ -105,10 +105,10 @@ impl Cli {
 /// Parse `-m/--model`. A shell argument is a string, so this is one of the few
 /// places a `provider:id` rendering is parsed — strictly, once, into the typed
 /// selection everything downstream uses.
-fn parse_model_id(value: &str) -> std::result::Result<model::ModelRef, String> {
+fn parse_model_id(value: &str) -> std::result::Result<agent::ModelRef, String> {
     value
         .parse()
-        .map_err(|error: model::ModelRefParseError| error.to_string())
+        .map_err(|error: agent::model::ModelRefParseError| error.to_string())
 }
 
 enum StartupBuildResult {
@@ -156,7 +156,7 @@ async fn main() -> Result<std::process::ExitCode> {
 
     // Lulu asks for its own defaults: config, transcripts and logs all live
     // under `~/.lulu`. The SDK picks no location on its own.
-    let storage = config::StorageDirs::lulu_home();
+    let storage = agent::StorageDirs::lulu_home();
 
     // The memory capability owns every session. One instance serves the
     // bundle and the frontends, so it is built first: an explicit `--session`
@@ -187,7 +187,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // Load config first — telemetry, capability registration, and the agent
     // bundle all read from it. No env vars: the config file is the single
     // source of truth for logger + telemetry settings.
-    let cfg = config::load_config();
+    let cfg = agent::config::load_config();
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -196,12 +196,12 @@ async fn main() -> Result<std::process::ExitCode> {
     // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
     // The guard must outlive every span we want flushed; binding it to `_`
     // would drop it immediately.
-    let _telemetry = telemetry::init(&cfg, &storage.logs())
+    let _telemetry = agent::telemetry::init(&cfg, &storage.logs())
         .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
     // Seed the model-call prompt/completion capture flag from config.
-    providers::set_trace_payloads(cfg.telemetry.capture_payloads());
+    agent::providers::set_trace_payloads(cfg.telemetry.capture_payloads());
     // Opt-in raw capture of every model response (off by default).
-    providers::set_raw_stream_sink(raw_stream_sink(&cfg.logger));
+    agent::providers::set_raw_stream_sink(raw_stream_sink(&cfg.logger));
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -237,9 +237,9 @@ async fn main() -> Result<std::process::ExitCode> {
     // rewrite the file. (Sampling/context_window have no universal default and
     // stay unset until set from the `/model` settings drill-in; the heuristic window is not
     // frozen into the file.)
-    let mut global_cfg = config::load_global_config();
-    if capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
-        let _ = config::save_user_config(&global_cfg);
+    let mut global_cfg = agent::config::load_global_config();
+    if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
+        let _ = agent::config::save_user_config(&global_cfg);
     }
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
@@ -634,8 +634,7 @@ async fn await_frontend_capability_shutdown(
     // down so a panel-started browser/MCP operation cannot outlive the TUI.
     // The agent's dispatcher owns the timeout and panic policy; hooks are
     // idempotent when the agent already shut the same Arc.
-    let handles: Vec<std::sync::Arc<dyn capabilities_core::Capability>> =
-        vec![browser.clone(), mcp.clone()];
+    let handles: Vec<std::sync::Arc<dyn agent::Capability>> = vec![browser.clone(), mcp.clone()];
     agent::CapabilitySet::from(handles)
         .shutdown("frontend cleanup")
         .await;
@@ -643,9 +642,12 @@ async fn await_frontend_capability_shutdown(
 
 /// The raw model stream sink `logger.capture_raw_streams` asks for: the
 /// telemetry crate's owner-only, retention-pruned file, or none (the default).
-fn raw_stream_sink(logger: &config::LoggerSettings) -> Option<providers::RawStreamSink> {
+fn raw_stream_sink(
+    logger: &agent::config::LoggerSettings,
+) -> Option<agent::providers::RawStreamSink> {
     logger.capture_raw_streams().then(|| {
-        let sink: providers::RawStreamSink = std::sync::Arc::new(telemetry::append_raw_stream);
+        let sink: agent::providers::RawStreamSink =
+            std::sync::Arc::new(agent::telemetry::append_raw_stream);
         sink
     })
 }
@@ -655,7 +657,7 @@ fn raw_stream_sink(logger: &config::LoggerSettings) -> Option<providers::RawStre
 /// reserve one, the prompt still runs, unsaved.
 async fn one_shot_session(
     resumed: Option<String>,
-    memory: &std::sync::Arc<dyn capabilities_core::SessionMemory>,
+    memory: &std::sync::Arc<dyn agent::capabilities_core::SessionMemory>,
     workspace_dirs: &[std::path::PathBuf],
 ) -> String {
     if let Some(id) = resumed {
@@ -834,8 +836,8 @@ mod cli_tests {
 
     #[test]
     fn raw_stream_capture_is_wired_only_when_opted_in() {
-        assert!(raw_stream_sink(&config::LoggerSettings::default()).is_none());
-        let on = config::LoggerSettings {
+        assert!(raw_stream_sink(&agent::config::LoggerSettings::default()).is_none());
+        let on = agent::config::LoggerSettings {
             capture_raw_streams: Some(true),
             ..Default::default()
         };

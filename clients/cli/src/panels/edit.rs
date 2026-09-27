@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use config::Config;
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,

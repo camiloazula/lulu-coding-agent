@@ -27,7 +27,7 @@ pub(super) async fn maybe_reload_config(
         return;
     }
 
-    let path = config::user_config_path();
+    let path = agent::config::user_config_path();
     let Some(current) = crate::app::file_mtime(&path) else {
         return;
     };
@@ -48,7 +48,7 @@ pub(super) async fn maybe_reload_config(
     // snapshots can't straddle a concurrent write. Run it on the blocking pool so the
     // multi-file read doesn't stall the reactor — and every other UI/agent
     // event multiplexed onto this loop — while the disk is slow (M6).
-    let Ok(loaded) = tokio::task::spawn_blocking(config::try_load_config_pair).await else {
+    let Ok(loaded) = tokio::task::spawn_blocking(agent::config::try_load_config_pair).await else {
         // The blocking task only fails if it panics; skip this reload cycle.
         return;
     };
@@ -80,7 +80,7 @@ pub(super) async fn maybe_reload_config(
             format!(
                 "Config reload skipped: {} would remove every configured provider; \
                  keeping the current config (restart lulu to accept it).",
-                config::user_config_path().display()
+                agent::config::user_config_path().display()
             ),
         );
         return;
@@ -101,7 +101,7 @@ pub(super) async fn maybe_reload_config(
             format!(
                 "Config reload skipped: {} would clear the selected model; \
                  keeping the current config (restart lulu to accept it).",
-                config::user_config_path().display()
+                agent::config::user_config_path().display()
             ),
         );
         return;

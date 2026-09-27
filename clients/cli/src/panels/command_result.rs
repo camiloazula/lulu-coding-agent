@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::runtime::terminal::Frame;
-use config::Config;
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,

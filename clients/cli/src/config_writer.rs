@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use config::Config;
+use agent::Config;
 
 const WRITER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -32,7 +32,7 @@ impl ConfigWriter {
     /// real user config (see `test_sink` for why).
     #[cfg(not(test))]
     pub(crate) fn user() -> Self {
-        Self::new(config::user_config_path())
+        Self::new(agent::config::user_config_path())
     }
 
     /// A writer aimed at a unique throwaway path. `App::new` installs this
@@ -158,7 +158,7 @@ fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
 }
 
 fn write_config(path: &Path, cfg: &Config) -> Result<(), String> {
-    config::save_config_to_path(path, cfg).map_err(|e| e.to_string())
+    agent::config::save_config_to_path(path, cfg).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

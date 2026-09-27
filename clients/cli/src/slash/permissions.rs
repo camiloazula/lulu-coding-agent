@@ -39,7 +39,7 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
         );
         return;
     };
-    let levels: Vec<&'static str> = providers::effort_level_names(provider);
+    let levels: Vec<&'static str> = agent::providers::effort_level_names(provider);
     let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
         let current = app.thinking_level();

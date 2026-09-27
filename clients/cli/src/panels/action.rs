@@ -18,7 +18,7 @@ pub(crate) enum PanelAction {
     /// Activate a model: persist it and hot-swap the agent, keeping the panel
     /// open so the user stays on the list (the active marker just moves). The
     /// CLI handles the oneshot reply through pending-reply state.
-    SwapModel(model::ModelRef),
+    SwapModel(agent::ModelRef),
     /// Switch the session's reasoning effort for the selected provider, and
     /// with `save` make it the configured default. The CLI routes this
     /// through `slash::permissions::set_thinking`, as `/thinking` does.
@@ -35,7 +35,7 @@ pub(crate) enum PanelAction {
     /// configured default. The CLI routes this through
     /// `slash::profile::set_profile`, as `/profile` does.
     SetProfile {
-        profile: config::Profile,
+        profile: agent::config::Profile,
         save: bool,
     },
     /// Tell the agent that `app.settings.config` was mutated and persisted — it

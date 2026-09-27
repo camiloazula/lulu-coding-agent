@@ -55,7 +55,7 @@ fn dir_then(
 /// hidden files, common build/cache dirs, and bails out once `MAX_FILES`
 /// entries have been collected so a giant monorepo can't stall the CLI.
 pub(crate) fn scan_files(root: &Path) -> Vec<FileEntry> {
-    let options = capabilities_core::workspace_fs::WalkOptions {
+    let options = agent::capabilities_core::workspace_fs::WalkOptions {
         // The legacy recursive walker included entries seven components below
         // the root because it stopped recursing only after depth six.
         max_depth: Some(MAX_DEPTH + 1),
@@ -64,9 +64,9 @@ pub(crate) fn scan_files(root: &Path) -> Vec<FileEntry> {
         standard_filters: false,
         include_hidden: false,
         skip_names: SKIP_DIRS.iter().map(|name| (*name).to_string()).collect(),
-        ..capabilities_core::workspace_fs::WalkOptions::default()
+        ..agent::capabilities_core::workspace_fs::WalkOptions::default()
     };
-    let mut out = capabilities_core::workspace_fs::walk_nofollow(root, &options)
+    let mut out = agent::capabilities_core::workspace_fs::walk_nofollow(root, &options)
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
@@ -84,7 +84,8 @@ pub(crate) fn scan_files(root: &Path) -> Vec<FileEntry> {
             FileEntry {
                 rel_path,
                 name,
-                is_dir: entry.kind == capabilities_core::workspace_fs::WalkEntryKind::Directory,
+                is_dir: entry.kind
+                    == agent::capabilities_core::workspace_fs::WalkEntryKind::Directory,
             }
         })
         .collect::<Vec<_>>();
@@ -203,7 +204,7 @@ pub(crate) fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize
 /// Prefer the root containing `cwd`; otherwise use the primary root and finally
 /// fall back to `cwd` for detached/test construction.
 pub(crate) fn resolve_scan_root(roots: &[PathBuf], cwd: &Path) -> PathBuf {
-    capabilities_core::workspace_fs::workspace_root_for(roots, cwd)
+    agent::capabilities_core::workspace_fs::workspace_root_for(roots, cwd)
         .or_else(|_| {
             roots
                 .first()

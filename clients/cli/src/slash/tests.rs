@@ -2,8 +2,8 @@ use super::*;
 use crate::app::{App, PendingMsg};
 use crate::panels::{self, CommandResultTone};
 use crate::turn::{ToolStatus, TurnBlock};
+use agent::capabilities_core::{SlashCommandSpec, SlashOutcome};
 use agent::AgentOp;
-use capabilities_core::{SlashCommandSpec, SlashOutcome};
 use capability_permission::PermissionConfigExt;
 use capability_skills::SkillsConfigExt;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ fn write_project_skill(workspace: &std::path::Path, name: &str, description: &st
 }
 
 fn skills_slash_commands(workspace_dirs: &[std::path::PathBuf]) -> Vec<SlashCommandSpec> {
-    capability_skills::discover_for_profile(config::DEFAULT_PROFILE, workspace_dirs)
+    capability_skills::discover_for_profile(agent::config::DEFAULT_PROFILE, workspace_dirs)
         .into_iter()
         .map(|skill| {
             SlashCommandSpec::new(skill.name, skill.description)
@@ -60,12 +60,9 @@ fn dispatcher_aliases_are_known() {
 #[test]
 fn aliases_match_their_canonical_palette_row() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -118,12 +115,9 @@ fn known_verbs_with_args_are_recognized_by_first_word() {
 #[tokio::test]
 async fn help_slash_dispatch_opens_panel_without_output_block() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -140,12 +134,9 @@ async fn help_slash_dispatch_opens_panel_without_output_block() {
 #[tokio::test]
 async fn skills_slash_dispatch_opens_panel() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         Vec::new(),
     );
@@ -161,12 +152,9 @@ async fn skills_slash_dispatch_opens_panel() {
 #[tokio::test]
 async fn profile_slash_dispatch_opens_panel() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -208,8 +196,8 @@ fn answer_command_refresh(
 async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -232,9 +220,13 @@ async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
     assert!(app.turn.is_streaming, "the turn keeps running");
     assert!(app.settings.global_config.profile.is_none());
     assert!(app.settings.config.profile.is_none());
-    assert_eq!(app.profile(), config::Profile::Agents, "until confirmed");
+    assert_eq!(
+        app.profile(),
+        agent::config::Profile::Agents,
+        "until confirmed"
+    );
     app.session_setting_changed("s-1", "profile", "claude");
-    assert_eq!(app.profile(), config::Profile::Claude);
+    assert_eq!(app.profile(), agent::config::Profile::Claude);
 
     // An alias is sent as its canonical profile.
     let agent = answer_command_refresh(
@@ -250,7 +242,7 @@ async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
 
     // A session boundary is back at the configured default.
     app.reset_session_settings();
-    assert_eq!(app.profile(), config::Profile::Agents);
+    assert_eq!(app.profile(), agent::config::Profile::Agents);
 }
 
 /// `/clear` starts a session at the configured profile: when the old one had
@@ -259,13 +251,13 @@ async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
 async fn clear_after_a_profile_change_lists_the_default_profiles_skills() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![SlashCommandSpec::new("claude-skill", "a skill")],
     );
     app.session_id = Some("s-1".to_string());
-    app.settings.session_profile = Some(config::Profile::Claude);
+    app.settings.session_profile = Some(agent::config::Profile::Claude);
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let agent = tokio::spawn(async move {
@@ -292,8 +284,8 @@ async fn clear_after_a_profile_change_lists_the_default_profiles_skills() {
 async fn profile_save_writes_the_default_and_refreshes_the_agent() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -312,7 +304,10 @@ async fn profile_save_writes_the_default_and_refreshes_the_agent() {
         op_rx.try_recv(),
         Ok(AgentOp::RefreshConfig { cfg, .. }) if cfg.profile.as_deref() == Some("claude")
     ));
-    assert_eq!(app.settings.config.profile(), config::Profile::Claude);
+    assert_eq!(
+        app.settings.config.profile(),
+        agent::config::Profile::Claude
+    );
     assert_eq!(
         app.settings.global_config.profile.as_deref(),
         Some("claude")
@@ -322,12 +317,9 @@ async fn profile_save_writes_the_default_and_refreshes_the_agent() {
 #[tokio::test]
 async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -355,8 +347,8 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
 async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -371,8 +363,8 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
 
     assert!(app.settings.config.permission_mode().is_none());
     assert_eq!(
-        app.settings.config.effort(::model::Provider::OpenAi),
-        config::DEFAULT_EFFORT
+        app.settings.config.effort(agent::Provider::OpenAi),
+        agent::config::DEFAULT_EFFORT
     );
     assert!(app.settings.config.profile.is_none());
     assert!(op_rx.try_recv().is_err());
@@ -385,8 +377,8 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
 async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -405,8 +397,8 @@ async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
     handle_slash(&mut app, &op_tx, &pending_tx, "/thinking max").await;
     assert!(op_rx.try_recv().is_err(), "`max` is not an OpenAI level");
     assert_eq!(
-        app.settings.global_config.effort(::model::Provider::OpenAi),
-        config::DEFAULT_EFFORT
+        app.settings.global_config.effort(agent::Provider::OpenAi),
+        agent::config::DEFAULT_EFFORT
     );
 }
 
@@ -418,11 +410,11 @@ async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
 /// the new provider.
 #[tokio::test]
 async fn an_effort_change_waits_for_a_pending_model_switch() {
-    use ::model::Provider;
+    use agent::Provider;
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -478,12 +470,9 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
 #[tokio::test]
 async fn model_argument_uses_pending_model_change_path_with_tab_separator() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -503,12 +492,9 @@ async fn model_argument_uses_pending_model_change_path_with_tab_separator() {
 #[tokio::test]
 async fn bare_model_still_opens_the_picker() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -524,12 +510,9 @@ async fn bare_model_still_opens_the_picker() {
 #[tokio::test]
 async fn session_subcommands_accept_tabs_and_newlines() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -548,12 +531,9 @@ async fn session_subcommands_accept_tabs_and_newlines() {
 async fn session_subcommands_are_case_insensitive_like_acp() {
     let home = tempfile::TempDir::new().unwrap();
     let mut app = App::new_with_runtime_capabilities(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
         Arc::from([]),
@@ -575,12 +555,9 @@ async fn session_subcommands_are_case_insensitive_like_acp() {
 #[tokio::test]
 async fn mcp_slash_dispatch_opens_panel() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -596,12 +573,9 @@ async fn mcp_slash_dispatch_opens_panel() {
 #[tokio::test]
 async fn status_slash_dispatch_opens_result_panel() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -644,12 +618,9 @@ async fn status_slash_dispatch_opens_result_panel() {
 #[tokio::test]
 async fn unknown_slash_dispatch_emits_command_output() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -677,12 +648,9 @@ async fn unknown_slash_dispatch_emits_command_output() {
 #[tokio::test]
 async fn exit_slash_returns_quit_action() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -698,12 +666,9 @@ async fn exit_slash_returns_quit_action() {
 #[tokio::test]
 async fn clear_slash_resets_view_and_requests_screen_clear() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         Some("session-1".to_string()),
         vec![],
     );
@@ -752,12 +717,9 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
 #[tokio::test]
 async fn clear_slash_sends_one_atomic_reset_while_streaming() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         Some("old-session".to_string()),
         vec![],
     );
@@ -783,8 +745,8 @@ async fn clear_slash_sends_one_atomic_reset_while_streaming() {
 async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply() {
     let mut model_app = App::new(
         Some("openai:old".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -801,8 +763,8 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
 
     let mut session_app = App::new(
         Some("openai:old".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -820,12 +782,9 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
 #[test]
 fn informational_and_warning_outputs_keep_distinct_statuses() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -867,8 +826,8 @@ fn informational_and_warning_outputs_keep_distinct_statuses() {
 async fn permissions_change_the_session_and_only_save_writes_the_config() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -915,12 +874,9 @@ async fn permissions_change_the_session_and_only_save_writes_the_config() {
 #[tokio::test]
 async fn invalid_permissions_guidance_includes_cycle() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -942,12 +898,9 @@ async fn invalid_permissions_guidance_includes_cycle() {
 #[tokio::test]
 async fn turn_driving_command_send_failure_finishes_with_error() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -980,12 +933,9 @@ async fn turn_driving_command_send_failure_finishes_with_error() {
 #[tokio::test]
 async fn retry_starts_a_turn_over_the_last_question() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -1009,8 +959,8 @@ async fn retry_starts_a_turn_over_the_last_question() {
     drop(op_rx);
     let mut app = App::new(
         None,
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -1021,12 +971,9 @@ async fn retry_starts_a_turn_over_the_last_question() {
 #[tokio::test]
 async fn web_search_provider_slash_dispatch_opens_settings_panel() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );
@@ -1055,12 +1002,9 @@ async fn web_search_provider_slash_dispatch_opens_settings_panel() {
 #[tokio::test]
 async fn skill_slash_invocation_dispatches_as_chat() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![
             SlashCommandSpec::new("manual-test", "Manual smoke-test skill")
@@ -1121,12 +1065,9 @@ fn skill_slash_commands_appear_in_palette_when_capability_active() {
     write_project_skill(workspace.path(), "manual-test", "Manual smoke-test skill");
     let workspace_dirs = vec![workspace.path().to_path_buf()];
     let app = App::new_with_workspace_dirs(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         skills_slash_commands(&workspace_dirs),
         Arc::from(workspace_dirs),
@@ -1143,12 +1084,9 @@ fn skill_slash_commands_are_disabled_with_capability() {
     let workspace = tempfile::tempdir().unwrap();
     write_project_skill(workspace.path(), "manual-test", "Manual smoke-test skill");
     let app = App::new_with_workspace_dirs(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         Vec::new(),
         Arc::from(vec![workspace.path().to_path_buf()]),
@@ -1160,21 +1098,18 @@ fn skill_slash_commands_are_disabled_with_capability() {
 
 #[tokio::test]
 async fn skills_subcommands_open_panel_without_mutating_config() {
-    let mut merged = config::Config {
+    let mut merged = agent::Config {
         model: Some("openai:project".parse().unwrap()),
-        ..config::Config::default()
+        ..agent::Config::default()
     };
     merged
         .providers
-        .entry(::model::Provider::OpenAi)
+        .entry(agent::Provider::OpenAi)
         .or_default()
         .base_url = Some("http://project-only.invalid/v1".to_string());
-    let global = config::Config::default();
+    let global = agent::Config::default();
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
         Arc::new(merged),
         Arc::new(global),
         None,
@@ -1191,12 +1126,9 @@ async fn skills_subcommands_open_panel_without_mutating_config() {
 #[test]
 fn copy_hands_the_clipboard_a_scrubbed_last_response() {
     let mut app = App::new(
-        Some(::model::ModelRef::new(
-            ::model::Provider::OpenAi,
-            "test-model",
-        )),
-        Arc::new(config::Config::default()),
-        Arc::new(config::Config::default()),
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
         None,
         vec![],
     );

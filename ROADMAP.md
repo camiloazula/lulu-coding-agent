@@ -664,12 +664,23 @@ Paths use the new layout from PR 1 onward.
   through the builder. Left as is: `capability-mcp`'s `configure` still
   reads the global config file instead of the agent's config.
 
-- [ ] **PR 15. Clients import only the front door.** (M)
+- [x] **PR 15. Clients import only the front door.** (M)
   `agent` re-exports what a client needs (messages, model references, config
   types, events). `cli` and `acp` stop importing `config::`, `model::` and
   `capabilities_core::` directly.
   *Accept:* `clients/cli` and `clients/acp` depend only on `agent` plus the
   capabilities they register (extend the architecture test to check it).
+  *As built:* besides the named re-exports (`agent::Config`, `ModelRef`,
+  `Message`, `Part`, `Registry`, `Capability`, ...), `agent` re-exports the
+  crates beneath it whole, as `agent::config`, `agent::model`,
+  `agent::capabilities_core`, `agent::providers` and `agent::telemetry`, for
+  the long tail a full frontend reads (config schema and saving, history and
+  workspace helpers, model listing, logging); `agent` now depends on
+  `telemetry` for that. The curated surface is PR 16's `lulu-sdk`. The rule
+  in `architecture.rs` covers every client, `examples/` included:
+  `http-host` dropped its `model` dev-dependency too. `acp` keeps
+  `capability-permission` (it reads and sets the permission mode).
+  `docs/crates-tree.html`'s dependency data follows the new edges.
 
 ### Phase 8. Package the SDK (#3, phase 3)
 

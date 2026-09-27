@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use crate::runtime::terminal::Frame;
+use agent::capabilities_core::budget::BudgetLadder;
+use agent::Config;
 use agent::ContextBreakdown;
-use capabilities_core::budget::BudgetLadder;
-use config::Config;
 use crossterm::event::KeyEvent;
 use ratatui::{
     layout::Rect,
@@ -26,7 +26,7 @@ use super::{
 #[derive(Debug)]
 pub(crate) struct ContextPanel {
     /// Display-only rendering of the active selection. Never parsed back —
-    /// see `model::ModelRef` for why a model id is not a decidable string.
+    /// see `agent::ModelRef` for why a model id is not a decidable string.
     model_label: String,
     /// Sum of the live "used" segments.
     used_tokens: usize,

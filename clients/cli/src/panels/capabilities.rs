@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
-use capabilities_core::Registry;
-use config::Config;
+use agent::Config;
+use agent::Registry;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
@@ -29,7 +29,7 @@ use super::{
 mod view_model;
 
 #[cfg(test)]
-use capabilities_core::{capability_statuses_from, Capability, CapabilityKind};
+use agent::capabilities_core::{capability_statuses_from, Capability, CapabilityKind};
 #[cfg(test)]
 use view_model::group_capabilities;
 use view_model::{build_rows, first_actionable_row, CapabilityNode, GroupState, Row};

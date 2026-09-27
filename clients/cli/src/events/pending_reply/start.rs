@@ -51,7 +51,7 @@ pub(crate) async fn start_model_change(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
-    model: model::ModelRef,
+    model: agent::ModelRef,
 ) {
     let Some(generation) = begin(app, PendingAgentReplyKind::ModelChange) else {
         return;
@@ -85,7 +85,7 @@ pub(crate) async fn start_config_reload(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
-    cfg: config::Config,
+    cfg: agent::Config,
     success_message: Option<String>,
     commit: Option<ConfigCommit>,
 ) -> bool {

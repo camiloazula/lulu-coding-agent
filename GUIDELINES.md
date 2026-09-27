@@ -32,14 +32,15 @@ Edition 2021, resolver 2, **MSRV 1.95** (`clippy.toml`) - do not use newer APIs.
 
 Cargo workspace in `clients/` (`cli`, `acp`), `sdk/` (what a client builds on)
 and `capabilities/` (features; folders drop the `capability-` prefix).
-`clients/cli/tests/architecture.rs` enforces the layers: `sdk/` uses only
-`sdk/`, capabilities never use `agent` or `providers`, nothing but `lulu` uses
-a client (`acp`), and nothing in `sdk/` implements `Capability`. The seam to understand first is
+`clients/cli/tests/architecture.rs` enforces the layers: clients use only `agent`
+from `sdk/` (it re-exports the rest), `sdk/` uses only `sdk/`, capabilities never
+use `agent` or `providers`, only `lulu` uses a client (`acp`), and nothing in
+`sdk/` implements `Capability`. The seam to understand first is
 **agent -> capabilities**:
 
 - `model` - provider-agnostic abstraction (`Model` trait, `Message`/`Part`/`Tool`, streaming). No vendor code.
 - `providers` - the **`anthropic`** and **`openai`** HTTP backends, each with a `base_url` override. `InstrumentedModel` adds telemetry at resolve time. Decoders log every stream piece they skip.
-- `agent` - the agent, in four layers, outermost first. Frontends import this crate and nothing below it for driving turns.
+- `agent` - the agent, in four layers, outermost first. Clients import it and nothing else from `sdk/`.
   - `session.rs` - the session layer and the type frontends talk to: `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op queue in front of one bundle (cancel, inline approvals, model switching, shutdown). It holds no session and no conversation: every op that touches a conversation names it by session id, and the bundle derives that session's capability context from the id (`AgentBundle::session_context`) and loads and saves its transcript.
   - `conversation.rs` - the bundle's conversation layer: it loads a session's transcript, runs a turn over it (`AgentBundle::run_turn`), records the durable pair (`record_turn`, `save_turn`), measures the context gauge, and prepares compaction passes.
   - `bundle.rs` - assembles the runner and the capabilities into an `AgentBundle`.
@@ -48,7 +49,7 @@ a client (`acp`), and nothing in `sdk/` implements `Capability`. The seam to und
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot` exclusivity, `CapabilityContext`, `LiveSetting`, the `Registry` (per agent, never global). **Must not depend on `agent`.**
 - `capability-*` - pluggable features: `permission` (`Slot("approval")`, the gate authority), `io` (`Slot("io")` - local FS/shell backend and the ast-grep/ripgrep `search` module), `code` (thin repo_map/ast_search surface over `io`), `browser`, `web-search-{ddg,exa,tavily}` (`Slot("web-search")`, picked in `/capabilities`), `web-fetch`, `compaction`, `sanitizer` (tidies tool output and, last, answer prose; never file text, call args or code blocks), `redaction`, `workspace-context`, `memory` (Mandatory; owns session identity, transcripts and the on-disk layout; recalls spills and task state per request), `vision`, `skills`, `mcp`, `tool-search`, `grounding`.
 - `cli` - the `lulu` TUI and the `lulu acp` entry point; `registration.rs` builds its `Registry`, in `REGISTRATION_ORDER`. `acp` - the Agent Client Protocol frontend for editors. Both drive `agent::Agent`.
-- `examples/http-host` - the stateless host and the reference for a new frontend, built with `Agent::builder()`: `POST /turn` carries the history and a message or decisions, one turn runs on `bundle.runner` with a fresh `AgentBundle::stateless_context`, events stream as SSE, and the run ends with text or deferred calls. It imports only `agent`, `io` and `permission`; the `agent` crate docs describe this path.
+- `examples/http-host` - the stateless host and the reference for a new frontend, built with `Agent::builder()`: `POST /turn` carries the history and a message or decisions, one turn runs on `bundle.runner` with a fresh `AgentBundle::stateless_context`, events stream as SSE, and the run ends with text or deferred calls; the `agent` crate docs describe this path.
 - `config` - the config schema, `StorageDirs`, and the loader merging `~/.lulu/config.yaml` with a project's `.lulu/config.yaml`. `secure-storage` - owner-only private files (atomic writes, private appends). `web-search-core` - the `web_search` contract the search backends share, plus HTTP plumbing for the keyed ones.
 - `tool-macro` - the `#[tool]` proc macro. `telemetry` - private daily logs and opt-in raw model streams in the directory `init` is given, pruned after `logger.retention_days`, and optional OTLP -> MLflow tracing.
 

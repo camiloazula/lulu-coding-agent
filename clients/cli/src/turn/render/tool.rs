@@ -1,4 +1,4 @@
-use capabilities_core::ToolIdentity;
+use agent::capabilities_core::ToolIdentity;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

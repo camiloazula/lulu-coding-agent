@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolIdentity};
+use agent::capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolIdentity};
 
 #[test]
 fn web_tool_names_match_canonical_identities() {

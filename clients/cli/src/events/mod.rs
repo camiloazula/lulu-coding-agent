@@ -5,10 +5,10 @@
 use std::io;
 use std::time::Duration;
 
+use agent::model::{Message, Part, Role};
 use agent::{AgentEvent, AgentOp};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
-use model::{Message, Part, Role};
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 

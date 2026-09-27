@@ -18,6 +18,7 @@ providers          = { path = "../providers" }
 config             = { path = "../config" }
 capabilities-core  = { path = "../capabilities-core" }
 redaction          = { path = "../redaction" }
+telemetry          = { path = "../telemetry" }
 async-trait        = { workspace = true }
 futures            = { workspace = true }
 regex              = { workspace = true }

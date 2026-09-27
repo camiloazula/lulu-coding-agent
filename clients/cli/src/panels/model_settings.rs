@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
-use config::{Config, ModelRef, ModelSettings, AGENT_DEFAULT_TEMPERATURE};
+use agent::config::{Config, ModelRef, ModelSettings, AGENT_DEFAULT_TEMPERATURE};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{layout::Rect, text::Line};
 
@@ -307,7 +307,7 @@ mod tests {
 
     fn panel() -> ModelSettingsPanel {
         ModelSettingsPanel {
-            model: ModelRef::new(config::Provider::OpenAi, "m"),
+            model: ModelRef::new(agent::config::Provider::OpenAi, "m"),
             settings: ModelSettings::default(),
             idx: 0,
             editing: false,

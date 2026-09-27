@@ -65,7 +65,7 @@ impl AcpState {
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         text: String,
-        images: Vec<model::Part>,
+        images: Vec<agent::Part>,
     ) -> Result<StopReason> {
         let op = AgentOp::Chat {
             session_id: self.conversation_for(sid),
@@ -171,7 +171,7 @@ impl AcpState {
                         .await?;
                 }
                 AgentEvent::ToolEnd { call_id, result } => {
-                    let status = if capabilities_core::is_error_result(&result) {
+                    let status = if agent::capabilities_core::is_error_result(&result) {
                         ToolCallStatus::Failed
                     } else {
                         ToolCallStatus::Completed

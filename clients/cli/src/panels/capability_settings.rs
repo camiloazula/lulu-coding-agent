@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use capabilities_core::{instantiate_all, CapabilitySetting, Registry};
-use config::Config;
+use agent::capabilities_core::{instantiate_all, CapabilitySetting, Registry};
+use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{layout::Rect, text::Line};
 

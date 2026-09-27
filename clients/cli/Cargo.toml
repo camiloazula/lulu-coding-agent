@@ -19,13 +19,8 @@ workspace = true
 [dependencies]
 acp                = { path = "../acp" }
 agent              = { path = "../../sdk/agent" }
-model              = { path = "../../sdk/model" }
-capabilities-core  = { path = "../../sdk/capabilities-core" }
 capability-io            = { path = "../../capabilities/io" }
 capability-code          = { path = "../../capabilities/code" }
-providers    = { path = "../../sdk/providers" }
-config       = { path = "../../sdk/config" }
-telemetry    = { path = "../../sdk/telemetry" }
 ratatui      = { workspace = true }
 crossterm    = { workspace = true, features = ["event-stream"] }
 clap         = { workspace = true }

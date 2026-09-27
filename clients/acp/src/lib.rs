@@ -64,11 +64,11 @@ use agent_client_protocol::{
     ConnectionTo, Dispatch, Error, Result, Stdio,
 };
 
+use agent::capabilities_core::SlashOutcome;
+use agent::model::{ModelRef, Provider};
+use agent::Config;
 use agent::{AgentErrorSource, AgentEvent, AgentOp, SlashCommandSpec};
-use capabilities_core::SlashOutcome;
 use capability_permission::Mode;
-use config::Config;
-use model::{ModelRef, Provider};
 use session_settings::SessionSettings;
 use std::collections::BTreeMap;
 use std::sync::Mutex as StdMutex;
@@ -137,10 +137,10 @@ struct AcpState {
     /// The bundle's session memory: where `session/load`, `session/list` and
     /// the `/session` command list, load, and delete saved sessions. The
     /// user's store in production, a scratch one in tests.
-    memory: Arc<dyn capabilities_core::SessionMemory>,
+    memory: Arc<dyn agent::capabilities_core::SessionMemory>,
     /// The capability registry the agent was built from: `/capabilities` and
     /// the web-search commands list its capabilities, and no other agent's.
-    registry: Arc<capabilities_core::Registry>,
+    registry: Arc<agent::Registry>,
     /// The runtime config, used to enumerate the configured models for the
     /// model dropdown.
     config: StdMutex<Config>,
@@ -161,8 +161,8 @@ impl AcpState {
         model: Option<ModelRef>,
         config: Arc<Config>,
         global_config: Arc<Config>,
-        memory: Arc<dyn capabilities_core::SessionMemory>,
-        registry: Arc<capabilities_core::Registry>,
+        memory: Arc<dyn agent::capabilities_core::SessionMemory>,
+        registry: Arc<agent::Registry>,
     ) -> Arc<Self> {
         let commands = Arc::new(StdMutex::new(Vec::new()));
         let active_session = Arc::new(StdMutex::new(None));

@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
+use agent::Config;
+use agent::Part;
 use agent::SlashCommandSpec;
-use config::Config;
-use model::Part;
 
 use crate::config_writer::ConfigWriter;
 use crate::file_picker;
@@ -107,16 +107,16 @@ pub(crate) struct TurnState {
 pub(crate) struct CapabilityHandles {
     pub(crate) browser: Arc<capability_browser::BrowserCapability>,
     pub(crate) mcp: Arc<capability_mcp::McpCapability>,
-    pub(crate) memory: Arc<dyn capabilities_core::SessionMemory>,
-    pub(crate) registry: Arc<capabilities_core::Registry>,
+    pub(crate) memory: Arc<dyn agent::capabilities_core::SessionMemory>,
+    pub(crate) registry: Arc<agent::Registry>,
 }
 
 impl CapabilityHandles {
     pub(crate) fn new(
         browser: Arc<capability_browser::BrowserCapability>,
         mcp: Arc<capability_mcp::McpCapability>,
-        memory: Arc<dyn capabilities_core::SessionMemory>,
-        registry: Arc<capabilities_core::Registry>,
+        memory: Arc<dyn agent::capabilities_core::SessionMemory>,
+        registry: Arc<agent::Registry>,
     ) -> Self {
         Self {
             browser,
@@ -146,7 +146,7 @@ impl Default for CapabilityHandles {
 
 /// Runtime settings and the agent-authoritative command/model catalog.
 pub(crate) struct ConfigState {
-    pub(crate) model: Option<model::ModelRef>,
+    pub(crate) model: Option<agent::ModelRef>,
     pub(crate) config: Arc<Config>,
     pub(crate) global_config: Arc<Config>,
     /// Workspace roots owned by the active agent bundle. Frontend-only
@@ -164,11 +164,11 @@ pub(crate) struct ConfigState {
     /// The reasoning effort the current session chose, per provider, as the
     /// agent confirmed it; a provider missing here runs at the configured
     /// default. Reset at every session boundary, as the agent resets it.
-    pub(crate) session_effort: std::collections::HashMap<model::Provider, String>,
+    pub(crate) session_effort: std::collections::HashMap<agent::Provider, String>,
     /// The convention profile the current session chose, as the agent
     /// confirmed it; `None` runs at the configured default. Reset at every
     /// session boundary, as the agent resets it.
-    pub(crate) session_profile: Option<config::Profile>,
+    pub(crate) session_profile: Option<agent::config::Profile>,
 }
 
 /// Generation-guarded reply operation currently awaiting agent acknowledgement.
@@ -256,7 +256,7 @@ pub(crate) enum PendingReplyResolution {
 impl App {
     #[cfg(test)]
     pub(crate) fn new(
-        model: Option<model::ModelRef>,
+        model: Option<agent::ModelRef>,
         config: Arc<Config>,
         global_config: Arc<Config>,
         session_id: Option<String>,
@@ -275,7 +275,7 @@ impl App {
 
     #[cfg(test)]
     pub(crate) fn new_with_workspace_dirs(
-        model: Option<model::ModelRef>,
+        model: Option<agent::ModelRef>,
         config: Arc<Config>,
         global_config: Arc<Config>,
         session_id: Option<String>,
@@ -294,7 +294,7 @@ impl App {
     }
 
     pub(crate) fn new_with_runtime_capabilities(
-        model: Option<model::ModelRef>,
+        model: Option<agent::ModelRef>,
         config: Arc<Config>,
         global_config: Arc<Config>,
         session_id: Option<String>,
@@ -309,7 +309,7 @@ impl App {
             let root = file_picker::resolve_scan_root(&scan_workspace_dirs, &cwd);
             let _ = file_index_tx.send(file_picker::scan_files(&root));
         });
-        let config_mtime = file_mtime(&config::user_config_path());
+        let config_mtime = file_mtime(&agent::config::user_config_path());
 
         Self {
             conversation: ConversationState {
