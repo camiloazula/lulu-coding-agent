@@ -684,7 +684,7 @@ Paths use the new layout from PR 1 onward.
 
 ### Phase 8. Package the SDK (#3, phase 3)
 
-- [ ] **PR 16. `lulu-sdk` umbrella crate and example.** (M)
+- [x] **PR 16. `lulu-sdk` umbrella crate and example.** (M)
   - `sdk/lulu-sdk` re-exports the curated API.
   - Default features: the capabilities that need nothing external.
     Opt-in flags: `browser`, `mcp`, `vision`, `web-fetch`, `web-search-ddg`,
@@ -695,6 +695,24 @@ Paths use the new layout from PR 1 onward.
     internal crates behind it stay free to change.
   *Accept:* the example builds and runs a turn against a loopback fake
   model; the SDK's README lists its features (check 6).
+  *As built:* the defaults are `io`, `code` (turns `io` on), `permission`,
+  `compaction`, `sanitizer`, `redaction`, `workspace-context`, `memory`,
+  `grounding`, `tool-search` and `skills`. `lulu_sdk::builder()` is
+  `Agent::builder()` with `capabilities::enabled()`, every enabled
+  capability in the CLI's registration order (a test pins it), and each
+  enabled crate is re-exported under `lulu_sdk::capabilities`. `#[tool]` is
+  unchanged: `lulu_sdk::prelude` brings in the paths it expands to, through
+  hidden modules that hold only those names. The example is
+  `examples/sdk-agent`, whose own tool is a running tally kept across calls;
+  `tests/turn.rs` runs the binary against a loopback fake OpenAI server that
+  calls the tool twice. Besides `lulu-sdk` it uses `serde` and `tokio` from
+  crates.io, for `#[derive(Deserialize)]` and `#[tokio::main]`. In
+  `architecture.rs`, `lulu-sdk` is the one `sdk/` crate that may use
+  `capabilities/`, only clients may use it, a client on it uses no other
+  crate here, and `sdk-agent` is pinned to it alone. `lulu`, `acp` and
+  `http-host` stay on `agent`, the full front door. `mcp` still reads
+  `~/.lulu/config.yaml` (PR 14's gap); it is opt-in. `docs/crates-tree.html`
+  leaves `lulu-sdk` out, like the examples.
 
 ## Not in this roadmap
 

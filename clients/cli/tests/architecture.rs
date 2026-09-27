@@ -6,12 +6,15 @@
 //!
 //! | Folder | May depend on | Must not depend on |
 //! |---|---|---|
-//! | `clients/` | `agent` (the front door), `capabilities/` | the rest of `sdk/` (nothing may depend on a client) |
+//! | `clients/` | `agent` or `lulu-sdk` (the front doors), `capabilities/` | the rest of `sdk/` (nothing may depend on a client) |
 //! | `sdk/` | `sdk/` | `capabilities/`, `clients/` |
-//! | `capabilities/` | `sdk/` except `agent` and `providers`; other capabilities | `agent`, `providers`, `clients/` |
+//! | `capabilities/` | `sdk/` except `agent`, `providers` and `lulu-sdk`; other capabilities | `agent`, `providers`, `lulu-sdk`, `clients/` |
 //!
 //! `examples/` hosts follow the `clients/` rules. The one client-to-client
-//! edge is pinned in [`CLIENT_EDGES`].
+//! edge is pinned in [`CLIENT_EDGES`]. `lulu-sdk` is the umbrella an agent
+//! is built on: the one `sdk/` crate that may depend on `capabilities/`
+//! (it turns them on with feature flags), used only by clients, and a client
+//! that uses it uses no other crate of this repository.
 //!
 //! Second rule: nothing in `sdk/` implements `Capability`; SDK-owned settings
 //! (the reasoning effort, the profile) are live settings, not capabilities.
@@ -39,10 +42,18 @@ const CLIENT_EDGES: &[(&str, &str)] = &[("lulu", "acp")];
 /// loop through `capabilities-core`; they don't drive it or pick a model.
 const LOOP_CRATES: &[&str] = &["agent", "providers"];
 
-/// The one `sdk/` crate a client may depend on. `agent` re-exports what a
-/// client needs, the crates beneath it included, so a client never names
-/// `config`, `model` or `capabilities-core` in its manifest.
-const FRONT_DOOR: &str = "agent";
+/// The `sdk/` crates a client may depend on. `agent` re-exports what a full
+/// frontend needs, the crates beneath it included, so a client never names
+/// `config`, `model` or `capabilities-core` in its manifest; [`UMBRELLA`]
+/// is the curated surface an agent is built on.
+const FRONT_DOORS: &[&str] = &["agent", UMBRELLA];
+
+/// The SDK umbrella: the curated API plus the capabilities behind feature
+/// flags. An agent that depends on it depends on nothing else here.
+const UMBRELLA: &str = "lulu-sdk";
+
+/// The example agent that proves an agent builds on [`UMBRELLA`] alone.
+const SDK_EXAMPLE: &str = "sdk-agent";
 
 #[test]
 fn every_package_follows_the_folder_rules() {
@@ -56,6 +67,22 @@ fn every_package_follows_the_folder_rules() {
     }
     let violations = dependency_violations(&workspace.packages, CLIENT_EDGES);
     assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn the_sdk_example_depends_on_lulu_sdk_alone() {
+    let workspace = load_workspace();
+    let example = workspace
+        .packages
+        .iter()
+        .find(|p| p.name == SDK_EXAMPLE)
+        .expect("the SDK example is a workspace member");
+    assert_eq!(example.folder, Some(Folder::Examples), "{}", example.dir);
+    assert_eq!(
+        example.deps.iter().collect::<Vec<_>>(),
+        [UMBRELLA],
+        "`{SDK_EXAMPLE}` must depend on `{UMBRELLA}` and no other crate of this repository"
+    );
 }
 
 #[test]
@@ -233,11 +260,17 @@ fn dependency_violations(packages: &[Package], client_edges: &[(&str, &str)]) ->
             ));
             continue;
         };
+        let on_umbrella = package.deps.contains(UMBRELLA);
         for dep in &package.deps {
             let Some(Some(to)) = folder_of.get(dep.as_str()).copied() else {
                 continue; // a dependency outside the folders is reported on its own
             };
-            if let Some(rule) = broken_rule(from, to, &package.name, dep, client_edges) {
+            let rule = if on_umbrella && dep != UMBRELLA {
+                Some("an agent on `lulu-sdk` depends on no other crate of this repository")
+            } else {
+                broken_rule(from, to, &package.name, dep, client_edges)
+            };
+            if let Some(rule) = rule {
                 violations.push(format!(
                     "`{}` ({}) depends on `{dep}` ({}): {rule}",
                     package.name,
@@ -272,9 +305,14 @@ fn broken_rule(
         return Some("nothing may depend on a client");
     }
     match (from, to) {
-        (Folder::Sdk, Folder::Capabilities) => Some("sdk/ may depend only on sdk/"),
-        (Folder::Clients | Folder::Examples, Folder::Sdk) if dep != FRONT_DOOR => {
-            Some("a client may depend only on `agent` from sdk/")
+        (Folder::Sdk | Folder::Capabilities, Folder::Sdk) if dep == UMBRELLA => {
+            Some("only a client may depend on `lulu-sdk`")
+        }
+        (Folder::Sdk, Folder::Capabilities) if name != UMBRELLA => {
+            Some("sdk/ may depend only on sdk/")
+        }
+        (Folder::Clients | Folder::Examples, Folder::Sdk) if !FRONT_DOORS.contains(&dep) => {
+            Some("a client may depend only on `agent` or `lulu-sdk` from sdk/")
         }
         (Folder::Capabilities, Folder::Sdk) if LOOP_CRATES.contains(&dep) => {
             Some("capabilities/ may not depend on `agent` or `providers`")
@@ -722,6 +760,8 @@ fn packages_with(extra: Package) -> Vec<Package> {
         package("capabilities-core", "sdk/capabilities-core", &["model"]),
         package("agent", "sdk/agent", &["capabilities-core", "providers"]),
         package("providers", "sdk/providers", &["model"]),
+        package("lulu-sdk", "sdk/lulu-sdk", &["agent", "capability-io"]),
+        package("sdk-agent", "examples/sdk-agent", &["lulu-sdk"]),
         package("sessions", "capabilities/sessions", &["capabilities-core"]),
         package(
             "capability-io",
@@ -772,15 +812,31 @@ fn breaking_a_folder_rule_names_the_crate_and_the_rule() {
         ),
         (
             package("zed", "clients/zed", &["agent", "providers"]),
-            "`zed` (clients/) depends on `providers` (sdk/): a client may depend only on `agent` from sdk/",
+            "`zed` (clients/) depends on `providers` (sdk/): a client may depend only on `agent` or `lulu-sdk` from sdk/",
         ),
         (
             package("zed", "clients/zed", &["capabilities-core"]),
-            "`zed` (clients/) depends on `capabilities-core` (sdk/): a client may depend only on `agent` from sdk/",
+            "`zed` (clients/) depends on `capabilities-core` (sdk/): a client may depend only on `agent` or `lulu-sdk` from sdk/",
         ),
         (
             package("host", "examples/host", &["agent", "model"]),
-            "`host` (examples/) depends on `model` (sdk/): a client may depend only on `agent` from sdk/",
+            "`host` (examples/) depends on `model` (sdk/): a client may depend only on `agent` or `lulu-sdk` from sdk/",
+        ),
+        (
+            package("bot", "examples/bot", &["lulu-sdk", "capability-io"]),
+            "`bot` (examples/) depends on `capability-io` (capabilities/): an agent on `lulu-sdk` depends on no other crate of this repository",
+        ),
+        (
+            package("bot", "examples/bot", &["agent", "lulu-sdk"]),
+            "`bot` (examples/) depends on `agent` (sdk/): an agent on `lulu-sdk` depends on no other crate of this repository",
+        ),
+        (
+            package("capability-web", "capabilities/web", &["lulu-sdk"]),
+            "`capability-web` (capabilities/) depends on `lulu-sdk` (sdk/): only a client may depend on `lulu-sdk`",
+        ),
+        (
+            package("config", "sdk/config", &["lulu-sdk"]),
+            "`config` (sdk/) depends on `lulu-sdk` (sdk/): only a client may depend on `lulu-sdk`",
         ),
         (
             package("zed", "clients/zed", &["acp"]),

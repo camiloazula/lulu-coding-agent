@@ -1,0 +1,211 @@
+#![allow(
+    clippy::expect_used,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+
+use crate::prelude::*;
+
+/// The flags in the manifest's `[features]` table, and the names in its
+/// `default` list.
+fn features() -> (Vec<String>, Vec<String>) {
+    let manifest = include_str!("../Cargo.toml");
+    let table = manifest
+        .split("\n[features]\n")
+        .nth(1)
+        .expect("the manifest has a [features] table");
+    let table = table.split("\n[").next().unwrap_or(table);
+    let (default, flags) = table
+        .split_once("default = [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .expect("the [features] table has a default list");
+    let quoted = |text: &str| -> Vec<String> {
+        text.split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect()
+    };
+    let named = flags
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, _)| name.trim().to_owned())
+        .collect();
+    (named, quoted(default))
+}
+
+/// The feature names in a README table, from its first cell in backticks.
+fn listed_under<'a>(readme: &'a str, heading: &str) -> Vec<&'a str> {
+    let section = readme
+        .split(heading)
+        .nth(1)
+        .unwrap_or_else(|| panic!("the README has a `{heading}` section"));
+    let section = section.split("\n#").next().unwrap_or(section);
+    section
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `"))
+        .filter_map(|line| line.split_once('`'))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+#[test]
+fn the_readme_lists_every_feature_under_its_default() {
+    let (flags, default) = features();
+    assert!(flags.len() >= 18, "{flags:?}");
+    let readme = include_str!("../README.md");
+    let on = listed_under(readme, "### On by default");
+    let opt_in = listed_under(readme, "### Opt-in");
+    for flag in &flags {
+        let expected = if default.contains(flag) { &on } else { &opt_in };
+        assert!(
+            expected.contains(&flag.as_str()),
+            "the README lists `{flag}` in the wrong table or not at all"
+        );
+    }
+    let listed = on.len() + opt_in.len();
+    assert_eq!(
+        listed,
+        flags.len(),
+        "the README lists a flag that isn't one"
+    );
+}
+
+#[test]
+fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
+    let (flags, default) = features();
+    let opt_in: Vec<&str> = flags
+        .iter()
+        .filter(|flag| !default.contains(flag))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        opt_in,
+        [
+            "browser",
+            "mcp",
+            "vision",
+            "web-fetch",
+            "web-search-ddg",
+            "web-search-exa",
+            "web-search-tavily"
+        ]
+    );
+}
+
+/// Every capability, in the order `lulu` registers them
+/// (`clients/cli/src/registration.rs`, `REGISTRATION_ORDER`).
+#[cfg(all(
+    feature = "io",
+    feature = "code",
+    feature = "permission",
+    feature = "compaction",
+    feature = "sanitizer",
+    feature = "redaction",
+    feature = "workspace-context",
+    feature = "memory",
+    feature = "grounding",
+    feature = "tool-search",
+    feature = "skills",
+    feature = "browser",
+    feature = "mcp",
+    feature = "vision",
+    feature = "web-fetch",
+    feature = "web-search-ddg",
+    feature = "web-search-exa",
+    feature = "web-search-tavily",
+))]
+#[test]
+fn every_feature_on_loads_every_capability_in_lulus_order() {
+    let names: Vec<String> = crate::capabilities::enabled()
+        .iter()
+        .map(|capability| capability.name().to_owned())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "io-local",
+            "code",
+            "permission",
+            "compaction",
+            "sanitizer",
+            "redaction",
+            "workspace-context",
+            "memory",
+            "grounding",
+            "web-search-ddg",
+            "web-search-exa",
+            "web-search-tavily",
+            "web-fetch-direct",
+            "tool-search",
+            "skills",
+            "mcp",
+            "vision",
+            "browser",
+        ]
+    );
+}
+
+/// What the test tool takes.
+#[derive(serde::Deserialize, JsonSchema)]
+struct Echo {
+    /// The text to send back.
+    text: String,
+}
+
+#[derive(Clone)]
+struct Parrot;
+
+impl Parrot {
+    // `model` and `capabilities_core` are not dependencies of this crate:
+    // they resolve through the prelude, as they do in an agent's crate.
+    #[tool(name = "echo", description = "Send the text back.", read_only)]
+    #[allow(
+        clippy::unused_async,
+        reason = "`#[tool]` takes an async method; this one has nothing to wait for"
+    )]
+    async fn echo(&self, args: Echo) -> Result<String, String> {
+        Ok(args.text)
+    }
+}
+
+#[tokio::test]
+async fn a_tool_declared_through_the_prelude_joins_the_default_capabilities() {
+    let tool = Parrot.echo_tool();
+    assert!(tool.read_only);
+    assert_eq!(tool.def.parameters["properties"]["text"]["type"], "string");
+    let reply = (tool.handler)(
+        CapabilityContext::detached(),
+        serde_json::json!({"text": "hi"}),
+    )
+    .await;
+    assert_eq!(reply.as_deref(), Ok("\"hi\""));
+
+    let storage = tempfile::TempDir::new().expect("a storage directory");
+    let bundle = crate::builder()
+        .model("openai:fake".parse().expect("a model reference"))
+        .tool(Parrot.echo_tool())
+        .storage_dir(storage.path())
+        .build()
+        .expect("the agent builds");
+    // Every enabled capability loads, except the search backends that lose
+    // the one `web-search` slot to the first.
+    let enabled = crate::capabilities::enabled();
+    let searches = enabled
+        .iter()
+        .filter(|capability| capability.name().starts_with("web-search-"))
+        .count();
+    assert_eq!(
+        bundle.capability_count(),
+        enabled.len() - searches.saturating_sub(1)
+    );
+    let tools: Vec<String> = bundle
+        .runner
+        .tool_defs()
+        .into_iter()
+        .map(|def| def.name)
+        .collect();
+    assert!(tools.iter().any(|name| name == "echo"), "{tools:?}");
+    #[cfg(feature = "io")]
+    assert!(tools.iter().any(|name| name == "read"), "{tools:?}");
+}

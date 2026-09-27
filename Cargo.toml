@@ -77,6 +77,7 @@ members = [
     "sdk/telemetry",
     "sdk/tool-macro",
     "sdk/redaction",
+    "sdk/lulu-sdk",
     "capabilities/io",
     "capabilities/permission",
     "capabilities/memory",
@@ -98,6 +99,7 @@ members = [
     "capabilities/web-search-exa",
     "capabilities/web-search-tavily",
     "examples/http-host",
+    "examples/sdk-agent",
 ]
 
 [workspace.package]

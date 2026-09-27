@@ -85,8 +85,9 @@
 //! # }
 //! ```
 
-// The front door. A client (`clients/`, `examples/`) depends on this crate
-// and no other `sdk/` crate; `clients/cli/tests/architecture.rs` checks it.
+// The front door for a full frontend. A client (`clients/`, `examples/`)
+// depends on this crate or on the curated `lulu-sdk` umbrella, and on no other
+// `sdk/` crate; `clients/cli/tests/architecture.rs` checks it.
 // The common types are re-exported by name below. The crates beneath are
 // re-exported whole, for the rest of what a full frontend reads: the
 // configuration file and its schema (`agent::config`), the model interface

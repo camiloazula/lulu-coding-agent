@@ -1,0 +1,81 @@
+[package]
+publish = false
+name = "lulu-sdk"
+description = "The one crate an agent built in this repository depends on: the curated agent API and Lulu's capabilities behind feature flags."
+readme = "README.md"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+# One flag per capability, named after its folder in `capabilities/`. The
+# defaults are the capabilities that need nothing outside the machine; the
+# README lists every flag, and a test keeps it complete.
+[features]
+default = [
+    "io",
+    "code",
+    "permission",
+    "compaction",
+    "sanitizer",
+    "redaction",
+    "workspace-context",
+    "memory",
+    "grounding",
+    "tool-search",
+    "skills",
+]
+io                = ["dep:capability-io"]
+# `code` reads the workspace through the `io` capability.
+code              = ["dep:capability-code", "io"]
+permission        = ["dep:capability-permission"]
+compaction        = ["dep:capability-compaction"]
+sanitizer         = ["dep:capability-sanitizer"]
+redaction         = ["dep:capability-redaction"]
+workspace-context = ["dep:capability-workspace-context"]
+memory            = ["dep:capability-memory"]
+grounding         = ["dep:capability-grounding"]
+tool-search       = ["dep:capability-tool-search"]
+skills            = ["dep:capability-skills"]
+browser           = ["dep:capability-browser"]
+mcp               = ["dep:capability-mcp"]
+vision            = ["dep:capability-vision"]
+web-fetch         = ["dep:capability-web-fetch"]
+web-search-ddg    = ["dep:capability-web-search-ddg"]
+web-search-exa    = ["dep:capability-web-search-exa"]
+web-search-tavily = ["dep:capability-web-search-tavily"]
+
+[dependencies]
+agent      = { path = "../agent" }
+tool-macro = { path = "../tool-macro" }
+# What `#[tool]` expands to, handed to the caller through the prelude.
+schemars   = { workspace = true }
+serde_json = { workspace = true }
+capability-io                = { path = "../../capabilities/io", optional = true }
+capability-code              = { path = "../../capabilities/code", optional = true }
+capability-permission        = { path = "../../capabilities/permission", optional = true }
+capability-compaction        = { path = "../../capabilities/compaction", optional = true }
+capability-sanitizer         = { path = "../../capabilities/sanitizer", optional = true }
+capability-redaction         = { path = "../../capabilities/redaction", optional = true }
+capability-workspace-context = { path = "../../capabilities/workspace-context", optional = true }
+capability-memory            = { path = "../../capabilities/memory", optional = true }
+capability-grounding         = { path = "../../capabilities/grounding", optional = true }
+capability-tool-search       = { path = "../../capabilities/tool-search", optional = true }
+capability-skills            = { path = "../../capabilities/skills", optional = true }
+capability-browser           = { path = "../../capabilities/browser", optional = true }
+capability-mcp               = { path = "../../capabilities/mcp", optional = true }
+capability-vision            = { path = "../../capabilities/vision", optional = true }
+capability-web-fetch         = { path = "../../capabilities/web-fetch", optional = true }
+capability-web-search-ddg    = { path = "../../capabilities/web-search-ddg", optional = true }
+capability-web-search-exa    = { path = "../../capabilities/web-search-exa", optional = true }
+capability-web-search-tavily = { path = "../../capabilities/web-search-tavily", optional = true }
+
+[dev-dependencies]
+serde    = { workspace = true }
+tokio    = { workspace = true, features = ["macros", "rt"] }
+tempfile = "3"
