@@ -1,4 +1,4 @@
-//! The bad-model suite (roadmap check 3): a scripted model plays the habits
+//! The bad-model suite: a scripted model plays the habits
 //! of a weak local model, and the harness has to hold with the real tools
 //! behind it. Every test runs the real `io` capability over a temporary
 //! workspace, with the real sanitizer, grounding and permission capabilities, so what

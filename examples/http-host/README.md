@@ -1,8 +1,8 @@
 # http-host
 
 A minimal HTTP host for lulu's agent that keeps no session in its process.
-It is the proof for the roadmap's first check: a third frontend written
-against the `agent` crate alone. Its only other lulu dependencies are the two
+It shows that a third frontend can be written against the `agent` crate
+alone. Its only other lulu dependencies are the two
 capabilities it registers: local file and shell tools, and the permission
 gate.
 

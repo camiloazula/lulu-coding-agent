@@ -946,7 +946,7 @@ fn option_value(options: &[SessionConfigOption], id: &str) -> serde_json::Value 
     serde_json::to_value(option).unwrap()["currentValue"].clone()
 }
 
-/// Roadmap PR 9: a different effort on session A leaves session B at the
+/// A different effort on session A leaves session B at the
 /// configured default, over the wire. The change applies without waiting
 /// for the prompt boundary, names A's own session, and each thread reports
 /// its own level through the config options and `/thinking`; `/thinking`
@@ -1040,7 +1040,7 @@ fn advertised_skills(client: &ClientSide) -> Vec<String> {
         .collect()
 }
 
-/// Roadmap PR 10: a profile on session A leaves session B at the configured
+/// A profile on session A leaves session B at the configured
 /// default, over the wire, without writing the config. The change names A's
 /// own session and applies without waiting for the prompt boundary; each
 /// thread reports its own profile and lists its own profile's skills, and
@@ -1120,7 +1120,7 @@ async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
     );
 }
 
-/// Roadmap PR 4: `bypass` on session A leaves session B at `default`, over
+/// `bypass` on session A leaves session B at `default`, over
 /// the wire. Each thread reports its own mode, through the config options
 /// and `/permissions`, and only A's session reached the agent.
 #[tokio::test]

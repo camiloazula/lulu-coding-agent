@@ -274,7 +274,7 @@ async fn stop(task: AgentTask) {
     task.await.unwrap();
 }
 
-/// Roadmap PR 4: a running turn in `bypass` switched to `default` asks on
+/// A running turn in `bypass` switched to `default` asks on
 /// its very next write. The first write runs unasked and is held open while
 /// the mode changes; the second write of the same turn waits for approval.
 #[tokio::test]
@@ -532,7 +532,7 @@ fn efforts(seen: &SeenEfforts) -> Vec<Option<String>> {
     seen.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// Roadmap PR 9: two sessions of one agent keep their own reasoning effort,
+/// Two sessions of one agent keep their own reasoning effort,
 /// each request carries its session's level, `off` sends none, and a level
 /// the model's provider does not accept is rejected.
 #[tokio::test]
@@ -588,7 +588,7 @@ async fn status_reasoning(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) -> St
         .expect("a model with a provider has a reasoning row")
 }
 
-/// Roadmap PR 9: `/status` shows the session's own reasoning effort, not the
+/// `/status` shows the session's own reasoning effort, not the
 /// configured default: the TUI's snapshot and the headless `/status` slash
 /// ACP runs both read the session they name.
 #[tokio::test]
@@ -629,7 +629,7 @@ async fn status_shows_the_sessions_own_effort() {
     stop(task).await;
 }
 
-/// Roadmap PR 9: a running turn switched to a new effort sends it on its
+/// A running turn switched to a new effort sends it on its
 /// very next model request. The first request's write is held open while
 /// the level changes; the request after it carries the new level.
 #[tokio::test]
