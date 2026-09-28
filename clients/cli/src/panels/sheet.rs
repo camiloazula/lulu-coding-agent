@@ -7,7 +7,9 @@
 //!
 //! The sheet holds only what the user is doing (focus, filter, the field
 //! being edited, the question being asked). Its owner builds the rows and
-//! answers the [`SheetEvent`] each key produces ([`SheetOwner`]).
+//! answers the [`SheetEvent`] each key produces ([`SheetOwner`]); a
+//! sub-screen is a sheet of its own, whose `esc` goes back
+//! ([`Sheet::going_back`]).
 
 use std::sync::Arc;
 
@@ -32,6 +34,11 @@ pub(crate) enum Scope {
     Session,
     /// The user-global config file.
     Saved,
+    /// The saved sessions (`StorageDirs::sessions` under `lulu_home`).
+    Sessions,
+    /// Nothing: the sheet shows what is, or runs a command (§10's
+    /// read-only sheets).
+    ReadOnly,
 }
 
 impl Scope {
@@ -39,6 +46,8 @@ impl Scope {
         match self {
             Scope::Session => "applies to this session",
             Scope::Saved => "saved to ~/.lulu/config.yaml",
+            Scope::Sessions => "saved in ~/.lulu/sessions",
+            Scope::ReadOnly => "read-only",
         }
     }
 }
@@ -50,7 +59,8 @@ pub(crate) enum RowKind {
     Choice { chosen: bool },
     /// `on` / `off`; space turns it on or off.
     Toggle { on: bool },
-    /// A value, or its §8 empty word (`unset`); enter edits it inline.
+    /// A value, or its §8 empty word (`unset`); enter edits it inline,
+    /// except in a [read-only](Sheet::read_only) sheet.
     Value {
         value: Option<String>,
         unset: String,
@@ -76,6 +86,11 @@ pub(crate) struct Row {
     /// The detail line while the row has the focus.
     pub(crate) detail: String,
     pub(crate) kind: RowKind,
+    /// A secret value: its field is masked, and never shown in `Debug`.
+    pub(crate) secret: bool,
+    /// What the question asks before the row is deleted or run; its label
+    /// when empty.
+    pub(crate) question: String,
 }
 
 impl Row {
@@ -87,6 +102,8 @@ impl Row {
             group: None,
             detail: String::new(),
             kind,
+            secret: false,
+            question: String::new(),
         }
     }
 
@@ -99,10 +116,6 @@ impl Row {
     }
 
     /// A value row; `unset` is what it shows without a value of its own.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "value rows arrive with roadmap PRs 7 and 8")
-    )]
     pub(crate) fn value(
         id: &str,
         label: &str,
@@ -119,10 +132,19 @@ impl Row {
         )
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "link rows arrive with roadmap PRs 7 and 8")
-    )]
+    /// A fact in a [read-only](Sheet::read_only) sheet: a value row with
+    /// `value` on the right, or nothing there.
+    pub(crate) fn fact(id: &str, label: &str, value: Option<&str>) -> Self {
+        Self::new(
+            id,
+            label,
+            RowKind::Value {
+                value: value.map(str::to_string),
+                unset: String::new(),
+            },
+        )
+    }
+
     pub(crate) fn link(id: &str, label: &str, value: &str) -> Self {
         Self::new(
             id,
@@ -134,20 +156,24 @@ impl Row {
     }
 
     /// An action row; a `destructive` one asks before it runs.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "action rows arrive with roadmap PRs 7 and 8")
-    )]
     pub(crate) fn action(id: &str, label: &str, destructive: bool) -> Self {
         Self::new(id, label, RowKind::Action { destructive })
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "locked rows arrive with roadmap PR 7")
-    )]
     pub(crate) fn locked(id: &str, label: &str) -> Self {
         Self::new(id, label, RowKind::Locked)
+    }
+
+    /// Mask the field while this row's value is edited.
+    pub(crate) fn secret(mut self) -> Self {
+        self.secret = true;
+        self
+    }
+
+    /// What the question asks before this row is deleted or run.
+    pub(crate) fn asking(mut self, question: &str) -> Self {
+        self.question = question.to_string();
+        self
     }
 
     pub(crate) fn describe(mut self, description: &str) -> Self {
@@ -167,6 +193,15 @@ impl Row {
 
     const fn focusable(&self) -> bool {
         !matches!(self.kind, RowKind::Locked)
+    }
+
+    /// The question asked before the row is deleted or run.
+    fn question(&self) -> &str {
+        if self.question.is_empty() {
+            &self.label
+        } else {
+            &self.question
+        }
     }
 
     /// Whether the filter `query` (already lower-cased) keeps this row.
@@ -197,6 +232,10 @@ pub(crate) enum SheetEvent {
     Open(String),
     /// Enter on an action; a destructive one after its question.
     Run(String),
+    /// `ctrl+d` on a row, after its question.
+    Delete(String),
+    /// `esc` in a sub-screen: back to its list.
+    Back,
     /// Enter in the field editor: the row's new text.
     Save {
         row: String,
@@ -215,9 +254,11 @@ enum Step {
         row: String,
         text: String,
     },
-    /// A destructive action's question.
+    /// The question before a destructive action runs, or before `ctrl+d`
+    /// deletes the row (`delete`).
     Confirming {
         row: String,
+        delete: bool,
     },
 }
 
@@ -228,7 +269,6 @@ enum Item<'a> {
     Row(&'a Row),
 }
 
-#[derive(Debug)]
 pub(crate) struct Sheet {
     title: String,
     scope: Scope,
@@ -243,11 +283,89 @@ pub(crate) struct Sheet {
     note: String,
     /// Offers `ctrl+s` on choices (a session-scoped sheet).
     saves_default: bool,
+    /// Value rows show their value and never edit it.
+    read_only: bool,
+    /// Offers `ctrl+d` on rows other than destructive actions.
+    deletes: bool,
+    /// What `enter` on an action row that is not destructive says it does.
+    runs: Binding,
+    /// A sub-screen: `esc` goes back to its list instead of closing.
+    back: bool,
     step: Step,
 }
 
+/// A secret field's text never reaches a log or a test's snapshot.
+impl std::fmt::Debug for Sheet {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let step = match &self.step {
+            Step::Editing { row, text } if self.is_secret(row) && !text.is_empty() => {
+                Step::Editing {
+                    row: row.clone(),
+                    text: "<redacted>".to_string(),
+                }
+            }
+            step => step.clone(),
+        };
+        formatter
+            .debug_struct("Sheet")
+            .field("title", &self.title)
+            .field("scope", &self.scope)
+            .field("tabs", &self.tabs)
+            .field("tab", &self.tab)
+            .field("filter", &self.filter)
+            .field("rows", &self.rows)
+            .field("focus", &self.focus)
+            .field("note", &self.note)
+            .field("saves_default", &self.saves_default)
+            .field("read_only", &self.read_only)
+            .field("deletes", &self.deletes)
+            .field("runs", &self.runs.action)
+            .field("back", &self.back)
+            .field("step", &step)
+            .finish()
+    }
+}
+
+/// Every key a sheet can show, each bound once: the keymap of any sheet
+/// in any step is drawn from these, and the keys sheet lists them.
 const MOVE: Binding = Binding::new(&[Key::UP, Key::DOWN], Action::Move);
+const SECTION: Binding = Binding::new(&[Key::LEFT, Key::RIGHT], Action::Section);
+const CHOOSE: Binding = Binding::new(&[Key::ENTER], Action::Choose);
+const TOGGLE: Binding = Binding::new(&[Key::SPACE], Action::Toggle);
+const EDIT: Binding = Binding::new(&[Key::ENTER], Action::Edit);
+const OPEN: Binding = Binding::new(&[Key::ENTER], Action::Open);
+const RUN: Binding = Binding::new(&[Key::ENTER], Action::Run);
+const LOAD: Binding = Binding::new(&[Key::ENTER], Action::Load);
+const ASK: Binding = Binding::new(&[Key::ENTER], Action::Delete);
+const DELETE: Binding = Binding::new(const { &[Key::ctrl('d')] }, Action::Delete);
+const SAVE_DEFAULT: Binding = Binding::new(const { &[Key::ctrl('s')] }, Action::SaveDefault);
 const CLOSE: Binding = Binding::new(&[Key::ESC], Action::Close);
+const BACK: Binding = Binding::new(&[Key::ESC], Action::Back);
+const SAVE_FIELD: Binding = Binding::new(&[Key::ENTER], Action::SaveField);
+const CANCEL_EDIT: Binding = Binding::new(&[Key::ESC], Action::CancelEdit);
+const CLEAR_FIELD: Binding = Binding::new(const { &[Key::ctrl('u')] }, Action::ClearField);
+const KEEP: Binding = Binding::new(&[Key::ESC], Action::Keep);
+
+/// The sheet's keys for the keys sheet, in the order a user meets them.
+pub(crate) const KEYS: &[Binding] = &[
+    MOVE,
+    SECTION,
+    CHOOSE,
+    TOGGLE,
+    EDIT,
+    OPEN,
+    RUN,
+    LOAD,
+    SAVE_DEFAULT,
+    DELETE,
+    ASK,
+    KEEP,
+    SAVE_FIELD,
+    CANCEL_EDIT,
+    CLEAR_FIELD,
+    CLOSE,
+    BACK,
+];
 
 impl Sheet {
     /// A sheet with a filter, focused on its chosen option if it has one.
@@ -267,15 +385,15 @@ impl Sheet {
             focus,
             note: String::new(),
             saves_default: false,
+            read_only: false,
+            deletes: false,
+            runs: RUN,
+            back: false,
             step: Step::List,
         }
     }
 
     /// Without a filter: letters do nothing.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "read-only sheets arrive with roadmap PR 7")
-    )]
     pub(crate) fn without_filter(mut self) -> Self {
         self.filter = None;
         self
@@ -302,6 +420,37 @@ impl Sheet {
     pub(crate) fn saving_default(mut self) -> Self {
         self.saves_default = true;
         self
+    }
+
+    /// Value rows are facts: `enter` edits none of them.
+    pub(crate) fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
+    /// Offer `ctrl+d delete` on every row but a destructive action, behind
+    /// a question.
+    pub(crate) fn deleting(mut self) -> Self {
+        self.deletes = true;
+        self
+    }
+
+    /// `enter` on an action row that is not destructive says `load` (a
+    /// session), not `run`. It still answers [`SheetEvent::Run`].
+    pub(crate) fn loading(mut self) -> Self {
+        self.runs = LOAD;
+        self
+    }
+
+    /// A sub-screen: `esc` goes back to the list it opened from.
+    pub(crate) fn going_back(mut self) -> Self {
+        self.back = true;
+        self
+    }
+
+    /// Whether row `id` holds a secret.
+    fn is_secret(&self, id: &str) -> bool {
+        self.rows.iter().any(|row| row.id == id && row.secret)
     }
 
     /// New rows, as the owner sees them now. The focus stays on its row
@@ -382,49 +531,38 @@ impl Sheet {
     /// keys while a value is edited; `enter` / `esc` while it asks.
     pub(crate) fn keymap(&self) -> Keymap {
         match &self.step {
-            Step::Editing { .. } => Keymap::sheet(vec![
-                Binding::new(&[Key::ENTER], Action::SaveField),
-                Binding::new(&[Key::ESC], Action::CancelEdit),
-                Binding::new(const { &[Key::ctrl('u')] }, Action::ClearField),
-            ])
-            .with_typing(Typing::Field),
-            Step::Confirming { .. } => Keymap::sheet(vec![
-                Binding::new(&[Key::ENTER], Action::Delete),
-                Binding::new(&[Key::ESC], Action::Keep),
-            ]),
+            Step::Editing { .. } => {
+                Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD]).with_typing(Typing::Field)
+            }
+            Step::Confirming { .. } => Keymap::sheet(vec![ASK, KEEP]),
             Step::List => {
                 let mut bindings = Vec::new();
                 if self.shown().iter().filter(|row| row.focusable()).count() > 1 {
                     bindings.push(MOVE);
                 }
                 if self.tabs.len() > 1 {
-                    bindings.push(Binding::new(&[Key::LEFT, Key::RIGHT], Action::Section));
+                    bindings.push(SECTION);
                 }
                 if let Some(row) = self.focused() {
                     bindings.extend(match row.kind {
-                        RowKind::Choice { .. } => Some(Binding::new(&[Key::ENTER], Action::Choose)),
-                        RowKind::Toggle { .. } => Some(Binding::new(&[Key::SPACE], Action::Toggle)),
-                        RowKind::Value { .. } => Some(Binding::new(&[Key::ENTER], Action::Edit)),
-                        RowKind::Link { .. } => Some(Binding::new(&[Key::ENTER], Action::Open)),
-                        RowKind::Action { destructive } => Some(Binding::new(
-                            &[Key::ENTER],
-                            if destructive {
-                                Action::Delete
-                            } else {
-                                Action::Run
-                            },
-                        )),
+                        RowKind::Choice { .. } => Some(CHOOSE),
+                        RowKind::Toggle { .. } => Some(TOGGLE),
+                        RowKind::Value { .. } if self.read_only => None,
+                        RowKind::Value { .. } => Some(EDIT),
+                        RowKind::Link { .. } => Some(OPEN),
+                        RowKind::Action { destructive: true } => Some(ASK),
+                        RowKind::Action { destructive: false } => Some(self.runs),
                         // Never focused.
                         RowKind::Locked => None,
                     });
+                    if self.deletes && row.kind != (RowKind::Action { destructive: true }) {
+                        bindings.push(DELETE);
+                    }
                     if self.saves_default && matches!(row.kind, RowKind::Choice { .. }) {
-                        bindings.push(Binding::new(
-                            const { &[Key::ctrl('s')] },
-                            Action::SaveDefault,
-                        ));
+                        bindings.push(SAVE_DEFAULT);
                     }
                 }
-                bindings.push(CLOSE);
+                bindings.push(if self.back { BACK } else { CLOSE });
                 let typing = if self.filter.is_some() {
                     Typing::Filter
                 } else {
@@ -450,6 +588,7 @@ impl Sheet {
             (Action::Move, _) => self.move_focus(key.code == KeyCode::Up),
             (Action::Section, _) => return self.switch_tab(key.code == KeyCode::Right),
             (Action::Close, _) => return SheetEvent::Close,
+            (Action::Back, _) => return SheetEvent::Back,
             (Action::SaveField, _) => return self.save_field(),
             (Action::CancelEdit | Action::Keep, _) => self.step = Step::List,
             (Action::ClearField, _) => {
@@ -457,12 +596,15 @@ impl Sheet {
                     text.clear();
                 }
             }
-            // The first `enter` asks; the second, the answer, runs it.
+            // The first `enter` or `ctrl+d` asks; the answer, `enter`, runs
+            // the action or deletes the row.
             (Action::Delete, focused) => match std::mem::replace(&mut self.step, Step::List) {
-                Step::Confirming { row } => return SheetEvent::Run(row),
+                Step::Confirming { row, delete: true } => return SheetEvent::Delete(row),
+                Step::Confirming { row, delete: false } => return SheetEvent::Run(row),
                 _ => {
                     if let Some(row) = focused {
-                        self.step = Step::Confirming { row };
+                        let delete = DELETE.matches(key);
+                        self.step = Step::Confirming { row, delete };
                     }
                 }
             },
@@ -479,7 +621,7 @@ impl Sheet {
             (Action::SaveDefault, Some(row)) => return SheetEvent::SaveDefault(row),
             (Action::Toggle, Some(row)) => return SheetEvent::Toggle(row),
             (Action::Open, Some(row)) => return SheetEvent::Open(row),
-            (Action::Run, Some(row)) => return SheetEvent::Run(row),
+            (Action::Run | Action::Load, Some(row)) => return SheetEvent::Run(row),
             _ => {}
         }
         SheetEvent::None
@@ -487,9 +629,13 @@ impl Sheet {
 
     /// A paste: into the field being edited, else into the filter. Control
     /// characters are dropped, so a copied newline never saves the field.
+    /// A paste on a secret row is most likely the secret: it is dropped,
+    /// never shown in clear on the filter row.
     pub(crate) fn paste(&mut self, text: &str) {
+        let on_secret = self.focused().is_some_and(|row| row.secret);
         match &mut self.step {
             Step::Editing { text: field, .. } => crate::panels::paste_into_buffer(field, text),
+            Step::List if on_secret => {}
             Step::List => {
                 if let Some(filter) = &mut self.filter {
                     crate::panels::paste_into_buffer(filter, text);

@@ -17,9 +17,11 @@ pub(crate) mod profile;
 pub(crate) mod session;
 pub(crate) mod status;
 
-pub(crate) use catalog::{cmd_matches, is_known_verb, palette, requires_idle, BuiltinHandler, Cmd};
 #[cfg(test)]
-pub(crate) use catalog::{is_builtin_verb, COMMANDS};
+pub(crate) use catalog::COMMANDS;
+pub(crate) use catalog::{
+    cmd_matches, is_builtin_verb, is_known_verb, palette, requires_idle, BuiltinHandler, Cmd,
+};
 pub(crate) use dispatch::{handle_slash, SlashAction};
 pub(crate) use feedback::{command_output, error_msg, sys_msg};
 

@@ -8,9 +8,9 @@ use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
 use super::{
-    BrowserPanel, CapabilitiesPanel, CapabilitySettingsPanel, CommandResultPanel, ContextPanel,
-    EffortSheet, HelpPanel, LogsSheet, McpPanel, ModelPanel, PanelAction, PanelChrome,
-    PermissionsSheet, ProfileSheet, SessionPanel, SkillsPanel, TelemetryPanel,
+    BrowserPanel, CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, McpPanel,
+    ModelPanel, PanelAction, PanelChrome, PermissionsSheet, ProfileSheet, SessionsSheet,
+    SkillsSheet, StatusSheet, TelemetryPanel,
 };
 
 /// The set of panels the CLI can have open. `ActivePanel::None` means the
@@ -19,17 +19,16 @@ use super::{
 pub(crate) enum ActivePanel {
     None,
     Browser(BrowserPanel),
-    Capabilities(CapabilitiesPanel),
-    CapabilitySettings(CapabilitySettingsPanel),
-    CommandResult(CommandResultPanel),
-    Context(ContextPanel),
-    Help(HelpPanel),
+    Capabilities(CapabilitiesSheet),
+    Status(StatusSheet),
+    Context(ContextSheet),
+    Keys(KeysSheet),
     Mcp(McpPanel),
     Model(ModelPanel),
     Permissions(PermissionsSheet),
     Profile(ProfileSheet),
-    Session(SessionPanel),
-    Skills(SkillsPanel),
+    Session(SessionsSheet),
+    Skills(SkillsSheet),
     Effort(EffortSheet),
     Logs(LogsSheet),
     Telemetry(TelemetryPanel),
@@ -46,16 +45,15 @@ impl ActivePanel {
     pub(crate) fn command_name(&self) -> &'static str {
         use crate::slash::BuiltinHandler;
         match self {
-            ActivePanel::None | ActivePanel::CommandResult(_) => "command",
+            ActivePanel::None => "command",
             // `/profile` and `/skills` are routed before the builtin catalog.
             ActivePanel::Profile(_) => "profile",
             ActivePanel::Skills(_) => "skills",
             ActivePanel::Browser(_) => BuiltinHandler::Browser.command_name(),
-            ActivePanel::Capabilities(_) | ActivePanel::CapabilitySettings(_) => {
-                BuiltinHandler::Capabilities.command_name()
-            }
+            ActivePanel::Capabilities(_) => BuiltinHandler::Capabilities.command_name(),
             ActivePanel::Context(_) => BuiltinHandler::Context.command_name(),
-            ActivePanel::Help(_) => BuiltinHandler::Help.command_name(),
+            ActivePanel::Keys(_) => BuiltinHandler::Help.command_name(),
+            ActivePanel::Status(_) => BuiltinHandler::Status.command_name(),
             ActivePanel::Mcp(_) => BuiltinHandler::Mcp.command_name(),
             ActivePanel::Model(_) => BuiltinHandler::Model.command_name(),
             ActivePanel::Permissions(_) => BuiltinHandler::Permissions.command_name(),
@@ -71,10 +69,9 @@ impl ActivePanel {
             ActivePanel::None => None,
             ActivePanel::Browser(p) => Some(p),
             ActivePanel::Capabilities(p) => Some(p),
-            ActivePanel::CapabilitySettings(p) => Some(p),
-            ActivePanel::CommandResult(p) => Some(p),
+            ActivePanel::Status(p) => Some(p),
             ActivePanel::Context(p) => Some(p),
-            ActivePanel::Help(p) => Some(p),
+            ActivePanel::Keys(p) => Some(p),
             ActivePanel::Mcp(p) => Some(p),
             ActivePanel::Model(p) => Some(p),
             ActivePanel::Permissions(p) => Some(p),
@@ -92,10 +89,9 @@ impl ActivePanel {
             ActivePanel::None => None,
             ActivePanel::Browser(p) => Some(p),
             ActivePanel::Capabilities(p) => Some(p),
-            ActivePanel::CapabilitySettings(p) => Some(p),
-            ActivePanel::CommandResult(p) => Some(p),
+            ActivePanel::Status(p) => Some(p),
             ActivePanel::Context(p) => Some(p),
-            ActivePanel::Help(p) => Some(p),
+            ActivePanel::Keys(p) => Some(p),
             ActivePanel::Mcp(p) => Some(p),
             ActivePanel::Model(p) => Some(p),
             ActivePanel::Permissions(p) => Some(p),

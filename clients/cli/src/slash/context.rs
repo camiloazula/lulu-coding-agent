@@ -2,8 +2,8 @@
 //!
 //! Fetches a [`ContextBreakdown`](agent::ContextBreakdown) from the agent (it
 //! owns the live history, system prompt, and tool schemas) and hands it to
-//! [`ContextPanel`](crate::panels::context::ContextPanel), which
-//! renders the usage breakdown beneath the input bar. The window itself is a
+//! [`ContextSheet`](crate::panels::context::ContextSheet), which
+//! shows the usage breakdown below the input. The window itself is a
 //! per-model setting changed from `/model` by opening the selected model's
 //! settings (`context_window`).
 

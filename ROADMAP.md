@@ -350,7 +350,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   levels under a `Level` group, saved at once; the scope words are fixed
   (`~/.lulu/config.yaml` is always `StorageDirs::lulu_home`).
 
-- [ ] **PR 7. List panels on the sheet.** (M) SPEC §9.12, §10.
+- [x] **PR 7. List panels on the sheet.** (M) SPEC §9.12, §10.
   - Sessions, with a `ctrl+d` delete behind a confirmation.
   - Skills.
   - Capabilities, with capability settings as a link sub-screen.
@@ -361,6 +361,40 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - Deleting a session asks first.
   - The keys sheet lists every key of the keymap and every catalog command.
   - Render tests for each panel.
+
+  *As built:* the `Sheet` gained `read_only` (value rows are facts, `enter`
+  edits none), `deleting` (`ctrl+d` on any row but a destructive action,
+  asked on the detail line, answered by `SheetEvent::Delete`), `loading`
+  (`enter load` on actions), `going_back` (a sub-screen: `esc back`,
+  `SheetEvent::Back`), secret value rows (masked field, redacted from
+  `Debug`; a paste on the row is dropped, never put in the filter), a
+  row's own question (`asking`: `⊘ Delete session 3fa2c1?` then
+  the title in `muted`, as the states mockup), and two scopes: `saved in
+  ~/.lulu/sessions` and `read-only` (§8 has no word for a sheet that
+  changes nothing). The label column stops at 32 cells; a longer label
+  overflows it instead of being cut. Sessions: one action row each (title,
+  turns · saved at; id · model · folder on the detail line). Skills: a
+  project skill is a toggle (`on` = trust pinned in the config), a global
+  one locked (always trusted), under Project and Global; the bare `r` went
+  for a Reload action row (letters filter). Capabilities: toggles and
+  locked rows, and a slot (web search) is one link showing its backend in
+  use, whose sub-screen holds the slot's switch, the backends as choices
+  and each backend's settings; labels are sentence case (`Web search`,
+  `DuckDuckGo`). The mockup's Core / Search groups are not drawn: the
+  registry has no categories. `CapabilitySettingsPanel` and its edit buffer
+  went here (one of PR 8's five); `/ddg`, `/exa`, `/tavily` open that
+  sub-screen on the backend's first setting. Context and Status are
+  read-only fact sheets (Status's sections are groups, its warnings a last
+  group it opens on); Context's usage colours went with the hand-drawn
+  rows, and `CommandResultPanel` went (its tone stays for slash results
+  until PR 9). The keys sheet (`panels/keys.rs`) lists Input (every input
+  state), File picker, Sheets (`sheet::KEYS`, which every sheet keymap is
+  built from, plus `letters filter the list`), Questions, each with the app
+  keys only it answers to (`ctrl+l`, `ctrl+r` under Input and File
+  picker), and Everywhere (the app keys every context shares: `ctrl+q`,
+  `ctrl+c`), then Commands and Skills from `slash::palette`; it opens
+  on the input's keys and `enter` runs a command. The detail view's keys
+  join with PR 15, the four form panels' own keys with PR 8.
 
 - [ ] **PR 8. Form panels on the sheet.** (L) SPEC §9.12.
   - Model, with provider tabs, a provider edit sub-screen (`ctrl+e`) and

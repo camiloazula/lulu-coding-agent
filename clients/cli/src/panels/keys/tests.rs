@@ -1,0 +1,260 @@
+//! The keys sheet lists every key of the keymap and every catalog command
+//! (roadmap PR 7's *Accept* line), from the keymap and the catalog.
+
+use crossterm::event::{KeyCode, KeyEvent};
+
+use super::*;
+use crate::format::Unset;
+use crate::panels::sheet::{Row, RowKind};
+
+/// Every `key action` pair the sheet lists, by group.
+fn listed(sheet: &KeysSheet) -> Vec<(String, String, String)> {
+    sheet
+        .sheet
+        .rows()
+        .iter()
+        .filter(|row| matches!(row.kind, RowKind::Value { .. }))
+        .map(|row| {
+            (
+                row.group.clone().unwrap_or_default(),
+                row.label.clone(),
+                row.description.clone(),
+            )
+        })
+        .collect()
+}
+
+fn assert_listed(listed: &[(String, String, String)], group: &str, binding: Binding) {
+    let pair = (
+        group.to_string(),
+        binding.label(),
+        binding.action.words().to_string(),
+    );
+    assert!(listed.contains(&pair), "{pair:?} is not listed");
+}
+
+/// A sheet in every state a sheet can be in: each row kind focused, with
+/// and without tabs, deleting, saving defaults, loading, going back, read
+/// only, editing a value and asking a question.
+fn every_sheet_state() -> Vec<Sheet> {
+    let rows = || {
+        vec![
+            Row::choice("choice", "Choice", true),
+            Row::toggle("toggle", "Toggle", false),
+            Row::value("value", "Value", Some("1"), Unset::Default(None)),
+            Row::link("link", "Link", "x"),
+            Row::action("run", "Run", false),
+            Row::action("delete", "Delete", true),
+            Row::locked("locked", "Locked"),
+        ]
+    };
+    let mut sheets = Vec::new();
+    let variants: [fn(Sheet) -> Sheet; 6] = [
+        |sheet| sheet,
+        |sheet| sheet.with_tabs(&["A", "B"], 0),
+        |sheet| sheet.deleting().saving_default(),
+        |sheet| sheet.loading().going_back(),
+        |sheet| sheet.read_only().without_filter(),
+        |sheet| sheet.deleting(),
+    ];
+    for variant in variants {
+        for focus in ["choice", "toggle", "value", "link", "run", "delete"] {
+            let mut sheet = variant(Sheet::new("T", Scope::Saved, rows()));
+            sheet.set_focus(focus);
+            sheets.push(sheet);
+        }
+    }
+    let mut editing = Sheet::new("T", Scope::Saved, rows());
+    editing.set_focus("value");
+    editing.handle_key(KeyEvent::from(KeyCode::Enter));
+    sheets.push(editing);
+    let mut asking = Sheet::new("T", Scope::Saved, rows());
+    asking.set_focus("delete");
+    asking.handle_key(KeyEvent::from(KeyCode::Enter));
+    sheets.push(asking);
+    let mut deleting = Sheet::new("T", Scope::Saved, rows()).deleting();
+    deleting.set_focus("link");
+    deleting.handle_key(KeyEvent::new(
+        KeyCode::Char('d'),
+        crossterm::event::KeyModifiers::CONTROL,
+    ));
+    sheets.push(deleting);
+    sheets
+}
+
+/// The input in each of its states, the file picker, a question, every
+/// sheet state and the app keys of each: every binding is listed under its
+/// context, and every row the sheet lists is one of them.
+#[test]
+fn the_keys_sheet_lists_every_key_of_the_keymap() {
+    let sheet = KeysSheet::new(&[]);
+    let listed = listed(&sheet);
+    let mut expected: Vec<(String, String, String)> = Vec::new();
+    let mut expect = |group: &str, binding: Binding| {
+        assert_listed(&listed, group, binding);
+        expected.push((
+            group.to_string(),
+            binding.label(),
+            binding.action.words().to_string(),
+        ));
+    };
+
+    // Each context's app keys, by the group that lists them.
+    let mut app_keys: Vec<(&str, Vec<Binding>)> = Vec::new();
+    for running in [false, true] {
+        for empty in [false, true] {
+            for commands_open in [false, true] {
+                for history in [false, true] {
+                    let keymap = Keymap::input(InputState {
+                        running,
+                        empty,
+                        commands_open,
+                        history,
+                    });
+                    for binding in keymap.bindings() {
+                        expect("Input", *binding);
+                    }
+                    app_keys.push(("Input", keymap.app_keys().to_vec()));
+                }
+            }
+        }
+    }
+    let picker = Keymap::file_picker();
+    for binding in picker.bindings() {
+        expect("File picker", *binding);
+    }
+    app_keys.push(("File picker", picker.app_keys().to_vec()));
+    for esc in [Action::Deny, Action::Close] {
+        let question = Keymap::question(esc);
+        for binding in question.bindings() {
+            expect("Questions", *binding);
+        }
+        app_keys.push(("Questions", question.app_keys().to_vec()));
+    }
+    for state in every_sheet_state() {
+        let keymap = state.keymap();
+        for binding in keymap.bindings() {
+            assert!(
+                crate::panels::sheet::KEYS.contains(binding),
+                "{binding:?} is not one of the sheet's keys"
+            );
+            expect("Sheets", *binding);
+        }
+        app_keys.push(("Sheets", keymap.app_keys().to_vec()));
+    }
+    for binding in crate::panels::sheet::KEYS {
+        expect("Sheets", *binding);
+    }
+    // Only an app key every context answers to works everywhere; the rest
+    // are listed under the contexts that have them.
+    let shared = |binding: &Binding| app_keys.iter().all(|(_, keys)| keys.contains(binding));
+    for (group, keys) in &app_keys {
+        for binding in keys {
+            expect(if shared(binding) { "Everywhere" } else { group }, *binding);
+        }
+    }
+    let everywhere: Vec<&str> = listed
+        .iter()
+        .filter(|(group, _, _)| group == "Everywhere")
+        .map(|(_, _, words)| words.as_str())
+        .collect();
+    for local in [Action::ClearScreen, Action::Reasoning] {
+        assert!(
+            !everywhere.contains(&local.words()),
+            "{local:?} works only in the input and the file picker"
+        );
+    }
+    assert!(everywhere.contains(&Action::Quit.words()));
+    assert!(everywhere.contains(&Action::Interrupt.words()));
+    // Typing: a sheet's letters filter; the input's and a field's typing is
+    // the text itself.
+    assert!(Sheet::new("T", Scope::Saved, Vec::new())
+        .keymap()
+        .is_typing(KeyEvent::from(KeyCode::Char('a'))));
+    expected.push((
+        "Sheets".to_string(),
+        "letters".to_string(),
+        "filter the list".to_string(),
+    ));
+
+    for row in &listed {
+        assert!(
+            expected.contains(row),
+            "{row:?} is listed but no key does it"
+        );
+    }
+}
+
+/// Every command of the catalog is a row that runs it, with its syntax on
+/// the detail line; the agent's own commands (skills) have their group.
+#[test]
+fn the_keys_sheet_lists_every_catalog_command() {
+    let mut commands: Vec<Cmd> = crate::slash::COMMANDS
+        .iter()
+        .map(|command| Cmd {
+            name: command.name.to_string(),
+            desc: command.desc.to_string(),
+            usage: command.usage.to_string(),
+            aliases: command.aliases.iter().map(ToString::to_string).collect(),
+        })
+        .collect();
+    commands.push(Cmd {
+        name: "review".to_string(),
+        desc: "Review the diff".to_string(),
+        usage: "path".to_string(),
+        aliases: Vec::new(),
+    });
+    let mut sheet = KeysSheet::new(&commands);
+    for command in &commands {
+        let id = format!("/{}", command.name);
+        let row = sheet
+            .sheet
+            .rows()
+            .iter()
+            .find(|row| row.id == id)
+            .unwrap_or_else(|| panic!("{id} is not listed"))
+            .clone();
+        assert_eq!(row.label, id);
+        assert_eq!(row.kind, RowKind::Action { destructive: false });
+        assert_eq!(row.detail, command.syntax());
+        assert_eq!(row.description, command.description_with_aliases());
+        let group = if command.name == "review" {
+            "Skills"
+        } else {
+            "Commands"
+        };
+        assert_eq!(row.group.as_deref(), Some(group), "{id}");
+
+        sheet.sheet.set_focus(&id);
+        let cfg = Arc::new(Config::default());
+        let mut global = Arc::clone(&cfg);
+        let writer = ConfigWriter::test_sink();
+        let action = crate::panels::PanelChrome::handle_key(
+            &mut sheet,
+            KeyEvent::from(KeyCode::Enter),
+            &mut cfg.clone(),
+            &mut global,
+            &writer,
+        );
+        assert!(
+            matches!(&action, PanelAction::RunSlashCommand(run) if *run == id),
+            "{id}: {action:?}"
+        );
+    }
+}
+
+/// Keys are facts: `enter` on one does nothing, and the sheet opens on the
+/// input's first key, the keys for the screen `?` came from.
+#[test]
+fn a_key_row_does_nothing_and_the_sheet_opens_on_the_input() {
+    let mut sheet = KeysSheet::new(&[]);
+    let focused = sheet.sheet.focused().unwrap().clone();
+    assert_eq!(focused.group.as_deref(), Some("Input"));
+    let keymap = sheet.sheet.keymap();
+    assert_eq!(keymap.binding(Action::Edit), None);
+    assert_eq!(keymap.binding(Action::Run), None);
+    assert_eq!(
+        sheet.sheet.handle_key(KeyEvent::from(KeyCode::Enter)),
+        SheetEvent::None
+    );
+}

@@ -282,7 +282,7 @@ mod tests {
         .await;
 
         assert_eq!(action, SlashAction::Continue);
-        assert!(matches!(app.panel, ActivePanel::Help(_)));
+        assert!(matches!(app.panel, ActivePanel::Keys(_)));
         assert!(app.conversation.pending_blocks.is_empty());
     }
 

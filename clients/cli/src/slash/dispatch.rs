@@ -69,7 +69,7 @@ pub(crate) async fn handle_slash(
 }
 
 pub(super) fn handle_skills_cli(app: &mut App) {
-    app.panel = panels::ActivePanel::Skills(panels::SkillsPanel::new(
+    app.panel = panels::ActivePanel::Skills(panels::SkillsSheet::new(
         &app.settings.config,
         app.profile(),
         app.settings.workspace_dirs.clone(),

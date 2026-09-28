@@ -6,8 +6,8 @@
 //!
 //! Two kinds of key are accepted without a hint: typing into a text field
 //! ([`Typing`]), and the app keys every screen shares (quit, stop, clear the
-//! screen), which the spec's own hint rows leave out; the keys sheet (roadmap
-//! PR 7) lists them.
+//! screen), which the spec's own hint rows leave out; the keys sheet lists
+//! them.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -41,6 +41,19 @@ pub(crate) enum Context {
     FilePicker,
 }
 
+impl Context {
+    /// Where the keys work, as the keys sheet groups them.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Input => "Input",
+            Self::Sheet => "Sheets",
+            Self::Question => "Questions",
+            Self::Detail => "Detail view",
+            Self::FilePicker => "File picker",
+        }
+    }
+}
+
 /// One key: a key code and the modifiers that must be held with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Key {
@@ -64,8 +77,6 @@ impl Key {
     pub(crate) const RIGHT: Self = Self::plain(KeyCode::Right);
     pub(crate) const HOME: Self = Self::plain(KeyCode::Home);
     pub(crate) const END: Self = Self::plain(KeyCode::End);
-    pub(crate) const PAGE_UP: Self = Self::plain(KeyCode::PageUp);
-    pub(crate) const PAGE_DOWN: Self = Self::plain(KeyCode::PageDown);
     pub(crate) const ENTER: Self = Self::plain(KeyCode::Enter);
     pub(crate) const SHIFT_ENTER: Self = Self::new(KeyCode::Enter, KeyModifiers::SHIFT);
     pub(crate) const ESC: Self = Self::plain(KeyCode::Esc);
@@ -193,9 +204,7 @@ pub(crate) enum Action {
     Delete,
     Choose,
     SaveDefault,
-    TrustOrUntrust,
     Reload,
-    Select,
     Toggle,
     Edit,
     ToggleOrEdit,
@@ -255,9 +264,7 @@ impl Action {
             Self::Delete => "delete",
             Self::Choose => "use",
             Self::SaveDefault => "save as default",
-            Self::TrustOrUntrust => "trust or untrust",
             Self::Reload => "reload",
-            Self::Select => "select",
             Self::Toggle => "turn on or off",
             Self::Edit => "edit",
             Self::ToggleOrEdit => "toggle or edit",
@@ -538,6 +545,11 @@ impl Keymap {
             typing: Typing::Off,
             app_keys: OVERLAY_APP_KEYS,
         }
+    }
+
+    /// The app keys this context answers to without showing them.
+    pub(crate) const fn app_keys(&self) -> &'static [Binding] {
+        self.app_keys
     }
 
     pub(crate) const fn context(&self) -> Context {
