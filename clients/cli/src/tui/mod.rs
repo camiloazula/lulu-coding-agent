@@ -1,12 +1,12 @@
 //! Top-level inline-viewport composition (design spec §7): layout chunks,
-//! active region, the live line, input borders + line, the open panel,
-//! palette or file picker, and the status line under all of them.
+//! active region, the live line, the input box and its hint row, the open
+//! panel, palette or file picker, and the status line under all of them.
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::{Block, BorderType, Clear, Paragraph},
 };
 
 use crate::app::App;
@@ -88,12 +88,15 @@ pub(crate) enum Section {
     /// Deduplicated blank row between the last rendered turn item and the
     /// input's top border.
     InputMargin,
-    /// Dim rule above the input (its top border).
+    /// The input box's top border (§9.1).
     SepTop,
-    /// The (multi-line) input line.
+    /// The input box's text rows (1 to [`INPUT_MAX_ROWS`]).
     Input,
-    /// Dim rule below the input (its bottom border).
+    /// The input box's bottom border.
     SepBot,
+    /// The input's hint row (§9.2): present while the input has the
+    /// keyboard. A sheet, the file picker and a question draw their own.
+    Hints,
     /// Slash-command palette dropdown.
     Palette,
     /// Overlay panel dropdown.
@@ -108,7 +111,12 @@ impl Section {
     /// The sections that give up rows, in order, once the live block has
     /// given up all of its own and the chrome is still taller than the
     /// screen. The input and the status line never do.
-    const SHRINKS: [Section; 3] = [Section::Panel, Section::Palette, Section::FilePicker];
+    const SHRINKS: [Section; 4] = [
+        Section::Panel,
+        Section::Palette,
+        Section::FilePicker,
+        Section::Hints,
+    ];
 }
 
 /// Computed chrome layout for one frame. `events::resize_viewport` calls this
@@ -138,9 +146,9 @@ impl ChromeLayout {
 
     /// Each present section's height within `rows` of screen, in order. The
     /// live block takes what the rest leaves, so it gives up rows first;
-    /// when that is not enough, the open panel, palette and file picker
-    /// ([`Section::SHRINKS`]) give up theirs, so the input and the status
-    /// line stay on screen.
+    /// when that is not enough, the open panel, palette and file picker,
+    /// then the hint row ([`Section::SHRINKS`]) give up theirs, so the input
+    /// and the status line stay on screen.
     fn heights_within(&self, rows: u16) -> Vec<u16> {
         let rest: u16 = self
             .sections
@@ -257,6 +265,10 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
                 && working_tail_sep == 0
                 && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
     );
+    // The input's hint row, only while the input has the keyboard: a sheet,
+    // the file picker and a question each carry their own keys row (§7).
+    let hints_h: u16 =
+        u16::from(crate::events::keys::keymap(app).context() == crate::keymap::Context::Input);
     let palette_h = palette_height(app);
     let panel_h = app.panel.height();
     // The status line is always the bottom row (§7): an open palette, panel
@@ -267,12 +279,11 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     // top-to-bottom order; zero-height sections are skipped so the list
     // holds exactly the rows present this frame. `Active` uses the actual
     // rendered live-row count; an in-flight block that renders no live output
-    // contributes 0 rows. The two input separators are always-present 1-row
-    // rules.
+    // contributes 0 rows. The input box's two borders are always present.
     //
     //   active_sep + active + working_sep + working + working_tail_sep
-    //   + approval + queue + input_margin + sep + input + sep + palette + panel
-    //   + filepicker + status
+    //   + approval + queue + input_margin + border + input + border + hints
+    //   + palette + panel + filepicker + status
     let candidates = [
         (Section::ActiveSep, active_sep),
         (Section::Active, active_rows),
@@ -285,6 +296,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
         (Section::SepTop, 1),
         (Section::Input, input_h),
         (Section::SepBot, 1),
+        (Section::Hints, hints_h),
         (Section::Palette, palette_h),
         (Section::Panel, panel_h),
         (Section::FilePicker, fp_h),
@@ -315,18 +327,18 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let active_rows = u16::try_from(live_lines.len()).unwrap_or(u16::MAX);
     let layout = compute_chrome(app, input_lines.len() as u16, active_rows);
 
-    // Chrome layout: active region above; dim rule above the input (its
-    // top border); the input row; dim rule immediately below the input
-    // (its bottom border — always pinned to the input); then the open
-    // dropdown (palette/panel/file picker), if any; then the status line,
-    // always. When a dropdown opens, the chrome grows DOWNWARD: input and
-    // both its borders stay put, the dropdown extends below.
+    // Chrome layout: active region above; the input box (its top border,
+    // text rows and bottom border); the input's hint row while the input has
+    // the keyboard; then the open dropdown (palette/panel/file picker), if
+    // any; then the status line, always. When a dropdown opens, the chrome
+    // grows DOWNWARD: the input box stays put, the dropdown extends below.
     //
     // Both the constraint vec and the back-mapping are derived from the one
     // ordered `layout.sections` list, so a section can never be reserved a
     // row in the layout but missed when fetching its area (or vice-versa).
     // If the complete chrome is taller than the screen, `Active` gives up
-    // rows first, then the dropdowns (`ChromeLayout::heights_within`).
+    // rows first, then the dropdowns, then the hint row
+    // (`ChromeLayout::heights_within`).
     let constraints: Vec<Constraint> = layout
         .heights_within(area.height)
         .into_iter()
@@ -348,7 +360,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
             .map(|i| chunks[i])
     };
 
-    // The two input separators and Input are added unconditionally in
+    // The input box's two borders and its rows are added unconditionally in
     // `compute_chrome`, so `area_of` is `Some` for them. `Active` is present
     // only while the live block produces visible rows; otherwise it is absent
     // and `area_of` returns `None`, so `unwrap_or_default` yields a zero rect.
@@ -446,31 +458,48 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         render_queue_stack(app, frame, a);
     }
 
-    // ── dim rules: top border above input + bottom border above status ──────
-    let sep_style = Style::default().fg(theme().hint);
-    let rule = Line::from(Span::styled("─".repeat(width), sep_style));
-    frame.render_widget(Paragraph::new(rule.clone()), sep_top_area);
-    frame.render_widget(Paragraph::new(rule), sep_bot_area);
-
-    // ── input line ─────────────────────────────────────────────────────────────
+    // ── the input box (§9.1): a rounded border around the text rows ─────────
+    let look = input::InputLook::of(app);
+    let box_area = Rect::new(
+        area.x,
+        sep_top_area.y,
+        area.width,
+        sep_bot_area.bottom().saturating_sub(sep_top_area.y),
+    );
+    frame.render_widget(
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(look.border()),
+        box_area,
+    );
     {
+        let text_area = Rect::new(
+            input_area.x + input::BOX_SIDE,
+            input_area.y,
+            input_area.width.saturating_sub(2 * input::BOX_SIDE),
+            input_area.height,
+        );
         // The visual row count can exceed the input area's height (capped at
         // INPUT_MAX_ROWS). Scroll the Paragraph so the caret's row stays within
-        // the visible window — keeps the caret inside the input area and its
-        // rows from spilling onto the separators/status below, instead of the
-        // old fixed-height clip that let both escape.
-        let visible = input_area.height.max(1);
+        // the visible window — keeps the caret inside the box and its rows
+        // from spilling onto the border and the status line below.
+        let visible = text_area.height.max(1);
         let scroll = cur_row.saturating_sub(visible - 1);
-        frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), input_area);
-        // Place the real terminal cursor — but only when no panel owns the
-        // keyboard. An open panel renders its own input below and parks the
-        // cursor there (or hides it for list panels); leaving it pinned to
-        // the input bar here would strand the blinking cursor away from the
-        // field the user is actually typing into.
-        if !app.panel.is_open() {
+        frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), text_area);
+        // Place the real terminal cursor only while the input has the
+        // keyboard. An open panel parks the cursor in its own field (or hides
+        // it), and a question leaves the disabled input without one.
+        if look == input::InputLook::Focused {
             let cur_y = cur_row.saturating_sub(scroll);
-            frame.set_cursor_position((input_area.x + cur_x, input_area.y + cur_y));
+            frame.set_cursor_position((text_area.x + cur_x, text_area.y + cur_y));
         }
+    }
+
+    // ── the input's hint row (§9.2), in the content column ──────────────────
+    if let Some(a) = area_of(Section::Hints) {
+        let row = Rect::new(a.x + 2, a.y, a.width.saturating_sub(4), a.height);
+        let hints = crate::events::keys::keymap(app).hint_line(row.width as usize);
+        frame.render_widget(Paragraph::new(hints), row);
     }
 
     // ── slash command palette (dropdown below input) ──────────────────────────

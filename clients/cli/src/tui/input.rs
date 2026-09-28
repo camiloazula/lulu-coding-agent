@@ -1,14 +1,12 @@
-//! Build the input row(s) and locate the cursor for the terminal to
-//! draw natively. The `❯ ` prefix lives on row 0; continuation rows
-//! added by Shift+Enter get a two-space indent so the text column stays
-//! aligned with the first row.
+//! The input box (design spec §9.1): a rounded border in `line` (`hint` while
+//! the input has the keyboard), the `❯ ` prompt on the first row and a
+//! two-column indent on continuation rows, the placeholder when it is empty,
+//! a known `/command` in accent bold and an `@path` in accent. While a
+//! question is open the box is disabled: its own placeholder, all in `hint`.
 //!
-//! We no longer insert a `│` glyph at the cursor position — instead we
-//! return the (col, row) of the cursor relative to the input area's
-//! top-left so the caller can place the terminal's own cursor via
-//! `Frame::set_cursor_position`. That cursor sits between cells (or
-//! over a cell, depending on the terminal's cursor style) without
-//! consuming a character width, and the terminal handles blinking.
+//! The text is laid out here and the (col, row) of the caret returned, so the
+//! caller places the terminal's own cursor with `Frame::set_cursor_position`
+//! rather than drawing one.
 
 use ratatui::{
     style::{Modifier, Style},
@@ -17,12 +15,62 @@ use ratatui::{
 use unicode_width::UnicodeWidthChar;
 
 use crate::app::App;
+use crate::keymap::Context;
 use crate::slash;
 use crate::theme::theme;
 
 /// Width of the row prefix (`❯ ` or `  `). The cursor's x offset
 /// includes this — `cursor_x = PREFIX_WIDTH + cursor_col`.
 const PREFIX_WIDTH: u16 = 2;
+
+/// Columns the box takes on each side of its text: the border and one
+/// column of padding, so the prompt sits in the content column (§7).
+pub(crate) const BOX_SIDE: u16 = 2;
+
+/// What the empty input says while it has the keyboard.
+const PLACEHOLDER: &str = "Ask Lulu anything";
+
+/// What the input says while a question waits on an answer.
+const DISABLED_PLACEHOLDER: &str = "Answer the question above to continue";
+
+/// Who has the keyboard, as the input box shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InputLook {
+    /// The input has the keyboard (the command list or the file picker may
+    /// be open under it): border in `hint`, the text in its colours.
+    Focused,
+    /// A sheet has the keyboard: border in `line`, the text in `hint`.
+    Unfocused,
+    /// A question is open: border in `line`, the disabled placeholder, all
+    /// in `hint`.
+    Disabled,
+}
+
+impl InputLook {
+    /// The look for the context holding the keyboard.
+    pub(crate) fn of(app: &App) -> Self {
+        match crate::events::keys::keymap(app).context() {
+            Context::Input | Context::FilePicker => Self::Focused,
+            Context::Question => Self::Disabled,
+            Context::Sheet | Context::Detail => Self::Unfocused,
+        }
+    }
+
+    /// The style of the box's border.
+    pub(crate) fn border(self) -> Style {
+        let colour = match self {
+            Self::Focused => theme().hint,
+            Self::Unfocused | Self::Disabled => theme().line,
+        };
+        Style::default().fg(colour)
+    }
+}
+
+/// The text columns inside a box `width` cells wide, after the border, the
+/// padding and the prompt.
+fn text_width(width: u16) -> usize {
+    width.saturating_sub(2 * BOX_SIDE + PREFIX_WIDTH).max(1) as usize
+}
 
 /// One visual (post-wrap) layout of the input buffer: the rows to render plus
 /// the caret's position within them, all in *visual* coordinates (soft-wrap and
@@ -31,6 +79,8 @@ const PREFIX_WIDTH: u16 = 2;
 struct WrapResult {
     /// Visual rows, each already ≤ `text_width` display columns; ≥ 1 row.
     rows: Vec<Vec<char>>,
+    /// The char index in the input where each row starts, one per row.
+    starts: Vec<usize>,
     /// Caret's row within `rows`.
     cursor_row: usize,
     /// Caret's display-column within its row (before the prefix is added).
@@ -57,6 +107,7 @@ fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
     let cursor = cursor_pos.min(total);
 
     let mut rows: Vec<Vec<char>> = vec![Vec::new()];
+    let mut starts: Vec<usize> = vec![0];
     let mut cur_w = 0usize; // display width of the current (last) row
     let mut cursor_row = 0usize;
     let mut cursor_col = 0usize;
@@ -71,6 +122,7 @@ fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
                 cursor_set = true;
             }
             rows.push(Vec::new());
+            starts.push(i + 1);
             cur_w = 0;
             continue;
         }
@@ -79,6 +131,7 @@ fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
         let w = UnicodeWidthChar::width(ch).unwrap_or(0);
         if cur_w + w > tw && !rows.last().unwrap().is_empty() {
             rows.push(Vec::new());
+            starts.push(i);
             cur_w = 0;
         }
         if i == cursor {
@@ -97,6 +150,7 @@ fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
         // caret's x inside the area instead of one column past the edge.
         if cur_w >= tw && !rows.last().unwrap().is_empty() {
             rows.push(Vec::new());
+            starts.push(total);
             cursor_row = rows.len() - 1;
             cursor_col = 0;
         } else {
@@ -107,46 +161,75 @@ fn wrap_rows(input: &str, cursor_pos: usize, text_width: usize) -> WrapResult {
 
     WrapResult {
         rows,
+        starts,
         cursor_row,
         cursor_col,
     }
 }
 
-/// Build the styled input lines and return the (col, row) at which the terminal
-/// cursor should be drawn, relative to the input area's top-left corner (already
-/// shifted past the row prefix). `avail_width` is the full input-area width; the
-/// prefix is subtracted internally to get the text budget. The caller applies
-/// any vertical scroll when the visual row count exceeds the input area height.
-pub(crate) fn build_input_lines(app: &App, avail_width: u16) -> (Vec<Line<'static>>, (u16, u16)) {
-    let text_width = avail_width.saturating_sub(PREFIX_WIDTH).max(1) as usize;
+/// Build the styled rows of the input box's text and return the (col, row) at
+/// which the terminal cursor should be drawn, relative to the text area's
+/// top-left corner (already shifted past the row prefix). `width` is the whole
+/// box's width; the border, padding and prefix are subtracted here. The caller
+/// applies any vertical scroll when the visual row count exceeds the area.
+pub(crate) fn build_input_lines(app: &App, width: u16) -> (Vec<Line<'static>>, (u16, u16)) {
+    let text_width = text_width(width);
     let WrapResult {
         rows,
+        starts,
         cursor_row,
         cursor_col,
     } = wrap_rows(&app.composer.input_buf, app.composer.cursor_pos, text_width);
+    let look = InputLook::of(app);
+    let hint = Style::default().fg(theme().hint);
+    let prompt_style = match look {
+        InputLook::Focused => Style::default().fg(theme().accent),
+        InputLook::Unfocused | InputLook::Disabled => hint,
+    };
 
-    let slash_match = slash_token_match(app);
+    if app.composer.input_buf.is_empty() {
+        // The focused placeholder leaves the caret's cell free before it.
+        let placeholder = match look {
+            InputLook::Focused => format!(" {PLACEHOLDER}"),
+            InputLook::Unfocused => String::new(),
+            InputLook::Disabled => DISABLED_PLACEHOLDER.to_string(),
+        };
+        let line = Line::from(vec![
+            Span::styled(crate::glyph::Glyph::Prompt.marker(), prompt_style),
+            Span::styled(
+                crate::ui_text::truncate_to_width(&placeholder, text_width),
+                hint,
+            ),
+        ]);
+        return (vec![line], (PREFIX_WIDTH, 0));
+    }
 
+    let styles = match look {
+        InputLook::Focused => char_styles(
+            &app.composer.input_buf,
+            slash_token_match(app),
+            Style::default().fg(theme().text),
+        ),
+        InputLook::Unfocused | InputLook::Disabled => {
+            vec![hint; app.composer.input_buf.chars().count()]
+        }
+    };
     let lines: Vec<Line<'static>> = rows
         .into_iter()
+        .zip(starts)
         .enumerate()
-        .map(|(row_idx, row_chars)| {
-            let is_first = row_idx == 0;
-            let prefix = if is_first {
+        .map(|(row_idx, (row_chars, start))| {
+            let prefix = if row_idx == 0 {
                 crate::glyph::Glyph::Prompt.marker()
             } else {
                 "  "
             };
-            let mut spans: Vec<Span<'static>> = Vec::new();
-            spans.push(Span::styled(
-                prefix.to_string(),
-                Style::default()
-                    .fg(theme().accent)
-                    .add_modifier(Modifier::BOLD),
-            ));
-            // Only the first *visual* row may carry a slash-command verb.
-            let verb_len = if is_first { slash_match } else { None };
-            push_row_spans(&mut spans, &row_chars, verb_len);
+            let mut spans = vec![Span::styled(prefix, prompt_style)];
+            push_row_spans(
+                &mut spans,
+                &row_chars,
+                &styles[start..start + row_chars.len()],
+            );
             Line::from(spans)
         })
         .collect();
@@ -155,15 +238,18 @@ pub(crate) fn build_input_lines(app: &App, avail_width: u16) -> (Vec<Line<'stati
     (lines, cursor_pos)
 }
 
-/// Number of *visual* rows the input occupies at `avail_width` — the wrapped
-/// row count the chrome layout reserves height for. Shares [`wrap_rows`] with
-/// [`build_input_lines`] so the reserved height and the rendered rows can never
-/// disagree.
-pub(crate) fn visual_row_count(app: &App, avail_width: u16) -> u16 {
-    let text_width = avail_width.saturating_sub(PREFIX_WIDTH).max(1) as usize;
-    let rows = wrap_rows(&app.composer.input_buf, app.composer.cursor_pos, text_width)
-        .rows
-        .len();
+/// Number of *visual* rows the input's text occupies in a box `width` wide —
+/// the wrapped row count the chrome layout reserves height for. Shares
+/// [`wrap_rows`] with [`build_input_lines`] so the reserved height and the
+/// rendered rows can never disagree.
+pub(crate) fn visual_row_count(app: &App, width: u16) -> u16 {
+    let rows = wrap_rows(
+        &app.composer.input_buf,
+        app.composer.cursor_pos,
+        text_width(width),
+    )
+    .rows
+    .len();
     u16::try_from(rows).unwrap_or(u16::MAX)
 }
 
@@ -191,29 +277,55 @@ fn slash_token_match(app: &App) -> Option<usize> {
     Some(verb_end)
 }
 
-/// Push spans for one input row: the optional `/verb` prefix in
-/// the accent bold, then the remaining text in default style.
-fn push_row_spans(spans: &mut Vec<Span<'static>>, row_chars: &[char], verb_len: Option<usize>) {
-    let verb_style = Style::default()
-        .fg(theme().accent)
-        .add_modifier(Modifier::BOLD);
-    match verb_len {
-        Some(n) if n <= row_chars.len() => {
-            let (head, tail) = row_chars.split_at(n);
-            spans.push(Span::styled(head.iter().collect::<String>(), verb_style));
-            if !tail.is_empty() {
-                spans.push(Span::raw(tail.iter().collect::<String>()));
-            }
+/// The style of each char of `input`: the known `/verb` (its first
+/// `verb_len` chars) in accent bold, each `@path` in accent, the rest `text`.
+/// An `@path` is an `@` at the start of a word with at least one more char
+/// before the next blank, so an address like `a@b.c` stays plain.
+fn char_styles(input: &str, verb_len: Option<usize>, text: Style) -> Vec<Style> {
+    let chars: Vec<char> = input.chars().collect();
+    let mut styles = vec![text; chars.len()];
+    let accent = Style::default().fg(theme().accent);
+    let mut at = 0;
+    while at < chars.len() {
+        let word_start = at == 0 || chars[at - 1].is_whitespace();
+        let has_path = chars.get(at + 1).is_some_and(|ch| !ch.is_whitespace());
+        if chars[at] == '@' && word_start && has_path {
+            let end = chars[at..]
+                .iter()
+                .position(|ch| ch.is_whitespace())
+                .map_or(chars.len(), |len| at + len);
+            styles[at..end].fill(accent);
+            at = end;
+        } else {
+            at += 1;
         }
-        _ => {
-            spans.push(Span::raw(row_chars.iter().collect::<String>()));
-        }
+    }
+    let verb = verb_len.unwrap_or(0).min(chars.len());
+    styles[..verb].fill(accent.add_modifier(Modifier::BOLD));
+    styles
+}
+
+/// Push one row's chars as spans, one span per run of the same style.
+fn push_row_spans(spans: &mut Vec<Span<'static>>, row_chars: &[char], styles: &[Style]) {
+    let mut start = 0;
+    while start < row_chars.len() {
+        let style = styles[start];
+        let end = styles[start..]
+            .iter()
+            .position(|other| *other != style)
+            .map_or(row_chars.len(), |len| start + len);
+        spans.push(Span::styled(
+            row_chars[start..end].iter().collect::<String>(),
+            style,
+        ));
+        start = end;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::wrap_rows;
+    use super::{char_styles, wrap_rows};
+    use ratatui::style::{Modifier, Style};
 
     fn rows(input: &str, cursor: usize, width: usize) -> (Vec<String>, (usize, usize)) {
         let r = wrap_rows(input, cursor, width);
@@ -271,5 +383,31 @@ mod tests {
     fn wide_glyphs_count_as_two_columns() {
         let (rows, _) = rows("你好", 2, 3);
         assert_eq!(rows, vec!["你", "好"]);
+    }
+
+    /// Each row knows where it starts in the input, across soft wraps, hard
+    /// newlines and the fresh row after an exactly full one.
+    #[test]
+    fn each_row_starts_at_its_first_char() {
+        assert_eq!(wrap_rows("abcdef", 6, 3).starts, vec![0, 3, 6]);
+        assert_eq!(wrap_rows("ab\ncd", 5, 20).starts, vec![0, 3]);
+        assert_eq!(wrap_rows("", 0, 20).starts, vec![0]);
+    }
+
+    /// An `@path` starts a word and has a path after the `@`; an address or a
+    /// bare `@` stays plain, and the known verb is bold.
+    #[test]
+    fn at_paths_and_the_verb_take_their_styles() {
+        let text = Style::default();
+        let accent = Style::default().fg(crate::theme::theme().accent);
+        let styles = char_styles("/model x @src/a.rs a@b.c @", Some(6), text);
+        let styled = |range: std::ops::Range<usize>| &styles[range];
+        assert!(styled(0..6)
+            .iter()
+            .all(|style| *style == accent.add_modifier(Modifier::BOLD)));
+        assert!(styled(6..9).iter().all(|style| *style == text));
+        assert!(styled(9..18).iter().all(|style| *style == accent));
+        assert_eq!(styles[18], text);
+        assert!(styled(19..26).iter().all(|style| *style == text));
     }
 }

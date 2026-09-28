@@ -165,6 +165,92 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     assert_eq!(short.iter().sum::<u16>(), layout.total - 5);
 }
 
+/// Short of rows on an idle input, the hint row gives up its row; the
+/// input, its rules and the status line keep theirs. With the command list
+/// open, the list gives up all of its rows before the hint row does.
+#[test]
+fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
+    let mut app = test_app();
+    let height = |layout: &ChromeLayout, heights: &[u16], section| {
+        let at = layout
+            .sections
+            .iter()
+            .position(|(s, _)| *s == section)
+            .unwrap();
+        heights[at]
+    };
+
+    let layout = compute_chrome(&app, 1, 0);
+    assert_eq!(layout.height_of(Section::Hints), 1);
+    let short = layout.heights_within(layout.total - 1);
+    assert_eq!(height(&layout, &short, Section::Hints), 0);
+    for section in [
+        Section::SepTop,
+        Section::Input,
+        Section::SepBot,
+        Section::Status,
+    ] {
+        assert_eq!(height(&layout, &short, section), 1, "{section:?}");
+    }
+    assert_eq!(short.iter().sum::<u16>(), layout.total - 1);
+
+    app.composer.input_buf = "/".to_string();
+    let layout = compute_chrome(&app, 1, 0);
+    let palette = layout.height_of(Section::Palette);
+    assert!(palette > 1, "the command list is open");
+    assert_eq!(layout.height_of(Section::Hints), 1);
+    let one_short = layout.heights_within(layout.total - 1);
+    assert_eq!(height(&layout, &one_short, Section::Palette), palette - 1);
+    assert_eq!(height(&layout, &one_short, Section::Hints), 1);
+    let no_list = layout.heights_within(layout.total - palette);
+    assert_eq!(height(&layout, &no_list, Section::Palette), 0);
+    assert_eq!(height(&layout, &no_list, Section::Hints), 1);
+    let past_list = layout.heights_within(layout.total - palette - 1);
+    assert_eq!(height(&layout, &past_list, Section::Palette), 0);
+    assert_eq!(height(&layout, &past_list, Section::Hints), 0);
+    assert_eq!(height(&layout, &past_list, Section::Status), 1);
+}
+
+/// The input's hint row sits under the input box while the input has the
+/// keyboard, and gives way to a sheet, the file picker or a question, which
+/// show their own keys.
+#[test]
+fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
+    let mut app = test_app();
+    let hints = |app: &App| compute_chrome(app, 1, 0).height_of(Section::Hints);
+    assert_eq!(hints(&app), 1, "idle");
+    let at = |section| {
+        compute_chrome(&app, 1, 0)
+            .sections
+            .iter()
+            .position(|(s, _)| *s == section)
+    };
+    assert_eq!(at(Section::Hints), at(Section::SepBot).map(|i| i + 1));
+    app.composer.input_buf = "/mo".to_string();
+    assert_eq!(hints(&app), 1, "the command list has no keys row yet");
+    app.composer.input_buf.clear();
+
+    app.panel =
+        crate::panels::ActivePanel::Permissions(crate::panels::PermissionsPanel::new("default"));
+    assert_eq!(hints(&app), 0, "sheet");
+    app.panel = crate::panels::ActivePanel::None;
+
+    app.composer.fp_entries = vec![file_picker::FileEntry {
+        rel_path: "src/main.rs".into(),
+        name: "main.rs".into(),
+        is_dir: false,
+    }];
+    assert_eq!(hints(&app), 0, "file picker");
+    app.composer.fp_entries.clear();
+
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+        approval_id: 1,
+        tool_name: "bash".into(),
+        args: Value::Null,
+    });
+    assert_eq!(hints(&app), 0, "question");
+}
+
 #[test]
 fn working_section_reserves_exactly_one_row() {
     let mut app = test_app();

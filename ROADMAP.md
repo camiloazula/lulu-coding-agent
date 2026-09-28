@@ -274,7 +274,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   `Working` in `accent`, not bold, as the mockups do. The narrow mockup's
   5-cell meter lost to §9.3's 10 cells.
 
-- [ ] **PR 5. Input box.** (S) SPEC §9.1, §9.2.
+- [x] **PR 5. Input box.** (S) SPEC §9.1, §9.2.
   - A rounded border (`line`, or `hint` when focused), the placeholder, and
     continuation rows.
   - `/command` and `@path` are highlighted.
@@ -282,6 +282,26 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - The hint row under the input.
   - Queued messages keep working.
   *Accept:* render tests for empty, typing, multi-line, disabled and queued.
+
+  *As built:* the box spans the full width with one column of padding, so
+  `❯` sits in §7's content column 2 and text ends two columns before the
+  edge. `tui::input::InputLook` follows the keymap's context: focused
+  (input or file picker; border `hint`), unfocused (a sheet; border `line`,
+  text `hint`, no placeholder, as the sheet mockups show the input) and
+  disabled (a question; border `line`, all `hint`, no caret; typed text
+  stays visible in `hint`). The prompt is accent, not bold (§4 lists no
+  bold for it). The focused placeholder leaves the caret's cell before it,
+  as the mockups do. An `@path` is an `@` starting a word with a path after
+  it (`a@b.c` stays plain); a `/command` is highlighted only when known
+  (the palette mockup's partial `/mo` loses to §9.1). The hint row
+  (`Section::Hints`, in the content column) is the input keymap's row,
+  drawn only while the input has the keyboard: a sheet and the file picker
+  carry their own, and a question's keys stay in its block above, so the
+  approval mockup's sentence under the input is not drawn. The command
+  list has no keys row until PR 10, so the input's row (its `↑↓ move ·
+  enter run …` state) stays under the box while it is open. Short of
+  rows, the hint row gives up its row after the dropdowns, before the
+  input box or the status line (a layout test and a render test check it).
 
 ### Phase 3. The sheet
 
