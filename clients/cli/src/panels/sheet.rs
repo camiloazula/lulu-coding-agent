@@ -629,9 +629,13 @@ impl Sheet {
 
     /// A paste: into the field being edited, else into the filter. Control
     /// characters are dropped, so a copied newline never saves the field.
+    /// A paste on a secret row is most likely the secret: it is dropped,
+    /// never shown in clear on the filter row.
     pub(crate) fn paste(&mut self, text: &str) {
+        let on_secret = self.focused().is_some_and(|row| row.secret);
         match &mut self.step {
             Step::Editing { text: field, .. } => crate::panels::paste_into_buffer(field, text),
+            Step::List if on_secret => {}
             Step::List => {
                 if let Some(filter) = &mut self.filter {
                     crate::panels::paste_into_buffer(filter, text);

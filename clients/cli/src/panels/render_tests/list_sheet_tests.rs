@@ -314,6 +314,24 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
     for _ in 0.."ctrl+u".len() {
         press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
     }
+
+    // `ctrl+r` works where the input or the file picker has the keyboard,
+    // not in a sheet or a question: it is never drawn under Everywhere.
+    for ch in "reasoning".chars() {
+        press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
+    }
+    let (_, rows) = inner(&sheet);
+    assert_eq!(line(&rows, "Input").1, " Input");
+    assert_eq!(line(&rows, "File picker").1, " File picker");
+    assert!(line(&rows, "› ctrl+r").1.contains("show or hide reasoning"));
+    assert!(
+        !rows.iter().any(|row| row.contains("Everywhere")),
+        "{rows:#?}"
+    );
+    for _ in 0.."reasoning".len() {
+        press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
+    }
+
     for ch in "/st".chars() {
         press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
     }

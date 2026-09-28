@@ -367,7 +367,8 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   asked on the detail line, answered by `SheetEvent::Delete`), `loading`
   (`enter load` on actions), `going_back` (a sub-screen: `esc back`,
   `SheetEvent::Back`), secret value rows (masked field, redacted from
-  `Debug`), a row's own question (`asking`: `⊘ Delete session 3fa2c1?` then
+  `Debug`; a paste on the row is dropped, never put in the filter), a
+  row's own question (`asking`: `⊘ Delete session 3fa2c1?` then
   the title in `muted`, as the states mockup), and two scopes: `saved in
   ~/.lulu/sessions` and `read-only` (§8 has no word for a sheet that
   changes nothing). The label column stops at 32 cells; a longer label
@@ -388,8 +389,10 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   rows, and `CommandResultPanel` went (its tone stays for slash results
   until PR 9). The keys sheet (`panels/keys.rs`) lists Input (every input
   state), File picker, Sheets (`sheet::KEYS`, which every sheet keymap is
-  built from, plus `letters filter the list`), Questions and Everywhere
-  (the app keys), then Commands and Skills from `slash::palette`; it opens
+  built from, plus `letters filter the list`), Questions, each with the app
+  keys only it answers to (`ctrl+l`, `ctrl+r` under Input and File
+  picker), and Everywhere (the app keys every context shares: `ctrl+q`,
+  `ctrl+c`), then Commands and Skills from `slash::palette`; it opens
   on the input's keys and `enter` runs a command. The detail view's keys
   join with PR 15, the four form panels' own keys with PR 8.
 

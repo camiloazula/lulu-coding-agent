@@ -420,16 +420,20 @@ fn typed_setting_normalizes_positive_integers_or_resets() {
 }
 
 /// A paste lands in the field being edited, control characters dropped,
-/// and never saves it; with no field open it only narrows the list.
+/// and never saves it; with no field open on the key row it is dropped, so
+/// a pasted key never shows in clear on the filter row or in `Debug`.
 #[test]
 fn paste_appends_into_active_field_without_saving() {
     let mut cfg = Arc::new(Config::default());
     let mut sheet = CapabilitiesSheet::opened_on(&cfg, registry(), "web-search-exa");
-    sheet.paste("secret");
+    sheet.paste("pasted-exa-key");
     assert_eq!(
         cfg.capability_config_value("web-search-exa", "api_key"),
         None
     );
+    let debug = format!("{sheet:?}");
+    assert!(!debug.contains("pasted-exa-key"), "{debug}");
+    assert!(!format!("{:?}", sheet.sheet().rows()).contains("pasted-exa-key"));
     assert!(sheet
         .sheet()
         .keymap()

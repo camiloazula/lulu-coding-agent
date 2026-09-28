@@ -99,7 +99,8 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         ));
     };
 
-    let mut app_keys: Vec<Binding> = Vec::new();
+    // Each context's app keys, by the group that lists them.
+    let mut app_keys: Vec<(&str, Vec<Binding>)> = Vec::new();
     for running in [false, true] {
         for empty in [false, true] {
             for commands_open in [false, true] {
@@ -113,7 +114,7 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
                     for binding in keymap.bindings() {
                         expect("Input", *binding);
                     }
-                    app_keys.extend_from_slice(keymap.app_keys());
+                    app_keys.push(("Input", keymap.app_keys().to_vec()));
                 }
             }
         }
@@ -122,13 +123,13 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
     for binding in picker.bindings() {
         expect("File picker", *binding);
     }
-    app_keys.extend_from_slice(picker.app_keys());
+    app_keys.push(("File picker", picker.app_keys().to_vec()));
     for esc in [Action::Deny, Action::Close] {
         let question = Keymap::question(esc);
         for binding in question.bindings() {
             expect("Questions", *binding);
         }
-        app_keys.extend_from_slice(question.app_keys());
+        app_keys.push(("Questions", question.app_keys().to_vec()));
     }
     for state in every_sheet_state() {
         let keymap = state.keymap();
@@ -139,14 +140,32 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
             );
             expect("Sheets", *binding);
         }
-        app_keys.extend_from_slice(keymap.app_keys());
+        app_keys.push(("Sheets", keymap.app_keys().to_vec()));
     }
     for binding in crate::panels::sheet::KEYS {
         expect("Sheets", *binding);
     }
-    for binding in app_keys {
-        expect("Everywhere", binding);
+    // Only an app key every context answers to works everywhere; the rest
+    // are listed under the contexts that have them.
+    let shared = |binding: &Binding| app_keys.iter().all(|(_, keys)| keys.contains(binding));
+    for (group, keys) in &app_keys {
+        for binding in keys {
+            expect(if shared(binding) { "Everywhere" } else { group }, *binding);
+        }
     }
+    let everywhere: Vec<&str> = listed
+        .iter()
+        .filter(|(group, _, _)| group == "Everywhere")
+        .map(|(_, _, words)| words.as_str())
+        .collect();
+    for local in [Action::ClearScreen, Action::Reasoning] {
+        assert!(
+            !everywhere.contains(&local.words()),
+            "{local:?} works only in the input and the file picker"
+        );
+    }
+    assert!(everywhere.contains(&Action::Quit.words()));
+    assert!(everywhere.contains(&Action::Interrupt.words()));
     // Typing: a sheet's letters filter; the input's and a field's typing is
     // the text itself.
     assert!(Sheet::new("T", Scope::Saved, Vec::new())

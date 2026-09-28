@@ -50,36 +50,57 @@ impl KeysSheet {
 }
 
 /// Where each key works, and its keys: the input in every state, the file
-/// picker, a sheet, a question, and the app keys every screen shares.
+/// picker, a sheet, a question, each with the app keys only it answers to,
+/// and last the app keys every one of them shares.
 fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
-    let mut input = Vec::new();
-    for bits in 0..16u8 {
-        let state = InputState {
-            running: bits & 1 != 0,
-            empty: bits & 2 != 0,
-            commands_open: bits & 4 != 0,
-            history: bits & 8 != 0,
-        };
-        input.extend_from_slice(Keymap::input(state).bindings());
-    }
+    let inputs: Vec<Keymap> = (0..16u8)
+        .map(|bits| {
+            Keymap::input(InputState {
+                running: bits & 1 != 0,
+                empty: bits & 2 != 0,
+                commands_open: bits & 4 != 0,
+                history: bits & 8 != 0,
+            })
+        })
+        .collect();
     // `esc` answers a question with its safe choice, or first closes the
     // sheet open over it (the esc ladder, §6.2).
-    let question = [Action::Deny, Action::Close]
+    let questions: Vec<Keymap> = [Action::Deny, Action::Close]
         .into_iter()
-        .flat_map(|esc| Keymap::question(esc).bindings().to_vec())
+        .map(Keymap::question)
         .collect();
+    let sheet = Keymap::sheet(super::sheet::KEYS.to_vec());
+    let picker = Keymap::file_picker();
+    let every = || inputs.iter().chain(&questions).chain([&sheet, &picker]);
+    let everywhere: Vec<Binding> = inputs[0]
+        .app_keys()
+        .iter()
+        .filter(|key| every().all(|keymap| keymap.app_keys().contains(key)))
+        .copied()
+        .collect();
+    // A context's shown keys, then the app keys only it answers to.
+    let keys = |keymaps: &[Keymap]| -> Vec<Binding> {
+        let mut keys: Vec<Binding> = keymaps
+            .iter()
+            .flat_map(|keymap| keymap.bindings().to_vec())
+            .collect();
+        keys.extend(
+            keymaps
+                .iter()
+                .flat_map(Keymap::app_keys)
+                .filter(|key| !everywhere.contains(key)),
+        );
+        keys
+    };
     vec![
-        (Context::Input.name(), input),
+        (Context::Input.name(), keys(&inputs)),
         (
             Context::FilePicker.name(),
-            Keymap::file_picker().bindings().to_vec(),
+            keys(std::slice::from_ref(&picker)),
         ),
-        (Context::Sheet.name(), super::sheet::KEYS.to_vec()),
-        (Context::Question.name(), question),
-        (
-            "Everywhere",
-            Keymap::input(InputState::default()).app_keys().to_vec(),
-        ),
+        (Context::Sheet.name(), keys(std::slice::from_ref(&sheet))),
+        (Context::Question.name(), keys(&questions)),
+        ("Everywhere", everywhere),
     ]
 }
 

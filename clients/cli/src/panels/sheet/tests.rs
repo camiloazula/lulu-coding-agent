@@ -370,6 +370,29 @@ fn a_paste_goes_to_the_field_or_the_filter() {
     assert_eq!(sheet.filter, None);
 }
 
+/// A paste on a focused secret row is dropped: it never lands in the
+/// filter, where it would show in clear and reach `Debug`.
+#[test]
+fn a_paste_on_a_secret_row_is_dropped() {
+    let mut sheet = Sheet::new(
+        "T",
+        Scope::Saved,
+        vec![
+            Row::value("key", "Key", None, Unset::Secret).secret(),
+            Row::value("name", "Name", None, Unset::NotSet),
+        ],
+    );
+    assert_eq!(focus(&sheet), "key");
+    sheet.paste("hunter2");
+    assert_eq!(sheet.filter.as_deref(), Some(""));
+    assert_eq!(sheet.step, Step::List);
+    assert!(!format!("{sheet:?}").contains("hunter2"));
+    // Off the secret row, a paste filters as ever.
+    press(&mut sheet, KeyCode::Down);
+    sheet.paste("Na");
+    assert_eq!(sheet.filter.as_deref(), Some("Na"));
+}
+
 /// The sheet asks for its borders, title, gap, filter, tabs, a list of at
 /// most twelve rows (group headings count), the detail and the hint row.
 #[test]
