@@ -127,7 +127,7 @@ async fn help_slash_dispatch_opens_panel_without_output_block() {
     let action = handle_slash(&mut app, &op_tx, &pending_tx, "/help").await;
 
     assert_eq!(action, SlashAction::Continue);
-    assert!(matches!(app.panel, panels::ActivePanel::Help(_)));
+    assert!(matches!(app.panel, panels::ActivePanel::Keys(_)));
     assert!(app.conversation.pending_blocks.is_empty());
 }
 
@@ -608,10 +608,7 @@ async fn status_slash_dispatch_opens_result_panel() {
     responder.await.unwrap();
 
     assert_eq!(action, SlashAction::Continue);
-    assert!(matches!(
-        app.panel,
-        panels::ActivePanel::CommandResult(ref panel) if panel.title() == "Status"
-    ));
+    assert!(matches!(app.panel, panels::ActivePanel::Status(_)));
     assert!(app.conversation.pending_blocks.is_empty());
 }
 
@@ -980,23 +977,30 @@ async fn web_search_provider_slash_dispatch_opens_settings_panel() {
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/ddg").await;
-    assert!(matches!(
-        app.panel,
-        panels::ActivePanel::CapabilitySettings(_)
+    app.settings.capabilities.registry = Arc::new(crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
     ));
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/exa").await;
-    assert!(matches!(
-        app.panel,
-        panels::ActivePanel::CapabilitySettings(_)
-    ));
-
-    handle_slash(&mut app, &op_tx, &pending_tx, "/tavily").await;
-    assert!(matches!(
-        app.panel,
-        panels::ActivePanel::CapabilitySettings(_)
-    ));
+    // Each opens the capabilities sheet on the web-search slot, the
+    // backend's first setting focused.
+    for (command, setting) in [
+        ("/ddg", "set:web-search-ddg/max_results"),
+        ("/exa", "set:web-search-exa/api_key"),
+        ("/tavily", "set:web-search-tavily/api_key"),
+    ] {
+        handle_slash(&mut app, &op_tx, &pending_tx, command).await;
+        let panels::ActivePanel::Capabilities(sheet) = &app.panel else {
+            panic!("{command} opens the capabilities sheet: {:?}", app.panel);
+        };
+        use crate::panels::sheet::SheetOwner;
+        assert_eq!(
+            sheet.sheet().focused().map(|row| row.id.as_str()),
+            Some(setting),
+            "{command}"
+        );
+    }
 }
 
 #[tokio::test]

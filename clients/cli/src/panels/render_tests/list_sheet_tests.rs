@@ -1,0 +1,334 @@
+//! The list sheets (roadmap PR 7, design spec §9.12, §10) drawn into a
+//! buffer: sessions, skills, capabilities, context, status and keys.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::style::Modifier;
+
+use super::*;
+use crate::panels::sheet::{RowKind, SheetOwner};
+use crate::panels::{ContextSheet, KeysSheet, SessionsSheet, SkillsSheet, StatusSheet};
+
+const WIDTH: u16 = 80;
+
+/// `owner`'s sheet drawn `WIDTH` wide at the height it asks for, in the
+/// default theme: its rows inside the box, trimmed at the end.
+fn inner(owner: &impl SheetOwner) -> (Buffer, Vec<String>) {
+    let sheet = owner.sheet();
+    let area = Rect::new(0, 0, WIDTH, sheet.height());
+    let mut buffer = Buffer::empty(area);
+    sheet.render(&mut Frame::for_test(&mut buffer), area);
+    let rows = rows(&buffer)
+        .iter()
+        .map(|row| inside(row).trim_end().to_string())
+        .collect();
+    (buffer, rows)
+}
+
+/// The first row that contains `text`, and its place among the rows.
+fn line(rows: &[String], text: &str) -> (usize, String) {
+    let (at, row) = rows
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.contains(text))
+        .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"));
+    (at, row.clone())
+}
+
+/// The style of the first cell of `text` where the buffer shows it.
+fn style_of(buffer: &Buffer, text: &str) -> ratatui::style::Style {
+    let (y, row) = (0..buffer.area.height)
+        .map(|y| (y, row_at(buffer, y)))
+        .find(|(_, row)| row.contains(text))
+        .unwrap_or_else(|| panic!("no `{text}`: {:#?}", rows(buffer)));
+    let x = crate::ui_text::display_width(&row[..row.find(text).unwrap()]) as u16;
+    style_at(buffer, x, y)
+}
+
+fn press(owner: &mut impl SheetOwner, key: KeyEvent) -> crate::panels::PanelAction {
+    let cfg = std::sync::Arc::new(Config::default());
+    let mut global = std::sync::Arc::clone(&cfg);
+    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let mut cfg = cfg;
+    crate::panels::PanelChrome::handle_key(owner, key, &mut cfg, &mut global, &writer)
+}
+
+fn session(id: &str, title: Option<&str>, turns: usize) -> agent::capabilities_core::SessionMeta {
+    agent::capabilities_core::SessionMeta {
+        id: id.to_string(),
+        timestamp: "2026-09-28T14:03:11Z".to_string(),
+        model: "openai:gpt".to_string(),
+        cwd: "/work/lulu".to_string(),
+        turns,
+        title: title.map(str::to_string),
+    }
+}
+
+/// Each session: its title (its id without one), its turns and when it was
+/// saved; `enter` loads it. `ctrl+d` asks on the detail line, naming the
+/// session, and only `enter` answers; `esc` keeps it.
+#[test]
+fn the_sessions_sheet_loads_and_asks_before_deleting() {
+    let theme = Theme::default();
+    let mut sheet = SessionsSheet::new(vec![
+        session("3fa2c1", Some("Turns end early"), 3),
+        session("9b0e77", None, 1),
+    ]);
+    let (_, rows) = inner(&sheet);
+    let (_, title) = line(&rows, "Sessions");
+    assert!(
+        title.starts_with(" Sessions   saved in ~/.lulu/sessions"),
+        "{title}"
+    );
+    assert!(title.ends_with("esc close"), "{title}");
+    assert_eq!(
+        line(&rows, "Turns end early").1,
+        format!("  › {:<17}3 turns · 2026-09-28 14:03", "Turns end early")
+    );
+    assert_eq!(
+        line(&rows, "9b0e77").1,
+        format!("    {:<17}1 turn · 2026-09-28 14:03", "9b0e77")
+    );
+    assert_eq!(
+        rows[rows.len() - 3],
+        " 3fa2c1 · openai:gpt · /work/lulu",
+        "the detail line"
+    );
+    assert_eq!(
+        rows[rows.len() - 2],
+        " ↑↓ move  ·  enter load  ·  ctrl+d delete  ·  esc close"
+    );
+    assert!(matches!(
+        press(&mut sheet, KeyEvent::from(KeyCode::Char('d'))),
+        crate::panels::PanelAction::None
+    ));
+    press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
+
+    let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    assert!(matches!(
+        press(&mut sheet, ctrl_d),
+        crate::panels::PanelAction::None
+    ));
+    let (buffer, rows) = inner(&sheet);
+    assert_eq!(
+        rows[rows.len() - 3],
+        " ⊘ Delete session 3fa2c1?  Turns end early"
+    );
+    assert_eq!(rows[rows.len() - 2], " enter delete  ·  esc keep");
+    let question = style_of(&buffer, "Delete session");
+    assert_eq!(question.fg, Some(theme.warn));
+    assert!(question.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(style_of(&buffer, "?  Turns end").fg, Some(theme.warn));
+    assert_eq!(style_of(&buffer, "Turns end early").fg, Some(theme.text));
+    assert_eq!(style_of(&buffer, "  Turns end early").fg, Some(theme.muted));
+
+    // `esc` keeps it; the question again, then `enter`, deletes it.
+    assert!(matches!(
+        press(&mut sheet, KeyEvent::from(KeyCode::Esc)),
+        crate::panels::PanelAction::None
+    ));
+    assert_eq!(sheet.session_ids(), ["3fa2c1", "9b0e77"]);
+    press(&mut sheet, ctrl_d);
+    assert!(matches!(
+        press(&mut sheet, KeyEvent::from(KeyCode::Enter)),
+        crate::panels::PanelAction::DeleteSession(id) if id == "3fa2c1"
+    ));
+    assert!(matches!(
+        press(&mut sheet, KeyEvent::from(KeyCode::Enter)),
+        crate::panels::PanelAction::LoadSession(id) if id == "3fa2c1"
+    ));
+    sheet.remove_session("3fa2c1");
+    let (_, rows) = inner(&sheet);
+    assert!(
+        line(&rows, "9b0e77").1.starts_with("  › 9b0e77"),
+        "{rows:#?}"
+    );
+}
+
+/// A project skill's trust is a switch, said in words (`on`, `off`) and on
+/// the detail line; no retired checkbox or half-circle glyph stands in.
+#[test]
+fn the_skills_panel_says_trust_in_words() {
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().join(".agents/skills/lint");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        "---\nname: lint\ndescription: Lints\n---\nBody\n",
+    )
+    .unwrap();
+    let cfg = Config::default();
+    let sheet = SkillsSheet::new(
+        &cfg,
+        agent::config::DEFAULT_PROFILE,
+        std::sync::Arc::from(vec![workspace.path().to_path_buf()]),
+    );
+    let (_, rows) = inner(&sheet);
+    assert!(rows[1].starts_with(" Skills   saved to ~/.lulu/config.yaml"));
+    assert_eq!(line(&rows, "Project").1, " Project");
+    let (_, row) = line(&rows, "lint");
+    assert!(row.starts_with("  › lint    Lints"), "{row}");
+    assert!(row.ends_with("off"), "{row}");
+    assert!(!row.contains(['☑', '☐', '◐', '●']), "{row}");
+    assert_eq!(line(&rows, "Reload").1, "    Reload  Look for skills again");
+    assert_eq!(rows[rows.len() - 3], " Untrusted: asks before it loads");
+    assert_eq!(
+        rows[rows.len() - 2],
+        " ↑↓ move  ·  space turn on or off  ·  esc close"
+    );
+}
+
+/// The context sheet: read-only, no filter, the model and its use of the
+/// window, then each part with its share.
+#[test]
+fn the_context_sheet_shows_the_window_and_its_parts() {
+    let breakdown = agent::ContextBreakdown {
+        window_tokens: 100_000,
+        used_tokens: 50_000,
+        segments: vec![agent::ContextSegment {
+            label: "Messages".to_string(),
+            tokens: 40_000,
+        }],
+    };
+    let sheet = ContextSheet::new("openai:gpt".to_string(), &breakdown);
+    let (_, rows) = inner(&sheet);
+    let (_, title) = line(&rows, "Context");
+    assert!(title.starts_with(" Context   read-only"), "{title}");
+    assert!(!rows.iter().any(|row| row.contains("filter")), "{rows:#?}");
+    assert!(line(&rows, "Model").1.ends_with("openai:gpt"), "{rows:#?}");
+    assert!(
+        line(&rows, "Used").1.ends_with("50k of 100k · 50%"),
+        "{rows:#?}"
+    );
+    assert_eq!(line(&rows, "Window").1, " Window");
+    assert!(
+        line(&rows, "Messages").1.ends_with("40k · 40.0%"),
+        "{rows:#?}"
+    );
+    assert!(line(&rows, "Free space").1.contains('%'), "{rows:#?}");
+    assert_eq!(
+        rows[rows.len() - 3],
+        " Set the context window in the model's settings (/model)"
+    );
+    assert_eq!(rows[rows.len() - 2], " ↑↓ move  ·  esc close");
+}
+
+/// The status sheet: each section a group of facts, then the warnings,
+/// the first focused (bold, on `raised`).
+#[test]
+fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
+    let theme = Theme::default();
+    let report = agent::StatusReport {
+        workspace: vec![agent::StatusRow::new("git", "main")],
+        model: vec![agent::StatusRow::new("max tokens", "4096")],
+        openai: Vec::new(),
+        capabilities: Vec::new(),
+        checks: vec![agent::StatusRow::new("tools", "ok")],
+        warnings: vec!["No API key for openai.".to_string()],
+    };
+    let sheet = StatusSheet::new(report);
+    let (buffer, rows) = inner(&sheet);
+    assert!(rows[1].starts_with(" Status   read-only"), "{rows:#?}");
+    for group in ["Workspace", "Model", "Checks", "Warnings"] {
+        assert_eq!(line(&rows, group).1, format!(" {group}"), "{rows:#?}");
+    }
+    assert!(line(&rows, "Git").1.ends_with("main"), "{rows:#?}");
+    assert!(line(&rows, "Max tokens").1.ends_with("4096"), "{rows:#?}");
+    let (_, row) = line(&rows, "No API key");
+    assert!(row.starts_with("  › No API key for openai."), "{row}");
+    let style = style_of(&buffer, "No API key");
+    assert!(style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(style.bg, Some(theme.raised));
+    assert_eq!(rows[rows.len() - 2], " ↑↓ move  ·  esc close");
+
+    let sheet = StatusSheet::unavailable("Status is unavailable because the agent stopped.");
+    let (_, rows) = inner(&sheet);
+    assert_eq!(line(&rows, "nothing").1.trim(), "nothing to show");
+    assert_eq!(
+        rows[rows.len() - 3],
+        " Status is unavailable because the agent stopped."
+    );
+}
+
+/// The keys sheet names the keys that changed: `ctrl+u` clears, `esc`
+/// stops or closes and never clears, `?` opens this sheet, `ctrl+c` stops.
+/// Filtered, a command shows its syntax on the detail line and runs.
+#[test]
+fn the_keys_sheet_names_the_clear_and_esc_keys() {
+    let mut sheet = KeysSheet::new(&[crate::slash::Cmd {
+        name: "status".to_string(),
+        desc: "Show workspace, model, and configuration status".to_string(),
+        usage: String::new(),
+        aliases: vec!["st".to_string()],
+    }]);
+    let facts: Vec<(String, String, String)> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .filter(|row| matches!(row.kind, RowKind::Value { .. }))
+        .map(|row| {
+            (
+                row.group.clone().unwrap_or_default(),
+                row.label.clone(),
+                row.description.clone(),
+            )
+        })
+        .collect();
+    let has = |group: &str, key: &str, words: &str| {
+        facts
+            .iter()
+            .any(|fact| fact == &(group.to_string(), key.to_string(), words.to_string()))
+    };
+    assert!(has("Input", "ctrl+u", "clear"), "{facts:#?}");
+    assert!(has("Input", "esc", "stop"), "{facts:#?}");
+    assert!(has("Input", "?", "keys"), "{facts:#?}");
+    assert!(has("Sheets", "esc", "close"), "{facts:#?}");
+    assert!(has("Sheets", "ctrl+d", "delete"), "{facts:#?}");
+    assert!(has("Sheets", "letters", "filter the list"), "{facts:#?}");
+    assert!(
+        has("Everywhere", "ctrl+c", "stop, or quit when pressed twice"),
+        "{facts:#?}"
+    );
+    assert!(
+        !facts
+            .iter()
+            .any(|(_, key, words)| key == "esc" && words.contains("clear")),
+        "esc never clears: {facts:#?}"
+    );
+
+    // The first row, drawn: its group, the key, what it does.
+    let (_, rows) = inner(&sheet);
+    assert!(rows[1].starts_with(" Keys   read-only"), "{rows:#?}");
+    assert_eq!(line(&rows, "Input").1, " Input");
+
+    for ch in "ctrl+u".chars() {
+        press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
+    }
+    let (_, rows) = inner(&sheet);
+    // The input's `ctrl+u` first, focused; a field's after it.
+    let (_, row) = line(&rows, "› ctrl+u");
+    assert!(row.starts_with("  › ctrl+u"), "{row}");
+    assert!(row.contains("clear"), "{row}");
+    assert!(line(&rows, "    ctrl+u").1.contains("clear the field"));
+    assert_eq!(rows[rows.len() - 2], " ↑↓ move  ·  esc close");
+
+    for _ in 0.."ctrl+u".len() {
+        press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
+    }
+    for ch in "/st".chars() {
+        press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
+    }
+    let (_, rows) = inner(&sheet);
+    let (_, row) = line(&rows, "› /status");
+    // At 80 columns the description gives up its end (its alias).
+    assert!(
+        row.contains("Show workspace, model, and configuration status · a…"),
+        "{row}"
+    );
+    assert_eq!(line(&rows, "Commands").1, " Commands");
+    assert_eq!(rows[rows.len() - 3], " /status", "the syntax");
+    assert_eq!(rows[rows.len() - 2], " enter run  ·  esc close");
+    assert!(matches!(
+        press(&mut sheet, KeyEvent::from(KeyCode::Enter)),
+        crate::panels::PanelAction::RunSlashCommand(command) if command == "/status"
+    ));
+}

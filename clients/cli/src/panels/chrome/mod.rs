@@ -10,7 +10,6 @@ use crate::panels::PanelAction;
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
 mod configuration;
-mod standard;
 
 pub(super) trait PanelChrome {
     fn height(&self) -> u16;

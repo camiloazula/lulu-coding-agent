@@ -6,20 +6,11 @@ use crate::app::App;
 use crate::panels::{self, ActivePanel};
 
 pub(crate) fn help(app: &mut App) {
-    let commands = super::palette(app)
-        .into_iter()
-        .map(|cmd| panels::HelpCommand {
-            name: cmd.name,
-            desc: cmd.desc,
-            usage: cmd.usage,
-            aliases: cmd.aliases,
-        })
-        .collect();
-    app.panel = ActivePanel::Help(panels::HelpPanel::new(commands));
+    app.panel = ActivePanel::Keys(panels::KeysSheet::new(&super::palette(app)));
 }
 
 pub(crate) fn capabilities(app: &mut App) {
-    app.panel = ActivePanel::Capabilities(panels::CapabilitiesPanel::new(
+    app.panel = ActivePanel::Capabilities(panels::CapabilitiesSheet::new(
         &app.settings.config,
         Arc::clone(&app.settings.capabilities.registry),
     ));
@@ -40,25 +31,23 @@ pub(crate) fn browser(app: &mut App) {
 }
 
 pub(crate) fn ddg(app: &mut App) {
-    app.panel = ActivePanel::CapabilitySettings(panels::CapabilitySettingsPanel::new(
-        "web-search-ddg",
-        &app.settings.config,
-        &app.settings.capabilities.registry,
-    ));
+    web_search(app, "web-search-ddg");
 }
 
 pub(crate) fn exa(app: &mut App) {
-    app.panel = ActivePanel::CapabilitySettings(panels::CapabilitySettingsPanel::new(
-        "web-search-exa",
-        &app.settings.config,
-        &app.settings.capabilities.registry,
-    ));
+    web_search(app, "web-search-exa");
 }
 
 pub(crate) fn tavily(app: &mut App) {
-    app.panel = ActivePanel::CapabilitySettings(panels::CapabilitySettingsPanel::new(
-        "web-search-tavily",
+    web_search(app, "web-search-tavily");
+}
+
+/// The capabilities sheet, open on the web-search slot with backend `id`'s
+/// first setting focused.
+fn web_search(app: &mut App, id: &str) {
+    app.panel = ActivePanel::Capabilities(panels::CapabilitiesSheet::opened_on(
         &app.settings.config,
-        &app.settings.capabilities.registry,
+        Arc::clone(&app.settings.capabilities.registry),
+        id,
     ));
 }

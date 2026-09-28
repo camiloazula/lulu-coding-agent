@@ -59,7 +59,7 @@ fn keys_read_in_the_grammar_words() {
         (Key::SHIFT_TAB, "shift+tab"),
         (Key::SPACE, "space"),
         (Key::DELETE, "delete"),
-        (Key::PAGE_UP, "page up"),
+        (Key::plain(KeyCode::PageUp), "page up"),
         (Key::ctrl('u'), "ctrl+u"),
         (Key::char('?'), "?"),
     ] {

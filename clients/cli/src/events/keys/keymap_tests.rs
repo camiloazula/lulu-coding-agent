@@ -12,8 +12,8 @@ use crate::file_picker::FileEntry;
 use crate::keymap::test_keys::{press as key_event, universe};
 use crate::keymap::Binding;
 use crate::panels::{
-    BrowserPanel, CapabilitiesPanel, CommandResultPanel, ContextPanel, EffortSheet, HelpCommand,
-    HelpPanel, LogsSheet, McpPanel, ModelPanel, PermissionsSheet, ProfileSheet, SessionPanel,
+    BrowserPanel, CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, McpPanel,
+    ModelPanel, PermissionsSheet, ProfileSheet, SessionsSheet, SkillsSheet, StatusSheet,
     TelemetryPanel,
 };
 
@@ -92,6 +92,51 @@ fn snapshot(app: &App) -> String {
         app.turn.is_streaming,
         app.settings.global_config,
     )
+}
+
+/// Rung 2 is one level (§6.2): a sheet's sub-screen goes back to its list,
+/// editing a field there cancels the edit first, and only then does `esc`
+/// close the sheet. The typed text stays throughout.
+#[test]
+fn esc_leaves_a_sub_screen_one_level_at_a_time() {
+    let mut sheet = capabilities();
+    crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:Web search");
+    let mut app = with_panel(ActivePanel::Capabilities(sheet), &[KeyCode::Enter]);
+    app.composer.input_buf = "draft".to_string();
+    let title = |app: &App| match &app.panel {
+        ActivePanel::Capabilities(sheet) => {
+            let rows = crate::panels::sheet::SheetOwner::sheet(sheet).rows();
+            rows.first().map(|row| row.id.clone()).unwrap_or_default()
+        }
+        _ => "closed".to_string(),
+    };
+    assert_eq!(title(&app), "slot", "the web-search sub-screen");
+    // Down to a setting, and edit it.
+    for _ in 0..4 {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.panel
+            .keymap()
+            .binding(Action::CancelEdit)
+            .map(Binding::label),
+        Some("esc".to_string())
+    );
+
+    assert_eq!(escape_step(&app), Escape::Sheet);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        title(&app),
+        "slot",
+        "the edit is cancelled, the sub-screen stays"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_ne!(title(&app), "slot", "back to the list");
+    assert!(matches!(app.panel, ActivePanel::Capabilities(_)));
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.panel, ActivePanel::None));
+    assert_eq!(app.composer.input_buf, "draft");
 }
 
 /// The ladder, step by step, with every rung present at once: a sheet
@@ -323,14 +368,30 @@ fn session(id: &str) -> agent::capabilities_core::SessionMeta {
     }
 }
 
-fn two_commands() -> HelpPanel {
-    let command = |name: &str| HelpCommand {
+fn two_commands() -> KeysSheet {
+    let command = |name: &str| crate::slash::Cmd {
         name: name.to_string(),
         desc: format!("{name} description"),
         usage: String::new(),
         aliases: Vec::new(),
     };
-    HelpPanel::new(vec![command("status"), command("clear")])
+    KeysSheet::new(&[command("status"), command("clear")])
+}
+
+/// The real capabilities: a slot to open, toggles and locked rows.
+fn capabilities() -> CapabilitiesSheet {
+    let registry = crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
+    );
+    CapabilitiesSheet::new(&agent::Config::default(), Arc::new(registry))
+}
+
+/// `app` after `ctrl+d` on its open sheet.
+fn after_ctrl_d(mut app: App) -> App {
+    handle_key(&mut app, ctrl('d'));
+    app
 }
 
 fn model_panel() -> ActivePanel {
@@ -415,11 +476,23 @@ fn states() -> Vec<Setup> {
             with_panel(ActivePanel::Effort(panel), &[])
         }),
         ("sheet: sessions", || {
-            let panel = SessionPanel::new(vec![session("a"), session("b")]);
+            let panel = SessionsSheet::new(vec![session("a"), session("b")]);
             with_panel(ActivePanel::Session(panel), &[])
         }),
+        ("sheet: sessions, asking to delete", || {
+            let panel = SessionsSheet::new(vec![session("a"), session("b")]);
+            after_ctrl_d(with_panel(ActivePanel::Session(panel), &[]))
+        }),
         ("sheet: no sessions", || {
-            with_panel(ActivePanel::Session(SessionPanel::new(Vec::new())), &[])
+            with_panel(ActivePanel::Session(SessionsSheet::new(Vec::new())), &[])
+        }),
+        ("sheet: skills", || {
+            let panel = SkillsSheet::new(
+                &agent::Config::default(),
+                agent::config::DEFAULT_PROFILE,
+                Arc::from(Vec::new()),
+            );
+            with_panel(ActivePanel::Skills(panel), &[])
         }),
         ("sheet: logs", || {
             with_panel(
@@ -455,19 +528,42 @@ fn states() -> Vec<Setup> {
                 used_tokens: 0,
                 segments: Vec::new(),
             };
-            let panel = ContextPanel::new("test".to_string(), &breakdown);
+            let panel = ContextSheet::new("test".to_string(), &breakdown);
             with_panel(ActivePanel::Context(panel), &[])
         }),
-        ("sheet: command result", || {
-            let panel = CommandResultPanel::new("Result", CommandResultTone::Info);
-            with_panel(ActivePanel::CommandResult(panel), &[])
+        ("sheet: status", || {
+            let report = agent::StatusReport {
+                workspace: vec![agent::StatusRow::new("git", "main")],
+                model: vec![agent::StatusRow::new("model", "test")],
+                openai: Vec::new(),
+                capabilities: Vec::new(),
+                checks: Vec::new(),
+                warnings: vec!["No key".to_string()],
+            };
+            with_panel(ActivePanel::Status(StatusSheet::new(report)), &[])
         }),
-        ("sheet: capabilities", || {
-            let panel = CapabilitiesPanel::new(&agent::Config::default(), Arc::default());
+        ("sheet: status unavailable", || {
+            let panel = StatusSheet::unavailable("The agent stopped.");
+            with_panel(ActivePanel::Status(panel), &[])
+        }),
+        ("sheet: no capabilities", || {
+            let panel = CapabilitiesSheet::new(&agent::Config::default(), Arc::default());
             with_panel(ActivePanel::Capabilities(panel), &[])
         }),
-        ("sheet: help", || {
-            with_panel(ActivePanel::Help(two_commands()), &[])
+        ("sheet: capabilities", || {
+            with_panel(ActivePanel::Capabilities(capabilities()), &[])
+        }),
+        ("sheet: capabilities, web search", || {
+            let mut sheet = capabilities();
+            crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:Web search");
+            with_panel(ActivePanel::Capabilities(sheet), &[KeyCode::Enter])
+        }),
+        ("sheet: keys", || {
+            with_panel(ActivePanel::Keys(two_commands()), &[])
+        }),
+        ("sheet: keys, a command", || {
+            let keys = [KeyCode::Char('/'), KeyCode::Char('s'), KeyCode::Char('t')];
+            with_panel(ActivePanel::Keys(two_commands()), &keys)
         }),
         ("sheet: browser", || {
             let panel = BrowserPanel::new(capability_browser::register());

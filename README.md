@@ -123,17 +123,18 @@ or act on the conversation:
 
 | Command | Purpose |
 | --- | --- |
-| `/help`, `/status`, `/context` | Discover commands; inspect workspace, model, configuration and context usage. |
+| `/help`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
 | `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/ddg`, `/exa`, `/tavily` | Configure the web-search backends. |
-| `/session`, `/exit` | Browse saved sessions or leave. |
+| `/session`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking) or leave. |
 
 A line starting with `!` runs as your own shell command, without the
-approval gate, and its output joins the conversation. `/help` lists
-descriptions, argument hints, aliases, and the commands contributed by
+approval gate, and its output joins the conversation. `/help` (or `?` on an
+empty input) lists every key by where it works, then the commands with their
+descriptions, argument hints and aliases, including the commands contributed by
 loaded capabilities and discovered skills.
 
 Colours follow the terminal. `ui.theme` is `auto` (ask the terminal for its

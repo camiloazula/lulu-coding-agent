@@ -304,7 +304,6 @@ fn config_mutating_panel(panel: &ActivePanel) -> bool {
         panel,
         ActivePanel::Browser(_)
             | ActivePanel::Capabilities(_)
-            | ActivePanel::CapabilitySettings(_)
             | ActivePanel::Mcp(_)
             | ActivePanel::Model(_)
             | ActivePanel::Permissions(_)

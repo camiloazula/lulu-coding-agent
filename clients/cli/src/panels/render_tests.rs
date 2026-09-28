@@ -8,7 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use super::sheet::SheetOwner;
-use super::{BrowserPanel, CapabilitiesPanel, LogsSheet, McpPanel, TelemetryPanel};
+use super::{BrowserPanel, CapabilitiesSheet, LogsSheet, McpPanel, TelemetryPanel};
 use crate::runtime::terminal::Frame;
 use crate::theme::{with_theme, Depth, Mode, Theme, Token};
 
@@ -79,47 +79,89 @@ fn the_capabilities_panel_says_when_the_registry_is_empty() {
     // Capabilities live in the registry `main` fills; an empty one has none,
     // and the panel must say so rather than draw an empty list.
     let cfg = Config::default();
-    let panel = CapabilitiesPanel::new(&cfg, std::sync::Arc::default());
-    let lines = draw(|frame, area| panel.render(frame, area, &cfg));
+    let panel = CapabilitiesSheet::new(&cfg, std::sync::Arc::default());
+    let lines = draw(|frame, area| panel.sheet().render(frame, area));
     assert!(
-        lines.iter().any(|line| line.trim() == "(nothing to show)"),
+        lines
+            .iter()
+            .any(|line| inside(line).trim() == "nothing to show"),
         "{lines:?}"
     );
     assert!(
-        lines
-            .last()
-            .is_some_and(|hints| hints.contains("esc/← close")),
+        lines.iter().any(|line| inside(line).trim() == "esc close"),
         "{lines:?}"
     );
 }
 
-/// The real registry: an option of a choose-one slot (`●`/`○`) and a toggle
-/// (`on`/`off`) share one marker column, so their descriptions start in the
-/// same column and an option's name sits inside its group's label.
+/// The real registry: the web-search backends are one link showing the one
+/// in use, and on its sub-screen choose-one rows (`●`/`○`) share the mark
+/// column with the slot's switch, so labels and descriptions line up.
 #[test]
 fn the_capabilities_panel_lines_up_options_and_toggles() {
+    use crossterm::event::{KeyCode, KeyEvent};
     let cfg = Config::default();
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
         capability_browser::register(),
     );
-    let panel = CapabilitiesPanel::new(&cfg, std::sync::Arc::new(registry));
-    let rows = draw_sized(110, 80, |frame, area| panel.render(frame, area, &cfg));
-    let column = |text: &str| {
+    let mut panel = CapabilitiesSheet::new(&cfg, std::sync::Arc::new(registry));
+    let rows = draw_sized(110, 40, |frame, area| panel.sheet().render(frame, area));
+    let column = |rows: &[String], text: &str| {
         rows.iter()
             .find_map(|row| row.find(text).map(|at| row[..at].chars().count()))
             .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
     };
+    let link = rows
+        .iter()
+        .find(|row| row.contains("Web search"))
+        .unwrap_or_else(|| panic!("{rows:#?}"));
+    assert!(link.ends_with("DuckDuckGo ▸  │"), "{link}");
     assert_eq!(
-        column("DuckDuckGo web search."),
-        column("Browser automation."),
+        column(&rows, "Web search"),
+        column(&rows, "Browser"),
         "{rows:#?}"
     );
-    assert!(
-        column("Duckduckgo") > column("Web-search"),
-        "an option sits inside its group: {rows:#?}"
+    assert!(!rows.iter().any(|row| row.contains("Tavily")), "{rows:#?}");
+
+    panel.sheet_mut().set_focus("slot:Web search");
+    let cfg = std::sync::Arc::new(cfg);
+    let mut global = std::sync::Arc::clone(&cfg);
+    let writer = crate::config_writer::ConfigWriter::test_sink();
+    super::PanelChrome::handle_key(
+        &mut panel,
+        KeyEvent::from(KeyCode::Enter),
+        &mut std::sync::Arc::clone(&cfg),
+        &mut global,
+        &writer,
     );
+    let rows = draw_sized(110, 40, |frame, area| panel.sheet().render(frame, area));
+    let row = |text: &str| {
+        rows.iter()
+            .map(|row| inside(row))
+            .find(|row| row.contains(text))
+            .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
+    };
+    let title = row("saved to");
+    assert!(
+        title.starts_with(" Web search   saved to ~/.lulu/config.yaml"),
+        "{rows:#?}"
+    );
+    assert!(title.ends_with("esc back "), "{rows:#?}");
+    // The backend in use is chosen, and focused on opening.
+    assert!(
+        row("● DuckDuckGo").starts_with("  › ● DuckDuckGo"),
+        "{rows:#?}"
+    );
+    assert!(row("○ Exa").starts_with("    ○ Exa"), "{rows:#?}");
+    assert_eq!(column(&rows, "●"), column(&rows, "○"), "{rows:#?}");
+    assert_eq!(
+        column(&rows, "DuckDuckGo web search."),
+        column(&rows, "Exa web search."),
+        "{rows:#?}"
+    );
+    assert_eq!(row("Tavily settings").trim(), "Tavily settings");
+    assert!(row("API key").ends_with("not set  "), "{rows:#?}");
 }
 
 #[test]
@@ -167,11 +209,86 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let typing = std::cell::RefCell::new(live_app());
     set_input(&mut typing.borrow_mut(), "/model x @src/main.rs");
     let area = Rect::new(0, 0, 120, 30);
-    let screens: [Screen<'_>; 7] = [
+    let registry = std::sync::Arc::new(crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
+    ));
+    let session = agent::capabilities_core::SessionMeta {
+        id: "3fa2c1".to_string(),
+        timestamp: "2026-09-28T14:03:11Z".to_string(),
+        model: "openai:gpt".to_string(),
+        cwd: "/work".to_string(),
+        turns: 3,
+        title: Some("Turns end early".to_string()),
+    };
+    let report = agent::StatusReport {
+        workspace: vec![agent::StatusRow::new("git", "main")],
+        model: Vec::new(),
+        openai: Vec::new(),
+        capabilities: Vec::new(),
+        checks: Vec::new(),
+        warnings: vec!["No API key.".to_string()],
+    };
+    let breakdown = agent::ContextBreakdown {
+        window_tokens: 100_000,
+        used_tokens: 50_000,
+        segments: Vec::new(),
+    };
+    let screens: [Screen<'_>; 13] = [
         Box::new(|frame, area| TelemetryPanel::new().render(frame, area, &cfg)),
         Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| {
-            CapabilitiesPanel::new(&cfg, std::sync::Arc::default()).render(frame, area, &cfg);
+            CapabilitiesSheet::new(&cfg, std::sync::Arc::default())
+                .sheet()
+                .render(frame, area);
+        }),
+        // The list sheets, and a sub-screen editing a secret.
+        Box::new(|frame, area| {
+            let mut sheet = CapabilitiesSheet::opened_on(
+                &cfg,
+                std::sync::Arc::clone(&registry),
+                "web-search-exa",
+            );
+            sheet
+                .sheet_mut()
+                .handle_key(crossterm::event::KeyEvent::from(
+                    crossterm::event::KeyCode::Enter,
+                ));
+            sheet.sheet().render(frame, area);
+        }),
+        Box::new(|frame, area| {
+            let mut sheet = super::SessionsSheet::new(vec![session.clone()]);
+            sheet
+                .sheet_mut()
+                .handle_key(crossterm::event::KeyEvent::new(
+                    crossterm::event::KeyCode::Char('d'),
+                    crossterm::event::KeyModifiers::CONTROL,
+                ));
+            sheet.sheet().render(frame, area);
+        }),
+        Box::new(|frame, area| {
+            super::StatusSheet::new(report.clone())
+                .sheet()
+                .render(frame, area);
+        }),
+        Box::new(|frame, area| {
+            super::ContextSheet::new("openai:gpt".to_string(), &breakdown)
+                .sheet()
+                .render(frame, area);
+        }),
+        Box::new(|frame, area| {
+            super::KeysSheet::new(&[]).sheet().render(frame, area);
+        }),
+        Box::new(|frame, area| {
+            let workspace = std::env::temp_dir();
+            super::SkillsSheet::new(
+                &cfg,
+                agent::config::DEFAULT_PROFILE,
+                std::sync::Arc::from(vec![workspace]),
+            )
+            .sheet()
+            .render(frame, area);
         }),
         Box::new(|frame, area| {
             BrowserPanel::new(capability_browser::register()).render(frame, area, &cfg);
@@ -325,34 +442,6 @@ fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
     assert!(!text.contains('❯'), "the prompt glyph is only the prompt");
 }
 
-/// The skills list says each skill's root and trust in words; no retired
-/// checkbox or half-circle glyph stands in for them.
-#[test]
-fn the_skills_panel_says_trust_in_words() {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path().join(".agents/skills/lint");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("SKILL.md"),
-        "---\nname: lint\ndescription: Lints\n---\nBody\n",
-    )
-    .unwrap();
-    let cfg = Config::default();
-    let panel = super::SkillsPanel::new(
-        &cfg,
-        agent::config::DEFAULT_PROFILE,
-        std::sync::Arc::from(vec![workspace.path().to_path_buf()]),
-    );
-    let rows = draw(|frame, area| panel.render(frame, area, &cfg));
-    let row = rows.iter().find(|row| row.contains("lint")).unwrap();
-    assert!(
-        row.contains("project") && row.contains("untrusted"),
-        "{row}"
-    );
-    assert!(row.starts_with("› lint"), "{row}");
-    assert!(!row.contains(['☑', '☐', '◐', '●']), "{row}");
-}
-
 #[test]
 fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     let cfg = Config::default();
@@ -365,27 +454,6 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
         lines.last().is_some_and(|hints| hints.contains("esc")),
         "{lines:?}"
     );
-}
-
-/// Besides the input's hint row, `/help` names the keys that changed:
-/// `ctrl+u` clears, `esc` never does.
-#[test]
-fn the_help_panels_input_section_names_the_clear_and_esc_keys() {
-    let cfg = Config::default();
-    // No commands: the input section is the only one.
-    let panel = super::HelpPanel::new(Vec::new());
-    let lines = draw(|frame, area| panel.render(frame, area, &cfg, &cfg));
-    let row = |key: &str| {
-        lines
-            .iter()
-            .find(|line| line.split_whitespace().next() == Some(key))
-            .cloned()
-            .unwrap_or_else(|| panic!("no {key} row: {lines:#?}"))
-    };
-    assert!(row("ctrl+u").contains("clear the input"), "{lines:#?}");
-    assert!(row("esc").contains("stop a running turn"), "{lines:#?}");
-    assert!(row("?").contains("open this help"), "{lines:#?}");
-    assert!(row("ctrl+c").contains("stop a running turn"), "{lines:#?}");
 }
 
 // ── hint rows, drawn from the keymap (design spec §6, §9.2) ──
@@ -1022,3 +1090,5 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
 }
 
 mod sheet_tests;
+
+mod list_sheet_tests;

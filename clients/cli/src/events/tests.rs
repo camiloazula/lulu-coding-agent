@@ -120,14 +120,22 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
     crate::slash::handle_slash(&mut app, &op_tx, &pending_tx, "/session").await;
     assert!(matches!(app.panel, crate::panels::ActivePanel::Session(_)));
 
+    // A bare `d` filters the list (§6.1); `ctrl+d` asks first, and only
+    // the answer, `enter`, deletes.
     let action = super::keys::handle_key(
         &mut app,
-        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     );
+    assert!(
+        matches!(action, crate::events::keys::KeyAction::None),
+        "`ctrl+d` only asks: {action:?}"
+    );
+    assert_eq!(memory.list_sessions(10).await.len(), 1);
+    let action = super::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
     let crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(deleted)) =
         action
     else {
-        panic!("`d` in the picker asks to delete the selected session: {action:?}");
+        panic!("`enter` answers the question: delete the selected session: {action:?}");
     };
     assert_eq!(deleted, id);
     crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
@@ -256,14 +264,17 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
         _ => panic!("the picker stays open"),
     };
 
-    let press_delete = |app: &mut App| match super::keys::handle_key(
-        app,
-        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
-    ) {
-        crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(
-            deleted,
-        )) => deleted,
-        action => panic!("`d` in the picker asks to delete the selected session: {action:?}"),
+    let press_delete = |app: &mut App| {
+        super::keys::handle_key(
+            app,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+        );
+        match super::keys::handle_key(app, KeyEvent::from(KeyCode::Enter)) {
+            crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(
+                deleted,
+            )) => deleted,
+            action => panic!("`ctrl+d enter` deletes the selected session: {action:?}"),
+        }
     };
 
     // Refused mid-turn: the session and its row both stay.

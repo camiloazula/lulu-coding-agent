@@ -139,11 +139,11 @@ pub(crate) async fn session(
             // fast (file metadata only) so we block the slash command
             // briefly rather than splitting load + render.
             let list = app.settings.capabilities.memory.list_sessions(50).await;
-            app.panel = ActivePanel::Session(panels::SessionPanel::new(list));
+            app.panel = ActivePanel::Session(panels::SessionsSheet::new(list));
         }
         "list" => {
             let sessions_list = app.settings.capabilities.memory.list_sessions(20).await;
-            app.panel = ActivePanel::Session(panels::SessionPanel::new(sessions_list));
+            app.panel = ActivePanel::Session(panels::SessionsSheet::new(sessions_list));
         }
         "load" => {
             if sub_arg.is_empty() {

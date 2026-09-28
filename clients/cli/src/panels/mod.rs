@@ -5,19 +5,18 @@
 //! panel owns the keyboard until the user presses Esc.
 //!
 //! Each panel renders a list/edit body and a hint bar; the ones on the
-//! [`sheet::Sheet`] (the rest follow in roadmap PRs 7 and 8) share one. Panels mutate the shared
+//! [`sheet::Sheet`] (the forms follow in roadmap PR 8) share one. Panels mutate the shared
 //! runtime/global config Arcs in place and enqueue global-doc writes so changes
 //! survive across runs without persisting project overlays.
 
 mod action;
 pub(crate) mod browser;
 pub(crate) mod capabilities;
-pub(crate) mod capability_settings;
 mod chrome;
 pub(crate) mod command_result;
 pub(crate) mod context;
 mod edit;
-pub(crate) mod help;
+pub(crate) mod keys;
 mod layout;
 pub(crate) mod mcp;
 pub(crate) mod model;
@@ -29,20 +28,21 @@ pub(crate) mod session;
 pub(crate) mod settings;
 pub(crate) mod sheet;
 pub(crate) mod skills;
+pub(crate) mod status;
 pub(crate) mod telemetry;
 
 pub(crate) use browser::BrowserPanel;
-pub(crate) use capabilities::CapabilitiesPanel;
-pub(crate) use capability_settings::CapabilitySettingsPanel;
-pub(crate) use command_result::{CommandResultPanel, CommandResultTone};
-pub(crate) use context::ContextPanel;
-pub(crate) use help::{HelpCommand, HelpPanel};
+pub(crate) use capabilities::CapabilitiesSheet;
+pub(crate) use command_result::CommandResultTone;
+pub(crate) use context::ContextSheet;
+pub(crate) use keys::KeysSheet;
 pub(crate) use mcp::McpPanel;
 pub(crate) use model::ModelPanel;
 pub(crate) use model_settings::ModelSettingsPanel;
-pub(crate) use session::SessionPanel;
+pub(crate) use session::SessionsSheet;
 pub(crate) use settings::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
-pub(crate) use skills::SkillsPanel;
+pub(crate) use skills::SkillsSheet;
+pub(crate) use status::StatusSheet;
 pub(crate) use telemetry::TelemetryPanel;
 
 pub(crate) use action::PanelAction;

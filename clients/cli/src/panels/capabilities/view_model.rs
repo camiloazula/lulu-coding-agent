@@ -3,7 +3,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use agent::capabilities_core::{
-    capability_statuses, Capability, CapabilityKind, CapabilityStatus, Registry,
+    capability_statuses, Capability, CapabilityKind, CapabilitySetting, CapabilityStatus, Registry,
 };
 use agent::Config;
 
@@ -15,9 +15,13 @@ pub(super) struct CapabilityNode {
     pub(super) description: String,
     pub(super) selected: bool,
     pub(super) enabled: bool,
-    pub(super) active: bool,
     pub(super) locked: bool,
     pub(super) multi_slot: bool,
+    /// What the capability lets you set (`Capability::settings`).
+    pub(super) settings: &'static [CapabilitySetting],
+    /// Each setting's stored value, `None` when unset. A secret is never
+    /// held: only [`SECRET_SET`] when it is set.
+    pub(super) values: Vec<Option<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,18 +42,8 @@ pub(super) enum Row {
     },
     Capability {
         level: usize,
-        parent_disabled: bool,
         cap: CapabilityNode,
     },
-}
-
-impl Row {
-    pub(super) fn actionable(&self) -> bool {
-        match self {
-            Self::Group { state, .. } => *state != GroupState::Locked,
-            Self::Capability { cap, .. } => !cap.locked,
-        }
-    }
 }
 
 /// Build the row list from the agent's registry + config state.
@@ -73,7 +67,7 @@ pub(super) fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
             .filter_map(|cap| {
                 status_by_name
                     .get(cap.name())
-                    .map(|status| build_node(cap.as_ref(), multi_kind, status))
+                    .map(|status| build_node(cfg, cap.as_ref(), multi_kind, status))
             })
             .collect();
         if multi_kind {
@@ -83,18 +77,13 @@ pub(super) fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
                 state,
                 children: nodes.clone(),
             });
-            let parent_disabled = state == GroupState::Disabled;
-            rows.extend(nodes.into_iter().map(|cap| Row::Capability {
-                level: 1,
-                parent_disabled,
-                cap,
-            }));
+            rows.extend(
+                nodes
+                    .into_iter()
+                    .map(|cap| Row::Capability { level: 1, cap }),
+            );
         } else if let Some(cap) = nodes.into_iter().next() {
-            rows.push(Row::Capability {
-                level: 0,
-                parent_disabled: false,
-                cap,
-            });
+            rows.push(Row::Capability { level: 0, cap });
         }
     }
     rows
@@ -137,7 +126,12 @@ fn group_sort_label(group: &CapabilityGroup<'_>) -> String {
     }
 }
 
-fn build_node(cap: &dyn Capability, multi_kind: bool, status: &CapabilityStatus) -> CapabilityNode {
+fn build_node(
+    cfg: &Config,
+    cap: &dyn Capability,
+    multi_kind: bool,
+    status: &CapabilityStatus,
+) -> CapabilityNode {
     let slot = match cap.kind() {
         CapabilityKind::Slot(slot) => Some(slot),
         CapabilityKind::Mandatory | CapabilityKind::Open => None,
@@ -149,10 +143,32 @@ fn build_node(cap: &dyn Capability, multi_kind: bool, status: &CapabilityStatus)
         description: cap.description().to_string(),
         selected: status.selected(),
         enabled: status.enabled(),
-        active: status.active(),
         locked: cap.locked(),
         multi_slot: multi_kind && slot.is_some(),
+        settings: cap.settings(),
+        values: cap
+            .settings()
+            .iter()
+            .map(|setting| stored_value(cfg, cap.name(), *setting))
+            .collect(),
     }
+}
+
+/// What a node keeps of a secret that is set.
+pub(super) const SECRET_SET: &str = "<set>";
+
+/// A setting's stored value as text; only whether a secret is set, so no
+/// sheet state (nor its `Debug`) can hold a credential.
+fn stored_value(cfg: &Config, id: &str, setting: CapabilitySetting) -> Option<String> {
+    let value = cfg
+        .capability_config_value(id, setting.key())
+        .and_then(|value| setting.value_text(value))
+        .filter(|value| !value.is_empty())?;
+    Some(if setting.sensitive() {
+        SECRET_SET.to_string()
+    } else {
+        value
+    })
 }
 
 fn group_state(caps: &[CapabilityNode]) -> GroupState {
@@ -177,10 +193,6 @@ fn group_state(caps: &[CapabilityNode]) -> GroupState {
     }
 }
 
-pub(super) fn first_actionable_row(rows: &[Row]) -> Option<usize> {
-    rows.iter().position(Row::actionable)
-}
-
 fn group_label(cap: &dyn Capability) -> String {
     match cap.kind() {
         CapabilityKind::Mandatory => display_label(cap.name()),
@@ -202,7 +214,7 @@ fn kind_label(kind: CapabilityKind) -> &'static str {
 fn display_capability_name(name: &str) -> &str {
     match name {
         "web-fetch-direct" => "web-fetch",
-        "web-search-ddg" => "duckduckgo",
+        "web-search-ddg" => "DuckDuckGo",
         "web-search-exa" => "exa",
         "web-search-tavily" => "tavily",
         other => other,
@@ -213,7 +225,10 @@ fn display_label(name: &str) -> String {
     title_case_label(display_capability_name(name))
 }
 
+/// A label in the §8 style: sentence case, words apart (`web-search` is
+/// `Web search`).
 fn title_case_label(label: &str) -> String {
+    let label = label.replace(['-', '_'], " ");
     let mut chars = label.chars();
     let Some(first) = chars.next() else {
         return String::new();

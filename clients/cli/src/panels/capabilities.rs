@@ -1,32 +1,26 @@
-//! `CapabilitiesPanel`: show every capability as a tree.
+//! The capabilities sheet (§10 `/capabilities`): every capability the
+//! agent's registry holds, saved to the config.
 //!
-//! Layout:
-//! - A capability whose kind is unique is shown as a level-0 row by name.
-//! - Multiple non-open capabilities with the same kind are grouped under a
-//!   level-0 kind row; the parent enables/disables the kind, and the children
-//!   are radio choices for the selected implementation.
-//! - Locked capabilities stay visible but cannot be enabled or disabled.
+//! - A capability that cannot be turned off is `locked`.
+//! - Any other is a toggle, unless it has settings: then it is a link, and
+//!   its sub-screen holds its toggle and its settings.
+//! - Capabilities that share a slot (the web-search backends) are one link,
+//!   showing the one in use. Its sub-screen turns the slot on or off,
+//!   chooses the backend, and holds each backend's settings.
+//!
+//! A change rebuilds the agent (`ReloadConfig`) so it applies from the next
+//! turn, never in the middle of one.
 
 use std::sync::Arc;
 
-use crate::config_writer::ConfigWriter;
+use agent::capabilities_core::CapabilitySettingKind;
 use agent::Config;
 use agent::Registry;
-use crossterm::event::{KeyCode, KeyEvent};
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-};
 
-use crate::runtime::terminal::Frame;
-
-use super::{
-    handle_arrow_navigation_skip, render_table_list, split_panel, PanelAction, CLOSE, MOVE,
-};
-use crate::glyph::Glyph;
-use crate::keymap::{Action, Binding, Key, Keymap};
-use crate::theme::theme;
+use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
+use super::PanelAction;
+use crate::config_writer::ConfigWriter;
+use crate::format::Unset;
 
 mod view_model;
 
@@ -34,250 +28,467 @@ mod view_model;
 use agent::capabilities_core::{capability_statuses_from, Capability, CapabilityKind};
 #[cfg(test)]
 use view_model::group_capabilities;
-use view_model::{build_rows, first_actionable_row, CapabilityNode, GroupState, Row};
+use view_model::{build_rows, CapabilityNode, GroupState, Row as Node};
 
-const CHILD_INDENT: &str = "  ";
-const NAME_COLUMN_WIDTH: usize = 20;
-#[derive(Debug)]
-pub(crate) struct CapabilitiesPanel {
-    /// The agent's registry: the panel lists its capabilities, no others.
-    registry: Arc<Registry>,
-    rows: Vec<Row>,
-    /// Selected row index (skips locked rows on navigation).
-    idx: usize,
+/// A sub-screen's row that turns its whole slot on or off.
+const SLOT: &str = "slot";
+
+/// What a sub-screen is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Opened {
+    /// The capabilities sharing the slot labelled so.
+    Slot(String),
+    /// One capability with settings, by id.
+    Capability(String),
 }
 
-impl CapabilitiesPanel {
+#[derive(Debug)]
+pub(crate) struct CapabilitiesSheet {
+    /// The agent's registry: the sheet lists its capabilities, no others.
+    registry: Arc<Registry>,
+    nodes: Vec<Node>,
+    /// The list of every capability.
+    list: Sheet,
+    /// The open sub-screen, over the list.
+    sub: Option<Box<(Opened, Sheet)>>,
+}
+
+impl CapabilitiesSheet {
     pub(crate) fn new(cfg: &Config, registry: Arc<Registry>) -> Self {
-        let rows = build_rows(cfg, &registry);
-        let idx = first_actionable_row(&rows).unwrap_or(0);
+        let nodes = build_rows(cfg, &registry);
+        let list = Sheet::new("Capabilities", Scope::Saved, list_rows(&nodes)).with_note(
+            "One web-search backend is used at a time; changes apply from the next turn.",
+        );
         Self {
             registry,
-            rows,
-            idx,
+            nodes,
+            list,
+            sub: None,
         }
     }
 
-    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, _cfg: &Config) {
-        let (b, f) = split_panel(area);
-        let n = self.rows.len();
-        let sel = self.idx.min(n.saturating_sub(1));
-        render_table_list(frame, b, n, sel, |i, is_sel| match &self.rows[i] {
-            Row::Group { label, state, .. } => render_group_row(label, *state, is_sel),
-            Row::Capability {
-                level,
-                parent_disabled,
-                cap,
-            } => render_capability_row(cap, *level, *parent_disabled, is_sel),
+    /// Opened on the sub-screen of capability `id`, its first setting
+    /// focused: how `/ddg`, `/exa` and `/tavily` open.
+    pub(crate) fn opened_on(cfg: &Config, registry: Arc<Registry>, id: &str) -> Self {
+        let mut sheet = Self::new(cfg, registry);
+        let opened = sheet.nodes.iter().find_map(|node| match node {
+            Node::Group {
+                label, children, ..
+            } if children.iter().any(|cap| cap.id == id) => Some(Opened::Slot(label.clone())),
+            Node::Capability { level: 0, cap, .. }
+                if cap.id == id && !cap.locked && !cap.settings.is_empty() =>
+            {
+                Some(Opened::Capability(id.to_string()))
+            }
+            _ => None,
         });
-
-        self.keymap().render_hint_row(frame, f);
-    }
-
-    pub(crate) fn keymap(&self) -> Keymap {
-        if self.rows.is_empty() {
-            return Keymap::sheet(vec![CLOSE]);
+        if let Some(opened) = opened {
+            sheet.list.set_focus(&link_id(&opened));
+            sheet.open(opened);
+            let first = sheet
+                .find(id)
+                .and_then(|cap| cap.settings.first())
+                .map_or_else(|| cap_id(id), |setting| setting_id(id, setting.key()));
+            if let Some((_, sub)) = sheet.sub.as_deref_mut() {
+                sub.set_focus(&first);
+            }
         }
-        Keymap::sheet(vec![
-            MOVE,
-            Binding::new(&[Key::ENTER], Action::Select),
-            Binding::new(&[Key::SPACE], Action::Toggle),
-            CLOSE,
-        ])
+        sheet
     }
 
-    pub(crate) fn handle_key(
+    fn find(&self, id: &str) -> Option<&CapabilityNode> {
+        self.nodes.iter().find_map(|node| match node {
+            Node::Capability { cap, .. } if cap.id == id => Some(cap),
+            _ => None,
+        })
+    }
+
+    fn open(&mut self, opened: Opened) {
+        let (title, rows) = self.sub_screen(&opened);
+        let sub = Sheet::new(&title, Scope::Saved, rows).going_back();
+        self.sub = Some(Box::new((opened, sub)));
+    }
+
+    /// A sub-screen's title and rows.
+    fn sub_screen(&self, opened: &Opened) -> (String, Vec<Row>) {
+        match opened {
+            Opened::Slot(label) => {
+                let Some(Node::Group {
+                    children, state, ..
+                }) = self
+                    .nodes
+                    .iter()
+                    .find(|node| matches!(node, Node::Group { label: l, .. } if l == label))
+                else {
+                    return (label.clone(), Vec::new());
+                };
+                let mut rows = vec![slot_row(label, *state)];
+                let parent_disabled = *state == GroupState::Disabled;
+                rows.extend(
+                    children
+                        .iter()
+                        .map(|cap| member_row(cap, parent_disabled).in_group("Backend")),
+                );
+                for cap in children {
+                    rows.extend(settings_rows(cap));
+                }
+                (label.clone(), rows)
+            }
+            Opened::Capability(id) => match self.find(id) {
+                Some(cap) => {
+                    let mut rows = vec![toggle_row(cap)];
+                    rows.extend(settings_rows(cap));
+                    (cap.name.clone(), rows)
+                }
+                None => (id.clone(), Vec::new()),
+            },
+        }
+    }
+
+    /// Read the registry and the config again into both screens.
+    fn rebuild(&mut self, cfg: &Config) {
+        self.nodes = build_rows(cfg, &self.registry);
+        self.list.set_rows(list_rows(&self.nodes));
+        if let Some((opened, _)) = self.sub.as_deref() {
+            let (_, rows) = self.sub_screen(opened);
+            if let Some((_, sub)) = self.sub.as_deref_mut() {
+                sub.set_rows(rows);
+            }
+        }
+    }
+
+    /// Apply `change` to the config, save it, and show the result.
+    fn change(
         &mut self,
-        key: KeyEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+        change: impl Fn(&mut Config),
+    ) -> PanelAction {
+        super::apply_config_change(cfg, global_cfg, writer, change);
+        self.rebuild(cfg);
+        PanelAction::ReloadConfig
+    }
+
+    /// `space` on a capability: turn it on or off. A capability that holds
+    /// a slot, or is turned on, takes the slot.
+    fn toggle(
+        &mut self,
+        id: &str,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        if matches!(
-            key.code,
-            KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End
-        ) {
-            let n = self.rows.len();
-            let mut idx = self.idx;
-            let consumed =
-                handle_arrow_navigation_skip(key, &mut idx, n, |i| self.rows[i].actionable());
-            self.idx = idx;
-            if consumed {
-                return PanelAction::None;
-            }
-        }
-
-        let activate = matches!(key.code, KeyCode::Enter);
-        let toggle = matches!(key.code, KeyCode::Char(' '));
-        if !activate && !toggle {
-            return PanelAction::None;
-        }
-        let Some(row) = self.rows.get(self.idx).cloned() else {
+        let Some(cap) = self.find(id).filter(|cap| !cap.locked).cloned() else {
             return PanelAction::None;
         };
-
-        let changed = match row {
-            Row::Group {
-                children, state, ..
-            } if state != GroupState::Locked => {
-                let enable = state != GroupState::Enabled;
-                super::apply_config_change(cfg, global_cfg, writer, |c| {
-                    for cap in children.iter().filter(|cap| !cap.locked) {
-                        c.capabilities.entry(cap.id.clone()).or_default().enabled = enable;
-                    }
-                });
-                true
-            }
-            Row::Capability { cap, .. } if !cap.locked => {
-                super::apply_config_change(cfg, global_cfg, writer, |c| {
-                    if cap.multi_slot {
-                        if let Some(slot) = cap.slot {
-                            c.set_capability_slot(slot.to_string(), cap.id.clone());
-                        }
-                    } else {
-                        let enabled = !cap.enabled;
-                        if enabled || cap.selected {
-                            if let Some(slot) = cap.slot {
-                                c.set_capability_slot(slot.to_string(), cap.id.clone());
-                            }
-                        }
-                        c.capabilities.entry(cap.id.clone()).or_default().enabled = enabled;
-                    }
-                });
-                true
-            }
-            _ => false,
-        };
-
-        if changed {
-            self.rows = build_rows(cfg, &self.registry);
-            self.idx = self.idx.min(self.rows.len().saturating_sub(1));
-            if !self.rows.get(self.idx).is_some_and(Row::actionable) {
-                if let Some(idx) = first_actionable_row(&self.rows) {
-                    self.idx = idx;
+        self.change(cfg, global_cfg, writer, |c| {
+            let enabled = !cap.enabled;
+            if enabled || cap.selected {
+                if let Some(slot) = cap.slot {
+                    c.set_capability_slot(slot.to_string(), cap.id.clone());
                 }
             }
-            // Rebuild the agent so capability changes take effect on the next
-            // turn, never in the middle of an in-flight model/tool loop.
-            PanelAction::ReloadConfig
-        } else {
-            PanelAction::None
+            c.capabilities.entry(cap.id.clone()).or_default().enabled = enabled;
+        })
+    }
+
+    /// `enter` on a slot's backend: use it.
+    fn choose(
+        &mut self,
+        id: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let Some(cap) = self.find(id).filter(|cap| !cap.locked).cloned() else {
+            return PanelAction::None;
+        };
+        let Some(slot) = cap.slot else {
+            return PanelAction::None;
+        };
+        self.change(cfg, global_cfg, writer, |c| {
+            c.set_capability_slot(slot.to_string(), cap.id.clone());
+        })
+    }
+
+    /// `space` on a slot: turn every backend in it on, or all off when all
+    /// are on.
+    fn toggle_slot(
+        &mut self,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let Some((Opened::Slot(label), _)) = self.sub.as_deref() else {
+            return PanelAction::None;
+        };
+        let Some((children, state)) = self.nodes.iter().find_map(|node| match node {
+            Node::Group {
+                label: l,
+                children,
+                state,
+            } if l == label => Some((children.clone(), *state)),
+            _ => None,
+        }) else {
+            return PanelAction::None;
+        };
+        if state == GroupState::Locked {
+            return PanelAction::None;
         }
+        let enable = state != GroupState::Enabled;
+        self.change(cfg, global_cfg, writer, |c| {
+            for cap in children.iter().filter(|cap| !cap.locked) {
+                c.capabilities.entry(cap.id.clone()).or_default().enabled = enable;
+            }
+        })
+    }
+
+    /// A setting's new value, from the field editor (`text`) or a toggle
+    /// (`None`: the other boolean).
+    fn set(
+        &mut self,
+        row: &str,
+        text: Option<&str>,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let Some((id, key)) = row
+            .strip_prefix(SETTING)
+            .and_then(|rest| rest.split_once('/'))
+        else {
+            return PanelAction::None;
+        };
+        let Some(setting) = self
+            .find(id)
+            .and_then(|cap| cap.settings.iter().find(|setting| setting.key() == key))
+            .copied()
+        else {
+            return PanelAction::None;
+        };
+        let input = match text {
+            Some(text) => text.to_string(),
+            None => (!boolean_value(cfg, id, setting)).to_string(),
+        };
+        let value = setting.normalize_input(&input);
+        let id = id.to_string();
+        self.change(cfg, global_cfg, writer, |c| match &value {
+            Some(value) => c.set_capability_config_value(&id, setting.key(), value.clone()),
+            None => c.remove_capability_config(&id, setting.key()),
+        })
     }
 }
 
-/// What a row shows before its name. A toggle says its state in a word
-/// (`on`, `off`, `mixed`, `locked`), since a glyph means one thing only; the
-/// options of a choose-one slot show `●` or `○`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Marker {
-    On,
-    Off,
-    Mixed,
-    Locked,
-    Choice(bool),
+/// Row ids: a capability, a setting, a slot's link.
+const CAPABILITY: &str = "cap:";
+const SETTING: &str = "set:";
+const SLOT_LINK: &str = "slot:";
+
+fn cap_id(id: &str) -> String {
+    format!("{CAPABILITY}{id}")
 }
 
-/// Width of the marker column, words and `●`/`○` alike, so names and
-/// descriptions line up under each other.
-const MARKER_WIDTH: usize = "locked ".len();
+fn setting_id(id: &str, key: &str) -> String {
+    format!("{SETTING}{id}/{key}")
+}
 
-impl Marker {
-    fn span(self) -> Span<'static> {
-        let word = |text: &str, style: Style| Span::styled(format!("{text:<MARKER_WIDTH$}"), style);
-        match self {
-            Marker::On => word("on", Style::default().fg(theme().ok)),
-            Marker::Off => word("off", Style::default().fg(theme().hint)),
-            Marker::Mixed => word("mixed", Style::default().fg(theme().text)),
-            Marker::Locked => word(
-                "locked",
-                Style::default()
-                    .fg(theme().hint)
-                    .add_modifier(Modifier::ITALIC),
-            ),
-            Marker::Choice(chosen) => {
-                let glyph = Glyph::choice(chosen);
-                word(
-                    glyph.as_str(),
-                    Style::default().fg(theme().get(glyph.token())),
+fn link_id(opened: &Opened) -> String {
+    match opened {
+        Opened::Slot(label) => format!("{SLOT_LINK}{label}"),
+        Opened::Capability(id) => cap_id(id),
+    }
+}
+
+/// The list: a slot is a link showing its backend in use (or `off`); a
+/// capability with settings a link showing `on` or `off`; any other a
+/// toggle, or `locked`.
+fn list_rows(nodes: &[Node]) -> Vec<Row> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Group {
+                label,
+                children,
+                state,
+            } => {
+                let value = match state {
+                    GroupState::Disabled => "off".to_string(),
+                    GroupState::Locked => "locked".to_string(),
+                    GroupState::Enabled | GroupState::Mixed => children
+                        .iter()
+                        .find(|cap| cap.selected)
+                        .map_or_else(|| "off".to_string(), |cap| cap.name.clone()),
+                };
+                Some(
+                    Row::link(&link_id(&Opened::Slot(label.clone())), label, &value)
+                        .describe(&format!("{} backends", children.len())),
                 )
             }
+            Node::Capability { level: 0, cap, .. } => Some(
+                if !cap.locked && !cap.settings.is_empty() {
+                    Row::link(&cap_id(&cap.id), &cap.name, on_off(cap.enabled))
+                } else if cap.locked {
+                    Row::locked(&cap_id(&cap.id), &cap.name)
+                } else {
+                    Row::toggle(&cap_id(&cap.id), &cap.name, cap.enabled)
+                }
+                .describe(&cap.description),
+            ),
+            // A slot's backends are on its sub-screen.
+            Node::Capability { .. } => None,
+        })
+        .collect()
+}
+
+const fn on_off(on: bool) -> &'static str {
+    if on {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+/// A slot's switch: `on` while every backend in it is on.
+fn slot_row(label: &str, state: GroupState) -> Row {
+    match state {
+        GroupState::Locked => Row::locked(SLOT, label),
+        GroupState::Mixed => {
+            Row::toggle(SLOT, label, false).detail("Some backends are off; space turns them all on")
+        }
+        state => Row::toggle(SLOT, label, state == GroupState::Enabled),
+    }
+}
+
+/// A slot's backend: chosen while it holds the slot and the slot is on.
+fn member_row(cap: &CapabilityNode, parent_disabled: bool) -> Row {
+    let row = if cap.locked {
+        Row::locked(&cap_id(&cap.id), &cap.name)
+    } else if cap.multi_slot {
+        Row::choice(
+            &cap_id(&cap.id),
+            &cap.name,
+            cap.selected && !parent_disabled,
+        )
+    } else {
+        Row::toggle(&cap_id(&cap.id), &cap.name, cap.enabled && !parent_disabled)
+    };
+    row.describe(&cap.description)
+}
+
+/// A capability's own switch on its sub-screen.
+fn toggle_row(cap: &CapabilityNode) -> Row {
+    if cap.locked {
+        Row::locked(&cap_id(&cap.id), &cap.name)
+    } else {
+        Row::toggle(&cap_id(&cap.id), &cap.name, cap.enabled)
+    }
+    .describe(&cap.description)
+}
+
+/// A capability's settings under its name: a value, a secret (never held
+/// here, only whether it is set), or a boolean toggle.
+fn settings_rows(cap: &CapabilityNode) -> Vec<Row> {
+    cap.settings
+        .iter()
+        .zip(&cap.values)
+        .map(|(setting, stored)| {
+            let id = setting_id(&cap.id, setting.key());
+            let label = crate::format::label(setting.label());
+            let row = if setting.kind() == CapabilitySettingKind::Boolean {
+                let on = stored.as_deref().map_or_else(
+                    || setting.default().display() == "true",
+                    |value| value == "true",
+                );
+                Row::toggle(&id, &label, on)
+            } else if setting.sensitive() {
+                let unset = if stored.is_some() {
+                    Unset::Secret
+                } else {
+                    Unset::NotSet
+                };
+                Row::value(&id, &label, None, unset).secret()
+            } else {
+                let default = setting.default().display();
+                Row::value(
+                    &id,
+                    &label,
+                    stored.as_deref(),
+                    Unset::Default(Some(&default)),
+                )
+            };
+            row.in_group(&format!("{} settings", cap.name))
+        })
+        .collect()
+}
+
+/// The boolean setting's value now, its default when unset.
+fn boolean_value(
+    cfg: &Config,
+    id: &str,
+    setting: agent::capabilities_core::CapabilitySetting,
+) -> bool {
+    cfg.capability_config_value(id, setting.key())
+        .and_then(|value| setting.value_text(value))
+        .map_or_else(
+            || setting.default().display() == "true",
+            |value| value == "true",
+        )
+}
+
+impl SheetOwner for CapabilitiesSheet {
+    fn sheet(&self) -> &Sheet {
+        self.sub.as_deref().map_or(&self.list, |(_, sub)| sub)
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        match self.sub.as_deref_mut() {
+            Some((_, sub)) => sub,
+            None => &mut self.list,
         }
     }
-}
 
-fn render_group_row(label: &str, state: GroupState, is_sel: bool) -> Line<'static> {
-    let marker = match state {
-        GroupState::Enabled => Marker::On,
-        GroupState::Disabled => Marker::Off,
-        GroupState::Mixed => Marker::Mixed,
-        GroupState::Locked => Marker::Locked,
-    };
-    let color = if is_sel {
-        theme().accent
-    } else if matches!(state, GroupState::Locked | GroupState::Disabled) {
-        theme().muted
-    } else {
-        theme().text
-    };
-
-    Line::from(vec![
-        super::prefix_span(is_sel),
-        marker.span(),
-        Span::styled(
-            label.to_string(),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-    ])
-}
-
-fn render_capability_row(
-    cap: &CapabilityNode,
-    level: usize,
-    parent_disabled: bool,
-    is_sel: bool,
-) -> Line<'static> {
-    let marker = capability_marker(cap, parent_disabled);
-    let active = !parent_disabled && cap.active;
-    let color = if is_sel {
-        theme().accent
-    } else if cap.locked || parent_disabled {
-        theme().muted
-    } else if active {
-        theme().text
-    } else {
-        theme().muted
-    };
-    let name_width = NAME_COLUMN_WIDTH.saturating_sub(CHILD_INDENT.len() * level);
-    let mut spans = vec![super::prefix_span(is_sel)];
-    if level > 0 {
-        spans.push(Span::styled(
-            CHILD_INDENT.to_string(),
-            Style::default().fg(theme().hint),
-        ));
-    }
-    spans.extend([
-        marker.span(),
-        Span::styled(
-            format!("{:<name_width$}", cap.name),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(cap.description.clone(), Style::default().fg(theme().hint)),
-    ]);
-    Line::from(spans)
-}
-
-/// A locked capability says so; an option of a choose-one slot is chosen
-/// only while its group is on; any other capability is a toggle.
-fn capability_marker(cap: &CapabilityNode, parent_disabled: bool) -> Marker {
-    if cap.locked {
-        Marker::Locked
-    } else if cap.multi_slot {
-        Marker::Choice(cap.selected && !parent_disabled)
-    } else if cap.enabled && !parent_disabled {
-        Marker::On
-    } else {
-        Marker::Off
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        match event {
+            SheetEvent::Close => PanelAction::Close,
+            SheetEvent::Back => {
+                self.sub = None;
+                PanelAction::None
+            }
+            SheetEvent::Open(row) => {
+                let opened = if let Some(label) = row.strip_prefix(SLOT_LINK) {
+                    Opened::Slot(label.to_string())
+                } else if let Some(id) = row.strip_prefix(CAPABILITY) {
+                    Opened::Capability(id.to_string())
+                } else {
+                    return PanelAction::None;
+                };
+                self.open(opened);
+                PanelAction::None
+            }
+            SheetEvent::Toggle(row) if row == SLOT => self.toggle_slot(cfg, global_cfg, writer),
+            SheetEvent::Toggle(row) if row.starts_with(SETTING) => {
+                self.set(&row, None, cfg, global_cfg, writer)
+            }
+            SheetEvent::Toggle(row) => match row.strip_prefix(CAPABILITY) {
+                Some(id) => self.toggle(id, cfg, global_cfg, writer),
+                None => PanelAction::None,
+            },
+            SheetEvent::Choose(row) => match row.strip_prefix(CAPABILITY) {
+                Some(id) => self.choose(id, cfg, global_cfg, writer),
+                None => PanelAction::None,
+            },
+            SheetEvent::Save { row, value } => {
+                self.set(&row, Some(&value), cfg, global_cfg, writer)
+            }
+            _ => PanelAction::None,
+        }
     }
 }
 

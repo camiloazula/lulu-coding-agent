@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind, PendingReplyResolution};
 use crate::events::agent_reply;
-use crate::panels::{ActivePanel, CommandResultTone, ContextPanel};
+use crate::panels::{ActivePanel, CommandResultTone, ContextSheet};
 use crate::slash::command_output;
 
 use super::start::send_failed;
@@ -142,7 +142,7 @@ pub(crate) async fn handle_pending_reply(
             Ok(breakdown) => {
                 if matches!(resolution, PendingReplyResolution::Active) {
                     app.panel =
-                        ActivePanel::Context(ContextPanel::new(app.model_label(), &breakdown));
+                        ActivePanel::Context(ContextSheet::new(app.model_label(), &breakdown));
                 } else {
                     command_output(
                         app,

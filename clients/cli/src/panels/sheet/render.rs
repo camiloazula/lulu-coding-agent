@@ -27,6 +27,10 @@ const TAB_GAP: &str = "   ";
 const LABEL_GAP: usize = 2;
 /// What the filter row starts with.
 const FILTER: &str = "filter  ";
+/// One typed character of a secret, in its field.
+const MASK: &str = "•";
+/// The widest the label column grows; a longer label overflows it.
+const MAX_LABEL: usize = 32;
 
 /// The parts of a sheet, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +82,8 @@ impl Sheet {
         // when the title row has no room for it.
         let title_key = keymap
             .binding(Action::SaveDefault)
-            .or_else(|| keymap.binding(Action::Close));
+            .or_else(|| keymap.binding(Action::Close))
+            .or_else(|| keymap.binding(Action::Back));
         let (title, carried) = self.title_line(title_key, content.width as usize);
         let carried = carried && parts.iter().any(|(part, _)| *part == Part::Title);
         let hints: Vec<Binding> = keymap
@@ -287,21 +292,26 @@ impl Sheet {
         if focused {
             label_style = label_style.add_modifier(Modifier::BOLD);
         }
-        let label_width = columns.label + LABEL_GAP;
+        // A label wider than the column overflows it rather than being cut.
+        let label_width = columns.label.max(display_width(&row.label)) + LABEL_GAP;
         left.push(Span::styled(
             crate::panels::pad(&row.label, label_width),
             label_style,
         ));
 
         let editing = match &self.step {
-            Step::Editing { row: id, text } if *id == row.id => Some(text.as_str()),
+            // A secret's field shows a mask, one cell per character.
+            Step::Editing { row: id, text } if *id == row.id && row.secret => {
+                Some(MASK.repeat(text.chars().count()))
+            }
+            Step::Editing { row: id, text } if *id == row.id => Some(text.clone()),
             _ => None,
         };
         let line = if let Some(text) = editing {
             let lead = crate::ui_text::line_width(&Line::from(left.clone()));
             // One cell stays free for the cursor.
             let room = width.saturating_sub(lead + 1);
-            let shown = crate::ui_text::truncate_start_to_width(text, room);
+            let shown = crate::ui_text::truncate_start_to_width(&text, room);
             let x = rect.x as usize + lead + display_width(&shown);
             left.push(Span::styled(
                 shown,
@@ -338,19 +348,26 @@ impl Sheet {
     /// destructive action asks, its question.
     fn detail_line(&self) -> Line<'static> {
         let t = theme();
-        if let Step::Confirming { row } = &self.step {
-            let label = self
-                .rows
-                .iter()
-                .find(|candidate| candidate.id == *row)
-                .map_or_else(String::new, |row| row.label.clone());
-            return Line::from(vec![
+        if let Step::Confirming { row, .. } = &self.step {
+            let Some(row) = self.rows.iter().find(|candidate| candidate.id == *row) else {
+                return Line::default();
+            };
+            let mut spans = vec![
                 Glyph::Halted.span(),
                 Span::styled(
-                    format!("{label}?"),
+                    format!("{}?", row.question()),
                     Style::default().fg(t.warn).add_modifier(Modifier::BOLD),
                 ),
-            ]);
+            ];
+            // A question of its own names the row too (§9.11's card:
+            // `⊘ Delete session 3fa2c1?  Turns end early`).
+            if row.question() != row.label {
+                spans.push(Span::styled(
+                    format!("  {}", row.label),
+                    Style::default().fg(t.muted),
+                ));
+            }
+            return Line::from(spans);
         }
         let detail = self
             .focused()
@@ -367,7 +384,7 @@ impl Sheet {
 /// The widths every row lines up on.
 #[derive(Clone, Copy, Debug)]
 struct Columns {
-    /// The widest label.
+    /// The widest label, at most [`MAX_LABEL`].
     label: usize,
     /// Some row is a choice, so every row keeps the mark's two cells.
     marks: bool,
@@ -382,7 +399,8 @@ impl Columns {
                 .iter()
                 .map(|row| display_width(&row.label))
                 .max()
-                .unwrap_or(0),
+                .unwrap_or(0)
+                .min(MAX_LABEL),
             marks: rows
                 .iter()
                 .any(|row| matches!(row.kind, RowKind::Choice { .. })),

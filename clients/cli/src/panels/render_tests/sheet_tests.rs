@@ -501,3 +501,51 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
     );
     assert!(last_row(&buffer).starts_with("  ● default"), "{text:#?}");
 }
+
+/// A secret's field shows one `•` per character, the cursor after them; a
+/// label wider than the column (at most 32 cells) overflows it instead of
+/// being cut, and the other rows keep their column.
+#[test]
+fn a_secret_field_is_masked_and_a_long_label_overflows() {
+    let long = "A label a good deal wider than the column it sits in";
+    let mut sheet = Sheet::new(
+        "Keys",
+        Scope::Saved,
+        vec![
+            Row::value("key", "API key", None, Unset::NotSet)
+                .secret()
+                .describe("For the search"),
+            Row::fact("long", long, None),
+        ],
+    );
+    press(&mut sheet, KeyCode::Enter);
+    for ch in "abc".chars() {
+        press(&mut sheet, KeyCode::Char(ch));
+    }
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), Theme::default());
+    let (y, row) = find(&buffer, "API key");
+    assert_eq!(inside(&row).trim_end(), format!("  › {:<34}•••", "API key"));
+    assert!(!row.contains("abc"), "{row}");
+    let x = crate::ui_text::display_width(&row[..row.find('•').unwrap()]) as u16;
+    assert_eq!(cursor, Some(position(x + 3, y)));
+    let (_, row) = find(&buffer, "A label");
+    assert!(inside(&row).starts_with(&format!("    {long}")), "{row}");
+}
+
+/// A row with its own question (`asking`) asks it, then names the row.
+#[test]
+fn a_row_asks_its_own_question() {
+    let mut sheet = Sheet::new(
+        "Sessions",
+        Scope::Sessions,
+        vec![Row::action("3fa2c1", "Turns end early", false).asking("Delete session 3fa2c1")],
+    )
+    .deleting();
+    sheet.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
+    let (_, row) = find(&buffer, "⊘");
+    assert_eq!(
+        inside(&row).trim_end(),
+        " ⊘ Delete session 3fa2c1?  Turns end early"
+    );
+}

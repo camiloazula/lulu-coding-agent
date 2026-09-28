@@ -416,6 +416,19 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
     asking.set_focus("delete");
     press(&mut asking, KeyCode::Enter);
     setups.push(("asking".into(), asking));
+    // `ctrl+d`, `load`, a sub-screen's `esc back` and a read-only sheet.
+    for id in ["stdio", "timeout", "tools", "reload", "delete"] {
+        let mut sheet = every_kind().deleting().loading().going_back();
+        sheet.set_focus(id);
+        setups.push((format!("{id}, deleting"), sheet));
+        let mut sheet = every_kind().read_only();
+        sheet.set_focus(id);
+        setups.push((format!("{id}, read-only"), sheet));
+    }
+    let mut deleting = every_kind().deleting();
+    deleting.set_focus("timeout");
+    ctrl(&mut deleting, 'd');
+    setups.push(("asking to delete".into(), deleting));
 
     let events = universe();
     for (name, sheet) in &setups {
@@ -426,6 +439,10 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
             copy.filter.clone_from(&sheet.filter);
             copy.focus.clone_from(&sheet.focus);
             copy.saves_default = sheet.saves_default;
+            copy.read_only = sheet.read_only;
+            copy.deletes = sheet.deletes;
+            copy.runs = sheet.runs;
+            copy.back = sheet.back;
             copy.step = sheet.step.clone();
             copy
         };
@@ -452,4 +469,131 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
             assert_eq!(snapshot(&copy), before, "{name}: {event:?}");
         }
     }
+}
+
+/// `ctrl+d` asks before it deletes (§6.1): the first press only asks, `esc`
+/// keeps the row, and `enter` answers with [`SheetEvent::Delete`]. It is
+/// offered on every row but a destructive action, which `enter` asks for.
+#[test]
+fn ctrl_d_asks_before_it_deletes() {
+    let mut sheet = every_kind().deleting();
+    sheet.set_focus("timeout");
+    assert_eq!(
+        sheet.keymap().binding(Action::Delete).map(Binding::label),
+        Some("ctrl+d".to_string())
+    );
+    assert_eq!(ctrl(&mut sheet, 'd'), SheetEvent::None, "it only asks");
+    assert_eq!(
+        sheet.step,
+        Step::Confirming {
+            row: "timeout".into(),
+            delete: true
+        }
+    );
+    assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None, "kept");
+    assert_eq!(sheet.step, Step::List);
+    ctrl(&mut sheet, 'd');
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Delete("timeout".into())
+    );
+
+    // A destructive action still runs after its question, never deletes.
+    sheet.set_focus("delete");
+    let keys: Vec<String> = sheet
+        .keymap()
+        .bindings()
+        .iter()
+        .map(|binding| binding.label())
+        .collect();
+    assert!(!keys.contains(&"ctrl+d".to_string()), "{keys:?}");
+    press(&mut sheet, KeyCode::Enter);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Run("delete".into())
+    );
+
+    // Without `deleting`, `ctrl+d` does nothing.
+    let mut sheet = every_kind();
+    sheet.set_focus("timeout");
+    assert_eq!(ctrl(&mut sheet, 'd'), SheetEvent::None);
+    assert_eq!(sheet.step, Step::List);
+}
+
+/// A sub-screen's `esc` goes back one level (§6.2), not out.
+#[test]
+fn a_sub_screen_goes_back_on_esc() {
+    let mut sheet = every_kind().going_back();
+    assert_eq!(sheet.keymap().binding(Action::Close), None);
+    assert_eq!(
+        sheet.keymap().binding(Action::Back).map(Binding::label),
+        Some("esc".to_string())
+    );
+    assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::Back);
+    // Editing a field there, `esc` still cancels the edit first.
+    sheet.set_focus("timeout");
+    press(&mut sheet, KeyCode::Enter);
+    assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None);
+    assert_eq!(sheet.step, Step::List);
+}
+
+/// In a read-only sheet a value is a fact: `enter` does nothing on it,
+/// while choices, toggles, links and actions keep their keys.
+#[test]
+fn a_read_only_sheet_never_edits_a_value() {
+    let mut sheet = every_kind().read_only();
+    sheet.set_focus("timeout");
+    assert_eq!(sheet.keymap().binding(Action::Edit), None);
+    assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
+    assert_eq!(sheet.step, Step::List);
+    sheet.set_focus("reload");
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Run("reload".into())
+    );
+}
+
+/// `loading` names what `enter` does on an action: `load`, still a run.
+#[test]
+fn a_loading_sheet_says_load() {
+    let mut sheet = every_kind().loading();
+    sheet.set_focus("reload");
+    assert_eq!(
+        sheet.keymap().binding(Action::Load).map(Binding::label),
+        Some("enter".to_string())
+    );
+    assert_eq!(sheet.keymap().binding(Action::Run), None);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Run("reload".into())
+    );
+}
+
+/// A secret's field starts empty and is never in the sheet's `Debug`.
+#[test]
+fn a_secret_field_is_redacted_from_debug() {
+    let mut sheet = Sheet::new(
+        "T",
+        Scope::Saved,
+        vec![
+            Row::value("key", "Key", None, Unset::Secret).secret(),
+            Row::value("name", "Name", Some("plain"), Unset::NotSet),
+        ],
+    );
+    press(&mut sheet, KeyCode::Enter);
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    type_text(&mut sheet, "hunter2");
+    let debug = format!("{sheet:?}");
+    assert!(!debug.contains("hunter2"), "{debug}");
+    assert!(debug.contains("<redacted>"), "{debug}");
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Save {
+            row: "key".into(),
+            value: "hunter2".into()
+        }
+    );
+    // A plain field is shown as it is.
+    press(&mut sheet, KeyCode::Enter);
+    assert!(format!("{sheet:?}").contains("plain"));
 }

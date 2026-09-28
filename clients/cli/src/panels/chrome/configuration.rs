@@ -8,10 +8,7 @@ use crate::keymap::Keymap;
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
 use super::PanelChrome;
-use crate::panels::{
-    BrowserPanel, CapabilitiesPanel, CapabilitySettingsPanel, McpPanel, ModelPanel, PanelAction,
-    SkillsPanel, TelemetryPanel,
-};
+use crate::panels::{BrowserPanel, McpPanel, ModelPanel, PanelAction, TelemetryPanel};
 
 impl PanelChrome for BrowserPanel {
     fn height(&self) -> u16 {
@@ -38,58 +35,6 @@ impl PanelChrome for BrowserPanel {
 
     fn paste(&mut self, s: &str) {
         BrowserPanel::paste(self, s);
-    }
-}
-
-impl PanelChrome for CapabilitiesPanel {
-    fn height(&self) -> u16 {
-        12
-    }
-
-    fn keymap(&self) -> Keymap {
-        CapabilitiesPanel::keymap(self)
-    }
-
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        CapabilitiesPanel::render(self, frame, area, cfg);
-    }
-
-    fn handle_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        CapabilitiesPanel::handle_key(self, key, cfg, global_cfg, writer)
-    }
-}
-
-impl PanelChrome for CapabilitySettingsPanel {
-    fn height(&self) -> u16 {
-        5
-    }
-
-    fn keymap(&self) -> Keymap {
-        CapabilitySettingsPanel::keymap(self)
-    }
-
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        CapabilitySettingsPanel::render(self, frame, area, cfg);
-    }
-
-    fn handle_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        CapabilitySettingsPanel::handle_key(self, key, cfg, global_cfg, writer)
-    }
-
-    fn paste(&mut self, s: &str) {
-        CapabilitySettingsPanel::paste(self, s);
     }
 }
 
@@ -146,30 +91,6 @@ impl PanelChrome for ModelPanel {
 
     fn paste(&mut self, s: &str) {
         ModelPanel::paste(self, s);
-    }
-}
-
-impl PanelChrome for SkillsPanel {
-    fn height(&self) -> u16 {
-        12
-    }
-
-    fn keymap(&self) -> Keymap {
-        SkillsPanel::keymap(self)
-    }
-
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        SkillsPanel::render(self, frame, area, cfg);
-    }
-
-    fn handle_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        SkillsPanel::handle_key(self, key, cfg, global_cfg, writer)
     }
 }
 

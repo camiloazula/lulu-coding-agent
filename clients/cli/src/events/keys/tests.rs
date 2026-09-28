@@ -1,15 +1,19 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::panels::{ActivePanel, HelpCommand, HelpPanel, McpPanel, ProfileSheet};
+use crate::panels::sheet::SheetOwner;
+use crate::panels::{ActivePanel, KeysSheet, McpPanel, ProfileSheet};
 
+/// The keys sheet with one command, focused on it.
 fn help_panel() -> ActivePanel {
-    ActivePanel::Help(HelpPanel::new(vec![HelpCommand {
+    let mut keys = KeysSheet::new(&[crate::slash::Cmd {
         name: "status".to_string(),
         desc: "Show status".to_string(),
         usage: String::new(),
         aliases: Vec::new(),
-    }]))
+    }]);
+    keys.sheet_mut().set_focus("/status");
+    ActivePanel::Keys(keys)
 }
 
 #[test]
@@ -57,7 +61,7 @@ fn approval_prompt_has_precedence_over_an_open_panel() {
         }
     ));
     assert!(app.turn.approval_prompt.is_none());
-    assert!(matches!(app.panel, ActivePanel::Help(_)));
+    assert!(matches!(app.panel, ActivePanel::Keys(_)));
 }
 
 #[test]
