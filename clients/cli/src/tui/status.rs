@@ -1,5 +1,9 @@
-//! Bottom status bar (mode + model + thinking level).
+//! The status line (design spec §9.3): the permission mode's dot and word,
+//! the model, the effort and the profile on the left, the context meter on
+//! the right. It is drawn on every frame, whatever else is open (§7).
 
+use agent::capabilities_core::budget::BudgetLadder;
+use capability_permission::Mode;
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -7,33 +11,45 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+use super::WidthTier;
 use crate::app::App;
-use crate::format::FACT_SEPARATOR;
 use crate::glyph::Glyph;
 use crate::theme::{theme, Token};
 
-/// Width of the context-utilisation meter, in cells.
+/// Width of the context meter, in cells.
 const CTX_BAR_CELLS: usize = 10;
 
-/// Context-utilisation indicator: a fixed-width meter of `▰` cells, the
-/// filled ones ramping from the `text` token (empty) to the `accent` (full)
-/// as the context window fills and the rest in `line`, then the
-/// percentage. Until the model reports a window, the compact status display
-/// uses the same readable `0%` fallback as an empty meter.
+/// Content starts two columns in and right-aligned meta ends two columns
+/// before the edge (§7).
+const GUTTER: &str = "  ";
+
+/// Between the status line's facts: spaced like key hints (§9.3).
+const SEPARATOR: &str = crate::format::HINT_SEPARATOR;
+
+/// The context meter: 10 `▰` cells, the used share filled in `accent` and
+/// the rest in `line`, then the percentage. The filled cells and the
+/// percentage turn `warn` once the context reaches the budget ladder's
+/// proactive threshold (80%), where Lulu starts shedding old tool output.
+/// Until the model reports a window the meter is empty and reads `0%`.
 fn context_usage_spans(app: &App) -> Vec<Span<'static>> {
     let frac = context_usage_fraction(app);
     let filled = ((frac * CTX_BAR_CELLS as f64).round() as usize).min(CTX_BAR_CELLS);
-    let color = theme().ramp(Token::Text, Token::Accent, frac);
+    let (fill, figure) = if context_near_full(app) {
+        (theme().warn, theme().warn)
+    } else {
+        (theme().accent, theme().muted)
+    };
     let cells = |n: usize| Glyph::Meter.as_str().repeat(n);
     vec![
-        Span::styled(cells(filled), Style::default().fg(color)),
+        Span::styled(cells(filled), Style::default().fg(fill)),
         Span::styled(
             cells(CTX_BAR_CELLS - filled),
             Style::default().fg(theme().line),
         ),
+        Span::raw("  "),
         Span::styled(
-            format!(" {}", context_percentage(app)),
-            Style::default().fg(theme().muted),
+            format!("{:>3}", context_percentage(app)),
+            Style::default().fg(figure),
         ),
     ]
 }
@@ -47,12 +63,17 @@ fn context_usage_fraction(app: &App) -> f64 {
     }
 }
 
+/// Whether the context has reached the ladder's proactive threshold. An
+/// unknown window never warns.
+fn context_near_full(app: &App) -> bool {
+    let window = app.turn.context_window_tokens;
+    window > 0 && app.turn.context_used_tokens >= BudgetLadder::new(window).proactive
+}
+
+/// The used share in whole percent, rounded down so the figure never reads
+/// as the warning threshold before the meter turns `warn`.
 fn context_percentage(app: &App) -> String {
-    if app.turn.context_window_tokens == 0 {
-        "0%".to_string()
-    } else {
-        format!("{:.0}%", context_usage_fraction(app) * 100.0)
-    }
+    format!("{}%", (context_usage_fraction(app) * 100.0).floor() as u32)
 }
 
 /// The current session's permission mode, as the agent last confirmed it
@@ -65,18 +86,41 @@ pub(crate) fn status_thinking_level_label(app: &App) -> String {
     app.thinking_level()
 }
 
-/// What the model slot shows. No model configured is a real state (fresh
+/// What the model slot shows: the model's id, as the mockups show it (the
+/// provider is in `/model`). No model configured is a real state (fresh
 /// install, or the config's `model:` key removed) — say `not set` instead of
 /// rendering an empty slot that looks like a glitch. `/model` fills it.
 pub(crate) fn status_model_label(app: &App) -> String {
-    app.model_label()
+    app.settings.model.as_ref().map_or_else(
+        || crate::format::Unset::NotSet.render(),
+        |model| model.id.clone(),
+    )
+}
+
+/// The model's short name for the narrowest status line (§7): the last
+/// path component of its id, up to the first `-` or `:`
+/// (`nemotron-3.5-lightning` is `nemotron`).
+fn short_model_name(id: &str) -> &str {
+    let name = id.rsplit('/').next().unwrap_or(id);
+    name.split(['-', ':'])
+        .find(|part| !part.is_empty())
+        .unwrap_or(name)
+}
+
+/// The colour of the mode's dot: `ok` for default, `info` for auto, `warn`
+/// for bypass (§9.3).
+const fn mode_token(mode: Mode) -> Token {
+    match mode {
+        Mode::Default => Token::Ok,
+        Mode::Auto => Token::Info,
+        Mode::Bypass => Token::Warn,
+    }
 }
 
 pub(crate) fn render_status_bar(
     app: &App,
     frame: &mut crate::runtime::terminal::Frame,
     status_area: Rect,
-    _width: usize,
 ) {
     let ctrl_c_armed = app
         .turn
@@ -97,11 +141,17 @@ pub(crate) fn render_status_bar(
     frame.render_widget(Paragraph::new(right), right_area);
 }
 
+/// The two halves of the status line at `width`: the facts on the left, the
+/// meter (ending two columns before the edge) on the right, at least one
+/// cell apart.
 fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>, Line<'static>) {
-    let mode_label = status_permission_mode_label(app);
-    let left_full = if ctrl_c_armed {
+    let mut meter = context_usage_spans(app);
+    meter.push(Span::raw(GUTTER));
+    let right = Line::from(meter);
+    let left_budget = width.saturating_sub(crate::ui_text::line_width(&right) + 1);
+    let left = if ctrl_c_armed {
         Line::from(vec![
-            Span::raw("  "),
+            Span::raw(GUTTER),
             Span::styled(
                 "press ctrl+c again to exit",
                 Style::default()
@@ -110,122 +160,63 @@ fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>
             ),
         ])
     } else {
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled("⏵⏵ ", Style::default().fg(theme().accent)),
-            Span::styled(
-                mode_label,
-                Style::default()
-                    .fg(theme().accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(" (shift+tab to cycle)", Style::default().fg(theme().hint)),
-        ])
+        facts_line(app, WidthTier::of(width), left_budget)
     };
-    let left_compact = if ctrl_c_armed {
-        left_full.clone()
-    } else {
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled("⏵⏵ ", Style::default().fg(theme().accent)),
-            Span::styled(
-                mode_label,
-                Style::default()
-                    .fg(theme().accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ])
-    };
-
-    let preferred_left = if width >= 100 {
-        left_full
-    } else {
-        left_compact
-    };
-    let minimum_right: usize = if width >= 56 { 18 } else { 6 };
-    let left_budget = width.saturating_sub(minimum_right.saturating_add(1));
-    let left = crate::ui_text::fit_line_to_width(preferred_left, left_budget);
-    let right_budget = width
-        .saturating_sub(crate::ui_text::line_width(&left))
-        .saturating_sub(1);
-    let right = if width >= 100 {
-        full_status_right(app, right_budget)
-    } else if width >= 56 {
-        compact_status_right(app, right_budget, true)
-    } else {
-        compact_status_right(app, right_budget, false)
-    };
-    (left, right)
+    let left = crate::ui_text::fit_line_to_width(left, left_budget);
+    let right_budget = width.saturating_sub(crate::ui_text::line_width(&left) + 1);
+    (left, crate::ui_text::fit_line_to_width(right, right_budget))
 }
 
-fn model_style(app: &App) -> Style {
-    if app.settings.model.is_none() {
-        Style::default().fg(theme().hint)
-    } else {
-        Style::default().fg(theme().muted)
-    }
-}
-
-fn full_status_right(app: &App, width: usize) -> Line<'static> {
-    let thinking = status_thinking_level_label(app);
-    let sep = crate::ui_text::display_width(FACT_SEPARATOR);
-    let fixed_width = crate::ui_text::display_width("model ")
-        + sep
-        + crate::ui_text::display_width("effort ")
-        + crate::ui_text::display_width(&thinking)
-        + sep
-        + CTX_BAR_CELLS
-        + crate::ui_text::display_width(&format!(" {}", context_percentage(app)))
-        + 2;
-    if fixed_width >= width {
-        return compact_status_right(app, width, true);
-    }
-    let model = crate::ui_text::truncate_to_width(&status_model_label(app), width - fixed_width);
-
-    let mut right_spans = vec![
-        Span::styled("model ", Style::default().fg(theme().text)),
-        Span::styled(model, model_style(app)),
-        Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
-        Span::styled("effort ", Style::default().fg(theme().text)),
-        Span::styled(thinking, Style::default().fg(theme().muted)),
-        Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
+/// `● mode  ·  model  ·  effort level  ·  profile name`, as much as the
+/// tier keeps: compact drops the profile, minimal keeps the mode and the
+/// model's short name. The model gives up cells first when `budget` is
+/// short.
+fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
+    let muted = Style::default().fg(theme().muted);
+    let hint = Style::default().fg(theme().hint);
+    let mode = app.permission_mode();
+    let dot = Style::default().fg(theme().get(mode_token(mode)));
+    let word = if mode == Mode::Bypass { dot } else { muted };
+    let mut spans = vec![
+        Span::raw(GUTTER),
+        Span::styled(Glyph::Chosen.as_str(), dot),
+        Span::styled(format!(" {}", status_permission_mode_label(app)), word),
     ];
-    right_spans.extend(context_usage_spans(app));
-    right_spans.push(Span::raw("  "));
-    crate::ui_text::fit_line_to_width(Line::from(right_spans), width)
-}
 
-fn compact_status_right(app: &App, width: usize, include_thinking: bool) -> Line<'static> {
-    let thinking = status_thinking_level_label(app);
-    let percentage = context_percentage(app);
-    // Compact: the values alone, `gpt · high · 42%`.
-    let sep = crate::ui_text::display_width(FACT_SEPARATOR);
-    let fixed_width = if include_thinking {
-        sep + crate::ui_text::display_width(&thinking)
-            + sep
-            + crate::ui_text::display_width(&percentage)
-            + 2
-    } else {
-        sep + crate::ui_text::display_width(&percentage) + 2
+    let mut tail = Vec::new();
+    if tier != WidthTier::Minimal {
+        tail.push(format!("effort {}", status_thinking_level_label(app)));
+    }
+    if tier == WidthTier::Full {
+        tail.push(format!("profile {}", app.profile().as_str()));
+    }
+
+    let (model, model_style) = match &app.settings.model {
+        Some(model) if tier == WidthTier::Minimal => {
+            (short_model_name(&model.id).to_string(), muted)
+        }
+        Some(_) => (status_model_label(app), muted),
+        None => (status_model_label(app), hint),
     };
-    let model_budget = width.saturating_sub(fixed_width);
-    let model = crate::ui_text::truncate_to_width(&status_model_label(app), model_budget);
-    let mut spans = Vec::new();
-    if !model.is_empty() {
-        spans.push(Span::styled(model, model_style(app)));
+    let separator = crate::ui_text::display_width(SEPARATOR);
+    let fixed = crate::ui_text::line_width(&Line::from(spans.clone()))
+        + separator
+        + tail
+            .iter()
+            .map(|fact| separator + crate::ui_text::display_width(fact))
+            .sum::<usize>();
+    let model = crate::ui_text::truncate_to_width(&model, budget.saturating_sub(fixed));
+
+    for (fact, style) in
+        std::iter::once((model, model_style)).chain(tail.into_iter().map(|f| (f, muted)))
+    {
+        if fact.is_empty() {
+            continue;
+        }
+        spans.push(Span::styled(SEPARATOR, hint));
+        spans.push(Span::styled(fact, style));
     }
-    if include_thinking {
-        spans.extend([
-            Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
-            Span::styled(thinking, Style::default().fg(theme().muted)),
-        ]);
-    }
-    spans.extend([
-        Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
-        Span::styled(percentage, Style::default().fg(theme().muted)),
-        Span::raw("  "),
-    ]);
-    crate::ui_text::fit_line_to_width(Line::from(spans), width)
+    Line::from(spans)
 }
 
 #[cfg(test)]
@@ -242,13 +233,29 @@ mod tests {
         )
     }
 
+    fn text(line: &Line<'static>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>()
+    }
+
     #[test]
     fn status_model_label_names_the_unset_state() {
         let app = test_app(None);
         assert_eq!(status_model_label(&app), "not set");
         assert_eq!(status_thinking_level_label(&app), "not set");
         let app = test_app(Some("openai:gpt".parse().unwrap()));
-        assert_eq!(status_model_label(&app), "openai:gpt");
+        assert_eq!(status_model_label(&app), "gpt");
+    }
+
+    #[test]
+    fn the_short_model_name_is_the_ids_first_word() {
+        assert_eq!(short_model_name("nemotron-3.5-lightning"), "nemotron");
+        assert_eq!(short_model_name("mlx-community/Qwen3-30B"), "Qwen3");
+        assert_eq!(short_model_name("llama3:8b"), "llama3");
+        assert_eq!(short_model_name("o3"), "o3");
+        assert_eq!(short_model_name("-odd"), "odd");
     }
 
     #[test]
@@ -257,50 +264,67 @@ mod tests {
         app.turn.context_used_tokens = 42;
         app.turn.context_window_tokens = 100;
         let spans = context_usage_spans(&app);
-        // filled bar + empty track + percentage.
-        assert_eq!(spans.len(), 3);
+        // filled bar + empty track + gap + percentage.
+        assert_eq!(spans.len(), 4);
         let filled = spans[0].content.chars().count();
         let empty = spans[1].content.chars().count();
         assert_eq!(filled + empty, CTX_BAR_CELLS, "the bar is always 10 cells");
         assert_eq!(filled, 4, "42% of 10 cells rounds to 4 filled");
         assert!(spans[0].content.chars().all(|c| c == '▰'));
         assert!(spans[1].content.chars().all(|c| c == '▰'));
-        assert_eq!(spans[2].content, " 42%");
+        assert_eq!(spans[2].content, "  ");
+        assert_eq!(spans[3].content, "42%");
+        app.turn.context_used_tokens = 47;
+        assert_eq!(
+            context_usage_spans(&app)[0].content.chars().count(),
+            5,
+            "47% rounds to 5 cells, as the mockups draw it"
+        );
     }
 
+    /// The used share in `accent`, the rest in `line`; at 80% the filled
+    /// cells and the figure turn `warn`, in dark and light.
     #[test]
-    fn context_meter_warms_from_text_to_accent_in_the_theme() {
-        use crate::theme::{with_theme, Depth, Mode, Theme};
+    fn context_meter_is_accent_and_turns_warn_at_80_percent() {
+        use crate::theme::{with_theme, Depth, Mode as ThemeMode, Theme};
         use agent::config::DiffPalette;
         let mut app = test_app(Some("openai:gpt".parse().unwrap()));
-        app.turn.context_window_tokens = 100;
+        app.turn.context_window_tokens = 1_000;
         for theme in [
             Theme::default(),
-            Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+            Theme::new(ThemeMode::Light, Depth::TrueColor, DiffPalette::Standard),
         ] {
             with_theme(theme, || {
-                app.turn.context_used_tokens = 100;
+                app.turn.context_used_tokens = 799;
+                let below = context_usage_spans(&app);
+                assert_eq!(below[0].style.fg, Some(theme.accent));
+                assert_eq!(below[1].style.fg, Some(theme.line));
+                assert_eq!(below[3].style.fg, Some(theme.muted));
+                assert_eq!(below[3].content, "79%", "rounded down");
+                app.turn.context_used_tokens = 800;
+                let at = context_usage_spans(&app);
+                assert_eq!(at[0].style.fg, Some(theme.warn));
+                assert_eq!(at[1].style.fg, Some(theme.line));
+                assert_eq!(at[3].style.fg, Some(theme.warn));
+                assert_eq!(at[3].content, "80%");
+                app.turn.context_used_tokens = 1_000;
                 let full = context_usage_spans(&app);
-                assert_eq!(full[0].style.fg, Some(theme.accent));
-                assert_eq!(full[1].style.fg, Some(theme.line));
-                assert_eq!(full[2].style.fg, Some(theme.muted));
-                app.turn.context_used_tokens = 10;
-                let low = context_usage_spans(&app);
-                assert_eq!(
-                    low[0].style.fg,
-                    Some(theme.ramp(Token::Text, Token::Accent, 0.1))
-                );
+                assert_eq!(full[0].content.chars().count(), CTX_BAR_CELLS);
+                assert_eq!(full[0].style.fg, Some(theme.warn));
+                assert_eq!(full[3].content, "100%");
             });
         }
     }
 
     #[test]
     fn context_meter_defaults_an_unknown_window_to_zero() {
-        let app = test_app(Some("openai:gpt".parse().unwrap()));
+        let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+        app.turn.context_used_tokens = 5_000;
         let spans = context_usage_spans(&app);
         assert_eq!(spans[0].content.chars().count(), 0, "no cells filled");
         assert_eq!(spans[1].content.chars().count(), CTX_BAR_CELLS);
-        assert_eq!(spans[2].content, " 0%");
+        assert_eq!(spans[3].content, " 0%", "padded like two digits");
+        assert_eq!(spans[3].style.fg, Some(theme().muted), "never warns");
     }
 
     /// The mode shown is the current session's, from the agent's
@@ -353,25 +377,54 @@ mod tests {
         assert_eq!(status_thinking_level_label(&app), "medium");
     }
 
-    /// Labels without colons, facts apart with ` · `: `model gpt · effort
-    /// high` wide, the values alone when compact.
+    /// Labels without colons, facts apart with `  ·  `; each tier keeps
+    /// what §7 says: full at 100 columns and up, compact drops the profile,
+    /// minimal keeps the mode and the model's short name.
     #[test]
-    fn the_status_line_names_its_facts_without_colons() {
-        let app = test_app(Some("openai:gpt".parse().unwrap()));
-        let text = |line: Line<'static>| {
-            line.spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect::<String>()
-        };
+    fn each_width_tier_keeps_its_facts() {
+        let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
         let effort = status_thinking_level_label(&app);
-        let (_, wide) = status_content(&app, 120, false);
-        assert!(
-            text(wide).starts_with(&format!("model openai:gpt · effort {effort} · ")),
-            "wide"
+        let left = |width| text(&status_content(&app, width, false).0);
+        assert_eq!(
+            left(100),
+            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}  ·  profile agents")
         );
-        let (_, compact) = status_content(&app, 80, false);
-        assert_eq!(text(compact), format!("openai:gpt · {effort} · 0%  "));
+        assert_eq!(
+            left(99),
+            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}")
+        );
+        assert_eq!(
+            left(60),
+            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}")
+        );
+        assert_eq!(left(59), "  ● default  ·  gpt");
+        for width in [120, 80, 50] {
+            assert_eq!(
+                text(&status_content(&app, width, false).1),
+                "▰▰▰▰▰▰▰▰▰▰   0%  ",
+                "the meter at {width}"
+            );
+        }
+    }
+
+    /// The dot is `ok` for default, `info` for auto and `warn` for bypass;
+    /// only bypass colours the word too.
+    #[test]
+    fn the_mode_dot_takes_the_modes_colour() {
+        let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+        app.session_id = Some("s-1".to_string());
+        for (mode, dot, word) in [
+            ("default", theme().ok, theme().muted),
+            ("auto", theme().info, theme().muted),
+            ("bypass", theme().warn, theme().warn),
+        ] {
+            app.session_setting_changed("s-1", "mode", mode);
+            let (left, _) = status_content(&app, 120, false);
+            assert_eq!(left.spans[1].content, "●");
+            assert_eq!(left.spans[1].style.fg, Some(dot), "{mode}");
+            assert_eq!(left.spans[2].content, format!(" {mode}"));
+            assert_eq!(left.spans[2].style.fg, Some(word), "{mode}");
+        }
     }
 
     #[test]
@@ -380,18 +433,10 @@ mod tests {
             "openai:本地模型-with-a-very-long-name".parse().unwrap(),
         ));
 
-        for width in [40, 80, 120] {
+        for width in [40, 50, 80, 120] {
             let (left, right) = status_content(&app, width, false);
-            let left_text = left
-                .spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect::<String>();
-            let right_text = right
-                .spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect::<String>();
+            let left_text = text(&left);
+            let right_text = text(&right);
             assert!(
                 left_text.contains("default"),
                 "mode remains visible at {width}"

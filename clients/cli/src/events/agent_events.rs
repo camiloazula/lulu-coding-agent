@@ -121,16 +121,12 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             }
         }
 
-        // Mid-stream cumulative token counts. We just stash them on
-        // App; the Working bar reads them each frame to render the
-        // same `Xs - ↑in ↓out tokens` shape as the end-of-turn stats
-        // line. Providers that don't ship incremental usage simply
-        // skip this and the counts stay 0 until `Done`.
-        AgentEvent::UsageUpdate {
-            input_tokens,
-            output_tokens,
-        } => {
-            app.turn.stream_in_tokens = input_tokens;
+        // Mid-stream cumulative token counts. The live line shows what the
+        // model has written (`14s · 3.1k tokens`); what it reads is the
+        // status line's meter, from `ContextUsage`. Providers that don't
+        // ship incremental usage simply skip this and the count stays 0
+        // until `Done`.
+        AgentEvent::UsageUpdate { output_tokens, .. } => {
             app.turn.stream_out_tokens = output_tokens;
         }
 

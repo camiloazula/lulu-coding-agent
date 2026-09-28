@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use agent::config::DiffPalette;
-use ratatui::style::Color;
 
 use super::palette::{swatch, Swatch};
 use super::{theme, with_theme, Depth, Mode, Theme, Token};
@@ -125,24 +124,4 @@ fn a_test_can_draw_with_another_theme_and_gets_the_default_back() {
     let inside = with_theme(light, theme);
     assert_eq!(inside, light);
     assert_eq!(theme(), Theme::default());
-}
-
-#[test]
-fn the_ramp_blends_in_24_bit_and_steps_otherwise() {
-    let dark = Theme::default();
-    assert_eq!(dark.ramp(Token::Text, Token::Accent, 0.0), dark.text);
-    assert_eq!(dark.ramp(Token::Text, Token::Accent, 1.0), dark.accent);
-    assert_eq!(dark.ramp(Token::Text, Token::Accent, 7.0), dark.accent);
-    // Halfway from #E8E6E1 to #FF7033.
-    assert_eq!(
-        dark.ramp(Token::Text, Token::Accent, 0.5),
-        Color::Rgb(0xF4, 0xAB, 0x8A)
-    );
-    let indexed = Theme::new(Mode::Dark, Depth::Ansi256, DiffPalette::Standard);
-    assert_eq!(
-        indexed.ramp(Token::Text, Token::Accent, 0.1),
-        indexed.accent
-    );
-    let none = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
-    assert_eq!(none.ramp(Token::Text, Token::Accent, 0.1), Color::Reset);
 }

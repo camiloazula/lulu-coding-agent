@@ -167,7 +167,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }),
         Box::new(|frame, area| {
             let row = Rect::new(area.x, area.y, area.width, 1);
-            crate::tui::status::render_status_bar(&app, frame, row, area.width as usize);
+            crate::tui::status::render_status_bar(&app, frame, row);
         }),
     ];
     with_theme(theme, || {
@@ -388,6 +388,11 @@ fn live_app() -> crate::app::App {
 
 /// The live area of `app` at `width`, sized as the run loop sizes it.
 fn draw_live_area(app: &mut crate::app::App, width: u16) -> Vec<String> {
+    rows(&live_area_buffer(app, width))
+}
+
+/// The live area's buffer, `width` wide and as tall as the run loop sizes it.
+fn live_area_buffer(app: &mut crate::app::App, width: u16) -> Buffer {
     let active = crate::tui::active::active_lines(app, width as usize).len();
     let height = crate::tui::compute_chrome(
         app,
@@ -395,7 +400,9 @@ fn draw_live_area(app: &mut crate::app::App, width: u16) -> Vec<String> {
         u16::try_from(active).unwrap_or(u16::MAX),
     )
     .total;
-    draw_sized(width, height, |frame, _| crate::tui::render(app, frame))
+    let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
+    crate::tui::render(app, &mut Frame::for_test(&mut buffer));
+    buffer
 }
 
 fn line_text(line: &ratatui::text::Line<'_>) -> String {
@@ -496,7 +503,199 @@ fn the_approval_row_and_the_live_line_show_what_esc_does() {
         app.turn.approval_prompt = None;
         let rows = draw_live_area(&mut app, width);
         let working = rows.iter().find(|row| row.contains("Working")).unwrap();
-        assert!(working.ends_with("· esc stop)"), "{width}: {working}");
+        assert!(working.ends_with("· esc stop"), "{width}: {working}");
         assert!(!rows.iter().any(|row| row.contains("allow")), "{rows:#?}");
+    }
+}
+
+// ── the status line and the live line (design spec §9.3, §7) ──
+
+/// A session on a named model with 42% of its context used.
+fn status_app() -> crate::app::App {
+    let mut app = crate::app::App::new(
+        Some("openai:nemotron-3.5-lightning".parse().unwrap()),
+        std::sync::Arc::new(Config::default()),
+        std::sync::Arc::new(Config::default()),
+        None,
+        Vec::new(),
+    );
+    app.turn.context_window_tokens = 100_000;
+    app.turn.context_used_tokens = 42_000;
+    app
+}
+
+/// Row `y` of `buffer` as text, trailing blanks dropped.
+fn row_at(buffer: &Buffer, y: u16) -> String {
+    (0..buffer.area.width)
+        .map(|x| buffer[(x, y)].symbol().to_string())
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+fn last_row(buffer: &Buffer) -> String {
+    row_at(buffer, buffer.area.height - 1)
+}
+
+/// The foreground of the first cell on the last row that shows `symbol`.
+fn status_fg(buffer: &Buffer, symbol: &str) -> Option<Color> {
+    let y = buffer.area.height - 1;
+    (0..buffer.area.width)
+        .map(|x| &buffer[(x, y)])
+        .find(|cell| cell.symbol() == symbol)
+        .and_then(|cell| cell.style().fg)
+}
+
+/// At 120, 80 and 50 columns the status line is the live area's last row:
+/// the facts its tier keeps on the left, the meter ending two columns
+/// before the edge on the right.
+#[test]
+fn the_status_line_draws_each_width_tier() {
+    let mut app = status_app();
+    let effort = app.thinking_level();
+    let meter = "▰▰▰▰▰▰▰▰▰▰  42%";
+    for (width, facts) in [
+        (
+            120,
+            format!(
+                "  ● default  ·  nemotron-3.5-lightning  ·  effort {effort}  ·  profile agents"
+            ),
+        ),
+        (
+            80,
+            format!("  ● default  ·  nemotron-3.5-lightning  ·  effort {effort}"),
+        ),
+        (50, "  ● default  ·  nemotron".to_string()),
+    ] {
+        let status = last_row(&live_area_buffer(&mut app, width));
+        let gap = usize::from(width) - 2 - facts.chars().count() - meter.chars().count();
+        assert_eq!(
+            status,
+            format!("{facts}{}{meter}", " ".repeat(gap)),
+            "at {width}"
+        );
+    }
+}
+
+/// With a sheet, the palette, the file picker or a question open, the
+/// status line is still the last row, under whatever is open.
+#[test]
+fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
+    type Open = fn(&mut crate::app::App);
+    let openings: [(&str, &str, Open); 4] = [
+        ("sheet", "esc/← close", |app| {
+            app.panel = super::ActivePanel::Permissions(super::PermissionsPanel::new("default"));
+        }),
+        ("palette", "/model", |app| {
+            app.composer.input_buf = "/mo".to_string();
+            app.composer.cursor_pos = 3;
+        }),
+        ("picker", "esc close", |app| {
+            app.composer.fp_entries = vec![crate::file_picker::FileEntry {
+                rel_path: "src/main.rs".to_string(),
+                name: "src/main.rs".to_string(),
+                is_dir: false,
+            }];
+        }),
+        ("question", "esc deny", |app| {
+            app.start_stream();
+            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+                approval_id: 1,
+                tool_name: "bash".to_string(),
+                args: serde_json::json!({ "command": "cargo test" }),
+            });
+        }),
+    ];
+    for (what, shows, open) in openings {
+        for width in [120, 80, 50] {
+            let mut app = status_app();
+            open(&mut app);
+            let buffer = live_area_buffer(&mut app, width);
+            let text = rows(&buffer).join("\n");
+            assert!(text.contains(shows), "{what} at {width}: {text}");
+            let status = last_row(&buffer);
+            assert!(
+                status.starts_with("  ● default  ·  nemotron") && status.ends_with("42%"),
+                "{what} at {width}: {text}"
+            );
+            if what == "sheet" {
+                let above = row_at(&buffer, buffer.area.height - 2);
+                assert!(above.ends_with(shows), "{what} at {width}: {text}");
+            }
+        }
+    }
+}
+
+/// On a terminal too short for the chrome, the open sheet gives up rows so
+/// the input and the status line stay on screen.
+#[test]
+fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
+    let mut app = status_app();
+    app.panel = super::ActivePanel::Permissions(super::PermissionsPanel::new("default"));
+    let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
+    assert!(
+        rows.last()
+            .is_some_and(|row| row.starts_with("  ● default")),
+        "{rows:#?}"
+    );
+    assert!(rows.iter().any(|row| row.starts_with('❯')), "{rows:#?}");
+}
+
+/// The dot takes the mode's colour (`ok`, `info`, `warn`), bypass colours
+/// its word `warn` too, and the meter turns `warn` at 80%: in dark and light.
+#[test]
+fn bypass_and_a_full_context_show_warn() {
+    for theme in [
+        Theme::default(),
+        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+    ] {
+        with_theme(theme, || {
+            let mut app = status_app();
+            app.session_id = Some("s-1".to_string());
+            for (mode, dot, word) in [
+                ("default", theme.ok, theme.muted),
+                ("auto", theme.info, theme.muted),
+                ("bypass", theme.warn, theme.warn),
+            ] {
+                app.session_setting_changed("s-1", "mode", mode);
+                let buffer = live_area_buffer(&mut app, 120);
+                assert!(last_row(&buffer).starts_with(&format!("  ● {mode}")));
+                assert_eq!(status_fg(&buffer, "●"), Some(dot), "{mode}");
+                assert_eq!(status_fg(&buffer, &mode[..1]), Some(word), "{mode}");
+            }
+            let buffer = live_area_buffer(&mut app, 120);
+            assert_eq!(status_fg(&buffer, "▰"), Some(theme.accent));
+            app.turn.context_used_tokens = 80_000;
+            let buffer = live_area_buffer(&mut app, 120);
+            assert!(last_row(&buffer).ends_with("▰▰▰▰▰▰▰▰▰▰  80%"));
+            assert_eq!(status_fg(&buffer, "▰"), Some(theme.warn));
+        });
+    }
+}
+
+/// While a turn runs, the live line sits above the input:
+/// `⠋ Working  0s · 3.1k tokens · esc stop`, the activity in `accent`.
+#[test]
+fn the_live_line_shows_time_tokens_and_the_stop_key() {
+    let mut app = status_app();
+    app.start_stream();
+    app.turn.stream_out_tokens = 3_150;
+    for width in [120, 80, 50] {
+        let buffer = live_area_buffer(&mut app, width);
+        let y = (0..buffer.area.height)
+            .find(|y| row_at(&buffer, *y).contains("Working"))
+            .unwrap_or_else(|| panic!("{:#?}", rows(&buffer)));
+        let live = row_at(&buffer, y);
+        assert!(live.contains(" Working  "), "{width}: {live}");
+        assert!(
+            live.ends_with("s · 3.1k tokens · esc stop"),
+            "{width}: {live}"
+        );
+        let label = (0..width)
+            .map(|x| &buffer[(x, y)])
+            .find(|cell| cell.symbol() == "W")
+            .unwrap();
+        assert_eq!(label.style().fg, Some(crate::theme::theme().accent));
+        assert!(last_row(&buffer).starts_with("  ● default"));
     }
 }

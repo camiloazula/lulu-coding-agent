@@ -114,20 +114,6 @@ impl Theme {
     pub(crate) fn new(mode: Mode, depth: Depth, diffs: DiffPalette) -> Self {
         Self::from_fn(|token| palette::swatch(mode, diffs, token).resolve(depth))
     }
-
-    /// A colour `t` of the way from `from` to `to` (`t` in 0..=1), for
-    /// gauges that warm up as they fill. Blending needs 24-bit colour; at
-    /// any other depth the gauge is drawn in `to`.
-    pub(crate) fn ramp(&self, from: Token, to: Token, t: f64) -> Color {
-        let t = t.clamp(0.0, 1.0);
-        let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8;
-        match (self.get(from), self.get(to)) {
-            (Color::Rgb(fr, fg, fb), Color::Rgb(tr, tg, tb)) => {
-                Color::Rgb(mix(fr, tr), mix(fg, tg), mix(fb, tb))
-            }
-            (_, to) => to,
-        }
-    }
 }
 
 impl Default for Theme {
