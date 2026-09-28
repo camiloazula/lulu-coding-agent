@@ -1,6 +1,6 @@
-//! Top-level inline-viewport composition: layout chunks, panel takeover,
-//! active region, working bar, input borders + line, file picker overlay,
-//! status bar.
+//! Top-level inline-viewport composition (design spec §7): layout chunks,
+//! active region, the live line, input borders + line, the open panel,
+//! palette or file picker, and the status line under all of them.
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
@@ -36,12 +36,36 @@ const INPUT_MAX_ROWS: u16 = 8;
 /// conversation off-screen.
 const QUEUE_MAX_VISIBLE: usize = 5;
 
+/// The width tiers of spec §7: what a row keeps as the terminal narrows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WidthTier {
+    /// 100 columns or more: everything.
+    Full,
+    /// 60 to 99 columns: the status line drops the profile.
+    Compact,
+    /// Under 60 columns: the status line keeps the mode, the model's short
+    /// name and the meter.
+    Minimal,
+}
+
+impl WidthTier {
+    pub(crate) const fn of(width: usize) -> Self {
+        if width >= 100 {
+            WidthTier::Full
+        } else if width >= 60 {
+            WidthTier::Compact
+        } else {
+            WidthTier::Minimal
+        }
+    }
+}
+
 /// The ordered chrome sections of a frame, top to bottom. This is the single
 /// source of truth for the layout: `ChromeLayout` records one `(Section,
 /// height)` entry per *present* (non-zero) section in this exact order, and
 /// `total`, the `Constraint::Length` vec, and the area back-mapping are all
 /// derived from that one list — no parallel encodings to keep in sync.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Section {
     /// Separator row above the active region (in-flight block kind differs
     /// from the last scrollback row's kind). 1 row when present.
@@ -52,7 +76,7 @@ pub(crate) enum Section {
     /// One deduplicated blank row between live conversation content and the
     /// Working indicator.
     WorkingSep,
-    /// Streaming "Working" spinner row.
+    /// The live line: `⠋ Working  14s · 3.1k tokens · esc stop`.
     Working,
     /// One blank row between Working and the next lower rendered item. Omitted
     /// when Approval already supplies its leading separator.
@@ -76,8 +100,15 @@ pub(crate) enum Section {
     Panel,
     /// File-picker dropdown.
     FilePicker,
-    /// Status bar (only when no dropdown owns the footer).
+    /// The status line: always the last row, whatever is open above it.
     Status,
+}
+
+impl Section {
+    /// The sections that give up rows, in order, once the live block has
+    /// given up all of its own and the chrome is still taller than the
+    /// screen. The input and the status line never do.
+    const SHRINKS: [Section; 3] = [Section::Panel, Section::Palette, Section::FilePicker];
 }
 
 /// Computed chrome layout for one frame. `events::resize_viewport` calls this
@@ -97,11 +128,46 @@ pub(crate) struct ChromeLayout {
 impl ChromeLayout {
     /// The recorded (minimum) height of a section, or 0 when it is absent
     /// this frame.
+    #[cfg(test)]
     fn height_of(&self, section: Section) -> u16 {
         self.sections
             .iter()
             .find(|(s, _)| *s == section)
             .map_or(0, |(_, h)| *h)
+    }
+
+    /// Each present section's height within `rows` of screen, in order. The
+    /// live block takes what the rest leaves, so it gives up rows first;
+    /// when that is not enough, the open panel, palette and file picker
+    /// ([`Section::SHRINKS`]) give up theirs, so the input and the status
+    /// line stay on screen.
+    fn heights_within(&self, rows: u16) -> Vec<u16> {
+        let rest: u16 = self
+            .sections
+            .iter()
+            .filter(|(section, _)| *section != Section::Active)
+            .map(|(_, h)| *h)
+            .sum();
+        let mut heights: Vec<u16> = self
+            .sections
+            .iter()
+            .map(|(section, h)| {
+                if *section == Section::Active {
+                    rows.saturating_sub(rest)
+                } else {
+                    *h
+                }
+            })
+            .collect();
+        let mut over = rest.saturating_sub(rows);
+        for shrink in Section::SHRINKS {
+            if let Some(i) = self.sections.iter().position(|(s, _)| *s == shrink) {
+                let cut = over.min(heights[i]);
+                heights[i] -= cut;
+                over -= cut;
+            }
+        }
+        heights
     }
 }
 
@@ -193,13 +259,9 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     );
     let palette_h = palette_height(app);
     let panel_h = app.panel.height();
-    // Status bar takes over the bottom row WHEN no dropdown is open. When
-    // a palette / panel / file-picker is showing, the dropdown occupies
-    // the footer slot the status bar would otherwise own — the dropdown
-    // replaces the status bar at the bottom rather than stacking on top
-    // of it. When the dropdown closes the status bar comes back.
-    let dropdown_open = palette_h > 0 || panel_h > 0 || fp_h > 0;
-    let status_h: u16 = u16::from(!dropdown_open);
+    // The status line is always the bottom row (§7): an open palette, panel
+    // or file picker stacks above it, never in its place.
+    let status_h: u16 = 1;
 
     // The ordered section list — the single source of truth. Listed in
     // top-to-bottom order; zero-height sections are skipped so the list
@@ -210,7 +272,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     //
     //   active_sep + active + working_sep + working + working_tail_sep
     //   + approval + queue + input_margin + sep + input + sep + palette + panel
-    //   + filepicker + status?
+    //   + filepicker + status
     let candidates = [
         (Section::ActiveSep, active_sep),
         (Section::Active, active_rows),
@@ -255,30 +317,20 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     // Chrome layout: active region above; dim rule above the input (its
     // top border); the input row; dim rule immediately below the input
-    // (its bottom border — always pinned to the input); then either a
-    // dropdown (palette/panel/file picker) when open, or the status bar
-    // when idle. When a dropdown opens, the chrome grows DOWNWARD: input
-    // and both its borders stay put, the dropdown extends below.
+    // (its bottom border — always pinned to the input); then the open
+    // dropdown (palette/panel/file picker), if any; then the status line,
+    // always. When a dropdown opens, the chrome grows DOWNWARD: input and
+    // both its borders stay put, the dropdown extends below.
     //
     // Both the constraint vec and the back-mapping are derived from the one
     // ordered `layout.sections` list, so a section can never be reserved a
     // row in the layout but missed when fetching its area (or vice-versa).
-    // `Active` gives up rows first if the complete chrome is taller than the
-    // screen; every other section takes its recorded length.
-    let active_min = layout.height_of(Section::Active);
-    let chrome = layout.total.saturating_sub(active_min);
-    let content_height = area.height.saturating_sub(chrome);
-
+    // If the complete chrome is taller than the screen, `Active` gives up
+    // rows first, then the dropdowns (`ChromeLayout::heights_within`).
     let constraints: Vec<Constraint> = layout
-        .sections
-        .iter()
-        .map(|(section, h)| {
-            Constraint::Length(if *section == Section::Active {
-                content_height
-            } else {
-                *h
-            })
-        })
+        .heights_within(area.height)
+        .into_iter()
+        .map(Constraint::Length)
         .collect();
 
     let chunks = Layout::default()
@@ -318,7 +370,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ── active content (conversation stays visible even when a panel is open) ──
     render_active(frame, active_area, live_lines);
 
-    // ── Working bar (above the input's top border) ────────────────────────────
+    // ── the live line (above the input's top border) ─────────────────────────
     // The section is exactly one row; it owns no vertical padding.
     if let Some(a) = working_area {
         let elapsed = working_elapsed(app.turn.stream_start);
@@ -341,7 +393,6 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
                 spinner,
                 label,
                 &elapsed,
-                app.turn.stream_in_tokens,
                 app.turn.stream_out_tokens,
                 stop,
                 bar_row.width as usize,
@@ -441,7 +492,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     }
 
     if let Some(a) = status_area {
-        render_status_bar(app, frame, a, width);
+        render_status_bar(app, frame, a);
     }
 }
 
@@ -453,39 +504,32 @@ fn working_elapsed(stream_start: Option<std::time::Instant>) -> String {
         .unwrap_or_default()
 }
 
-/// The live line: spinner, label, the facts that fit, and the key that stops
-/// the turn (`stop`, from the keymap; absent while `esc` has something else
-/// to do first).
+/// The live line (§7): `⠋ Working  14s · 3.1k tokens · esc stop`. The
+/// spinner and label in `accent`, the facts in `hint`, then the key that
+/// stops the turn (`stop`, from the keymap; absent while `esc` has something
+/// else to do first). The count is the tokens the model has written this
+/// turn (`out_tok`); what it reads is the status line's meter. When the row
+/// is too narrow the count goes first, then the time.
 fn working_line(
     spinner: &str,
     label: &str,
     elapsed: &str,
-    in_tok: u32,
     out_tok: u32,
     stop: Option<Binding>,
     width: usize,
 ) -> Line<'static> {
     let activity = format!("{spinner} {label}");
-    let token_text = (in_tok > 0 || out_tok > 0).then(|| {
-        format!(
-            "↑{} ↓{} tokens",
-            crate::format::tokens(u64::from(in_tok)),
-            crate::format::tokens(u64::from(out_tok))
-        )
-    });
+    let token_text =
+        (out_tok > 0).then(|| format!("{} tokens", crate::format::tokens(u64::from(out_tok))));
     let elapsed = (!elapsed.is_empty()).then(|| elapsed.to_string());
     let hint = Style::default().fg(theme().hint);
+    let accent = Style::default().fg(theme().accent);
 
     let candidate = |facts: Vec<String>| {
         let mut spans = vec![
             // Align with the input cursor at column 2 (after "❯ ").
             Span::raw("  "),
-            Span::styled(
-                activity.clone(),
-                Style::default()
-                    .fg(theme().accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(activity.clone(), accent),
         ];
         if facts.is_empty() && stop.is_none() {
             return Line::from(spans);
@@ -494,11 +538,10 @@ fn working_line(
         if stop.is_some() && !facts.is_empty() {
             inner.push_str(crate::format::FACT_SEPARATOR);
         }
-        spans.push(Span::styled(format!(" ({inner}"), hint));
+        spans.push(Span::styled(format!("  {inner}"), hint));
         if let Some(stop) = stop {
             spans.extend(crate::keymap::hint_spans(stop));
         }
-        spans.push(Span::styled(")", hint));
         Line::from(spans)
     };
     let candidates = [
@@ -518,12 +561,7 @@ fn working_line(
     let mut spans = vec![Span::raw("  ")];
     match stop {
         Some(stop) => spans.extend(crate::keymap::hint_spans(stop)),
-        None => spans.push(Span::styled(
-            activity,
-            Style::default()
-                .fg(theme().accent)
-                .add_modifier(Modifier::BOLD),
-        )),
+        None => spans.push(Span::styled(activity, accent)),
     }
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
 }

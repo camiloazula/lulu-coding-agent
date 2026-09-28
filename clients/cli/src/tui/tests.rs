@@ -32,7 +32,7 @@ fn thinking() -> TurnBlock {
 
 #[test]
 fn narrow_working_row_keeps_interrupt_hint() {
-    let line = working_line("⠋", "Working", "12s", 1_024, 128, stop(), 36);
+    let line = working_line("⠋", "Working", "12s", 1_024, stop(), 36);
     let text = line
         .spans
         .iter()
@@ -53,8 +53,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
         crate::glyph::Glyph::spinner(0),
         "Working",
         &crate::format::whole_seconds(14),
-        1_850,
-        128,
+        3_150,
         stop(),
         120,
     );
@@ -63,7 +62,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert_eq!(text, "  ⠋ Working (14s · ↑1.8k ↓128 tokens · esc stop)");
+    assert_eq!(text, "  ⠋ Working  14s · 3.1k tokens · esc stop");
 }
 
 /// The first second of a turn reads `0s`, in the unit the counter keeps
@@ -77,7 +76,6 @@ fn a_turn_that_just_started_reads_zero_seconds() {
         "Working",
         &elapsed,
         0,
-        0,
         stop(),
         120,
     );
@@ -86,8 +84,85 @@ fn a_turn_that_just_started_reads_zero_seconds() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert_eq!(text, "  ⠋ Working (0s · esc stop)");
+    assert_eq!(text, "  ⠋ Working  0s · esc stop");
     assert_eq!(working_elapsed(None), "");
+}
+
+/// §7's width tiers: 100 and up full, 60 to 99 compact, under 60 minimal.
+#[test]
+fn the_width_tiers_break_at_100_and_60_columns() {
+    assert_eq!(WidthTier::of(120), WidthTier::Full);
+    assert_eq!(WidthTier::of(100), WidthTier::Full);
+    assert_eq!(WidthTier::of(99), WidthTier::Compact);
+    assert_eq!(WidthTier::of(60), WidthTier::Compact);
+    assert_eq!(WidthTier::of(59), WidthTier::Minimal);
+    assert_eq!(WidthTier::of(0), WidthTier::Minimal);
+}
+
+/// The status line is always the last section, idle, streaming, or under
+/// an open panel, palette or file picker.
+#[test]
+fn the_status_line_is_always_the_last_section() {
+    let mut app = test_app();
+    let last = |app: &App| compute_chrome(app, 1, 0).sections.last().copied();
+    assert_eq!(last(&app), Some((Section::Status, 1)), "idle");
+    app.turn.is_streaming = true;
+    assert_eq!(last(&app), Some((Section::Status, 1)), "streaming");
+    app.panel =
+        crate::panels::ActivePanel::Permissions(crate::panels::PermissionsPanel::new("default"));
+    let layout = compute_chrome(&app, 1, 0);
+    assert!(layout.height_of(Section::Panel) > 0);
+    assert_eq!(layout.sections.last(), Some(&(Section::Status, 1)), "panel");
+    app.panel = crate::panels::ActivePanel::None;
+    app.composer.input_buf = "/mo".to_string();
+    let layout = compute_chrome(&app, 1, 0);
+    assert!(layout.height_of(Section::Palette) > 0);
+    assert_eq!(
+        layout.sections.last(),
+        Some(&(Section::Status, 1)),
+        "palette"
+    );
+}
+
+/// Short of rows, the live block gives up its rows first, then the open
+/// panel; the input, its rules and the status line keep theirs.
+#[test]
+fn a_short_screen_shrinks_the_live_block_then_the_panel() {
+    let mut app = test_app();
+    app.conversation.active_block = Some(thinking());
+    app.panel =
+        crate::panels::ActivePanel::Permissions(crate::panels::PermissionsPanel::new("default"));
+    let layout = compute_chrome(&app, 1, 3);
+    let panel = layout.height_of(Section::Panel);
+    let height = |heights: &[u16], section| {
+        let at = layout
+            .sections
+            .iter()
+            .position(|(s, _)| *s == section)
+            .unwrap();
+        heights[at]
+    };
+
+    let full = layout.heights_within(layout.total);
+    assert_eq!(height(&full, Section::Active), 3);
+    assert_eq!(height(&full, Section::Panel), panel);
+
+    let no_live = layout.heights_within(layout.total - 3);
+    assert_eq!(height(&no_live, Section::Active), 0);
+    assert_eq!(height(&no_live, Section::Panel), panel);
+
+    let short = layout.heights_within(layout.total - 5);
+    assert_eq!(height(&short, Section::Active), 0);
+    assert_eq!(height(&short, Section::Panel), panel - 2);
+    for section in [
+        Section::SepTop,
+        Section::Input,
+        Section::SepBot,
+        Section::Status,
+    ] {
+        assert_eq!(height(&short, section), 1);
+    }
+    assert_eq!(short.iter().sum::<u16>(), layout.total - 5);
 }
 
 #[test]

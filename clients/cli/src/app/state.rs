@@ -246,7 +246,6 @@ impl App {
         self.turn.is_streaming = true;
         self.turn.turn_output_done = false;
         self.turn.stream_start = Some(std::time::Instant::now());
-        self.turn.stream_in_tokens = 0;
         self.turn.stream_out_tokens = 0;
         // A fresh turn starts with reasoning collapsed (the default); Ctrl+R
         // opts this turn into showing it. Scoping the intent to the turn keeps

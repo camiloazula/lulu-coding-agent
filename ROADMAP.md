@@ -248,7 +248,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
 ### Phase 2. Chrome
 
-- [ ] **PR 4. Status line and live line.** (S) SPEC §9.3, §7.
+- [x] **PR 4. Status line and live line.** (S) SPEC §9.3, §7.
   - The status line: mode dot and word, model, effort, profile, and the
     meter. The meter turns `warn` at 80%.
   - Width tiers: at least 100, 60 to 99, under 60.
@@ -256,6 +256,23 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - The live line replaces the spinner line.
   *Accept:* render tests at 120, 80 and 50 columns; with a sheet open the
   status line is still drawn; the bypass mode shows `warn`.
+
+  *As built:* the status line is the live area's last row on every frame;
+  a panel, palette or picker stacks above it. Short of rows, the live
+  block gives up rows, then the dropdown (`ChromeLayout::heights_within`);
+  the input and the status line never do. `tui::WidthTier` holds §7's
+  tiers. The model slot shows the id without its provider, as the mockups
+  do; the minimal tier's short name is the id's first word (`nemotron`).
+  The mode dot is `Glyph::Chosen` in the mode's colour. The meter fills in
+  `accent` (`Theme::ramp` and its test went with their only user) and
+  turns `warn`, figure included, at `BudgetLadder`'s `proactive` (80%; the
+  guide forbids a free-standing fraction); the figure rounds down. The
+  `(shift+tab to cycle)` hint left the status line (`/help` lists it; PR 5's
+  input row will show it); an armed `ctrl+c` still borrows the left half.
+  The live line uses §7's ` · ` (the mockups space it like hints), counts
+  the output tokens (the meter shows what the model reads), and draws
+  `Working` in `accent`, not bold, as the mockups do. The narrow mockup's
+  5-cell meter lost to §9.3's 10 cells.
 
 - [ ] **PR 5. Input box.** (S) SPEC §9.1, §9.2.
   - A rounded border (`line`, or `hint` when focused), the placeholder, and

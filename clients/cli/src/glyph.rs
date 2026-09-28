@@ -35,7 +35,8 @@ pub(crate) enum Glyph {
     Notice,
     /// `›` The focused row in any list.
     Focus,
-    /// `●` Choose-one lists: the chosen option.
+    /// `●` Choose-one lists: the chosen option. The status line's mode dot
+    /// is the chosen permission mode, in that mode's colour.
     Chosen,
     /// `○` Choose-one lists: the other options.
     Unchosen,
@@ -121,8 +122,9 @@ impl Glyph {
     }
 
     /// The colour the glyph is drawn in (spec §5). `⊘` is `hint` when you
-    /// stopped the turn, and an empty meter cell is `line`: those callers
-    /// pick the colour themselves.
+    /// stopped the turn, an empty meter cell is `line`, a meter at 80% is
+    /// `warn`, and the mode dot takes its mode's colour (§9.3): those
+    /// callers pick the colour themselves.
     pub(crate) const fn token(self) -> Token {
         match self {
             Glyph::Prompt
