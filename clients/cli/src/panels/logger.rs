@@ -78,7 +78,6 @@ impl LoggerPanel {
                 // Level row.
                 let (name, desc) = LEVELS[i - 1];
                 let is_active = name == current_level;
-                let marker = if is_active { "● " } else { "  " };
                 let name_color = if !enabled {
                     theme().hint
                 } else if is_sel {
@@ -90,7 +89,7 @@ impl LoggerPanel {
                 };
                 Line::from(vec![
                     super::prefix_span(is_sel),
-                    Span::styled(marker.to_string(), Style::default().fg(theme().accent)),
+                    crate::glyph::Glyph::choice(is_active).span(),
                     Span::styled(
                         pad(name, 8),
                         Style::default().fg(name_color).add_modifier(Modifier::BOLD),

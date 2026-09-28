@@ -47,11 +47,10 @@ impl ThinkingPanel {
         let (body, hints) = split_panel(area);
         render_table_list(frame, body, self.levels.len(), self.idx, |i, is_sel| {
             let name = self.levels[i];
-            let active = if i == self.sel { "● " } else { "  " };
             let color = if is_sel { theme().accent } else { theme().text };
             Line::from(vec![
                 prefix_span(is_sel),
-                Span::styled(active.to_string(), Style::default().fg(theme().accent)),
+                crate::glyph::Glyph::choice(i == self.sel).span(),
                 Span::styled(
                     name.to_string(),
                     Style::default().fg(color).add_modifier(Modifier::BOLD),

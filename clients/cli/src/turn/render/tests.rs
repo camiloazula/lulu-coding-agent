@@ -1,14 +1,61 @@
 use super::*;
 
+/// The tool row's meta, the thought header and the turn footer all read a
+/// time through the one duration formatter.
 #[test]
 fn tool_elapsed_formats_ms_seconds_and_minutes() {
-    assert_eq!(format_tool_elapsed(0), "0ms");
-    assert_eq!(format_tool_elapsed(40), "40ms");
-    assert_eq!(format_tool_elapsed(999), "999ms");
-    assert_eq!(format_tool_elapsed(1000), "1.0s");
-    assert_eq!(format_tool_elapsed(4100), "4.1s");
-    assert_eq!(format_tool_elapsed(60_000), "1m0s");
-    assert_eq!(format_tool_elapsed(65_000), "1m5s");
+    let args = serde_json::json!({ "path": "lib.rs" });
+    let meta = |ms| {
+        render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(ms), 80)[0]
+            .spans
+            .last()
+            .unwrap()
+            .content
+            .to_string()
+    };
+    for (ms, shown) in [
+        (0, "0ms"),
+        (40, "40ms"),
+        (999, "999ms"),
+        (1000, "1s"),
+        (4100, "4.1s"),
+        (60_000, "1m 00s"),
+        (65_000, "1m 05s"),
+    ] {
+        assert_eq!(meta(ms), shown, "{ms}ms");
+    }
+    let thought = |ms| line_text(&thinking_header_line(Some(ms), false));
+    assert_eq!(thought(3_200), "  ◇ Thought for 3.2s  ▸");
+    assert_eq!(thought(65_000), "  ◇ Thought for 1m 05s  ▸");
+    assert_eq!(
+        line_text(&thinking_header_line(None, true)),
+        "  ◇ Thought  ▾"
+    );
+}
+
+#[test]
+fn the_turn_footer_reads_time_then_tokens_in_and_out() {
+    let footer = |in_tok, out_tok, ms| line_text(&render_stats_block(in_tok, out_tok, ms)[0]);
+    assert_eq!(footer(1_800, 312, 5_400), "  5.4s · 1.8k in · 312 out");
+    assert_eq!(
+        footer(38_000, 1_250, 125_000),
+        "  2m 05s · 38k in · 1.2k out"
+    );
+    assert_eq!(footer(0, 0, 900), "  900ms");
+}
+
+#[test]
+fn a_path_argument_is_shortened_from_the_left_to_fit_the_row() {
+    let args = serde_json::json!({ "path": "clients/cli/src/slash/status.rs" });
+    let header =
+        line_text(&render_tool_call_block("read", &args, &ToolStatus::Done, None, None, 32)[0]);
+    assert_eq!(header, "  ✓ read (…/slash/status.rs)");
+    let workspace = std::env::current_dir().unwrap();
+    let absolute = workspace.join("src/lib.rs");
+    let args = serde_json::json!({ "path": absolute.to_string_lossy() });
+    let header =
+        line_text(&render_tool_call_block("read", &args, &ToolStatus::Done, None, None, 80)[0]);
+    assert_eq!(header, "  ✓ read (src/lib.rs)", "relative to the workspace");
 }
 
 #[test]
@@ -21,7 +68,7 @@ fn status_glyphs_are_distinct_per_tool_state() {
             .to_string()
     };
     assert_eq!(glyph(ToolStatus::Done, Some(40)), "✓ ");
-    assert_eq!(glyph(ToolStatus::Running, None), "● ");
+    assert_eq!(glyph(ToolStatus::Running, None), "⠋ ");
     assert_eq!(glyph(ToolStatus::Info, None), "i ");
     assert_eq!(glyph(ToolStatus::Warning, None), "! ");
     assert_eq!(glyph(ToolStatus::Error, Some(12)), "✗ ");
@@ -118,7 +165,7 @@ fn tool_result_body_preserves_newlines() {
     );
     let rendered = lines.iter().map(line_text).collect::<Vec<_>>().join("\n");
 
-    assert!(rendered.contains("⎿ AGENTS.md"), "{rendered}");
+    assert!(rendered.contains("└ AGENTS.md"), "{rendered}");
     assert!(rendered.contains("\n      Cargo.toml"), "{rendered}");
     assert!(rendered.contains("\n      \n      crates"), "{rendered}");
     assert!(!rendered.contains('+'), "{rendered}");
@@ -134,7 +181,7 @@ fn system_rows_share_turn_gutter() {
     }
     assert_eq!(lines[0].spans[1].content, "→ ");
     assert_eq!(lines[0].spans[2].content, "Profile: claude");
-    assert_eq!(lines[0].spans[1].style.fg, Some(theme().accent));
+    assert_eq!(lines[0].spans[1].style.fg, Some(theme().muted));
     assert_eq!(lines[0].spans[2].style.fg, Some(Color::Reset));
     assert_eq!(lines[1].spans[1].content, "  ");
     assert_eq!(lines[2].spans[2].content, "Instruction files: CLAUDE.md");
@@ -155,13 +202,34 @@ fn system_errors_are_red_without_coloring_ordinary_prose() {
         80,
     );
 
-    assert_eq!(ordinary[0].spans[1].style.fg, Some(theme().accent));
+    assert_eq!(ordinary[0].spans[1].style.fg, Some(theme().muted));
     assert_eq!(ordinary[0].spans[2].style.fg, Some(Color::Reset));
     assert_eq!(error[0].spans[1].style.fg, Some(theme().err));
     assert_eq!(
         error[0].spans[1].content,
         "✗ Provider authentication failed"
     );
+}
+
+/// Your message is marked `▌` in accent, not the input prompt's `❯`.
+#[test]
+fn user_bar_is_marked_as_your_message() {
+    let line = render_user_bar("hi", 10).remove(0);
+    assert_eq!(line.spans[0].content, "▌ ");
+    assert_eq!(line.spans[0].style.fg, Some(theme().accent));
+    assert_eq!(line.spans[1].content, "hi      ");
+    assert_eq!(line.spans[1].style.fg, Some(theme().text));
+    assert!(line
+        .spans
+        .iter()
+        .all(|span| span.style.bg == Some(theme().raised)));
+}
+
+#[test]
+fn a_cancelled_turn_is_halted_not_failed() {
+    let line = block_to_lines(&TurnBlock::Cancelled, 80).remove(0);
+    assert_eq!(line_text(&line), "  ⊘ cancelled");
+    assert_eq!(line.spans[1].style.fg, Some(theme().hint));
 }
 
 #[test]
@@ -307,7 +375,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
 }
 
 #[test]
-fn an_incomplete_turn_is_one_accented_warning_row() {
+fn an_incomplete_turn_is_one_warning_row() {
     let lines = block_to_lines(
         &TurnBlock::Incomplete {
             text: "Stopped before finishing: it said \"Let me read:\" but made no tool call."
@@ -318,9 +386,9 @@ fn an_incomplete_turn_is_one_accented_warning_row() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(
         line_text(&lines[0]),
-        "  ⚠ Stopped before finishing: it said \"Let me read:\" but made no tool call."
+        "  ▲ Stopped before finishing: it said \"Let me read:\" but made no tool call."
     );
-    assert_eq!(lines[0].spans[1].style.fg, Some(theme().accent));
+    assert_eq!(lines[0].spans[1].style.fg, Some(theme().warn));
 }
 
 fn rejected_draft(expanded: bool) -> TurnBlock {
@@ -343,8 +411,8 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
     );
     assert_eq!(
         row.spans[1].style.fg,
-        Some(theme().accent),
-        "the glyph is accented"
+        Some(theme().hint),
+        "the retried glyph is hint, like its row"
     );
     assert_eq!(row.spans[2].style.fg, Some(theme().hint));
     assert!(row.spans[2].style.add_modifier.contains(Modifier::ITALIC));

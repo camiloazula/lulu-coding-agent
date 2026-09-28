@@ -320,18 +320,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ── Working bar (above the input's top border) ────────────────────────────
     // The section is exactly one row; it owns no vertical padding.
     if let Some(a) = working_area {
-        let elapsed = app
-            .turn
-            .stream_start
-            .map(|s| {
-                let secs = s.elapsed().as_secs();
-                if secs < 60 {
-                    format!("{secs}s")
-                } else {
-                    format!("{}m{}s", secs / 60, secs % 60)
-                }
-            })
-            .unwrap_or_default();
+        let elapsed = working_elapsed(app.turn.stream_start);
         let bar_row = a;
         // Keep the short persistence/auto-maintenance tail explicit after the
         // answer has rendered; queued work still waits for the agent's true
@@ -341,9 +330,8 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         } else {
             "Working"
         };
-        let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
         let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
-        let spinner = frames[phase % frames.len()];
+        let spinner = crate::glyph::Glyph::spinner(phase);
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
@@ -457,6 +445,14 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     }
 }
 
+/// The live line's counter: whole seconds since the turn started, from `0s`
+/// (a live counter ticks once a second); empty before a turn starts.
+fn working_elapsed(stream_start: Option<std::time::Instant>) -> String {
+    stream_start
+        .map(|start| crate::format::whole_seconds(start.elapsed().as_secs()))
+        .unwrap_or_default()
+}
+
 fn working_line(
     spinner: &str,
     label: &str,
@@ -466,7 +462,13 @@ fn working_line(
     width: usize,
 ) -> Line<'static> {
     let activity = format!("{spinner} {label}");
-    let token_text = (in_tok > 0 || out_tok > 0).then(|| format!("↑{in_tok} ↓{out_tok} tokens"));
+    let token_text = (in_tok > 0 || out_tok > 0).then(|| {
+        format!(
+            "↑{} ↓{} tokens",
+            crate::format::tokens(u64::from(in_tok)),
+            crate::format::tokens(u64::from(out_tok))
+        )
+    });
     let mut full_parts = Vec::new();
     if !elapsed.is_empty() {
         full_parts.push(elapsed.to_string());
@@ -493,7 +495,7 @@ fn working_line(
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(" ({})", parts.join(" · ")),
+                format!(" ({})", parts.join(crate::format::FACT_SEPARATOR)),
                 Style::default().fg(theme().hint),
             ),
         ])

@@ -120,13 +120,13 @@ impl App {
         }
     }
 
-    /// The selection rendered for display — `none` when nothing is selected.
-    /// Never parsed back; read `settings.model` for logic.
+    /// The selection rendered for display — `not set` when nothing is
+    /// selected. Never parsed back; read `settings.model` for logic.
     pub(crate) fn model_label(&self) -> String {
-        self.settings
-            .model
-            .as_ref()
-            .map_or_else(|| "none".to_string(), ToString::to_string)
+        self.settings.model.as_ref().map_or_else(
+            || crate::format::Unset::NotSet.render(),
+            ToString::to_string,
+        )
     }
 
     /// Append a finalized block to the source-of-truth transcript and

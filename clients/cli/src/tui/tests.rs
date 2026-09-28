@@ -38,6 +38,50 @@ fn narrow_working_row_keeps_interrupt_hint() {
 }
 
 #[test]
+fn wide_working_row_reads_counts_through_the_token_formatter() {
+    let line = working_line(
+        crate::glyph::Glyph::spinner(0),
+        "Working",
+        &crate::format::whole_seconds(14),
+        1_850,
+        128,
+        120,
+    );
+    let text = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    assert_eq!(
+        text,
+        "  ⠋ Working (14s · ↑1.8k ↓128 tokens · esc to interrupt)"
+    );
+}
+
+/// The first second of a turn reads `0s`, in the unit the counter keeps
+/// ticking in, never `0ms`; before a turn starts there is no counter.
+#[test]
+fn a_turn_that_just_started_reads_zero_seconds() {
+    let elapsed = working_elapsed(Some(std::time::Instant::now()));
+    assert_eq!(elapsed, "0s");
+    let line = working_line(
+        crate::glyph::Glyph::spinner(0),
+        "Working",
+        &elapsed,
+        0,
+        0,
+        120,
+    );
+    let text = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    assert_eq!(text, "  ⠋ Working (0s · esc to interrupt)");
+    assert_eq!(working_elapsed(None), "");
+}
+
+#[test]
 fn working_section_reserves_exactly_one_row() {
     let mut app = test_app();
     app.turn.is_streaming = true;

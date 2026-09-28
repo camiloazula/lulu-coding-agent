@@ -52,7 +52,6 @@ impl PermissionsPanel {
         render_table_list(frame, b, n, sel, |i, is_sel| {
             let (mode, desc) = (Mode::ALL[i], mode_blurb(Mode::ALL[i]));
             let is_active = mode == current_mode;
-            let marker = if is_active { "● " } else { "  " };
             let name_color = if is_sel {
                 theme().accent
             } else if is_active {
@@ -62,7 +61,7 @@ impl PermissionsPanel {
             };
             Line::from(vec![
                 super::prefix_span(is_sel),
-                Span::styled(marker.to_string(), Style::default().fg(theme().accent)),
+                crate::glyph::Glyph::choice(is_active).span(),
                 Span::styled(
                     pad(mode.as_str(), 14),
                     Style::default().fg(name_color).add_modifier(Modifier::BOLD),

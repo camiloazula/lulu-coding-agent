@@ -16,11 +16,11 @@ use crate::app::App;
 
 impl App {
     /// The effort the current session runs at for the selected model's
-    /// provider: its own choice, else the configured default. `n/a` with no
-    /// model selected, since there is no provider whose level applies.
+    /// provider: its own choice, else the configured default. `not set` with
+    /// no model selected, since there is no provider whose level applies.
     pub(crate) fn thinking_level(&self) -> String {
         let Some(provider) = self.settings.model.as_ref().map(|model| model.provider) else {
-            return "n/a".to_string();
+            return crate::format::Unset::NotSet.render();
         };
         self.settings
             .session_effort

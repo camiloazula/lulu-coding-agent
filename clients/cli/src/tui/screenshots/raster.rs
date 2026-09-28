@@ -1,8 +1,8 @@
 //! A pure-Rust rasteriser for ratatui buffers: every cell becomes a
 //! background rectangle plus one glyph from the vendored `JetBrains Mono`
 //! (Regular, or Bold for `Modifier::BOLD`), honouring fg/bg colours, dim and
-//! reversed video. The five symbols the TUI uses that the font lacks (the
-//! braille spinner, `⎿`, `⏵`, `↳`, `↵`) are drawn from primitives so no frame
+//! reversed video. The symbols the TUI uses that the font lacks (the
+//! braille spinner, `↻`, `▰`, `⏵`, `↳`, `↵`) are drawn from primitives so no frame
 //! ever shows a tofu box.
 
 use std::collections::BTreeSet;
@@ -213,11 +213,37 @@ impl Rasterizer {
                     }
                 }
             }
-            '⎿' => {
-                let (x, top) = at(0.35, 0.05);
-                let (right, mid) = at(0.95, 0.62);
-                line(img, x, top, x, mid, 1.4, fg);
-                line(img, x, mid, right, mid, 1.4, fg);
+            '↻' => {
+                // Three quarters of a circle, clockwise from the top, and
+                // an arrowhead where it ends.
+                let (cx, cy) = at(0.5, 0.5);
+                let r = w * 0.32;
+                let point = |deg: f32| {
+                    let rad = deg.to_radians();
+                    (cx + r * rad.sin(), cy - r * rad.cos())
+                };
+                for step in 0..12 {
+                    let (x0, y0) = point(90.0 + 22.5 * step as f32);
+                    let (x1, y1) = point(90.0 + 22.5 * (step + 1) as f32);
+                    line(img, x0, y0, x1, y1, 1.4, fg);
+                }
+                let (tip_x, tip_y) = point(90.0);
+                triangle(
+                    img,
+                    (tip_x - w * 0.18, tip_y - h * 0.12),
+                    (tip_x + w * 0.04, tip_y),
+                    (tip_x - w * 0.18, tip_y + h * 0.12),
+                    fg,
+                );
+            }
+            '▰' => {
+                // A parallelogram leaning right, as two triangles.
+                let top_left = at(0.25, 0.3);
+                let top_right = at(1.0, 0.3);
+                let bottom_right = at(0.75, 0.7);
+                let bottom_left = at(0.0, 0.7);
+                triangle(img, top_left, top_right, bottom_right, fg);
+                triangle(img, top_left, bottom_right, bottom_left, fg);
             }
             '↳' => {
                 let (x, top) = at(0.3, 0.15);
@@ -251,7 +277,7 @@ impl Rasterizer {
 }
 
 fn has_fallback(ch: char) -> bool {
-    matches!(ch, '\u{2800}'..='\u{28FF}' | '⎿' | '↳' | '↵' | '⏵')
+    matches!(ch, '\u{2800}'..='\u{28FF}' | '↻' | '▰' | '↳' | '↵' | '⏵')
 }
 
 /// Resolve a cell's (fg, bg) to concrete pixels: terminal defaults for

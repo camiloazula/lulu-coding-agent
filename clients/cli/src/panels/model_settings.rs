@@ -21,6 +21,7 @@ use super::{
     edit_field_line, handle_arrow_navigation, handle_text_edit_input, render_hints,
     set_cursor_at_field_end, split_panel, PanelAction,
 };
+use crate::format::Unset;
 use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
@@ -41,15 +42,15 @@ enum Field {
 
 /// Editable fields, in display order, with the label shown.
 const FIELDS: &[(Field, &str)] = &[
-    (Field::ContextWindow, "context_window"),
-    (Field::Temperature, "temperature"),
-    (Field::MaxTokens, "max_tokens"),
-    (Field::TopP, "top_p"),
-    (Field::TopK, "top_k"),
-    (Field::Seed, "seed"),
-    (Field::PresencePenalty, "presence_penalty"),
-    (Field::FrequencyPenalty, "frequency_penalty"),
-    (Field::StopSequences, "stop_sequences"),
+    (Field::ContextWindow, "Context window"),
+    (Field::Temperature, "Temperature"),
+    (Field::MaxTokens, "Max tokens"),
+    (Field::TopP, "Top p"),
+    (Field::TopK, "Top k"),
+    (Field::Seed, "Seed"),
+    (Field::PresencePenalty, "Presence penalty"),
+    (Field::FrequencyPenalty, "Frequency penalty"),
+    (Field::StopSequences, "Stop sequences"),
 ];
 
 #[derive(Debug)]
@@ -94,42 +95,44 @@ impl ModelSettingsPanel {
         FIELDS.len()
     }
 
-    /// The displayed value for a field — its current setting, or `(unset)`.
-    fn display_value(&self, field: Field) -> String {
+    /// A field's stored value as text, `None` when it is unset.
+    fn stored_value(&self, field: Field) -> Option<String> {
+        fn text<T: ToString>(value: Option<T>) -> Option<String> {
+            value.map(|value| value.to_string())
+        }
         let s = &self.settings;
         match field {
-            Field::ContextWindow => fmt_opt(s.context_window),
-            // Temperature is the one field lulu defaults: an unset value still
-            // sends `AGENT_DEFAULT_TEMPERATURE` on the wire, so show the
-            // effective value rather than a bare "(unset)".
-            Field::Temperature => match s.temperature {
-                Some(v) => v.to_string(),
-                None => format!("(unset → {AGENT_DEFAULT_TEMPERATURE})"),
-            },
-            Field::MaxTokens => fmt_opt(s.max_tokens),
-            Field::TopP => fmt_opt(s.top_p),
-            Field::TopK => fmt_opt(s.top_k),
-            Field::Seed => fmt_opt(s.seed),
-            Field::PresencePenalty => fmt_opt(s.presence_penalty),
-            Field::FrequencyPenalty => fmt_opt(s.frequency_penalty),
-            Field::StopSequences => match &s.stop_sequences {
-                Some(v) if !v.is_empty() => v.join(", "),
-                _ => "(unset)".to_string(),
-            },
+            Field::ContextWindow => text(s.context_window),
+            Field::Temperature => text(s.temperature),
+            Field::MaxTokens => text(s.max_tokens),
+            Field::TopP => text(s.top_p),
+            Field::TopK => text(s.top_k),
+            Field::Seed => text(s.seed),
+            Field::PresencePenalty => text(s.presence_penalty),
+            Field::FrequencyPenalty => text(s.frequency_penalty),
+            Field::StopSequences => s
+                .stop_sequences
+                .as_ref()
+                .filter(|stops| !stops.is_empty())
+                .map(|stops| stops.join(", ")),
         }
+    }
+
+    /// The displayed value for a field: its setting, else `not set`.
+    /// Temperature is the one field lulu defaults: an unset value still sends
+    /// `AGENT_DEFAULT_TEMPERATURE` on the wire, so it shows `0.2  default`.
+    fn display_value(&self, field: Field) -> String {
+        self.stored_value(field).unwrap_or_else(|| match field {
+            Field::Temperature => {
+                Unset::Default(Some(&AGENT_DEFAULT_TEMPERATURE.to_string())).render()
+            }
+            _ => Unset::NotSet.render(),
+        })
     }
 
     /// The text seeded into the edit buffer (empty when unset).
     fn edit_seed(&self, field: Field) -> String {
-        let v = self.display_value(field);
-        // Both "(unset)" and the temperature's "(unset → 0.2)" hint mean "no
-        // stored value" — start the edit buffer empty rather than seeding the
-        // hint text.
-        if v.starts_with("(unset") {
-            String::new()
-        } else {
-            v
-        }
+        self.stored_value(field).unwrap_or_default()
     }
 
     /// Apply a parsed value to a field. Returns true if the settings changed
@@ -255,11 +258,6 @@ impl ModelSettingsPanel {
     }
 }
 
-/// Format an optional value for display, or `(unset)` when `None`.
-fn fmt_opt<T: ToString>(v: Option<T>) -> String {
-    v.map_or_else(|| "(unset)".to_string(), |x| x.to_string())
-}
-
 /// Set a float slot from text: empty clears, a finite parse sets, otherwise
 /// leave untouched. Returns whether the slot changed.
 fn set_f64(slot: &mut Option<f64>, t: &str) -> bool {
@@ -348,6 +346,25 @@ mod tests {
         assert_eq!(p.display_value(Field::StopSequences), "END, STOP, done");
         assert!(p.commit(Field::StopSequences, "   "));
         assert_eq!(p.settings.stop_sequences, None);
+    }
+
+    #[test]
+    fn unset_fields_say_not_set_or_their_default_and_labels_are_sentence_case() {
+        let mut p = panel();
+        assert_eq!(p.display_value(Field::MaxTokens), "not set");
+        assert_eq!(p.display_value(Field::StopSequences), "not set");
+        assert_eq!(p.display_value(Field::Temperature), "0.2  default");
+        assert_eq!(
+            p.edit_seed(Field::Temperature),
+            "",
+            "the default is not seeded"
+        );
+        p.settings.temperature = Some(0.7);
+        assert_eq!(p.display_value(Field::Temperature), "0.7");
+        assert_eq!(p.edit_seed(Field::Temperature), "0.7");
+        for (_, label) in FIELDS {
+            assert!(crate::format::is_label(label), "{label}");
+        }
     }
 
     #[test]

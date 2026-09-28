@@ -6,7 +6,7 @@
 //!
 //! ```text
 //!   ✓ Update(sdk/foo/src/lib.rs)
-//!   ┃ Added 13 lines, removed 4 lines
+//!   └ Added 13 lines, removed 4 lines
 //!     17     pub fn discover(cfg: &Config) -> Vec<LoadedCapability> {
 //!     18 -      let mut caps = vec![Foo, Bar];
 //!     18 +      let mut caps = vec![Foo, Bar, Baz];
@@ -31,6 +31,7 @@ use ratatui::{
 use serde_json::Value;
 use similar::TextDiff;
 
+use crate::glyph::Glyph;
 use crate::markdown::highlighter::highlight_per_line_for_path;
 use crate::theme::theme;
 use crate::turn::render::{LEFT_GUTTER, RIGHT_MARGIN};
@@ -200,7 +201,7 @@ fn render_create(path: &str, after: &str, width: usize) -> Vec<Line<'static>> {
     if total_lines > FULL_CREATE_THRESHOLD {
         let remaining = total_lines.saturating_sub(CREATE_PREVIEW_LINES);
         out.push(Line::from(vec![
-            Span::raw("  ┃ "),
+            Span::raw("    "),
             Span::styled(
                 format!("…  ({remaining} more lines)"),
                 Style::default().fg(theme().hint),
@@ -215,7 +216,7 @@ fn render_create(path: &str, after: &str, width: usize) -> Vec<Line<'static>> {
 fn header_line(verb: &str, path: &str) -> Line<'static> {
     Line::from(vec![
         Span::raw("  "),
-        Span::styled("✓ ", Style::default().fg(theme().ok)),
+        Glyph::Done.span(),
         Span::styled(
             format!("{verb}("),
             Style::default().fg(theme().ok).add_modifier(Modifier::BOLD),
@@ -233,13 +234,14 @@ fn header_line(verb: &str, path: &str) -> Line<'static> {
 
 fn summary_line(added: usize, removed: usize) -> Line<'static> {
     let txt = match (added, removed) {
-        (0, 0) => "no changes".to_string(),
+        (0, 0) => "No changes".to_string(),
         (a, 0) => format!("Added {a} lines"),
         (0, r) => format!("Removed {r} lines"),
         (a, r) => format!("Added {a} lines, removed {r} lines"),
     };
     Line::from(vec![
-        Span::raw("  ┃ "),
+        Span::raw("  "),
+        Glyph::Output.span(),
         Span::styled(txt, Style::default().fg(theme().hint)),
     ])
 }

@@ -1,3 +1,4 @@
+use crate::format::Unset;
 use crate::panels::{inset_panel_content, prefix_span, set_cursor_at_field_end};
 use crate::runtime::terminal::Frame;
 use crate::theme::theme;
@@ -247,7 +248,7 @@ impl McpPanel {
         row_width: usize,
     ) -> Line<'static> {
         let buf = self.edit_buffer.as_ref().filter(|_| is_sel);
-        let (value, color) = text_value(stored, buf, "(unset)");
+        let (value, color) = text_value(stored, buf, &Unset::NotSet.render());
         edit_field_line(
             label,
             LABEL_W,
