@@ -29,10 +29,12 @@ pub(crate) enum Context {
     Sheet,
     /// A question waiting on you: an approval.
     Question,
-    /// The full-screen detail view of a step (§9.15).
+    /// The full-screen detail view of a step (§9.15). Only
+    /// [`Keymap::detail`] names it until the view exists; whether that counts
+    /// as a use differs between toolchains, hence `allow`, not `expect`.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "the detail view arrives with roadmap PR 15")
+        allow(dead_code, reason = "the detail view arrives with roadmap PR 15")
     )]
     Detail,
     /// The `@` file picker.
