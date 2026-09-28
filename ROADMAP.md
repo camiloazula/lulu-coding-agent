@@ -231,7 +231,11 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   order) while other keys still answer the question. Accepted without a
   hint, as the spec's own rows do: typing, and the app keys (`ctrl+q`,
   `ctrl+c`, `ctrl+l`, `ctrl+r` until PR 15), which the keys sheet (PR 7)
-  will list. Panels keep their own keys until PRs 6–8, but each declares a
+  will list. `ctrl+c` means §6.1's one thing in every context: from a
+  sheet it stops the turn and the sheet stays (it no longer backs out like
+  `esc`); from a question it stops the turn and the card closes with it.
+  Until PR 5 draws the input's row, `/help`'s input section names `?`,
+  `ctrl+u` (clear) and `esc` (never clears). Panels keep their own keys until PRs 6–8, but each declares a
   keymap per state and `ActivePanel` passes it nothing else, so their rows
   now show all they accept (`home`/`end`, `tab`, `esc/←`, the bare `s`,
   `d`, `r`, `a`, `h`; `/model` settings' `⌫ clear field` was never

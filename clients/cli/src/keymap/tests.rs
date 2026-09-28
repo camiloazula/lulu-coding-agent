@@ -148,12 +148,14 @@ fn every_bound_key_is_shown_or_an_app_key() {
             }
         }
     }
-    // The app keys themselves: quit everywhere; stop, clear the screen and
-    // reasoning only where the input has the keyboard.
+    // The app keys themselves: quit and stop everywhere (§6.1); clear the
+    // screen and reasoning only where the input has the keyboard.
     let quit = press(Key::ctrl('q'));
+    let stop = press(Key::ctrl('c'));
     let clear = press(Key::ctrl('l'));
     for (name, keymap) in every_keymap() {
         assert_eq!(keymap.resolve(quit), Some(Action::Quit), "{name}");
+        assert_eq!(keymap.resolve(stop), Some(Action::Interrupt), "{name}");
     }
     assert_eq!(
         Keymap::input(InputState::default()).resolve(clear),

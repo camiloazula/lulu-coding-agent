@@ -368,10 +368,9 @@ const INPUT_APP_KEYS: &[Binding] = &[
     // Until the detail view (roadmap PR 15) replaces it.
     Binding::new(&[Key::ctrl('r')], Action::Reasoning),
 ];
-/// App keys where a sheet has the keyboard: `ctrl+c` backs out like `esc`.
-const SHEET_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT];
-/// App keys while a question waits: only quitting; the question needs an answer.
-const QUESTION_APP_KEYS: &[Binding] = &[QUIT];
+/// App keys where a sheet, a question or the detail view has the keyboard:
+/// `ctrl+c` means what it means everywhere (§6.1), stop the running turn.
+const OVERLAY_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT];
 
 /// What the input box looks like when a key arrives, for [`Keymap::input`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -476,7 +475,7 @@ impl Keymap {
                 Binding::new(&[Key::ESC], esc),
             ],
             typing: Typing::Off,
-            app_keys: QUESTION_APP_KEYS,
+            app_keys: OVERLAY_APP_KEYS,
         }
     }
 
@@ -486,7 +485,7 @@ impl Keymap {
             context: Context::Sheet,
             bindings,
             typing: Typing::Off,
-            app_keys: SHEET_APP_KEYS,
+            app_keys: OVERLAY_APP_KEYS,
         }
     }
 
@@ -499,7 +498,7 @@ impl Keymap {
                 Binding::new(&[Key::ESC], Action::CancelEdit),
             ],
             typing: Typing::Field,
-            app_keys: SHEET_APP_KEYS,
+            app_keys: OVERLAY_APP_KEYS,
         }
     }
 
@@ -519,7 +518,7 @@ impl Keymap {
                 Binding::new(&[Key::ESC], Action::BackToConversation),
             ],
             typing: Typing::Off,
-            app_keys: QUESTION_APP_KEYS,
+            app_keys: OVERLAY_APP_KEYS,
         }
     }
 

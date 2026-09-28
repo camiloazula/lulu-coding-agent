@@ -157,8 +157,6 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     match action {
         Action::Quit => KeyAction::Quit,
         Action::Allow | Action::Deny => answer_question(app, action == Action::Allow),
-        // In a sheet `ctrl+c` backs out, like `esc`.
-        Action::Interrupt if keymap.context() == Context::Sheet => escape(app),
         Action::Interrupt => interrupt(app),
         Action::ClearScreen => {
             app.composer.input_buf.clear();
@@ -199,11 +197,18 @@ fn answer_question(app: &mut App, allow: bool) -> KeyAction {
     }
 }
 
-/// `ctrl+c`: stop the running turn; on an idle, empty input, a second press
-/// within the window quits.
+/// `ctrl+c`, the same in every context (§6.1): stop the running turn, which
+/// also withdraws the question it waits on; on an idle, empty input, a second
+/// press within the window quits. An open sheet stays open.
 fn interrupt(app: &mut App) -> KeyAction {
     if app.turn.is_streaming {
         app.turn.ctrl_c_armed_at = None;
+        // The agent drops the pending approval with the turn, so close its
+        // card, unless this press only stops waiting on a reply
+        // (`dispatch_key_action`): the turn, and its question, go on.
+        if app.pending_reply.pending.is_none() {
+            app.turn.approval_prompt = None;
+        }
         return KeyAction::Cancel;
     }
     if !app.composer.input_buf.is_empty() || !app.composer.attachments.is_empty() {

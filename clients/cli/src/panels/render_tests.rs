@@ -353,6 +353,27 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     );
 }
 
+/// Until the input's own hint row is drawn (roadmap PR 5), `/help` is where
+/// the keys that changed are named: `ctrl+u` clears, `esc` never does.
+#[test]
+fn the_help_panels_input_section_names_the_clear_and_esc_keys() {
+    let cfg = Config::default();
+    // No commands: the input section is the only one.
+    let panel = super::HelpPanel::new(Vec::new());
+    let lines = draw(|frame, area| panel.render(frame, area, &cfg, &cfg));
+    let row = |key: &str| {
+        lines
+            .iter()
+            .find(|line| line.split_whitespace().next() == Some(key))
+            .cloned()
+            .unwrap_or_else(|| panic!("no {key} row: {lines:#?}"))
+    };
+    assert!(row("ctrl+u").contains("clear the input"), "{lines:#?}");
+    assert!(row("esc").contains("stop a running turn"), "{lines:#?}");
+    assert!(row("?").contains("open this help"), "{lines:#?}");
+    assert!(row("ctrl+c").contains("stop a running turn"), "{lines:#?}");
+}
+
 // ── hint rows, drawn from the keymap (design spec §6, §9.2) ──
 
 fn live_app() -> crate::app::App {

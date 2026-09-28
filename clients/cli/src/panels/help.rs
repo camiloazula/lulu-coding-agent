@@ -466,6 +466,24 @@ fn input_rows() -> Vec<HelpRow> {
             command: None,
         },
         HelpRow {
+            label: "?".to_string(),
+            badge: "keys",
+            desc: "on an empty input, open this help".to_string(),
+            command: None,
+        },
+        HelpRow {
+            label: "ctrl+u".to_string(),
+            badge: "clear",
+            desc: "clear the input; esc never does".to_string(),
+            command: None,
+        },
+        HelpRow {
+            label: "esc".to_string(),
+            badge: "back",
+            desc: "close a sheet or list, deny a question, or stop a running turn".to_string(),
+            command: None,
+        },
+        HelpRow {
             label: "ctrl+c".to_string(),
             badge: "cancel",
             desc: "stop a running turn; press twice on an empty input to exit".to_string(),

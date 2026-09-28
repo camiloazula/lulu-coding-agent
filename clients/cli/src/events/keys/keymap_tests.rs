@@ -249,6 +249,57 @@ fn ctrl_c_stops_a_turn_and_quits_only_from_an_idle_empty_input() {
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
 }
 
+/// §6.1: `ctrl+c` means the same with a sheet or a question open. It stops
+/// the running turn (a sheet stays open, a question's card closes with the
+/// turn), and never backs out of a sheet like `esc`.
+#[test]
+fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
+    let mut app = test_app();
+    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.start_stream();
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+
+    // Editing a field: the edit stays too.
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.panel.keymap(), Keymap::field());
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert_eq!(app.panel.keymap(), Keymap::field());
+
+    let mut app = test_app();
+    app.start_stream();
+    ask(&mut app);
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(app.turn.approval_prompt.is_none());
+
+    // A question over a sheet: the turn stops, the sheet stays.
+    let mut app = test_app();
+    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.start_stream();
+    ask(&mut app);
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(app.turn.approval_prompt.is_none());
+    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+
+    // While a reply is awaited, the press only stops that wait
+    // (`dispatch_key_action`): the turn goes on, so its question stays.
+    let mut app = test_app();
+    app.start_stream();
+    ask(&mut app);
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::ContextReport);
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(app.turn.approval_prompt.is_some());
+
+    // Idle with an empty input, a sheet open: two presses quit, as anywhere.
+    let mut app = test_app();
+    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
+}
+
 /// A named state of the TUI, rebuilt from scratch for every key tried.
 type Setup = (&'static str, fn() -> App);
 
