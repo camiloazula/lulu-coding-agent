@@ -300,7 +300,8 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   approval mockup's sentence under the input is not drawn. The command
   list has no keys row until PR 10, so the input's row (its `↑↓ move ·
   enter run …` state) stays under the box while it is open. Short of
-  rows, the hint row gives up its row after the dropdowns.
+  rows, the hint row gives up its row after the dropdowns, before the
+  input box or the status line (a layout test and a render test check it).
 
 ### Phase 3. The sheet
 

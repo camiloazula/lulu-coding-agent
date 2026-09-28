@@ -165,6 +165,52 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     assert_eq!(short.iter().sum::<u16>(), layout.total - 5);
 }
 
+/// Short of rows on an idle input, the hint row gives up its row; the
+/// input, its rules and the status line keep theirs. With the command list
+/// open, the list gives up all of its rows before the hint row does.
+#[test]
+fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
+    let mut app = test_app();
+    let height = |layout: &ChromeLayout, heights: &[u16], section| {
+        let at = layout
+            .sections
+            .iter()
+            .position(|(s, _)| *s == section)
+            .unwrap();
+        heights[at]
+    };
+
+    let layout = compute_chrome(&app, 1, 0);
+    assert_eq!(layout.height_of(Section::Hints), 1);
+    let short = layout.heights_within(layout.total - 1);
+    assert_eq!(height(&layout, &short, Section::Hints), 0);
+    for section in [
+        Section::SepTop,
+        Section::Input,
+        Section::SepBot,
+        Section::Status,
+    ] {
+        assert_eq!(height(&layout, &short, section), 1, "{section:?}");
+    }
+    assert_eq!(short.iter().sum::<u16>(), layout.total - 1);
+
+    app.composer.input_buf = "/".to_string();
+    let layout = compute_chrome(&app, 1, 0);
+    let palette = layout.height_of(Section::Palette);
+    assert!(palette > 1, "the command list is open");
+    assert_eq!(layout.height_of(Section::Hints), 1);
+    let one_short = layout.heights_within(layout.total - 1);
+    assert_eq!(height(&layout, &one_short, Section::Palette), palette - 1);
+    assert_eq!(height(&layout, &one_short, Section::Hints), 1);
+    let no_list = layout.heights_within(layout.total - palette);
+    assert_eq!(height(&layout, &no_list, Section::Palette), 0);
+    assert_eq!(height(&layout, &no_list, Section::Hints), 1);
+    let past_list = layout.heights_within(layout.total - palette - 1);
+    assert_eq!(height(&layout, &past_list, Section::Palette), 0);
+    assert_eq!(height(&layout, &past_list, Section::Hints), 0);
+    assert_eq!(height(&layout, &past_list, Section::Status), 1);
+}
+
 /// The input's hint row sits under the input box while the input has the
 /// keyboard, and gives way to a sheet, the file picker or a question, which
 /// show their own keys.

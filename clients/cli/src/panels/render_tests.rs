@@ -403,13 +403,7 @@ fn live_area_buffer(app: &mut crate::app::App, width: u16) -> Buffer {
 /// The live area's buffer and where it leaves the terminal's cursor (`None`:
 /// hidden).
 fn live_area(app: &mut crate::app::App, width: u16) -> (Buffer, Option<ratatui::layout::Position>) {
-    let active = crate::tui::active::active_lines(app, width as usize).len();
-    let height = crate::tui::compute_chrome(
-        app,
-        crate::tui::input::visual_row_count(app, width),
-        u16::try_from(active).unwrap_or(u16::MAX),
-    )
-    .total;
+    let height = live_area_height(app, width);
     let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
@@ -417,6 +411,17 @@ fn live_area(app: &mut crate::app::App, width: u16) -> (Buffer, Option<ratatui::
         frame.cursor_position()
     };
     (buffer, cursor)
+}
+
+/// The rows the run loop sizes the live area of `app` to at `width`.
+fn live_area_height(app: &crate::app::App, width: u16) -> u16 {
+    let active = crate::tui::active::active_lines(app, width as usize).len();
+    crate::tui::compute_chrome(
+        app,
+        crate::tui::input::visual_row_count(app, width),
+        u16::try_from(active).unwrap_or(u16::MAX),
+    )
+    .total
 }
 
 fn line_text(line: &ratatui::text::Line<'_>) -> String {
@@ -653,6 +658,33 @@ fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
         "{rows:#?}"
     );
     assert!(rows.iter().any(|row| row.starts_with("│ ❯")), "{rows:#?}");
+}
+
+/// One row short on an idle input, the hint row gives up its row: the
+/// input box and the status line stay whole.
+#[test]
+fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
+    let mut app = status_app();
+    let full = draw_live_area(&mut app, 80);
+    assert!(
+        full.iter().any(|row| row.contains("shift+tab mode")),
+        "{full:#?}"
+    );
+    let height = live_area_height(&app, 80) - 1;
+    let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
+    assert!(
+        rows.last()
+            .is_some_and(|row| row.starts_with("  ● default")),
+        "{rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("shift+tab mode")),
+        "{rows:#?}"
+    );
+    let top = rows.iter().position(|row| row.starts_with('╭')).unwrap();
+    assert!(rows[top + 1].starts_with("│ ❯"), "{rows:#?}");
+    assert!(rows[top + 2].starts_with('╰'), "{rows:#?}");
+    assert_eq!(top + 3, rows.len() - 1, "{rows:#?}");
 }
 
 /// The dot takes the mode's colour (`ok`, `info`, `warn`), bypass colours

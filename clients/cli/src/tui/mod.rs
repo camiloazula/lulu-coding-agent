@@ -146,9 +146,9 @@ impl ChromeLayout {
 
     /// Each present section's height within `rows` of screen, in order. The
     /// live block takes what the rest leaves, so it gives up rows first;
-    /// when that is not enough, the open panel, palette and file picker
-    /// ([`Section::SHRINKS`]) give up theirs, so the input and the status
-    /// line stay on screen.
+    /// when that is not enough, the open panel, palette and file picker,
+    /// then the hint row ([`Section::SHRINKS`]) give up theirs, so the input
+    /// and the status line stay on screen.
     fn heights_within(&self, rows: u16) -> Vec<u16> {
         let rest: u16 = self
             .sections
@@ -337,7 +337,8 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ordered `layout.sections` list, so a section can never be reserved a
     // row in the layout but missed when fetching its area (or vice-versa).
     // If the complete chrome is taller than the screen, `Active` gives up
-    // rows first, then the dropdowns (`ChromeLayout::heights_within`).
+    // rows first, then the dropdowns, then the hint row
+    // (`ChromeLayout::heights_within`).
     let constraints: Vec<Constraint> = layout
         .heights_within(area.height)
         .into_iter()
