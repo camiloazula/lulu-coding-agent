@@ -42,7 +42,17 @@ fn draw_sheet(
     height: u16,
     theme: Theme,
 ) -> (Buffer, Option<ratatui::layout::Position>) {
-    let area = Rect::new(0, 0, WIDTH, height);
+    draw_sheet_at(sheet, WIDTH, height, theme)
+}
+
+/// `sheet` drawn `width` by `height`, in `theme`: the buffer and the cursor.
+fn draw_sheet_at(
+    sheet: &Sheet,
+    width: u16,
+    height: u16,
+    theme: Theme,
+) -> (Buffer, Option<ratatui::layout::Position>) {
+    let area = Rect::new(0, 0, width, height);
     let mut buffer = Buffer::empty(area);
     let cursor = with_theme(theme, || {
         let mut frame = Frame::for_test(&mut buffer);
@@ -357,6 +367,41 @@ fn a_long_list_scrolls_with_the_focused_row_on_screen() {
     }
     for height in 0..3 {
         draw_sheet(&sheet, height, Theme::default());
+    }
+}
+
+/// However narrow the terminal, a sheet draws without a panic: with filter
+/// text, mid-edit and mid-question, and in the live area with a sheet open;
+/// the cursor stays inside the box.
+#[test]
+fn a_narrow_sheet_draws_without_a_panic() {
+    let mut filtered = every_kind();
+    press(&mut filtered, KeyCode::Char('t'));
+    let mut editing = every_kind();
+    editing.set_focus("timeout");
+    press(&mut editing, KeyCode::Enter);
+    press(&mut editing, KeyCode::Char('0'));
+    let mut asking = every_kind();
+    asking.set_focus("delete");
+    press(&mut asking, KeyCode::Enter);
+    for sheet in [&filtered, &editing, &asking] {
+        for width in 0..=12 {
+            for height in 0..=sheet.height() {
+                let (_, cursor) = draw_sheet_at(sheet, width, height, Theme::default());
+                if let Some(cursor) = cursor {
+                    assert!(cursor.x < width && cursor.y < height, "{width}x{height}");
+                }
+            }
+        }
+    }
+    use crate::panels::sheet::SheetOwner;
+    for width in 1..=12 {
+        let mut app = status_app();
+        let mut permissions =
+            super::super::PermissionsSheet::new(capability_permission::Mode::Default);
+        press(permissions.sheet_mut(), KeyCode::Char('d'));
+        app.panel = super::super::ActivePanel::Permissions(permissions);
+        live_area(&mut app, width);
     }
 }
 

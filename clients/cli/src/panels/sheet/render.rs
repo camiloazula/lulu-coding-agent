@@ -192,24 +192,20 @@ impl Sheet {
         let hint = Style::default().fg(t.hint);
         let text = self.filter.clone().unwrap_or_default();
         let mut spans = vec![Span::styled(FILTER, hint)];
+        // The caret's column comes from the text before the line is fitted:
+        // too narrow for `filter  `, the fitted line keeps only `…`.
+        let mut caret = FILTER.len();
         if text.is_empty() {
             spans.push(Span::styled(" type to narrow the list", hint));
         } else {
             let room = (rect.width as usize).saturating_sub(FILTER.len() + 1);
-            spans.push(Span::styled(
-                crate::ui_text::truncate_start_to_width(&text, room),
-                Style::default().fg(t.text),
-            ));
+            let shown = crate::ui_text::truncate_start_to_width(&text, room);
+            caret += display_width(&shown);
+            spans.push(Span::styled(shown, Style::default().fg(t.text)));
         }
         let line = crate::ui_text::fit_line_to_width(Line::from(spans), rect.width as usize);
         if self.step == Step::List {
-            let x = rect.x as usize
-                + FILTER.len()
-                + if text.is_empty() {
-                    0
-                } else {
-                    display_width(&line.spans[1].content)
-                };
+            let x = rect.x as usize + caret;
             frame.set_cursor_position((
                 u16::try_from(x).unwrap_or(u16::MAX).min(rect.right() - 1),
                 rect.y,
