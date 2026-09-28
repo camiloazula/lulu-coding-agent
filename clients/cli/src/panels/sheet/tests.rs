@@ -1,0 +1,455 @@
+//! The sheet's behaviour (§9.12, §6): focus, the filter, groups, tabs, the
+//! field editor and the question, driven through its own keymap.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::*;
+use crate::format::Unset;
+use crate::keymap::test_keys::{press as key_event, universe};
+
+fn press(sheet: &mut Sheet, code: KeyCode) -> SheetEvent {
+    sheet.handle_key(KeyEvent::from(code))
+}
+
+fn ctrl(sheet: &mut Sheet, ch: char) -> SheetEvent {
+    sheet.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL))
+}
+
+fn type_text(sheet: &mut Sheet, text: &str) {
+    for ch in text.chars() {
+        assert_eq!(press(sheet, KeyCode::Char(ch)), SheetEvent::None);
+    }
+}
+
+fn focus(sheet: &Sheet) -> String {
+    sheet
+        .focused()
+        .map(|row| row.id.clone())
+        .unwrap_or_default()
+}
+
+fn labels(sheet: &Sheet) -> Vec<String> {
+    sheet.shown().iter().map(|row| row.label.clone()).collect()
+}
+
+/// One row of every kind, in two groups.
+fn every_kind() -> Sheet {
+    Sheet::new(
+        "Server",
+        Scope::Saved,
+        vec![
+            Row::choice("stdio", "Stdio", true).in_group("Transport"),
+            Row::choice("http", "Http", false).in_group("Transport"),
+            Row::toggle("enabled", "Enabled", true).in_group("Settings"),
+            Row::locked("name", "Name").in_group("Settings"),
+            Row::value("timeout", "Timeout", Some("45"), Unset::Default(None)).in_group("Settings"),
+            Row::value("token", "Token", None, Unset::NotSet).in_group("Settings"),
+            Row::link("tools", "Tools", "12").in_group("Settings"),
+            Row::action("reload", "Reload", false),
+            Row::action("delete", "Delete this server", true),
+        ],
+    )
+}
+
+#[test]
+fn a_sheet_opens_on_its_chosen_option_or_its_first_row() {
+    assert_eq!(focus(&every_kind()), "stdio");
+    let rows = vec![Row::choice("a", "A", false), Row::choice("b", "B", true)];
+    assert_eq!(focus(&Sheet::new("T", Scope::Session, rows)), "b");
+    let rows = vec![Row::locked("a", "A"), Row::toggle("b", "B", false)];
+    assert_eq!(focus(&Sheet::new("T", Scope::Session, rows)), "b");
+}
+
+#[test]
+fn arrows_move_the_focus_past_locked_rows_and_stop_at_the_ends() {
+    let mut sheet = every_kind();
+    press(&mut sheet, KeyCode::Up);
+    assert_eq!(focus(&sheet), "stdio", "stops at the top");
+    press(&mut sheet, KeyCode::Down);
+    press(&mut sheet, KeyCode::Down);
+    assert_eq!(focus(&sheet), "enabled");
+    press(&mut sheet, KeyCode::Down);
+    assert_eq!(focus(&sheet), "timeout", "the locked row is skipped");
+    press(&mut sheet, KeyCode::Up);
+    assert_eq!(focus(&sheet), "enabled", "and skipped going up");
+    for _ in 0..10 {
+        press(&mut sheet, KeyCode::Down);
+    }
+    assert_eq!(focus(&sheet), "delete", "stops at the bottom");
+}
+
+/// §6.1: letters filter the list, and no bare letter is ever an action.
+#[test]
+fn letters_filter_the_list_and_a_bare_letter_is_never_an_action() {
+    let mut sheet = every_kind();
+    type_text(&mut sheet, "TRAN");
+    assert_eq!(labels(&sheet), ["Stdio", "Http"], "the group, either case");
+    for _ in 0..4 {
+        press(&mut sheet, KeyCode::Backspace);
+    }
+    assert_eq!(labels(&sheet).len(), 9);
+    type_text(&mut sheet, "Tim");
+    assert_eq!(labels(&sheet), ["Timeout"]);
+    assert_eq!(focus(&sheet), "timeout", "the focus follows the match");
+    assert_eq!(sheet.filter.as_deref(), Some("Tim"));
+    type_text(&mut sheet, "eout ser");
+    assert!(labels(&sheet).is_empty(), "space is not filter text");
+    for _ in 0.."Timeoutser".len() {
+        press(&mut sheet, KeyCode::Backspace);
+    }
+    assert_eq!(labels(&sheet).len(), 9);
+    assert_eq!(focus(&sheet), "timeout", "widening keeps the focus");
+    type_text(&mut sheet, "zz");
+    assert!(labels(&sheet).is_empty());
+    assert_eq!(sheet.focused(), None);
+    assert_eq!(sheet.keymap().bindings(), [CLOSE], "nothing to move or use");
+
+    // In every row's list state, every letter types, none resolves.
+    let mut sheet = every_kind();
+    for _ in 0..9 {
+        let keymap = sheet.keymap();
+        for ch in ('a'..='z').chain('A'..='Z') {
+            for modifiers in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+                let event = KeyEvent::new(KeyCode::Char(ch), modifiers);
+                assert_eq!(keymap.resolve(event), None, "{ch} on {}", focus(&sheet));
+                assert!(keymap.is_typing(event), "{ch} on {}", focus(&sheet));
+            }
+        }
+        press(&mut sheet, KeyCode::Down);
+    }
+}
+
+#[test]
+fn space_toggles_and_is_never_filter_text() {
+    let mut sheet = every_kind();
+    type_text(&mut sheet, "en");
+    assert_eq!(focus(&sheet), "enabled");
+    assert_eq!(
+        press(&mut sheet, KeyCode::Char(' ')),
+        SheetEvent::Toggle("enabled".to_string())
+    );
+    assert_eq!(sheet.filter.as_deref(), Some("en"));
+    press(&mut sheet, KeyCode::Down);
+    assert_eq!(focus(&sheet), "token");
+    let event = KeyEvent::from(KeyCode::Char(' '));
+    assert!(!sheet.keymap().is_typing(event), "space on a value");
+    assert_eq!(sheet.handle_key(event), SheetEvent::None);
+    assert_eq!(sheet.filter.as_deref(), Some("en"));
+}
+
+#[test]
+fn a_sheet_without_a_filter_ignores_letters() {
+    let mut sheet = every_kind().without_filter();
+    let event = KeyEvent::from(KeyCode::Char('h'));
+    assert!(!sheet.keymap().is_typing(event));
+    assert_eq!(sheet.handle_key(event), SheetEvent::None);
+    assert_eq!(labels(&sheet).len(), 9);
+}
+
+#[test]
+fn groups_get_a_heading_and_lose_it_when_filtered_out() {
+    let sheet = every_kind();
+    let items = Sheet::items(sheet.shown());
+    let headings: Vec<&str> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Group(name) => Some(*name),
+            Item::Row(_) => None,
+        })
+        .collect();
+    assert_eq!(headings, ["Transport", "Settings"]);
+    assert_eq!(items.len(), 11);
+
+    let mut sheet = every_kind();
+    type_text(&mut sheet, "reload");
+    assert_eq!(Sheet::items(sheet.shown()), [Item::Row(&sheet.rows[7])]);
+}
+
+/// Each kind answers to its one key (§9.12).
+#[test]
+fn each_row_kind_answers_to_its_key() {
+    let mut sheet = every_kind().saving_default();
+    let on = |sheet: &mut Sheet, id: &str| sheet.set_focus(id);
+    let words = |sheet: &Sheet| {
+        sheet
+            .keymap()
+            .bindings()
+            .iter()
+            .map(|binding| format!("{} {}", binding.label(), binding.action.words()))
+            .collect::<Vec<_>>()
+    };
+
+    on(&mut sheet, "http");
+    assert_eq!(
+        words(&sheet),
+        [
+            "↑↓ move",
+            "enter use",
+            "ctrl+s save as default",
+            "esc close"
+        ]
+    );
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Choose("http".into())
+    );
+    assert_eq!(
+        ctrl(&mut sheet, 's'),
+        SheetEvent::SaveDefault("http".into())
+    );
+
+    on(&mut sheet, "enabled");
+    assert_eq!(
+        words(&sheet),
+        ["↑↓ move", "space turn on or off", "esc close"]
+    );
+    assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
+    assert_eq!(ctrl(&mut sheet, 's'), SheetEvent::None, "choices only");
+
+    on(&mut sheet, "tools");
+    assert_eq!(words(&sheet), ["↑↓ move", "enter open", "esc close"]);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Open("tools".into())
+    );
+
+    on(&mut sheet, "reload");
+    assert_eq!(words(&sheet), ["↑↓ move", "enter run", "esc close"]);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Run("reload".into())
+    );
+
+    on(&mut sheet, "timeout");
+    assert_eq!(words(&sheet), ["↑↓ move", "enter edit", "esc close"]);
+
+    on(&mut sheet, "name");
+    assert_ne!(focus(&sheet), "name", "a locked row never takes the focus");
+
+    assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::Close);
+}
+
+/// Without `saving_default`, `ctrl+s` is not offered.
+#[test]
+fn only_a_sheet_that_saves_defaults_offers_ctrl_s() {
+    let mut sheet = every_kind();
+    assert_eq!(sheet.keymap().binding(Action::SaveDefault), None);
+    assert_eq!(ctrl(&mut sheet, 's'), SheetEvent::None);
+}
+
+/// The one field editor: enter edits the value, `ctrl+u` clears it, esc
+/// cancels (nothing is saved), enter saves and moves to the next row.
+#[test]
+fn the_field_editor_edits_clears_cancels_and_saves() {
+    let mut sheet = every_kind();
+    sheet.set_focus("timeout");
+    assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
+    assert_eq!(
+        sheet.step,
+        Step::Editing {
+            row: "timeout".into(),
+            text: "45".into()
+        }
+    );
+    let words: Vec<&str> = sheet
+        .keymap()
+        .bindings()
+        .iter()
+        .map(|binding| binding.action.words())
+        .collect();
+    assert_eq!(
+        words,
+        ["save the field", "cancel the edit", "clear the field"]
+    );
+
+    type_text(&mut sheet, "0 s");
+    press(&mut sheet, KeyCode::Backspace);
+    press(&mut sheet, KeyCode::Backspace);
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text == "450"));
+    assert_eq!(
+        press(&mut sheet, KeyCode::Up),
+        SheetEvent::None,
+        "no moving"
+    );
+    assert_eq!(focus(&sheet), "timeout");
+
+    // esc cancels: no event, the stored value is untouched.
+    assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None);
+    assert_eq!(sheet.step, Step::List);
+    assert_eq!(focus(&sheet), "timeout");
+
+    press(&mut sheet, KeyCode::Enter);
+    ctrl(&mut sheet, 'u');
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    sheet.paste("30\nsec");
+    type_text(&mut sheet, "s");
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Save {
+            row: "timeout".into(),
+            value: "30secs".into()
+        }
+    );
+    assert_eq!(sheet.step, Step::List);
+    assert_eq!(focus(&sheet), "token", "enter moves to the next row");
+
+    // An unset value starts empty; the filter is left alone meanwhile.
+    press(&mut sheet, KeyCode::Enter);
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert_eq!(sheet.filter.as_deref(), Some(""));
+}
+
+/// A destructive action asks first: esc keeps, enter runs.
+#[test]
+fn a_destructive_action_asks_before_it_runs() {
+    let mut sheet = every_kind();
+    sheet.set_focus("delete");
+    let keys = |sheet: &Sheet| {
+        sheet
+            .keymap()
+            .bindings()
+            .iter()
+            .map(|binding| format!("{} {}", binding.label(), binding.action.words()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&sheet), ["↑↓ move", "enter delete", "esc close"]);
+    assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
+    assert_eq!(keys(&sheet), ["enter delete", "esc keep"]);
+    assert_eq!(press(&mut sheet, KeyCode::Char('y')), SheetEvent::None);
+    assert_eq!(press(&mut sheet, KeyCode::Down), SheetEvent::None);
+    assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None, "kept");
+    assert_eq!(sheet.step, Step::List);
+
+    press(&mut sheet, KeyCode::Enter);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Run("delete".into())
+    );
+    assert_eq!(sheet.step, Step::List);
+}
+
+#[test]
+fn arrows_switch_tabs_and_stop_at_the_ends() {
+    let mut sheet = every_kind().with_tabs(&["Model", "Effort", "Logs"], 1);
+    assert_eq!(
+        sheet.keymap().binding(Action::Section).map(Binding::label),
+        Some("←→".to_string())
+    );
+    assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::Tab(2));
+    assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::None);
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::Tab(1));
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::Tab(0));
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
+    // Without tabs, the arrows do nothing.
+    let mut sheet = every_kind();
+    assert_eq!(sheet.keymap().binding(Action::Section), None);
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
+}
+
+#[test]
+fn new_rows_keep_the_focus_on_its_row() {
+    let mut sheet = every_kind();
+    sheet.set_focus("tools");
+    let mut rows = every_kind().rows;
+    rows.remove(0);
+    sheet.set_rows(rows.clone());
+    assert_eq!(focus(&sheet), "tools");
+    rows.retain(|row| row.id != "tools");
+    sheet.set_rows(rows);
+    assert_eq!(focus(&sheet), "http", "gone: the first row shown");
+}
+
+#[test]
+fn a_paste_goes_to_the_field_or_the_filter() {
+    let mut sheet = every_kind();
+    sheet.paste("Tool\ts\n");
+    assert_eq!(sheet.filter.as_deref(), Some("Tools"));
+    assert_eq!(focus(&sheet), "tools");
+    let mut sheet = every_kind().without_filter();
+    sheet.paste("x");
+    assert_eq!(sheet.filter, None);
+}
+
+/// The sheet asks for its borders, title, gap, filter, tabs, a list of at
+/// most twelve rows (group headings count), the detail and the hint row.
+#[test]
+fn a_sheet_asks_for_its_rows() {
+    assert_eq!(every_kind().height(), 2 + 2 + 1 + 11 + 2);
+    assert_eq!(
+        every_kind()
+            .with_tabs(&["A", "B"], 0)
+            .without_filter()
+            .height(),
+        2 + 2 + 1 + 11 + 2
+    );
+    let many = (0..40)
+        .map(|at| Row::choice(&at.to_string(), &at.to_string(), false))
+        .collect();
+    assert_eq!(
+        Sheet::new("T", Scope::Session, many).height(),
+        2 + 2 + 1 + 12 + 2
+    );
+    assert_eq!(
+        Sheet::new("T", Scope::Session, Vec::new()).height(),
+        2 + 2 + 1 + 1 + 2
+    );
+}
+
+/// In every step and at every focus, each key the keymap shows does
+/// something, and a key it neither binds nor types does nothing.
+#[test]
+fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
+    let snapshot = |sheet: &Sheet| format!("{sheet:?}");
+    let mut setups: Vec<(String, Sheet)> = Vec::new();
+    for id in [
+        "stdio", "http", "enabled", "timeout", "token", "tools", "reload", "delete",
+    ] {
+        let mut sheet = every_kind().saving_default().with_tabs(&["A", "B"], 0);
+        sheet.set_focus(id);
+        setups.push((id.to_string(), sheet));
+    }
+    let mut editing = every_kind();
+    editing.set_focus("timeout");
+    press(&mut editing, KeyCode::Enter);
+    setups.push(("editing".into(), editing));
+    let mut asking = every_kind();
+    asking.set_focus("delete");
+    press(&mut asking, KeyCode::Enter);
+    setups.push(("asking".into(), asking));
+
+    let events = universe();
+    for (name, sheet) in &setups {
+        let rebuild = || {
+            let mut copy = Sheet::new(&sheet.title, sheet.scope, sheet.rows.clone());
+            copy.tabs.clone_from(&sheet.tabs);
+            copy.tab = sheet.tab;
+            copy.filter.clone_from(&sheet.filter);
+            copy.focus.clone_from(&sheet.focus);
+            copy.saves_default = sheet.saves_default;
+            copy.step = sheet.step.clone();
+            copy
+        };
+        let keymap = sheet.keymap();
+        for binding in keymap.bindings() {
+            let acted = binding.keys.iter().any(|key| {
+                let mut copy = rebuild();
+                let before = snapshot(&copy);
+                copy.handle_key(key_event(*key)) != SheetEvent::None || snapshot(&copy) != before
+            });
+            assert!(acted, "{name}: `{}` does nothing", binding.label());
+        }
+        for event in &events {
+            if keymap.resolve(*event).is_some() || keymap.is_typing(*event) {
+                continue;
+            }
+            let mut copy = rebuild();
+            let before = snapshot(&copy);
+            assert_eq!(
+                copy.handle_key(*event),
+                SheetEvent::None,
+                "{name}: {event:?}"
+            );
+            assert_eq!(snapshot(&copy), before, "{name}: {event:?}");
+        }
+    }
+}

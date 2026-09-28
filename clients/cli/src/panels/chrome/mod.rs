@@ -5,6 +5,7 @@ use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
 use crate::keymap::Keymap;
+use crate::panels::sheet::SheetOwner;
 use crate::panels::PanelAction;
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
@@ -25,4 +26,34 @@ pub(super) trait PanelChrome {
         writer: &ConfigWriter,
     ) -> PanelAction;
     fn paste(&mut self, _s: &str) {}
+}
+
+/// A panel on the sheet is the sheet, but for the answers to its events.
+impl<T: SheetOwner> PanelChrome for T {
+    fn height(&self) -> u16 {
+        self.sheet().height()
+    }
+
+    fn keymap(&self) -> Keymap {
+        self.sheet().keymap()
+    }
+
+    fn render(&self, frame: &mut Frame, area: Rect, _cfg: &Config, _global_cfg: &Config) {
+        self.sheet().render(frame, area);
+    }
+
+    fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let event = self.sheet_mut().handle_key(key);
+        self.answer(event, cfg, global_cfg, writer)
+    }
+
+    fn paste(&mut self, s: &str) {
+        self.sheet_mut().paste(s);
+    }
 }

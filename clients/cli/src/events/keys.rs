@@ -310,8 +310,8 @@ fn config_mutating_panel(panel: &ActivePanel) -> bool {
             | ActivePanel::Permissions(_)
             | ActivePanel::Profile(_)
             | ActivePanel::Skills(_)
-            | ActivePanel::Thinking(_)
-            | ActivePanel::Logger(_)
+            | ActivePanel::Effort(_)
+            | ActivePanel::Logs(_)
             | ActivePanel::Telemetry(_)
     )
 }

@@ -26,7 +26,7 @@ pub(crate) fn capabilities(app: &mut App) {
 }
 
 pub(crate) fn logger(app: &mut App) {
-    app.panel = ActivePanel::Logger(panels::LoggerPanel::new());
+    app.panel = ActivePanel::Logs(panels::LogsSheet::new(&app.settings.config));
 }
 
 pub(crate) fn telemetry(app: &mut App) {

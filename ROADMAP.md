@@ -305,7 +305,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
 ### Phase 3. The sheet
 
-- [ ] **PR 6. The `Sheet` widget, and the choose-one panels on it.** (L) SPEC §9.12.
+- [x] **PR 6. The `Sheet` widget, and the choose-one panels on it.** (L) SPEC §9.12.
   - One `Sheet` provides:
     - the title row with its scope;
     - tabs, the filter and groups;
@@ -322,6 +322,33 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - A test drives the filter: letters filter, and a bare letter is never an
     action.
   - The four panels behave per SPEC §6, and their old files are gone.
+
+  *As built:* `panels/sheet.rs` (drawn by `sheet/render.rs`) holds only
+  what the user is doing: focus (by row id, so it survives filtering and
+  new rows), the filter, the one field editor and the question. A panel
+  builds the rows and answers `SheetEvent`s (`SheetOwner`; a blanket
+  `PanelChrome` impl does the rest). The four live in `panels/settings.rs`,
+  titled by their future tab (Permissions, Effort, Profile, Logs).
+  Every sheet has a filter (§3: same filter everywhere): label,
+  description or group, any case; space is never filter text (it
+  toggles). Keys: `enter` chooses, `space` toggles toggle rows only,
+  `ctrl+s` replaces `s`; `home`/`end` and `←` closing went (§6.1).
+  `ctrl+s` sits on the title row as in the model mockup (`esc close`
+  otherwise, as in settings); the hint row shows the rest, and `ctrl+s`
+  too when the title row has no room. Rows follow §9.12's diagram, not
+  the mockups' half-row gaps: title, one blank row, tabs, filter, list,
+  detail, hints. Group headings sit in the content column, rows behind a
+  ` › ` lead and a mark column; the focused label is bold (§4). The field
+  follows its label, underlined (§9.12 over §4's "active tab only"); its
+  caret, like the filter's, is the terminal cursor, as in the input box.
+  A destructive action asks on the detail line (`⊘ … ?`, `enter delete ·
+  esc keep`). The list asks for at most 12 rows and scrolls; short of
+  rows the sheet drops its gap, detail, tabs, filter and title before the
+  list, never the hint row (60% and short terminals: PR 16). Value, link,
+  action and locked rows, tabs and `without_filter` wait for PRs 7–9
+  (`allow(dead_code)` outside tests). Logs opens on its `Logging` switch,
+  levels under a `Level` group, saved at once; the scope words are fixed
+  (`~/.lulu/config.yaml` is always `StorageDirs::lulu_home`).
 
 - [ ] **PR 7. List panels on the sheet.** (M) SPEC §9.12, §10.
   - Sessions, with a `ctrl+d` delete behind a confirmation.

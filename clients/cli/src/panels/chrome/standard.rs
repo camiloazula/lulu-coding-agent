@@ -8,10 +8,7 @@ use crate::keymap::Keymap;
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
 use super::PanelChrome;
-use crate::panels::{
-    CommandResultPanel, ContextPanel, HelpPanel, PanelAction, PermissionsPanel, ProfilePanel,
-    SessionPanel, ThinkingPanel,
-};
+use crate::panels::{CommandResultPanel, ContextPanel, HelpPanel, PanelAction, SessionPanel};
 
 impl PanelChrome for CommandResultPanel {
     fn height(&self) -> u16 {
@@ -85,54 +82,6 @@ impl PanelChrome for HelpPanel {
     }
 }
 
-impl PanelChrome for PermissionsPanel {
-    fn height(&self) -> u16 {
-        6
-    }
-
-    fn keymap(&self) -> Keymap {
-        PermissionsPanel::keymap(self)
-    }
-
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        PermissionsPanel::render(self, frame, area, cfg);
-    }
-
-    fn handle_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        _global_cfg: &mut Arc<Config>,
-        _writer: &ConfigWriter,
-    ) -> PanelAction {
-        PermissionsPanel::handle_key(self, key, cfg)
-    }
-}
-
-impl PanelChrome for ProfilePanel {
-    fn height(&self) -> u16 {
-        8
-    }
-
-    fn keymap(&self) -> Keymap {
-        ProfilePanel::keymap(self)
-    }
-
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        ProfilePanel::render(self, frame, area, cfg);
-    }
-
-    fn handle_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        _global_cfg: &mut Arc<Config>,
-        _writer: &ConfigWriter,
-    ) -> PanelAction {
-        ProfilePanel::handle_key(self, key, cfg)
-    }
-}
-
 impl PanelChrome for SessionPanel {
     fn height(&self) -> u16 {
         12
@@ -154,29 +103,5 @@ impl PanelChrome for SessionPanel {
         _writer: &ConfigWriter,
     ) -> PanelAction {
         SessionPanel::handle_key(self, key, cfg)
-    }
-}
-
-impl PanelChrome for ThinkingPanel {
-    fn height(&self) -> u16 {
-        8
-    }
-
-    fn keymap(&self) -> Keymap {
-        ThinkingPanel::keymap(self)
-    }
-
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        ThinkingPanel::render(self, frame, area, cfg);
-    }
-
-    fn handle_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        _global_cfg: &mut Arc<Config>,
-        _writer: &ConfigWriter,
-    ) -> PanelAction {
-        ThinkingPanel::handle_key(self, key, cfg)
     }
 }

@@ -279,7 +279,7 @@ async fn clear_after_a_profile_change_lists_the_default_profiles_skills() {
 }
 
 /// `--save` also makes the profile the configured default and hands the
-/// agent the new config; the picker's `s` takes the same path.
+/// agent the new config; the sheet's `ctrl+s` takes the same path.
 #[tokio::test]
 async fn profile_save_writes_the_default_and_refreshes_the_agent() {
     let mut app = App::new(

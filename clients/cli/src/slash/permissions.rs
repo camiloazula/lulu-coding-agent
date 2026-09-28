@@ -43,7 +43,7 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
     let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
         let current = app.thinking_level();
-        app.panel = ActivePanel::Thinking(panels::ThinkingPanel::new(levels, &current));
+        app.panel = ActivePanel::Effort(panels::EffortSheet::new(&levels, &current));
         return;
     }
     // Checked before validating: while a rebuild is pending, `levels` may be
@@ -150,9 +150,7 @@ fn effort_change_blocked(app: &mut App, arg: &str) -> bool {
 pub(crate) async fn permissions(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
     let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
-        app.panel = ActivePanel::Permissions(panels::PermissionsPanel::new(
-            app.permission_mode().as_str(),
-        ));
+        app.panel = ActivePanel::Permissions(panels::PermissionsSheet::new(app.permission_mode()));
         return;
     }
     let current = app.permission_mode();

@@ -191,11 +191,10 @@ pub(crate) enum Action {
     Run,
     Load,
     Delete,
-    UseForSession,
+    Choose,
     SaveDefault,
     TrustOrUntrust,
     Reload,
-    Set,
     Select,
     Toggle,
     Edit,
@@ -210,6 +209,9 @@ pub(crate) enum Action {
     Disconnect,
     SaveField,
     CancelEdit,
+    ClearField,
+    Open,
+    Keep,
     // ── the detail view (§9.15) ──
     Step,
     Search,
@@ -251,11 +253,10 @@ impl Action {
             Self::Provider => "provider",
             Self::Load => "load",
             Self::Delete => "delete",
-            Self::UseForSession => "use for this session",
+            Self::Choose => "use",
             Self::SaveDefault => "save as default",
             Self::TrustOrUntrust => "trust or untrust",
             Self::Reload => "reload",
-            Self::Set => "set",
             Self::Select => "select",
             Self::Toggle => "turn on or off",
             Self::Edit => "edit",
@@ -270,6 +271,9 @@ impl Action {
             Self::Disconnect => "disconnect",
             Self::SaveField => "save the field",
             Self::CancelEdit => "cancel the edit",
+            Self::ClearField => "clear the field",
+            Self::Open => "open",
+            Self::Keep => "keep",
             Self::Step => "previous or next step",
             Self::Search => "search",
             Self::Copy => "copy",
@@ -322,6 +326,9 @@ pub(crate) enum Typing {
     Off,
     /// A sheet's one-line field: characters and backspace.
     Field,
+    /// A sheet's filter (§6.1: letters filter): characters but space, which
+    /// toggles, and backspace.
+    Filter,
     /// The input box: characters, backspace and delete, `←` `→` to move the
     /// caret, `ctrl+a` / `ctrl+e` for the start and end of the line.
     Input,
@@ -334,6 +341,10 @@ impl Typing {
         match self {
             Self::Off => false,
             Self::Field => character || (event.code == KeyCode::Backspace && plain),
+            Self::Filter => {
+                (character && event.code != KeyCode::Char(' '))
+                    || (event.code == KeyCode::Backspace && plain)
+            }
             Self::Input => {
                 character
                     || (plain
@@ -489,7 +500,14 @@ impl Keymap {
         }
     }
 
-    /// A sheet whose field is being edited (§9.12).
+    /// The same keymap with `typing` as its text field's keys.
+    pub(crate) fn with_typing(mut self, typing: Typing) -> Self {
+        self.typing = typing;
+        self
+    }
+
+    /// A field being edited in a panel that has not moved onto the sheet
+    /// yet (roadmap PR 8): those edit buffers have no `ctrl+u`.
     pub(crate) fn field() -> Self {
         Self {
             context: Context::Sheet,

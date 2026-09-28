@@ -369,7 +369,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::panels::{ActivePanel, PermissionsPanel, ThinkingPanel};
+    use crate::panels::{ActivePanel, EffortSheet, PermissionsSheet};
     use capability_permission::PermissionConfigExt;
 
     fn app() -> App {
@@ -380,6 +380,21 @@ mod tests {
             None,
             vec![],
         )
+    }
+
+    /// `↓` then `ctrl+s` in the open sheet `panel`: what the sheet asks for.
+    fn save_from(app: &mut App, panel: &mut ActivePanel) -> PanelAction {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut press = |key| {
+            panel.handle_key(
+                key,
+                &mut app.settings.config,
+                &mut app.settings.global_config,
+                &app.settings.config_writer,
+            )
+        };
+        let _ = press(KeyEvent::from(KeyCode::Down));
+        press(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
     }
 
     #[test]
@@ -400,7 +415,8 @@ mod tests {
     async fn selecting_a_permission_mode_renders_like_the_typed_command() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
-        app.panel = ActivePanel::Permissions(PermissionsPanel::new("default"));
+        app.panel =
+            ActivePanel::Permissions(PermissionsSheet::new(capability_permission::Mode::Default));
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -440,18 +456,15 @@ mod tests {
         ));
     }
 
-    /// `s` in the picker is the explicit save: the session switches, the
+    /// `ctrl+s` in the sheet is the explicit save: the session switches, the
     /// config gets the new default, and the agent is handed that config.
     #[tokio::test]
     async fn saving_a_permission_mode_from_the_picker_writes_the_default() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
-        let mut panel = PermissionsPanel::new("default");
-        let mut cfg = app.settings.config.clone();
-        let down = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Down);
-        let save = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('s'));
-        let _ = panel.handle_key(down, &mut cfg);
-        let action = panel.handle_key(save, &mut cfg);
+        let mut panel =
+            ActivePanel::Permissions(PermissionsSheet::new(capability_permission::Mode::Default));
+        let action = save_from(&mut app, &mut panel);
         assert!(matches!(
             action,
             PanelAction::SetPermissionMode {
@@ -484,7 +497,7 @@ mod tests {
     async fn selecting_a_thinking_level_renders_like_the_typed_command() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
-        app.panel = ActivePanel::Thinking(ThinkingPanel::new(vec!["low", "high"], "low"));
+        app.panel = ActivePanel::Effort(EffortSheet::new(&["low", "high"], "low"));
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -526,19 +539,15 @@ mod tests {
         ));
     }
 
-    /// `s` in the thinking picker is the explicit save: the session
+    /// `ctrl+s` in the effort sheet is the explicit save: the session
     /// switches, the provider's default is written, and the agent is handed
     /// that config.
     #[tokio::test]
     async fn saving_a_thinking_level_from_the_picker_writes_the_default() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
-        let mut panel = ThinkingPanel::new(vec!["low", "high"], "low");
-        let mut cfg = app.settings.config.clone();
-        let down = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Down);
-        let save = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('s'));
-        let _ = panel.handle_key(down, &mut cfg);
-        let action = panel.handle_key(save, &mut cfg);
+        let mut panel = ActivePanel::Effort(EffortSheet::new(&["low", "high"], "low"));
+        let action = save_from(&mut app, &mut panel);
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();

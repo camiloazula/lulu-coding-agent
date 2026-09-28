@@ -7,7 +7,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{BrowserPanel, CapabilitiesPanel, LoggerPanel, McpPanel, TelemetryPanel};
+use super::sheet::SheetOwner;
+use super::{BrowserPanel, CapabilitiesPanel, LogsSheet, McpPanel, TelemetryPanel};
 use crate::runtime::terminal::Frame;
 use crate::theme::{with_theme, Depth, Mode, Theme, Token};
 
@@ -24,6 +25,12 @@ fn rows(buffer: &Buffer) -> Vec<String> {
         })
         .filter(|row| !row.is_empty())
         .collect()
+}
+
+/// A sheet row without the box's side borders: what lies between the `│`s.
+fn inside(row: &str) -> String {
+    let row = row.strip_prefix('│').unwrap_or(row);
+    row.strip_suffix('│').unwrap_or(row).to_string()
 }
 
 fn draw(render: impl FnOnce(&mut Frame, Rect)) -> Vec<String> {
@@ -52,15 +59,19 @@ fn the_telemetry_panel_shows_its_switch_endpoint_and_experiment_rows() {
 }
 
 #[test]
-fn the_logger_panel_lists_the_toggle_and_every_level() {
-    let cfg = Config::default();
-    let panel = LoggerPanel::new();
-    let text = draw(|frame, area| panel.render(frame, area, &cfg))
+fn the_logs_sheet_lists_the_switch_and_every_level() {
+    let panel = LogsSheet::new(&Config::default());
+    let text = draw(|frame, area| panel.sheet().render(frame, area))
         .join("\n")
         .to_lowercase();
     for level in ["error", "warn", "info", "debug", "trace"] {
         assert!(text.contains(level), "missing {level}: {text}");
     }
+    assert!(
+        text.contains("│  ›   logging  "),
+        "opens on the switch: {text}"
+    );
+    assert!(text.contains("\n│ level  "), "the levels' group: {text}");
 }
 
 #[test]
@@ -158,7 +169,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let area = Rect::new(0, 0, 120, 30);
     let screens: [Screen<'_>; 7] = [
         Box::new(|frame, area| TelemetryPanel::new().render(frame, area, &cfg)),
-        Box::new(|frame, area| LoggerPanel::new().render(frame, area, &cfg)),
+        Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| {
             CapabilitiesPanel::new(&cfg, std::sync::Arc::default()).render(frame, area, &cfg);
         }),
@@ -296,21 +307,20 @@ fn settings_rows_use_the_label_style_and_the_empty_value_words() {
 /// focused row `›`: one glyph, one meaning (spec §5).
 #[test]
 fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
-    let cfg = Config::default();
-    let panel = super::PermissionsPanel::new("auto");
-    let rows = draw(|frame, area| panel.render(frame, area, &cfg));
+    let panel = super::PermissionsSheet::new(capability_permission::Mode::Auto);
+    let rows = draw(|frame, area| panel.sheet().render(frame, area));
     let row = |mode: &str| {
         rows.iter()
+            .map(|row| inside(row))
             .find(|row| {
                 row.trim_start_matches(['›', '●', '○', ' '])
                     .starts_with(mode)
             })
             .unwrap_or_else(|| panic!("{mode}: {rows:?}"))
-            .clone()
     };
-    assert!(row("auto").starts_with("› ● auto"), "{rows:?}");
-    assert!(row("default").starts_with("  ○ default"), "{rows:?}");
-    assert!(row("bypass").starts_with("  ○ bypass"), "{rows:?}");
+    assert!(row("auto").starts_with("  › ● auto"), "{rows:?}");
+    assert!(row("default").starts_with("    ○ default"), "{rows:?}");
+    assert!(row("bypass").starts_with("    ○ bypass"), "{rows:?}");
     let text = rows.join("\n");
     assert!(!text.contains('❯'), "the prompt glyph is only the prompt");
 }
@@ -431,23 +441,32 @@ fn line_text(line: &ratatui::text::Line<'_>) -> String {
         .collect()
 }
 
-/// A panel's last row is its keymap's hint row, in list and in edit state.
+/// A sheet shows its keymap: `ctrl+s` on the title row, every other key on
+/// its hint row, the last row inside the box. A panel not yet on the sheet
+/// draws its keymap's row last, in list and in edit state.
 #[test]
 fn a_panels_hint_row_is_its_keymap() {
     let cfg = Config::default();
-    let panel = super::PermissionsPanel::new("default");
-    let lines = draw(|frame, area| panel.render(frame, area, &cfg));
+    let panel = super::PermissionsSheet::new(capability_permission::Mode::Default);
+    let lines = draw(|frame, area| panel.sheet().render(frame, area));
+    let keymap = panel.sheet().keymap();
+    let (title_keys, row_keys): (Vec<_>, Vec<_>) = keymap
+        .bindings()
+        .iter()
+        .partition(|binding| binding.action == crate::keymap::Action::SaveDefault);
+    let hints = inside(&lines[lines.len() - 2]);
+    assert_eq!(hints.trim(), "↑↓ move  ·  enter use  ·  esc close");
     assert_eq!(
-        lines.last().map(|row| row.trim()),
-        Some(
-            "↑↓/home/end move  ·  enter/space use for this session  ·  \
-             s save as default  ·  esc/← close"
-        )
+        hints.trim(),
+        line_text(&crate::keymap::hint_line(&row_keys, 96))
     );
-    assert_eq!(
-        lines.last().map(|row| row.trim().to_string()),
-        Some(line_text(&panel.keymap().hint_line(98)))
+    let title = inside(&lines[1]);
+    assert!(
+        title.starts_with(" Permissions   applies to this session"),
+        "{title}"
     );
+    assert!(title.ends_with("ctrl+s save as default "), "{title}");
+    assert_eq!(title_keys.len(), 1);
 
     use crossterm::event::{KeyCode, KeyEvent};
     let shared = std::sync::Arc::new(Config::default());
@@ -602,8 +621,10 @@ fn the_status_line_draws_each_width_tier() {
 fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
     type Open = fn(&mut crate::app::App);
     let openings: [(&str, &str, Open); 4] = [
-        ("sheet", "esc/← close", |app| {
-            app.panel = super::ActivePanel::Permissions(super::PermissionsPanel::new("default"));
+        ("sheet", "esc close", |app| {
+            app.panel = super::ActivePanel::Permissions(super::PermissionsSheet::new(
+                capability_permission::Mode::Default,
+            ));
         }),
         ("palette", "/model", |app| {
             app.composer.input_buf = "/mo".to_string();
@@ -638,8 +659,14 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
                 "{what} at {width}: {text}"
             );
             if what == "sheet" {
-                let above = row_at(&buffer, buffer.area.height - 2);
-                assert!(above.ends_with(shows), "{what} at {width}: {text}");
+                // The sheet's hint row, then its bottom border, then the status line.
+                let hints = row_at(&buffer, buffer.area.height - 3);
+                assert!(
+                    inside(&hints).trim_end().ends_with(shows),
+                    "{what} at {width}: {text}"
+                );
+                let border = row_at(&buffer, buffer.area.height - 2);
+                assert!(border.starts_with('╰'), "{what} at {width}: {text}");
             }
         }
     }
@@ -650,7 +677,9 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
 #[test]
 fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
     let mut app = status_app();
-    app.panel = super::ActivePanel::Permissions(super::PermissionsPanel::new("default"));
+    app.panel = super::ActivePanel::Permissions(super::PermissionsSheet::new(
+        capability_permission::Mode::Default,
+    ));
     let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
         rows.last()
@@ -829,7 +858,9 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
 
             // A sheet takes the keyboard: the box goes to `line`, and the
             // sheet carries its own keys row instead of the input's.
-            app.panel = super::ActivePanel::Permissions(super::PermissionsPanel::new("default"));
+            app.panel = super::ActivePanel::Permissions(super::PermissionsSheet::new(
+                capability_permission::Mode::Default,
+            ));
             let (buffer, _) = live_area(&mut app, 80);
             let (top, rows) = input_box(&buffer);
             assert_eq!(rows[1], boxed("❯", 80));
@@ -989,3 +1020,5 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     assert_eq!(cursor, Some(position(4, top + 1)));
     assert!(row_at(&buffer, top + 3).ends_with("esc stop"));
 }
+
+mod sheet_tests;
