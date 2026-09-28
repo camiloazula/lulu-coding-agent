@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A finished turn</title>
+<link rel="stylesheet" href="term.css">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;padding:24px;background:#E9E6DF}</style>
+</head>
+<body>
+<div class="term light" style="width: 1040px; height: 700px;">
+<div class="body">
+<div class="r"><span class="ok">✓ </span><span class="b">Edit    </span><span class="muted">clients/cli/src/slash/status.rs</span><span class="sp"></span><span class="ok">+5 </span><span class="err">−1</span><span class="hint"> · 40ms  ▸</span></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Run     </span><span class="muted">cargo test -p lulu status</span><span class="sp"></span><span class="hint">12 passed · 6.2s</span></div>
+<div class="gap"></div>
+<div class="r"><span class="b">Done.</span><span> </span><span class="code">lulu status --json</span><span> prints the report as JSON; the table stays the default.</span></div>
+<div class="gap"></div>
+<div class="r"><span class="hint">  • </span><span>Added a </span><span class="code">json</span><span> flag to </span><span class="code">StatusArgs</span><span class="hint">  clients/cli/src/slash/status.rs</span></div>
+<div class="r"><span class="hint">  • </span><span>New test </span><span class="code">status_json_prints_valid_json</span><span>, and the suite passes</span></div>
+<div class="gap"></div>
+<div class="r hint"><span>5.4s · 1.8k in · 312 out</span></div>
+<div class="gap"></div>
+<div class="r"><span class="acc">▌ </span><span>also mention it in --help</span></div>
+<div class="gap"></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Edit    </span><span class="muted">clients/cli/src/main.rs</span><span class="sp"></span><span class="ok">+2 </span><span class="err">−0</span><span class="hint"> · 18ms</span></div>
+<div class="d add"><span class="n">88</span><span class="sg">+</span><span>    </span><span class="com">/// Print the report as JSON instead of a table.</span></div>
+<div class="d add"><span class="n">89</span><span class="sg">+</span><span>    </span><span class="pun">#[</span><span class="fn">arg</span><span class="pun">(</span><span>long</span><span class="pun">)]</span></div>
+<div class="gap"></div>
+<div class="r"><span>Added a line for </span><span class="code">--json</span><span> to </span><span class="code">lulu status --help</span><span>.</span></div>
+<div class="gap"></div>
+<div class="r hint"><span>1.1s · 2.0k in · 64 out</span></div>
+<div class="sp"></div>
+</div>
+<div class="input focus">
+<div class="r"><span class="acc">❯ </span><span class="caret"> </span><span class="hint">Ask Lulu anything</span></div>
+</div>
+<div class="r keys" style="padding: 6px 28px 0;"><b>/</b><span> commands  ·  </span><b>@</b><span> files  ·  </span><b>ctrl+o</b><span> expand the last step  ·  </span><b>/copy</b><span> copy the answer</span></div>
+<div class="status"><span class="ok">●</span><span> default</span><span class="hint">  ·  </span><span>nemotron-3.5-lightning</span><span class="hint">  ·  </span><span>effort low</span><span class="hint">  ·  </span><span>profile agents</span><span class="sp"></span><span class="meter">▰▰▰▰▰<span class="empty">▰▰▰▰▰</span></span><span>  47%</span></div>
+</div>
+</body>
+</html>

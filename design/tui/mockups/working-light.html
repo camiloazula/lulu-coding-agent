@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A turn in progress</title>
+<link rel="stylesheet" href="term.css">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;padding:24px;background:#E9E6DF}</style>
+</head>
+<body>
+<div class="term light" style="width: 1040px; height: 700px;">
+<div class="body">
+<div class="r"><span class="acc">▌ </span><span>Add a --json flag to the status command. Keep the table as the</span></div>
+<div class="r"><span class="acc">▌ </span><span>default output, and cover it with a test.</span></div>
+<div class="gap"></div>
+<div class="r hint"><span>◇ Thought for 3s  ▸</span></div>
+<div class="gap"></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Read    </span><span class="muted">clients/cli/src/slash/status.rs</span><span class="sp"></span><span class="hint">112 lines · 12ms</span></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Search  </span><span class="muted">"print_table" in clients/</span><span class="sp"></span><span class="hint">4 matches · 8ms</span></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Read    </span><span class="muted">3 files  ▸</span><span class="sp"></span><span class="hint">31ms</span></div>
+<div class="gap"></div>
+<div class="r"><span class="code">run</span><span> always calls </span><span class="code">print_table</span><span>, so I'll branch on a new </span><span class="code">json</span><span> flag.</span></div>
+<div class="gap"></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Edit    </span><span class="muted">clients/cli/src/slash/status.rs</span><span class="sp"></span><span class="ok">+5 </span><span class="err">−1</span><span class="hint"> · 40ms</span></div>
+<div class="d"><span class="n">41</span><span class="sg"> </span><span>    </span><span class="kw">let</span><span> report </span><span class="pun">=</span><span> </span><span class="fn">collect</span><span class="pun">(</span><span>args</span><span class="pun">.</span><span>all</span><span class="pun">)?;</span></div>
+<div class="d del"><span class="n">42</span><span class="sg">−</span><span>    </span><span class="fn">print_table</span><span class="pun">(&amp;</span><span>report</span><span class="pun">);</span></div>
+<div class="d add"><span class="n">42</span><span class="sg">+</span><span>    </span><span class="kw">if</span><span> args</span><span class="pun">.</span><span>json </span><span class="pun">{</span></div>
+<div class="d add"><span class="n">43</span><span class="sg">+</span><span>        </span><span class="fn">println!</span><span class="pun">(</span><span class="str">"{}"</span><span class="pun">, </span><span>serde_json</span><span class="pun">::</span><span class="fn">to_string_pretty</span><span class="pun">(&amp;</span><span>report</span><span class="pun">)?);</span></div>
+<div class="d add"><span class="n">44</span><span class="sg">+</span><span>    </span><span class="pun">} </span><span class="kw">else</span><span> </span><span class="pun">{</span></div>
+<div class="d add"><span class="n">45</span><span class="sg">+</span><span>        </span><span class="fn">print_table</span><span class="pun">(&amp;</span><span>report</span><span class="pun">);</span></div>
+<div class="d add"><span class="n">46</span><span class="sg">+</span><span>    </span><span class="pun">}</span></div>
+<div class="gap"></div>
+<div class="r"><span class="acc">⠋ </span><span class="b">Run     </span><span class="muted">cargo test -p lulu status</span><span class="sp"></span><span class="hint">running 4s</span></div>
+<div class="r ind"><span class="hint">└ Compiling lulu v0.1.0 (clients/cli)</span></div>
+<div class="sp"></div>
+<div class="r"><span class="acc">⠋ Working</span><span class="hint">  14s  ·  3.1k tokens  ·  </span><span class="keys"><b>esc</b><span> stop</span></span></div>
+</div>
+<div class="input focus">
+<div class="r"><span class="acc">❯ </span><span>also mention it in --help</span><span class="caret"> </span></div>
+</div>
+<div class="r keys" style="padding: 6px 28px 0;"><b>enter</b><span> queue for after this turn  ·  </span><b>ctrl+o</b><span> details  ·  </span><b>esc</b><span> stop the turn (your text stays)</span></div>
+<div class="status"><span class="ok">●</span><span> default</span><span class="hint">  ·  </span><span>nemotron-3.5-lightning</span><span class="hint">  ·  </span><span>effort low</span><span class="hint">  ·  </span><span>profile agents</span><span class="sp"></span><span class="meter">▰▰▰▰<span class="empty">▰▰▰▰▰▰</span></span><span>  42%</span></div>
+</div>
+</body>
+</html>

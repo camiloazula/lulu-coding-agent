@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calm terminal: the system</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F2EE}
+</style>
+</head>
+<body>
+<div style="width: 1440px; height: 1680px; box-sizing: border-box; padding: 72px 80px; background: #F4F2EE; color: #1D1C1A; font-family: 'IBM Plex Sans', system-ui, sans-serif; display: flex; flex-direction: column; gap: 56px;">
+
+<div style="display: flex; flex-direction: column; gap: 14px; max-width: 980px;">
+<div style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #9A3A0C;">Lulu terminal app · design proposal</div>
+<h1 style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 68px; line-height: 1.02; font-weight: 600;">Calm terminal</h1>
+<p style="margin: 0; font-size: 21px; line-height: 1.5; color: #4A4640;">One conversation, one sheet, one key grammar. A redesign of the lulu TUI that can sit next to Zed, Claude Code and Codex, and feels the same on every screen.</p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 48px;">
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 2px solid #1D1C1A; padding-top: 16px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600;">One column</div>
+<div style="font-size: 16px; line-height: 1.55; color: #4A4640;">The conversation is the product. Chrome stays at the edges: one input and one status line.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 2px solid #1D1C1A; padding-top: 16px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600;">Detail on demand</div>
+<div style="font-size: 16px; line-height: 1.55; color: #4A4640;">Each step is one line. Output, long diffs and thinking open with ctrl+o, never by default.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 2px solid #1D1C1A; padding-top: 16px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600;">One sheet</div>
+<div style="font-size: 16px; line-height: 1.55; color: #4A4640;">Model, permissions, effort, profile, capabilities, integrations, sessions and help open in the same sheet: title, scope, filter, rows, keys.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 2px solid #1D1C1A; padding-top: 16px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600;">One key grammar</div>
+<div style="font-size: 16px; line-height: 1.55; color: #4A4640;">Arrows move, enter chooses, space toggles, left and right switch section, esc goes back one level. On every screen.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 2px solid #1D1C1A; padding-top: 16px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600;">One glyph, one meaning</div>
+<div style="font-size: 16px; line-height: 1.55; color: #4A4640;">A symbol never means two things. Colour always comes with a glyph or a word, so nothing depends on colour alone.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 2px solid #1D1C1A; padding-top: 16px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600;">State stays visible</div>
+<div style="font-size: 16px; line-height: 1.55; color: #4A4640;">Mode, model, effort and context never leave the status line, even with a sheet open. Every change says where it goes: this session, or saved.</div>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 18px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 32px; font-weight: 600;">Colour tokens</div>
+<div style="font-size: 16px; color: #4A4640;">Twelve semantic tokens, each defined for dark and light terminals. Diffs and code are derived from them, never hard-coded: an added line is ok mixed 14% into the background, a removed line err, a changed word twice as strong; keywords take the accent, strings ok, numbers info, types warn, comments hint. A colour-blind-safe option swaps the diff pair for blue and orange.</div>
+<div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px;">
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #0E0F12;"></div><div style="font-weight: 600;">bg</div><div style="color: #5E5A53;">#0E0F12</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #16181D;"></div><div style="font-weight: 600;">surface</div><div style="color: #5E5A53;">#16181D</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #20232B;"></div><div style="font-weight: 600;">raised</div><div style="color: #5E5A53;">#20232B</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #2E323B;"></div><div style="font-weight: 600;">line</div><div style="color: #5E5A53;">#2E323B</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #E8E6E1; border: 1px solid #D5D0C5;"></div><div style="font-weight: 600;">text</div><div style="color: #5E5A53;">#E8E6E1</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #A6AAB3;"></div><div style="font-weight: 600;">muted</div><div style="color: #5E5A53;">#A6AAB3</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #878C96;"></div><div style="font-weight: 600;">hint</div><div style="color: #5E5A53;">#878C96</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #FF7033;"></div><div style="font-weight: 600;">accent</div><div style="color: #5E5A53;">#FF7033</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #62CB8C;"></div><div style="font-weight: 600;">ok</div><div style="color: #5E5A53;">#62CB8C</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #E8B34E;"></div><div style="font-weight: 600;">warn</div><div style="color: #5E5A53;">#E8B34E</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #F2706E;"></div><div style="font-weight: 600;">err</div><div style="color: #5E5A53;">#F2706E</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 48px; border-radius: 6px; background: #86AAF5;"></div><div style="font-weight: 600;">info</div><div style="color: #5E5A53;">#86AAF5</div></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px;">
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #FBFAF7; border: 1px solid #D5D0C5;"></div><div style="color: #5E5A53;">#FBFAF7</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #F2EFE9; border: 1px solid #D5D0C5;"></div><div style="color: #5E5A53;">#F2EFE9</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #E6E2D9;"></div><div style="color: #5E5A53;">#E6E2D9</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #D5D0C5;"></div><div style="color: #5E5A53;">#D5D0C5</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #1D1C1A;"></div><div style="color: #5E5A53;">#1D1C1A</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #514E48;"></div><div style="color: #5E5A53;">#514E48</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #66625A;"></div><div style="color: #5E5A53;">#66625A</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #B63C0A;"></div><div style="color: #5E5A53;">#B63C0A</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #1B7142;"></div><div style="color: #5E5A53;">#1B7142</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #835400;"></div><div style="color: #5E5A53;">#835400</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #AE261C;"></div><div style="color: #5E5A53;">#AE261C</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px;"><div style="height: 30px; border-radius: 6px; background: #1E4ED0;"></div><div style="color: #5E5A53;">#1E4ED0</div></div>
+</div>
+<div style="font-size: 14px; color: #5E5A53;">Top: dark terminals. Bottom: light terminals. Every text token clears 4.5:1 on bg and surface in both.</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px;">
+<div style="display: flex; flex-direction: column; gap: 14px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 32px; font-weight: 600;">Glyphs</div>
+<div style="display: grid; grid-template-columns: 56px minmax(0, 1fr); row-gap: 9px; column-gap: 16px; font-size: 16px; align-items: baseline;">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #B63C0A;">▌</div><div>Your message</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #66625A;">◇</div><div>The model's reasoning, folded</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #1B7142;">✓</div><div>Step done</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #B63C0A;">⠋</div><div>Step or turn running</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #AE261C;">✗</div><div>Failed, with a reason and a next step</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #835400;">⊘</div><div>Waiting on you, or stopped by you</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #835400;">▲</div><div>Turn stopped before finishing</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #66625A;">↻</div><div>Draft rejected and retried</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #514E48;">→</div><div>A notice from Lulu (settings, compaction)</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #B63C0A;">›</div><div>The focused row in any list</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #B63C0A;">● ○</div><div>Choose one: the chosen option, the others</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #66625A;">▸ ▾</div><div>Folded, unfolded</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 20px; color: #66625A;">└</div><div>A step's output</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 32px; font-weight: 600;">Keys</div>
+<div style="display: grid; grid-template-columns: 132px minmax(0, 1fr); row-gap: 9px; column-gap: 16px; font-size: 16px; align-items: baseline;">
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">↑ ↓</div><div>Move</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">enter</div><div>Choose, confirm, send</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">space</div><div>Turn on or off</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">← →</div><div>Switch section or tab</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">esc</div><div>Closes a sheet first, then stops a turn; never clears your text</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">ctrl+s</div><div>Save as default (a change applies to this session until you do)</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">letters</div><div>Filter any list; sheet actions use ctrl, never a bare letter</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">ctrl+k</div><div>Everything: commands, settings, skills, sessions</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">/  @  !</div><div>Commands, files, shell, at the start of the input</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">ctrl+o</div><div>Unfold the last step, diff or reasoning</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">ctrl+u</div><div>Clear the input</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">shift+tab</div><div>Cycle the permission mode (input only)</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-weight: 600;">?</div><div>The keys for this screen (on an empty input)</div>
+</div>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 14px;">
+<div style="font-family: Fraunces, Georgia, serif; font-size: 32px; font-weight: 600;">Components</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 32px; font-size: 15px; line-height: 1.5;">
+<div><div style="font-weight: 600;">Input</div><div style="color: #4A4640;">Rounded box, placeholder, one hint row under it. Queues while a turn runs.</div></div>
+<div><div style="font-weight: 600;">Status line</div><div style="color: #4A4640;">Mode · model · effort · profile, then the context meter. Always shown.</div></div>
+<div><div style="font-weight: 600;">Step</div><div style="color: #4A4640;">Glyph, verb, target, then time and size on the right. One line.</div></div>
+<div><div style="font-weight: 600;">Edit</div><div style="color: #4A4640;">A step with +/− counts and a diff, folded after 12 lines.</div></div>
+<div><div style="font-weight: 600;">Notice</div><div style="color: #4A4640;">Glyph and title, one line of cause, then the keys that fix it.</div></div>
+<div><div style="font-weight: 600;">Question</div><div style="color: #4A4640;">Approvals and confirmations: a preview, then choices with letter keys.</div></div>
+<div><div style="font-weight: 600;">Sheet</div><div style="color: #4A4640;">Title and scope, tabs, filter, grouped rows, a detail line, keys.</div></div>
+<div><div style="font-weight: 600;">Palette</div><div style="color: #4A4640;">A sheet over commands, settings, skills and recent sessions.</div></div>
+</div>
+</div>
+
+</div>
+</body>
+</html>

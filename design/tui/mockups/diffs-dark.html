@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Diffs</title>
+<link rel="stylesheet" href="term.css">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;padding:24px;background:#0b0c0e}</style>
+</head>
+<body>
+<div class="term" style="width: 1040px; height: 700px;">
+<div class="body">
+<div class="r"><span class="acc">▌ </span><span>Make the request timeout configurable, with a separate connect timeout.</span></div>
+<div class="gap"></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Edit    </span><span class="muted">sdk/providers/src/http.rs</span><span class="sp"></span><span class="ok">+2 </span><span class="err">−1</span><span class="hint"> · 22ms</span></div>
+<div class="d"><span class="n"> </span><span class="sg"> </span><span class="hunk">⋯ fn client · lines 38–43</span></div>
+<div class="d"><span class="n">38</span><span class="sg"> </span><span class="kw">pub</span><span class="pun">(</span><span class="kw">crate</span><span class="pun">) </span><span class="kw">fn</span><span> </span><span class="fn">client</span><span class="pun">(</span><span>cfg</span><span class="pun">: &amp;</span><span class="ty">Config</span><span class="pun">) -&gt; </span><span class="ty">Result</span><span class="pun">&lt;</span><span class="ty">Client</span><span class="pun">&gt; {</span></div>
+<div class="d del"><span class="n">39</span><span class="sg">−</span><span>    </span><span class="kw">let</span><span> timeout </span><span class="pun">=</span><span> </span><span class="ty">Duration</span><span class="pun">::</span><span class="fn">from_secs</span><span class="pun">(</span><span class="num w">30</span><span class="pun">);</span></div>
+<div class="d add"><span class="n">39</span><span class="sg">+</span><span>    </span><span class="kw">let</span><span> timeout </span><span class="pun">=</span><span> </span><span class="ty">Duration</span><span class="pun">::</span><span class="fn">from_secs</span><span class="pun">(</span><span class="w">cfg</span><span class="pun w">.</span><span class="w">timeout_secs</span><span class="pun">);</span></div>
+<div class="d"><span class="n">40</span><span class="sg"> </span><span>    </span><span class="ty">Client</span><span class="pun">::</span><span class="fn">builder</span><span class="pun">()</span></div>
+<div class="d"><span class="n">41</span><span class="sg"> </span><span>        </span><span class="pun">.</span><span class="fn">timeout</span><span class="pun">(</span><span>timeout</span><span class="pun">)</span></div>
+<div class="d add"><span class="n">42</span><span class="sg">+</span><span>        </span><span class="pun">.</span><span class="fn">connect_timeout</span><span class="pun">(</span><span class="ty">Duration</span><span class="pun">::</span><span class="fn">from_secs</span><span class="pun">(</span><span class="num">5</span><span class="pun">))</span></div>
+<div class="d"><span class="n">43</span><span class="sg"> </span><span>        </span><span class="pun">.</span><span class="fn">build</span><span class="pun">()</span></div>
+<div class="gap"></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Create  </span><span class="muted">sdk/config/src/timeouts.rs</span><span class="sp"></span><span class="ok">+24</span><span class="hint"> · 4ms</span></div>
+<div class="d add"><span class="n">1</span><span class="sg">+</span><span class="com">//! Request timeouts, in seconds.</span></div>
+<div class="d add"><span class="n">2</span><span class="sg">+</span><span class="kw">pub const</span><span> DEFAULT_TIMEOUT_SECS</span><span class="pun">: </span><span class="ty">u64</span><span class="pun"> = </span><span class="num">30</span><span class="pun">;</span></div>
+<div class="d add"><span class="n">3</span><span class="sg">+</span><span class="kw">pub const</span><span> CONNECT_TIMEOUT_SECS</span><span class="pun">: </span><span class="ty">u64</span><span class="pun"> = </span><span class="num">5</span><span class="pun">;</span></div>
+<div class="r keys" style="padding-left: 16px;"><span class="hint">          … 21 more lines  </span><b>ctrl+o</b></div>
+<div class="gap"></div>
+<div class="r hint"><span>A changed line is tinted, a changed word more strongly. Code keeps its colours; the sign marks the change.</span></div>
+<div class="sp"></div>
+</div>
+<div class="input focus">
+<div class="r"><span class="acc">❯ </span><span class="caret"> </span><span class="hint">Ask Lulu anything</span></div>
+</div>
+<div class="r keys" style="padding: 6px 28px 0;"><b>ctrl+o</b><span> open the full diff  ·  </span><b>/</b><span> commands  ·  </span><b>@</b><span> files</span></div>
+<div class="status"><span class="ok">●</span><span> default</span><span class="hint">  ·  </span><span>nemotron-3.5-lightning</span><span class="hint">  ·  </span><span>effort low</span><span class="hint">  ·  </span><span>profile agents</span><span class="sp"></span><span class="meter">▰▰▰<span class="empty">▰▰▰▰▰▰▰</span></span><span>  28%</span></div>
+</div>
+</body>
+</html>

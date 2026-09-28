@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>States and notices</title>
+<link rel="stylesheet" href="term.css">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;padding:24px;background:#0b0c0e}</style>
+</head>
+<body>
+<div class="term" style="width: 1040px; height: 700px;">
+<div class="body">
+<div class="r"><span class="acc">▌ </span><span>What if acp needs to search the web?</span></div>
+<div class="gap"></div>
+<div class="r"><span class="ok">✓ </span><span class="b">Read    </span><span class="muted">clients/acp/Cargo.toml</span><span class="sp"></span><span class="hint">31 lines · 9ms</span></div>
+<div class="r hint"><span>↻ Draft rejected by grounding: "three crates" was never counted  ▸</span></div>
+<div class="gap"></div>
+<div class="r"><span class="warn b">▲ Stopped before finishing</span></div>
+<div class="r ind"><span class="muted">It said it would read the remaining crates, then stopped without doing it.</span></div>
+<div class="r ind keys"><b>enter</b><span> resume  ·  </span><b>/retry</b><span> start over  ·  </span><b>/model</b><span> try another model</span></div>
+<div class="gap"></div>
+<div class="r"><span class="err b">✗ Model server unreachable</span></div>
+<div class="r ind"><span class="muted">localhost:8000 refused the connection, 3 attempts over 9s.</span></div>
+<div class="r ind keys"><b>enter</b><span> try again  ·  </span><b>/model</b><span> change provider</span></div>
+<div class="gap"></div>
+<div class="r hint"><span>⊘ Stopped by you after 12s</span></div>
+<div class="gap"></div>
+<div class="r muted"><span>→ Permission mode is bypass for this session</span></div>
+<div class="r muted"><span>→ Compacted 42 turns, 38k → 6k tokens</span></div>
+<div class="r muted"><span>→ Saved as default: effort high</span></div>
+<div class="gap"></div>
+<div class="card ask">
+<div class="r"><span class="warn b">⊘ Delete session 3fa2c1?</span><span class="muted">  Turns end early: the model announces a tool call</span></div>
+<div class="r keys"><b>enter</b><span> delete  ·  </span><b>esc</b><span> keep</span></div>
+</div>
+<div class="sp"></div>
+</div>
+<div class="input focus">
+<div class="r"><span class="acc">❯ </span><span>and what would it cost to add tavily</span><span class="caret"> </span></div>
+</div>
+<div class="r keys" style="padding: 6px 28px 0;"><b>enter</b><span> send  ·  </span><b>ctrl+u</b><span> clear the input  ·  </span><b>esc</b><span> never clears what you typed</span></div>
+<div class="status"><span class="warn">●</span><span class="warn"> bypass</span><span class="hint">  ·  </span><span>nemotron-3.5-lightning</span><span class="hint">  ·  </span><span>effort high</span><span class="hint">  ·  </span><span>profile agents</span><span class="sp"></span><span class="meter">▰▰<span class="empty">▰▰▰▰▰▰▰▰</span></span><span>  18%</span></div>
+</div>
+</body>
+</html>
