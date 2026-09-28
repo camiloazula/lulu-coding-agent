@@ -1,6 +1,6 @@
 use crate::panels::{inset_panel_content, prefix_span, set_cursor_at_field_end};
 use crate::runtime::terminal::Frame;
-use crate::theme::ERROR_COLOR;
+use crate::theme::theme;
 use agent::Config;
 use ratatui::{
     layout::Rect,
@@ -12,10 +12,9 @@ use super::{
     array_to_text, bool_display, edit_field_line, map_to_text, pad, render_hints,
     render_table_list, server_bool, server_bool_from_object, server_ids, server_object,
     server_str_value, server_transport, server_u64_from_object, split_panel, text_value, McpPanel,
-    Mode, DIM_COLOR, EDIT_BACK, EDIT_DELETE, EDIT_ID, EDIT_MAP, EDIT_MAP_FROM, EDIT_PRIMARY,
-    EDIT_ROW_COUNT, EDIT_SECONDARY, EDIT_STARTUP, EDIT_TOOL_TIMEOUT, EDIT_TRANSPORT, EDIT_TRUSTED,
-    LABEL_W, LIST_ACTION_COUNT, LIST_ADD_HTTP, LIST_ADD_STDIO, LIST_DISCONNECT, LIST_RELOAD,
-    PRIMARY, SECONDARY, THIRD,
+    Mode, EDIT_BACK, EDIT_DELETE, EDIT_ID, EDIT_MAP, EDIT_MAP_FROM, EDIT_PRIMARY, EDIT_ROW_COUNT,
+    EDIT_SECONDARY, EDIT_STARTUP, EDIT_TOOL_TIMEOUT, EDIT_TRANSPORT, EDIT_TRUSTED, LABEL_W,
+    LIST_ACTION_COUNT, LIST_ADD_HTTP, LIST_ADD_STDIO, LIST_DISCONNECT, LIST_RELOAD,
 };
 
 impl McpPanel {
@@ -61,15 +60,15 @@ impl McpPanel {
                 let trust = if trusted { "trusted" } else { "untrusted" };
                 return Line::from(vec![
                     prefix_span(is_sel),
-                    Span::styled(format!("{connected} "), Style::default().fg(PRIMARY)),
+                    Span::styled(format!("{connected} "), Style::default().fg(theme().accent)),
                     Span::styled(
                         pad(id, 18),
                         Style::default()
-                            .fg(if is_sel { PRIMARY } else { SECONDARY })
+                            .fg(if is_sel { theme().accent } else { theme().text })
                             .add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled(pad(transport, 8), Style::default().fg(THIRD)),
-                    Span::styled(pad(trust, 10), Style::default().fg(DIM_COLOR)),
+                    Span::styled(pad(transport, 8), Style::default().fg(theme().muted)),
+                    Span::styled(pad(trust, 10), Style::default().fg(theme().hint)),
                     Span::styled(state, Style::default().fg(state_color)),
                 ]);
             }
@@ -87,7 +86,7 @@ impl McpPanel {
                 Span::styled(
                     label.to_string(),
                     Style::default()
-                        .fg(if is_sel { PRIMARY } else { SECONDARY })
+                        .fg(if is_sel { theme().accent } else { theme().text })
                         .add_modifier(Modifier::BOLD),
                 ),
             ])
@@ -115,7 +114,7 @@ impl McpPanel {
             frame.render_widget(
                 ratatui::widgets::Paragraph::new(Line::from(Span::styled(
                     "Server was removed.",
-                    Style::default().fg(ERROR_COLOR),
+                    Style::default().fg(theme().err),
                 ))),
                 inset_panel_content(body),
             );
@@ -201,7 +200,7 @@ impl McpPanel {
                 EDIT_TRUSTED => {
                     let (value, color) =
                         bool_display(server_bool_from_object(server, "trusted", false));
-                    edit_field_line("Trusted", LABEL_W, is_sel, value, color, row_width)
+                    edit_field_line("Trusted", LABEL_W, is_sel, false, value, color, row_width)
                 }
                 EDIT_STARTUP => self.field_line(
                     "Startup sec",
@@ -249,7 +248,15 @@ impl McpPanel {
     ) -> Line<'static> {
         let buf = self.edit_buffer.as_ref().filter(|_| is_sel);
         let (value, color) = text_value(stored, buf, "(unset)");
-        edit_field_line(label, LABEL_W, is_sel, value, color, row_width)
+        edit_field_line(
+            label,
+            LABEL_W,
+            is_sel,
+            buf.is_some(),
+            value,
+            color,
+            row_width,
+        )
     }
 }
 
@@ -259,7 +266,7 @@ fn action_line(label: &str, is_sel: bool) -> Line<'static> {
         Span::styled(
             label.to_string(),
             Style::default()
-                .fg(if is_sel { PRIMARY } else { SECONDARY })
+                .fg(if is_sel { theme().accent } else { theme().text })
                 .add_modifier(Modifier::BOLD),
         ),
     ])
@@ -267,9 +274,9 @@ fn action_line(label: &str, is_sel: bool) -> Line<'static> {
 
 fn state_color(state: &str) -> ratatui::style::Color {
     if state.starts_with("error:") {
-        ERROR_COLOR
+        theme().err
     } else {
-        DIM_COLOR
+        theme().hint
     }
 }
 
@@ -279,7 +286,7 @@ mod tests {
 
     #[test]
     fn mcp_errors_use_the_shared_error_color() {
-        assert_eq!(state_color("error: connection refused"), ERROR_COLOR);
-        assert_eq!(state_color("ok"), DIM_COLOR);
+        assert_eq!(state_color("error: connection refused"), theme().err);
+        assert_eq!(state_color("ok"), theme().hint);
     }
 }

@@ -17,8 +17,9 @@ use ratatui::{layout::Rect, style::Color, text::Line};
 
 use super::{
     bool_display, edit_field_line, handle_arrow_navigation, render_hints, split_panel, text_value,
-    PanelAction, DIM_COLOR,
+    PanelAction,
 };
+use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
 const LABEL_W: usize = 18;
@@ -75,13 +76,14 @@ impl TelemetryPanel {
                 ROW_EXPERIMENT => {
                     text_value(t.experiment_id(), buf, "(not set — required for MLflow)")
                 }
-                _ => (String::new(), DIM_COLOR),
+                _ => (String::new(), theme().hint),
             };
 
             lines.push(edit_field_line(
                 label,
                 LABEL_W,
                 is_sel,
+                buf.is_some(),
                 value,
                 value_color,
                 b.width as usize,

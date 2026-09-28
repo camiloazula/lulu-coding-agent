@@ -132,7 +132,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
 ### Phase 1. Foundations
 
-- [ ] **PR 1. Theme tokens, theme and colour detection.** (M) SPEC §4.
+- [x] **PR 1. Theme tokens, theme and colour detection.** (M) SPEC §4.
   - A `theme` module with every token of `design/tui/tokens.json` (dark,
     light, 24-bit and 256-colour, the colour-blind diff set) and one
     `Theme` value the renderers read.
@@ -153,6 +153,26 @@ All paths are under `clients/cli/src/` unless they say otherwise.
     It is deleted with the folder in PR 17.
   - Tests cover each detection branch: light reply, dark reply, no reply,
     `NO_COLOR`, 256-colour.
+
+  *As built:* `theme/` declares each token once (a `Token` enum and the
+  `Theme` fields); renderers call `theme()`, a process-wide value installed
+  by `terminal::setup` (tests swap it per thread with `with_theme`). Old
+  constants map by role: `PRIMARY` accent, `DIM_COLOR` hint, `THIRD` muted,
+  `ADD_COLOR` ok, `ERROR_COLOR` err. `SECONDARY` has no token, so its uses
+  took their role's: list labels `text`, info rows `info`, inline code and
+  `/command` `accent`, code keywords `syn_keyword`, folders `info`,
+  footnote references `muted`. Tool warnings use `warn`; diff gutters
+  `sign_*`, tints `diff_*`, hunk rows `hint`; the meter ramps `text` to
+  `accent` (`Theme::ramp`, `accent` below 24-bit). System-notice prose
+  keeps `Color::Reset` (a test pins it). OSC 11 is sent with a DA1
+  request on stdin's terminal (`/dev/tty` only when stdin is not one),
+  waited on with `rustix` poll (already in the tree): only a reply within
+  100 ms counts, but reading goes on to the DA1 answer (at most 1 s) so a
+  late reply never reaches the input as keys. A device poll cannot wait on
+  (macOS answers `POLLNVAL` for the `/dev/tty` alias) is no reply at once,
+  never a blocking read; tests run the exchange on a real pseudo-terminal. Edit fields take an explicit `editing` flag, never read
+  off the value's colour (`NO_COLOR` makes every colour the same).
+  `ui.*` is read at start-up only; an unknown value is a config error.
 
 - [ ] **PR 2. Glyphs, formats and wording.** (S) SPEC §5, §8.
   - One glyph vocabulary: an enum with one meaning per glyph. Remove the

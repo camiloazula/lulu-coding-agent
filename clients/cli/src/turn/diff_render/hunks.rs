@@ -4,8 +4,8 @@ use ratatui::{
 };
 use similar::{ChangeTag, TextDiff};
 
-use super::{diff_body_width, ADD_BG, CONTEXT_LINES, DEL_BG, DEL_COLOR, HUNK_COLOR, LEFT_GUTTER};
-use crate::theme::{ADD_COLOR, DIM_COLOR};
+use super::{diff_body_width, CONTEXT_LINES, LEFT_GUTTER};
+use crate::theme::theme;
 
 /// The byte-slice of `s` containing only its first `n` lines (all of `s` if
 /// it has `n` or fewer, `""` if `n == 0`). Used to bound syntax highlighting
@@ -176,7 +176,7 @@ pub(super) fn render_hunks(
                     Span::raw("  ┃ "),
                     Span::styled(
                         format!("…  ({dropped} unchanged lines)"),
-                        Style::default().fg(HUNK_COLOR),
+                        Style::default().fg(theme().hint),
                     ),
                 ]));
             }
@@ -202,19 +202,19 @@ fn row_to_line(
                 .and_then(|i| after_hl.get(i - 1))
                 .or_else(|| row.old_idx.and_then(|i| before_hl.get(i - 1)))
                 .cloned();
-            (" ", DIM_COLOR, None, row.new_idx.or(row.old_idx), hl)
+            (" ", theme().hint, None, row.new_idx.or(row.old_idx), hl)
         }
         ChangeTag::Insert => (
             "+",
-            ADD_COLOR,
-            Some(ADD_BG),
+            theme().sign_add,
+            Some(theme().diff_add),
             row.new_idx,
             row.new_idx.and_then(|i| after_hl.get(i - 1)).cloned(),
         ),
         ChangeTag::Delete => (
             "-",
-            DEL_COLOR,
-            Some(DEL_BG),
+            theme().sign_del,
+            Some(theme().diff_del),
             row.old_idx,
             row.old_idx.and_then(|i| before_hl.get(i - 1)).cloned(),
         ),
@@ -282,7 +282,7 @@ pub(super) fn diff_line(
         Style::default().fg(fallback_color),
     ));
     spans.push(Span::raw(" "));
-    spans.push(Span::styled(num_str, Style::default().fg(DIM_COLOR)));
+    spans.push(Span::styled(num_str, Style::default().fg(theme().hint)));
     spans.push(Span::raw("  "));
     spans.extend(content_spans);
 

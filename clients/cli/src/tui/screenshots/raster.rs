@@ -21,8 +21,8 @@ const FONT_PX: f32 = 20.0;
 /// Bare margin around the screen, in pixels.
 const PADDING: u32 = 12;
 
-/// The default background: a shade darker than the TUI's own user-bar grey
-/// (`turn::render::USER_BAR_BG`, 37/38/46) so that bar still reads as a bar.
+/// The default background: a shade darker than the theme's `raised` token
+/// (#20232B), which the user bar is painted in, so that bar still reads as a bar.
 const BG: Rgb<u8> = Rgb([24, 25, 31]);
 /// The default foreground, what a terminal renders `Color::Reset` text in.
 const FG: Rgb<u8> = Rgb([208, 212, 222]);

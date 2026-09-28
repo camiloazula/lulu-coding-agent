@@ -7,10 +7,10 @@
 
 use std::path::Path;
 
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use crate::theme::SECONDARY;
+use crate::theme::theme;
 
 #[derive(Clone, Copy)]
 enum Lang {
@@ -25,12 +25,32 @@ enum Lang {
     Yaml,
 }
 
-const KEYWORD_STYLE: Style = Style::new().fg(SECONDARY).add_modifier(Modifier::BOLD);
-const STRING_STYLE: Style = Style::new().fg(Color::Rgb(150, 210, 145));
-const COMMENT_STYLE: Style = Style::new().fg(Color::Rgb(115, 120, 145));
-const NUMBER_STYLE: Style = Style::new().fg(Color::Rgb(125, 185, 255));
-const PUNCT_STYLE: Style = Style::new().fg(Color::Rgb(175, 175, 190));
-const HEADING_STYLE: Style = Style::new().fg(SECONDARY).add_modifier(Modifier::BOLD);
+fn keyword_style() -> Style {
+    Style::new()
+        .fg(theme().syn_keyword)
+        .add_modifier(Modifier::BOLD)
+}
+
+fn string_style() -> Style {
+    Style::new().fg(theme().syn_string)
+}
+
+fn comment_style() -> Style {
+    Style::new().fg(theme().syn_comment)
+}
+
+fn number_style() -> Style {
+    Style::new().fg(theme().syn_number)
+}
+
+fn punct_style() -> Style {
+    Style::new().fg(theme().syn_punct)
+}
+
+/// Markdown headings in a highlighted fence read as keywords.
+fn heading_style() -> Style {
+    keyword_style()
+}
 
 pub(crate) fn highlight(code: &str, lang: Option<&str>) -> Option<Vec<Line<'static>>> {
     let lang = lang.and_then(lang_from_label)?;
@@ -77,7 +97,7 @@ fn lang_from_label(label: &str) -> Option<Lang> {
 fn highlight_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
     match lang {
         Lang::Markdown if line.trim_start().starts_with('#') => {
-            vec![Span::styled(line.to_string(), HEADING_STYLE)]
+            vec![Span::styled(line.to_string(), heading_style())]
         }
         Lang::Json | Lang::Toml | Lang::Yaml => highlight_data_line(line, lang),
         _ => highlight_code_line(line, lang),
@@ -87,7 +107,7 @@ fn highlight_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
 fn highlight_data_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
     let trimmed = line.trim_start();
     if matches!(lang, Lang::Yaml | Lang::Toml) && trimmed.starts_with('#') {
-        return vec![Span::styled(line.to_string(), COMMENT_STYLE)];
+        return vec![Span::styled(line.to_string(), comment_style())];
     }
     highlight_code_line(line, lang)
 }
@@ -101,7 +121,7 @@ fn highlight_code_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
 
     let mut spans = tokenize_body(body, lang);
     if !comment.is_empty() {
-        spans.push(Span::styled(comment.to_string(), COMMENT_STYLE));
+        spans.push(Span::styled(comment.to_string(), comment_style()));
     }
     spans
 }
@@ -149,7 +169,7 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
         if matches!(ch, '"' | '\'') {
             push_plain(&mut spans, body, plain_start, idx);
             let end = quoted_end(body, idx, ch);
-            spans.push(Span::styled(body[idx..end].to_string(), STRING_STYLE));
+            spans.push(Span::styled(body[idx..end].to_string(), string_style()));
             plain_start = end;
             while chars.peek().is_some_and(|(next, _)| *next < end) {
                 chars.next();
@@ -162,7 +182,7 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
             let end = token_end(body, idx, |c| {
                 c.is_ascii_alphanumeric() || matches!(c, '.' | '_')
             });
-            spans.push(Span::styled(body[idx..end].to_string(), NUMBER_STYLE));
+            spans.push(Span::styled(body[idx..end].to_string(), number_style()));
             plain_start = end;
             while chars.peek().is_some_and(|(next, _)| *next < end) {
                 chars.next();
@@ -175,7 +195,7 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
             let word = &body[idx..end];
             if is_keyword(word, lang) {
                 push_plain(&mut spans, body, plain_start, idx);
-                spans.push(Span::styled(word.to_string(), KEYWORD_STYLE));
+                spans.push(Span::styled(word.to_string(), keyword_style()));
                 plain_start = end;
             }
             while chars.peek().is_some_and(|(next, _)| *next < end) {
@@ -190,7 +210,7 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
         ) {
             push_plain(&mut spans, body, plain_start, idx);
             let end = idx + ch.len_utf8();
-            spans.push(Span::styled(ch.to_string(), PUNCT_STYLE));
+            spans.push(Span::styled(ch.to_string(), punct_style()));
             plain_start = end;
         }
     }

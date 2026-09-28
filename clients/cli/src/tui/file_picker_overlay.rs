@@ -2,14 +2,14 @@
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Style},
+    style::Style,
     text::{Line, Span},
     widgets::Paragraph,
 };
 
 use crate::app::App;
 use crate::file_picker;
-use crate::theme::{DIM_COLOR, PRIMARY, SECONDARY, THIRD};
+use crate::theme::theme;
 
 pub(crate) fn render_file_picker(
     app: &App,
@@ -47,15 +47,15 @@ pub(crate) fn render_file_picker(
             entry.rel_path.clone()
         };
         let name_color = if sel {
-            PRIMARY
+            theme().accent
         } else if entry.is_dir {
-            SECONDARY
+            theme().info
         } else {
-            Color::Reset
+            theme().text
         };
         lines.push(crate::ui_text::fit_line_to_width(
             Line::from(vec![
-                Span::styled(prefix.to_string(), Style::default().fg(PRIMARY)),
+                Span::styled(prefix.to_string(), Style::default().fg(theme().accent)),
                 Span::styled(display, Style::default().fg(name_color)),
             ]),
             area.width as usize,
@@ -66,17 +66,17 @@ pub(crate) fn render_file_picker(
             Span::raw("  "),
             Span::styled(
                 format!("{}/{}", app.composer.fp_idx + 1, total),
-                Style::default().fg(THIRD),
+                Style::default().fg(theme().muted),
             ),
             Span::raw("  "),
-            Span::styled("↑↓", Style::default().fg(THIRD)),
-            Span::styled(" navigate", Style::default().fg(DIM_COLOR)),
+            Span::styled("↑↓", Style::default().fg(theme().muted)),
+            Span::styled(" navigate", Style::default().fg(theme().hint)),
             Span::raw("  "),
-            Span::styled("tab", Style::default().fg(THIRD)),
-            Span::styled(" insert", Style::default().fg(DIM_COLOR)),
+            Span::styled("tab", Style::default().fg(theme().muted)),
+            Span::styled(" insert", Style::default().fg(theme().hint)),
             Span::raw("  "),
-            Span::styled("↵", Style::default().fg(THIRD)),
-            Span::styled(" insert + space", Style::default().fg(DIM_COLOR)),
+            Span::styled("↵", Style::default().fg(theme().muted)),
+            Span::styled(" insert + space", Style::default().fg(theme().hint)),
         ]);
         lines.push(crate::ui_text::fit_line_to_width(hint, area.width as usize));
     }

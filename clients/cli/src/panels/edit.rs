@@ -12,7 +12,8 @@ use ratatui::{
 
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
-use super::{prefix_span, DIM_COLOR, PRIMARY, SECONDARY};
+use super::prefix_span;
+use crate::theme::theme;
 
 pub(crate) fn pad(s: &str, w: usize) -> String {
     let len = crate::ui_text::display_width(s);
@@ -67,9 +68,9 @@ pub(crate) const EDIT_PREFIX_W: u16 = 2;
 /// Shared by the panels that render an enabled/headless-style toggle.
 pub(crate) fn bool_display(on: bool) -> (String, Color) {
     if on {
-        ("on".to_string(), PRIMARY)
+        ("on".to_string(), theme().accent)
     } else {
-        ("off".to_string(), DIM_COLOR)
+        ("off".to_string(), theme().hint)
     }
 }
 
@@ -82,33 +83,36 @@ pub(crate) fn text_value(
     placeholder: &str,
 ) -> (String, Color) {
     if let Some(buf) = edit_buffer {
-        (buf.clone(), PRIMARY)
+        (buf.clone(), theme().accent)
     } else if stored.is_empty() {
-        (placeholder.to_string(), DIM_COLOR)
+        (placeholder.to_string(), theme().hint)
     } else {
-        (stored.to_string(), DIM_COLOR)
+        (stored.to_string(), theme().hint)
     }
 }
 
 /// Build the standard 3-span edit-field row: the [`prefix_span`] selection
-/// marker, a padded bold label (accent when selected, else secondary), then
+/// marker, a padded bold label (accent when selected, else text), then
 /// the value in `value_color`. The fixed [`EDIT_PREFIX_W`] prefix means the
 /// value always starts at column `EDIT_PREFIX_W + label_w` — the same column
 /// [`set_cursor_at_field_end`] parks the cursor at, so the two can't drift.
+/// `editing` says the value is the live edit buffer (never read it off the
+/// colour: under `NO_COLOR` every colour is the same).
 pub(crate) fn edit_field_line(
     label: &str,
     label_w: usize,
     is_sel: bool,
+    editing: bool,
     mut value: String,
     value_color: Color,
     row_width: usize,
 ) -> Line<'static> {
-    // Active text edits use PRIMARY for the value. Keep the tail next to the
-    // caret visible and reserve one terminal cell for the real cursor.
-    if is_sel && value_color == PRIMARY {
+    // Keep the tail next to the caret visible and reserve one terminal cell
+    // for the real cursor.
+    if editing {
         value = edit_field_view(&value, row_width, label_w);
     }
-    let label_color = if is_sel { PRIMARY } else { SECONDARY };
+    let label_color = if is_sel { theme().accent } else { theme().text };
     Line::from(vec![
         prefix_span(is_sel),
         Span::styled(

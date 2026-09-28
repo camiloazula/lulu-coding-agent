@@ -18,8 +18,8 @@ use ratatui::{
 
 use super::{
     handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
-    DIM_COLOR, PRIMARY, SECONDARY,
 };
+use crate::theme::theme;
 
 /// Tracing levels offered, ordered least → most verbose.
 const LEVELS: &[(&str, &str)] = &[
@@ -57,16 +57,16 @@ impl LoggerPanel {
             if i == 0 {
                 // Enabled toggle.
                 let (val, val_color) = if enabled {
-                    ("on", PRIMARY)
+                    ("on", theme().accent)
                 } else {
-                    ("off", DIM_COLOR)
+                    ("off", theme().hint)
                 };
                 Line::from(vec![
                     super::prefix_span(is_sel),
                     Span::styled(
                         pad("Enabled", 10),
                         Style::default()
-                            .fg(if is_sel { PRIMARY } else { SECONDARY })
+                            .fg(if is_sel { theme().accent } else { theme().text })
                             .add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
@@ -80,22 +80,22 @@ impl LoggerPanel {
                 let is_active = name == current_level;
                 let marker = if is_active { "● " } else { "  " };
                 let name_color = if !enabled {
-                    DIM_COLOR
+                    theme().hint
                 } else if is_sel {
-                    PRIMARY
+                    theme().accent
                 } else if is_active {
-                    SECONDARY
+                    theme().text
                 } else {
-                    DIM_COLOR
+                    theme().hint
                 };
                 Line::from(vec![
                     super::prefix_span(is_sel),
-                    Span::styled(marker.to_string(), Style::default().fg(PRIMARY)),
+                    Span::styled(marker.to_string(), Style::default().fg(theme().accent)),
                     Span::styled(
                         pad(name, 8),
                         Style::default().fg(name_color).add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled(desc.to_string(), Style::default().fg(DIM_COLOR)),
+                    Span::styled(desc.to_string(), Style::default().fg(theme().hint)),
                 ])
             }
         });

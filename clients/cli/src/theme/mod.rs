@@ -1,0 +1,176 @@
+//! Every colour the TUI draws with. The design tokens (`palette`) resolve,
+//! once, into the [`Theme`] the renderers read through [`theme()`]. Nothing
+//! outside this module constructs a `Color::Rgb` or `Color::Indexed`; a test
+//! fails if anything does (the screenshot rasteriser is the one exception).
+
+mod detect;
+mod palette;
+#[cfg(test)]
+mod tests;
+
+use std::sync::OnceLock;
+
+use agent::config::DiffPalette;
+use ratatui::style::Color;
+
+pub(crate) use detect::{ask_background, detect, Terminal};
+
+/// Declares the tokens once: the [`Token`] enum (the single source of truth
+/// for their names) and the [`Theme`] with one resolved colour per token.
+macro_rules! tokens {
+    ($($field:ident => $variant:ident),* $(,)?) => {
+        /// A design token: a role a colour plays, never a colour itself.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum Token {
+            $($variant),*
+        }
+
+        impl Token {
+            #[cfg(test)]
+            pub(crate) const ALL: [Token; [$(stringify!($variant)),*].len()] =
+                [$(Token::$variant),*];
+
+            /// The token's name in `tokens.json` and the design spec.
+            #[cfg(test)]
+            pub(crate) const fn as_str(self) -> &'static str {
+                match self {
+                    $(Token::$variant => stringify!($field)),*
+                }
+            }
+        }
+
+        /// One colour per token, resolved for the terminal's background,
+        /// colour depth and the configured diff palette.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) struct Theme {
+            $(pub(crate) $field: Color),*
+        }
+
+        impl Theme {
+            fn from_fn(colour: impl Fn(Token) -> Color) -> Self {
+                Self {
+                    $($field: colour(Token::$variant)),*
+                }
+            }
+
+            /// The colour this theme gives `token`.
+            pub(crate) const fn get(&self, token: Token) -> Color {
+                match token {
+                    $(Token::$variant => self.$field),*
+                }
+            }
+        }
+    };
+}
+
+tokens! {
+    bg => Bg,
+    surface => Surface,
+    raised => Raised,
+    line => Line,
+    text => Text,
+    muted => Muted,
+    hint => Hint,
+    accent => Accent,
+    accent_soft => AccentSoft,
+    ok => Ok,
+    warn => Warn,
+    err => Err,
+    info => Info,
+    diff_add => DiffAdd,
+    diff_del => DiffDel,
+    diff_add_word => DiffAddWord,
+    diff_del_word => DiffDelWord,
+    sign_add => SignAdd,
+    sign_del => SignDel,
+    syn_keyword => SynKeyword,
+    syn_string => SynString,
+    syn_number => SynNumber,
+    syn_type => SynType,
+    syn_function => SynFunction,
+    syn_comment => SynComment,
+    syn_punct => SynPunct,
+}
+
+/// The terminal's background, which picks the dark or the light token set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Dark,
+    Light,
+}
+
+/// How many colours the terminal can show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Depth {
+    /// 24-bit colour: the tokens' `rgb` values.
+    TrueColor,
+    /// The xterm 256-colour table: the tokens' `ansi256` values.
+    Ansi256,
+    /// `NO_COLOR`: nothing is painted; glyphs and words carry every meaning.
+    None,
+}
+
+impl Theme {
+    pub(crate) fn new(mode: Mode, depth: Depth, diffs: DiffPalette) -> Self {
+        Self::from_fn(|token| palette::swatch(mode, diffs, token).resolve(depth))
+    }
+
+    /// A colour `t` of the way from `from` to `to` (`t` in 0..=1), for
+    /// gauges that warm up as they fill. Blending needs 24-bit colour; at
+    /// any other depth the gauge is drawn in `to`.
+    pub(crate) fn ramp(&self, from: Token, to: Token, t: f64) -> Color {
+        let t = t.clamp(0.0, 1.0);
+        let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8;
+        match (self.get(from), self.get(to)) {
+            (Color::Rgb(fr, fg, fb), Color::Rgb(tr, tg, tb)) => {
+                Color::Rgb(mix(fr, tr), mix(fg, tg), mix(fb, tb))
+            }
+            (_, to) => to,
+        }
+    }
+}
+
+impl Default for Theme {
+    /// Dark, 24-bit, standard diffs: what a render draws before (or without)
+    /// detection, and what the tests draw unless they pick another theme.
+    fn default() -> Self {
+        Self::new(Mode::Dark, Depth::TrueColor, DiffPalette::Standard)
+    }
+}
+
+static INSTALLED: OnceLock<Theme> = OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    static OVERRIDE: std::cell::Cell<Option<Theme>> = const { std::cell::Cell::new(None) };
+}
+
+/// The theme every renderer draws with.
+pub(crate) fn theme() -> Theme {
+    #[cfg(test)]
+    if let Some(theme) = OVERRIDE.with(std::cell::Cell::get) {
+        return theme;
+    }
+    *INSTALLED.get_or_init(Theme::default)
+}
+
+/// Fix the theme for the rest of the process. Called once, at start-up,
+/// before anything is drawn; a later call is ignored.
+pub(crate) fn install(theme: Theme) {
+    if INSTALLED.set(theme).is_err() {
+        tracing::debug!("theme already installed; keeping the first one");
+    }
+}
+
+/// Draw with `theme` on this thread while `draw` runs (tests only).
+#[cfg(test)]
+pub(crate) fn with_theme<R>(theme: Theme, draw: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Theme>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OVERRIDE.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(OVERRIDE.with(|cell| cell.replace(Some(theme))));
+    draw()
+}

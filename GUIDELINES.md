@@ -19,7 +19,7 @@ just verify     # = format-check + lint + test  (this is the CI gate)
 Individually:
 - `just format` - format (`cargo fmt --all`); `just format-check` is the CI check.
 - `just lint` - the clippy gate (`cargo lint`, the single source of truth for clippy).
-- `just test` - `cargo test --workspace --all-features --locked`, exactly as CI runs it.
+- `just test` - `cargo test --workspace --all-features --locked`, as CI runs it.
 - The toolchain is pinned in `rust-toolchain.toml` (CI's version, so clippy agrees);
   bump it with `RUSTUP_TOOLCHAIN` in `.github/workflows/{ci,coverage}.yml`.
 - `cargo run -p lulu` - run the agent.
@@ -52,7 +52,7 @@ understand first is **agent -> capabilities**:
 - `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh `AgentBundle::stateless_context`), the reference frontend.
 - `lulu-sdk` - the one crate an agent here depends on (see `examples/sdk-agent`): curated `agent` re-exports, `#[tool]`, one feature per capability (local ones by default; its README lists them).
 - `config` - the config schema, `StorageDirs`, and the loader merging `~/.lulu/config.yaml` with a project's `.lulu/config.yaml`. `secure-storage` - owner-only private files (atomic writes, private appends). `web-search-core` - the `web_search` contract the search backends share, plus HTTP plumbing for the keyed ones.
-- `tool-macro` - the `#[tool]` proc macro. `telemetry` - private daily logs and opt-in raw model streams in the directory `init` is given, pruned after `logger.retention_days`, and optional OTLP -> MLflow tracing.
+- `tool-macro` - the `#[tool]` proc macro. `telemetry` - private daily logs and opt-in raw model streams, pruned after `logger.retention_days`, and optional OTLP -> MLflow tracing.
 
 ## Conventions
 
@@ -82,7 +82,7 @@ understand first is **agent -> capabilities**:
 - **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide.
 - **Only `anthropic` and `openai` providers.** Do not reintroduce other vendor names or local-engine shortcut tables - they were deliberately removed. A provider is only worth adding when its transport is genuinely different. Anything that speaks the OpenAI or Anthropic protocol goes through those two with a `base_url`.
 - **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with a reason.
-- **Coverage has a floor, and the seams have wire-level tests.** `just coverage` (cargo-llvm-cov) must stay at or above the floor in `.github/workflows/coverage.yml`, which runs on every push to `main`; raise the floor as coverage lands, never lower it to pass. The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real handlers, an in-memory duplex transport in front) and end to end (`clients/cli/tests/acp_stdio.rs`: the `lulu acp` binary on stdio against a loopback fake OpenAI server), the fetch path against a loopback fixture server (the SSRF gate has a test-only loopback allowance, nothing else is relaxed), and the configuration panels by drawing into a buffer (`panels/render_tests.rs`, `Frame::for_test`). Add to those harnesses before adding a mock of the piece next to them.
+- **Coverage has a floor, and the seams have wire-level tests.** `just coverage` (cargo-llvm-cov) must stay at or above the floor in `.github/workflows/coverage.yml`; raise the floor as coverage lands, never lower it to pass. The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real handlers, an in-memory duplex transport in front) and end to end (`clients/cli/tests/acp_stdio.rs`: the `lulu acp` binary on stdio against a loopback fake OpenAI server), the fetch path against a loopback fixture server (the SSRF gate has a test-only loopback allowance, nothing else is relaxed), and the TUI by drawing into a buffer (`panels/render_tests.rs`, `Frame::for_test`). Add to those harnesses before adding a mock of the piece next to them. TUI colours come only from `cli/src/theme` (a test forbids `Color::Rgb`/`Indexed` elsewhere).
 - **`dbg!` / `unimplemented!` / `mem::forget` are `deny`.** `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests). Prefer `Result` + `?`; gate a deliberate panic behind `#[allow(clippy::expect_used, reason = "...")]`.
 - **tokio features are enumerated, not `full`.** Need a new module? Add its feature to `[workspace.dependencies].tokio`; do not switch to `full`.
 - **Permission is fail-safe, never fail-open.** With no approval channel installed a writable call defers (it does not run); a gate outcome other than allowed never reaches tool execution. A tool's empty/zero result is never proof of "absence." The CLI's `!cmd` bang-shell is the user's own action - it runs without an approval gate; do not add one.

@@ -53,7 +53,7 @@ fn renders_write_envelope_matching_actual_sandbox_shape() {
     let joined = lines_to_strings(&lines).join("\n");
     assert!(joined.contains("Create(tmp/diff_test.rs)"));
     assert!(joined.starts_with("  ✓ Create("));
-    assert_eq!(lines[0].spans[1].style.fg, Some(ADD_COLOR));
+    assert_eq!(lines[0].spans[1].style.fg, Some(theme().ok));
     assert!(joined.contains("fn main()"));
     assert!(joined.contains("println!(\"hello\")"));
 }
@@ -299,7 +299,7 @@ fn diff_background_respects_shared_turn_margins() {
     assert!(
         added.spans[1..]
             .iter()
-            .all(|span| span.style.bg == Some(ADD_BG)),
+            .all(|span| span.style.bg == Some(theme().diff_add)),
         "every cell inside the diff body carries the row tint"
     );
     assert_eq!(
@@ -353,4 +353,71 @@ fn context_collapse_between_distant_hunks() {
     // The vast majority of context (lines 5..36) collapses; we
     // shouldn't see "line 20" in the rendered output.
     assert!(!text.contains("line 20"), "middle context should collapse");
+}
+
+/// Diff rows are drawn from the theme's diff tokens, so the light theme and
+/// the colour-blind-safe palette re-colour them, syntax colours included.
+#[test]
+fn diff_rows_take_their_colours_from_the_theme() {
+    use crate::theme::{with_theme, Depth, Mode, Theme, Token};
+    use agent::config::DiffPalette;
+
+    let result_json = serde_json::json!({
+        "code": "ok",
+        "data": {
+            "path": "src/main.rs",
+            "before": "fn main() {\n    let x = 1;\n}\n",
+            "after": "fn main() {\n    let x = \"two\";\n}\n",
+        }
+    })
+    .to_string();
+    for (mode, diffs) in [
+        (Mode::Dark, DiffPalette::Standard),
+        (Mode::Light, DiffPalette::Standard),
+        (Mode::Light, DiffPalette::ColourBlindSafe),
+    ] {
+        let theme = Theme::new(mode, Depth::TrueColor, diffs);
+        let lines = with_theme(theme, || {
+            render_diff_block(
+                "edit",
+                &serde_json::json!({}),
+                &ToolStatus::Done,
+                &result_json,
+                80,
+            )
+            .expect("an edit renders as a diff")
+        });
+        let sign = |line: &Line<'static>, sign: &str| {
+            line.spans
+                .iter()
+                .find(|span| span.content.trim() == sign)
+                .and_then(|span| span.style.fg)
+        };
+        let row = |mark: &str| {
+            lines
+                .iter()
+                .find(|line| sign(line, mark).is_some())
+                .unwrap_or_else(|| panic!("{mode:?}: no `{mark}` row"))
+        };
+        let (added, removed) = (row("+"), row("-"));
+        assert_eq!(sign(added, "+"), Some(theme.sign_add), "{mode:?} {diffs:?}");
+        assert_eq!(
+            sign(removed, "-"),
+            Some(theme.sign_del),
+            "{mode:?} {diffs:?}"
+        );
+        assert!(added.spans[1..]
+            .iter()
+            .all(|span| span.style.bg == Some(theme.diff_add)));
+        assert!(removed.spans[1..]
+            .iter()
+            .all(|span| span.style.bg == Some(theme.diff_del)));
+        let tokens: Vec<ratatui::style::Color> =
+            Token::ALL.iter().map(|token| theme.get(*token)).collect();
+        for span in lines.iter().flat_map(|line| &line.spans) {
+            for colour in [span.style.fg, span.style.bg].into_iter().flatten() {
+                assert!(tokens.contains(&colour), "{mode:?} {diffs:?}: {colour:?}");
+            }
+        }
+    }
 }

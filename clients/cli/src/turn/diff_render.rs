@@ -25,14 +25,14 @@ use std::path::Path;
 
 use agent::capabilities_core::ToolIdentity;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
 };
 use serde_json::Value;
 use similar::TextDiff;
 
 use crate::markdown::highlighter::highlight_per_line_for_path;
-use crate::theme::{ADD_COLOR, DIM_COLOR, ERROR_COLOR};
+use crate::theme::theme;
 use crate::turn::render::{LEFT_GUTTER, RIGHT_MARGIN};
 
 mod hunks;
@@ -52,16 +52,10 @@ const FULL_CREATE_THRESHOLD: usize = 200;
 /// "… N more lines".
 const CREATE_PREVIEW_LINES: usize = 20;
 
-// Colors. Picked for legibility on the dark default theme we ship.
-// `ADD_COLOR` is the shared token in `theme.rs`; the rest are diff-local.
-const DEL_COLOR: Color = ERROR_COLOR;
-const HUNK_COLOR: Color = Color::Rgb(140, 140, 200);
-/// Subtle background tints for added/removed rows. With syntax
-/// highlighting on the foreground, we can't rely on `fg` alone to
-/// signal add/del; a dim bg tint keeps the rows visually distinct
-/// without overpowering the syntax colors.
-const ADD_BG: Color = Color::Rgb(20, 40, 25);
-const DEL_BG: Color = Color::Rgb(45, 20, 22);
+// Colours come from the theme's diff tokens: `sign_add`/`sign_del` for the
+// gutter, and the subtle `diff_add`/`diff_del` row tints. With syntax
+// highlighting on the foreground, `fg` alone cannot signal add/del; the tint
+// keeps the rows distinct without overpowering the syntax colours.
 
 fn diff_body_width(width: usize) -> usize {
     width.saturating_sub((LEFT_GUTTER + RIGHT_MARGIN) as usize)
@@ -196,8 +190,8 @@ fn render_create(path: &str, after: &str, width: usize) -> Vec<Line<'static>> {
             Some(i + 1),
             line,
             hl.as_deref(),
-            ADD_COLOR,
-            Some(ADD_BG),
+            theme().sign_add,
+            Some(theme().diff_add),
             body_width,
             max_line_num_width,
         ));
@@ -209,7 +203,7 @@ fn render_create(path: &str, after: &str, width: usize) -> Vec<Line<'static>> {
             Span::raw("  ┃ "),
             Span::styled(
                 format!("…  ({remaining} more lines)"),
-                Style::default().fg(HUNK_COLOR),
+                Style::default().fg(theme().hint),
             ),
         ]));
     }
@@ -221,18 +215,18 @@ fn render_create(path: &str, after: &str, width: usize) -> Vec<Line<'static>> {
 fn header_line(verb: &str, path: &str) -> Line<'static> {
     Line::from(vec![
         Span::raw("  "),
-        Span::styled("✓ ", Style::default().fg(ADD_COLOR)),
+        Span::styled("✓ ", Style::default().fg(theme().ok)),
         Span::styled(
             format!("{verb}("),
-            Style::default().fg(ADD_COLOR).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme().ok).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             path.to_string(),
-            Style::default().fg(ADD_COLOR).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme().ok).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             ")",
-            Style::default().fg(ADD_COLOR).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme().ok).add_modifier(Modifier::BOLD),
         ),
     ])
 }
@@ -246,7 +240,7 @@ fn summary_line(added: usize, removed: usize) -> Line<'static> {
     };
     Line::from(vec![
         Span::raw("  ┃ "),
-        Span::styled(txt, Style::default().fg(DIM_COLOR)),
+        Span::styled(txt, Style::default().fg(theme().hint)),
     ])
 }
 

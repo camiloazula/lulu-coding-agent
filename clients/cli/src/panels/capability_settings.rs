@@ -10,10 +10,8 @@ use ratatui::{layout::Rect, text::Line};
 use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
 
-use super::{
-    edit_field_line, handle_arrow_navigation, render_hints, split_panel, PanelAction, DIM_COLOR,
-    PRIMARY,
-};
+use super::{edit_field_line, handle_arrow_navigation, render_hints, split_panel, PanelAction};
+use crate::theme::theme;
 
 const LABEL_W: usize = 25;
 
@@ -173,14 +171,15 @@ impl CapabilitySettingsPanel {
                 self.row_value(i)
             };
             let value_color = if self.editing && is_sel {
-                PRIMARY
+                theme().accent
             } else {
-                DIM_COLOR
+                theme().hint
             };
             lines.push(edit_field_line(
                 &self.row_label(i),
                 LABEL_W,
                 is_sel,
+                self.editing && is_sel,
                 value,
                 value_color,
                 b.width as usize,

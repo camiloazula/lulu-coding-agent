@@ -15,8 +15,9 @@ use ratatui::{
 
 use super::{
     handle_arrow_navigation, inset_panel_content, pad, prefix_span, render_hints,
-    render_table_list, split_panel, PanelAction, DIM_COLOR, PRIMARY, SECONDARY, THIRD,
+    render_table_list, split_panel, PanelAction,
 };
+use crate::theme::theme;
 
 const BADGE_WIDTH: usize = 9;
 const MIN_DESCRIPTION_WIDTH: usize = 16;
@@ -243,16 +244,18 @@ impl HelpPanel {
             Line::from(vec![
                 Span::styled(
                     section.kind.title(),
-                    Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(theme().accent)
+                        .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
                     format!("  {}/{}", self.section_idx + 1, self.sections.len()),
-                    Style::default().fg(DIM_COLOR),
+                    Style::default().fg(theme().hint),
                 ),
             ]),
             Line::from(Span::styled(
                 section.kind.summary(),
-                Style::default().fg(DIM_COLOR),
+                Style::default().fg(theme().hint),
             )),
         ]);
         frame.render_widget(header, inset_panel_content(area));
@@ -275,16 +278,16 @@ impl HelpPanel {
         let (start, end) = self.visible_tab_range(width);
         let mut spans = Vec::new();
         if start > 0 {
-            spans.push(Span::styled("‹ ", Style::default().fg(DIM_COLOR)));
+            spans.push(Span::styled("‹ ", Style::default().fg(theme().hint)));
         }
         for (index, section) in self.sections[start..end].iter().enumerate() {
             let absolute_index = start + index;
             let style = if absolute_index == self.section_idx {
                 Style::default()
-                    .fg(PRIMARY)
+                    .fg(theme().accent)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
             } else {
-                Style::default().fg(THIRD)
+                Style::default().fg(theme().muted)
             };
             spans.push(Span::styled(
                 format!(" {} ({}) ", section.kind.title(), section.rows.len()),
@@ -292,7 +295,7 @@ impl HelpPanel {
             ));
         }
         if end < self.sections.len() {
-            spans.push(Span::styled(" ›", Style::default().fg(DIM_COLOR)));
+            spans.push(Span::styled(" ›", Style::default().fg(theme().hint)));
         }
         crate::ui_text::fit_line_to_width(Line::from(spans), width)
     }
@@ -393,8 +396,8 @@ fn help_label_width(rows: &[HelpRow], area_width: usize) -> usize {
 }
 
 fn render_help_row(row: &HelpRow, is_sel: bool, label_width: usize) -> Line<'static> {
-    let command_color = if is_sel { PRIMARY } else { SECONDARY };
-    let badge_color = if is_sel { SECONDARY } else { THIRD };
+    let command_color = if is_sel { theme().accent } else { theme().text };
+    let badge_color = if is_sel { theme().text } else { theme().muted };
     Line::from(vec![
         prefix_span(is_sel),
         Span::styled(
@@ -407,7 +410,7 @@ fn render_help_row(row: &HelpRow, is_sel: bool, label_width: usize) -> Line<'sta
             pad(row.badge, BADGE_WIDTH),
             Style::default().fg(badge_color),
         ),
-        Span::styled(row.desc.clone(), Style::default().fg(DIM_COLOR)),
+        Span::styled(row.desc.clone(), Style::default().fg(theme().hint)),
     ])
 }
 

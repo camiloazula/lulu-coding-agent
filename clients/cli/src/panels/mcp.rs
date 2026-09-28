@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::{
     bool_display, edit_field_line, handle_arrow_navigation, pad, render_hints, render_table_list,
-    split_panel, text_value, PanelAction, DIM_COLOR, PRIMARY, SECONDARY, THIRD,
+    split_panel, text_value, PanelAction,
 };
 
 mod config_edit;

@@ -2,40 +2,26 @@
 
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
 
 use crate::app::App;
-use crate::theme::{DIM_COLOR, PRIMARY, SECONDARY, THIRD};
+use crate::theme::{theme, Token};
 
 /// Width of the context-utilisation meter, in cells.
 const CTX_BAR_CELLS: usize = 10;
 
-/// Linearly interpolate between two `Rgb` colours by `t` ∈ [0, 1]. Drives
-/// the context meter's colour ramp from the secondary accent (empty) to
-/// the primary accent (full). Non-`Rgb` inputs fall back to `to`.
-fn lerp_rgb(from: Color, to: Color, t: f64) -> Color {
-    let t = t.clamp(0.0, 1.0);
-    let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8;
-    match (from, to) {
-        (Color::Rgb(fr, fg, fb), Color::Rgb(tr, tg, tb)) => {
-            Color::Rgb(mix(fr, tr), mix(fg, tg), mix(fb, tb))
-        }
-        _ => to,
-    }
-}
-
 /// Context-utilisation indicator: a fixed-width block-meter whose filled
-/// cells ramp from the secondary accent (empty) to the primary accent (full)
-/// as the context window fills, an unlit dim track for the rest, then the
+/// cells ramp from the `text` token (empty) to the `accent` (full)
+/// as the context window fills, a `hint` track for the rest, then the
 /// percentage. Until the model reports a window, the compact status display
 /// uses the same readable `0%` fallback as an empty meter.
 fn context_usage_spans(app: &App) -> Vec<Span<'static>> {
     let frac = context_usage_fraction(app);
     let filled = ((frac * CTX_BAR_CELLS as f64).round() as usize).min(CTX_BAR_CELLS);
-    let color = lerp_rgb(SECONDARY, PRIMARY, frac);
+    let color = theme().ramp(Token::Text, Token::Accent, frac);
     vec![
         Span::styled(
             "▓".repeat(filled),
@@ -43,11 +29,11 @@ fn context_usage_spans(app: &App) -> Vec<Span<'static>> {
         ),
         Span::styled(
             "░".repeat(CTX_BAR_CELLS - filled),
-            Style::default().fg(DIM_COLOR),
+            Style::default().fg(theme().hint),
         ),
         Span::styled(
             format!(" {}", context_percentage(app)),
-            Style::default().fg(THIRD),
+            Style::default().fg(theme().muted),
         ),
     ]
 }
@@ -125,18 +111,22 @@ fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>
             Span::raw("  "),
             Span::styled(
                 "press ctrl+c again to exit",
-                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().accent)
+                    .add_modifier(Modifier::BOLD),
             ),
         ])
     } else {
         Line::from(vec![
             Span::raw("  "),
-            Span::styled("⏵⏵ ", Style::default().fg(PRIMARY)),
+            Span::styled("⏵⏵ ", Style::default().fg(theme().accent)),
             Span::styled(
                 mode_label,
-                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().accent)
+                    .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(" (shift+tab to cycle)", Style::default().fg(DIM_COLOR)),
+            Span::styled(" (shift+tab to cycle)", Style::default().fg(theme().hint)),
         ])
     };
     let left_compact = if ctrl_c_armed {
@@ -144,10 +134,12 @@ fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>
     } else {
         Line::from(vec![
             Span::raw("  "),
-            Span::styled("⏵⏵ ", Style::default().fg(PRIMARY)),
+            Span::styled("⏵⏵ ", Style::default().fg(theme().accent)),
             Span::styled(
                 mode_label,
-                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().accent)
+                    .add_modifier(Modifier::BOLD),
             ),
         ])
     };
@@ -175,9 +167,9 @@ fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>
 
 fn model_style(app: &App) -> Style {
     if app.settings.model.is_none() {
-        Style::default().fg(DIM_COLOR)
+        Style::default().fg(theme().hint)
     } else {
-        Style::default().fg(THIRD)
+        Style::default().fg(theme().muted)
     }
 }
 
@@ -196,12 +188,12 @@ fn full_status_right(app: &App, width: usize) -> Line<'static> {
     let model = crate::ui_text::truncate_to_width(&status_model_label(app), width - fixed_width);
 
     let mut right_spans = vec![
-        Span::styled("Model: ", Style::default().fg(SECONDARY)),
+        Span::styled("Model: ", Style::default().fg(theme().text)),
         Span::styled(model, model_style(app)),
-        Span::styled(" │ ", Style::default().fg(DIM_COLOR)),
-        Span::styled("Thinking: ", Style::default().fg(SECONDARY)),
-        Span::styled(thinking, Style::default().fg(THIRD)),
-        Span::styled(" │ ", Style::default().fg(DIM_COLOR)),
+        Span::styled(" │ ", Style::default().fg(theme().hint)),
+        Span::styled("Thinking: ", Style::default().fg(theme().text)),
+        Span::styled(thinking, Style::default().fg(theme().muted)),
+        Span::styled(" │ ", Style::default().fg(theme().hint)),
     ];
     right_spans.extend(context_usage_spans(app));
     right_spans.push(Span::raw("  "));
@@ -225,20 +217,20 @@ fn compact_status_right(app: &App, width: usize, include_thinking: bool) -> Line
     let model = crate::ui_text::truncate_to_width(&status_model_label(app), model_budget);
     let mut spans = Vec::new();
     if include_thinking {
-        spans.push(Span::styled("M ", Style::default().fg(SECONDARY)));
+        spans.push(Span::styled("M ", Style::default().fg(theme().text)));
     }
     if !model.is_empty() {
         spans.push(Span::styled(model, model_style(app)));
     }
     if include_thinking {
         spans.extend([
-            Span::styled(" │ T ", Style::default().fg(DIM_COLOR)),
-            Span::styled(thinking, Style::default().fg(THIRD)),
+            Span::styled(" │ T ", Style::default().fg(theme().hint)),
+            Span::styled(thinking, Style::default().fg(theme().muted)),
         ]);
     }
     spans.extend([
-        Span::styled(" │ ", Style::default().fg(DIM_COLOR)),
-        Span::styled(percentage, Style::default().fg(THIRD)),
+        Span::styled(" │ ", Style::default().fg(theme().hint)),
+        Span::styled(percentage, Style::default().fg(theme().muted)),
         Span::raw("  "),
     ]);
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
@@ -282,6 +274,32 @@ mod tests {
         assert!(spans[0].content.chars().all(|c| c == '▓'));
         assert!(spans[1].content.chars().all(|c| c == '░'));
         assert_eq!(spans[2].content, " 42%");
+    }
+
+    #[test]
+    fn context_meter_warms_from_text_to_accent_in_the_theme() {
+        use crate::theme::{with_theme, Depth, Mode, Theme};
+        use agent::config::DiffPalette;
+        let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+        app.turn.context_window_tokens = 100;
+        for theme in [
+            Theme::default(),
+            Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        ] {
+            with_theme(theme, || {
+                app.turn.context_used_tokens = 100;
+                let full = context_usage_spans(&app);
+                assert_eq!(full[0].style.fg, Some(theme.accent));
+                assert_eq!(full[1].style.fg, Some(theme.hint));
+                assert_eq!(full[2].style.fg, Some(theme.muted));
+                app.turn.context_used_tokens = 10;
+                let low = context_usage_spans(&app);
+                assert_eq!(
+                    low[0].style.fg,
+                    Some(theme.ramp(Token::Text, Token::Accent, 0.1))
+                );
+            });
+        }
     }
 
     #[test]

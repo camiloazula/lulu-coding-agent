@@ -2823,6 +2823,7 @@ dependencies = [
  "image",
  "pulldown-cmark",
  "ratatui",
+ "rustix",
  "serde_json",
  "serde_norway",
  "similar",

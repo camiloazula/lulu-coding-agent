@@ -11,6 +11,7 @@ mod provider;
 mod redacted_debug;
 mod telemetry;
 mod telemetry_compat;
+mod ui;
 
 pub use access::DEFAULT_EFFORT;
 pub use logger::LoggerSettings;
@@ -19,6 +20,7 @@ pub use profile::{Profile, DEFAULT_PROFILE};
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
 pub use telemetry::TelemetrySettings;
+pub use ui::{DiffPalette, ThemeChoice, UiSettings};
 
 use model_ref_compat::de_model_ref;
 use telemetry_compat::de_telemetry_compat;
@@ -78,6 +80,9 @@ pub struct Config {
     // `default` covers the field being absent entirely.
     #[serde(default, deserialize_with = "de_telemetry_compat")]
     pub telemetry: TelemetrySettings,
+    /// Terminal UI appearance: `ui.theme` and `ui.diff_palette`.
+    #[serde(default)]
+    pub ui: UiSettings,
     /// Master kill-switch for all capabilities. `None` = unset (defaults to
     /// active); fold the default at read time via [`Config::capabilities_active`].
     /// `Option` so the merge can tell "explicitly re-asserted" from "omitted".

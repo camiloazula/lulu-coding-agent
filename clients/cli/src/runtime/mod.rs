@@ -50,7 +50,7 @@ pub(crate) async fn run(
     // Restore the terminal on panic before the default hook prints — a
     // panic under raw mode would otherwise leave the shell unusable.
     terminal::install_panic_hook();
-    let mut terminal = terminal::setup(stdout())?;
+    let mut terminal = terminal::setup(stdout(), &config.runtime.ui)?;
     // Push the banner into ratatui-managed scrollback above the viewport.
     // Doing this AFTER setup (via insert_before) instead of writing to stdout
     // before TUI init means the banner participates in viewport-resize

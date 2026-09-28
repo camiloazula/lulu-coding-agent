@@ -12,10 +12,8 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{
-    inset_panel_content, pad, render_hints, split_panel, PanelAction, ADD_COLOR, DIM_COLOR,
-    ERROR_COLOR, PRIMARY, SECONDARY,
-};
+use super::{inset_panel_content, pad, render_hints, split_panel, PanelAction};
+use crate::theme::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CommandResultTone {
@@ -37,10 +35,10 @@ impl CommandResultTone {
 
     fn color(self) -> Color {
         match self {
-            Self::Info => SECONDARY,
-            Self::Success => ADD_COLOR,
-            Self::Warning => PRIMARY,
-            Self::Error => ERROR_COLOR,
+            Self::Info => theme().info,
+            Self::Success => theme().ok,
+            Self::Warning => theme().accent,
+            Self::Error => theme().err,
         }
     }
 }
@@ -159,7 +157,7 @@ impl CommandResultPanel {
             ),
             Span::styled(
                 format!("  {}", self.tone.label()),
-                Style::default().fg(DIM_COLOR),
+                Style::default().fg(theme().hint),
             ),
         ]));
 
@@ -167,7 +165,9 @@ impl CommandResultPanel {
             lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 section.heading.clone(),
-                Style::default().fg(SECONDARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().text)
+                    .add_modifier(Modifier::BOLD),
             )));
             let label_w = section
                 .rows
@@ -180,9 +180,11 @@ impl CommandResultPanel {
                 lines.push(Line::from(vec![
                     Span::styled(
                         pad(label, label_w + 2),
-                        Style::default().fg(SECONDARY).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(theme().text)
+                            .add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled(value.clone(), Style::default().fg(Color::Reset)),
+                    Span::styled(value.clone(), Style::default().fg(theme().text)),
                 ]));
             }
         }
@@ -192,7 +194,7 @@ impl CommandResultPanel {
             for note in &self.notes {
                 lines.push(Line::from(Span::styled(
                     note.clone(),
-                    Style::default().fg(DIM_COLOR),
+                    Style::default().fg(theme().hint),
                 )));
             }
         }
@@ -243,14 +245,14 @@ mod tests {
             .iter()
             .find(|line| text(line) == "Warnings")
             .expect("warning heading");
-        assert_eq!(heading.spans[0].style.fg, Some(PRIMARY));
+        assert_eq!(heading.spans[0].style.fg, Some(theme().accent));
 
         let warning = lines
             .iter()
             .find(|line| text(line) == "! No model configured.")
             .expect("warning row");
-        assert_eq!(warning.spans[0].style.fg, Some(PRIMARY));
-        assert_eq!(warning.spans[1].style.fg, Some(PRIMARY));
-        assert_ne!(warning.spans[1].style.fg, Some(DIM_COLOR));
+        assert_eq!(warning.spans[0].style.fg, Some(theme().accent));
+        assert_eq!(warning.spans[1].style.fg, Some(theme().accent));
+        assert_ne!(warning.spans[1].style.fg, Some(theme().hint));
     }
 }

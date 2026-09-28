@@ -176,6 +176,45 @@ fn log_retention_defaults_to_fourteen_days_and_round_trips() {
 }
 
 #[test]
+fn ui_defaults_to_auto_theme_and_standard_diffs_and_round_trips() {
+    let cfg: Config = serde_yaml::from_str("model: null\n").expect("must parse");
+    assert_eq!(cfg.ui.theme(), ThemeChoice::Auto);
+    assert_eq!(cfg.ui.diff_palette(), DiffPalette::Standard);
+    let written = serde_yaml::to_string(&cfg).unwrap();
+    assert!(!written.contains("theme") && !written.contains("diff_palette"));
+
+    for (yaml, theme, palette) in [
+        (
+            "ui:\n  theme: dark\n",
+            ThemeChoice::Dark,
+            DiffPalette::Standard,
+        ),
+        (
+            "ui:\n  theme: light\n  diff_palette: colour-blind-safe\n",
+            ThemeChoice::Light,
+            DiffPalette::ColourBlindSafe,
+        ),
+        (
+            "ui:\n  theme: auto\n  diff_palette: standard\n",
+            ThemeChoice::Auto,
+            DiffPalette::Standard,
+        ),
+    ] {
+        let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
+        assert_eq!(cfg.ui.theme(), theme, "{yaml}");
+        assert_eq!(cfg.ui.diff_palette(), palette, "{yaml}");
+        let written = serde_yaml::to_string(&cfg).unwrap();
+        assert!(written.contains(yaml.trim_end()), "{written}");
+    }
+}
+
+#[test]
+fn an_unknown_theme_is_a_load_error() {
+    assert!(serde_yaml::from_str::<Config>("ui:\n  theme: solarized\n").is_err());
+    assert!(serde_yaml::from_str::<Config>("ui:\n  diff_palette: red-green\n").is_err());
+}
+
+#[test]
 fn raw_stream_capture_is_off_by_default_and_round_trips() {
     let cfg: Config = serde_yaml::from_str("model: null\n").expect("must parse");
     assert!(!cfg.logger.capture_raw_streams(), "off unless set");

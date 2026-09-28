@@ -61,6 +61,15 @@ capability-vision        = { path = "../../capabilities/vision" }
 # deferred, so they cost nothing until loaded via search_tools).
 capability-browser       = { path = "../../capabilities/browser" }
 
+# The OSC 11 background query waits on the terminal with a timeout (`theme`).
+# Already in the tree through crossterm; this only adds its `event` feature.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "event"] }
+
+# The query's tests answer it from the master side of a real pseudo-terminal.
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "event", "pty", "termios"] }
+
 [dev-dependencies]
 serde_yaml = { workspace = true }
 tempfile = "3"

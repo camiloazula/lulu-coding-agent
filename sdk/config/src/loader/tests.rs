@@ -179,6 +179,31 @@ fn raw_stream_capture_overlay_wins_and_an_omitted_one_keeps_the_global() {
 }
 
 #[test]
+fn ui_overlay_wins_per_field_and_can_reassert_a_default() {
+    use crate::schema::{DiffPalette, ThemeChoice, UiSettings};
+    let global = Config {
+        ui: UiSettings {
+            theme: Some(ThemeChoice::Light),
+            diff_palette: Some(DiffPalette::ColourBlindSafe),
+        },
+        ..Default::default()
+    };
+    // The project restates the default theme and says nothing of diffs.
+    let project = Config {
+        ui: UiSettings {
+            theme: Some(ThemeChoice::Auto),
+            diff_palette: None,
+        },
+        ..Default::default()
+    };
+    let merged = merge(global.clone(), project);
+    assert_eq!(merged.ui.theme(), ThemeChoice::Auto);
+    assert_eq!(merged.ui.diff_palette(), DiffPalette::ColourBlindSafe);
+    let merged = merge(global, Config::default());
+    assert_eq!(merged.ui.theme(), ThemeChoice::Light);
+}
+
+#[test]
 fn reasserted_default_value_overrides_other_layer() {
     // config-2 headline: a project overlay that re-asserts a value EQUAL to
     // the field default but DIFFERENT from the other layer must override.
