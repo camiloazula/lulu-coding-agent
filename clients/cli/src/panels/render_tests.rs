@@ -77,7 +77,7 @@ fn the_capabilities_panel_says_when_the_registry_is_empty() {
     assert!(
         lines
             .last()
-            .is_some_and(|hints| hints.contains("esc close")),
+            .is_some_and(|hints| hints.contains("esc/← close")),
         "{lines:?}"
     );
 }
@@ -351,4 +351,152 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
         lines.last().is_some_and(|hints| hints.contains("esc")),
         "{lines:?}"
     );
+}
+
+/// Until the input's own hint row is drawn (roadmap PR 5), `/help` is where
+/// the keys that changed are named: `ctrl+u` clears, `esc` never does.
+#[test]
+fn the_help_panels_input_section_names_the_clear_and_esc_keys() {
+    let cfg = Config::default();
+    // No commands: the input section is the only one.
+    let panel = super::HelpPanel::new(Vec::new());
+    let lines = draw(|frame, area| panel.render(frame, area, &cfg, &cfg));
+    let row = |key: &str| {
+        lines
+            .iter()
+            .find(|line| line.split_whitespace().next() == Some(key))
+            .cloned()
+            .unwrap_or_else(|| panic!("no {key} row: {lines:#?}"))
+    };
+    assert!(row("ctrl+u").contains("clear the input"), "{lines:#?}");
+    assert!(row("esc").contains("stop a running turn"), "{lines:#?}");
+    assert!(row("?").contains("open this help"), "{lines:#?}");
+    assert!(row("ctrl+c").contains("stop a running turn"), "{lines:#?}");
+}
+
+// ── hint rows, drawn from the keymap (design spec §6, §9.2) ──
+
+fn live_app() -> crate::app::App {
+    crate::app::App::new(
+        Some("openai:gpt".parse().unwrap()),
+        std::sync::Arc::new(Config::default()),
+        std::sync::Arc::new(Config::default()),
+        None,
+        Vec::new(),
+    )
+}
+
+/// The live area of `app` at `width`, sized as the run loop sizes it.
+fn draw_live_area(app: &mut crate::app::App, width: u16) -> Vec<String> {
+    let active = crate::tui::active::active_lines(app, width as usize).len();
+    let height = crate::tui::compute_chrome(
+        app,
+        crate::tui::input::visual_row_count(app, width),
+        u16::try_from(active).unwrap_or(u16::MAX),
+    )
+    .total;
+    draw_sized(width, height, |frame, _| crate::tui::render(app, frame))
+}
+
+fn line_text(line: &ratatui::text::Line<'_>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
+}
+
+/// A panel's last row is its keymap's hint row, in list and in edit state.
+#[test]
+fn a_panels_hint_row_is_its_keymap() {
+    let cfg = Config::default();
+    let panel = super::PermissionsPanel::new("default");
+    let lines = draw(|frame, area| panel.render(frame, area, &cfg));
+    assert_eq!(
+        lines.last().map(|row| row.trim()),
+        Some(
+            "↑↓/home/end move  ·  enter/space use for this session  ·  \
+             s save as default  ·  esc/← close"
+        )
+    );
+    assert_eq!(
+        lines.last().map(|row| row.trim().to_string()),
+        Some(line_text(&panel.keymap().hint_line(98)))
+    );
+
+    use crossterm::event::{KeyCode, KeyEvent};
+    let shared = std::sync::Arc::new(Config::default());
+    let mut global = std::sync::Arc::clone(&shared);
+    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let mut panel = TelemetryPanel::new();
+    for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
+        panel.handle_key(
+            KeyEvent::from(code),
+            &mut shared.clone(),
+            &mut global,
+            &writer,
+        );
+    }
+    let lines = draw(|frame, area| panel.render(frame, area, &cfg));
+    assert_eq!(
+        lines.last().map(|row| row.trim()),
+        Some("enter save the field  ·  esc cancel the edit")
+    );
+}
+
+/// The `@` picker's keys, at full and narrow width: the way out and the
+/// first key stay when the row is too wide.
+#[test]
+fn the_file_pickers_hint_row_is_its_keymap() {
+    let mut app = live_app();
+    app.composer.fp_entries = ["src/", "src/main.rs"]
+        .into_iter()
+        .map(|path| crate::file_picker::FileEntry {
+            rel_path: path.trim_end_matches('/').to_string(),
+            name: path.to_string(),
+            is_dir: path.ends_with('/'),
+        })
+        .collect();
+    let draw_picker = |width| {
+        draw_sized(width, 3, |frame, area| {
+            crate::tui::file_picker_overlay::render_file_picker(&app, frame, area);
+        })
+    };
+    assert_eq!(
+        draw_picker(120).last().map(String::as_str),
+        Some("  ↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close")
+    );
+    assert_eq!(
+        draw_picker(50).last().map(String::as_str),
+        Some("  ↑↓ move  ·  tab insert  ·  esc close")
+    );
+}
+
+/// The approval's row and the live line's stop key come from the keymap:
+/// while a question waits, `esc` answers it, so the live line does not
+/// offer `esc stop`; once answered, it does.
+#[test]
+fn the_approval_row_and_the_live_line_show_what_esc_does() {
+    for width in [120, 80] {
+        let mut app = live_app();
+        app.start_stream();
+        app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+            approval_id: 1,
+            tool_name: "bash".to_string(),
+            args: serde_json::json!({ "command": "cargo test" }),
+        });
+        let rows = draw_live_area(&mut app, width);
+        assert!(
+            rows.iter()
+                .any(|row| row == "  y allow  ·  n deny  ·  enter allow  ·  esc deny"),
+            "{width}: {rows:#?}"
+        );
+        let working = rows.iter().find(|row| row.contains("Working")).unwrap();
+        assert!(!working.contains("esc"), "{width}: {working}");
+
+        app.turn.approval_prompt = None;
+        let rows = draw_live_area(&mut app, width);
+        let working = rows.iter().find(|row| row.contains("Working")).unwrap();
+        assert!(working.ends_with("· esc stop)"), "{width}: {working}");
+        assert!(!rows.iter().any(|row| row.contains("allow")), "{rows:#?}");
+    }
 }

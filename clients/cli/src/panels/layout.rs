@@ -9,6 +9,7 @@ use ratatui::{
 
 use crate::runtime::terminal::Frame;
 
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 /// Left inset for panel content that does not carry a selection-arrow slot:
@@ -27,79 +28,29 @@ pub(crate) fn inset_panel_content(area: Rect) -> Rect {
     )
 }
 
-/// Render `↑↓ navigate  ↵ open  esc close` style hints. The given `area`
-/// is the 2-row hint slot from [`split_panel`]; row 0 is left blank as a
-/// visual separator and row 1 carries the hints, aligned with row content after
-/// the selection-arrow slot. On narrow terminals, secondary actions collapse
-/// before the primary navigation and final close/back hints.
-pub(crate) fn render_hints(frame: &mut Frame, area: Rect, hints: &[(&str, &str)]) {
-    let bottom = inset_panel_content(Rect::new(
-        area.x,
-        area.y + area.height.saturating_sub(1),
-        area.width,
-        1,
-    ));
-    let line = hint_line(hints, bottom.width as usize);
-    frame.render_widget(Paragraph::new(line), bottom);
-}
+/// Move through a panel's rows. Panels keep `home` / `end` until they move
+/// onto the sheet (roadmap PR 6), so their hint row shows them.
+pub(crate) const MOVE: Binding =
+    Binding::new(&[Key::UP, Key::DOWN, Key::HOME, Key::END], Action::Move);
+/// Close a panel: `esc`, and `←` in panels without sections.
+pub(crate) const CLOSE: Binding = Binding::new(&[Key::ESC, Key::LEFT], Action::Close);
+/// Close a panel whose `←` switches section.
+pub(crate) const CLOSE_ESC: Binding = Binding::new(&[Key::ESC], Action::Close);
+/// Back from a panel's sub-screen to its list.
+pub(crate) const BACK: Binding = Binding::new(&[Key::ESC, Key::LEFT], Action::Back);
+/// `enter` and `space` both use the focused row in today's panels.
+pub(crate) const USE_ROW: &[Key] = &[Key::ENTER, Key::SPACE];
 
-/// Narrowest key column in a hint. A single glyph such as `↵` or `→` is one
-/// cell to the width tables but many terminal fonts draw it wider, eating the
-/// gap before its label; giving it two cells keeps every hint's spacing even.
-const HINT_KEY_MIN_W: usize = 2;
-
-/// A hint's key padded to at least [`HINT_KEY_MIN_W`] cells.
-fn hint_key(key: &str) -> String {
-    let w = crate::ui_text::display_width(key);
-    super::pad(key, w.max(HINT_KEY_MIN_W))
-}
-
-pub(super) fn hint_line(hints: &[(&str, &str)], width: usize) -> Line<'static> {
-    let group_width = |(key, label): &(&str, &str)| {
-        crate::ui_text::display_width(&hint_key(key)) + 1 + crate::ui_text::display_width(label)
-    };
-    let total_width =
-        hints.iter().map(group_width).sum::<usize>() + hints.len().saturating_sub(1) * 2;
-    let visible: Vec<usize> = if total_width <= width || hints.len() <= 1 {
-        (0..hints.len()).collect()
-    } else {
-        // The final close/back hint has highest priority. Keep primary
-        // navigation too when it fits, then add middle actions opportunistically.
-        let last = hints.len() - 1;
-        let mut indices = vec![last];
-        let mut used = group_width(&hints[last]);
-        if group_width(&hints[0]) + 2 + used <= width {
-            indices.insert(0, 0);
-            used += 2 + group_width(&hints[0]);
-        }
-        for (i, hint) in hints.iter().enumerate().take(last).skip(1) {
-            let candidate = 2 + group_width(hint);
-            if used + candidate > width {
-                continue;
-            }
-            indices.insert(indices.len() - 1, i);
-            used += candidate;
-        }
-        indices
-    };
-
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for (position, i) in visible.into_iter().enumerate() {
-        let (key, label) = hints[i];
-        if position > 0 {
-            spans.push(Span::raw("  "));
-        }
-        spans.push(Span::styled(
-            hint_key(key),
-            Style::default().fg(theme().muted),
-        ));
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(
-            label.to_string(),
-            Style::default().fg(theme().hint),
-        ));
-    }
-    crate::ui_text::fit_line_to_width(Line::from(spans), width)
+/// The choose-one panels (permissions, effort, profile): use the focused
+/// option for this session, or `s` to also save it as the default (the
+/// sheet's `ctrl+s` replaces `s` in roadmap PR 6).
+pub(crate) fn choose_one_keymap() -> Keymap {
+    Keymap::sheet(vec![
+        MOVE,
+        Binding::new(USE_ROW, Action::UseForSession),
+        Binding::new(const { &[Key::char('s')] }, Action::SaveDefault),
+        CLOSE,
+    ])
 }
 
 /// Layout helper: split the panel area into `[body, hints]` without adding a

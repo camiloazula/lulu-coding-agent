@@ -1,0 +1,557 @@
+//! The key grammar on the real handler (design spec §6): the esc ladder,
+//! `ctrl+u`, `?`, `shift+tab`, `ctrl+c`, and hint rows that show exactly the
+//! keys each context answers to.
+
+use std::sync::Arc;
+
+use crossterm::event::KeyModifiers;
+
+use super::*;
+use crate::app::ApprovalPrompt;
+use crate::file_picker::FileEntry;
+use crate::keymap::test_keys::{press as key_event, universe};
+use crate::keymap::Binding;
+use crate::panels::{
+    BrowserPanel, CapabilitiesPanel, CommandResultPanel, ContextPanel, HelpCommand, HelpPanel,
+    LoggerPanel, McpPanel, ModelPanel, PermissionsPanel, ProfilePanel, SessionPanel,
+    TelemetryPanel, ThinkingPanel,
+};
+
+fn test_app() -> App {
+    App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    )
+}
+
+fn press(app: &mut App, code: KeyCode) -> KeyAction {
+    handle_key(app, KeyEvent::from(code))
+}
+
+fn ctrl(ch: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+}
+
+fn type_text(app: &mut App, text: &str) {
+    for ch in text.chars() {
+        handle_key(app, KeyEvent::from(KeyCode::Char(ch)));
+    }
+}
+
+fn ask(app: &mut App) {
+    app.turn.approval_prompt = Some(ApprovalPrompt {
+        approval_id: 7,
+        tool_name: "bash".to_string(),
+        args: serde_json::Value::Null,
+    });
+}
+
+/// A file index the picker queries instead of the background scan.
+fn index_files(app: &mut App) {
+    let entry = |path: &str, is_dir| FileEntry {
+        rel_path: path.to_string(),
+        name: path.rsplit('/').next().unwrap_or(path).to_string(),
+        is_dir,
+    };
+    app.composer.file_index = Some(vec![
+        entry("src", true),
+        entry("src/main.rs", false),
+        entry("README.md", false),
+    ]);
+    app.composer.file_index_rx = None;
+}
+
+fn row(app: &App) -> String {
+    keymap(app)
+        .hint_line(200)
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
+}
+
+/// Everything a key can change that a user would see.
+fn snapshot(app: &App) -> String {
+    format!(
+        "{:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {} | {:?}",
+        app.panel,
+        app.composer.input_buf,
+        app.composer.cursor_pos,
+        app.composer.palette_idx,
+        app.composer.history_idx,
+        app.composer.closed_for,
+        app.composer.fp_entries,
+        app.composer.fp_idx,
+        app.turn
+            .approval_prompt
+            .as_ref()
+            .map(|prompt| prompt.approval_id),
+        app.turn.is_streaming,
+        app.settings.global_config,
+    )
+}
+
+/// The ladder, step by step, with every rung present at once: a sheet
+/// editing a field, the command list, a question and a running turn.
+#[test]
+fn esc_walks_the_ladder_in_order() {
+    let mut app = test_app();
+    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    // Down to the endpoint row, and edit it.
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.panel.keymap(), Keymap::field());
+    app.composer.input_buf = "/he".to_string();
+    app.composer.cursor_pos = 3;
+    ask(&mut app);
+    app.start_stream();
+
+    // 1. Cancel the field being edited: the sheet stays open.
+    assert_eq!(escape_step(&app), Escape::Sheet);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+    assert_ne!(app.panel.keymap(), Keymap::field());
+
+    // 2. Close the sheet...
+    assert_eq!(escape_step(&app), Escape::Sheet);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert!(!app.panel.is_open());
+
+    // ...then the command list, which stays closed while the text stays.
+    assert!(!cmd_matches(&app).is_empty());
+    assert_eq!(escape_step(&app), Escape::Commands);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert!(cmd_matches(&app).is_empty());
+
+    // 3. Answer the question with its safe choice.
+    assert_eq!(escape_step(&app), Escape::Deny);
+    assert!(matches!(
+        press(&mut app, KeyCode::Esc),
+        KeyAction::RespondApproval {
+            approval_id: 7,
+            allow: false
+        }
+    ));
+    assert!(app.turn.approval_prompt.is_none());
+
+    // 4. Stop the running turn. The typed text stays.
+    assert_eq!(escape_step(&app), Escape::Stop);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+    assert_eq!(app.composer.input_buf, "/he");
+
+    // 5. Nothing, once the turn has stopped: esc never clears the input.
+    app.turn.is_streaming = false;
+    assert_eq!(escape_step(&app), Escape::Nothing);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "/he");
+    assert!(
+        cmd_matches(&app).is_empty(),
+        "still closed at the same text"
+    );
+
+    // Changing the text opens the list again.
+    type_text(&mut app, "l");
+    assert!(!cmd_matches(&app).is_empty());
+}
+
+#[test]
+fn esc_closes_the_file_picker_until_the_text_changes() {
+    let mut app = test_app();
+    index_files(&mut app);
+    type_text(&mut app, "look at @");
+    assert!(!app.composer.fp_entries.is_empty());
+    assert_eq!(keymap(&app).context(), Context::FilePicker);
+
+    assert_eq!(escape_step(&app), Escape::FilePicker);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert!(app.composer.fp_entries.is_empty());
+    assert_eq!(app.composer.input_buf, "look at @");
+    assert_eq!(keymap(&app).context(), Context::Input);
+
+    type_text(&mut app, "s");
+    assert!(!app.composer.fp_entries.is_empty(), "typing reopens it");
+}
+
+/// `esc` with text in the input keeps the text; `ctrl+u` clears it.
+#[test]
+fn esc_keeps_the_typed_text_and_ctrl_u_clears_it() {
+    let mut app = test_app();
+    type_text(&mut app, "draft");
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "draft");
+
+    app.start_stream();
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+    assert_eq!(app.composer.input_buf, "draft");
+
+    assert!(matches!(handle_key(&mut app, ctrl('u')), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "");
+    assert_eq!(app.composer.cursor_pos, 0);
+}
+
+#[test]
+fn question_mark_opens_the_keys_only_on_an_empty_input() {
+    let mut app = test_app();
+    let question_mark = KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT);
+    assert!(matches!(
+        handle_key(&mut app, question_mark),
+        KeyAction::Submit(command) if command == "/help"
+    ));
+    assert_eq!(app.composer.input_buf, "");
+
+    type_text(&mut app, "why");
+    assert!(matches!(
+        handle_key(&mut app, question_mark),
+        KeyAction::None
+    ));
+    assert_eq!(app.composer.input_buf, "why?");
+}
+
+#[test]
+fn shift_tab_cycles_the_mode_from_the_input_only() {
+    let shift_tab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
+    let mut app = test_app();
+    assert!(matches!(
+        handle_key(&mut app, shift_tab),
+        KeyAction::CyclePermissions
+    ));
+
+    index_files(&mut app);
+    type_text(&mut app, "@");
+    assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
+
+    let mut app = test_app();
+    ask(&mut app);
+    assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
+
+    let mut app = test_app();
+    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
+}
+
+#[test]
+fn ctrl_c_stops_a_turn_and_quits_only_from_an_idle_empty_input() {
+    let mut app = test_app();
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
+
+    let mut app = test_app();
+    type_text(&mut app, "draft");
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "draft");
+
+    app.start_stream();
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+}
+
+/// §6.1: `ctrl+c` means the same with a sheet or a question open. It stops
+/// the running turn (a sheet stays open, a question's card closes with the
+/// turn), and never backs out of a sheet like `esc`.
+#[test]
+fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
+    let mut app = test_app();
+    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.start_stream();
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+
+    // Editing a field: the edit stays too.
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.panel.keymap(), Keymap::field());
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert_eq!(app.panel.keymap(), Keymap::field());
+
+    let mut app = test_app();
+    app.start_stream();
+    ask(&mut app);
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(app.turn.approval_prompt.is_none());
+
+    // A question over a sheet: the turn stops, the sheet stays.
+    let mut app = test_app();
+    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.start_stream();
+    ask(&mut app);
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(app.turn.approval_prompt.is_none());
+    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+
+    // While a reply is awaited, the press only stops that wait
+    // (`dispatch_key_action`): the turn goes on, so its question stays.
+    let mut app = test_app();
+    app.start_stream();
+    ask(&mut app);
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::ContextReport);
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(app.turn.approval_prompt.is_some());
+
+    // Idle with an empty input, a sheet open: two presses quit, as anywhere.
+    let mut app = test_app();
+    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
+}
+
+/// A named state of the TUI, rebuilt from scratch for every key tried.
+type Setup = (&'static str, fn() -> App);
+
+fn with_panel(panel: ActivePanel, keys: &[KeyCode]) -> App {
+    let mut app = test_app();
+    app.panel = panel;
+    for code in keys {
+        press(&mut app, *code);
+    }
+    app
+}
+
+fn session(id: &str) -> agent::capabilities_core::SessionMeta {
+    agent::capabilities_core::SessionMeta {
+        id: id.to_string(),
+        timestamp: "2026-09-28T10:00:00Z".to_string(),
+        model: "openai:test".to_string(),
+        cwd: "/tmp".to_string(),
+        turns: 1,
+        title: None,
+    }
+}
+
+fn two_commands() -> HelpPanel {
+    let command = |name: &str| HelpCommand {
+        name: name.to_string(),
+        desc: format!("{name} description"),
+        usage: String::new(),
+        aliases: Vec::new(),
+    };
+    HelpPanel::new(vec![command("status"), command("clear")])
+}
+
+fn model_panel() -> ActivePanel {
+    ActivePanel::Model(ModelPanel::with_loaded_models(
+        &agent::Config::default(),
+        &[
+            (agent::Provider::OpenAi, vec!["gpt-a".to_string()]),
+            (agent::Provider::Anthropic, vec!["claude-a".to_string()]),
+        ],
+    ))
+}
+
+/// Every context the TUI has today, in the states that change its keys.
+fn states() -> Vec<Setup> {
+    vec![
+        ("input, empty", || {
+            let mut app = test_app();
+            app.composer.input_history.push("earlier".to_string());
+            app
+        }),
+        ("input, empty, no history", test_app),
+        ("input, text", || {
+            let mut app = test_app();
+            app.composer.input_history.push("earlier".to_string());
+            type_text(&mut app, "draft");
+            app
+        }),
+        ("input, text, running", || {
+            let mut app = test_app();
+            type_text(&mut app, "draft");
+            app.start_stream();
+            app
+        }),
+        ("input, empty, running", || {
+            let mut app = test_app();
+            app.start_stream();
+            app
+        }),
+        ("input, command list", || {
+            let mut app = test_app();
+            type_text(&mut app, "/");
+            app
+        }),
+        ("input, command list, running", || {
+            let mut app = test_app();
+            type_text(&mut app, "/");
+            app.start_stream();
+            app
+        }),
+        ("file picker", || {
+            let mut app = test_app();
+            index_files(&mut app);
+            type_text(&mut app, "@");
+            app
+        }),
+        ("question", || {
+            let mut app = test_app();
+            ask(&mut app);
+            app
+        }),
+        ("question, running, command list", || {
+            let mut app = test_app();
+            type_text(&mut app, "/");
+            ask(&mut app);
+            app.start_stream();
+            app
+        }),
+        ("sheet: permissions", || {
+            with_panel(
+                ActivePanel::Permissions(PermissionsPanel::new("default")),
+                &[],
+            )
+        }),
+        ("sheet: profile", || {
+            let active = test_app().profile();
+            with_panel(ActivePanel::Profile(ProfilePanel::new(active)), &[])
+        }),
+        ("sheet: effort", || {
+            let panel = ThinkingPanel::new(vec!["off", "low", "high"], "off");
+            with_panel(ActivePanel::Thinking(panel), &[])
+        }),
+        ("sheet: sessions", || {
+            let panel = SessionPanel::new(vec![session("a"), session("b")]);
+            with_panel(ActivePanel::Session(panel), &[])
+        }),
+        ("sheet: no sessions", || {
+            with_panel(ActivePanel::Session(SessionPanel::new(Vec::new())), &[])
+        }),
+        ("sheet: logger", || {
+            with_panel(ActivePanel::Logger(LoggerPanel::new()), &[])
+        }),
+        ("sheet: context", || {
+            let breakdown = agent::ContextBreakdown {
+                window_tokens: 0,
+                used_tokens: 0,
+                segments: Vec::new(),
+            };
+            let panel = ContextPanel::new("test".to_string(), &breakdown);
+            with_panel(ActivePanel::Context(panel), &[])
+        }),
+        ("sheet: command result", || {
+            let panel = CommandResultPanel::new("Result", CommandResultTone::Info);
+            with_panel(ActivePanel::CommandResult(panel), &[])
+        }),
+        ("sheet: capabilities", || {
+            let panel = CapabilitiesPanel::new(&agent::Config::default(), Arc::default());
+            with_panel(ActivePanel::Capabilities(panel), &[])
+        }),
+        ("sheet: help", || {
+            with_panel(ActivePanel::Help(two_commands()), &[])
+        }),
+        ("sheet: browser", || {
+            let panel = BrowserPanel::new(capability_browser::register());
+            with_panel(ActivePanel::Browser(panel), &[KeyCode::Down])
+        }),
+        ("sheet: browser, editing", || {
+            let panel = BrowserPanel::new(capability_browser::register());
+            with_panel(
+                ActivePanel::Browser(panel),
+                &[KeyCode::Down, KeyCode::Enter],
+            )
+        }),
+        ("sheet: telemetry", || {
+            with_panel(
+                ActivePanel::Telemetry(TelemetryPanel::new()),
+                &[KeyCode::Down, KeyCode::Down],
+            )
+        }),
+        ("sheet: mcp list", || {
+            let panel = McpPanel::new(capability_mcp::register());
+            with_panel(ActivePanel::Mcp(panel), &[KeyCode::Char('a'), KeyCode::Esc])
+        }),
+        ("sheet: mcp server", || {
+            let panel = McpPanel::new(capability_mcp::register());
+            with_panel(ActivePanel::Mcp(panel), &[KeyCode::Char('a'), KeyCode::End])
+        }),
+        ("sheet: model", || {
+            with_panel(model_panel(), &[KeyCode::End])
+        }),
+        ("sheet: model, editing a field", || {
+            with_panel(model_panel(), &[KeyCode::Enter])
+        }),
+        ("sheet: model settings", || {
+            with_panel(model_panel(), &[KeyCode::End, KeyCode::Enter])
+        }),
+    ]
+}
+
+/// Bindings whose every effect reaches outside the TUI (the logger swaps
+/// the process's log layer): shown and resolved, never pressed here.
+const NOT_PRESSED: &[(&str, Action)] = &[("sheet: logger", Action::Set)];
+
+/// Every key a hint row shows does something in that context, and every key
+/// that does something is on the row, unless it types into a field or is an
+/// app key (quit, stop, clear the screen), which the spec's rows leave out.
+#[test]
+fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
+    let events = universe();
+    for (name, setup) in states() {
+        let keymap = keymap(&setup());
+        assert!(!keymap.bindings().is_empty(), "{name}: an empty hint row");
+
+        // Shown → accepted: some key of every binding changes something.
+        for binding in keymap.bindings() {
+            if NOT_PRESSED.contains(&(name, binding.action)) {
+                continue;
+            }
+            let acted = binding.keys.iter().any(|key| {
+                let mut app = setup();
+                let before = snapshot(&app);
+                let action = handle_key(&mut app, key_event(*key));
+                !matches!(action, KeyAction::None) || snapshot(&app) != before
+            });
+            assert!(
+                acted,
+                "{name}: `{} {}` is shown but does nothing",
+                binding.label(),
+                binding.action.words()
+            );
+        }
+
+        // Accepted → shown: a key the keymap neither binds nor types does
+        // nothing at all.
+        let mut app = setup();
+        let before = snapshot(&app);
+        for event in &events {
+            if keymap.resolve(*event).is_some() || keymap.is_typing(*event) {
+                continue;
+            }
+            let action = handle_key(&mut app, *event);
+            assert!(
+                matches!(action, KeyAction::None),
+                "{name}: {event:?} is not shown but acts: {action:?}"
+            );
+            assert_eq!(
+                snapshot(&app),
+                before,
+                "{name}: {event:?} is not shown but changes the screen"
+            );
+        }
+    }
+}
+
+/// The approval's hint row and the live line's stop hint come from the
+/// keymap of the moment: `esc` is shown doing what the ladder will do.
+#[test]
+fn the_question_row_and_the_live_line_follow_the_ladder() {
+    let mut app = test_app();
+    ask(&mut app);
+    assert_eq!(row(&app), "y allow  ·  n deny  ·  enter allow  ·  esc deny");
+    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    assert_eq!(
+        row(&app),
+        "y allow  ·  n deny  ·  enter allow  ·  esc close",
+        "esc closes the sheet before it answers"
+    );
+
+    let mut app = test_app();
+    app.start_stream();
+    let stop = keymap(&app).binding(Action::Stop);
+    assert_eq!(stop.map(Binding::label), Some("esc".to_string()));
+    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    assert_eq!(keymap(&app).binding(Action::Stop), None);
+}

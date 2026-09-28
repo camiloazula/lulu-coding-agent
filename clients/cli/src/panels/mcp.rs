@@ -8,9 +8,10 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{json, Value};
 
 use super::{
-    bool_display, edit_field_line, handle_arrow_navigation, pad, render_hints, render_table_list,
-    split_panel, text_value, PanelAction,
+    bool_display, edit_field_line, handle_arrow_navigation, pad, render_table_list, split_panel,
+    text_value, PanelAction, BACK, CLOSE, MOVE, USE_ROW,
 };
+use crate::keymap::{Action, Binding, Key, Keymap};
 
 mod config_edit;
 mod render;
@@ -82,6 +83,32 @@ impl McpPanel {
         // routes esc/← to this panel (back to the list) instead of letting
         // the universal close shim in `panels/mod.rs` shut the whole panel.
         self.edit_buffer.is_some() || matches!(self.mode, Mode::Edit { .. })
+    }
+
+    /// The server list; a server's editor (a sub-screen: `esc` or `←` goes
+    /// back to the list); or a field of it being edited.
+    pub(crate) fn keymap(&self) -> Keymap {
+        if !self.is_editing() {
+            return Keymap::sheet(vec![
+                MOVE,
+                Binding::new(USE_ROW, Action::EditOrRun),
+                Binding::new(&[Key::RIGHT], Action::Edit),
+                Binding::new(const { &[Key::char('a')] }, Action::AddStdio),
+                Binding::new(const { &[Key::char('h')] }, Action::AddHttp),
+                Binding::new(const { &[Key::char('r')] }, Action::Reload),
+                Binding::new(const { &[Key::char('d')] }, Action::Disconnect),
+                CLOSE,
+            ]);
+        }
+        if self.edit_buffer.is_some() {
+            return Keymap::field();
+        }
+        Keymap::sheet(vec![
+            MOVE,
+            Binding::new(USE_ROW, Action::EditOrToggle),
+            Binding::new(&[Key::DELETE], Action::Delete),
+            BACK,
+        ])
     }
 
     pub(crate) fn paste(&mut self, s: &str) {

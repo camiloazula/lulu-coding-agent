@@ -11,6 +11,7 @@ use ratatui::{
 
 use crate::app::App;
 use crate::file_picker;
+use crate::keymap::{Action, Binding};
 use crate::theme::theme;
 
 pub(crate) mod active;
@@ -332,6 +333,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         };
         let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
         let spinner = crate::glyph::Glyph::spinner(phase);
+        // `esc stop` only while `esc` would stop the turn: with a list, a
+        // sheet or a question open, `esc` deals with that first (§6.2).
+        let stop = crate::events::keys::keymap(app).binding(Action::Stop);
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
@@ -339,6 +343,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
                 &elapsed,
                 app.turn.stream_in_tokens,
                 app.turn.stream_out_tokens,
+                stop,
                 bar_row.width as usize,
             )),
             bar_row,
@@ -374,16 +379,11 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
                 ])),
                 label_row,
             );
-            frame.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(
-                        "y allow  n deny  esc deny",
-                        Style::default().fg(theme().hint),
-                    ),
-                ])),
-                hint_row,
-            );
+            // The question's keys, from its keymap (spec §6.1, §9.2).
+            let mut hints = crate::events::keys::keymap(app)
+                .hint_line(hint_row.width.saturating_sub(2) as usize);
+            hints.spans.insert(0, Span::raw("  "));
+            frame.render_widget(Paragraph::new(hints), hint_row);
         }
     }
 
@@ -453,12 +453,16 @@ fn working_elapsed(stream_start: Option<std::time::Instant>) -> String {
         .unwrap_or_default()
 }
 
+/// The live line: spinner, label, the facts that fit, and the key that stops
+/// the turn (`stop`, from the keymap; absent while `esc` has something else
+/// to do first).
 fn working_line(
     spinner: &str,
     label: &str,
     elapsed: &str,
     in_tok: u32,
     out_tok: u32,
+    stop: Option<Binding>,
     width: usize,
 ) -> Line<'static> {
     let activity = format!("{spinner} {label}");
@@ -469,23 +473,11 @@ fn working_line(
             crate::format::tokens(u64::from(out_tok))
         )
     });
-    let mut full_parts = Vec::new();
-    if !elapsed.is_empty() {
-        full_parts.push(elapsed.to_string());
-    }
-    if let Some(tokens) = token_text {
-        full_parts.push(tokens);
-    }
-    full_parts.push("esc to interrupt".to_string());
+    let elapsed = (!elapsed.is_empty()).then(|| elapsed.to_string());
+    let hint = Style::default().fg(theme().hint);
 
-    let mut compact_parts = Vec::new();
-    if !elapsed.is_empty() {
-        compact_parts.push(elapsed.to_string());
-    }
-    compact_parts.push("esc to interrupt".to_string());
-
-    let candidate = |parts: &[String]| {
-        Line::from(vec![
+    let candidate = |facts: Vec<String>| {
+        let mut spans = vec![
             // Align with the input cursor at column 2 (after "❯ ").
             Span::raw("  "),
             Span::styled(
@@ -494,16 +486,25 @@ fn working_line(
                     .fg(theme().accent)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(
-                format!(" ({})", parts.join(crate::format::FACT_SEPARATOR)),
-                Style::default().fg(theme().hint),
-            ),
-        ])
+        ];
+        if facts.is_empty() && stop.is_none() {
+            return Line::from(spans);
+        }
+        let mut inner = facts.join(crate::format::FACT_SEPARATOR);
+        if stop.is_some() && !facts.is_empty() {
+            inner.push_str(crate::format::FACT_SEPARATOR);
+        }
+        spans.push(Span::styled(format!(" ({inner}"), hint));
+        if let Some(stop) = stop {
+            spans.extend(crate::keymap::hint_spans(stop));
+        }
+        spans.push(Span::styled(")", hint));
+        Line::from(spans)
     };
     let candidates = [
-        candidate(&full_parts),
-        candidate(&compact_parts),
-        candidate(&["esc to interrupt".to_string()]),
+        candidate(elapsed.iter().chain(&token_text).cloned().collect()),
+        candidate(elapsed.iter().cloned().collect()),
+        candidate(Vec::new()),
     ];
     if let Some(line) = candidates
         .into_iter()
@@ -514,18 +515,17 @@ fn working_line(
 
     // At extremely small widths the progress label yields to the actionable
     // escape hatch. Keep as much of the hint as the terminal can show.
-    crate::ui_text::fit_line_to_width(
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled(
-                "esc to interrupt",
-                Style::default()
-                    .fg(theme().accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]),
-        width,
-    )
+    let mut spans = vec![Span::raw("  ")];
+    match stop {
+        Some(stop) => spans.extend(crate::keymap::hint_spans(stop)),
+        None => spans.push(Span::styled(
+            activity,
+            Style::default()
+                .fg(theme().accent)
+                .add_modifier(Modifier::BOLD),
+        )),
+    }
+    crate::ui_text::fit_line_to_width(Line::from(spans), width)
 }
 
 /// Render the dim queued-message stack. One row per parked entry,

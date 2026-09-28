@@ -12,7 +12,8 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{inset_panel_content, pad, render_hints, split_panel, PanelAction};
+use super::{inset_panel_content, pad, split_panel, PanelAction, CLOSE};
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,11 +114,17 @@ impl CommandResultPanel {
 
         super::render_panel_lines(frame, content, visible);
 
-        if max_scroll > 0 {
-            render_hints(frame, footer, &[("↑↓", "scroll"), ("esc", "close")]);
-        } else {
-            render_hints(frame, footer, &[("esc", "close")]);
-        }
+        self.keymap().render_hint_row(frame, footer);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        Keymap::sheet(vec![
+            Binding::new(
+                &[Key::UP, Key::DOWN, Key::PAGE_UP, Key::PAGE_DOWN, Key::HOME],
+                Action::Scroll,
+            ),
+            CLOSE,
+        ])
     }
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent, _cfg: &mut Arc<Config>) -> PanelAction {

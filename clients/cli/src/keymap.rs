@@ -1,0 +1,635 @@
+//! The keymap (design spec §6): every key the TUI answers to, bound to a
+//! semantic [`Action`] in a [`Context`], and the one renderer that turns a
+//! context's bindings into its hint row (§9.2). Key handlers resolve keys
+//! through a [`Keymap`] and hint rows are drawn from the same value, so a
+//! row never shows a key its screen ignores, nor hides one it answers to.
+//!
+//! Two kinds of key are accepted without a hint: typing into a text field
+//! ([`Typing`]), and the app keys every screen shares (quit, stop, clear the
+//! screen), which the spec's own hint rows leave out; the keys sheet (roadmap
+//! PR 7) lists them.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::Paragraph,
+};
+
+use crate::runtime::terminal::Frame;
+use crate::theme::theme;
+
+/// Where the keyboard is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Context {
+    /// The input box, with the slash-command list under it when that is open.
+    Input,
+    /// An open sheet: today, one of the panels in `panels/`.
+    Sheet,
+    /// A question waiting on you: an approval.
+    Question,
+    /// The full-screen detail view of a step (§9.15). Only
+    /// [`Keymap::detail`] names it until the view exists; whether that counts
+    /// as a use differs between toolchains, hence `allow`, not `expect`.
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "the detail view arrives with roadmap PR 15")
+    )]
+    Detail,
+    /// The `@` file picker.
+    FilePicker,
+}
+
+/// One key: a key code and the modifiers that must be held with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Key {
+    code: KeyCode,
+    modifiers: KeyModifiers,
+}
+
+/// Modifiers that must match exactly. Shift is compared only for keys that
+/// are not characters: a terminal reports it for `?`, `@` or `Y`, where it is
+/// part of typing the character rather than a chord.
+const CHORD: KeyModifiers = KeyModifiers::CONTROL
+    .union(KeyModifiers::ALT)
+    .union(KeyModifiers::SUPER)
+    .union(KeyModifiers::META)
+    .union(KeyModifiers::HYPER);
+
+impl Key {
+    pub(crate) const UP: Self = Self::plain(KeyCode::Up);
+    pub(crate) const DOWN: Self = Self::plain(KeyCode::Down);
+    pub(crate) const LEFT: Self = Self::plain(KeyCode::Left);
+    pub(crate) const RIGHT: Self = Self::plain(KeyCode::Right);
+    pub(crate) const HOME: Self = Self::plain(KeyCode::Home);
+    pub(crate) const END: Self = Self::plain(KeyCode::End);
+    pub(crate) const PAGE_UP: Self = Self::plain(KeyCode::PageUp);
+    pub(crate) const PAGE_DOWN: Self = Self::plain(KeyCode::PageDown);
+    pub(crate) const ENTER: Self = Self::plain(KeyCode::Enter);
+    pub(crate) const SHIFT_ENTER: Self = Self::new(KeyCode::Enter, KeyModifiers::SHIFT);
+    pub(crate) const ESC: Self = Self::plain(KeyCode::Esc);
+    pub(crate) const TAB: Self = Self::plain(KeyCode::Tab);
+    pub(crate) const SHIFT_TAB: Self = Self::plain(KeyCode::BackTab);
+    pub(crate) const SPACE: Self = Self::char(' ');
+    pub(crate) const DELETE: Self = Self::plain(KeyCode::Delete);
+
+    pub(crate) const fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
+        Self { code, modifiers }
+    }
+
+    pub(crate) const fn plain(code: KeyCode) -> Self {
+        Self::new(code, KeyModifiers::NONE)
+    }
+
+    /// A character, either case (`y` also answers to `Y`).
+    pub(crate) const fn char(ch: char) -> Self {
+        Self::plain(KeyCode::Char(ch))
+    }
+
+    pub(crate) const fn ctrl(ch: char) -> Self {
+        Self::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+    }
+
+    /// Whether `event` is this key.
+    pub(crate) fn matches(self, event: KeyEvent) -> bool {
+        if self.modifiers & CHORD != event.modifiers & CHORD {
+            return false;
+        }
+        match (self.code, event.code) {
+            (KeyCode::Char(ours), KeyCode::Char(theirs)) => {
+                ours.to_lowercase().eq(theirs.to_lowercase())
+            }
+            // Terminals report shift+tab as BackTab, with or without SHIFT.
+            (KeyCode::BackTab, KeyCode::BackTab) => true,
+            (ours, theirs) => {
+                ours == theirs
+                    && self.modifiers.contains(KeyModifiers::SHIFT)
+                        == event.modifiers.contains(KeyModifiers::SHIFT)
+            }
+        }
+    }
+
+    /// The key in the grammar's words: `↑`, `enter`, `ctrl+u`, `shift+tab`.
+    pub(crate) fn label(self) -> String {
+        let name = match self.code {
+            KeyCode::Up => "↑".to_string(),
+            KeyCode::Down => "↓".to_string(),
+            KeyCode::Left => "←".to_string(),
+            KeyCode::Right => "→".to_string(),
+            KeyCode::Enter => "enter".to_string(),
+            KeyCode::Esc => "esc".to_string(),
+            KeyCode::Tab => "tab".to_string(),
+            KeyCode::BackTab => "shift+tab".to_string(),
+            KeyCode::Backspace => "backspace".to_string(),
+            KeyCode::Delete => "delete".to_string(),
+            KeyCode::Home => "home".to_string(),
+            KeyCode::End => "end".to_string(),
+            KeyCode::PageUp => "page up".to_string(),
+            KeyCode::PageDown => "page down".to_string(),
+            KeyCode::Char(' ') => "space".to_string(),
+            KeyCode::Char(ch) => ch.to_string(),
+            other => format!("{other:?}").to_lowercase(),
+        };
+        let mut label = String::new();
+        for (modifier, word) in [
+            (KeyModifiers::CONTROL, "ctrl+"),
+            (KeyModifiers::ALT, "alt+"),
+            (KeyModifiers::SUPER, "cmd+"),
+            (KeyModifiers::META, "meta+"),
+        ] {
+            if self.modifiers.contains(modifier) {
+                label.push_str(word);
+            }
+        }
+        if self.modifiers.contains(KeyModifiers::SHIFT) {
+            label.push_str("shift+");
+        }
+        label.push_str(&name);
+        label
+    }
+
+    const fn is_arrow(self) -> bool {
+        matches!(
+            self.code,
+            KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right
+        ) && self.modifiers.is_empty()
+    }
+}
+
+/// What a key does, in the words its hint shows. One variant per meaning;
+/// several keys may share one (`enter` and `space` both use a row today).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    // ── the input ──
+    Send,
+    Queue,
+    NewLine,
+    History,
+    Commands,
+    Files,
+    Shell,
+    Keys,
+    CycleMode,
+    ClearInput,
+    Stop,
+    // ── lists: the slash-command list, the file picker, sheets ──
+    Move,
+    RunCommand,
+    Complete,
+    Insert,
+    InsertAndType,
+    Close,
+    Back,
+    // ── questions ──
+    Allow,
+    Deny,
+    // ── sheets (today's panels) ──
+    Scroll,
+    Section,
+    Provider,
+    Run,
+    Load,
+    Delete,
+    UseForSession,
+    SaveDefault,
+    TrustOrUntrust,
+    Reload,
+    Set,
+    Select,
+    Toggle,
+    Edit,
+    ToggleOrEdit,
+    ToggleEditOrRun,
+    EditOrToggle,
+    EditOrRun,
+    EditOrOpen,
+    UseModel,
+    AddStdio,
+    AddHttp,
+    Disconnect,
+    SaveField,
+    CancelEdit,
+    // ── the detail view (§9.15) ──
+    Step,
+    Search,
+    Copy,
+    BackToConversation,
+    // ── app keys, on every screen ──
+    Quit,
+    Interrupt,
+    ClearScreen,
+    Reasoning,
+}
+
+impl Action {
+    /// The hint's words for this action.
+    pub(crate) const fn words(self) -> &'static str {
+        match self {
+            Self::Send => "send",
+            Self::Queue => "queue for after this turn",
+            Self::NewLine => "new line",
+            Self::History => "history",
+            Self::Commands => "commands",
+            Self::Files => "files",
+            Self::Shell => "shell",
+            Self::Keys => "keys",
+            Self::CycleMode => "mode",
+            Self::ClearInput => "clear",
+            Self::Stop => "stop",
+            Self::Move => "move",
+            Self::RunCommand | Self::Run => "run",
+            Self::Complete => "complete",
+            Self::Insert => "insert",
+            Self::InsertAndType => "insert and keep typing",
+            Self::Close => "close",
+            Self::Back => "back",
+            Self::Allow => "allow",
+            Self::Deny => "deny",
+            Self::Scroll => "scroll",
+            Self::Section => "section",
+            Self::Provider => "provider",
+            Self::Load => "load",
+            Self::Delete => "delete",
+            Self::UseForSession => "use for this session",
+            Self::SaveDefault => "save as default",
+            Self::TrustOrUntrust => "trust or untrust",
+            Self::Reload => "reload",
+            Self::Set => "set",
+            Self::Select => "select",
+            Self::Toggle => "turn on or off",
+            Self::Edit => "edit",
+            Self::ToggleOrEdit => "toggle or edit",
+            Self::ToggleEditOrRun => "toggle, edit or run",
+            Self::EditOrToggle => "edit or toggle",
+            Self::EditOrRun => "edit or run",
+            Self::EditOrOpen => "edit or open settings",
+            Self::UseModel => "use this model",
+            Self::AddStdio => "add stdio",
+            Self::AddHttp => "add http",
+            Self::Disconnect => "disconnect",
+            Self::SaveField => "save the field",
+            Self::CancelEdit => "cancel the edit",
+            Self::Step => "previous or next step",
+            Self::Search => "search",
+            Self::Copy => "copy",
+            Self::BackToConversation => "back to the conversation",
+            Self::Quit => "quit",
+            Self::Interrupt => "stop, or quit when pressed twice",
+            Self::ClearScreen => "clear the screen",
+            Self::Reasoning => "show or hide reasoning",
+        }
+    }
+}
+
+/// Keys bound to one action. The hint shows every key it lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Binding {
+    pub(crate) keys: &'static [Key],
+    pub(crate) action: Action,
+}
+
+impl Binding {
+    pub(crate) const fn new(keys: &'static [Key], action: Action) -> Self {
+        Self { keys, action }
+    }
+
+    pub(crate) fn matches(self, event: KeyEvent) -> bool {
+        self.keys.iter().any(|key| key.matches(event))
+    }
+
+    /// The keys as the hint shows them: arrows side by side (`↑↓`, `←→`),
+    /// anything else after a `/` (`enter/space`, `esc/←`).
+    pub(crate) fn label(self) -> String {
+        let mut label = String::new();
+        let mut previous_arrow = false;
+        for (at, key) in self.keys.iter().enumerate() {
+            let arrow = key.is_arrow();
+            if at > 0 && !(arrow && previous_arrow) {
+                label.push('/');
+            }
+            label.push_str(&key.label());
+            previous_arrow = arrow;
+        }
+        label
+    }
+}
+
+/// Keys typed into a text field rather than bound to an action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Typing {
+    /// No text field has the keyboard.
+    Off,
+    /// A sheet's one-line field: characters and backspace.
+    Field,
+    /// The input box: characters, backspace and delete, `←` `→` to move the
+    /// caret, `ctrl+a` / `ctrl+e` for the start and end of the line.
+    Input,
+}
+
+impl Typing {
+    fn accepts(self, event: KeyEvent) -> bool {
+        let plain = !event.modifiers.intersects(CHORD);
+        let character = matches!(event.code, KeyCode::Char(_)) && plain;
+        match self {
+            Self::Off => false,
+            Self::Field => character || (event.code == KeyCode::Backspace && plain),
+            Self::Input => {
+                character
+                    || (plain
+                        && matches!(
+                            event.code,
+                            KeyCode::Backspace | KeyCode::Delete | KeyCode::Left | KeyCode::Right
+                        )
+                        && !event.modifiers.contains(KeyModifiers::SHIFT))
+                    || Key::ctrl('a').matches(event)
+                    || Key::ctrl('e').matches(event)
+            }
+        }
+    }
+}
+
+const MOVE_KEYS: &[Key] = &[Key::UP, Key::DOWN];
+const QUIT: Binding = Binding::new(&[Key::ctrl('q')], Action::Quit);
+const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
+
+/// App keys where the input or the file picker has the keyboard.
+const INPUT_APP_KEYS: &[Binding] = &[
+    QUIT,
+    INTERRUPT,
+    Binding::new(
+        &[
+            Key::ctrl('l'),
+            Key::new(KeyCode::Char('k'), KeyModifiers::SUPER),
+            Key::new(KeyCode::Char('k'), KeyModifiers::META),
+        ],
+        Action::ClearScreen,
+    ),
+    // Until the detail view (roadmap PR 15) replaces it.
+    Binding::new(&[Key::ctrl('r')], Action::Reasoning),
+];
+/// App keys where a sheet, a question or the detail view has the keyboard:
+/// `ctrl+c` means what it means everywhere (§6.1), stop the running turn.
+const OVERLAY_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT];
+
+/// What the input box looks like when a key arrives, for [`Keymap::input`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InputState {
+    /// A turn is running.
+    pub(crate) running: bool,
+    /// The input holds no text and no attachment.
+    pub(crate) empty: bool,
+    /// The slash-command list is open under the input.
+    pub(crate) commands_open: bool,
+    /// There is prompt history to walk.
+    pub(crate) history: bool,
+}
+
+/// The bindings of one context in one state: what the keyboard does now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Keymap {
+    context: Context,
+    bindings: Vec<Binding>,
+    typing: Typing,
+    app_keys: &'static [Binding],
+}
+
+impl Keymap {
+    /// The input box. `esc` is bound only when the esc ladder (§6.2) gives it
+    /// something to do here: close the command list, or stop the turn.
+    pub(crate) fn input(state: InputState) -> Self {
+        let mut bindings = Vec::new();
+        let esc = if state.commands_open {
+            bindings.extend([
+                Binding::new(MOVE_KEYS, Action::Move),
+                Binding::new(&[Key::ENTER], Action::RunCommand),
+                Binding::new(&[Key::TAB], Action::Complete),
+            ]);
+            Some(Action::Close)
+        } else {
+            if state.empty {
+                bindings.extend([
+                    Binding::new(const { &[Key::char('/')] }, Action::Commands),
+                    Binding::new(const { &[Key::char('@')] }, Action::Files),
+                    Binding::new(const { &[Key::char('!')] }, Action::Shell),
+                    Binding::new(const { &[Key::char('?')] }, Action::Keys),
+                ]);
+            } else {
+                let send = if state.running {
+                    Action::Queue
+                } else {
+                    Action::Send
+                };
+                bindings.extend([
+                    Binding::new(&[Key::ENTER], send),
+                    Binding::new(&[Key::SHIFT_ENTER], Action::NewLine),
+                ]);
+            }
+            if state.history {
+                bindings.push(Binding::new(MOVE_KEYS, Action::History));
+            }
+            state.running.then_some(Action::Stop)
+        };
+        bindings.push(Binding::new(&[Key::SHIFT_TAB], Action::CycleMode));
+        if !state.empty {
+            bindings.push(Binding::new(
+                const { &[Key::ctrl('u')] },
+                Action::ClearInput,
+            ));
+        }
+        if let Some(action) = esc {
+            bindings.push(Binding::new(&[Key::ESC], action));
+        }
+        Self {
+            context: Context::Input,
+            bindings,
+            typing: Typing::Input,
+            app_keys: INPUT_APP_KEYS,
+        }
+    }
+
+    /// The `@` file picker. Typing goes on narrowing the list (§9.14).
+    pub(crate) fn file_picker() -> Self {
+        Self {
+            context: Context::FilePicker,
+            bindings: vec![
+                Binding::new(MOVE_KEYS, Action::Move),
+                Binding::new(&[Key::TAB], Action::Insert),
+                Binding::new(&[Key::ENTER], Action::InsertAndType),
+                Binding::new(&[Key::ESC], Action::Close),
+            ],
+            typing: Typing::Input,
+            app_keys: INPUT_APP_KEYS,
+        }
+    }
+
+    /// An approval. `esc` answers with the safe choice, deny, unless the esc
+    /// ladder has something to close first (`esc` is then that step).
+    pub(crate) fn question(esc: Action) -> Self {
+        Self {
+            context: Context::Question,
+            bindings: vec![
+                Binding::new(const { &[Key::char('y')] }, Action::Allow),
+                Binding::new(const { &[Key::char('n')] }, Action::Deny),
+                Binding::new(&[Key::ENTER], Action::Allow),
+                Binding::new(&[Key::ESC], esc),
+            ],
+            typing: Typing::Off,
+            app_keys: OVERLAY_APP_KEYS,
+        }
+    }
+
+    /// A sheet showing a list: `bindings` are what it answers to.
+    pub(crate) fn sheet(bindings: Vec<Binding>) -> Self {
+        Self {
+            context: Context::Sheet,
+            bindings,
+            typing: Typing::Off,
+            app_keys: OVERLAY_APP_KEYS,
+        }
+    }
+
+    /// A sheet whose field is being edited (§9.12).
+    pub(crate) fn field() -> Self {
+        Self {
+            context: Context::Sheet,
+            bindings: vec![
+                Binding::new(&[Key::ENTER], Action::SaveField),
+                Binding::new(&[Key::ESC], Action::CancelEdit),
+            ],
+            typing: Typing::Field,
+            app_keys: OVERLAY_APP_KEYS,
+        }
+    }
+
+    /// The detail view (§9.15), wired by roadmap PR 15.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the detail view arrives with roadmap PR 15")
+    )]
+    pub(crate) fn detail() -> Self {
+        Self {
+            context: Context::Detail,
+            bindings: vec![
+                Binding::new(MOVE_KEYS, Action::Scroll),
+                Binding::new(&[Key::LEFT, Key::RIGHT], Action::Step),
+                Binding::new(const { &[Key::char('/')] }, Action::Search),
+                Binding::new(const { &[Key::char('y')] }, Action::Copy),
+                Binding::new(&[Key::ESC], Action::BackToConversation),
+            ],
+            typing: Typing::Off,
+            app_keys: OVERLAY_APP_KEYS,
+        }
+    }
+
+    pub(crate) const fn context(&self) -> Context {
+        self.context
+    }
+
+    /// The bindings its hint row shows, in order.
+    pub(crate) fn bindings(&self) -> &[Binding] {
+        &self.bindings
+    }
+
+    /// The action `event` asks for: a shown binding first, then an app key.
+    pub(crate) fn resolve(&self, event: KeyEvent) -> Option<Action> {
+        self.bindings
+            .iter()
+            .chain(self.app_keys)
+            .find(|binding| binding.matches(event))
+            .map(|binding| binding.action)
+    }
+
+    /// Whether `event` is typing into this context's text field.
+    pub(crate) fn is_typing(&self, event: KeyEvent) -> bool {
+        self.resolve(event).is_none() && self.typing.accepts(event)
+    }
+
+    /// The binding `action` is shown under, if any.
+    pub(crate) fn binding(&self, action: Action) -> Option<Binding> {
+        self.bindings
+            .iter()
+            .copied()
+            .find(|binding| binding.action == action)
+    }
+
+    /// The hint row at `width` cells.
+    pub(crate) fn hint_line(&self, width: usize) -> Line<'static> {
+        hint_line(&self.bindings, width)
+    }
+
+    /// Draw the hint row on the last row of a sheet's two-row hint slot,
+    /// inset by the content gutter; the row above stays blank.
+    pub(crate) fn render_hint_row(&self, frame: &mut Frame, area: Rect) {
+        let row = crate::panels::inset_panel_content(Rect::new(
+            area.x,
+            area.y + area.height.saturating_sub(1),
+            area.width,
+            1.min(area.height),
+        ));
+        frame.render_widget(Paragraph::new(self.hint_line(row.width as usize)), row);
+    }
+}
+
+/// One hint: the keys in `text` bold, the words in `hint`.
+pub(crate) fn hint_spans(binding: Binding) -> [Span<'static>; 3] {
+    [
+        Span::styled(
+            binding.label(),
+            Style::default()
+                .fg(theme().text)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled(binding.action.words(), Style::default().fg(theme().hint)),
+    ]
+}
+
+/// The one hint-row renderer (§9.2): `key action` pairs separated by
+/// `  ·  `. When the row is too wide the last hint (the way out) stays, then
+/// the first, then as many of the others as fit, in order.
+pub(crate) fn hint_line(bindings: &[Binding], width: usize) -> Line<'static> {
+    let separator = crate::ui_text::display_width(crate::format::HINT_SEPARATOR);
+    let hint_width = |binding: &Binding| {
+        crate::ui_text::display_width(&binding.label())
+            + 1
+            + crate::ui_text::display_width(binding.action.words())
+    };
+    let total = bindings.iter().map(hint_width).sum::<usize>()
+        + bindings.len().saturating_sub(1) * separator;
+    let visible: Vec<usize> = if total <= width || bindings.len() <= 1 {
+        (0..bindings.len()).collect()
+    } else {
+        let last = bindings.len() - 1;
+        let mut shown = vec![last];
+        let mut used = hint_width(&bindings[last]);
+        if hint_width(&bindings[0]) + separator + used <= width {
+            shown.insert(0, 0);
+            used += separator + hint_width(&bindings[0]);
+        }
+        for (at, binding) in bindings.iter().enumerate().take(last).skip(1) {
+            let extra = separator + hint_width(binding);
+            if used + extra <= width {
+                shown.insert(shown.len() - 1, at);
+                used += extra;
+            }
+        }
+        shown
+    };
+    let mut spans = Vec::new();
+    for (position, at) in visible.into_iter().enumerate() {
+        if position > 0 {
+            spans.push(Span::styled(
+                crate::format::HINT_SEPARATOR,
+                Style::default().fg(theme().hint),
+            ));
+        }
+        spans.extend(hint_spans(bindings[at]));
+    }
+    crate::ui_text::fit_line_to_width(Line::from(spans), width)
+}
+
+#[cfg(test)]
+pub(crate) mod test_keys;
+#[cfg(test)]
+mod tests;

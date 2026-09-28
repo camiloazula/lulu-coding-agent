@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use crate::config_writer::ConfigWriter;
+use crate::keymap::{Action, Keymap};
 use crate::runtime::terminal::Frame;
 use agent::Config;
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
 use super::{
@@ -123,17 +124,17 @@ impl ActivePanel {
         }
     }
 
-    /// Whether the active panel is in a text-editing sub-state. When true,
-    /// `handle_key` lets Esc reach the panel (to cancel the edit) instead
-    /// of closing the panel outright.
-    fn is_editing(&self) -> bool {
-        self.panel().is_some_and(PanelChrome::is_editing)
+    /// What the open panel answers to now; an empty sheet when none is open.
+    pub(crate) fn keymap(&self) -> Keymap {
+        self.panel()
+            .map_or_else(|| Keymap::sheet(Vec::new()), PanelChrome::keymap)
     }
 
-    fn captures_left_key(&self) -> bool {
-        self.panel().is_some_and(PanelChrome::captures_left_key)
-    }
-
+    /// Hand `key` to the open panel. Its keymap is the gate: a key it does
+    /// not bind (or type into its field) never reaches the panel, and the
+    /// binding that closes it (`esc`, and `←` where that is not a section
+    /// key) closes it here. While a field is edited or a sub-screen is open,
+    /// the panel binds `esc` itself: cancel the edit, or go back one level.
     pub(crate) fn handle_key(
         &mut self,
         key: KeyEvent,
@@ -141,15 +142,17 @@ impl ActivePanel {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        // Universal escape: every panel closes on Esc, and most panels also
-        // close on ← ("back" at the top level backs out of the panel itself).
-        // A panel can capture ← for native navigation, and editing panels route
-        // Esc/← to themselves so mid-edit Esc cancels the edit while cursor
-        // habits cannot drop typed input.
-        if (key.code == KeyCode::Esc || (key.code == KeyCode::Left && !self.captures_left_key()))
-            && !self.is_editing()
-        {
-            return PanelAction::Close;
+        let keymap = self.keymap();
+        let bound = keymap
+            .bindings()
+            .iter()
+            .find(|binding| binding.matches(key))
+            .map(|binding| binding.action);
+        match bound {
+            Some(Action::Close) => return PanelAction::Close,
+            Some(_) => {}
+            None if keymap.is_typing(key) => {}
+            None => return PanelAction::None,
         }
         self.panel_mut().map_or(PanelAction::None, |panel| {
             panel.handle_key(key, cfg, global_cfg, writer)

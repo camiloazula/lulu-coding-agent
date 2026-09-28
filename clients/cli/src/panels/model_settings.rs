@@ -18,10 +18,11 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{layout::Rect, text::Line};
 
 use super::{
-    edit_field_line, handle_arrow_navigation, handle_text_edit_input, render_hints,
-    set_cursor_at_field_end, split_panel, PanelAction,
+    edit_field_line, handle_arrow_navigation, handle_text_edit_input, set_cursor_at_field_end,
+    split_panel, PanelAction, BACK, MOVE,
 };
 use crate::format::Unset;
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
@@ -195,19 +196,17 @@ impl ModelSettingsPanel {
 
         if self.editing {
             set_cursor_at_field_end(frame, b, self.idx, &self.edit_buffer, LABEL_W);
-            render_hints(frame, f, &[("↵", "save field"), ("esc", "cancel edit")]);
-        } else {
-            render_hints(
-                frame,
-                f,
-                &[
-                    ("↑↓", "navigate"),
-                    ("↵", "edit / save"),
-                    ("esc/←", "back"),
-                    ("⌫", "clear field"),
-                ],
-            );
         }
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    /// A sub-screen of `/model`: `esc` or `←` goes back to the provider tab
+    /// (the model panel handles that step).
+    pub(crate) fn keymap(&self) -> Keymap {
+        if self.is_editing() {
+            return Keymap::field();
+        }
+        Keymap::sheet(vec![MOVE, Binding::new(&[Key::ENTER], Action::Edit), BACK])
     }
 
     pub(crate) fn handle_key(

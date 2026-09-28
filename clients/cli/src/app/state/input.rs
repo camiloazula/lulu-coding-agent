@@ -29,9 +29,12 @@ impl App {
     /// query string actually changed (i.e. the user typed or deleted), so
     /// arrow-key navigation in the picker isn't clobbered by the refresh.
     pub(crate) fn refresh_file_picker(&mut self) {
-        if let Some((at_char, query)) =
+        let mention = if self.lists_closed() {
+            None
+        } else {
             file_picker::detect_at_mention(&self.composer.input_buf, self.composer.cursor_pos)
-        {
+        };
+        if let Some((at_char, query)) = mention {
             let files: Vec<file_picker::FileEntry> = {
                 let idx = self.ensure_file_index();
                 file_picker::query_files(idx, &query, 20)
@@ -56,6 +59,29 @@ impl App {
             self.composer.fp_at_char = None;
             self.composer.fp_last_query.clear();
         }
+    }
+
+    /// Whether `esc` closed the command list and the file picker at the
+    /// current input text (they reopen as soon as the text changes).
+    pub(crate) fn lists_closed(&self) -> bool {
+        self.composer.closed_for.as_deref() == Some(self.composer.input_buf.as_str())
+    }
+
+    /// Close the command list and the file picker until the input changes
+    /// (the esc ladder's second step, spec §6.2). The text stays.
+    pub(crate) fn close_lists(&mut self) {
+        self.composer.closed_for = Some(self.composer.input_buf.clone());
+        self.composer.palette_idx = 0;
+        self.refresh_file_picker();
+    }
+
+    /// Empty the input: text, attachments, caret and history walk (`ctrl+u`).
+    pub(crate) fn clear_input(&mut self) {
+        self.composer.input_buf.clear();
+        self.composer.attachments.clear();
+        self.composer.cursor_pos = 0;
+        self.composer.palette_idx = 0;
+        self.composer.history_idx = -1;
     }
 
     /// Replace the active `@…` fragment with the selected entry's path. Adds

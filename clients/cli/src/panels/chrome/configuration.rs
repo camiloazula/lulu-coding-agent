@@ -4,6 +4,7 @@ use agent::Config;
 use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
+use crate::keymap::Keymap;
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
 use super::PanelChrome;
@@ -17,12 +18,12 @@ impl PanelChrome for BrowserPanel {
         9
     }
 
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        BrowserPanel::render(self, frame, area, cfg);
+    fn keymap(&self) -> Keymap {
+        BrowserPanel::keymap(self)
     }
 
-    fn is_editing(&self) -> bool {
-        BrowserPanel::is_editing(self)
+    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
+        BrowserPanel::render(self, frame, area, cfg);
     }
 
     fn handle_key(
@@ -45,6 +46,10 @@ impl PanelChrome for CapabilitiesPanel {
         12
     }
 
+    fn keymap(&self) -> Keymap {
+        CapabilitiesPanel::keymap(self)
+    }
+
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
         CapabilitiesPanel::render(self, frame, area, cfg);
     }
@@ -65,12 +70,12 @@ impl PanelChrome for CapabilitySettingsPanel {
         5
     }
 
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        CapabilitySettingsPanel::render(self, frame, area, cfg);
+    fn keymap(&self) -> Keymap {
+        CapabilitySettingsPanel::keymap(self)
     }
 
-    fn is_editing(&self) -> bool {
-        CapabilitySettingsPanel::is_editing(self)
+    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
+        CapabilitySettingsPanel::render(self, frame, area, cfg);
     }
 
     fn handle_key(
@@ -93,12 +98,12 @@ impl PanelChrome for McpPanel {
         12
     }
 
-    fn render(&self, frame: &mut Frame, area: Rect, _cfg: &Config, global_cfg: &Config) {
-        McpPanel::render(self, frame, area, global_cfg);
+    fn keymap(&self) -> Keymap {
+        McpPanel::keymap(self)
     }
 
-    fn is_editing(&self) -> bool {
-        McpPanel::is_editing(self)
+    fn render(&self, frame: &mut Frame, area: Rect, _cfg: &Config, global_cfg: &Config) {
+        McpPanel::render(self, frame, area, global_cfg);
     }
 
     fn handle_key(
@@ -121,16 +126,12 @@ impl PanelChrome for ModelPanel {
         14
     }
 
+    fn keymap(&self) -> Keymap {
+        ModelPanel::keymap(self)
+    }
+
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
         ModelPanel::render(self, frame, area, cfg);
-    }
-
-    fn is_editing(&self) -> bool {
-        ModelPanel::is_editing(self)
-    }
-
-    fn captures_left_key(&self) -> bool {
-        true
     }
 
     fn handle_key(
@@ -153,6 +154,10 @@ impl PanelChrome for SkillsPanel {
         12
     }
 
+    fn keymap(&self) -> Keymap {
+        SkillsPanel::keymap(self)
+    }
+
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
         SkillsPanel::render(self, frame, area, cfg);
     }
@@ -171,6 +176,10 @@ impl PanelChrome for SkillsPanel {
 impl PanelChrome for LoggerPanel {
     fn height(&self) -> u16 {
         9
+    }
+
+    fn keymap(&self) -> Keymap {
+        LoggerPanel::keymap(self)
     }
 
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
@@ -193,12 +202,12 @@ impl PanelChrome for TelemetryPanel {
         7
     }
 
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        TelemetryPanel::render(self, frame, area, cfg);
+    fn keymap(&self) -> Keymap {
+        TelemetryPanel::keymap(self)
     }
 
-    fn is_editing(&self) -> bool {
-        TelemetryPanel::is_editing(self)
+    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
+        TelemetryPanel::render(self, frame, area, cfg);
     }
 
     fn handle_key(

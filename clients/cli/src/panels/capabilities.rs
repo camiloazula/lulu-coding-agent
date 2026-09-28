@@ -22,9 +22,10 @@ use ratatui::{
 use crate::runtime::terminal::Frame;
 
 use super::{
-    handle_arrow_navigation_skip, render_hints, render_table_list, split_panel, PanelAction,
+    handle_arrow_navigation_skip, render_table_list, split_panel, PanelAction, CLOSE, MOVE,
 };
 use crate::glyph::Glyph;
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 mod view_model;
@@ -70,16 +71,19 @@ impl CapabilitiesPanel {
             } => render_capability_row(cap, *level, *parent_disabled, is_sel),
         });
 
-        render_hints(
-            frame,
-            f,
-            &[
-                ("↑↓", "navigate"),
-                ("↵", "select"),
-                ("space", "enable/disable"),
-                ("esc", "close"),
-            ],
-        );
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        if self.rows.is_empty() {
+            return Keymap::sheet(vec![CLOSE]);
+        }
+        Keymap::sheet(vec![
+            MOVE,
+            Binding::new(&[Key::ENTER], Action::Select),
+            Binding::new(&[Key::SPACE], Action::Toggle),
+            CLOSE,
+        ])
     }
 
     pub(crate) fn handle_key(

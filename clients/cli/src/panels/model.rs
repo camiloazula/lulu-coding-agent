@@ -30,10 +30,11 @@ use ratatui::{
 };
 
 use super::{
-    handle_arrow_navigation_skip, inset_panel_content, prefix_span, render_hints,
-    render_table_list, scroll_offset, split_panel, ModelSettingsPanel, PanelAction,
+    handle_arrow_navigation_skip, inset_panel_content, prefix_span, render_table_list,
+    scroll_offset, split_panel, ModelSettingsPanel, PanelAction, CLOSE_ESC, MOVE,
 };
 use crate::format::Unset;
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 /// Padded label column for the provider field rows (`API key`, `Base URL`,
@@ -392,21 +393,28 @@ impl ModelPanel {
             }
         }
 
-        if edit.is_some() {
-            render_hints(frame, hints, &[("↵", "save"), ("esc", "cancel edit")]);
-        } else {
-            render_hints(
-                frame,
-                hints,
-                &[
-                    ("↑↓", "navigate"),
-                    ("←→/tab", "provider"),
-                    ("space", "select"),
-                    ("↵", "edit / settings"),
-                    ("esc", "close"),
-                ],
-            );
+        self.keymap().render_hint_row(frame, hints);
+    }
+
+    /// The provider tab, a field edited in place, or the model settings
+    /// sub-screen. `←` `→` switch provider, so `esc` alone closes the tab.
+    pub(crate) fn keymap(&self) -> Keymap {
+        if self.is_editing() {
+            return self
+                .settings
+                .as_ref()
+                .map_or_else(Keymap::field, ModelSettingsPanel::keymap);
         }
+        Keymap::sheet(vec![
+            MOVE,
+            Binding::new(
+                &[Key::LEFT, Key::RIGHT, Key::TAB, Key::SHIFT_TAB],
+                Action::Provider,
+            ),
+            Binding::new(&[Key::SPACE], Action::UseModel),
+            Binding::new(&[Key::ENTER], Action::EditOrOpen),
+            CLOSE_ESC,
+        ])
     }
 
     /// Restart one provider's model-list fetch after its settings changed: a

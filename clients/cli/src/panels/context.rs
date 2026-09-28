@@ -19,8 +19,9 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{inset_panel_content, pad, render_hints, split_panel, PanelAction};
+use super::{inset_panel_content, pad, split_panel, PanelAction, CLOSE};
 use crate::format;
+use crate::keymap::Keymap;
 use crate::theme::theme;
 
 #[derive(Debug)]
@@ -57,7 +58,12 @@ impl ContextPanel {
         let content = inset_panel_content(b);
         super::render_panel_lines(frame, content, self.lines());
 
-        render_hints(frame, f, &[("esc", "close")]);
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    /// Read-only: closing is all it does.
+    pub(crate) fn keymap(&self) -> Keymap {
+        Keymap::sheet(vec![CLOSE])
     }
 
     fn lines(&self) -> Vec<Line<'static>> {

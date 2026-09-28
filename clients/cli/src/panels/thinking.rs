@@ -17,9 +17,8 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{
-    handle_arrow_navigation, prefix_span, render_hints, render_table_list, split_panel, PanelAction,
-};
+use super::{handle_arrow_navigation, prefix_span, render_table_list, split_panel, PanelAction};
+use crate::keymap::Keymap;
 use crate::theme::theme;
 
 #[derive(Debug)]
@@ -57,16 +56,11 @@ impl ThinkingPanel {
                 ),
             ])
         });
-        render_hints(
-            frame,
-            hints,
-            &[
-                ("↑↓", "navigate"),
-                ("↵/space", "this session"),
-                ("s", "save as default"),
-                ("esc", "close"),
-            ],
-        );
+        self.keymap().render_hint_row(frame, hints);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        super::choose_one_keymap()
     }
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent, _cfg: &mut Arc<Config>) -> PanelAction {

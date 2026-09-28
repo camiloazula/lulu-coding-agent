@@ -20,13 +20,17 @@ use ratatui::{
 
 use super::{
     apply_config_change_with, bool_display, edit_field_line, handle_arrow_navigation, pad,
-    render_hints, split_panel, text_value, PanelAction,
+    split_panel, text_value, PanelAction, CLOSE, MOVE, USE_ROW,
 };
 use crate::format::Unset;
+use crate::keymap::{Action, Binding, Keymap};
 use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
 const LABEL_W: usize = 14;
+/// What `enter` or `space` does to a row: toggle headless, edit a text row,
+/// or run Restart or Stop.
+const ROW_ACTION: Action = Action::ToggleEditOrRun;
 /// The setting rows' labels, in row order.
 pub(super) const LABELS: [&str; 3] = ["Headless", "Window size", "Chrome path"];
 
@@ -128,19 +132,14 @@ impl BrowserPanel {
             super::set_cursor_at_field_end(frame, b, self.idx, buf, LABEL_W);
         }
 
-        if self.edit_buffer.is_some() {
-            render_hints(frame, f, &[("↵", "save"), ("esc", "cancel edit")]);
-        } else {
-            render_hints(
-                frame,
-                f,
-                &[
-                    ("↑↓", "navigate"),
-                    ("↵/space", "toggle / edit"),
-                    ("esc", "close"),
-                ],
-            );
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        if self.is_editing() {
+            return Keymap::field();
         }
+        Keymap::sheet(vec![MOVE, Binding::new(USE_ROW, ROW_ACTION), CLOSE])
     }
 
     pub(crate) fn handle_key(

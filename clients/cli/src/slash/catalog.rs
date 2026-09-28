@@ -308,7 +308,7 @@ pub(crate) fn requires_idle(app: &App, verb: &str) -> bool {
 
 pub(crate) fn cmd_matches(app: &App) -> Vec<Cmd> {
     let text = &app.composer.input_buf;
-    if !text.starts_with('/') {
+    if !text.starts_with('/') || app.lists_closed() {
         return vec![];
     }
     let query = text[1..]
