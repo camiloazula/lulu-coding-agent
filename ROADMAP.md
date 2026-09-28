@@ -186,20 +186,21 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   *As built:* `glyph.rs` holds `Glyph` (the 17 glyphs of §5, each with its
   symbol, marker, token and meaning; `SPINNER` for the frames) and
   `format.rs` the formatters: `duration` (rounds down; a whole second drops
-  `.0`, so `14s` as in the mockups), `tokens`, `path` (relative to the
-  current directory, shortened from the left to fit the tool row),
-  `Unset` (`default`, `not set`, `••••••••  set`) and `label`. The glyph
-  test scans `clients/cli/src` outside test code, comments, `glyph` and
-  the screenshot rasteriser; `→` and `└` also name an arrow key and a table
+  `.0`, so `14s` as in the mockups; `whole_seconds` keeps the live line in
+  seconds from `0s`), `tokens`, `path` (relative to the current directory,
+  shortened from the left to fit the tool row), `Unset` (`default`,
+  `not set`, `••••••••  set`) and `label`. The glyph test scans
+  `clients/cli/src` outside test code, comments, `glyph` and the
+  screenshot rasteriser; `→` and `└` also name an arrow key and a table
   corner, so for them only a string opening with the marker counts.
   Replacements: `⎿` became `└`; the diff's `┃` rule went (summary `└`, fold
   rows indented); `⚠` became `▲` in `warn`; a cancelled turn is `⊘`, not
   `✗`; a running tool is `⠋`, not `●`; your message is `▌`, the focused row
   `›` (both were `❯`); the meter cells are `▰`, empty ones `line`. Toggles
   in the capabilities panel say `on`, `off`, `mixed` or `locked` (a slot's
-  options stay `●`/`○`); skills show trust in words only; choose-one lists
-  show `○` for the other options; the context panel's legend dot and the
-  help tabs' `‹ ›` went; task lists print `[x]`/`[ ]`. Status line labels
+  options stay `●`/`○`, padded to the words' column); skills show trust in
+  words only; choose-one lists show `○` for the other options; the context
+  panel's legend dot and the help tabs' `‹ ›` went; task lists print `[x]`/`[ ]`. Status line labels
   lost their colons (`model gpt · effort high`). The ACP crate keeps its
   `⚠` text prefix (what an editor sees is outside this row), and slash
   results keep `i`/`!` until PR 9 makes them notices; the status line's

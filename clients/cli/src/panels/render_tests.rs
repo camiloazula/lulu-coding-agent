@@ -27,7 +27,11 @@ fn rows(buffer: &Buffer) -> Vec<String> {
 }
 
 fn draw(render: impl FnOnce(&mut Frame, Rect)) -> Vec<String> {
-    let area = Rect::new(0, 0, 100, 30);
+    draw_sized(100, 30, render)
+}
+
+fn draw_sized(width: u16, height: u16, render: impl FnOnce(&mut Frame, Rect)) -> Vec<String> {
+    let area = Rect::new(0, 0, width, height);
     let mut buffer = Buffer::empty(area);
     let mut frame = Frame::for_test(&mut buffer);
     render(&mut frame, area);
@@ -75,6 +79,35 @@ fn the_capabilities_panel_says_when_the_registry_is_empty() {
             .last()
             .is_some_and(|hints| hints.contains("esc close")),
         "{lines:?}"
+    );
+}
+
+/// The real registry: an option of a choose-one slot (`●`/`○`) and a toggle
+/// (`on`/`off`) share one marker column, so their descriptions start in the
+/// same column and an option's name sits inside its group's label.
+#[test]
+fn the_capabilities_panel_lines_up_options_and_toggles() {
+    let cfg = Config::default();
+    let registry = crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
+    );
+    let panel = CapabilitiesPanel::new(&cfg, std::sync::Arc::new(registry));
+    let rows = draw_sized(110, 80, |frame, area| panel.render(frame, area, &cfg));
+    let column = |text: &str| {
+        rows.iter()
+            .find_map(|row| row.find(text).map(|at| row[..at].chars().count()))
+            .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
+    };
+    assert_eq!(
+        column("DuckDuckGo web search."),
+        column("Browser automation."),
+        "{rows:#?}"
+    );
+    assert!(
+        column("Duckduckgo") > column("Web-search"),
+        "an option sits inside its group: {rows:#?}"
     );
 }
 

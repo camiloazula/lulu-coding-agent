@@ -320,12 +320,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ── Working bar (above the input's top border) ────────────────────────────
     // The section is exactly one row; it owns no vertical padding.
     if let Some(a) = working_area {
-        let elapsed = app
-            .turn
-            .stream_start
-            // Whole seconds: a live counter that ticks once a second.
-            .map(|s| crate::format::duration(s.elapsed().as_secs() * 1_000))
-            .unwrap_or_default();
+        let elapsed = working_elapsed(app.turn.stream_start);
         let bar_row = a;
         // Keep the short persistence/auto-maintenance tail explicit after the
         // answer has rendered; queued work still waits for the agent's true
@@ -448,6 +443,14 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     if let Some(a) = status_area {
         render_status_bar(app, frame, a, width);
     }
+}
+
+/// The live line's counter: whole seconds since the turn started, from `0s`
+/// (a live counter ticks once a second); empty before a turn starts.
+fn working_elapsed(stream_start: Option<std::time::Instant>) -> String {
+    stream_start
+        .map(|start| crate::format::whole_seconds(start.elapsed().as_secs()))
+        .unwrap_or_default()
 }
 
 fn working_line(

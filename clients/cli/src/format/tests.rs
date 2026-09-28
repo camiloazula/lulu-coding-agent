@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use super::{duration, is_label, label, path, tokens, Unset, FACT_SEPARATOR, SECRET_MASK};
+use super::{
+    duration, is_label, label, path, tokens, whole_seconds, Unset, FACT_SEPARATOR, SECRET_MASK,
+};
 
 #[test]
 fn durations_read_in_milliseconds_seconds_then_minutes() {
@@ -21,6 +23,21 @@ fn durations_read_in_milliseconds_seconds_then_minutes() {
     ];
     for (ms, shown) in cases {
         assert_eq!(duration(ms), shown, "{ms}ms");
+    }
+}
+
+/// A once-a-second counter stays in seconds from its first tick.
+#[test]
+fn whole_seconds_start_at_zero_seconds_never_milliseconds() {
+    let cases = [
+        (0, "0s"),
+        (1, "1s"),
+        (14, "14s"),
+        (59, "59s"),
+        (125, "2m 05s"),
+    ];
+    for (secs, shown) in cases {
+        assert_eq!(whole_seconds(secs), shown, "{secs}s");
     }
 }
 

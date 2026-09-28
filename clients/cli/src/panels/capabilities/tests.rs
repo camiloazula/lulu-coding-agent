@@ -58,8 +58,9 @@ fn multi_slot_children_are_always_radio_markers() {
         capability_marker(&disabled_selected, true),
         Marker::Choice(false)
     );
-    assert_eq!(Marker::Choice(true).span().content, "● ");
-    assert_eq!(Marker::Choice(false).span().content, "○ ");
+    // As wide as the words, so an option's name lines up with a toggle's.
+    assert_eq!(Marker::Choice(true).span().content, "●      ");
+    assert_eq!(Marker::Choice(false).span().content, "○      ");
 }
 
 /// A toggle says its state in a word, in one column, so no glyph means two

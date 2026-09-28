@@ -28,6 +28,15 @@ pub(crate) fn duration(ms: u64) -> String {
     format!("{}m {:02}s", secs / 60, secs % 60)
 }
 
+/// A counter that ticks once a second, such as the live line's: `0s`, `14s`,
+/// `2m 05s`. It never drops to milliseconds, so the first second reads `0s`.
+pub(crate) fn whole_seconds(secs: u64) -> String {
+    if secs == 0 {
+        return "0s".to_string();
+    }
+    duration(secs.saturating_mul(1_000))
+}
+
 /// A token count: `312`, `1.8k`, `38k`, `1.2M`. One decimal below ten of a
 /// unit, none above; rounds down, and a whole value drops its `.0`.
 pub(crate) fn tokens(n: u64) -> String {

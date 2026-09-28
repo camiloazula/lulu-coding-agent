@@ -174,7 +174,8 @@ enum Marker {
     Choice(bool),
 }
 
-/// Width of the word column, so names line up under each other.
+/// Width of the marker column, words and `●`/`○` alike, so names and
+/// descriptions line up under each other.
 const MARKER_WIDTH: usize = "locked ".len();
 
 impl Marker {
@@ -190,7 +191,13 @@ impl Marker {
                     .fg(theme().hint)
                     .add_modifier(Modifier::ITALIC),
             ),
-            Marker::Choice(chosen) => Glyph::choice(chosen).span(),
+            Marker::Choice(chosen) => {
+                let glyph = Glyph::choice(chosen);
+                word(
+                    glyph.as_str(),
+                    Style::default().fg(theme().get(glyph.token())),
+                )
+            }
         }
     }
 }
