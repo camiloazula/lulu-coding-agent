@@ -160,13 +160,18 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   constants map by role: `PRIMARY` accent, `DIM_COLOR` hint, `THIRD` muted,
   `ADD_COLOR` ok, `ERROR_COLOR` err. `SECONDARY` has no token, so its uses
   took their role's: list labels `text`, info rows `info`, inline code and
-  `/command` `accent`, code keywords `syn_keyword`, folders `info`. Tool
-  warnings use `warn`; diff gutters `sign_*`, tints `diff_*`, hunk rows
-  `hint`; the meter ramps `text` to `accent` (`Theme::ramp`, `accent` below
-  24-bit). System-notice prose keeps `Color::Reset` (a test pins it). OSC 11
-  is sent with a DA1 request on `/dev/tty` (`rustix` poll, already in the
-  tree): only a reply within 100 ms counts, but reading goes on to the DA1
-  answer (at most 1 s) so a late reply never reaches the input as keys.
+  `/command` `accent`, code keywords `syn_keyword`, folders `info`,
+  footnote references `muted`. Tool warnings use `warn`; diff gutters
+  `sign_*`, tints `diff_*`, hunk rows `hint`; the meter ramps `text` to
+  `accent` (`Theme::ramp`, `accent` below 24-bit). System-notice prose
+  keeps `Color::Reset` (a test pins it). OSC 11 is sent with a DA1
+  request on stdin's terminal (`/dev/tty` only when stdin is not one),
+  waited on with `rustix` poll (already in the tree): only a reply within
+  100 ms counts, but reading goes on to the DA1 answer (at most 1 s) so a
+  late reply never reaches the input as keys. A device poll cannot wait on
+  (macOS answers `POLLNVAL` for the `/dev/tty` alias) is no reply at once,
+  never a blocking read; tests run the exchange on a real pseudo-terminal. Edit fields take an explicit `editing` flag, never read
+  off the value's colour (`NO_COLOR` makes every colour the same).
   `ui.*` is read at start-up only; an unknown value is a config error.
 
 - [ ] **PR 2. Glyphs, formats and wording.** (S) SPEC §5, §8.

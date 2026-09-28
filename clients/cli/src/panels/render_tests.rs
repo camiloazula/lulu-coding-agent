@@ -180,6 +180,46 @@ fn with_no_color_the_screens_paint_nothing() {
     }
 }
 
+/// Under `NO_COLOR` every token is the same colour, so a selected field must
+/// still show a long stored value from its head; only a live edit shows its
+/// tail (next to the caret) behind an ellipsis.
+#[test]
+fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let endpoint = format!("https://head.example/{}/tail", "x".repeat(120));
+    let mut cfg = Config::default();
+    cfg.telemetry.endpoint = Some(endpoint);
+    let cfg = std::sync::Arc::new(cfg);
+    let mut global = std::sync::Arc::clone(&cfg);
+    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let mut panel = TelemetryPanel::new();
+    let mut press = |panel: &mut TelemetryPanel, code| {
+        panel.handle_key(KeyEvent::from(code), &mut cfg.clone(), &mut global, &writer);
+    };
+    press(&mut panel, KeyCode::Down);
+    press(&mut panel, KeyCode::Down);
+    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    let endpoint_row = |panel: &TelemetryPanel| {
+        let lines = with_theme(theme, || {
+            draw(|frame, area| panel.render(frame, area, &cfg))
+        });
+        lines
+            .into_iter()
+            .find(|line| line.contains("Endpoint"))
+            .unwrap()
+    };
+    let selected = endpoint_row(&panel);
+    assert!(
+        selected.contains("Endpoint          https://head.example/"),
+        "{selected}"
+    );
+    assert!(!selected.contains("/tail"), "{selected}");
+    press(&mut panel, KeyCode::Enter);
+    let editing = endpoint_row(&panel);
+    assert!(editing.contains("Endpoint          …"), "{editing}");
+    assert!(editing.ends_with("x/tail"), "{editing}");
+}
+
 #[test]
 fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     let cfg = Config::default();

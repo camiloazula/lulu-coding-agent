@@ -92,21 +92,24 @@ pub(crate) fn text_value(
 }
 
 /// Build the standard 3-span edit-field row: the [`prefix_span`] selection
-/// marker, a padded bold label (accent when selected, else secondary), then
+/// marker, a padded bold label (accent when selected, else text), then
 /// the value in `value_color`. The fixed [`EDIT_PREFIX_W`] prefix means the
 /// value always starts at column `EDIT_PREFIX_W + label_w` — the same column
 /// [`set_cursor_at_field_end`] parks the cursor at, so the two can't drift.
+/// `editing` says the value is the live edit buffer (never read it off the
+/// colour: under `NO_COLOR` every colour is the same).
 pub(crate) fn edit_field_line(
     label: &str,
     label_w: usize,
     is_sel: bool,
+    editing: bool,
     mut value: String,
     value_color: Color,
     row_width: usize,
 ) -> Line<'static> {
-    // Active text edits use the `accent` for the value. Keep the tail next to the
-    // caret visible and reserve one terminal cell for the real cursor.
-    if is_sel && value_color == theme().accent {
+    // Keep the tail next to the caret visible and reserve one terminal cell
+    // for the real cursor.
+    if editing {
         value = edit_field_view(&value, row_width, label_w);
     }
     let label_color = if is_sel { theme().accent } else { theme().text };

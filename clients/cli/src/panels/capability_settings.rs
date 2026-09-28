@@ -179,6 +179,7 @@ impl CapabilitySettingsPanel {
                 &self.row_label(i),
                 LABEL_W,
                 is_sel,
+                self.editing && is_sel,
                 value,
                 value_color,
                 b.width as usize,

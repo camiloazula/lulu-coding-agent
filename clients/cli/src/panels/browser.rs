@@ -85,6 +85,7 @@ impl BrowserPanel {
                 label,
                 LABEL_W,
                 is_sel,
+                buf.is_some(),
                 value,
                 value_color,
                 b.width as usize,

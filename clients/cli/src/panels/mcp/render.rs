@@ -200,7 +200,7 @@ impl McpPanel {
                 EDIT_TRUSTED => {
                     let (value, color) =
                         bool_display(server_bool_from_object(server, "trusted", false));
-                    edit_field_line("Trusted", LABEL_W, is_sel, value, color, row_width)
+                    edit_field_line("Trusted", LABEL_W, is_sel, false, value, color, row_width)
                 }
                 EDIT_STARTUP => self.field_line(
                     "Startup sec",
@@ -248,7 +248,15 @@ impl McpPanel {
     ) -> Line<'static> {
         let buf = self.edit_buffer.as_ref().filter(|_| is_sel);
         let (value, color) = text_value(stored, buf, "(unset)");
-        edit_field_line(label, LABEL_W, is_sel, value, color, row_width)
+        edit_field_line(
+            label,
+            LABEL_W,
+            is_sel,
+            buf.is_some(),
+            value,
+            color,
+            row_width,
+        )
     }
 }
 

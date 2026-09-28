@@ -181,6 +181,7 @@ impl ModelSettingsPanel {
                 label,
                 LABEL_W,
                 is_sel,
+                is_editing,
                 value,
                 value_color,
                 b.width as usize,

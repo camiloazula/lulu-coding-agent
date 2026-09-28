@@ -104,26 +104,37 @@ fn channel(hex: &str) -> Option<f64> {
     Some(f64::from(value) / f64::from(max))
 }
 
-/// Ask the terminal on `/dev/tty` for its background. Needs raw mode (the
-/// reply must not wait for a newline, nor be echoed).
+/// Ask the terminal for its background. Needs raw mode (the reply must not
+/// wait for a newline, nor be echoed).
 ///
 /// The query is followed by a device-attributes request (DA1), which every
 /// terminal answers, after any OSC 11 answer. Only what arrives within
 /// `timeout` counts; past it, reading goes on until the DA1 answer (or a
 /// second) purely to swallow late replies, so they never reach the input as
 /// keystrokes. A terminal that answers neither costs that second.
+///
+/// It talks to stdin's terminal (the device crossterm reads keys from), and
+/// to `/dev/tty` only when stdin is not one. macOS cannot poll the `/dev/tty`
+/// alias: that is no reply at once, never a blocking read.
 #[cfg(unix)]
 pub(crate) fn ask_background(timeout: Duration) -> Option<String> {
-    let mut tty = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open("/dev/tty")
-        .ok()?;
+    use std::os::fd::AsFd;
+    let stdin = std::io::stdin();
+    let mut tty = if stdin.is_terminal() {
+        std::fs::File::from(stdin.as_fd().try_clone_to_owned().ok()?)
+    } else {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .ok()?
+    };
     query_background(&mut tty, timeout, Duration::from_secs(1))
 }
 
 /// The OSC 11 + DA1 exchange on `tty`: what the terminal answered within
-/// `timeout`, after reading until its DA1 answer or `drain_limit`.
+/// `timeout`, after reading until its DA1 answer or `drain_limit`. `None`
+/// when `tty` cannot be written, or polled (`POLLNVAL`, `POLLERR`).
 #[cfg(unix)]
 fn query_background<T>(tty: &mut T, timeout: Duration, drain_limit: Duration) -> Option<String>
 where
@@ -155,10 +166,20 @@ where
             left
         };
         let wait = Timespec::try_from(wait).ok()?;
-        match poll(&mut [PollFd::new(&*tty, PollFlags::IN)], Some(&wait)) {
+        let mut fds = [PollFd::new(&*tty, PollFlags::IN)];
+        match poll(&mut fds, Some(&wait)) {
             Ok(0) | Err(Errno::INTR) => continue,
             Ok(_) => {}
             Err(_) => break,
+        }
+        // Read only what poll says is there: a device it cannot wait on
+        // answers `NVAL` at once, and a read there would block unbounded.
+        let events = fds[0].revents();
+        if events.intersects(PollFlags::NVAL | PollFlags::ERR) {
+            return None;
+        }
+        if !events.contains(PollFlags::IN) {
+            break;
         }
         let mut chunk = [0_u8; 256];
         match tty.read(&mut chunk) {
@@ -344,7 +365,8 @@ mod tests {
         assert!(!answered_device_attributes(b""));
     }
 
-    /// The exchange itself, against a socket pair standing in for the tty.
+    /// The exchange itself, against a socket pair standing in for the tty
+    /// (and, on macOS, a device poll cannot wait on).
     #[cfg(unix)]
     mod exchange {
         use std::io::{Read, Write};
@@ -394,6 +416,126 @@ mod tests {
         #[test]
         fn a_silent_terminal_costs_the_drain_limit_and_is_no_reply() {
             let (mut tty, _silent) = UnixStream::pair().unwrap();
+            let start = Instant::now();
+            let reply = query_background(
+                &mut tty,
+                Duration::from_millis(20),
+                Duration::from_millis(200),
+            );
+            assert_eq!(reply.as_deref(), Some(""));
+            let waited = start.elapsed();
+            assert!(waited >= Duration::from_millis(200), "{waited:?}");
+            assert!(waited < Duration::from_secs(2), "{waited:?}");
+        }
+
+        /// macOS cannot poll most devices (the `/dev/tty` alias among them):
+        /// poll answers `NVAL` at once, and a read there must not happen.
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn a_device_poll_cannot_wait_on_is_no_reply_at_once() {
+            let mut device = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/zero")
+                .unwrap();
+            let start = Instant::now();
+            let reply = query_background(
+                &mut device,
+                Duration::from_millis(200),
+                Duration::from_secs(2),
+            );
+            assert_eq!(reply, None);
+            let waited = start.elapsed();
+            assert!(waited < Duration::from_millis(200), "{waited:?}");
+        }
+    }
+
+    /// The exchange on a real pseudo-terminal: lulu holds the slave, in raw
+    /// mode, and the test answers from the master, as a terminal would.
+    #[cfg(unix)]
+    mod pty_exchange {
+        use std::fs::File;
+        use std::io::{Read, Write};
+        use std::thread::JoinHandle;
+        use std::time::{Duration, Instant};
+
+        use rustix::event::{poll, PollFd, PollFlags, Timespec};
+        use rustix::fs::{open, Mode, OFlags};
+        use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
+        use rustix::termios::{tcgetattr, tcsetattr, OptionalActions};
+
+        use super::super::query_background;
+        use super::LIGHT_REPLY;
+
+        const QUERY: &[u8] = b"\x1b]11;?\x1b\\\x1b[c";
+
+        /// A pseudo-terminal: its master, and its slave in raw mode.
+        fn pty() -> (File, File) {
+            let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+            grantpt(&master).unwrap();
+            unlockpt(&master).unwrap();
+            let name = ptsname(&master, Vec::new()).unwrap();
+            let slave = open(
+                name.as_c_str(),
+                OFlags::RDWR | OFlags::NOCTTY,
+                Mode::empty(),
+            )
+            .unwrap();
+            let mut termios = tcgetattr(&slave).unwrap();
+            termios.make_raw();
+            tcsetattr(&slave, OptionalActions::Now, &termios).unwrap();
+            (File::from(master), File::from(slave))
+        }
+
+        /// A terminal on `master` that reads the query, waits `delay` and
+        /// answers. It hands back the query and the master, which stays open
+        /// until joined (a closed master is a hang-up, not silence).
+        fn terminal(mut master: File, delay: Duration) -> JoinHandle<(Vec<u8>, File)> {
+            std::thread::spawn(move || {
+                let mut query = vec![0_u8; QUERY.len()];
+                master.read_exact(&mut query).unwrap();
+                std::thread::sleep(delay);
+                master.write_all(LIGHT_REPLY.as_bytes()).unwrap();
+                (query, master)
+            })
+        }
+
+        /// Whether `tty` has input waiting.
+        fn pending(tty: &File) -> bool {
+            let mut fds = [PollFd::new(tty, PollFlags::IN)];
+            poll(&mut fds, Some(&Timespec::default())).unwrap() > 0
+        }
+
+        #[test]
+        fn a_prompt_answer_is_read_up_to_the_da1_reply() {
+            let (master, mut tty) = pty();
+            let answering = terminal(master, Duration::ZERO);
+            let reply = query_background(&mut tty, Duration::from_secs(1), Duration::from_secs(2));
+            assert_eq!(reply.as_deref(), Some(LIGHT_REPLY));
+            let (query, _master) = answering.join().unwrap();
+            assert_eq!(query, QUERY);
+            assert!(!pending(&tty));
+        }
+
+        #[test]
+        fn a_late_answer_is_swallowed_and_does_not_count() {
+            let (master, mut tty) = pty();
+            let answering = terminal(master, Duration::from_millis(150));
+            let start = Instant::now();
+            let reply =
+                query_background(&mut tty, Duration::from_millis(20), Duration::from_secs(2));
+            let waited = start.elapsed();
+            let (query, _master) = answering.join().unwrap();
+            assert_eq!(query, QUERY);
+            assert_eq!(reply.as_deref(), Some(""), "past the timeout is no reply");
+            assert!(waited >= Duration::from_millis(150), "{waited:?}");
+            // Nothing of the answer is left for the input to read as keys.
+            assert!(!pending(&tty));
+        }
+
+        #[test]
+        fn a_silent_terminal_costs_the_drain_limit_and_is_no_reply() {
+            let (_master, mut tty) = pty();
             let start = Instant::now();
             let reply = query_background(
                 &mut tty,
