@@ -19,10 +19,13 @@ use super::{
     bool_display, edit_field_line, handle_arrow_navigation, render_hints, split_panel, text_value,
     PanelAction,
 };
+use crate::format::Unset;
 use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
 const LABEL_W: usize = 18;
+/// The row labels, in row order.
+pub(super) const LABELS: [&str; 4] = ["Enabled", "Capture payloads", "Endpoint", "Experiment ID"];
 
 const ROW_ENABLED: usize = 0;
 const ROW_PAYLOADS: usize = 1;
@@ -62,7 +65,7 @@ impl TelemetryPanel {
     pub(crate) fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config) {
         let (b, f) = split_panel(area);
         let t = &cfg.telemetry;
-        let labels = ["Enabled", "Capture payloads", "Endpoint", "Experiment ID"];
+        let labels = LABELS;
 
         let mut lines: Vec<Line<'static>> = Vec::new();
         for (i, label) in labels.iter().enumerate() {
@@ -72,10 +75,8 @@ impl TelemetryPanel {
             let (value, value_color): (String, Color) = match i {
                 ROW_ENABLED => bool_display(t.enabled()),
                 ROW_PAYLOADS => bool_display(t.capture_payloads()),
-                ROW_ENDPOINT => text_value(t.endpoint(), buf, "(not set — required for export)"),
-                ROW_EXPERIMENT => {
-                    text_value(t.experiment_id(), buf, "(not set — required for MLflow)")
-                }
+                ROW_ENDPOINT => text_value(t.endpoint(), buf, &Unset::NotSet.render()),
+                ROW_EXPERIMENT => text_value(t.experiment_id(), buf, &Unset::NotSet.render()),
                 _ => (String::new(), theme().hint),
             };
 

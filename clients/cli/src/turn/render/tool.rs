@@ -6,6 +6,8 @@ use ratatui::{
 use serde_json::Value;
 
 use super::RIGHT_MARGIN;
+use crate::format;
+use crate::glyph::Glyph;
 use crate::theme::theme;
 use crate::turn::ToolStatus;
 
@@ -15,7 +17,9 @@ use crate::turn::ToolStatus;
 /// Unquoted so the tool call reads as a natural function-call expression
 /// — `bash(ls -R)`, `read(Cargo.toml)` — rather than the JSON-y
 /// `bash("ls -R")` shape.
-fn tool_summary(name: &str, args: &Value) -> String {
+/// A path argument is shown relative to the workspace and shortened from
+/// the left to `path_width` cells.
+fn tool_summary(name: &str, args: &Value, path_width: usize) -> String {
     match ToolIdentity::parse(name) {
         Some(ToolIdentity::Bash) => {
             let cmd = args["command"].as_str().unwrap_or("");
@@ -23,7 +27,9 @@ fn tool_summary(name: &str, args: &Value) -> String {
             t.lines().next().unwrap_or("").to_string()
         }
         Some(identity) if identity.uses_path_arg() => {
-            args["path"].as_str().unwrap_or("").to_string()
+            let path = args["path"].as_str().unwrap_or("");
+            let workspace = std::env::current_dir().ok();
+            format::path(path, workspace.as_deref(), path_width)
         }
         _ => {
             if let Some(value) = args.get("value").and_then(Value::as_str) {
@@ -127,19 +133,19 @@ fn first_line(s: &str, max: usize) -> String {
 /// Render a tool-call block as a compact header plus indented result:
 ///
 /// ```text
-///   ◆ bash(ls -R)
-///     ⎿ exit=0: Cargo.lock + 41 more entries
+///   ✓ bash (ls -R)
+///     └ exit=0: Cargo.lock + 41 more entries
 /// ```
 ///
 /// Header: 2-space gutter, status icon, bold tool name, dim args in
 /// parens. Body (when a result is available): a child row prefixed by
-/// `⎿` that quotes the tool's own `summary` (or `error`) field — NOT
+/// `└` that quotes the tool's own `summary` (or `error`) field — NOT
 /// the raw JSON envelope, which is model-facing plumbing the user
 /// shouldn't see. Errors switch the icon AND the body color to red so
 /// failures are visible at a glance.
 ///
 /// Long summaries are pre-wrapped with `subsequent_indent` aligned
-/// under the text (past the `⎿`), so continuation rows read as a
+/// under the text (past the `└`), so continuation rows read as a
 /// single attached thought, not a new event.
 pub(super) fn render_tool_call_block(
     name: &str,
@@ -161,21 +167,28 @@ pub(super) fn render_tool_call_block(
         }
     }
 
-    let summary = tool_summary(name, args);
-    // Per-status glyph: completed work shows ✓, a live call shows ●, local
-    // informational/warning results show i/!, and failures show ✗. The match
-    // is exhaustive over `ToolStatus`, so there is no generic fallback marker.
+    // A path argument is shortened so the header fits the row: gutter,
+    // glyph, name, the parens and the right margin come off the width.
+    let path_width = width
+        .saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize)
+        .saturating_sub(crate::ui_text::display_width(name))
+        .max(12);
+    let summary = tool_summary(name, args, path_width);
+    // Per-status glyph: completed work shows ✓, a live call the spinner's
+    // first frame, local informational/warning results show i/!, and
+    // failures show ✗. The match is exhaustive over `ToolStatus`, so there is
+    // no generic fallback marker.
     let (icon, icon_color, body_color) = match status {
-        ToolStatus::Done => ("✓", theme().ok, theme().hint),
-        ToolStatus::Running => ("●", theme().accent, theme().hint),
+        ToolStatus::Done => (Glyph::Done.as_str(), theme().ok, theme().hint),
+        ToolStatus::Running => (Glyph::Running.as_str(), theme().accent, theme().hint),
         ToolStatus::Info => ("i", theme().info, theme().hint),
         ToolStatus::Warning => ("!", theme().warn, theme().warn),
-        ToolStatus::Error => ("✗", theme().err, theme().err),
+        ToolStatus::Error => (Glyph::Failed.as_str(), theme().err, theme().err),
     };
 
-    // Header shape: `◆ name (args)` — bold name, dim args wrapped in
+    // Header shape: `✓ name (args)` — bold name, dim args wrapped in
     // dim parens. Single space between name and the opening paren.
-    // No-arg tools (empty `summary`) emit just `◆ name`.
+    // No-arg tools (empty `summary`) emit just `✓ name`.
     let mut header_spans = vec![
         Span::raw("  "),
         Span::styled(format!("{icon} "), Style::default().fg(icon_color)),
@@ -196,7 +209,7 @@ pub(super) fn render_tool_call_block(
     // duration is dropped rather than forced past the margin or wrapped onto
     // a second line: it's supplementary, and a clean header wins.
     if let Some(ms) = elapsed_ms {
-        let meta = format_tool_elapsed(ms);
+        let meta = format::duration(ms);
         let used: usize = header_spans
             .iter()
             .map(|span| crate::ui_text::display_width(span.content.as_ref()))
@@ -216,7 +229,7 @@ pub(super) fn render_tool_call_block(
     if let Some(raw) = result {
         let body = tool_result_summary(raw, status);
         // Indent layout for the child row:
-        //   "    ⎿ "  →  2-col gutter + 2-col tool indent + glyph + space
+        //   "    └ "  →  2-col gutter + 2-col tool indent + glyph + space
         //   "      "  →  same 6-col offset for wrap continuations so the
         //                text stays in a single visual column.
         let body_width = width.saturating_sub(RIGHT_MARGIN as usize).max(8);
@@ -232,8 +245,13 @@ fn push_wrapped_tool_body(
     body_width: usize,
     body_style: Style,
 ) {
+    let first_indent = format!("    {}", Glyph::Output.marker());
     for (idx, raw_line) in body.lines().enumerate() {
-        let initial_indent = if idx == 0 { "    ⎿ " } else { "      " };
+        let initial_indent = if idx == 0 {
+            first_indent.as_str()
+        } else {
+            "      "
+        };
         if raw_line.is_empty() {
             out.push(Line::from(Span::styled(
                 initial_indent.to_string(),
@@ -246,23 +264,6 @@ fn push_wrapped_tool_body(
             .subsequent_indent("      ");
         for piece in textwrap::wrap(raw_line, &opts) {
             out.push(Line::from(Span::styled(piece.to_string(), body_style)));
-        }
-    }
-}
-
-/// Format a tool call's wall-clock duration for the right-aligned header
-/// meta: sub-second in `ms`, seconds with one decimal (`4.1s`), a minute or
-/// more as `1m5s`. Kept separate from `render_stats_block`'s formatter so the
-/// settled stats line and thinking header (both "keep as-is") never drift.
-pub(super) fn format_tool_elapsed(ms: u64) -> String {
-    if ms < 1000 {
-        format!("{ms}ms")
-    } else {
-        let secs = ms / 1000;
-        if secs < 60 {
-            format!("{:.1}s", ms as f64 / 1000.0)
-        } else {
-            format!("{}m{}s", secs / 60, secs % 60)
         }
     }
 }

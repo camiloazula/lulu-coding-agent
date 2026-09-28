@@ -48,7 +48,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // fold it into one collapsed row before the retry streams.
         AgentEvent::DraftRejected { capability, reason } => app.reject_draft(capability, reason),
         // The model stopped before finishing: the narration stays where it
-        // streamed, and a `⚠` row closes it where an answer would be.
+        // streamed, and a `▲` row closes it where an answer would be.
         AgentEvent::TurnIncomplete { ending } => {
             app.flush_active();
             // `/copy` takes the last answer; the narration is not one.
@@ -163,7 +163,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         AgentEvent::Error { message, source } => {
             app.flush_active();
             // A user-initiated cancel arrives on this channel too, but it's not
-            // a failure: it closes the turn with the `✗ cancelled` footer, in
+            // a failure: it closes the turn with the `⊘ cancelled` footer, in
             // place of the stats row, rather than an error or a system note.
             if source == AgentErrorSource::Cancel {
                 app.conversation.pending_blocks.push(TurnBlock::Cancelled);
@@ -590,7 +590,7 @@ mod tests {
     }
 
     /// An incomplete turn keeps the narration it streamed, closes it with the
-    /// shared `⚠` notice before the stats row, and leaves `/copy` nothing to
+    /// shared `▲` notice before the stats row, and leaves `/copy` nothing to
     /// take as the answer.
     #[tokio::test]
     async fn an_incomplete_turn_ends_on_the_notice_not_on_its_narration() {

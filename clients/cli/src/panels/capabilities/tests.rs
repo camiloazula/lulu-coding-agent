@@ -46,9 +46,63 @@ fn multi_slot_children_are_always_radio_markers() {
         ..disabled_selected.clone()
     };
 
-    assert_eq!(capability_marker(&disabled_selected, false), "◉ ");
-    assert_eq!(capability_marker(&enabled_unselected, false), "○ ");
-    assert_eq!(capability_marker(&disabled_selected, true), "○ ");
+    assert_eq!(
+        capability_marker(&disabled_selected, false),
+        Marker::Choice(true)
+    );
+    assert_eq!(
+        capability_marker(&enabled_unselected, false),
+        Marker::Choice(false)
+    );
+    assert_eq!(
+        capability_marker(&disabled_selected, true),
+        Marker::Choice(false)
+    );
+    assert_eq!(Marker::Choice(true).span().content, "● ");
+    assert_eq!(Marker::Choice(false).span().content, "○ ");
+}
+
+/// A toggle says its state in a word, in one column, so no glyph means two
+/// things; a locked capability says `locked` whatever its group does.
+#[test]
+fn toggles_say_on_off_mixed_or_locked() {
+    let cap = CapabilityNode {
+        slot: None,
+        id: "browser".into(),
+        name: "Browser".into(),
+        description: String::new(),
+        selected: false,
+        enabled: true,
+        active: true,
+        locked: false,
+        multi_slot: false,
+    };
+    let locked = CapabilityNode {
+        locked: true,
+        ..cap.clone()
+    };
+    let off = CapabilityNode {
+        enabled: false,
+        ..cap.clone()
+    };
+    assert_eq!(capability_marker(&cap, false), Marker::On);
+    assert_eq!(
+        capability_marker(&cap, true),
+        Marker::Off,
+        "its group is off"
+    );
+    assert_eq!(capability_marker(&off, false), Marker::Off);
+    assert_eq!(capability_marker(&locked, true), Marker::Locked);
+    let words: Vec<String> = [Marker::On, Marker::Off, Marker::Mixed, Marker::Locked]
+        .iter()
+        .map(|marker| marker.span().content.to_string())
+        .collect();
+    assert_eq!(words, ["on     ", "off    ", "mixed  ", "locked "]);
+    let locked_style = Marker::Locked.span().style;
+    assert!(locked_style.add_modifier.contains(Modifier::ITALIC));
+    assert_eq!(Marker::On.span().style.fg, Some(theme().ok));
+    let group = render_group_row("Web search", GroupState::Mixed, false);
+    assert_eq!(group.spans[1].content, "mixed  ");
 }
 
 #[test]

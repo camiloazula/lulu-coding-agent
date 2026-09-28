@@ -8,28 +8,28 @@ use ratatui::{
 };
 
 use crate::app::App;
+use crate::format::FACT_SEPARATOR;
+use crate::glyph::Glyph;
 use crate::theme::{theme, Token};
 
 /// Width of the context-utilisation meter, in cells.
 const CTX_BAR_CELLS: usize = 10;
 
-/// Context-utilisation indicator: a fixed-width block-meter whose filled
-/// cells ramp from the `text` token (empty) to the `accent` (full)
-/// as the context window fills, a `hint` track for the rest, then the
+/// Context-utilisation indicator: a fixed-width meter of `▰` cells, the
+/// filled ones ramping from the `text` token (empty) to the `accent` (full)
+/// as the context window fills and the rest in `line`, then the
 /// percentage. Until the model reports a window, the compact status display
 /// uses the same readable `0%` fallback as an empty meter.
 fn context_usage_spans(app: &App) -> Vec<Span<'static>> {
     let frac = context_usage_fraction(app);
     let filled = ((frac * CTX_BAR_CELLS as f64).round() as usize).min(CTX_BAR_CELLS);
     let color = theme().ramp(Token::Text, Token::Accent, frac);
+    let cells = |n: usize| Glyph::Meter.as_str().repeat(n);
     vec![
+        Span::styled(cells(filled), Style::default().fg(color)),
         Span::styled(
-            "▓".repeat(filled),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            "░".repeat(CTX_BAR_CELLS - filled),
-            Style::default().fg(theme().hint),
+            cells(CTX_BAR_CELLS - filled),
+            Style::default().fg(theme().line),
         ),
         Span::styled(
             format!(" {}", context_percentage(app)),
@@ -62,21 +62,14 @@ pub(crate) fn status_permission_mode_label(app: &App) -> &'static str {
 }
 
 pub(crate) fn status_thinking_level_label(app: &App) -> String {
-    if app.settings.model.is_none() {
-        "n/a".to_string()
-    } else {
-        app.thinking_level()
-    }
+    app.thinking_level()
 }
 
-/// What the `Model:` slot shows. No model configured is a real state (fresh
-/// install, or the config's `model:` key removed) — name it `none` instead of
+/// What the model slot shows. No model configured is a real state (fresh
+/// install, or the config's `model:` key removed) — say `not set` instead of
 /// rendering an empty slot that looks like a glitch. `/model` fills it.
 pub(crate) fn status_model_label(app: &App) -> String {
-    app.settings
-        .model
-        .as_ref()
-        .map_or_else(|| "none".to_string(), ToString::to_string)
+    app.model_label()
 }
 
 pub(crate) fn render_status_bar(
@@ -175,10 +168,12 @@ fn model_style(app: &App) -> Style {
 
 fn full_status_right(app: &App, width: usize) -> Line<'static> {
     let thinking = status_thinking_level_label(app);
-    let fixed_width = 7
-        + crate::ui_text::display_width(" │ Thinking: ")
+    let sep = crate::ui_text::display_width(FACT_SEPARATOR);
+    let fixed_width = crate::ui_text::display_width("model ")
+        + sep
+        + crate::ui_text::display_width("effort ")
         + crate::ui_text::display_width(&thinking)
-        + 3
+        + sep
         + CTX_BAR_CELLS
         + crate::ui_text::display_width(&format!(" {}", context_percentage(app)))
         + 2;
@@ -188,12 +183,12 @@ fn full_status_right(app: &App, width: usize) -> Line<'static> {
     let model = crate::ui_text::truncate_to_width(&status_model_label(app), width - fixed_width);
 
     let mut right_spans = vec![
-        Span::styled("Model: ", Style::default().fg(theme().text)),
+        Span::styled("model ", Style::default().fg(theme().text)),
         Span::styled(model, model_style(app)),
-        Span::styled(" │ ", Style::default().fg(theme().hint)),
-        Span::styled("Thinking: ", Style::default().fg(theme().text)),
+        Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
+        Span::styled("effort ", Style::default().fg(theme().text)),
         Span::styled(thinking, Style::default().fg(theme().muted)),
-        Span::styled(" │ ", Style::default().fg(theme().hint)),
+        Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
     ];
     right_spans.extend(context_usage_spans(app));
     right_spans.push(Span::raw("  "));
@@ -203,33 +198,30 @@ fn full_status_right(app: &App, width: usize) -> Line<'static> {
 fn compact_status_right(app: &App, width: usize, include_thinking: bool) -> Line<'static> {
     let thinking = status_thinking_level_label(app);
     let percentage = context_percentage(app);
+    // Compact: the values alone, `gpt · high · 42%`.
+    let sep = crate::ui_text::display_width(FACT_SEPARATOR);
     let fixed_width = if include_thinking {
-        crate::ui_text::display_width("M ")
-            + crate::ui_text::display_width(" │ T ")
-            + crate::ui_text::display_width(&thinking)
-            + crate::ui_text::display_width(" │ ")
+        sep + crate::ui_text::display_width(&thinking)
+            + sep
             + crate::ui_text::display_width(&percentage)
             + 2
     } else {
-        crate::ui_text::display_width(" │ ") + crate::ui_text::display_width(&percentage) + 2
+        sep + crate::ui_text::display_width(&percentage) + 2
     };
     let model_budget = width.saturating_sub(fixed_width);
     let model = crate::ui_text::truncate_to_width(&status_model_label(app), model_budget);
     let mut spans = Vec::new();
-    if include_thinking {
-        spans.push(Span::styled("M ", Style::default().fg(theme().text)));
-    }
     if !model.is_empty() {
         spans.push(Span::styled(model, model_style(app)));
     }
     if include_thinking {
         spans.extend([
-            Span::styled(" │ T ", Style::default().fg(theme().hint)),
+            Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
             Span::styled(thinking, Style::default().fg(theme().muted)),
         ]);
     }
     spans.extend([
-        Span::styled(" │ ", Style::default().fg(theme().hint)),
+        Span::styled(FACT_SEPARATOR, Style::default().fg(theme().hint)),
         Span::styled(percentage, Style::default().fg(theme().muted)),
         Span::raw("  "),
     ]);
@@ -253,8 +245,8 @@ mod tests {
     #[test]
     fn status_model_label_names_the_unset_state() {
         let app = test_app(None);
-        assert_eq!(status_model_label(&app), "none");
-        assert_eq!(status_thinking_level_label(&app), "n/a");
+        assert_eq!(status_model_label(&app), "not set");
+        assert_eq!(status_thinking_level_label(&app), "not set");
         let app = test_app(Some("openai:gpt".parse().unwrap()));
         assert_eq!(status_model_label(&app), "openai:gpt");
     }
@@ -271,8 +263,8 @@ mod tests {
         let empty = spans[1].content.chars().count();
         assert_eq!(filled + empty, CTX_BAR_CELLS, "the bar is always 10 cells");
         assert_eq!(filled, 4, "42% of 10 cells rounds to 4 filled");
-        assert!(spans[0].content.chars().all(|c| c == '▓'));
-        assert!(spans[1].content.chars().all(|c| c == '░'));
+        assert!(spans[0].content.chars().all(|c| c == '▰'));
+        assert!(spans[1].content.chars().all(|c| c == '▰'));
         assert_eq!(spans[2].content, " 42%");
     }
 
@@ -290,7 +282,7 @@ mod tests {
                 app.turn.context_used_tokens = 100;
                 let full = context_usage_spans(&app);
                 assert_eq!(full[0].style.fg, Some(theme.accent));
-                assert_eq!(full[1].style.fg, Some(theme.hint));
+                assert_eq!(full[1].style.fg, Some(theme.line));
                 assert_eq!(full[2].style.fg, Some(theme.muted));
                 app.turn.context_used_tokens = 10;
                 let low = context_usage_spans(&app);
@@ -359,6 +351,27 @@ mod tests {
         app.reset_session_settings();
         app.settings.model = Some("openai:gpt-test".parse().unwrap());
         assert_eq!(status_thinking_level_label(&app), "medium");
+    }
+
+    /// Labels without colons, facts apart with ` · `: `model gpt · effort
+    /// high` wide, the values alone when compact.
+    #[test]
+    fn the_status_line_names_its_facts_without_colons() {
+        let app = test_app(Some("openai:gpt".parse().unwrap()));
+        let text = |line: Line<'static>| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        };
+        let effort = status_thinking_level_label(&app);
+        let (_, wide) = status_content(&app, 120, false);
+        assert!(
+            text(wide).starts_with(&format!("model openai:gpt · effort {effort} · ")),
+            "wide"
+        );
+        let (_, compact) = status_content(&app, 80, false);
+        assert_eq!(text(compact), format!("openai:gpt · {effort} · 0%  "));
     }
 
     #[test]

@@ -323,14 +323,8 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         let elapsed = app
             .turn
             .stream_start
-            .map(|s| {
-                let secs = s.elapsed().as_secs();
-                if secs < 60 {
-                    format!("{secs}s")
-                } else {
-                    format!("{}m{}s", secs / 60, secs % 60)
-                }
-            })
+            // Whole seconds: a live counter that ticks once a second.
+            .map(|s| crate::format::duration(s.elapsed().as_secs() * 1_000))
             .unwrap_or_default();
         let bar_row = a;
         // Keep the short persistence/auto-maintenance tail explicit after the
@@ -341,9 +335,8 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         } else {
             "Working"
         };
-        let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
         let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
-        let spinner = frames[phase % frames.len()];
+        let spinner = crate::glyph::Glyph::spinner(phase);
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
@@ -466,7 +459,13 @@ fn working_line(
     width: usize,
 ) -> Line<'static> {
     let activity = format!("{spinner} {label}");
-    let token_text = (in_tok > 0 || out_tok > 0).then(|| format!("↑{in_tok} ↓{out_tok} tokens"));
+    let token_text = (in_tok > 0 || out_tok > 0).then(|| {
+        format!(
+            "↑{} ↓{} tokens",
+            crate::format::tokens(u64::from(in_tok)),
+            crate::format::tokens(u64::from(out_tok))
+        )
+    });
     let mut full_parts = Vec::new();
     if !elapsed.is_empty() {
         full_parts.push(elapsed.to_string());
@@ -493,7 +492,7 @@ fn working_line(
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(" ({})", parts.join(" · ")),
+                format!(" ({})", parts.join(crate::format::FACT_SEPARATOR)),
                 Style::default().fg(theme().hint),
             ),
         ])

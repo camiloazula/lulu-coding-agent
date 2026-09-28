@@ -11,6 +11,7 @@ use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
 
 use super::{edit_field_line, handle_arrow_navigation, render_hints, split_panel, PanelAction};
+use crate::format::{self, Unset};
 use crate::theme::theme;
 
 const LABEL_W: usize = 25;
@@ -127,7 +128,7 @@ impl CapabilitySettingsPanel {
     fn row_label(&self, idx: usize) -> String {
         self.settings
             .get(idx)
-            .map_or_else(String::new, |setting| format!("{}:", setting.label()))
+            .map_or_else(String::new, |setting| format::label(setting.label()))
     }
 
     fn row_value(&self, idx: usize) -> String {
@@ -137,12 +138,12 @@ impl CapabilitySettingsPanel {
         let value = self.values.get(idx).map_or("", String::as_str);
         if setting.sensitive() {
             if value.is_empty() {
-                "(unset)".to_string()
+                Unset::NotSet.render()
             } else {
-                "(set)".to_string()
+                Unset::Secret.render()
             }
         } else if value.is_empty() {
-            format!("(default {})", setting.default().display())
+            Unset::Default(Some(&setting.default().display())).render()
         } else {
             value.to_string()
         }
@@ -313,9 +314,10 @@ mod tests {
         );
         assert_eq!(panel.row_count(), 1);
         assert_eq!(panel.settings[0].key(), "max_results");
-        assert_eq!(panel.row_label(0), "Max results per search:");
+        assert_eq!(panel.row_label(0), "Max results per search");
+        assert!(format::is_label(&panel.row_label(0)));
         assert!(LABEL_W >= panel.row_label(0).chars().count() + 2);
-        assert_eq!(panel.row_value(0), "(default 10)");
+        assert_eq!(panel.row_value(0), "10  default");
     }
 
     #[test]
@@ -337,7 +339,7 @@ mod tests {
             &cfg,
         );
 
-        assert_eq!(panel.row_value(0), "(set)");
+        assert_eq!(panel.row_value(0), "••••••••  set");
         assert!(!panel.values[0].contains("super-secret-key"));
         assert!(!format!("{panel:?}").contains("super-secret-key"));
 

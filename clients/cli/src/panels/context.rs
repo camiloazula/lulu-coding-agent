@@ -20,6 +20,7 @@ use ratatui::{
 };
 
 use super::{inset_panel_content, pad, render_hints, split_panel, PanelAction};
+use crate::format;
 use crate::theme::theme;
 
 #[derive(Debug)]
@@ -65,14 +66,15 @@ impl ContextPanel {
         let mut lines: Vec<Line<'static>> = Vec::new();
 
         // ── report header ───────────────────────────────────────────────────
+        let sep = format::FACT_SEPARATOR;
         let usage_summary = if window == 0 {
             format!(
-                "  ·  {} used  ·  window unknown",
+                "{sep}{} used{sep}window unknown",
                 fmt_tokens(self.used_tokens)
             )
         } else {
             format!(
-                "  ·  {} / {} ({:.0}%)",
+                "{sep}{} / {} ({:.0}%)",
                 fmt_tokens(self.used_tokens),
                 fmt_tokens(window),
                 pct_of(self.used_tokens, window),
@@ -99,7 +101,7 @@ impl ContextPanel {
 
         lines.push(Line::from(Span::raw("")));
         lines.push(Line::from(Span::styled(
-            "set context_window in /model -> model settings",
+            "Set the context window in the model's settings (/model)",
             Style::default().fg(theme().hint),
         )));
 
@@ -129,8 +131,10 @@ fn segment_line(label: &str, tokens: usize, window: usize) -> Line<'static> {
     let pct = (window != 0).then(|| pct_of(tokens, window));
     let color = pct.map_or(theme().muted, usage_color);
     let percentage = pct.map_or_else(|| "      —".to_string(), |pct| format!("  {pct:>5.1}%"));
+    // No legend dot: `●` means a chosen option (spec §5), and the label
+    // already names the row.
     Line::from(vec![
-        Span::styled("● ", Style::default().fg(color)),
+        Span::raw("  "),
         Span::styled(pad(label, 20), Style::default().fg(color)),
         Span::styled(
             format!("{:>7}", fmt_tokens(tokens)),
@@ -140,15 +144,8 @@ fn segment_line(label: &str, tokens: usize, window: usize) -> Line<'static> {
     ])
 }
 
-/// Compact token count: `86.1k` / `33k` / `512`.
 fn fmt_tokens(n: usize) -> String {
-    if n >= 1000 {
-        let s = format!("{:.1}", n as f64 / 1000.0);
-        let s = s.strip_suffix(".0").map_or(s.clone(), str::to_string);
-        format!("{s}k")
-    } else {
-        n.to_string()
-    }
+    format::tokens(n as u64)
 }
 
 fn pct_of(tokens: usize, window: usize) -> f64 {
@@ -182,7 +179,10 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
 
-        assert!(text.contains("4.4k used  ·  window unknown"));
+        assert!(
+            text.contains("openai:custom · 4.3k used · window unknown"),
+            "{text}"
+        );
         assert!(text.contains('—'));
         assert!(!text.contains("(0%)"));
         assert!(!text.contains("Autocompact buffer"));
@@ -204,7 +204,11 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
 
-        assert!(text.contains("50k / 100k (50%)"));
+        assert!(text.contains("openai:gpt · 50k / 100k (50%)"), "{text}");
+        assert!(
+            text.contains("\n  Messages                40k   40.0%\n"),
+            "{text}"
+        );
         assert!(text.contains("Autocompact buffer"));
         assert!(text.contains("Free space"));
     }

@@ -517,14 +517,22 @@ mod tests {
     #[test]
     fn the_rasteriser_can_draw_every_symbol_the_tui_uses() {
         let raster = rasterizer();
-        let symbols = "❯◇◆✓✗⎿⏵▓░▸▾↑↓↳↵─┃│→•…●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+        // The whole glyph vocabulary and the spinner, then the other symbols
+        // rows draw (mode arrows, key names, the queue arrow, rules).
+        let mut symbols: String = crate::glyph::Glyph::ALL
+            .iter()
+            .map(|glyph| glyph.as_str())
+            .collect();
+        symbols.extend(crate::glyph::SPINNER);
+        symbols.push_str("⏵↑↓↳↵─│•…");
         let mut buffer = Buffer::empty(Rect::new(0, 0, 40, 1));
-        buffer.set_string(0, 0, symbols, ratatui::style::Style::default());
+        buffer.set_string(0, 0, &symbols, ratatui::style::Style::default());
         let shot = Shot {
             buffer,
             cursor: Some(Position::new(0, 0)),
         };
-        assert!(raster.undrawable(&[shot]).is_empty());
+        let missing = raster.undrawable(&[shot]);
+        assert!(missing.is_empty(), "no glyph and no fallback: {missing:?}");
     }
 
     /// Two renders of the same frame are byte-identical: nothing in the

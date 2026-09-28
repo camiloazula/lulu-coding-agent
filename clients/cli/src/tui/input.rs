@@ -132,7 +132,11 @@ pub(crate) fn build_input_lines(app: &App, avail_width: u16) -> (Vec<Line<'stati
         .enumerate()
         .map(|(row_idx, row_chars)| {
             let is_first = row_idx == 0;
-            let prefix = if is_first { "❯ " } else { "  " };
+            let prefix = if is_first {
+                crate::glyph::Glyph::Prompt.marker()
+            } else {
+                "  "
+            };
             let mut spans: Vec<Span<'static>> = Vec::new();
             spans.push(Span::styled(
                 prefix.to_string(),

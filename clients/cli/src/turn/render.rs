@@ -7,6 +7,8 @@
 //! viewport (it shows e.g. a spinner-prefixed Thinking label rather than the
 //! finalized one).
 
+use crate::format;
+use crate::glyph::Glyph;
 use crate::markdown::render_markdown_block;
 use crate::sanitize::sanitize_lines;
 use crate::theme::theme;
@@ -22,8 +24,6 @@ mod tool;
 
 use crate::turn::{ToolStatus, TurnBlock};
 pub(crate) use tool::approval_summary;
-#[cfg(test)]
-use tool::format_tool_elapsed;
 use tool::render_tool_call_block;
 
 /// Inner-content margins for "turn content" blocks (thinking, tools,
@@ -92,7 +92,7 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
 
 fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
     // Single-row gray bar spanning the full viewport width.
-    let prefix = "❯ ";
+    let prefix = Glyph::YourMessage.marker();
     let prefix_visual = crate::ui_text::display_width(prefix);
     let max = width.saturating_sub(prefix_visual);
     let single = text.replace('\n', " ");
@@ -104,10 +104,11 @@ fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
     };
     // Pure content — the joiner pass in `flush_pending` inserts the
     // blank line that separates this from the surrounding cells.
-    vec![Line::from(Span::styled(
-        prefix.to_string() + &display,
-        Style::default().bg(theme().raised).fg(theme().text),
-    ))]
+    let bar = Style::default().bg(theme().raised);
+    vec![Line::from(vec![
+        Span::styled(prefix, bar.fg(theme().accent)),
+        Span::styled(display, bar.fg(theme().text)),
+    ])]
 }
 
 /// Render a settled thinking block.
@@ -173,27 +174,25 @@ fn push_dim_body(out: &mut Vec<Line<'static>>, text: &str, width: usize, style: 
     }
 }
 
-/// Header row for a settled thinking block. Glyph in primary color,
-/// label dim. `▾` arrow when expanded; `▸` arrow + first-time hint
-/// otherwise. The hint is benign once users learn it — a second pass
-/// could suppress it after the first toggle.
+/// Header row for a settled thinking block, all in `hint`: the reasoning
+/// glyph, `Thought for 3.2s` (just `Thought` when no time was stamped), and
+/// the fold arrow.
 fn thinking_header_line(elapsed_ms: Option<u64>, expanded: bool) -> Line<'static> {
-    let elapsed = match elapsed_ms {
-        Some(ms) if ms >= 60_000 => format!("{}m{}s", ms / 60_000, (ms / 1000) % 60),
-        Some(ms) if ms >= 1000 => format!("{}s", ms / 1000),
-        Some(ms) => format!("{ms}ms"),
-        None => "—".to_string(),
-    };
-    let label = format!("Thought for {elapsed}");
-    let arrow = if expanded { "▾" } else { "▸" };
+    let label = elapsed_ms.map_or_else(
+        || "Thought".to_string(),
+        |ms| format!("Thought for {}", format::duration(ms)),
+    );
     // 2-space left gutter aligns with the tool-call rows and the stats
     // line so all "agent activity" blocks share the same indent level.
     Line::from(vec![
         Span::raw("  "),
-        Span::styled("◇ ", Style::default().fg(theme().accent)),
+        Glyph::Reasoning.span(),
         Span::styled(label, Style::default().fg(theme().hint)),
         Span::raw("  "),
-        Span::styled(arrow, Style::default().fg(theme().hint)),
+        Span::styled(
+            Glyph::fold(expanded).as_str(),
+            Style::default().fg(theme().hint),
+        ),
     ])
 }
 
@@ -208,7 +207,7 @@ fn render_rejected_draft(
     expanded: bool,
     width: usize,
 ) -> Vec<Line<'static>> {
-    let arrow = if expanded { "▾" } else { "▸" };
+    let arrow = Glyph::fold(expanded).as_str();
     // Gutter, glyph, and the arrow with its gap come off the label's budget.
     let budget = width.saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize);
     let label = truncate_with_ellipsis(
@@ -220,7 +219,7 @@ fn render_rejected_draft(
     );
     let header = Line::from(vec![
         Span::raw("  "),
-        Span::styled("↻ ", Style::default().fg(theme().accent)),
+        Glyph::Retried.span(),
         Span::styled(
             label,
             Style::default()
@@ -317,50 +316,47 @@ pub(crate) fn buffer_rows_to_lines(buf: &Buffer) -> Vec<Line<'static>> {
     out
 }
 
+/// The turn footer, in `hint`: `5.4s · 1.8k in · 312 out`, or just the time
+/// when no tokens were counted.
 fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'static>> {
-    let sec = elapsed_ms as f64 / 1000.0;
-    let elapsed_str = if sec < 60.0 {
-        format!("{sec:.1}s")
-    } else {
-        format!("{}m{}s", (sec as u64) / 60, (sec as u64) % 60)
-    };
-    // 2-space gutter so the stats line aligns with the input cursor
-    // (which sits at column 2, after the "❯ " prompt prefix).
-    let label = if in_tok > 0 || out_tok > 0 {
-        format!("  {elapsed_str} - ↑{in_tok} ↓{out_tok} tokens")
-    } else {
-        format!("  ({elapsed_str})")
-    };
+    let mut facts = vec![format::duration(elapsed_ms)];
+    if in_tok > 0 || out_tok > 0 {
+        facts.push(format!("{} in", format::tokens(u64::from(in_tok))));
+        facts.push(format!("{} out", format::tokens(u64::from(out_tok))));
+    }
+    // 2-space gutter so the footer aligns with the input text (column 2,
+    // after the prompt glyph).
     vec![Line::from(Span::styled(
-        label,
+        format!("  {}", facts.join(format::FACT_SEPARATOR)),
         Style::default().fg(theme().hint),
     ))]
 }
 
-/// The footer of a turn the user stopped: `✗ cancelled`, in the stats row's
-/// slot and gutter. The glyph is the accent colour (a user action), not the
-/// error colour, which stays reserved for things that actually failed.
+/// The footer of a turn the user stopped: `⊘ cancelled`, in the stats row's
+/// slot and gutter, all in `hint`: a choice of yours, not a failure.
 fn render_cancelled_block() -> Vec<Line<'static>> {
+    let hint = Style::default().fg(theme().hint);
     vec![Line::from(vec![
         Span::raw("  "),
-        Span::styled("✗ ", Style::default().fg(theme().accent)),
-        Span::styled("cancelled", Style::default().fg(theme().hint)),
+        Span::styled(Glyph::Halted.marker(), hint),
+        Span::styled("cancelled", hint),
     ])]
 }
 
-/// `⚠ Stopped before finishing: …` in the accent colour, where an answer
-/// would be: the turn's text above it was unfinished narration.
+/// `▲ Stopped before finishing: …` in `warn`, where an answer would be: the
+/// turn's text above it was unfinished narration.
 fn render_incomplete_block(text: &str) -> Vec<Line<'static>> {
     text.lines()
         .enumerate()
         .map(|(index, line)| {
-            let prefix = if index == 0 { "⚠ " } else { "  " };
+            let prefix = if index == 0 {
+                Glyph::Incomplete.marker()
+            } else {
+                "  "
+            };
             Line::from(vec![
                 Span::raw("  "),
-                Span::styled(
-                    prefix.to_string() + line,
-                    Style::default().fg(theme().accent),
-                ),
+                Span::styled(prefix.to_string() + line, Style::default().fg(theme().warn)),
             ])
         })
         .collect()
@@ -371,15 +367,15 @@ fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {
         return render_text_block(text, width);
     }
 
-    // First row carries the `→ ` indicator in the accent color; every later
-    // row gets a matching 2-col gutter so the body stays aligned with the
-    // rest of the turn (tool calls, stats, thinking). Ordinary system prose
-    // always uses the terminal foreground; only the arrow itself is accented.
+    // First row carries the notice glyph; every later row gets a matching
+    // 2-col gutter so the body stays aligned with the rest of the turn (tool
+    // calls, stats, thinking). Ordinary system prose always uses the
+    // terminal foreground; only the glyph has a colour.
     text.lines()
         .enumerate()
         .map(|(i, line)| {
             let prefix = if i == 0 {
-                Span::styled("→ ", Style::default().fg(theme().accent))
+                Glyph::Notice.span()
             } else {
                 Span::raw("  ")
             };
@@ -396,7 +392,11 @@ fn render_error_block(text: &str, _width: usize) -> Vec<Line<'static>> {
     text.lines()
         .enumerate()
         .map(|(index, line)| {
-            let prefix = if index == 0 { "✗ " } else { "  " };
+            let prefix = if index == 0 {
+                Glyph::Failed.marker()
+            } else {
+                "  "
+            };
             Line::from(vec![
                 Span::raw("  "),
                 Span::styled(prefix.to_string() + line, Style::default().fg(theme().err)),
@@ -444,7 +444,7 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
             // `◇ Thought for Xs` row).
             vec![Line::from(vec![
                 Span::raw("  "),
-                Span::styled("◇ ", Style::default().fg(theme().accent)),
+                Glyph::Reasoning.span(),
                 Span::styled(
                     "Thinking…",
                     Style::default()

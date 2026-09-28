@@ -173,7 +173,7 @@ pub(super) fn render_hunks(
             let dropped = i - start;
             if dropped > 0 {
                 out.push(Line::from(vec![
-                    Span::raw("  ┃ "),
+                    Span::raw("    "),
                     Span::styled(
                         format!("…  ({dropped} unchanged lines)"),
                         Style::default().fg(theme().hint),

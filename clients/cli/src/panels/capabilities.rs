@@ -24,6 +24,7 @@ use crate::runtime::terminal::Frame;
 use super::{
     handle_arrow_navigation_skip, render_hints, render_table_list, split_panel, PanelAction,
 };
+use crate::glyph::Glyph;
 use crate::theme::theme;
 
 mod view_model;
@@ -161,17 +162,45 @@ impl CapabilitiesPanel {
     }
 }
 
+/// What a row shows before its name. A toggle says its state in a word
+/// (`on`, `off`, `mixed`, `locked`), since a glyph means one thing only; the
+/// options of a choose-one slot show `●` or `○`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Marker {
+    On,
+    Off,
+    Mixed,
+    Locked,
+    Choice(bool),
+}
+
+/// Width of the word column, so names line up under each other.
+const MARKER_WIDTH: usize = "locked ".len();
+
+impl Marker {
+    fn span(self) -> Span<'static> {
+        let word = |text: &str, style: Style| Span::styled(format!("{text:<MARKER_WIDTH$}"), style);
+        match self {
+            Marker::On => word("on", Style::default().fg(theme().ok)),
+            Marker::Off => word("off", Style::default().fg(theme().hint)),
+            Marker::Mixed => word("mixed", Style::default().fg(theme().text)),
+            Marker::Locked => word(
+                "locked",
+                Style::default()
+                    .fg(theme().hint)
+                    .add_modifier(Modifier::ITALIC),
+            ),
+            Marker::Choice(chosen) => Glyph::choice(chosen).span(),
+        }
+    }
+}
+
 fn render_group_row(label: &str, state: GroupState, is_sel: bool) -> Line<'static> {
     let marker = match state {
-        GroupState::Enabled | GroupState::Locked => "◉ ",
-        GroupState::Disabled => "○ ",
-        GroupState::Mixed => "◐ ",
-    };
-    let marker_color = if state == GroupState::Locked || (state == GroupState::Disabled && !is_sel)
-    {
-        theme().hint
-    } else {
-        theme().accent
+        GroupState::Enabled => Marker::On,
+        GroupState::Disabled => Marker::Off,
+        GroupState::Mixed => Marker::Mixed,
+        GroupState::Locked => Marker::Locked,
     };
     let color = if is_sel {
         theme().accent
@@ -183,7 +212,7 @@ fn render_group_row(label: &str, state: GroupState, is_sel: bool) -> Line<'stati
 
     Line::from(vec![
         super::prefix_span(is_sel),
-        Span::styled(marker.to_string(), Style::default().fg(marker_color)),
+        marker.span(),
         Span::styled(
             label.to_string(),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
@@ -208,15 +237,6 @@ fn render_capability_row(
     } else {
         theme().muted
     };
-    // ◉ enabled in `ok` / ○ disabled in `hint` — the glyph AND colour carry
-    // on/off, rather than the same ☑ tinted two ways. Locked caps stay dim.
-    let marker_color = if cap.locked || parent_disabled {
-        theme().hint
-    } else if active {
-        theme().ok
-    } else {
-        theme().hint
-    };
     let name_width = NAME_COLUMN_WIDTH.saturating_sub(CHILD_INDENT.len() * level);
     let mut spans = vec![super::prefix_span(is_sel)];
     if level > 0 {
@@ -226,7 +246,7 @@ fn render_capability_row(
         ));
     }
     spans.extend([
-        Span::styled(marker.to_string(), Style::default().fg(marker_color)),
+        marker.span(),
         Span::styled(
             format!("{:<name_width$}", cap.name),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
@@ -236,21 +256,17 @@ fn render_capability_row(
     Line::from(spans)
 }
 
-fn capability_marker(cap: &CapabilityNode, parent_disabled: bool) -> &'static str {
-    if parent_disabled && !cap.locked {
-        "○ "
-    } else if cap.locked {
-        "◉ "
+/// A locked capability says so; an option of a choose-one slot is chosen
+/// only while its group is on; any other capability is a toggle.
+fn capability_marker(cap: &CapabilityNode, parent_disabled: bool) -> Marker {
+    if cap.locked {
+        Marker::Locked
     } else if cap.multi_slot {
-        if cap.selected {
-            "◉ "
-        } else {
-            "○ "
-        }
-    } else if cap.enabled {
-        "◉ "
+        Marker::Choice(cap.selected && !parent_disabled)
+    } else if cap.enabled && !parent_disabled {
+        Marker::On
     } else {
-        "○ "
+        Marker::Off
     }
 }
 

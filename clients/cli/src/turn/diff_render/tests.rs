@@ -345,8 +345,14 @@ fn context_collapse_between_distant_hunks() {
     let text = lines_to_strings(&out).join("\n");
     assert!(text.contains("unchanged lines"), "should emit gap marker");
     assert!(
-        text.contains("┃ …"),
-        "gap marker should stay inside the diff frame"
+        text.lines().any(|line| line.starts_with("    …  (")),
+        "gap marker should stay indented inside the diff: {text}"
+    );
+    assert!(
+        text.lines()
+            .nth(1)
+            .is_some_and(|line| line.starts_with("  └ ")),
+        "the summary is the step's output: {text}"
     );
     assert!(text.contains("TWO_NEW"));
     assert!(text.contains("THIRTY_EIGHT_NEW"));

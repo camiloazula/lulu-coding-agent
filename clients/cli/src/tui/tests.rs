@@ -38,6 +38,27 @@ fn narrow_working_row_keeps_interrupt_hint() {
 }
 
 #[test]
+fn wide_working_row_reads_counts_through_the_token_formatter() {
+    let line = working_line(
+        crate::glyph::Glyph::spinner(0),
+        "Working",
+        &crate::format::duration(14_000),
+        1_850,
+        128,
+        120,
+    );
+    let text = line
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    assert_eq!(
+        text,
+        "  ⠋ Working (14s · ↑1.8k ↓128 tokens · esc to interrupt)"
+    );
+}
+
+#[test]
 fn working_section_reserves_exactly_one_row() {
     let mut app = test_app();
     app.turn.is_streaming = true;

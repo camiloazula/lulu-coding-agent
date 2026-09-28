@@ -5,6 +5,8 @@ mod app;
 mod config_writer;
 mod events;
 mod file_picker;
+mod format;
+mod glyph;
 mod markdown;
 mod panels;
 mod registration;
@@ -796,7 +798,8 @@ async fn run_one_shot_to(
                     err,
                     "{}",
                     sanitize::sanitize_text(&format!(
-                        "↻ {capability} rejected this draft: {}",
+                        "{}{capability} rejected this draft: {}",
+                        glyph::Glyph::Retried.marker(),
                         ui_text::first_line(&reason)
                     ))
                 );

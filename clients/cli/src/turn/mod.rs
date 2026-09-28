@@ -95,10 +95,10 @@ pub(crate) enum TurnBlock {
         elapsed_ms: u64,
     },
     /// The user stopped the turn (Esc). Closes the turn where `Stats` would
-    /// have, as one short `✗ cancelled` row: not an error, not prose.
+    /// have, as one short `⊘ cancelled` row: not an error, not prose.
     Cancelled,
     /// The turn stopped before the model finished (`AgentEvent::TurnIncomplete`).
-    /// A `⚠` row in place of an answer, so the narration above it is never
+    /// A `▲` row in place of an answer, so the narration above it is never
     /// read as one; `text` is the shared notice.
     Incomplete { text: String },
     /// In-band system note (slash-command output, status, compactions).

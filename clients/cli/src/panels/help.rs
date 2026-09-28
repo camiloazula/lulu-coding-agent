@@ -278,7 +278,8 @@ impl HelpPanel {
         let (start, end) = self.visible_tab_range(width);
         let mut spans = Vec::new();
         if start > 0 {
-            spans.push(Span::styled("‹ ", Style::default().fg(theme().hint)));
+            // More tabs to the left: an ellipsis, never the focus glyph.
+            spans.push(Span::styled("… ", Style::default().fg(theme().hint)));
         }
         for (index, section) in self.sections[start..end].iter().enumerate() {
             let absolute_index = start + index;
@@ -295,7 +296,7 @@ impl HelpPanel {
             ));
         }
         if end < self.sections.len() {
-            spans.push(Span::styled(" ›", Style::default().fg(theme().hint)));
+            spans.push(Span::styled(" …", Style::default().fg(theme().hint)));
         }
         crate::ui_text::fit_line_to_width(Line::from(spans), width)
     }

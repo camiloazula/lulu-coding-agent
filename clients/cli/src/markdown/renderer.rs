@@ -155,8 +155,10 @@ impl Renderer {
                 }
             }
             Event::TaskListMarker(checked) => {
-                let glyph = if checked { "☑ " } else { "☐ " };
-                self.push_span(glyph.to_string(), Style::default().fg(theme().accent));
+                // The task list's own markdown, not a status glyph: `✓` and
+                // `●` each mean one thing already (spec §5).
+                let marker = if checked { "[x] " } else { "[ ] " };
+                self.push_span(marker.to_string(), Style::default().fg(theme().hint));
             }
             Event::DisplayMath(t) | Event::InlineMath(t) => {
                 self.push_span(t.to_string(), Style::default().fg(theme().accent));

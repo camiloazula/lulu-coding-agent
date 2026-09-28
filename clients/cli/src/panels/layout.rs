@@ -136,11 +136,10 @@ pub(crate) fn scroll_offset(total: usize, page: usize, selected: usize) -> usize
         selected - half
     }
 }
-/// The selected-row marker, the same `❯` the composer prompt uses so the
-/// list cursor and the input cursor read as one thing. Every list in the
-/// TUI (panels, the slash palette, the file picker) draws its selection with
-/// this; unselected rows get [`SELECTION_GUTTER`] so columns line up.
-pub(crate) const SELECTION_MARK: &str = "❯ ";
+/// The focused-row marker (`›`, spec §5). Every list in the TUI (panels,
+/// the slash palette, the file picker) draws its selection with this;
+/// unselected rows get [`SELECTION_GUTTER`] so columns line up.
+pub(crate) const SELECTION_MARK: &str = crate::glyph::Glyph::Focus.marker();
 /// Two cells of gutter matching [`SELECTION_MARK`]'s width.
 pub(crate) const SELECTION_GUTTER: &str = "  ";
 

@@ -220,6 +220,92 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     assert!(editing.ends_with("x/tail"), "{editing}");
 }
 
+/// Settings labels read the one way (spec §8): sentence case, no colon, no
+/// snake case; an unset value says `not set` or `default`, never `(unset)`.
+#[test]
+fn settings_rows_use_the_label_style_and_the_empty_value_words() {
+    for label in super::telemetry::LABELS
+        .iter()
+        .chain(super::browser::LABELS.iter())
+    {
+        assert!(crate::format::is_label(label), "{label}");
+    }
+    let cfg = Config::default();
+    let telemetry = draw(|frame, area| TelemetryPanel::new().render(frame, area, &cfg));
+    let endpoint = telemetry
+        .iter()
+        .find(|row| row.contains("Endpoint"))
+        .unwrap();
+    assert!(
+        endpoint.ends_with("Endpoint          not set"),
+        "{endpoint}"
+    );
+    let browser = draw(|frame, area| {
+        BrowserPanel::new(capability_browser::register()).render(frame, area, &cfg);
+    });
+    let text = browser.join("\n");
+    assert!(text.contains("Window size   default"), "{text}");
+    assert!(
+        text.contains("Chrome path   auto-detect  default"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("(unset") && !text.contains("(default"),
+        "{text}"
+    );
+}
+
+/// A choose-one list marks the chosen option `●`, the others `○`, and the
+/// focused row `›`: one glyph, one meaning (spec §5).
+#[test]
+fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
+    let cfg = Config::default();
+    let panel = super::PermissionsPanel::new("auto");
+    let rows = draw(|frame, area| panel.render(frame, area, &cfg));
+    let row = |mode: &str| {
+        rows.iter()
+            .find(|row| {
+                row.trim_start_matches(['›', '●', '○', ' '])
+                    .starts_with(mode)
+            })
+            .unwrap_or_else(|| panic!("{mode}: {rows:?}"))
+            .clone()
+    };
+    assert!(row("auto").starts_with("› ● auto"), "{rows:?}");
+    assert!(row("default").starts_with("  ○ default"), "{rows:?}");
+    assert!(row("bypass").starts_with("  ○ bypass"), "{rows:?}");
+    let text = rows.join("\n");
+    assert!(!text.contains('❯'), "the prompt glyph is only the prompt");
+}
+
+/// The skills list says each skill's root and trust in words; no retired
+/// checkbox or half-circle glyph stands in for them.
+#[test]
+fn the_skills_panel_says_trust_in_words() {
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path().join(".agents/skills/lint");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        "---\nname: lint\ndescription: Lints\n---\nBody\n",
+    )
+    .unwrap();
+    let cfg = Config::default();
+    let panel = super::SkillsPanel::new(
+        &cfg,
+        agent::config::DEFAULT_PROFILE,
+        std::sync::Arc::from(vec![workspace.path().to_path_buf()]),
+    );
+    let rows = draw(|frame, area| panel.render(frame, area, &cfg));
+    let row = rows.iter().find(|row| row.contains("lint")).unwrap();
+    assert!(
+        row.contains("project") && row.contains("untrusted"),
+        "{row}"
+    );
+    assert!(row.starts_with("› lint"), "{row}");
+    assert!(!row.contains(['☑', '☐', '◐', '●']), "{row}");
+}
+
 #[test]
 fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     let cfg = Config::default();

@@ -56,15 +56,9 @@ impl SkillsPanel {
             let row = &self.rows[i];
             let skill = &row.skill;
             let root = skill.root.as_str();
+            // The root and trust columns say the state in words; no glyph
+            // stands in for them (a glyph has one meaning, spec §5).
             let trust = row.trust.as_str();
-            let marker = match skill.root {
-                SkillRoot::Global => "● ",
-                SkillRoot::Project => match row.trust {
-                    SkillTrustState::Trusted => "☑ ",
-                    SkillTrustState::Session => "◐ ",
-                    SkillTrustState::Untrusted => "☐ ",
-                },
-            };
             let name_color = if is_sel {
                 theme().accent
             } else if matches!(
@@ -77,7 +71,6 @@ impl SkillsPanel {
             };
             Line::from(vec![
                 super::prefix_span(is_sel),
-                Span::styled(marker.to_string(), Style::default().fg(theme().accent)),
                 Span::styled(
                     pad(&skill.name, 22),
                     Style::default().fg(name_color).add_modifier(Modifier::BOLD),

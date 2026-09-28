@@ -22,10 +22,13 @@ use super::{
     apply_config_change_with, bool_display, edit_field_line, handle_arrow_navigation, pad,
     render_hints, split_panel, text_value, PanelAction,
 };
+use crate::format::Unset;
 use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
 const LABEL_W: usize = 14;
+/// The setting rows' labels, in row order.
+pub(super) const LABELS: [&str; 3] = ["Headless", "Window size", "Chrome path"];
 
 const ROW_HEADLESS: usize = 0;
 const ROW_WINDOW: usize = 1;
@@ -70,15 +73,17 @@ impl BrowserPanel {
         let window = cfg.capability_config_str("browser", "window", "");
         let chrome = cfg.capability_config_str("browser", "chrome", "");
 
-        let labels = ["Headless", "Window size", "Chrome path"];
+        let labels = LABELS;
         let mut lines: Vec<Line<'static>> = Vec::new();
         for (i, label) in labels.iter().enumerate() {
             let is_sel = i == self.idx;
             let buf = self.edit_buffer.as_ref().filter(|_| is_sel);
             let (value, value_color): (String, Color) = match i {
                 ROW_HEADLESS => bool_display(headless),
-                ROW_WINDOW => text_value(&window, buf, "(default)"),
-                ROW_CHROME => text_value(&chrome, buf, "(auto-detect)"),
+                ROW_WINDOW => text_value(&window, buf, &Unset::Default(None).render()),
+                ROW_CHROME => {
+                    text_value(&chrome, buf, &Unset::Default(Some("auto-detect")).render())
+                }
                 _ => (String::new(), theme().hint),
             };
             lines.push(edit_field_line(

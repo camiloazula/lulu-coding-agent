@@ -33,6 +33,7 @@ use super::{
     handle_arrow_navigation_skip, inset_panel_content, prefix_span, render_hints,
     render_table_list, scroll_offset, split_panel, ModelSettingsPanel, PanelAction,
 };
+use crate::format::Unset;
 use crate::theme::theme;
 
 /// Padded label column for the provider field rows (`API key`, `Base URL`,
@@ -42,10 +43,6 @@ const LABEL_W: usize = 10;
 /// Index of the first selectable row on every provider tab: `rows` always
 /// opens with the `Provider` section label, then the API-key field.
 const FIRST_FIELD_ROW: usize = 1;
-
-/// What the API-key row shows when a key is stored: a fixed-width mask that
-/// says "there is a secret here" without leaking its length.
-const MASKED_KEY: &str = "••••••••";
 
 #[derive(Debug)]
 enum ModelListState {
@@ -240,13 +237,13 @@ impl ModelPanel {
         out.push(Row::Field {
             provider,
             field: ProviderField::ApiKey,
-            // A stored key is shown as a mask, never its value or length.
+            // A stored key is shown as a fixed mask, never its value or length.
             value: if configured {
-                MASKED_KEY
+                Unset::Secret
             } else {
-                "not set — press enter to add one"
+                Unset::NotSet
             }
-            .to_string(),
+            .render(),
             placeholder: true,
         });
         let base_url = cfg.provider_base_url(provider);
@@ -254,7 +251,7 @@ impl ModelPanel {
             provider,
             field: ProviderField::BaseUrl,
             placeholder: base_url.is_none(),
-            value: base_url.unwrap_or_else(|| "default".to_string()),
+            value: base_url.unwrap_or_else(|| Unset::Default(None).render()),
         });
         if provider == Provider::OpenAi {
             let custom_endpoint = cfg.provider_base_url(provider).is_some();
@@ -909,7 +906,7 @@ mod tests {
         assert!(global.api_key(Provider::Anthropic).is_some());
         assert!(matches!(
             panel.rows(&cfg).get(1),
-            Some(Row::Field { field: ProviderField::ApiKey, value, .. }) if value == MASKED_KEY
+            Some(Row::Field { field: ProviderField::ApiKey, value, .. }) if *value == Unset::Secret.render()
         ));
     }
 
