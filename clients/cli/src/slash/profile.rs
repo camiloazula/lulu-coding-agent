@@ -18,7 +18,7 @@ use super::permissions::{split_save_flag, SAVE_FLAG};
 pub(crate) async fn profile(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
     let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
-        app.panel = ActivePanel::Profile(panels::ProfilePanel::new(app.profile()));
+        app.panel = ActivePanel::Profile(panels::ProfileSheet::new(app.profile()));
         return;
     }
     let profile = match words.as_slice() {

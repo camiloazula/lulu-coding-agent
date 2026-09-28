@@ -9,8 +9,8 @@ use ratatui::layout::Rect;
 
 use super::{
     BrowserPanel, CapabilitiesPanel, CapabilitySettingsPanel, CommandResultPanel, ContextPanel,
-    HelpPanel, LoggerPanel, McpPanel, ModelPanel, PanelAction, PanelChrome, PermissionsPanel,
-    ProfilePanel, SessionPanel, SkillsPanel, TelemetryPanel, ThinkingPanel,
+    EffortSheet, HelpPanel, LogsSheet, McpPanel, ModelPanel, PanelAction, PanelChrome,
+    PermissionsSheet, ProfileSheet, SessionPanel, SkillsPanel, TelemetryPanel,
 };
 
 /// The set of panels the CLI can have open. `ActivePanel::None` means the
@@ -26,12 +26,12 @@ pub(crate) enum ActivePanel {
     Help(HelpPanel),
     Mcp(McpPanel),
     Model(ModelPanel),
-    Permissions(PermissionsPanel),
-    Profile(ProfilePanel),
+    Permissions(PermissionsSheet),
+    Profile(ProfileSheet),
     Session(SessionPanel),
     Skills(SkillsPanel),
-    Thinking(ThinkingPanel),
-    Logger(LoggerPanel),
+    Effort(EffortSheet),
+    Logs(LogsSheet),
     Telemetry(TelemetryPanel),
 }
 
@@ -60,8 +60,8 @@ impl ActivePanel {
             ActivePanel::Model(_) => BuiltinHandler::Model.command_name(),
             ActivePanel::Permissions(_) => BuiltinHandler::Permissions.command_name(),
             ActivePanel::Session(_) => BuiltinHandler::Session.command_name(),
-            ActivePanel::Thinking(_) => BuiltinHandler::Thinking.command_name(),
-            ActivePanel::Logger(_) => BuiltinHandler::Logger.command_name(),
+            ActivePanel::Effort(_) => BuiltinHandler::Thinking.command_name(),
+            ActivePanel::Logs(_) => BuiltinHandler::Logger.command_name(),
             ActivePanel::Telemetry(_) => BuiltinHandler::Telemetry.command_name(),
         }
     }
@@ -81,8 +81,8 @@ impl ActivePanel {
             ActivePanel::Profile(p) => Some(p),
             ActivePanel::Session(p) => Some(p),
             ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Thinking(p) => Some(p),
-            ActivePanel::Logger(p) => Some(p),
+            ActivePanel::Effort(p) => Some(p),
+            ActivePanel::Logs(p) => Some(p),
             ActivePanel::Telemetry(p) => Some(p),
         }
     }
@@ -102,8 +102,8 @@ impl ActivePanel {
             ActivePanel::Profile(p) => Some(p),
             ActivePanel::Session(p) => Some(p),
             ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Thinking(p) => Some(p),
-            ActivePanel::Logger(p) => Some(p),
+            ActivePanel::Effort(p) => Some(p),
+            ActivePanel::Logs(p) => Some(p),
             ActivePanel::Telemetry(p) => Some(p),
         }
     }

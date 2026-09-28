@@ -125,7 +125,7 @@ or act on the conversation:
 | --- | --- |
 | `/help`, `/status`, `/context` | Discover commands; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
-| `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` makes them the default. |
+| `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/ddg`, `/exa`, `/tavily` | Configure the web-search backends. |

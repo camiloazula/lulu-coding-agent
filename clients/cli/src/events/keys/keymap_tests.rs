@@ -12,9 +12,9 @@ use crate::file_picker::FileEntry;
 use crate::keymap::test_keys::{press as key_event, universe};
 use crate::keymap::Binding;
 use crate::panels::{
-    BrowserPanel, CapabilitiesPanel, CommandResultPanel, ContextPanel, HelpCommand, HelpPanel,
-    LoggerPanel, McpPanel, ModelPanel, PermissionsPanel, ProfilePanel, SessionPanel,
-    TelemetryPanel, ThinkingPanel,
+    BrowserPanel, CapabilitiesPanel, CommandResultPanel, ContextPanel, EffortSheet, HelpCommand,
+    HelpPanel, LogsSheet, McpPanel, ModelPanel, PermissionsSheet, ProfileSheet, SessionPanel,
+    TelemetryPanel,
 };
 
 fn test_app() -> App {
@@ -229,7 +229,7 @@ fn shift_tab_cycles_the_mode_from_the_input_only() {
     assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
 
     let mut app = test_app();
-    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
     assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
 }
 
@@ -400,17 +400,19 @@ fn states() -> Vec<Setup> {
         }),
         ("sheet: permissions", || {
             with_panel(
-                ActivePanel::Permissions(PermissionsPanel::new("default")),
+                ActivePanel::Permissions(PermissionsSheet::new(
+                    capability_permission::Mode::Default,
+                )),
                 &[],
             )
         }),
         ("sheet: profile", || {
             let active = test_app().profile();
-            with_panel(ActivePanel::Profile(ProfilePanel::new(active)), &[])
+            with_panel(ActivePanel::Profile(ProfileSheet::new(active)), &[])
         }),
         ("sheet: effort", || {
-            let panel = ThinkingPanel::new(vec!["off", "low", "high"], "off");
-            with_panel(ActivePanel::Thinking(panel), &[])
+            let panel = EffortSheet::new(&["off", "low", "high"], "off");
+            with_panel(ActivePanel::Effort(panel), &[])
         }),
         ("sheet: sessions", || {
             let panel = SessionPanel::new(vec![session("a"), session("b")]);
@@ -419,8 +421,33 @@ fn states() -> Vec<Setup> {
         ("sheet: no sessions", || {
             with_panel(ActivePanel::Session(SessionPanel::new(Vec::new())), &[])
         }),
-        ("sheet: logger", || {
-            with_panel(ActivePanel::Logger(LoggerPanel::new()), &[])
+        ("sheet: logs", || {
+            with_panel(
+                ActivePanel::Logs(LogsSheet::new(&agent::Config::default())),
+                &[],
+            )
+        }),
+        ("sheet: logs, a level", || {
+            with_panel(
+                ActivePanel::Logs(LogsSheet::new(&agent::Config::default())),
+                &[KeyCode::Down],
+            )
+        }),
+        ("sheet: permissions, filtered to one", || {
+            with_panel(
+                ActivePanel::Permissions(PermissionsSheet::new(
+                    capability_permission::Mode::Default,
+                )),
+                &[KeyCode::Char('b'), KeyCode::Char('y')],
+            )
+        }),
+        ("sheet: permissions, filtered to none", || {
+            with_panel(
+                ActivePanel::Permissions(PermissionsSheet::new(
+                    capability_permission::Mode::Default,
+                )),
+                &[KeyCode::Char('z')],
+            )
         }),
         ("sheet: context", || {
             let breakdown = agent::ContextBreakdown {
@@ -481,7 +508,10 @@ fn states() -> Vec<Setup> {
 
 /// Bindings whose every effect reaches outside the TUI (the logger swaps
 /// the process's log layer): shown and resolved, never pressed here.
-const NOT_PRESSED: &[(&str, Action)] = &[("sheet: logger", Action::Set)];
+const NOT_PRESSED: &[(&str, Action)] = &[
+    ("sheet: logs", Action::Toggle),
+    ("sheet: logs, a level", Action::Choose),
+];
 
 /// Every key a hint row shows does something in that context, and every key
 /// that does something is on the row, unless it types into a field or is an
@@ -541,7 +571,7 @@ fn the_question_row_and_the_live_line_follow_the_ladder() {
     let mut app = test_app();
     ask(&mut app);
     assert_eq!(row(&app), "y allow  ·  n deny  ·  enter allow  ·  esc deny");
-    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
     assert_eq!(
         row(&app),
         "y allow  ·  n deny  ·  enter allow  ·  esc close",
@@ -552,6 +582,6 @@ fn the_question_row_and_the_live_line_follow_the_ladder() {
     app.start_stream();
     let stop = keymap(&app).binding(Action::Stop);
     assert_eq!(stop.map(Binding::label), Some("esc".to_string()));
-    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
     assert_eq!(keymap(&app).binding(Action::Stop), None);
 }

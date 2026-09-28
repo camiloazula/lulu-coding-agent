@@ -1,0 +1,442 @@
+//! Drawing a [`Sheet`] (§9.12): a rounded box in `line` on `surface`, one
+//! column of padding, then top to bottom the title row, a blank row, the
+//! tabs, the filter, the list, the detail line and the hint row.
+
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, BorderType, Paragraph},
+};
+
+use super::{Item, Row, RowKind, Sheet, Step};
+use crate::glyph::Glyph;
+use crate::keymap::{hint_line, hint_spans, Action, Binding};
+use crate::runtime::terminal::Frame;
+use crate::theme::theme;
+use crate::ui_text::display_width;
+
+/// Columns between the box's edge and its content: the border and one
+/// column of padding.
+const SIDE: u16 = 2;
+/// A row's lead: ` › ` on the focused row, blank on the others.
+const LEAD: usize = 3;
+/// Between tabs.
+const TAB_GAP: &str = "   ";
+/// Between the label column and a row's description.
+const LABEL_GAP: usize = 2;
+/// What the filter row starts with.
+const FILTER: &str = "filter  ";
+
+/// The parts of a sheet, top to bottom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Title,
+    Gap,
+    Tabs,
+    Filter,
+    List,
+    Detail,
+    Hints,
+}
+
+impl Part {
+    /// The parts a short sheet gives up, in order, before its list goes
+    /// (the hint row never does).
+    const SHED: [Part; 5] = [
+        Part::Gap,
+        Part::Detail,
+        Part::Tabs,
+        Part::Filter,
+        Part::Title,
+    ];
+}
+
+impl Sheet {
+    pub(crate) fn render(&self, frame: &mut Frame, area: Rect) {
+        let t = theme();
+        frame.render_widget(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(Style::default().fg(t.line))
+                .style(Style::default().bg(t.surface)),
+            area,
+        );
+        let content = Rect::new(
+            area.x.saturating_add(SIDE),
+            area.y.saturating_add(1),
+            area.width.saturating_sub(2 * SIDE),
+            area.height.saturating_sub(2),
+        );
+        if content.width == 0 || content.height == 0 {
+            return;
+        }
+        let keymap = self.keymap();
+        let parts = self.layout(content.height);
+        // The title row carries `ctrl+s` where the sheet saves defaults, else
+        // the way out; the hint row shows every other key, and `ctrl+s` too
+        // when the title row has no room for it.
+        let title_key = keymap
+            .binding(Action::SaveDefault)
+            .or_else(|| keymap.binding(Action::Close));
+        let (title, carried) = self.title_line(title_key, content.width as usize);
+        let carried = carried && parts.iter().any(|(part, _)| *part == Part::Title);
+        let hints: Vec<Binding> = keymap
+            .bindings()
+            .iter()
+            .copied()
+            .filter(|binding| !(carried && binding.action == Action::SaveDefault))
+            .collect();
+        let mut y = content.y;
+        for (part, height) in parts {
+            let rect = Rect::new(content.x, y, content.width, height);
+            y += height;
+            let width = rect.width as usize;
+            match part {
+                Part::Title => self.draw_line(frame, rect, title.clone()),
+                Part::Gap => {}
+                Part::Tabs => self.draw_line(frame, rect, self.tabs_line()),
+                Part::Filter => self.draw_filter(frame, rect),
+                Part::List => self.draw_list(frame, rect),
+                Part::Detail => self.draw_line(frame, rect, self.detail_line()),
+                Part::Hints => self.draw_line(frame, rect, hint_line(&hints, width)),
+            }
+        }
+    }
+
+    /// Each part's rows within `rows`: the list takes what the rest leave;
+    /// short of rows, the parts in [`Part::SHED`] go first, then the list.
+    fn layout(&self, rows: u16) -> Vec<(Part, u16)> {
+        let mut parts = vec![(Part::Title, 1), (Part::Gap, 1)];
+        if !self.tabs.is_empty() {
+            parts.push((Part::Tabs, 1));
+        }
+        if self.filter.is_some() {
+            parts.push((Part::Filter, 1));
+        }
+        parts.extend([(Part::List, 1), (Part::Detail, 1), (Part::Hints, 1)]);
+        for shed in Part::SHED {
+            if parts.len() as u16 <= rows {
+                break;
+            }
+            parts.retain(|(part, _)| *part != shed);
+        }
+        let rest = parts.len() as u16 - 1;
+        for (part, height) in &mut parts {
+            if *part == Part::List {
+                *height = rows.saturating_sub(rest);
+            }
+        }
+        parts.retain(|(_, height)| *height > 0);
+        parts.truncate(rows as usize);
+        parts
+    }
+
+    fn draw_line(&self, frame: &mut Frame, rect: Rect, line: Line<'static>) {
+        let line = crate::ui_text::fit_line_to_width(line, rect.width as usize);
+        frame.render_widget(Paragraph::new(line), rect);
+    }
+
+    /// `Title   scope` on the left, `key action` on the right; short of
+    /// room the key goes, then the scope. Also whether the key is on it.
+    fn title_line(&self, key: Option<Binding>, width: usize) -> (Line<'static>, bool) {
+        let t = theme();
+        let title = Span::styled(
+            self.title.clone(),
+            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+        );
+        let scope = Span::styled(
+            format!("   {}", self.scope.words()),
+            Style::default().fg(t.hint),
+        );
+        let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();
+        let carries = !right.is_empty();
+        for (left, right, carried) in [
+            (vec![title.clone(), scope.clone()], right, carries),
+            (vec![title.clone(), scope], Vec::new(), false),
+            (vec![title.clone()], Vec::new(), false),
+        ] {
+            if let Some(line) = spread(left, right, width) {
+                return (line, carried);
+            }
+        }
+        (Line::from(title), false)
+    }
+
+    /// The tab names apart; the active one in accent, bold and underlined
+    /// (the one underline §4 allows).
+    fn tabs_line(&self) -> Line<'static> {
+        let t = theme();
+        let mut spans = Vec::new();
+        for (at, tab) in self.tabs.iter().enumerate() {
+            if at > 0 {
+                spans.push(Span::raw(TAB_GAP));
+            }
+            let style = if at == self.tab {
+                Style::default()
+                    .fg(t.accent)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+            } else {
+                Style::default().fg(t.muted)
+            };
+            spans.push(Span::styled(tab.clone(), style));
+        }
+        Line::from(spans)
+    }
+
+    /// `filter  ` then the typed text, or the placeholder after the caret's
+    /// cell. The terminal's cursor sits in the filter while the list has
+    /// the keyboard, as it sits in the input box.
+    fn draw_filter(&self, frame: &mut Frame, rect: Rect) {
+        let t = theme();
+        let hint = Style::default().fg(t.hint);
+        let text = self.filter.clone().unwrap_or_default();
+        let mut spans = vec![Span::styled(FILTER, hint)];
+        // The caret's column comes from the text before the line is fitted:
+        // too narrow for `filter  `, the fitted line keeps only `…`.
+        let mut caret = FILTER.len();
+        if text.is_empty() {
+            spans.push(Span::styled(" type to narrow the list", hint));
+        } else {
+            let room = (rect.width as usize).saturating_sub(FILTER.len() + 1);
+            let shown = crate::ui_text::truncate_start_to_width(&text, room);
+            caret += display_width(&shown);
+            spans.push(Span::styled(shown, Style::default().fg(t.text)));
+        }
+        let line = crate::ui_text::fit_line_to_width(Line::from(spans), rect.width as usize);
+        if self.step == Step::List {
+            let x = rect.x as usize + caret;
+            frame.set_cursor_position((
+                u16::try_from(x).unwrap_or(u16::MAX).min(rect.right() - 1),
+                rect.y,
+            ));
+        }
+        frame.render_widget(Paragraph::new(line), rect);
+    }
+
+    /// The rows the filter keeps, under their group headings, scrolled so
+    /// the focused row is on screen.
+    fn draw_list(&self, frame: &mut Frame, rect: Rect) {
+        let t = theme();
+        let shown = self.shown();
+        let items = Self::items(shown.iter().copied());
+        if items.is_empty() {
+            let words = if self.filter.as_deref().is_some_and(|text| !text.is_empty()) {
+                "nothing matches the filter"
+            } else {
+                "nothing to show"
+            };
+            let line = Line::from(vec![
+                Span::raw(" ".repeat(LEAD)),
+                Span::styled(words, Style::default().fg(t.hint)),
+            ]);
+            self.draw_line(frame, Rect::new(rect.x, rect.y, rect.width, 1), line);
+            return;
+        }
+        let focused = self.focused().map(|row| row.id.clone());
+        let at = items
+            .iter()
+            .position(|item| matches!(item, Item::Row(row) if Some(&row.id) == focused.as_ref()))
+            .unwrap_or(0);
+        let page = rect.height as usize;
+        let offset = crate::panels::scroll_offset(items.len(), page, at);
+        let columns = Columns::of(&self.rows);
+        for (line_at, item) in items.iter().skip(offset).take(page).enumerate() {
+            let row_rect = Rect::new(rect.x, rect.y + line_at as u16, rect.width, 1);
+            match item {
+                // A heading starts in the content column, left of the rows.
+                Item::Group(name) => {
+                    let line = Line::from(Span::styled(
+                        (*name).to_string(),
+                        Style::default().fg(t.hint).add_modifier(Modifier::BOLD),
+                    ));
+                    self.draw_line(frame, row_rect, line);
+                }
+                Item::Row(row) => {
+                    let is_focused = Some(&row.id) == focused.as_ref();
+                    self.draw_row(frame, row_rect, row, is_focused, columns);
+                }
+            }
+        }
+    }
+
+    /// One row: the lead, the choice mark, the label, the description, and
+    /// the value on the right; the focused row on `raised`. While its value
+    /// is edited, the field follows the label and holds the cursor.
+    fn draw_row(&self, frame: &mut Frame, rect: Rect, row: &Row, focused: bool, columns: Columns) {
+        let t = theme();
+        let width = rect.width as usize;
+        let mut left = vec![if focused {
+            Span::styled(
+                format!(" {}", Glyph::Focus.marker()),
+                Style::default().fg(t.accent),
+            )
+        } else {
+            Span::raw(" ".repeat(LEAD))
+        }];
+        match row.kind {
+            RowKind::Choice { chosen } => left.push(Glyph::choice(chosen).span()),
+            _ if columns.marks => left.push(Span::raw("  ")),
+            _ => {}
+        }
+        let label_colour = match row.kind {
+            RowKind::Action { destructive: true } => t.err,
+            _ => t.text,
+        };
+        let mut label_style = Style::default().fg(label_colour);
+        if focused {
+            label_style = label_style.add_modifier(Modifier::BOLD);
+        }
+        let label_width = columns.label + LABEL_GAP;
+        left.push(Span::styled(
+            crate::panels::pad(&row.label, label_width),
+            label_style,
+        ));
+
+        let editing = match &self.step {
+            Step::Editing { row: id, text } if *id == row.id => Some(text.as_str()),
+            _ => None,
+        };
+        let line = if let Some(text) = editing {
+            let lead = crate::ui_text::line_width(&Line::from(left.clone()));
+            // One cell stays free for the cursor.
+            let room = width.saturating_sub(lead + 1);
+            let shown = crate::ui_text::truncate_start_to_width(text, room);
+            let x = rect.x as usize + lead + display_width(&shown);
+            left.push(Span::styled(
+                shown,
+                Style::default()
+                    .fg(t.text)
+                    .add_modifier(Modifier::UNDERLINED),
+            ));
+            frame.set_cursor_position((
+                u16::try_from(x).unwrap_or(u16::MAX).min(rect.right() - 1),
+                rect.y,
+            ));
+            crate::ui_text::fit_line_to_width(Line::from(left), width)
+        } else {
+            if !row.description.is_empty() {
+                left.push(Span::styled(
+                    row.description.clone(),
+                    Style::default().fg(t.muted),
+                ));
+            }
+            let mut right = value_spans(&row.kind);
+            if !right.is_empty() {
+                right.push(Span::raw(" "));
+            }
+            spread_fit(left, right, width)
+        };
+        let mut paragraph = Paragraph::new(line);
+        if focused {
+            paragraph = paragraph.style(Style::default().bg(t.raised));
+        }
+        frame.render_widget(paragraph, rect);
+    }
+
+    /// The focused row's detail (the sheet's note when it has none); while a
+    /// destructive action asks, its question.
+    fn detail_line(&self) -> Line<'static> {
+        let t = theme();
+        if let Step::Confirming { row } = &self.step {
+            let label = self
+                .rows
+                .iter()
+                .find(|candidate| candidate.id == *row)
+                .map_or_else(String::new, |row| row.label.clone());
+            return Line::from(vec![
+                Glyph::Halted.span(),
+                Span::styled(
+                    format!("{label}?"),
+                    Style::default().fg(t.warn).add_modifier(Modifier::BOLD),
+                ),
+            ]);
+        }
+        let detail = self
+            .focused()
+            .map(|row| row.detail.as_str())
+            .filter(|detail| !detail.is_empty())
+            .unwrap_or(&self.note);
+        Line::from(Span::styled(
+            detail.to_string(),
+            Style::default().fg(t.hint),
+        ))
+    }
+}
+
+/// The widths every row lines up on.
+#[derive(Clone, Copy, Debug)]
+struct Columns {
+    /// The widest label.
+    label: usize,
+    /// Some row is a choice, so every row keeps the mark's two cells.
+    marks: bool,
+}
+
+impl Columns {
+    /// Taken over every row, not only those the filter keeps, so the
+    /// columns hold still while the filter narrows the list.
+    fn of(rows: &[Row]) -> Self {
+        Self {
+            label: rows
+                .iter()
+                .map(|row| display_width(&row.label))
+                .max()
+                .unwrap_or(0),
+            marks: rows
+                .iter()
+                .any(|row| matches!(row.kind, RowKind::Choice { .. })),
+        }
+    }
+}
+
+/// A row kind's value column (§9.12).
+fn value_spans(kind: &RowKind) -> Vec<Span<'static>> {
+    let t = theme();
+    let text = Style::default().fg(t.text);
+    let hint = Style::default().fg(t.hint);
+    match kind {
+        RowKind::Choice { .. } | RowKind::Action { .. } => Vec::new(),
+        RowKind::Toggle { on: true } => vec![Span::styled("on", Style::default().fg(t.ok))],
+        RowKind::Toggle { on: false } => vec![Span::styled("off", hint)],
+        RowKind::Value {
+            value: Some(value), ..
+        } => vec![Span::styled(value.clone(), text)],
+        RowKind::Value { value: None, unset } => vec![Span::styled(unset.clone(), hint)],
+        RowKind::Link { value } => vec![
+            Span::styled(value.clone(), text),
+            Span::raw(" "),
+            Span::styled(Glyph::Folded.as_str(), hint),
+        ],
+        RowKind::Locked => vec![Span::styled("locked", hint.add_modifier(Modifier::ITALIC))],
+    }
+}
+
+/// `left`, then `right` flush with the right edge, when both fit in
+/// `width` with a cell between them.
+fn spread(
+    left: Vec<Span<'static>>,
+    right: Vec<Span<'static>>,
+    width: usize,
+) -> Option<Line<'static>> {
+    let left_width = crate::ui_text::line_width(&Line::from(left.clone()));
+    let right_width = crate::ui_text::line_width(&Line::from(right.clone()));
+    let gap = usize::from(!right.is_empty());
+    if left_width + gap + right_width > width {
+        return None;
+    }
+    let mut spans = left;
+    spans.push(Span::raw(" ".repeat(width - left_width - right_width)));
+    spans.extend(right);
+    Some(Line::from(spans))
+}
+
+/// Like [`spread`], but the left side gives up its end so the value on the
+/// right always shows.
+fn spread_fit(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -> Line<'static> {
+    let right_width = crate::ui_text::line_width(&Line::from(right.clone()));
+    let left_room = width.saturating_sub(right_width + usize::from(!right.is_empty()));
+    let left = crate::ui_text::fit_line_to_width(Line::from(left), left_room).spans;
+    spread(left, right.clone(), width)
+        .unwrap_or_else(|| crate::ui_text::fit_line_to_width(Line::from(right), width))
+}

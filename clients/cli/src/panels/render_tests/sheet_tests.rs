@@ -1,0 +1,503 @@
+//! The sheet (design spec §9.12) drawn into a buffer: its box, title row,
+//! tabs, filter, every row kind, the field editor, the question, scrolling,
+//! and the four settings sheets on it.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::style::Modifier;
+
+use super::*;
+use crate::format::Unset;
+use crate::panels::sheet::{Row, Scope, Sheet};
+
+const WIDTH: u16 = 80;
+
+/// One row of every kind, in two groups, focused on its first choice.
+fn every_kind() -> Sheet {
+    Sheet::new(
+        "Server",
+        Scope::Saved,
+        vec![
+            Row::choice("stdio", "Stdio", true)
+                .describe("A local program")
+                .in_group("Transport"),
+            Row::choice("http", "Http", false).in_group("Transport"),
+            Row::toggle("enabled", "Enabled", true).in_group("Settings"),
+            Row::toggle("verbose", "Verbose", false).in_group("Settings"),
+            Row::value("timeout", "Timeout", Some("45"), Unset::Default(None))
+                .in_group("Settings")
+                .detail("Seconds to wait for the server to start"),
+            Row::value("token", "Token", None, Unset::NotSet).in_group("Settings"),
+            Row::link("tools", "Tools", "12").in_group("Settings"),
+            Row::locked("name", "Name").in_group("Settings"),
+            Row::action("reload", "Reload", false),
+            Row::action("delete", "Delete this server", true),
+        ],
+    )
+    .with_note("A server Lulu starts")
+}
+
+/// `sheet` drawn `height` rows tall, in `theme`: the buffer and the cursor.
+fn draw_sheet(
+    sheet: &Sheet,
+    height: u16,
+    theme: Theme,
+) -> (Buffer, Option<ratatui::layout::Position>) {
+    draw_sheet_at(sheet, WIDTH, height, theme)
+}
+
+/// `sheet` drawn `width` by `height`, in `theme`: the buffer and the cursor.
+fn draw_sheet_at(
+    sheet: &Sheet,
+    width: u16,
+    height: u16,
+    theme: Theme,
+) -> (Buffer, Option<ratatui::layout::Position>) {
+    let area = Rect::new(0, 0, width, height);
+    let mut buffer = Buffer::empty(area);
+    let cursor = with_theme(theme, || {
+        let mut frame = Frame::for_test(&mut buffer);
+        sheet.render(&mut frame, area);
+        frame.cursor_position()
+    });
+    (buffer, cursor)
+}
+
+/// The row whose text (inside the box) contains `text`, and its y.
+fn find(buffer: &Buffer, text: &str) -> (u16, String) {
+    (0..buffer.area.height)
+        .map(|y| (y, row_at(buffer, y)))
+        .find(|(_, row)| row.contains(text))
+        .unwrap_or_else(|| panic!("no `{text}`: {:#?}", rows(buffer)))
+}
+
+/// The style of the first cell of `text` on the row that shows it.
+fn style_of(buffer: &Buffer, text: &str) -> ratatui::style::Style {
+    let (y, row) = find(buffer, text);
+    let x = crate::ui_text::display_width(&row[..row.find(text).unwrap()]) as u16;
+    style_at(buffer, x, y)
+}
+
+/// The style of `value`'s first cell, the last time it shows on `label`'s row.
+fn value_style(buffer: &Buffer, label: &str, value: &str) -> ratatui::style::Style {
+    let (y, row) = find(buffer, label);
+    let x = crate::ui_text::display_width(&row[..row.rfind(value).unwrap()]) as u16;
+    style_at(buffer, x, y)
+}
+
+/// `left`, then `right` ending at cell `end` (exclusive).
+fn spread_to(left: &str, right: &str, end: usize) -> String {
+    let used = crate::ui_text::display_width(left) + crate::ui_text::display_width(right);
+    format!("{left}{}{right}", " ".repeat(end - used))
+}
+
+/// A row inside the box, as the sheet lays it out: the padding, the lead
+/// (` › ` when focused), the mark column, the label padded to the widest
+/// label and two cells, the description, and the value ending one cell
+/// before the content's edge.
+fn laid_out(focused: bool, mark: &str, label: &str, description: &str, value: &str) -> String {
+    let lead = if focused { " › " } else { "   " };
+    let left = format!(" {lead}{mark}{label:<20}{description}");
+    if value.is_empty() {
+        return left.trim_end().to_string();
+    }
+    spread_to(&left, value, 76)
+}
+
+fn press(sheet: &mut Sheet, code: KeyCode) {
+    sheet.handle_key(KeyEvent::from(code));
+}
+
+/// The box, the title row with its scope and way out, the filter, the
+/// group headings and one rendering per row kind (§9.12).
+#[test]
+fn every_row_kind_draws_its_one_rendering() {
+    let theme = Theme::default();
+    let sheet = every_kind();
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), theme);
+    let text: Vec<String> = rows(&buffer);
+    assert_eq!(text[0], border(WIDTH, '╭', '╮'));
+    assert_eq!(text[text.len() - 1], border(WIDTH, '╰', '╯'));
+    let inner: Vec<String> = text[1..text.len() - 1]
+        .iter()
+        .map(|row| inside(row).trim_end().to_string())
+        .collect();
+    let row = |focused, mark, label, description, value| {
+        laid_out(focused, mark, label, description, value)
+    };
+    let expected = [
+        spread_to(" Server   saved to ~/.lulu/config.yaml", "esc close", 77),
+        String::new(),
+        " filter   type to narrow the list".to_string(),
+        " Transport".to_string(),
+        row(true, "● ", "Stdio", "A local program", ""),
+        row(false, "○ ", "Http", "", ""),
+        " Settings".to_string(),
+        row(false, "  ", "Enabled", "", "on"),
+        row(false, "  ", "Verbose", "", "off"),
+        row(false, "  ", "Timeout", "", "45"),
+        row(false, "  ", "Token", "", "not set"),
+        row(false, "  ", "Tools", "", "12 ▸"),
+        row(false, "  ", "Name", "", "locked"),
+        row(false, "  ", "Reload", "", ""),
+        row(false, "  ", "Delete this server", "", ""),
+        " A server Lulu starts".to_string(),
+        " ↑↓ move  ·  enter use  ·  esc close".to_string(),
+    ];
+    assert_eq!(inner, expected, "{inner:#?}");
+
+    let fg = |text: &str| style_of(&buffer, text).fg;
+    let value = |label: &str, value: &str| value_style(&buffer, label, value);
+    assert_eq!(style_at(&buffer, 0, 0).fg, Some(theme.line), "the border");
+    assert_eq!(style_at(&buffer, 5, 2).bg, Some(theme.surface), "the sheet");
+    assert_eq!(fg("Server"), Some(theme.text));
+    assert!(style_of(&buffer, "Server")
+        .add_modifier
+        .contains(Modifier::BOLD));
+    assert_eq!(fg("saved to"), Some(theme.hint));
+    assert_eq!(fg("Transport"), Some(theme.hint));
+    assert_eq!(fg("●"), Some(theme.accent));
+    assert_eq!(fg("○"), Some(theme.hint));
+    assert_eq!(fg("A local program"), Some(theme.muted));
+    assert_eq!(value("Enabled", "on").fg, Some(theme.ok));
+    assert_eq!(value("Verbose", "off").fg, Some(theme.hint));
+    assert_eq!(value("Timeout", "45").fg, Some(theme.text));
+    assert_eq!(value("Token", "not set").fg, Some(theme.hint));
+    assert_eq!(value("Tools", "12").fg, Some(theme.text));
+    assert_eq!(value("Tools", "▸").fg, Some(theme.hint));
+    let locked = value("Name", "locked");
+    assert_eq!(locked.fg, Some(theme.hint));
+    assert!(locked.add_modifier.contains(Modifier::ITALIC));
+    assert_eq!(fg("Reload"), Some(theme.text));
+    assert_eq!(fg("Delete this server"), Some(theme.err));
+    assert_eq!(fg("A server Lulu starts"), Some(theme.hint));
+
+    // The focused row: `›` in accent, its label bold, `raised` across it.
+    let (y, _) = find(&buffer, "Stdio");
+    assert_eq!(style_at(&buffer, 3, y).fg, Some(theme.accent));
+    assert!(style_of(&buffer, "Stdio")
+        .add_modifier
+        .contains(Modifier::BOLD));
+    for x in 2..WIDTH - 2 {
+        assert_eq!(style_at(&buffer, x, y).bg, Some(theme.raised), "x {x}");
+    }
+    let (y, _) = find(&buffer, "Http");
+    assert_eq!(style_at(&buffer, 10, y).bg, Some(theme.surface));
+    assert!(!style_of(&buffer, "Http")
+        .add_modifier
+        .contains(Modifier::BOLD));
+}
+
+/// Each focused kind shows its own detail line and keys.
+#[test]
+fn the_detail_line_and_the_hint_row_follow_the_focused_row() {
+    let mut sheet = every_kind();
+    sheet.set_focus("timeout");
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
+    let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
+    assert_eq!(
+        inner[inner.len() - 3].trim_end(),
+        " Seconds to wait for the server to start"
+    );
+    assert_eq!(
+        inner[inner.len() - 2].trim_end(),
+        " ↑↓ move  ·  enter edit  ·  esc close"
+    );
+    sheet.set_focus("enabled");
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
+    let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
+    assert_eq!(inner[inner.len() - 3].trim_end(), " A server Lulu starts");
+    assert_eq!(
+        inner[inner.len() - 2].trim_end(),
+        " ↑↓ move  ·  space turn on or off  ·  esc close"
+    );
+}
+
+/// Editing a value: the field follows the label, underlined, with the
+/// cursor after its text; the hint row is the field editor's (§9.12).
+#[test]
+fn editing_a_value_draws_the_field_its_cursor_and_its_keys() {
+    let theme = Theme::default();
+    let mut sheet = every_kind();
+    sheet.set_focus("timeout");
+    press(&mut sheet, KeyCode::Enter);
+    press(&mut sheet, KeyCode::Char('0'));
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    let (y, row) = find(&buffer, "Timeout");
+    assert_eq!(
+        inside(&row).trim_end(),
+        format!("  ›   {:<20}450", "Timeout")
+    );
+    let x = crate::ui_text::display_width(&row[..row.find("450").unwrap()]) as u16;
+    let field = style_at(&buffer, x, y);
+    assert_eq!(buffer[(x, y)].symbol(), "4");
+    assert_eq!(field.fg, Some(theme.text));
+    assert!(field.add_modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(cursor, Some(position(x + 3, y)), "after the text");
+    let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
+    assert_eq!(
+        inner[inner.len() - 2].trim_end(),
+        " enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field"
+    );
+    assert_eq!(
+        inner[1].trim_end(),
+        " Server   saved to ~/.lulu/config.yaml"
+    );
+
+    // `ctrl+u` empties the field; the cursor goes back to its start.
+    sheet.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    let (_, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    assert_eq!(cursor, Some(position(x, y)));
+}
+
+/// A destructive action asks on the detail line: `⊘` and the action in
+/// `warn`, then `enter delete · esc keep` (§9.11, §9.12).
+#[test]
+fn a_destructive_action_asks_on_the_detail_line() {
+    let theme = Theme::default();
+    let mut sheet = every_kind();
+    sheet.set_focus("delete");
+    press(&mut sheet, KeyCode::Enter);
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
+    assert_eq!(inner[inner.len() - 3].trim_end(), " ⊘ Delete this server?");
+    assert_eq!(
+        inner[inner.len() - 2].trim_end(),
+        " enter delete  ·  esc keep"
+    );
+    let question = style_of(&buffer, "⊘");
+    assert_eq!(question.fg, Some(theme.warn));
+    let words = style_of(&buffer, "Delete this server?");
+    assert_eq!(words.fg, Some(theme.warn));
+    assert!(words.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(cursor, None, "no filter or field has the keyboard");
+}
+
+/// Tabs: the active one in accent, bold and underlined, the others muted.
+/// The filter: its placeholder after the cursor, the typed text, and what
+/// the list says when nothing matches.
+#[test]
+fn tabs_and_the_filter() {
+    let theme = Theme::default();
+    let mut sheet = every_kind().with_tabs(&["Model", "Permissions", "Logs"], 1);
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    let (_, tabs) = find(&buffer, "Model");
+    assert_eq!(inside(&tabs).trim_end(), " Model   Permissions   Logs");
+    assert_eq!(style_of(&buffer, "Model").fg, Some(theme.muted));
+    let active = style_of(&buffer, "Permissions");
+    assert_eq!(active.fg, Some(theme.accent));
+    assert!(active
+        .add_modifier
+        .contains(Modifier::BOLD | Modifier::UNDERLINED));
+    assert!(!style_of(&buffer, "Model")
+        .add_modifier
+        .contains(Modifier::UNDERLINED));
+    let (y, _) = find(&buffer, "filter");
+    assert_eq!(
+        cursor,
+        Some(position(10, y)),
+        "the cell before the placeholder"
+    );
+    assert!(find(&buffer, "↑↓ move")
+        .1
+        .contains("↑↓ move  ·  ←→ section  ·  enter use"));
+
+    for ch in "tok".chars() {
+        press(&mut sheet, KeyCode::Char(ch));
+    }
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    let (y, filter) = find(&buffer, "filter");
+    assert_eq!(inside(&filter).trim_end(), " filter  tok");
+    assert_eq!(style_of(&buffer, "tok").fg, Some(theme.text));
+    assert_eq!(cursor, Some(position(13, y)));
+    let text = rows(&buffer).join("\n");
+    assert!(
+        text.contains("  ›   Token") && !text.contains("Stdio"),
+        "{text}"
+    );
+
+    press(&mut sheet, KeyCode::Char('z'));
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), theme);
+    let (_, empty) = find(&buffer, "nothing");
+    assert_eq!(inside(&empty).trim_end(), "    nothing matches the filter");
+    let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
+    assert_eq!(
+        inner[inner.len() - 2].trim_end(),
+        " ←→ section  ·  esc close"
+    );
+}
+
+/// A list longer than the sheet scrolls, and the focused row stays on
+/// screen as it moves to the end and back.
+#[test]
+fn a_long_list_scrolls_with_the_focused_row_on_screen() {
+    let rows_in = (1..=30)
+        .map(|at| Row::choice(&at.to_string(), &format!("Option {at}"), at == 1))
+        .collect();
+    let mut sheet = Sheet::new("Many", Scope::Session, rows_in);
+    let height = sheet.height();
+    assert_eq!(height, 2 + 2 + 1 + 12 + 2, "at most twelve list rows");
+    let focused = |sheet: &Sheet| {
+        let (buffer, _) = draw_sheet(sheet, height, Theme::default());
+        find(&buffer, "›").1
+    };
+    for at in 1..=30 {
+        assert!(focused(&sheet).contains(&format!("Option {at} ")), "{at}");
+        press(&mut sheet, KeyCode::Down);
+    }
+    for at in (1..=30).rev() {
+        assert!(focused(&sheet).contains(&format!("Option {at} ")), "{at}");
+        press(&mut sheet, KeyCode::Up);
+    }
+    // Squeezed below its height, it still keeps the focus and its keys;
+    // with one row inside, only the keys.
+    sheet.set_focus("20");
+    let (buffer, _) = draw_sheet(&sheet, 3, Theme::default());
+    assert!(inside(&row_at(&buffer, 1)).starts_with(" ↑↓ move"));
+    for height in 4..=8 {
+        let (buffer, _) = draw_sheet(&sheet, height, Theme::default());
+        let text = rows(&buffer);
+        assert!(
+            text.iter().any(|row| row.contains("Option 20 ")),
+            "{height}: {text:#?}"
+        );
+        assert!(
+            text[text.len() - 2].contains("esc close"),
+            "{height}: {text:#?}"
+        );
+    }
+    for height in 0..3 {
+        draw_sheet(&sheet, height, Theme::default());
+    }
+}
+
+/// However narrow the terminal, a sheet draws without a panic: with filter
+/// text, mid-edit and mid-question, and in the live area with a sheet open;
+/// the cursor stays inside the box.
+#[test]
+fn a_narrow_sheet_draws_without_a_panic() {
+    let mut filtered = every_kind();
+    press(&mut filtered, KeyCode::Char('t'));
+    let mut editing = every_kind();
+    editing.set_focus("timeout");
+    press(&mut editing, KeyCode::Enter);
+    press(&mut editing, KeyCode::Char('0'));
+    let mut asking = every_kind();
+    asking.set_focus("delete");
+    press(&mut asking, KeyCode::Enter);
+    for sheet in [&filtered, &editing, &asking] {
+        for width in 0..=12 {
+            for height in 0..=sheet.height() {
+                let (_, cursor) = draw_sheet_at(sheet, width, height, Theme::default());
+                if let Some(cursor) = cursor {
+                    assert!(cursor.x < width && cursor.y < height, "{width}x{height}");
+                }
+            }
+        }
+    }
+    use crate::panels::sheet::SheetOwner;
+    for width in 1..=12 {
+        let mut app = status_app();
+        let mut permissions =
+            super::super::PermissionsSheet::new(capability_permission::Mode::Default);
+        press(permissions.sheet_mut(), KeyCode::Char('d'));
+        app.panel = super::super::ActivePanel::Permissions(permissions);
+        live_area(&mut app, width);
+    }
+}
+
+/// The four settings sheets on the sheet: their titles, their scope, and
+/// `ctrl+s` on the title row where the change is session-only.
+#[test]
+fn the_settings_sheets_state_their_scope() {
+    use crate::panels::sheet::SheetOwner;
+    let cfg = Config::default();
+    let sheets: [(&dyn Fn() -> String, &str); 4] = [
+        (
+            &|| {
+                draw_title(
+                    super::super::PermissionsSheet::new(capability_permission::Mode::Default)
+                        .sheet(),
+                )
+            },
+            " Permissions   applies to this session",
+        ),
+        (
+            &|| draw_title(super::super::EffortSheet::new(&["off", "low"], "low").sheet()),
+            " Effort   applies to this session",
+        ),
+        (
+            &|| draw_title(super::super::ProfileSheet::new(agent::config::Profile::Agents).sheet()),
+            " Profile   applies to this session",
+        ),
+        (
+            &|| draw_title(LogsSheet::new(&cfg).sheet()),
+            " Logs   saved to ~/.lulu/config.yaml",
+        ),
+    ];
+    for (title, starts) in sheets {
+        let title = title();
+        assert!(title.starts_with(starts), "{title}");
+        let way = if starts.contains("session") {
+            "ctrl+s save as default "
+        } else {
+            "esc close "
+        };
+        assert!(title.ends_with(way), "{title}");
+    }
+}
+
+/// A title row with no room for `ctrl+s` leaves it to the hint row, so the
+/// key is always on screen.
+#[test]
+fn ctrl_s_moves_to_the_hint_row_when_the_title_row_has_no_room() {
+    let choices = vec![Row::choice("a", "A", true), Row::choice("b", "B", false)];
+    let sheet = Sheet::new(
+        "A much longer title for this one sheet",
+        Scope::Session,
+        choices,
+    )
+    .saving_default();
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
+    let inner: Vec<String> = rows(&buffer)
+        .iter()
+        .map(|row| inside(row).trim_end().to_string())
+        .collect();
+    assert_eq!(
+        inner[1],
+        " A much longer title for this one sheet   applies to this session"
+    );
+    assert_eq!(
+        inner[inner.len() - 2],
+        " ↑↓ move  ·  enter use  ·  ctrl+s save as default  ·  esc close"
+    );
+}
+
+fn draw_title(sheet: &Sheet) -> String {
+    let (buffer, _) = draw_sheet(sheet, sheet.height(), Theme::default());
+    inside(&row_at(&buffer, 1))
+}
+
+/// In the live area the sheet sits under the input with the status line
+/// below it, and the terminal's cursor is in its filter, not the input.
+#[test]
+fn an_open_sheet_holds_the_cursor_in_its_filter() {
+    let mut app = status_app();
+    app.panel = super::super::ActivePanel::Permissions(super::super::PermissionsSheet::new(
+        capability_permission::Mode::Default,
+    ));
+    let (buffer, cursor) = live_area(&mut app, WIDTH);
+    let (y, _) = find(&buffer, "filter");
+    assert_eq!(cursor, Some(position(10, y)));
+    let text = rows(&buffer);
+    let top = text
+        .iter()
+        .position(|row| row.contains("Permissions"))
+        .unwrap()
+        - 1;
+    assert_eq!(text[top], border(WIDTH, '╭', '╮'));
+    assert!(
+        text[top - 1].starts_with('╰'),
+        "the input box above: {text:#?}"
+    );
+    assert!(last_row(&buffer).starts_with("  ● default"), "{text:#?}");
+}

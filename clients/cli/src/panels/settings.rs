@@ -1,0 +1,272 @@
+//! The choose-one settings on the [`Sheet`] (§9.12): the permission mode,
+//! the reasoning effort, the profile and the logs. Each builds its rows and
+//! answers the sheet's events; the sheet draws them and takes the keys.
+//!
+//! The mode, effort and profile apply to the session (`enter`), and
+//! `ctrl+s` also saves the focused one as the default. The App applies
+//! either through the one path that asks the agent, as the typed command
+//! does; a sheet never touches that state itself. The logs are saved to the
+//! config at once and applied live.
+
+use std::sync::Arc;
+
+use agent::config::{Config, Profile};
+use capability_permission::Mode;
+
+use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
+use super::PanelAction;
+use crate::config_writer::ConfigWriter;
+
+/// The one-line blurb for a mode (presentation copy only: spelling and order
+/// stay owned by the enum). An exhaustive match, so a new mode without a
+/// blurb is a compile error rather than a row that never renders.
+fn mode_blurb(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Default => "Confirm every file write/edit and shell command before it runs.",
+        Mode::Auto => "A model screens each write/shell call: routine runs, risky asks.",
+        Mode::Bypass => "Skip all permission checks. Exercise caution.",
+    }
+}
+
+/// `/permissions`: the session's permission mode.
+#[derive(Debug)]
+pub(crate) struct PermissionsSheet {
+    sheet: Sheet,
+}
+
+impl PermissionsSheet {
+    pub(crate) fn new(current: Mode) -> Self {
+        let rows = Mode::ALL
+            .iter()
+            .map(|mode| {
+                Row::choice(mode.as_str(), mode.as_str(), *mode == current)
+                    .describe(mode_blurb(*mode))
+            })
+            .collect();
+        Self {
+            sheet: Sheet::new("Permissions", Scope::Session, rows)
+                .saving_default()
+                .with_note("shift+tab in the input cycles the mode"),
+        }
+    }
+}
+
+impl SheetOwner for PermissionsSheet {
+    fn sheet(&self) -> &Sheet {
+        &self.sheet
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        &mut self.sheet
+    }
+
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        _cfg: &mut Arc<Config>,
+        _global_cfg: &mut Arc<Config>,
+        _writer: &ConfigWriter,
+    ) -> PanelAction {
+        let (id, save) = match event {
+            SheetEvent::Choose(id) => (id, false),
+            SheetEvent::SaveDefault(id) => (id, true),
+            SheetEvent::Close => return PanelAction::Close,
+            _ => return PanelAction::None,
+        };
+        Mode::parse(&id).map_or(PanelAction::None, |mode| PanelAction::SetPermissionMode {
+            mode,
+            save,
+        })
+    }
+}
+
+/// `/thinking`: the session's reasoning effort for the active model's
+/// provider. The levels are that provider's own (plus the universal `off`),
+/// so the sheet shows only levels valid for the current model.
+#[derive(Debug)]
+pub(crate) struct EffortSheet {
+    sheet: Sheet,
+}
+
+impl EffortSheet {
+    pub(crate) fn new(levels: &[&'static str], current: &str) -> Self {
+        let rows = levels
+            .iter()
+            .map(|level| Row::choice(level, level, *level == current))
+            .collect();
+        Self {
+            sheet: Sheet::new("Effort", Scope::Session, rows)
+                .saving_default()
+                .with_note(
+                    "How much the model reasons before it answers; the levels are its provider's.",
+                ),
+        }
+    }
+}
+
+impl SheetOwner for EffortSheet {
+    fn sheet(&self) -> &Sheet {
+        &self.sheet
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        &mut self.sheet
+    }
+
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        _cfg: &mut Arc<Config>,
+        _global_cfg: &mut Arc<Config>,
+        _writer: &ConfigWriter,
+    ) -> PanelAction {
+        match event {
+            SheetEvent::Choose(level) => PanelAction::SetThinking { level, save: false },
+            SheetEvent::SaveDefault(level) => PanelAction::SetThinking { level, save: true },
+            SheetEvent::Close => PanelAction::Close,
+            _ => PanelAction::None,
+        }
+    }
+}
+
+/// `/profile`: the session's agent convention profile.
+#[derive(Debug)]
+pub(crate) struct ProfileSheet {
+    sheet: Sheet,
+}
+
+impl ProfileSheet {
+    pub(crate) fn new(active: Profile) -> Self {
+        let rows = Profile::ALL
+            .iter()
+            .map(|profile| {
+                Row::choice(profile.as_str(), profile.as_str(), *profile == active)
+                    .describe(profile.description())
+                    .detail(&format!(
+                        "Reads {} and the skills in {}",
+                        profile.instruction_files().join(", "),
+                        profile.skill_roots().join(", ")
+                    ))
+            })
+            .collect();
+        Self {
+            sheet: Sheet::new("Profile", Scope::Session, rows).saving_default(),
+        }
+    }
+}
+
+impl SheetOwner for ProfileSheet {
+    fn sheet(&self) -> &Sheet {
+        &self.sheet
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        &mut self.sheet
+    }
+
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        _cfg: &mut Arc<Config>,
+        _global_cfg: &mut Arc<Config>,
+        _writer: &ConfigWriter,
+    ) -> PanelAction {
+        let (id, save) = match event {
+            SheetEvent::Choose(id) => (id, false),
+            SheetEvent::SaveDefault(id) => (id, true),
+            SheetEvent::Close => return PanelAction::Close,
+            _ => return PanelAction::None,
+        };
+        Profile::parse(&id).map_or(PanelAction::None, |profile| PanelAction::SetProfile {
+            profile,
+            save,
+        })
+    }
+}
+
+/// Tracing levels offered, least to most verbose.
+const LEVELS: &[(&str, &str)] = &[
+    ("off", "No logging."),
+    ("error", "Errors only."),
+    ("warn", "Warnings and errors."),
+    ("info", "Normal operational detail. Default."),
+    ("debug", "Verbose: span open/close, internals."),
+    ("trace", "Everything. Very noisy."),
+];
+
+/// The logging switch's row id.
+const LOGGING: &str = "logging";
+
+/// `/logger`: the daily-rotating file logger. Changes are saved to the
+/// global config and applied live through `agent::telemetry::apply_logger`,
+/// no restart needed.
+#[derive(Debug)]
+pub(crate) struct LogsSheet {
+    sheet: Sheet,
+}
+
+impl LogsSheet {
+    pub(crate) fn new(cfg: &Config) -> Self {
+        let mut sheet = Sheet::new("Logs", Scope::Saved, Self::rows(cfg))
+            .with_note("Changes apply at once, with no restart.");
+        // Open on the switch, not on the chosen level.
+        sheet.set_focus(LOGGING);
+        Self { sheet }
+    }
+
+    fn rows(cfg: &Config) -> Vec<Row> {
+        let level = cfg.logger.level();
+        std::iter::once(
+            Row::toggle(LOGGING, "Logging", cfg.logger.enabled())
+                .describe("Daily log files in ~/.lulu/logs"),
+        )
+        .chain(LEVELS.iter().map(|(name, description)| {
+            Row::choice(name, name, *name == level)
+                .describe(description)
+                .in_group("Level")
+        }))
+        .collect()
+    }
+}
+
+impl SheetOwner for LogsSheet {
+    fn sheet(&self) -> &Sheet {
+        &self.sheet
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        &mut self.sheet
+    }
+
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let change: Box<dyn Fn(&mut Config)> = match event {
+            SheetEvent::Toggle(id) if id == LOGGING => {
+                Box::new(|c: &mut Config| c.logger.enabled = Some(!c.logger.enabled()))
+            }
+            SheetEvent::Choose(level) => {
+                Box::new(move |c: &mut Config| c.logger.level = Some(level.clone()))
+            }
+            SheetEvent::Close => return PanelAction::Close,
+            _ => return PanelAction::None,
+        };
+        super::apply_config_change_with(
+            cfg,
+            global_cfg,
+            writer,
+            change,
+            // Swap the file layer so the change takes effect at once.
+            |c| agent::telemetry::apply_logger(&c.logger),
+        );
+        self.sheet.set_rows(Self::rows(cfg));
+        PanelAction::None
+    }
+}
+
+#[cfg(test)]
+mod tests;

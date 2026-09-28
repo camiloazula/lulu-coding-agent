@@ -9,7 +9,7 @@ use ratatui::{
 
 use crate::runtime::terminal::Frame;
 
-use crate::keymap::{Action, Binding, Key, Keymap};
+use crate::keymap::{Action, Binding, Key};
 use crate::theme::theme;
 
 /// Left inset for panel content that does not carry a selection-arrow slot:
@@ -29,7 +29,7 @@ pub(crate) fn inset_panel_content(area: Rect) -> Rect {
 }
 
 /// Move through a panel's rows. Panels keep `home` / `end` until they move
-/// onto the sheet (roadmap PR 6), so their hint row shows them.
+/// onto the sheet (roadmap PRs 7 and 8), so their hint row shows them.
 pub(crate) const MOVE: Binding =
     Binding::new(&[Key::UP, Key::DOWN, Key::HOME, Key::END], Action::Move);
 /// Close a panel: `esc`, and `←` in panels without sections.
@@ -40,18 +40,6 @@ pub(crate) const CLOSE_ESC: Binding = Binding::new(&[Key::ESC], Action::Close);
 pub(crate) const BACK: Binding = Binding::new(&[Key::ESC, Key::LEFT], Action::Back);
 /// `enter` and `space` both use the focused row in today's panels.
 pub(crate) const USE_ROW: &[Key] = &[Key::ENTER, Key::SPACE];
-
-/// The choose-one panels (permissions, effort, profile): use the focused
-/// option for this session, or `s` to also save it as the default (the
-/// sheet's `ctrl+s` replaces `s` in roadmap PR 6).
-pub(crate) fn choose_one_keymap() -> Keymap {
-    Keymap::sheet(vec![
-        MOVE,
-        Binding::new(USE_ROW, Action::UseForSession),
-        Binding::new(const { &[Key::char('s')] }, Action::SaveDefault),
-        CLOSE,
-    ])
-}
 
 /// Layout helper: split the panel area into `[body, hints]` without adding a
 /// horizontal gutter. Selection arrows occupy the first panel column and each

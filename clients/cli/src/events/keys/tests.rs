@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::panels::{ActivePanel, HelpCommand, HelpPanel, McpPanel, ProfilePanel};
+use crate::panels::{ActivePanel, HelpCommand, HelpPanel, McpPanel, ProfileSheet};
 
 fn help_panel() -> ActivePanel {
     ActivePanel::Help(HelpPanel::new(vec![HelpCommand {
@@ -69,7 +69,7 @@ fn pending_rebuild_blocks_panel_mutation_before_handler_runs() {
         None,
         vec![],
     );
-    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
     app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
         .unwrap();
 

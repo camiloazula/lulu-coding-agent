@@ -9,8 +9,8 @@ use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
 use super::PanelChrome;
 use crate::panels::{
-    BrowserPanel, CapabilitiesPanel, CapabilitySettingsPanel, LoggerPanel, McpPanel, ModelPanel,
-    PanelAction, SkillsPanel, TelemetryPanel,
+    BrowserPanel, CapabilitiesPanel, CapabilitySettingsPanel, McpPanel, ModelPanel, PanelAction,
+    SkillsPanel, TelemetryPanel,
 };
 
 impl PanelChrome for BrowserPanel {
@@ -170,30 +170,6 @@ impl PanelChrome for SkillsPanel {
         writer: &ConfigWriter,
     ) -> PanelAction {
         SkillsPanel::handle_key(self, key, cfg, global_cfg, writer)
-    }
-}
-
-impl PanelChrome for LoggerPanel {
-    fn height(&self) -> u16 {
-        9
-    }
-
-    fn keymap(&self) -> Keymap {
-        LoggerPanel::keymap(self)
-    }
-
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
-        LoggerPanel::render(self, frame, area, cfg);
-    }
-
-    fn handle_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        LoggerPanel::handle_key(self, key, cfg, global_cfg, writer)
     }
 }
 
