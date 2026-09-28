@@ -58,12 +58,14 @@ pub(crate) use edit::{
 #[cfg(test)]
 use edit::{edit_field_view, EDIT_PREFIX_W};
 #[cfg(test)]
-use layout::{hint_line, PANEL_CONTENT_GUTTER};
+use layout::PANEL_CONTENT_GUTTER;
 pub(crate) use layout::{
-    inset_panel_content, prefix_span, render_hints, render_panel_lines, render_table_list,
-    scroll_offset, split_panel,
+    choose_one_keymap, BACK, CLOSE, CLOSE_ESC, MOVE, SELECTION_GUTTER, SELECTION_MARK, USE_ROW,
 };
-pub(crate) use layout::{SELECTION_GUTTER, SELECTION_MARK};
+pub(crate) use layout::{
+    inset_panel_content, prefix_span, render_panel_lines, render_table_list, scroll_offset,
+    split_panel,
+};
 pub(crate) use navigation::{handle_arrow_navigation, handle_arrow_navigation_skip};
 
 mod active;

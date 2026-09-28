@@ -1,8 +1,13 @@
 //! Keyboard event handler — owns all key-to-action translation.
+//!
+//! Every key is resolved through the [`Keymap`] of the context that has the
+//! keyboard ([`keymap`]), the same value the hint rows are drawn from, and
+//! `esc` walks the esc ladder ([`escape_step`], design spec §6.2).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::app::App;
+use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, CommandResultTone, PanelAction};
 use crate::slash::cmd_matches;
 
@@ -45,13 +50,85 @@ pub(crate) enum KeyAction {
     },
 }
 
+/// What `esc` does now: the first step of the esc ladder (spec §6.2) that
+/// applies, and nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Escape {
+    /// Steps 1 and 2 in a sheet: it cancels the field being edited, or goes
+    /// back one level (a sub-screen to its list, the list closed).
+    Sheet,
+    /// Step 2: close the file picker.
+    FilePicker,
+    /// Step 2: close the slash-command list.
+    Commands,
+    /// Step 3: answer the open question with its safe choice.
+    Deny,
+    /// Step 4: stop the running turn. The typed text stays.
+    Stop,
+    /// Step 5: nothing. `esc` never clears the input (`ctrl+u` does).
+    Nothing,
+}
+
+pub(crate) fn escape_step(app: &App) -> Escape {
+    if app.panel.is_open() {
+        Escape::Sheet
+    } else if !app.composer.fp_entries.is_empty() {
+        Escape::FilePicker
+    } else if commands_open(app) {
+        Escape::Commands
+    } else if app.turn.approval_prompt.is_some() {
+        Escape::Deny
+    } else if app.turn.is_streaming {
+        Escape::Stop
+    } else {
+        Escape::Nothing
+    }
+}
+
+fn commands_open(app: &App) -> bool {
+    !cmd_matches(app).is_empty()
+}
+
+/// The keymap of the context that has the keyboard: a question first (it
+/// holds the turn), then an open sheet, the file picker, and the input.
+pub(crate) fn keymap(app: &App) -> Keymap {
+    if app.turn.approval_prompt.is_some() {
+        let esc = match escape_step(app) {
+            Escape::Sheet => app
+                .panel
+                .keymap()
+                .resolve(KeyEvent::from(KeyCode::Esc))
+                .unwrap_or(Action::Close),
+            Escape::FilePicker | Escape::Commands => Action::Close,
+            Escape::Deny | Escape::Stop | Escape::Nothing => Action::Deny,
+        };
+        return Keymap::question(esc);
+    }
+    if app.panel.is_open() {
+        return app.panel.keymap();
+    }
+    if !app.composer.fp_entries.is_empty() {
+        return Keymap::file_picker();
+    }
+    Keymap::input(InputState {
+        running: app.turn.is_streaming,
+        empty: app.composer.input_buf.is_empty() && app.composer.attachments.is_empty(),
+        commands_open: commands_open(app),
+        history: !app.composer.input_history.is_empty(),
+    })
+}
+
 pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // Any key other than Ctrl+C disarms a pending double-Ctrl+C quit — the
     // second press must be consecutive, not merely within the time window.
-    if !(key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)) {
+    if !Key::ctrl('c').matches(key) {
         app.turn.ctrl_c_armed_at = None;
     }
     let action = handle_key_inner(app, key);
+    // A list `esc` closed stays closed only while the text it closed at does.
+    if !app.lists_closed() {
+        app.composer.closed_for = None;
+    }
     // Re-evaluate the file picker after every key — input may have been
     // mutated (chars typed, backspace, history nav, etc.) and we want the
     // picker entries to track the cursor in real time. Cheap: the index is
@@ -61,6 +138,86 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // message (or queue several) without waiting.
     app.refresh_file_picker();
     action
+}
+
+fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
+    let keymap = keymap(app);
+    if Key::ESC.matches(key) {
+        return escape(app);
+    }
+    let Some(action) = keymap.resolve(key) else {
+        if keymap.is_typing(key) {
+            return match keymap.context() {
+                Context::Sheet => route_panel_key(app, key),
+                _ => type_into_input(app, key),
+            };
+        }
+        return KeyAction::None;
+    };
+    match action {
+        Action::Quit => KeyAction::Quit,
+        Action::Allow | Action::Deny => answer_question(app, action == Action::Allow),
+        // In a sheet `ctrl+c` backs out, like `esc`.
+        Action::Interrupt if keymap.context() == Context::Sheet => escape(app),
+        Action::Interrupt => interrupt(app),
+        Action::ClearScreen => {
+            app.composer.input_buf.clear();
+            app.composer.cursor_pos = 0;
+            app.composer.palette_idx = 0;
+            app.composer.fp_entries.clear();
+            app.composer.fp_at_char = None;
+            KeyAction::ClearScreen
+        }
+        Action::Reasoning => KeyAction::ToggleThinking,
+        _ if keymap.context() == Context::Sheet => route_panel_key(app, key),
+        _ if keymap.context() == Context::FilePicker => pick_file(app, action, key),
+        _ => input_action(app, action, key),
+    }
+}
+
+/// `esc`: the first step of the ladder that applies.
+fn escape(app: &mut App) -> KeyAction {
+    match escape_step(app) {
+        Escape::Sheet => route_panel_key(app, KeyEvent::from(KeyCode::Esc)),
+        Escape::FilePicker | Escape::Commands => {
+            app.close_lists();
+            KeyAction::None
+        }
+        Escape::Deny => answer_question(app, false),
+        Escape::Stop => KeyAction::Cancel,
+        Escape::Nothing => KeyAction::None,
+    }
+}
+
+fn answer_question(app: &mut App, allow: bool) -> KeyAction {
+    match app.turn.approval_prompt.take() {
+        Some(prompt) => KeyAction::RespondApproval {
+            approval_id: prompt.approval_id,
+            allow,
+        },
+        None => KeyAction::None,
+    }
+}
+
+/// `ctrl+c`: stop the running turn; on an idle, empty input, a second press
+/// within the window quits.
+fn interrupt(app: &mut App) -> KeyAction {
+    if app.turn.is_streaming {
+        app.turn.ctrl_c_armed_at = None;
+        return KeyAction::Cancel;
+    }
+    if !app.composer.input_buf.is_empty() || !app.composer.attachments.is_empty() {
+        return KeyAction::None;
+    }
+    if app
+        .turn
+        .ctrl_c_armed_at
+        .is_some_and(|time| time.elapsed() <= crate::app::CTRL_C_QUIT_WINDOW)
+    {
+        return KeyAction::Quit;
+    }
+    app.turn.ctrl_c_armed_at = Some(std::time::Instant::now());
+    KeyAction::None
 }
 
 /// Route a key to the open panel and translate its [`PanelAction`] reply into
@@ -154,221 +311,88 @@ fn config_mutating_panel(panel: &ActivePanel) -> bool {
     )
 }
 
-fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
-    if let Some(action) = route_modal_key(app, key) {
-        return action;
-    }
-    if let Some(action) = route_global_key(app, key) {
-        return action;
-    }
-    if let Some(action) = route_file_picker_key(app, key) {
-        return action;
-    }
-    let (palette_active, palette_action) = route_palette_key(app, key);
-    if let Some(action) = palette_action {
-        return action;
-    }
-    if let Some(action) = route_history_key(app, key, palette_active) {
-        return action;
-    }
-    route_composer_key(app, key)
-}
-
-/// Approval and panel state own the keyboard before any global/composer route.
-fn route_modal_key(app: &mut App, key: KeyEvent) -> Option<KeyAction> {
-    if key.code == KeyCode::Char('q') && key.modifiers.contains(KeyModifiers::CONTROL) {
-        return Some(KeyAction::Quit);
-    }
-
-    if let Some(prompt) = &app.turn.approval_prompt {
-        let approval_id = prompt.approval_id;
-        let allow = match key.code {
-            KeyCode::Char('y' | 'Y') | KeyCode::Enter => Some(true),
-            KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(false),
-            _ => None,
-        };
-        if let Some(allow) = allow {
-            app.turn.approval_prompt = None;
-            return Some(KeyAction::RespondApproval { approval_id, allow });
-        }
-        return Some(KeyAction::None);
-    }
-
-    if app.panel.is_open() {
-        let key = if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
-        {
-            KeyEvent::from(KeyCode::Esc)
-        } else {
-            key
-        };
-        return Some(route_panel_key(app, key));
-    }
-    None
-}
-
-/// Process global bindings after modal ownership and before picker/composer input.
-fn route_global_key(app: &mut App, key: KeyEvent) -> Option<KeyAction> {
-    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-        if app.turn.is_streaming {
-            app.turn.ctrl_c_armed_at = None;
-            return Some(KeyAction::Cancel);
-        }
-        if app
-            .turn
-            .ctrl_c_armed_at
-            .is_some_and(|time| time.elapsed() <= crate::app::CTRL_C_QUIT_WINDOW)
-        {
-            return Some(KeyAction::Quit);
-        }
-        app.turn.ctrl_c_armed_at = Some(std::time::Instant::now());
-        return Some(KeyAction::None);
-    }
-
-    if key.code == KeyCode::Esc {
-        if app.turn.is_streaming {
-            return Some(KeyAction::Cancel);
-        }
-        app.composer.input_buf.clear();
-        app.composer.attachments.clear();
-        app.composer.cursor_pos = 0;
-        app.composer.palette_idx = 0;
-        app.composer.history_idx = -1;
-        return Some(KeyAction::None);
-    }
-    if key.code == KeyCode::BackTab {
-        return Some(KeyAction::CyclePermissions);
-    }
-    if key.code == KeyCode::Char('r') && key.modifiers.contains(KeyModifiers::CONTROL) {
-        return Some(KeyAction::ToggleThinking);
-    }
-
-    let clear_screen =
-        key.code == KeyCode::Char('l') && key.modifiers.contains(KeyModifiers::CONTROL);
-    let clear_screen = clear_screen
-        || (key.code == KeyCode::Char('k')
-            && (key.modifiers.contains(KeyModifiers::SUPER)
-                || key.modifiers.contains(KeyModifiers::META)));
-    if clear_screen {
-        app.composer.input_buf.clear();
-        app.composer.cursor_pos = 0;
-        app.composer.palette_idx = 0;
-        app.composer.fp_entries.clear();
-        app.composer.fp_at_char = None;
-        return Some(KeyAction::ClearScreen);
-    }
-    None
-}
-
-fn route_file_picker_key(app: &mut App, key: KeyEvent) -> Option<KeyAction> {
-    if app.composer.fp_entries.is_empty() {
-        return None;
-    }
-    let entry_count = app.composer.fp_entries.len();
-    match key.code {
-        KeyCode::Up => {
+/// The file picker's keys (§9.14); typing is handled with the input's.
+fn pick_file(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
+    match action {
+        Action::Move if key.code == KeyCode::Up => {
             app.composer.fp_idx = app.composer.fp_idx.saturating_sub(1);
-            Some(KeyAction::None)
         }
-        KeyCode::Down => {
-            if app.composer.fp_idx + 1 < entry_count {
-                app.composer.fp_idx += 1;
-            }
-            Some(KeyAction::None)
+        Action::Move => {
+            let last = app.composer.fp_entries.len().saturating_sub(1);
+            app.composer.fp_idx = (app.composer.fp_idx + 1).min(last);
         }
-        KeyCode::Tab | KeyCode::Enter => {
+        Action::Insert | Action::InsertAndType => {
             if let Some(entry) = app.composer.fp_entries.get(app.composer.fp_idx).cloned() {
-                app.complete_at_mention(&entry, key.code == KeyCode::Enter);
+                app.complete_at_mention(&entry, action == Action::InsertAndType);
             }
-            Some(KeyAction::None)
         }
-        _ => None,
+        _ => {}
     }
+    KeyAction::None
 }
 
-/// Returns whether the palette is open plus an action when it consumes the key.
-fn route_palette_key(app: &mut App, key: KeyEvent) -> (bool, Option<KeyAction>) {
-    let matches = cmd_matches(app);
-    if matches.is_empty() {
-        return (false, None);
-    }
-
-    let max_idx = matches.len() as i32 - 1;
-    let action = match key.code {
-        KeyCode::Up => {
-            app.composer.palette_idx = (app.composer.palette_idx - 1).max(0);
-            Some(KeyAction::None)
-        }
-        KeyCode::Down => {
-            app.composer.palette_idx = (app.composer.palette_idx + 1).min(max_idx);
-            Some(KeyAction::None)
-        }
-        KeyCode::Tab => {
-            let idx = app.composer.palette_idx as usize;
-            if let Some(command) = matches.get(idx) {
-                app.composer.input_buf = format!("/{} ", command.name);
-                app.composer.cursor_pos = app.composer.input_buf.chars().count();
-                app.composer.palette_idx = 0;
-            }
-            Some(KeyAction::None)
-        }
-        KeyCode::Enter => select_palette_command(app, &matches),
-        KeyCode::Right if app.composer.cursor_pos == app.composer.input_buf.chars().count() => {
-            select_palette_command(app, &matches)
-        }
-        _ => None,
-    };
-    (true, action)
-}
-
-fn select_palette_command(app: &mut App, matches: &[crate::slash::Cmd]) -> Option<KeyAction> {
-    let command = matches.get(app.composer.palette_idx as usize)?;
-    let text = format!("/{}", command.name);
-    app.composer.input_buf.clear();
-    app.composer.cursor_pos = 0;
-    app.composer.palette_idx = 0;
-    Some(KeyAction::Submit(text))
-}
-
-fn route_history_key(app: &mut App, key: KeyEvent, palette_active: bool) -> Option<KeyAction> {
-    if palette_active {
-        return None;
-    }
-    match key.code {
-        KeyCode::Up => {
-            app.history_up();
-            Some(KeyAction::None)
-        }
-        KeyCode::Down => {
-            app.history_down();
-            Some(KeyAction::None)
-        }
-        _ => None,
-    }
-}
-
-fn route_composer_key(app: &mut App, key: KeyEvent) -> KeyAction {
-    match key.code {
-        KeyCode::Left => app.move_left(),
-        KeyCode::Right => app.move_right(),
-        KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.composer.cursor_pos = 0;
-        }
-        KeyCode::Char('e') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.composer.cursor_pos = app.composer.input_buf.chars().count();
-        }
-        KeyCode::Backspace => app.delete_before(),
-        KeyCode::Delete => app.delete_after(),
-        KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => app.insert_char('\n'),
-        KeyCode::Enter => {
+/// The input's keys, with the slash-command list open or not.
+fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
+    let up = key.code == KeyCode::Up;
+    match action {
+        Action::Send | Action::Queue => {
             let text = app.take_input();
             if !text.trim().is_empty() {
                 return KeyAction::Submit(text);
             }
         }
-        KeyCode::Char(character)
-            if !key.modifiers.contains(KeyModifiers::CONTROL)
-                && !key.modifiers.contains(KeyModifiers::ALT) =>
-        {
+        Action::NewLine => app.insert_char('\n'),
+        Action::History if up => app.history_up(),
+        Action::History => app.history_down(),
+        Action::Commands => app.insert_char('/'),
+        Action::Files => app.insert_char('@'),
+        Action::Shell => app.insert_char('!'),
+        Action::Keys => return KeyAction::Submit("/help".to_string()),
+        Action::CycleMode => return KeyAction::CyclePermissions,
+        Action::ClearInput => app.clear_input(),
+        Action::Move => {
+            let last = cmd_matches(app).len().saturating_sub(1) as i32;
+            let step = if up { -1 } else { 1 };
+            app.composer.palette_idx = (app.composer.palette_idx + step).clamp(0, last);
+        }
+        Action::Complete => {
+            let matches = cmd_matches(app);
+            if let Some(command) = matches.get(app.composer.palette_idx as usize) {
+                app.composer.input_buf = format!("/{} ", command.name);
+                app.composer.cursor_pos = app.composer.input_buf.chars().count();
+                app.composer.palette_idx = 0;
+            }
+        }
+        Action::RunCommand => return run_command(app),
+        _ => {}
+    }
+    KeyAction::None
+}
+
+fn run_command(app: &mut App) -> KeyAction {
+    let matches = cmd_matches(app);
+    let Some(command) = matches.get(app.composer.palette_idx as usize) else {
+        return KeyAction::None;
+    };
+    let text = format!("/{}", command.name);
+    app.composer.input_buf.clear();
+    app.composer.cursor_pos = 0;
+    app.composer.palette_idx = 0;
+    KeyAction::Submit(text)
+}
+
+/// Typing into the input box: characters, deletion and caret moves.
+fn type_into_input(app: &mut App, key: KeyEvent) -> KeyAction {
+    match key.code {
+        KeyCode::Left => app.move_left(),
+        KeyCode::Right => app.move_right(),
+        KeyCode::Char('a') if Key::ctrl('a').matches(key) => app.composer.cursor_pos = 0,
+        KeyCode::Char('e') if Key::ctrl('e').matches(key) => {
+            app.composer.cursor_pos = app.composer.input_buf.chars().count();
+        }
+        KeyCode::Backspace => app.delete_before(),
+        KeyCode::Delete => app.delete_after(),
+        KeyCode::Char(character) => {
             app.insert_char(character);
             app.composer.palette_idx = 0;
         }
@@ -378,113 +402,6 @@ fn route_composer_key(app: &mut App, key: KeyEvent) -> KeyAction {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-    use crate::panels::{ActivePanel, HelpCommand, HelpPanel, McpPanel, ProfilePanel};
-
-    fn help_panel() -> ActivePanel {
-        ActivePanel::Help(HelpPanel::new(vec![HelpCommand {
-            name: "status".to_string(),
-            desc: "Show status".to_string(),
-            usage: String::new(),
-            aliases: Vec::new(),
-        }]))
-    }
-
-    #[test]
-    fn enter_on_help_command_submits_command_and_closes_panel() {
-        let mut app = App::new(
-            Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
-            Arc::new(agent::Config::default()),
-            Arc::new(agent::Config::default()),
-            None,
-            vec![],
-        );
-        app.panel = help_panel();
-        app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
-            .unwrap();
-
-        let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
-
-        assert!(matches!(action, KeyAction::Submit(command) if command == "/status"));
-        assert!(matches!(app.panel, ActivePanel::None));
-    }
-
-    #[test]
-    fn approval_prompt_has_precedence_over_an_open_panel() {
-        let mut app = App::new(
-            Some("openai:test".parse().unwrap()),
-            Arc::new(agent::Config::default()),
-            Arc::new(agent::Config::default()),
-            None,
-            vec![],
-        );
-        app.panel = help_panel();
-        app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-            approval_id: 42,
-            tool_name: "read".to_string(),
-            args: serde_json::Value::Null,
-        });
-
-        let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
-
-        assert!(matches!(
-            action,
-            KeyAction::RespondApproval {
-                approval_id: 42,
-                allow: true
-            }
-        ));
-        assert!(app.turn.approval_prompt.is_none());
-        assert!(matches!(app.panel, ActivePanel::Help(_)));
-    }
-
-    #[test]
-    fn pending_rebuild_blocks_panel_mutation_before_handler_runs() {
-        let mut app = App::new(
-            Some("openai:test".parse().unwrap()),
-            Arc::new(agent::Config::default()),
-            Arc::new(agent::Config::default()),
-            None,
-            vec![],
-        );
-        app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
-        app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
-            .unwrap();
-
-        let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
-
-        assert!(matches!(
-            action,
-            KeyAction::CommandNotice { command: "profile", tone: CommandResultTone::Warning, text }
-                if text.contains("model change")
-        ));
-        assert!(app.settings.config.profile.is_none());
-        assert!(matches!(app.panel, ActivePanel::Profile(_)));
-    }
-
-    #[test]
-    fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
-        let mut app = App::new(
-            Some("openai:test".parse().unwrap()),
-            Arc::new(agent::Config::default()),
-            Arc::new(agent::Config::default()),
-            None,
-            vec![],
-        );
-        app.panel = ActivePanel::Mcp(McpPanel::new(app.settings.capabilities.mcp.clone()));
-        app.start_stream();
-
-        let action = handle_key(&mut app, KeyEvent::from(KeyCode::Char('r')));
-
-        assert!(matches!(
-            action,
-            KeyAction::CommandNotice { command: "mcp", tone: CommandResultTone::Warning, text }
-                if text.contains("current turn")
-        ));
-        assert!(app.pending_reply.pending.is_none());
-        assert!(matches!(app.panel, ActivePanel::Mcp(_)));
-    }
-}
+mod keymap_tests;
+#[cfg(test)]
+mod tests;

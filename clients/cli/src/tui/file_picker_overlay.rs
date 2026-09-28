@@ -9,6 +9,7 @@ use ratatui::{
 
 use crate::app::App;
 use crate::file_picker;
+use crate::keymap::Keymap;
 use crate::theme::theme;
 
 pub(crate) fn render_file_picker(
@@ -62,23 +63,12 @@ pub(crate) fn render_file_picker(
         ));
     }
     if total > 0 {
-        let hint = Line::from(vec![
-            Span::raw("  "),
-            Span::styled(
-                format!("{}/{}", app.composer.fp_idx + 1, total),
-                Style::default().fg(theme().muted),
-            ),
-            Span::raw("  "),
-            Span::styled("↑↓", Style::default().fg(theme().muted)),
-            Span::styled(" navigate", Style::default().fg(theme().hint)),
-            Span::raw("  "),
-            Span::styled("tab", Style::default().fg(theme().muted)),
-            Span::styled(" insert", Style::default().fg(theme().hint)),
-            Span::raw("  "),
-            Span::styled("↵", Style::default().fg(theme().muted)),
-            Span::styled(" insert + space", Style::default().fg(theme().hint)),
-        ]);
-        lines.push(crate::ui_text::fit_line_to_width(hint, area.width as usize));
+        // The picker's keys, from the keymap, under the rows (spec §9.14).
+        let gutter = crate::panels::SELECTION_GUTTER;
+        let width = (area.width as usize).saturating_sub(gutter.len());
+        let mut hint = Keymap::file_picker().hint_line(width);
+        hint.spans.insert(0, Span::raw(gutter));
+        lines.push(hint);
     }
     frame.render_widget(Paragraph::new(lines), area);
 }

@@ -12,6 +12,16 @@ fn test_app() -> App {
     )
 }
 
+/// The live line's stop key, as the running input's keymap binds it.
+fn stop() -> Option<Binding> {
+    crate::keymap::Keymap::input(crate::keymap::InputState {
+        running: true,
+        empty: true,
+        ..Default::default()
+    })
+    .binding(Action::Stop)
+}
+
 fn thinking() -> TurnBlock {
     TurnBlock::Thinking {
         text: "…".into(),
@@ -22,14 +32,14 @@ fn thinking() -> TurnBlock {
 
 #[test]
 fn narrow_working_row_keeps_interrupt_hint() {
-    let line = working_line("⠋", "Working", "12s", 1_024, 128, 36);
+    let line = working_line("⠋", "Working", "12s", 1_024, 128, stop(), 36);
     let text = line
         .spans
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
     assert!(text.contains("Working"));
-    assert!(text.contains("esc to interrupt"));
+    assert!(text.contains("esc stop"));
     assert!(
         !text.contains("tokens"),
         "token detail yields before the hint"
@@ -45,6 +55,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
         &crate::format::whole_seconds(14),
         1_850,
         128,
+        stop(),
         120,
     );
     let text = line
@@ -52,10 +63,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert_eq!(
-        text,
-        "  ⠋ Working (14s · ↑1.8k ↓128 tokens · esc to interrupt)"
-    );
+    assert_eq!(text, "  ⠋ Working (14s · ↑1.8k ↓128 tokens · esc stop)");
 }
 
 /// The first second of a turn reads `0s`, in the unit the counter keeps
@@ -70,6 +78,7 @@ fn a_turn_that_just_started_reads_zero_seconds() {
         &elapsed,
         0,
         0,
+        stop(),
         120,
     );
     let text = line
@@ -77,7 +86,7 @@ fn a_turn_that_just_started_reads_zero_seconds() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert_eq!(text, "  ⠋ Working (0s · esc to interrupt)");
+    assert_eq!(text, "  ⠋ Working (0s · esc stop)");
     assert_eq!(working_elapsed(None), "");
 }
 

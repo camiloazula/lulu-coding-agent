@@ -10,12 +10,12 @@ use ratatui::{
 };
 
 use super::{
-    array_to_text, bool_display, edit_field_line, map_to_text, pad, render_hints,
-    render_table_list, server_bool, server_bool_from_object, server_ids, server_object,
-    server_str_value, server_transport, server_u64_from_object, split_panel, text_value, McpPanel,
-    Mode, EDIT_BACK, EDIT_DELETE, EDIT_ID, EDIT_MAP, EDIT_MAP_FROM, EDIT_PRIMARY, EDIT_ROW_COUNT,
-    EDIT_SECONDARY, EDIT_STARTUP, EDIT_TOOL_TIMEOUT, EDIT_TRANSPORT, EDIT_TRUSTED, LABEL_W,
-    LIST_ACTION_COUNT, LIST_ADD_HTTP, LIST_ADD_STDIO, LIST_DISCONNECT, LIST_RELOAD,
+    array_to_text, bool_display, edit_field_line, map_to_text, pad, render_table_list, server_bool,
+    server_bool_from_object, server_ids, server_object, server_str_value, server_transport,
+    server_u64_from_object, split_panel, text_value, McpPanel, Mode, EDIT_BACK, EDIT_DELETE,
+    EDIT_ID, EDIT_MAP, EDIT_MAP_FROM, EDIT_PRIMARY, EDIT_ROW_COUNT, EDIT_SECONDARY, EDIT_STARTUP,
+    EDIT_TOOL_TIMEOUT, EDIT_TRANSPORT, EDIT_TRUSTED, LABEL_W, LIST_ACTION_COUNT, LIST_ADD_HTTP,
+    LIST_ADD_STDIO, LIST_DISCONNECT, LIST_RELOAD,
 };
 
 impl McpPanel {
@@ -93,20 +93,7 @@ impl McpPanel {
             ])
         });
 
-        render_hints(
-            frame,
-            footer,
-            &[
-                ("↑↓", "navigate"),
-                ("↵", "edit / run"),
-                ("→", "edit"),
-                ("a", "add stdio"),
-                ("h", "add http"),
-                ("r", "reload"),
-                ("d", "disconnect"),
-                ("esc", "close"),
-            ],
-        );
+        self.keymap().render_hint_row(frame, footer);
     }
 
     fn render_editor(&self, frame: &mut Frame, area: Rect, cfg: &Config, server_id: &str) {
@@ -119,7 +106,7 @@ impl McpPanel {
                 ))),
                 inset_panel_content(body),
             );
-            render_hints(frame, footer, &[("esc", "back")]);
+            self.keymap().render_hint_row(frame, footer);
             return;
         };
         let transport = server_str_value(server, "transport", "stdio");
@@ -224,20 +211,7 @@ impl McpPanel {
             set_cursor_at_field_end(frame, body, self.idx, buf, LABEL_W);
         }
 
-        if self.edit_buffer.is_some() {
-            render_hints(frame, footer, &[("↵", "save"), ("esc", "cancel edit")]);
-        } else {
-            render_hints(
-                frame,
-                footer,
-                &[
-                    ("↑↓", "navigate"),
-                    ("↵/space", "edit / toggle"),
-                    ("del", "delete"),
-                    ("esc/←", "back"),
-                ],
-            );
-        }
+        self.keymap().render_hint_row(frame, footer);
     }
 
     fn field_line(

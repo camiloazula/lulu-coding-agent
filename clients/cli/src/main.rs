@@ -7,6 +7,7 @@ mod events;
 mod file_picker;
 mod format;
 mod glyph;
+mod keymap;
 mod markdown;
 mod panels;
 mod registration;

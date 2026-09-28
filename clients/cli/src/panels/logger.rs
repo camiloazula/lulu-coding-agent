@@ -17,8 +17,9 @@ use ratatui::{
 };
 
 use super::{
-    handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
+    handle_arrow_navigation, pad, render_table_list, split_panel, PanelAction, CLOSE, MOVE, USE_ROW,
 };
+use crate::keymap::{Action, Binding, Keymap};
 use crate::theme::theme;
 
 /// Tracing levels offered, ordered least → most verbose.
@@ -99,11 +100,11 @@ impl LoggerPanel {
             }
         });
 
-        render_hints(
-            frame,
-            f,
-            &[("↑↓", "navigate"), ("↵/space", "set"), ("esc", "close")],
-        );
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        Keymap::sheet(vec![MOVE, Binding::new(USE_ROW, Action::Set), CLOSE])
     }
 
     pub(crate) fn handle_key(

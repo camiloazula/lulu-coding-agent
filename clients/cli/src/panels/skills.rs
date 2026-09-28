@@ -15,8 +15,9 @@ use ratatui::{
 };
 
 use super::{
-    handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
+    handle_arrow_navigation, pad, render_table_list, split_panel, PanelAction, CLOSE, MOVE, USE_ROW,
 };
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 #[derive(Debug, Clone)]
@@ -84,16 +85,20 @@ impl SkillsPanel {
             ])
         });
 
-        render_hints(
-            frame,
-            footer,
-            &[
-                ("↑↓", "navigate"),
-                ("↵/space", "trust/untrust"),
-                ("r", "reload"),
-                ("esc", "close"),
-            ],
-        );
+        self.keymap().render_hint_row(frame, footer);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        let reload = Binding::new(const { &[Key::char('r')] }, Action::Reload);
+        if self.rows.is_empty() {
+            return Keymap::sheet(vec![reload, CLOSE]);
+        }
+        Keymap::sheet(vec![
+            MOVE,
+            Binding::new(USE_ROW, Action::TrustOrUntrust),
+            reload,
+            CLOSE,
+        ])
     }
 
     pub(crate) fn handle_key(

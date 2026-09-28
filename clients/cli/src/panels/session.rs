@@ -12,8 +12,9 @@ use ratatui::{
 };
 
 use super::{
-    handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
+    handle_arrow_navigation, pad, render_table_list, split_panel, PanelAction, CLOSE, MOVE, USE_ROW,
 };
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 #[derive(Debug)]
@@ -48,16 +49,19 @@ impl SessionPanel {
             ])
         });
 
-        render_hints(
-            frame,
-            f,
-            &[
-                ("↑↓", "navigate"),
-                ("↵/space", "load"),
-                ("d", "delete"),
-                ("esc", "close"),
-            ],
-        );
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        if self.sessions.is_empty() {
+            return Keymap::sheet(vec![CLOSE]);
+        }
+        Keymap::sheet(vec![
+            MOVE,
+            Binding::new(USE_ROW, Action::Load),
+            Binding::new(const { &[Key::char('d')] }, Action::Delete),
+            CLOSE,
+        ])
     }
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent, _cfg: &mut Arc<Config>) -> PanelAction {

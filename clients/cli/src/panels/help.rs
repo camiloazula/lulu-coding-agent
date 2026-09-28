@@ -14,9 +14,10 @@ use ratatui::{
 };
 
 use super::{
-    handle_arrow_navigation, inset_panel_content, pad, prefix_span, render_hints,
-    render_table_list, split_panel, PanelAction,
+    handle_arrow_navigation, inset_panel_content, pad, prefix_span, render_table_list, split_panel,
+    PanelAction, CLOSE_ESC, MOVE,
 };
+use crate::keymap::{Action, Binding, Key, Keymap};
 use crate::theme::theme;
 
 const BADGE_WIDTH: usize = 9;
@@ -185,19 +186,25 @@ impl HelpPanel {
         self.render_tabs(frame, chunks[0]);
         self.render_section_header(frame, chunks[1]);
         self.render_command_list(frame, chunks[2]);
+        self.keymap().render_hint_row(frame, footer);
+    }
+
+    /// Sections switch with `←` `→` (and `tab`), so `esc` alone closes; the
+    /// input section lists keys, not commands, so it has no rows to run.
+    pub(crate) fn keymap(&self) -> Keymap {
+        let section = Binding::new(
+            &[Key::LEFT, Key::RIGHT, Key::TAB, Key::SHIFT_TAB],
+            Action::Section,
+        );
         if self.current_section_is_actionable() {
-            render_hints(
-                frame,
-                footer,
-                &[
-                    ("↑↓", "navigate"),
-                    ("←→/tab", "section"),
-                    ("↵", "run"),
-                    ("esc", "close"),
-                ],
-            );
+            Keymap::sheet(vec![
+                MOVE,
+                section,
+                Binding::new(&[Key::ENTER], Action::Run),
+                CLOSE_ESC,
+            ])
         } else {
-            render_hints(frame, footer, &[("←→/tab", "section"), ("esc", "close")]);
+            Keymap::sheet(vec![section, CLOSE_ESC])
         }
     }
 
@@ -461,7 +468,7 @@ fn input_rows() -> Vec<HelpRow> {
         HelpRow {
             label: "ctrl+c".to_string(),
             badge: "cancel",
-            desc: "cancel a running turn; press twice while idle to exit".to_string(),
+            desc: "stop a running turn; press twice on an empty input to exit".to_string(),
             command: None,
         },
     ]

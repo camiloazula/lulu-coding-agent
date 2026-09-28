@@ -1,0 +1,108 @@
+use std::sync::Arc;
+
+use super::*;
+use crate::panels::{ActivePanel, HelpCommand, HelpPanel, McpPanel, ProfilePanel};
+
+fn help_panel() -> ActivePanel {
+    ActivePanel::Help(HelpPanel::new(vec![HelpCommand {
+        name: "status".to_string(),
+        desc: "Show status".to_string(),
+        usage: String::new(),
+        aliases: Vec::new(),
+    }]))
+}
+
+#[test]
+fn enter_on_help_command_submits_command_and_closes_panel() {
+    let mut app = App::new(
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    app.panel = help_panel();
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
+        .unwrap();
+
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+
+    assert!(matches!(action, KeyAction::Submit(command) if command == "/status"));
+    assert!(matches!(app.panel, ActivePanel::None));
+}
+
+#[test]
+fn approval_prompt_has_precedence_over_an_open_panel() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    app.panel = help_panel();
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+        approval_id: 42,
+        tool_name: "read".to_string(),
+        args: serde_json::Value::Null,
+    });
+
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+
+    assert!(matches!(
+        action,
+        KeyAction::RespondApproval {
+            approval_id: 42,
+            allow: true
+        }
+    ));
+    assert!(app.turn.approval_prompt.is_none());
+    assert!(matches!(app.panel, ActivePanel::Help(_)));
+}
+
+#[test]
+fn pending_rebuild_blocks_panel_mutation_before_handler_runs() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    app.panel = ActivePanel::Profile(ProfilePanel::new(app.profile()));
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
+        .unwrap();
+
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+
+    assert!(matches!(
+        action,
+        KeyAction::CommandNotice { command: "profile", tone: CommandResultTone::Warning, text }
+            if text.contains("model change")
+    ));
+    assert!(app.settings.config.profile.is_none());
+    assert!(matches!(app.panel, ActivePanel::Profile(_)));
+}
+
+#[test]
+fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    app.panel = ActivePanel::Mcp(McpPanel::new(app.settings.capabilities.mcp.clone()));
+    app.start_stream();
+
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Char('r')));
+
+    assert!(matches!(
+        action,
+        KeyAction::CommandNotice { command: "mcp", tone: CommandResultTone::Warning, text }
+            if text.contains("current turn")
+    ));
+    assert!(app.pending_reply.pending.is_none());
+    assert!(matches!(app.panel, ActivePanel::Mcp(_)));
+}

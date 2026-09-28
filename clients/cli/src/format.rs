@@ -7,6 +7,9 @@ use std::path::Path;
 /// Between facts on one row: `5.4s · 1.8k in · 312 out`.
 pub(crate) const FACT_SEPARATOR: &str = " · ";
 
+/// Between key hints on a hint row: `↑↓ move  ·  esc close`.
+pub(crate) const HINT_SEPARATOR: &str = "  ·  ";
+
 /// A secret's stored value, never shown.
 pub(crate) const SECRET_MASK: &str = "••••••••";
 

@@ -75,6 +75,9 @@ pub(crate) struct ComposerState {
     pub(crate) fp_idx: usize,
     pub(crate) fp_at_char: Option<usize>,
     pub(crate) fp_last_query: String,
+    /// The input text `esc` closed the command list or the file picker at:
+    /// both stay closed until the text changes (the esc ladder, spec §6.2).
+    pub(crate) closed_for: Option<String>,
 }
 
 /// State that exists only while coordinating a model turn.
@@ -335,6 +338,7 @@ impl App {
                 fp_idx: 0,
                 fp_at_char: None,
                 fp_last_query: String::new(),
+                closed_for: None,
             },
             turn: TurnState {
                 is_streaming: false,

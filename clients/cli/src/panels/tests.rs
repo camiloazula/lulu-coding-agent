@@ -137,31 +137,24 @@ fn scroll_offset_keeps_selection_in_view() {
 
 #[test]
 fn narrow_hint_rows_keep_navigation_and_close_visible() {
-    let hints = [
-        ("↑↓", "navigate"),
-        ("↵", "edit / run"),
-        ("→", "edit"),
-        ("a", "add stdio"),
-        ("h", "add http"),
-        ("r", "reload"),
-        ("d", "disconnect"),
-        ("esc", "close"),
-    ];
-    let line = hint_line(&hints, 60);
+    // The MCP list has the longest panel hint row: eight keys.
+    let keymap = McpPanel::new(capability_mcp::register()).keymap();
+    assert_eq!(keymap.bindings().len(), 8);
+    let line = keymap.hint_line(60);
     let text = line
         .spans
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert!(text.contains("↑↓ navigate"));
-    assert!(text.contains("esc close"));
+    assert!(text.starts_with("↑↓/home/end move"), "{text}");
+    assert!(text.ends_with("esc/← close"), "{text}");
     assert!(crate::ui_text::line_width(&line) <= 60);
 
-    let tiny = hint_line(&hints, 9);
+    let tiny = keymap.hint_line(12);
     let tiny_text = tiny
         .spans
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert_eq!(tiny_text, "esc close");
+    assert_eq!(tiny_text, "esc/← close");
 }

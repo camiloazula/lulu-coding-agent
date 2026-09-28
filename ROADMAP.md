@@ -206,7 +206,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   results keep `i`/`!` until PR 9 makes them notices; the status line's
   `⏵⏵` mode mark waits for PR 4's mode dot.
 
-- [ ] **PR 3. Keymap, esc ladder and hint rows.** (M) SPEC §6.
+- [x] **PR 3. Keymap, esc ladder and hint rows.** (M) SPEC §6.
   - A keymap of semantic actions per context: input, sheet, question,
     detail, file picker.
   - The esc ladder. `esc` never clears the input; `ctrl+u` does.
@@ -220,6 +220,27 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - A test checks that every key a hint row shows is accepted in that
     context, and every accepted key is shown.
   - `esc` with text in the input keeps the text.
+
+  *As built:* `keymap.rs` holds `Key`, the semantic `Action`s (each with
+  its hint words), `Binding` and a `Keymap` per `Context`; `hint_line` is
+  the one row renderer (§9.2 style; too narrow, it keeps the last hint, then
+  the first). `events/keys.rs` resolves every key through the keymap of the
+  context holding the keyboard, and `escape_step` is the ladder. `esc`
+  closes the command list or file picker until the input text changes; with
+  a sheet open under a question, `esc` goes to the sheet first (ladder
+  order) while other keys still answer the question. Accepted without a
+  hint, as the spec's own rows do: typing, and the app keys (`ctrl+q`,
+  `ctrl+c`, `ctrl+l`, `ctrl+r` until PR 15), which the keys sheet (PR 7)
+  will list. Panels keep their own keys until PRs 6–8, but each declares a
+  keymap per state and `ActivePanel` passes it nothing else, so their rows
+  now show all they accept (`home`/`end`, `tab`, `esc/←`, the bare `s`,
+  `d`, `r`, `a`, `h`; `/model` settings' `⌫ clear field` was never
+  handled and went). The detail context is declared for PR 15. The input's
+  row is built and tested but drawn with the input box in PR 5; the live
+  line shows `esc stop` only while `esc` would stop. Gone: `→` running the
+  highlighted command, the file picker's `n/N` counter (§9.14 has none),
+  and `ctrl+c` arming quit with text typed (§6.1: an empty input). The
+  question row is `y allow · n deny · enter allow · esc deny` until PR 13.
 
 ### Phase 2. Chrome
 

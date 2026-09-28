@@ -4,6 +4,7 @@ use agent::Config;
 use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
+use crate::keymap::Keymap;
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
 use super::PanelChrome;
@@ -15,6 +16,10 @@ use crate::panels::{
 impl PanelChrome for CommandResultPanel {
     fn height(&self) -> u16 {
         14
+    }
+
+    fn keymap(&self) -> Keymap {
+        CommandResultPanel::keymap(self)
     }
 
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
@@ -37,6 +42,10 @@ impl PanelChrome for ContextPanel {
         11
     }
 
+    fn keymap(&self) -> Keymap {
+        ContextPanel::keymap(self)
+    }
+
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
         ContextPanel::render(self, frame, area, cfg);
     }
@@ -57,12 +66,12 @@ impl PanelChrome for HelpPanel {
         14
     }
 
-    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, global_cfg: &Config) {
-        HelpPanel::render(self, frame, area, cfg, global_cfg);
+    fn keymap(&self) -> Keymap {
+        HelpPanel::keymap(self)
     }
 
-    fn captures_left_key(&self) -> bool {
-        true
+    fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, global_cfg: &Config) {
+        HelpPanel::render(self, frame, area, cfg, global_cfg);
     }
 
     fn handle_key(
@@ -79,6 +88,10 @@ impl PanelChrome for HelpPanel {
 impl PanelChrome for PermissionsPanel {
     fn height(&self) -> u16 {
         6
+    }
+
+    fn keymap(&self) -> Keymap {
+        PermissionsPanel::keymap(self)
     }
 
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
@@ -101,6 +114,10 @@ impl PanelChrome for ProfilePanel {
         8
     }
 
+    fn keymap(&self) -> Keymap {
+        ProfilePanel::keymap(self)
+    }
+
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
         ProfilePanel::render(self, frame, area, cfg);
     }
@@ -121,6 +138,10 @@ impl PanelChrome for SessionPanel {
         12
     }
 
+    fn keymap(&self) -> Keymap {
+        SessionPanel::keymap(self)
+    }
+
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {
         SessionPanel::render(self, frame, area, cfg);
     }
@@ -139,6 +160,10 @@ impl PanelChrome for SessionPanel {
 impl PanelChrome for ThinkingPanel {
     fn height(&self) -> u16 {
         8
+    }
+
+    fn keymap(&self) -> Keymap {
+        ThinkingPanel::keymap(self)
     }
 
     fn render(&self, frame: &mut Frame, area: Rect, cfg: &Config, _global_cfg: &Config) {

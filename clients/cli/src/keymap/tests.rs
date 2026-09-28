@@ -1,0 +1,318 @@
+use super::test_keys::{press, universe};
+use super::*;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+fn text(line: &Line<'_>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
+}
+
+/// Every input state: each combination of the four facts.
+fn input_states() -> Vec<InputState> {
+    let mut states = Vec::new();
+    for bits in 0..16_u8 {
+        states.push(InputState {
+            running: bits & 1 != 0,
+            empty: bits & 2 != 0,
+            commands_open: bits & 4 != 0,
+            history: bits & 8 != 0,
+        });
+    }
+    states
+}
+
+/// Every keymap this module builds, in every state it can be in.
+fn every_keymap() -> Vec<(String, Keymap)> {
+    let mut all: Vec<(String, Keymap)> = input_states()
+        .into_iter()
+        .map(|state| (format!("{state:?}"), Keymap::input(state)))
+        .collect();
+    all.push(("file picker".into(), Keymap::file_picker()));
+    for esc in [Action::Deny, Action::Close, Action::CancelEdit] {
+        all.push((format!("question, esc {esc:?}"), Keymap::question(esc)));
+    }
+    all.push(("field".into(), Keymap::field()));
+    all.push(("detail".into(), Keymap::detail()));
+    all.push((
+        "sheet".into(),
+        Keymap::sheet(vec![
+            Binding::new(&[Key::UP, Key::DOWN], Action::Move),
+            Binding::new(&[Key::ESC], Action::Close),
+        ]),
+    ));
+    all
+}
+
+#[test]
+fn keys_read_in_the_grammar_words() {
+    for (key, label) in [
+        (Key::UP, "↑"),
+        (Key::DOWN, "↓"),
+        (Key::LEFT, "←"),
+        (Key::RIGHT, "→"),
+        (Key::ENTER, "enter"),
+        (Key::SHIFT_ENTER, "shift+enter"),
+        (Key::ESC, "esc"),
+        (Key::TAB, "tab"),
+        (Key::SHIFT_TAB, "shift+tab"),
+        (Key::SPACE, "space"),
+        (Key::DELETE, "delete"),
+        (Key::PAGE_UP, "page up"),
+        (Key::ctrl('u'), "ctrl+u"),
+        (Key::char('?'), "?"),
+    ] {
+        assert_eq!(key.label(), label);
+    }
+    for (keys, label) in [
+        (&[Key::UP, Key::DOWN][..], "↑↓"),
+        (&[Key::LEFT, Key::RIGHT][..], "←→"),
+        (&[Key::ESC, Key::LEFT][..], "esc/←"),
+        (&[Key::ENTER, Key::SPACE][..], "enter/space"),
+        (
+            &[Key::UP, Key::DOWN, Key::HOME, Key::END][..],
+            "↑↓/home/end",
+        ),
+    ] {
+        assert_eq!(Binding::new(keys, Action::Move).label(), label);
+    }
+}
+
+#[test]
+fn a_key_matches_its_chord_and_nothing_else() {
+    let event = KeyEvent::new;
+    assert!(Key::ctrl('u').matches(event(KeyCode::Char('u'), KeyModifiers::CONTROL)));
+    assert!(!Key::ctrl('u').matches(event(KeyCode::Char('u'), KeyModifiers::NONE)));
+    assert!(!Key::char('u').matches(event(KeyCode::Char('u'), KeyModifiers::CONTROL)));
+    // A character answers in either case, and to the shift that types it.
+    assert!(Key::char('y').matches(event(KeyCode::Char('Y'), KeyModifiers::SHIFT)));
+    assert!(Key::char('?').matches(event(KeyCode::Char('?'), KeyModifiers::SHIFT)));
+    // Enter and shift+enter are two keys; ctrl+enter is neither.
+    assert!(Key::ENTER.matches(event(KeyCode::Enter, KeyModifiers::NONE)));
+    assert!(!Key::ENTER.matches(event(KeyCode::Enter, KeyModifiers::SHIFT)));
+    assert!(!Key::ENTER.matches(event(KeyCode::Enter, KeyModifiers::CONTROL)));
+    assert!(Key::SHIFT_ENTER.matches(event(KeyCode::Enter, KeyModifiers::SHIFT)));
+    // Terminals send shift+tab with or without the shift flag.
+    assert!(Key::SHIFT_TAB.matches(event(KeyCode::BackTab, KeyModifiers::SHIFT)));
+    assert!(Key::SHIFT_TAB.matches(event(KeyCode::BackTab, KeyModifiers::NONE)));
+}
+
+/// Every binding a hint row shows is what its keys resolve to (none is
+/// shadowed by an earlier one), and the row shows every binding, in order.
+#[test]
+fn every_shown_binding_is_what_its_keys_do() {
+    for (name, keymap) in every_keymap() {
+        for binding in keymap.bindings() {
+            for key in binding.keys {
+                assert_eq!(
+                    keymap.resolve(press(*key)),
+                    Some(binding.action),
+                    "{name}: {} is shown as {:?}",
+                    key.label(),
+                    binding.action
+                );
+            }
+        }
+        let row = keymap
+            .bindings()
+            .iter()
+            .map(|binding| format!("{} {}", binding.label(), binding.action.words()))
+            .collect::<Vec<_>>()
+            .join(crate::format::HINT_SEPARATOR);
+        assert_eq!(text(&keymap.hint_line(1_000)), row, "{name}");
+    }
+}
+
+/// A key the row does not show is either typing into a field or one of the
+/// app keys every screen shares; nothing else is bound.
+#[test]
+fn every_bound_key_is_shown_or_an_app_key() {
+    let app_actions = [
+        Action::Quit,
+        Action::Interrupt,
+        Action::ClearScreen,
+        Action::Reasoning,
+    ];
+    for (name, keymap) in every_keymap() {
+        for event in universe() {
+            let shown = keymap
+                .bindings()
+                .iter()
+                .any(|binding| binding.matches(event));
+            if let Some(action) = keymap.resolve(event) {
+                assert!(
+                    shown || app_actions.contains(&action),
+                    "{name}: {event:?} does {action:?} without a hint"
+                );
+            }
+        }
+    }
+    // The app keys themselves: quit everywhere; stop, clear the screen and
+    // reasoning only where the input has the keyboard.
+    let quit = press(Key::ctrl('q'));
+    let clear = press(Key::ctrl('l'));
+    for (name, keymap) in every_keymap() {
+        assert_eq!(keymap.resolve(quit), Some(Action::Quit), "{name}");
+    }
+    assert_eq!(
+        Keymap::input(InputState::default()).resolve(clear),
+        Some(Action::ClearScreen)
+    );
+    assert_eq!(Keymap::question(Action::Deny).resolve(clear), None);
+    assert_eq!(Keymap::field().resolve(clear), None);
+}
+
+#[test]
+fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
+    let esc = press(Key::ESC);
+    let input = |running, commands_open| {
+        Keymap::input(InputState {
+            running,
+            empty: false,
+            commands_open,
+            history: false,
+        })
+        .resolve(esc)
+    };
+    assert_eq!(input(false, false), None, "an idle input: nothing");
+    assert_eq!(input(true, false), Some(Action::Stop));
+    assert_eq!(input(false, true), Some(Action::Close));
+    assert_eq!(input(true, true), Some(Action::Close), "close before stop");
+    assert_eq!(Keymap::file_picker().resolve(esc), Some(Action::Close));
+    assert_eq!(
+        Keymap::question(Action::Deny).resolve(esc),
+        Some(Action::Deny)
+    );
+    assert_eq!(Keymap::field().resolve(esc), Some(Action::CancelEdit));
+    for (name, keymap) in every_keymap() {
+        assert_ne!(keymap.resolve(esc), Some(Action::ClearInput), "{name}");
+    }
+}
+
+#[test]
+fn ctrl_u_clears_an_input_that_has_something_to_clear() {
+    let ctrl_u = press(Key::ctrl('u'));
+    for state in input_states() {
+        let expected = (!state.empty).then_some(Action::ClearInput);
+        assert_eq!(Keymap::input(state).resolve(ctrl_u), expected, "{state:?}");
+    }
+}
+
+#[test]
+fn the_input_prefixes_and_question_mark_act_only_on_an_empty_input() {
+    let prefixes = [
+        ('/', Action::Commands),
+        ('@', Action::Files),
+        ('!', Action::Shell),
+        ('?', Action::Keys),
+    ];
+    for state in input_states().into_iter().filter(|s| !s.commands_open) {
+        let keymap = Keymap::input(state);
+        for (ch, action) in prefixes {
+            let event = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::SHIFT);
+            if state.empty {
+                assert_eq!(keymap.resolve(event), Some(action), "{state:?}");
+            } else {
+                assert_eq!(keymap.resolve(event), None, "{state:?}");
+                assert!(keymap.is_typing(event), "{ch} is typed: {state:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn shift_tab_belongs_to_the_input_alone() {
+    let shift_tab = press(Key::SHIFT_TAB);
+    for (name, keymap) in every_keymap() {
+        let expected = (keymap.context() == Context::Input).then_some(Action::CycleMode);
+        assert_eq!(keymap.resolve(shift_tab), expected, "{name}");
+    }
+}
+
+/// `ctrl+o` is kept free for the detail view (roadmap PR 15).
+#[test]
+fn nothing_binds_ctrl_o() {
+    let ctrl_o = press(Key::ctrl('o'));
+    for (name, keymap) in every_keymap() {
+        assert_eq!(keymap.resolve(ctrl_o), None, "{name}");
+    }
+}
+
+#[test]
+fn the_rows_read_as_the_spec_writes_them() {
+    assert_eq!(
+        text(&Keymap::file_picker().hint_line(200)),
+        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close"
+    );
+    assert_eq!(
+        text(&Keymap::question(Action::Deny).hint_line(200)),
+        "y allow  ·  n deny  ·  enter allow  ·  esc deny"
+    );
+    assert_eq!(
+        text(&Keymap::field().hint_line(200)),
+        "enter save the field  ·  esc cancel the edit"
+    );
+    assert_eq!(
+        text(&Keymap::detail().hint_line(200)),
+        "↑↓ scroll  ·  ←→ previous or next step  ·  / search  ·  y copy  ·  \
+         esc back to the conversation"
+    );
+    let running = Keymap::input(InputState {
+        running: true,
+        empty: false,
+        commands_open: false,
+        history: true,
+    });
+    assert_eq!(
+        text(&running.hint_line(200)),
+        "enter queue for after this turn  ·  shift+enter new line  ·  ↑↓ history  ·  \
+         shift+tab mode  ·  ctrl+u clear  ·  esc stop"
+    );
+    let idle = Keymap::input(InputState {
+        empty: true,
+        ..InputState::default()
+    });
+    assert_eq!(
+        text(&idle.hint_line(200)),
+        "/ commands  ·  @ files  ·  ! shell  ·  ? keys  ·  shift+tab mode"
+    );
+    let commands = Keymap::input(InputState {
+        commands_open: true,
+        ..InputState::default()
+    });
+    assert_eq!(
+        text(&commands.hint_line(200)),
+        "↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+u clear  ·  \
+         esc close"
+    );
+}
+
+#[test]
+fn a_hint_is_its_keys_in_bold_text_and_its_words_in_hint() {
+    let line = Keymap::file_picker().hint_line(200);
+    let key = &line.spans[0];
+    assert_eq!(key.content, "↑↓");
+    assert_eq!(key.style.fg, Some(theme().text));
+    assert!(key.style.add_modifier.contains(Modifier::BOLD));
+    let words = &line.spans[2];
+    assert_eq!(words.content, "move");
+    assert_eq!(words.style.fg, Some(theme().hint));
+    let separator = &line.spans[3];
+    assert_eq!(separator.content, "  ·  ");
+    assert_eq!(separator.style.fg, Some(theme().hint));
+}
+
+/// Too narrow for the whole row: the way out (last) stays, then the first
+/// key, then the others that still fit, in order.
+#[test]
+fn a_narrow_row_keeps_the_way_out_and_the_first_key() {
+    let keymap = Keymap::file_picker();
+    assert_eq!(text(&keymap.hint_line(9)), "esc close");
+    assert_eq!(text(&keymap.hint_line(25)), "↑↓ move  ·  esc close");
+    assert_eq!(
+        text(&keymap.hint_line(40)),
+        "↑↓ move  ·  tab insert  ·  esc close"
+    );
+    assert!(crate::ui_text::line_width(&keymap.hint_line(4)) <= 4);
+}

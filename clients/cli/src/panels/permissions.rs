@@ -12,9 +12,8 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{
-    handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
-};
+use super::{handle_arrow_navigation, pad, render_table_list, split_panel, PanelAction};
+use crate::keymap::Keymap;
 use crate::theme::theme;
 
 #[derive(Debug)]
@@ -70,16 +69,11 @@ impl PermissionsPanel {
             ])
         });
 
-        render_hints(
-            frame,
-            f,
-            &[
-                ("↑↓", "navigate"),
-                ("↵/space", "this session"),
-                ("s", "save as default"),
-                ("esc", "close"),
-            ],
-        );
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        super::choose_one_keymap()
     }
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent, _cfg: &mut Arc<Config>) -> PanelAction {

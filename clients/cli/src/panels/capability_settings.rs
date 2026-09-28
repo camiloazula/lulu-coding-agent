@@ -10,8 +10,11 @@ use ratatui::{layout::Rect, text::Line};
 use crate::config_writer::ConfigWriter;
 use crate::runtime::terminal::Frame;
 
-use super::{edit_field_line, handle_arrow_navigation, render_hints, split_panel, PanelAction};
+use super::{
+    edit_field_line, handle_arrow_navigation, split_panel, PanelAction, CLOSE, MOVE, USE_ROW,
+};
 use crate::format::{self, Unset};
+use crate::keymap::{Action, Binding, Keymap};
 use crate::theme::theme;
 
 const LABEL_W: usize = 25;
@@ -196,13 +199,17 @@ impl CapabilitySettingsPanel {
                 &self.editing_value(self.idx),
                 LABEL_W,
             );
-            render_hints(frame, f, &[("↵", "save field"), ("esc", "cancel edit")]);
+        }
+        self.keymap().render_hint_row(frame, f);
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        if self.is_editing() {
+            Keymap::field()
+        } else if self.settings.is_empty() {
+            Keymap::sheet(vec![CLOSE])
         } else {
-            render_hints(
-                frame,
-                f,
-                &[("↑↓", "navigate"), ("↵/space", "edit"), ("esc", "close")],
-            );
+            Keymap::sheet(vec![MOVE, Binding::new(USE_ROW, Action::Edit), CLOSE])
         }
     }
 
