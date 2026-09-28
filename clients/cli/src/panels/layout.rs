@@ -9,7 +9,7 @@ use ratatui::{
 
 use crate::runtime::terminal::Frame;
 
-use super::{DIM_COLOR, PRIMARY, THIRD};
+use crate::theme::theme;
 
 /// Left inset for panel content that does not carry a selection-arrow slot:
 /// tabs, summaries, read-only prose, empty states, and footer hints. Selectable
@@ -89,11 +89,14 @@ pub(super) fn hint_line(hints: &[(&str, &str)], width: usize) -> Line<'static> {
         if position > 0 {
             spans.push(Span::raw("  "));
         }
-        spans.push(Span::styled(hint_key(key), Style::default().fg(THIRD)));
+        spans.push(Span::styled(
+            hint_key(key),
+            Style::default().fg(theme().muted),
+        ));
         spans.push(Span::raw(" "));
         spans.push(Span::styled(
             label.to_string(),
-            Style::default().fg(DIM_COLOR),
+            Style::default().fg(theme().hint),
         ));
     }
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
@@ -150,7 +153,7 @@ pub(crate) fn prefix_span(is_sel: bool) -> Span<'static> {
         } else {
             SELECTION_GUTTER
         },
-        Style::default().fg(PRIMARY),
+        Style::default().fg(theme().accent),
     )
 }
 /// Render pre-built panel rows with consistent, cell-aware overflow handling.
@@ -176,7 +179,7 @@ pub(crate) fn render_table_list<F>(
     if items == 0 || page == 0 {
         let para = Paragraph::new(Line::from(Span::styled(
             "(nothing to show)",
-            Style::default().fg(DIM_COLOR),
+            Style::default().fg(theme().hint),
         )));
         frame.render_widget(para, inset_panel_content(area));
         return;

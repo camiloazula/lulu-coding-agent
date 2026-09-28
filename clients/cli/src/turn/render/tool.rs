@@ -6,7 +6,7 @@ use ratatui::{
 use serde_json::Value;
 
 use super::RIGHT_MARGIN;
-use crate::theme::{ADD_COLOR, DIM_COLOR, ERROR_COLOR, PRIMARY, SECONDARY};
+use crate::theme::theme;
 use crate::turn::ToolStatus;
 
 // ── tool arg summary ──────────────────────────────────────────────────────────
@@ -166,11 +166,11 @@ pub(super) fn render_tool_call_block(
     // informational/warning results show i/!, and failures show ✗. The match
     // is exhaustive over `ToolStatus`, so there is no generic fallback marker.
     let (icon, icon_color, body_color) = match status {
-        ToolStatus::Done => ("✓", ADD_COLOR, DIM_COLOR),
-        ToolStatus::Running => ("●", PRIMARY, DIM_COLOR),
-        ToolStatus::Info => ("i", SECONDARY, DIM_COLOR),
-        ToolStatus::Warning => ("!", PRIMARY, PRIMARY),
-        ToolStatus::Error => ("✗", ERROR_COLOR, ERROR_COLOR),
+        ToolStatus::Done => ("✓", theme().ok, theme().hint),
+        ToolStatus::Running => ("●", theme().accent, theme().hint),
+        ToolStatus::Info => ("i", theme().info, theme().hint),
+        ToolStatus::Warning => ("!", theme().warn, theme().warn),
+        ToolStatus::Error => ("✗", theme().err, theme().err),
     };
 
     // Header shape: `◆ name (args)` — bold name, dim args wrapped in
@@ -185,9 +185,9 @@ pub(super) fn render_tool_call_block(
         ),
     ];
     if !summary.is_empty() {
-        header_spans.push(Span::styled(" (", Style::default().fg(DIM_COLOR)));
-        header_spans.push(Span::styled(summary, Style::default().fg(DIM_COLOR)));
-        header_spans.push(Span::styled(")", Style::default().fg(DIM_COLOR)));
+        header_spans.push(Span::styled(" (", Style::default().fg(theme().hint)));
+        header_spans.push(Span::styled(summary, Style::default().fg(theme().hint)));
+        header_spans.push(Span::styled(")", Style::default().fg(theme().hint)));
     }
     // Right-aligned dim elapsed (e.g. `40ms`, `4.1s`): pad so the duration's
     // last cell lands at `width - RIGHT_MARGIN`. Omitted while the call is
@@ -207,7 +207,7 @@ pub(super) fn render_tool_call_block(
         if let Some(pad) = target.checked_sub(used + crate::ui_text::display_width(meta.as_str())) {
             if pad >= 1 {
                 header_spans.push(Span::raw(" ".repeat(pad)));
-                header_spans.push(Span::styled(meta, Style::default().fg(DIM_COLOR)));
+                header_spans.push(Span::styled(meta, Style::default().fg(theme().hint)));
             }
         }
     }

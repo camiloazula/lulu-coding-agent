@@ -23,8 +23,8 @@ use crate::runtime::terminal::Frame;
 
 use super::{
     handle_arrow_navigation_skip, render_hints, render_table_list, split_panel, PanelAction,
-    ADD_COLOR, DIM_COLOR, PRIMARY, SECONDARY, THIRD,
 };
+use crate::theme::theme;
 
 mod view_model;
 
@@ -169,16 +169,16 @@ fn render_group_row(label: &str, state: GroupState, is_sel: bool) -> Line<'stati
     };
     let marker_color = if state == GroupState::Locked || (state == GroupState::Disabled && !is_sel)
     {
-        DIM_COLOR
+        theme().hint
     } else {
-        PRIMARY
+        theme().accent
     };
     let color = if is_sel {
-        PRIMARY
+        theme().accent
     } else if matches!(state, GroupState::Locked | GroupState::Disabled) {
-        THIRD
+        theme().muted
     } else {
-        SECONDARY
+        theme().text
     };
 
     Line::from(vec![
@@ -200,29 +200,29 @@ fn render_capability_row(
     let marker = capability_marker(cap, parent_disabled);
     let active = !parent_disabled && cap.active;
     let color = if is_sel {
-        PRIMARY
+        theme().accent
     } else if cap.locked || parent_disabled {
-        THIRD
+        theme().muted
     } else if active {
-        SECONDARY
+        theme().text
     } else {
-        THIRD
+        theme().muted
     };
-    // ◉ enabled in ADD_COLOR / ○ disabled in DIM — the glyph AND colour carry
+    // ◉ enabled in `ok` / ○ disabled in `hint` — the glyph AND colour carry
     // on/off, rather than the same ☑ tinted two ways. Locked caps stay dim.
     let marker_color = if cap.locked || parent_disabled {
-        DIM_COLOR
+        theme().hint
     } else if active {
-        ADD_COLOR
+        theme().ok
     } else {
-        DIM_COLOR
+        theme().hint
     };
     let name_width = NAME_COLUMN_WIDTH.saturating_sub(CHILD_INDENT.len() * level);
     let mut spans = vec![super::prefix_span(is_sel)];
     if level > 0 {
         spans.push(Span::styled(
             CHILD_INDENT.to_string(),
-            Style::default().fg(DIM_COLOR),
+            Style::default().fg(theme().hint),
         ));
     }
     spans.extend([
@@ -231,7 +231,7 @@ fn render_capability_row(
             format!("{:<name_width$}", cap.name),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(cap.description.clone(), Style::default().fg(DIM_COLOR)),
+        Span::styled(cap.description.clone(), Style::default().fg(theme().hint)),
     ]);
     Line::from(spans)
 }

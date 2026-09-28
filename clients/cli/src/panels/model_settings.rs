@@ -19,8 +19,9 @@ use ratatui::{layout::Rect, text::Line};
 
 use super::{
     edit_field_line, handle_arrow_navigation, handle_text_edit_input, render_hints,
-    set_cursor_at_field_end, split_panel, PanelAction, DIM_COLOR, PRIMARY,
+    set_cursor_at_field_end, split_panel, PanelAction,
 };
+use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
 const LABEL_W: usize = 18;
@@ -171,7 +172,11 @@ impl ModelSettingsPanel {
             } else {
                 self.display_value(*field)
             };
-            let value_color = if is_editing { PRIMARY } else { DIM_COLOR };
+            let value_color = if is_editing {
+                theme().accent
+            } else {
+                theme().hint
+            };
             lines.push(edit_field_line(
                 label,
                 LABEL_W,

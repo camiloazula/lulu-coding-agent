@@ -8,8 +8,6 @@
 //! runtime/global config Arcs in place and enqueue global-doc writes so changes
 //! survive across runs without persisting project overlays.
 
-pub(crate) use crate::theme::{ADD_COLOR, DIM_COLOR, ERROR_COLOR, PRIMARY, SECONDARY, THIRD};
-
 mod action;
 pub(crate) mod browser;
 pub(crate) mod capabilities;

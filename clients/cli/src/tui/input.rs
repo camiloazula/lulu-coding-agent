@@ -18,7 +18,7 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::app::App;
 use crate::slash;
-use crate::theme::{PRIMARY, SECONDARY};
+use crate::theme::theme;
 
 /// Width of the row prefix (`❯ ` or `  `). The cursor's x offset
 /// includes this — `cursor_x = PREFIX_WIDTH + cursor_col`.
@@ -136,7 +136,9 @@ pub(crate) fn build_input_lines(app: &App, avail_width: u16) -> (Vec<Line<'stati
             let mut spans: Vec<Span<'static>> = Vec::new();
             spans.push(Span::styled(
                 prefix.to_string(),
-                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().accent)
+                    .add_modifier(Modifier::BOLD),
             ));
             // Only the first *visual* row may carry a slash-command verb.
             let verb_len = if is_first { slash_match } else { None };
@@ -186,9 +188,11 @@ fn slash_token_match(app: &App) -> Option<usize> {
 }
 
 /// Push spans for one input row: the optional `/verb` prefix in
-/// SECONDARY bold, then the remaining text in default style.
+/// the accent bold, then the remaining text in default style.
 fn push_row_spans(spans: &mut Vec<Span<'static>>, row_chars: &[char], verb_len: Option<usize>) {
-    let verb_style = Style::default().fg(SECONDARY).add_modifier(Modifier::BOLD);
+    let verb_style = Style::default()
+        .fg(theme().accent)
+        .add_modifier(Modifier::BOLD);
     match verb_len {
         Some(n) if n <= row_chars.len() => {
             let (head, tail) = row_chars.split_at(n);

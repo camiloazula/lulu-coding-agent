@@ -31,9 +31,9 @@ use ratatui::{
 
 use super::{
     handle_arrow_navigation_skip, inset_panel_content, prefix_span, render_hints,
-    render_table_list, scroll_offset, split_panel, ModelSettingsPanel, PanelAction, DIM_COLOR,
-    ERROR_COLOR, PRIMARY, SECONDARY,
+    render_table_list, scroll_offset, split_panel, ModelSettingsPanel, PanelAction,
 };
+use crate::theme::theme;
 
 /// Padded label column for the provider field rows (`API key`, `Base URL`,
 /// `Tools`); the edited value starts right after it.
@@ -327,14 +327,16 @@ impl ModelPanel {
                 let (value, value_style) = match edit.filter(|e| e.field == *field) {
                     Some(e) => (
                         super::edit::edit_field_view(&e.display(), list.width as usize, LABEL_W),
-                        Style::default().fg(PRIMARY),
+                        Style::default().fg(theme().accent),
                     ),
-                    None if *placeholder => (value.clone(), Style::default().fg(DIM_COLOR)),
-                    None if is_sel => (value.clone(), Style::default().fg(PRIMARY)),
+                    None if *placeholder => (value.clone(), Style::default().fg(theme().hint)),
+                    None if is_sel => (value.clone(), Style::default().fg(theme().accent)),
                     None => (value.clone(), Style::default()),
                 };
                 let label_style = if is_sel {
-                    Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD)
+                    Style::default()
+                        .fg(theme().accent)
+                        .add_modifier(Modifier::BOLD)
                 } else {
                     Style::default().add_modifier(Modifier::BOLD)
                 };
@@ -347,7 +349,9 @@ impl ModelPanel {
             Row::Blank => Line::from(""),
             Row::Section(label) => Line::from(Span::styled(
                 format!("  {label}"),
-                Style::default().fg(SECONDARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().text)
+                    .add_modifier(Modifier::BOLD),
             )),
             // The active model is the one in accent bold; no marker glyph, so
             // the names sit flush under the section label. The cursor row is
@@ -357,14 +361,16 @@ impl ModelPanel {
                 // the cursor mark steps back to dim rather than stacking two
                 // highlights.
                 if *active && is_sel {
-                    Span::styled(super::SELECTION_MARK, Style::default().fg(DIM_COLOR))
+                    Span::styled(super::SELECTION_MARK, Style::default().fg(theme().hint))
                 } else {
                     prefix_span(is_sel)
                 },
                 Span::styled(
                     reference.id.clone(),
                     if *active {
-                        Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD)
+                        Style::default()
+                            .fg(theme().accent)
+                            .add_modifier(Modifier::BOLD)
                     } else {
                         Style::default()
                     },
@@ -372,11 +378,11 @@ impl ModelPanel {
             ]),
             Row::Note(text) => Line::from(vec![Span::styled(
                 format!("    {text}"),
-                Style::default().fg(DIM_COLOR),
+                Style::default().fg(theme().hint),
             )]),
             Row::Error(text) => Line::from(vec![Span::styled(
                 format!("    {text}"),
-                Style::default().fg(ERROR_COLOR),
+                Style::default().fg(theme().err),
             )]),
         });
 
@@ -464,13 +470,13 @@ impl ModelPanel {
             .collect::<Vec<_>>();
         let tabs = Tabs::new(titles)
             .select(self.provider_idx)
-            .style(Style::default().fg(SECONDARY))
+            .style(Style::default().fg(theme().text))
             .highlight_style(
                 Style::default()
-                    .fg(PRIMARY)
+                    .fg(theme().accent)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
             )
-            .divider(Span::styled(" ", Style::default().fg(DIM_COLOR)))
+            .divider(Span::styled(" ", Style::default().fg(theme().hint)))
             .padding("", "  ");
         frame.render_widget(tabs, inset_panel_content(area));
     }

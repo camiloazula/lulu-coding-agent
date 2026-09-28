@@ -19,9 +19,8 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{
-    inset_panel_content, pad, render_hints, split_panel, PanelAction, DIM_COLOR, PRIMARY, SECONDARY,
-};
+use super::{inset_panel_content, pad, render_hints, split_panel, PanelAction};
+use crate::theme::theme;
 
 #[derive(Debug)]
 pub(crate) struct ContextPanel {
@@ -80,8 +79,8 @@ impl ContextPanel {
             )
         };
         lines.push(Line::from(vec![
-            Span::styled(self.model_label.clone(), Style::default().fg(SECONDARY)),
-            Span::styled(usage_summary, Style::default().fg(DIM_COLOR)),
+            Span::styled(self.model_label.clone(), Style::default().fg(theme().text)),
+            Span::styled(usage_summary, Style::default().fg(theme().hint)),
         ]));
 
         // ── segment rows ────────────────────────────────────────────────────
@@ -101,7 +100,7 @@ impl ContextPanel {
         lines.push(Line::from(Span::raw("")));
         lines.push(Line::from(Span::styled(
             "set context_window in /model -> model settings",
-            Style::default().fg(DIM_COLOR),
+            Style::default().fg(theme().hint),
         )));
 
         lines
@@ -114,21 +113,21 @@ impl ContextPanel {
 }
 
 /// Color a row by how much of the window it occupies: heavy rows glow
-/// PRIMARY orange, mid rows SECONDARY orange, and light rows inherit the
-/// terminal foreground for dark/light compatibility.
+/// in `accent`, mid rows in `text`, and light rows in `muted`; a row with no
+/// known window is `muted` too.
 fn usage_color(pct: f64) -> Color {
     if pct >= 40.0 {
-        PRIMARY
+        theme().accent
     } else if pct >= 15.0 {
-        SECONDARY
+        theme().text
     } else {
-        Color::Reset
+        theme().muted
     }
 }
 
 fn segment_line(label: &str, tokens: usize, window: usize) -> Line<'static> {
     let pct = (window != 0).then(|| pct_of(tokens, window));
-    let color = pct.map_or(Color::Reset, usage_color);
+    let color = pct.map_or(theme().muted, usage_color);
     let percentage = pct.map_or_else(|| "      —".to_string(), |pct| format!("  {pct:>5.1}%"));
     Line::from(vec![
         Span::styled("● ", Style::default().fg(color)),
@@ -137,7 +136,7 @@ fn segment_line(label: &str, tokens: usize, window: usize) -> Line<'static> {
             format!("{:>7}", fmt_tokens(tokens)),
             Style::default().fg(color),
         ),
-        Span::styled(percentage, Style::default().fg(DIM_COLOR)),
+        Span::styled(percentage, Style::default().fg(theme().hint)),
     ])
 }
 

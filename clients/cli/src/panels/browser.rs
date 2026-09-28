@@ -20,8 +20,9 @@ use ratatui::{
 
 use super::{
     apply_config_change_with, bool_display, edit_field_line, handle_arrow_navigation, pad,
-    render_hints, split_panel, text_value, PanelAction, DIM_COLOR, PRIMARY, SECONDARY,
+    render_hints, split_panel, text_value, PanelAction,
 };
+use crate::theme::theme;
 
 /// Padded label column width for this panel's edit-field rows.
 const LABEL_W: usize = 14;
@@ -78,7 +79,7 @@ impl BrowserPanel {
                 ROW_HEADLESS => bool_display(headless),
                 ROW_WINDOW => text_value(&window, buf, "(default)"),
                 ROW_CHROME => text_value(&chrome, buf, "(auto-detect)"),
-                _ => (String::new(), DIM_COLOR),
+                _ => (String::new(), theme().hint),
             };
             lines.push(edit_field_line(
                 label,
@@ -98,7 +99,7 @@ impl BrowserPanel {
         };
         for (row, label) in [(ROW_RESTART, restart_label), (ROW_STOP, "Stop browser")] {
             let is_sel = row == self.idx;
-            let color = if is_sel { PRIMARY } else { SECONDARY };
+            let color = if is_sel { theme().accent } else { theme().text };
             lines.push(Line::from(vec![
                 super::prefix_span(is_sel),
                 Span::styled(
@@ -111,8 +112,8 @@ impl BrowserPanel {
         let status = if running { "running" } else { "not started" };
         lines.push(Line::from(vec![
             Span::raw("  "),
-            Span::styled(pad("Status", LABEL_W), Style::default().fg(DIM_COLOR)),
-            Span::styled(status.to_string(), Style::default().fg(DIM_COLOR)),
+            Span::styled(pad("Status", LABEL_W), Style::default().fg(theme().hint)),
+            Span::styled(status.to_string(), Style::default().fg(theme().hint)),
         ]));
         super::render_panel_lines(frame, b, lines);
 

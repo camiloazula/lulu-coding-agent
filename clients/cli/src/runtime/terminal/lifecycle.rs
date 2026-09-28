@@ -1,5 +1,6 @@
 use std::io::{self, Stdout};
 
+use agent::config::UiSettings;
 use anyhow::Result;
 use crossterm::{
     event::{
@@ -13,12 +14,21 @@ use crossterm::{
 use ratatui::{backend::CrosstermBackend, layout::Rect};
 
 use super::Terminal;
+use crate::theme;
 
 // ─── Setup / teardown ──────────────────────────────────────────────────────
 
-pub(crate) fn setup(stdout: Stdout) -> Result<Terminal<CrosstermBackend<Stdout>>> {
+pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<CrosstermBackend<Stdout>>> {
     enable_raw_mode()?;
     let result = (|| {
+        // Pick the theme before anything is drawn. The background query
+        // needs raw mode, and must run before the keyboard probe below so
+        // crossterm's reader never sees its reply.
+        theme::install(theme::detect(
+            ui,
+            theme::Terminal::from_env(),
+            theme::ask_background,
+        ));
         // Push the Kitty keyboard enhancement flags so Shift+Enter, Ctrl+Enter,
         // Alt+Backspace, etc. arrive with their full modifier set. Without
         // these, many terminals collapse Shift+Enter to a plain Enter byte

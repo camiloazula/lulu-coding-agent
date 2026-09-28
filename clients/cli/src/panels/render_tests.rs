@@ -1,12 +1,15 @@
 //! The configuration panels drawn into a buffer and read back as text: the
 //! rows, labels and states a user sees, at the size the panel asks for.
 
+use agent::config::DiffPalette;
 use agent::Config;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 
 use super::{BrowserPanel, CapabilitiesPanel, LoggerPanel, McpPanel, TelemetryPanel};
 use crate::runtime::terminal::Frame;
+use crate::theme::{with_theme, Depth, Mode, Theme, Token};
 
 /// Every row of `buffer` as trimmed text, empty rows dropped.
 fn rows(buffer: &Buffer) -> Vec<String> {
@@ -86,6 +89,95 @@ fn the_browser_panel_shows_its_settings_rows_and_hints() {
         lines.last().is_some_and(|hints| hints.contains("esc")),
         "{lines:?}"
     );
+}
+
+/// Every colour `buffer` paints, foreground and background, `Reset` left out.
+fn painted(buffer: &Buffer) -> Vec<Color> {
+    let mut colours: Vec<Color> = buffer
+        .content()
+        .iter()
+        .flat_map(|cell| [cell.fg, cell.bg])
+        .filter(|colour| *colour != Color::Reset)
+        .collect();
+    colours.sort_by_key(|colour| format!("{colour:?}"));
+    colours.dedup();
+    colours
+}
+
+/// One screen drawn into a frame.
+type Screen<'a> = Box<dyn Fn(&mut Frame, Rect) + 'a>;
+
+/// The panels and the status bar, drawn with `theme`.
+fn draw_screens(theme: Theme) -> Vec<Buffer> {
+    let cfg = Config::default();
+    let mut app = crate::app::App::new(
+        Some("openai:gpt".parse().unwrap()),
+        std::sync::Arc::new(Config::default()),
+        std::sync::Arc::new(Config::default()),
+        None,
+        Vec::new(),
+    );
+    app.turn.context_window_tokens = 100;
+    app.turn.context_used_tokens = 100;
+    let area = Rect::new(0, 0, 120, 30);
+    let screens: [Screen<'_>; 6] = [
+        Box::new(|frame, area| TelemetryPanel::new().render(frame, area, &cfg)),
+        Box::new(|frame, area| LoggerPanel::new().render(frame, area, &cfg)),
+        Box::new(|frame, area| {
+            CapabilitiesPanel::new(&cfg, std::sync::Arc::default()).render(frame, area, &cfg);
+        }),
+        Box::new(|frame, area| {
+            BrowserPanel::new(capability_browser::register()).render(frame, area, &cfg);
+        }),
+        Box::new(|frame, area| {
+            McpPanel::new(capability_mcp::register()).render(frame, area, &cfg);
+        }),
+        Box::new(|frame, area| {
+            let row = Rect::new(area.x, area.y, area.width, 1);
+            crate::tui::status::render_status_bar(&app, frame, row, area.width as usize);
+        }),
+    ];
+    with_theme(theme, || {
+        screens
+            .iter()
+            .map(|screen| {
+                let mut buffer = Buffer::empty(area);
+                screen(&mut Frame::for_test(&mut buffer), area);
+                buffer
+            })
+            .collect()
+    })
+}
+
+/// Dark and light, 24-bit and 256-colour: each screen paints only its
+/// theme's tokens, so switching the theme re-colours all of it.
+#[test]
+fn the_screens_paint_only_the_tokens_of_their_theme() {
+    for mode in [Mode::Dark, Mode::Light] {
+        for depth in [Depth::TrueColor, Depth::Ansi256] {
+            let theme = Theme::new(mode, depth, DiffPalette::Standard);
+            let tokens: Vec<Color> = Token::ALL.iter().map(|token| theme.get(*token)).collect();
+            for (screen, buffer) in draw_screens(theme).iter().enumerate() {
+                let colours = painted(buffer);
+                assert!(!colours.is_empty(), "{mode:?} {depth:?} screen {screen}");
+                for colour in colours {
+                    assert!(
+                        tokens.contains(&colour),
+                        "{mode:?} {depth:?} screen {screen}: {colour:?} is not a token"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn with_no_color_the_screens_paint_nothing() {
+    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    for (screen, buffer) in draw_screens(theme).iter().enumerate() {
+        assert_eq!(painted(buffer), [], "screen {screen}");
+        assert!(rows(buffer).iter().any(|row| !row.trim().is_empty()));
+    }
 }
 
 #[test]

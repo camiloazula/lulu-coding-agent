@@ -13,8 +13,8 @@ use ratatui::{
 
 use super::{
     handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
-    DIM_COLOR, PRIMARY, SECONDARY,
 };
+use crate::theme::theme;
 
 #[derive(Debug)]
 pub(crate) struct SessionPanel {
@@ -35,16 +35,16 @@ impl SessionPanel {
         render_table_list(frame, b, n, sel, |i, is_sel| {
             let s = &self.sessions[i];
             let ts: String = s.timestamp.chars().take(19).collect();
-            let id_color = if is_sel { PRIMARY } else { SECONDARY };
+            let id_color = if is_sel { theme().accent } else { theme().text };
             Line::from(vec![
                 super::prefix_span(is_sel),
                 Span::styled(pad(&s.id, 28), Style::default().fg(id_color)),
                 Span::styled(
                     pad(&format!("{} turns", s.turns), 10),
-                    Style::default().fg(DIM_COLOR),
+                    Style::default().fg(theme().hint),
                 ),
-                Span::styled(pad(&ts, 21), Style::default().fg(DIM_COLOR)),
-                Span::styled(pad(&s.model, 32), Style::default().fg(DIM_COLOR)),
+                Span::styled(pad(&ts, 21), Style::default().fg(theme().hint)),
+                Span::styled(pad(&s.model, 32), Style::default().fg(theme().hint)),
             ])
         });
 

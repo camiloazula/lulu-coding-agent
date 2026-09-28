@@ -24,7 +24,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::theme::{PRIMARY, THIRD};
+use crate::theme::theme;
 
 pub(crate) fn banner_lines(width: usize) -> Vec<Line<'static>> {
     let width = width.max(1);
@@ -38,8 +38,8 @@ pub(crate) fn banner_lines(width: usize) -> Vec<Line<'static>> {
             crate::ui_text::fit_line_to_width(
                 Line::from(vec![
                     Span::raw("  "),
-                    Span::styled("LULU", Style::default().bg(PRIMARY)),
-                    Span::styled("  v0.1", Style::default().fg(THIRD)),
+                    Span::styled("LULU", Style::default().bg(theme().accent)),
+                    Span::styled("  v0.1", Style::default().fg(theme().muted)),
                 ]),
                 width,
             ),
@@ -47,7 +47,7 @@ pub(crate) fn banner_lines(width: usize) -> Vec<Line<'static>> {
             crate::ui_text::fit_line_to_width(
                 Line::from(Span::styled(
                     "  Coding Agent for Local LLMs",
-                    Style::default().fg(THIRD),
+                    Style::default().fg(theme().muted),
                 )),
                 width,
             ),
@@ -95,7 +95,7 @@ pub(crate) fn banner_lines(width: usize) -> Vec<Line<'static>> {
                 let run = j - i;
                 let text = " ".repeat(run);
                 if on {
-                    spans.push(Span::styled(text, Style::default().bg(PRIMARY)));
+                    spans.push(Span::styled(text, Style::default().bg(theme().accent)));
                 } else {
                     spans.push(Span::raw(text));
                 }
@@ -107,7 +107,7 @@ pub(crate) fn banner_lines(width: usize) -> Vec<Line<'static>> {
         }
         if r == 6 {
             spans.push(Span::raw("   "));
-            spans.push(Span::styled("v0.1", Style::default().fg(THIRD)));
+            spans.push(Span::styled("v0.1", Style::default().fg(theme().muted)));
         }
         out.push(Line::from(spans));
     }
@@ -115,7 +115,7 @@ pub(crate) fn banner_lines(width: usize) -> Vec<Line<'static>> {
     out.push(Line::raw(" "));
     out.push(Line::from(Span::styled(
         "  Coding Agent for Local LLMs",
-        Style::default().fg(THIRD),
+        Style::default().fg(theme().muted),
     )));
     out.push(Line::raw(" "));
     out

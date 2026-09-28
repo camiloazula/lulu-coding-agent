@@ -26,6 +26,7 @@ pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
         providers,
         logger,
         telemetry,
+        ui,
         capabilities_active,
         capabilities,
         capability_slots,
@@ -36,6 +37,12 @@ pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
     // Scalars: overlay wins if set.
     if model.is_some() {
         base.model = model;
+    }
+    if ui.theme.is_some() {
+        base.ui.theme = ui.theme;
+    }
+    if ui.diff_palette.is_some() {
+        base.ui.diff_palette = ui.diff_palette;
     }
     if profile.is_some() {
         base.profile = profile;

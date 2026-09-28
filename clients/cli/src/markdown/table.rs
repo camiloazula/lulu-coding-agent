@@ -31,7 +31,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use crate::theme::DIM_COLOR;
+use crate::theme::theme;
 
 type Cell = Vec<Span<'static>>;
 type Row = Vec<Cell>;
@@ -211,7 +211,7 @@ fn render_row(row: &Row, col_widths: &[usize]) -> Vec<Line<'static>> {
         .collect();
 
     let row_height = cell_lines.iter().map(Vec::len).max().unwrap_or(1).max(1);
-    let border = || Span::styled("│".to_string(), Style::default().fg(DIM_COLOR));
+    let border = || Span::styled("│".to_string(), Style::default().fg(theme().hint));
 
     (0..row_height)
         .map(|visual_row| {
@@ -263,5 +263,5 @@ fn border_row(col_widths: &[usize], kind: BorderRow) -> Line<'static> {
         s.extend(std::iter::repeat_n('─', w + 2));
     }
     s.push(right);
-    Line::from(Span::styled(s, Style::default().fg(DIM_COLOR)))
+    Line::from(Span::styled(s, Style::default().fg(theme().hint)))
 }

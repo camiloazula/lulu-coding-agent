@@ -24,7 +24,7 @@ use ratatui::{
 
 use crate::markdown::code_block::CodeBlockFrame;
 use crate::markdown::table::TableBuilder;
-use crate::theme::{DIM_COLOR, PRIMARY, SECONDARY};
+use crate::theme::theme;
 
 pub(crate) fn render_markdown_block(text: &str, width: u16) -> Vec<Line<'static>> {
     let mut opts = Options::empty();
@@ -132,10 +132,10 @@ impl Renderer {
             Event::Html(t) | Event::InlineHtml(t) => {
                 // Render literal — no execution. Dim it so it visually
                 // reads as something other than prose.
-                self.push_span(t.to_string(), Style::default().fg(DIM_COLOR));
+                self.push_span(t.to_string(), Style::default().fg(theme().hint));
             }
             Event::FootnoteReference(label) => {
-                self.push_span(format!("[^{label}]"), Style::default().fg(SECONDARY));
+                self.push_span(format!("[^{label}]"), Style::default().fg(theme().muted));
             }
             Event::SoftBreak => self.push_text(" "),
             Event::HardBreak => self.flush_line(),
@@ -156,10 +156,10 @@ impl Renderer {
             }
             Event::TaskListMarker(checked) => {
                 let glyph = if checked { "☑ " } else { "☐ " };
-                self.push_span(glyph.to_string(), Style::default().fg(PRIMARY));
+                self.push_span(glyph.to_string(), Style::default().fg(theme().accent));
             }
             Event::DisplayMath(t) | Event::InlineMath(t) => {
-                self.push_span(t.to_string(), Style::default().fg(SECONDARY));
+                self.push_span(t.to_string(), Style::default().fg(theme().accent));
             }
         }
     }
@@ -208,7 +208,7 @@ impl Renderer {
                 };
                 self.cur_spans.push(Span::raw(indent));
                 self.cur_spans
-                    .push(Span::styled(bullet, Style::default().fg(DIM_COLOR)));
+                    .push(Span::styled(bullet, Style::default().fg(theme().hint)));
             }
             Tag::Emphasis | Tag::Strong | Tag::Strikethrough => {
                 if let Some(style) = inline_style(&tag) {
@@ -233,7 +233,7 @@ impl Renderer {
             Tag::Image { .. } => {
                 // No inline images in TUI. Inner Text events get absorbed
                 // into a placeholder when we see End(Image).
-                self.push_style(Style::default().fg(DIM_COLOR));
+                self.push_style(Style::default().fg(theme().hint));
             }
             Tag::Table(_) => {
                 // Per-column alignment is dropped — TUI tables align left
@@ -281,14 +281,14 @@ impl Renderer {
             TagEnd::Link => {
                 self.pop_style();
                 if let Some(url) = self.pending_link_url.take() {
-                    self.push_span(format!(" ({url})"), Style::default().fg(DIM_COLOR));
+                    self.push_span(format!(" ({url})"), Style::default().fg(theme().hint));
                 }
             }
             TagEnd::Image => {
                 self.pop_style();
                 self.cur_spans.push(Span::styled(
                     "[image]".to_string(),
-                    Style::default().fg(DIM_COLOR),
+                    Style::default().fg(theme().hint),
                 ));
             }
             TagEnd::CodeBlock => {
@@ -372,7 +372,7 @@ impl Renderer {
         let mut prefixed: Vec<Span<'static>> = Vec::new();
         if self.bq_depth > 0 {
             for _ in 0..self.bq_depth {
-                prefixed.push(Span::styled("│ ", Style::default().fg(DIM_COLOR)));
+                prefixed.push(Span::styled("│ ", Style::default().fg(theme().hint)));
             }
         }
         prefixed.extend(spans);
@@ -385,10 +385,10 @@ impl Renderer {
             // Prose headings read as underlined primary. H1 and H2 share the
             // treatment so section levels stay one coherent look.
             HeadingLevel::H1 | HeadingLevel::H2 => {
-                (Modifier::BOLD | Modifier::UNDERLINED, Some(PRIMARY))
+                (Modifier::BOLD | Modifier::UNDERLINED, Some(theme().accent))
             }
-            HeadingLevel::H3 => (Modifier::BOLD, Some(SECONDARY)),
-            _ => (Modifier::BOLD, Some(DIM_COLOR)),
+            HeadingLevel::H3 => (Modifier::BOLD, Some(theme().text)),
+            _ => (Modifier::BOLD, Some(theme().hint)),
         };
         let mut prefixed: Vec<Span<'static>> = Vec::new();
         for span in spans {
@@ -422,7 +422,7 @@ fn inline_style(tag: &Tag<'_>) -> Option<Style> {
 /// The style for inline `` `code` `` spans — shared by both the block sink
 /// and the table sink.
 fn code_style() -> Style {
-    Style::default().fg(SECONDARY)
+    Style::default().fg(theme().accent)
 }
 
 #[cfg(test)]

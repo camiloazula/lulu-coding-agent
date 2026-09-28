@@ -136,6 +136,11 @@ approval gate, and its output joins the conversation. `/help` lists
 descriptions, argument hints, aliases, and the commands contributed by
 loaded capabilities and discovered skills.
 
+Colours follow the terminal. `ui.theme` is `auto` (ask the terminal for its
+background), `dark` or `light`; `ui.diff_palette: colour-blind-safe` draws
+diffs in blue and orange. 24-bit colour is used when `COLORTERM` says so,
+256 colours otherwise, and none at all with `NO_COLOR` set.
+
 <p align="center">
   <img src="docs/screenshots/session.png" width="720" alt="A session: a prompt, a read tool call unfolded, and a diff from an edit">
 </p>

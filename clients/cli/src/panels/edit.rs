@@ -12,7 +12,8 @@ use ratatui::{
 
 use crate::{config_writer::ConfigWriter, runtime::terminal::Frame};
 
-use super::{prefix_span, DIM_COLOR, PRIMARY, SECONDARY};
+use super::prefix_span;
+use crate::theme::theme;
 
 pub(crate) fn pad(s: &str, w: usize) -> String {
     let len = crate::ui_text::display_width(s);
@@ -67,9 +68,9 @@ pub(crate) const EDIT_PREFIX_W: u16 = 2;
 /// Shared by the panels that render an enabled/headless-style toggle.
 pub(crate) fn bool_display(on: bool) -> (String, Color) {
     if on {
-        ("on".to_string(), PRIMARY)
+        ("on".to_string(), theme().accent)
     } else {
-        ("off".to_string(), DIM_COLOR)
+        ("off".to_string(), theme().hint)
     }
 }
 
@@ -82,11 +83,11 @@ pub(crate) fn text_value(
     placeholder: &str,
 ) -> (String, Color) {
     if let Some(buf) = edit_buffer {
-        (buf.clone(), PRIMARY)
+        (buf.clone(), theme().accent)
     } else if stored.is_empty() {
-        (placeholder.to_string(), DIM_COLOR)
+        (placeholder.to_string(), theme().hint)
     } else {
-        (stored.to_string(), DIM_COLOR)
+        (stored.to_string(), theme().hint)
     }
 }
 
@@ -103,12 +104,12 @@ pub(crate) fn edit_field_line(
     value_color: Color,
     row_width: usize,
 ) -> Line<'static> {
-    // Active text edits use PRIMARY for the value. Keep the tail next to the
+    // Active text edits use the `accent` for the value. Keep the tail next to the
     // caret visible and reserve one terminal cell for the real cursor.
-    if is_sel && value_color == PRIMARY {
+    if is_sel && value_color == theme().accent {
         value = edit_field_view(&value, row_width, label_w);
     }
-    let label_color = if is_sel { PRIMARY } else { SECONDARY };
+    let label_color = if is_sel { theme().accent } else { theme().text };
     Line::from(vec![
         prefix_span(is_sel),
         Span::styled(

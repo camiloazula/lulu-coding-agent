@@ -29,7 +29,7 @@ fn status_glyphs_are_distinct_per_tool_state() {
 
 #[test]
 fn informational_and_warning_rows_do_not_use_the_success_color() {
-    use crate::theme::{ADD_COLOR, SECONDARY};
+    use crate::theme::theme;
 
     let args = serde_json::Value::Null;
     let icon_color = |status| {
@@ -38,10 +38,10 @@ fn informational_and_warning_rows_do_not_use_the_success_color() {
             .fg
     };
 
-    assert_eq!(icon_color(ToolStatus::Info), Some(SECONDARY));
-    assert_eq!(icon_color(ToolStatus::Warning), Some(PRIMARY));
-    assert_ne!(icon_color(ToolStatus::Info), Some(ADD_COLOR));
-    assert_ne!(icon_color(ToolStatus::Warning), Some(ADD_COLOR));
+    assert_eq!(icon_color(ToolStatus::Info), Some(theme().info));
+    assert_eq!(icon_color(ToolStatus::Warning), Some(theme().warn));
+    assert_ne!(icon_color(ToolStatus::Info), Some(theme().ok));
+    assert_ne!(icon_color(ToolStatus::Warning), Some(theme().ok));
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn system_rows_share_turn_gutter() {
     }
     assert_eq!(lines[0].spans[1].content, "→ ");
     assert_eq!(lines[0].spans[2].content, "Profile: claude");
-    assert_eq!(lines[0].spans[1].style.fg, Some(PRIMARY));
+    assert_eq!(lines[0].spans[1].style.fg, Some(theme().accent));
     assert_eq!(lines[0].spans[2].style.fg, Some(Color::Reset));
     assert_eq!(lines[1].spans[1].content, "  ");
     assert_eq!(lines[2].spans[2].content, "Instruction files: CLAUDE.md");
@@ -155,9 +155,9 @@ fn system_errors_are_red_without_coloring_ordinary_prose() {
         80,
     );
 
-    assert_eq!(ordinary[0].spans[1].style.fg, Some(PRIMARY));
+    assert_eq!(ordinary[0].spans[1].style.fg, Some(theme().accent));
     assert_eq!(ordinary[0].spans[2].style.fg, Some(Color::Reset));
-    assert_eq!(error[0].spans[1].style.fg, Some(ERROR_COLOR));
+    assert_eq!(error[0].spans[1].style.fg, Some(theme().err));
     assert_eq!(
         error[0].spans[1].content,
         "✗ Provider authentication failed"
@@ -320,7 +320,7 @@ fn an_incomplete_turn_is_one_accented_warning_row() {
         line_text(&lines[0]),
         "  ⚠ Stopped before finishing: it said \"Let me read:\" but made no tool call."
     );
-    assert_eq!(lines[0].spans[1].style.fg, Some(PRIMARY));
+    assert_eq!(lines[0].spans[1].style.fg, Some(theme().accent));
 }
 
 fn rejected_draft(expanded: bool) -> TurnBlock {
@@ -343,10 +343,10 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
     );
     assert_eq!(
         row.spans[1].style.fg,
-        Some(PRIMARY),
+        Some(theme().accent),
         "the glyph is accented"
     );
-    assert_eq!(row.spans[2].style.fg, Some(DIM_COLOR));
+    assert_eq!(row.spans[2].style.fg, Some(theme().hint));
     assert!(row.spans[2].style.add_modifier.contains(Modifier::ITALIC));
 
     let narrow = block_to_lines(&rejected_draft(false), 30);
@@ -364,5 +364,5 @@ fn an_expanded_rejected_draft_shows_the_draft_dimmed() {
     let texts: Vec<String> = lines.iter().map(line_text).collect();
     assert!(texts[0].ends_with('▾'), "{texts:?}");
     assert_eq!(texts[1..], ["  There are 12.", "", "  All in src."]);
-    assert_eq!(lines[1].spans[0].style.fg, Some(DIM_COLOR));
+    assert_eq!(lines[1].spans[0].style.fg, Some(theme().hint));
 }

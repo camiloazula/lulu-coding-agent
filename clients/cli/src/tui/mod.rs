@@ -11,7 +11,7 @@ use ratatui::{
 
 use crate::app::App;
 use crate::file_picker;
-use crate::theme::{DIM_COLOR, PRIMARY};
+use crate::theme::theme;
 
 pub(crate) mod active;
 pub(crate) mod file_picker_overlay;
@@ -379,7 +379,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
                     Span::raw("  "),
                     Span::styled(
                         question,
-                        Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(theme().accent)
+                            .add_modifier(Modifier::BOLD),
                     ),
                 ])),
                 label_row,
@@ -387,7 +389,10 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
             frame.render_widget(
                 Paragraph::new(Line::from(vec![
                     Span::raw("  "),
-                    Span::styled("y allow  n deny  esc deny", Style::default().fg(DIM_COLOR)),
+                    Span::styled(
+                        "y allow  n deny  esc deny",
+                        Style::default().fg(theme().hint),
+                    ),
                 ])),
                 hint_row,
             );
@@ -403,7 +408,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     }
 
     // ── dim rules: top border above input + bottom border above status ──────
-    let sep_style = Style::default().fg(DIM_COLOR);
+    let sep_style = Style::default().fg(theme().hint);
     let rule = Line::from(Span::styled("─".repeat(width), sep_style));
     frame.render_widget(Paragraph::new(rule.clone()), sep_top_area);
     frame.render_widget(Paragraph::new(rule), sep_bot_area);
@@ -483,11 +488,13 @@ fn working_line(
             Span::raw("  "),
             Span::styled(
                 activity.clone(),
-                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().accent)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!(" ({})", parts.join(" · ")),
-                Style::default().fg(DIM_COLOR),
+                Style::default().fg(theme().hint),
             ),
         ])
     };
@@ -510,7 +517,9 @@ fn working_line(
             Span::raw("  "),
             Span::styled(
                 "esc to interrupt",
-                Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme().accent)
+                    .add_modifier(Modifier::BOLD),
             ),
         ]),
         width,
@@ -522,7 +531,7 @@ fn working_line(
 /// queue exceeds `QUEUE_MAX_VISIBLE`, the final row collapses the
 /// overflow as "+N more".
 fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, area: Rect) {
-    let style = Style::default().fg(DIM_COLOR);
+    let style = Style::default().fg(theme().hint);
     let total = app.turn.pending_user_msgs.len();
     let visible = total.min(QUEUE_MAX_VISIBLE);
     let usable_w = area.width.saturating_sub(2) as usize; // 2-space gutter

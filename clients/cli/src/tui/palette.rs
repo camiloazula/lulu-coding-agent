@@ -1,7 +1,7 @@
 //! Slash-command palette rendered directly below the input row.
 //!
-//! Layout: one entry per row, two columns, `/name` in PRIMARY on the left
-//! padded to align all descriptions, description in `DIM_COLOR` on the
+//! Layout: one entry per row, two columns, `/name` in `accent` on the left
+//! padded to align all descriptions, description in `hint` on the
 //! right. The currently-selected row carries a `→` prefix and bold name;
 //! non-selected rows carry a two-space gutter.
 //!
@@ -18,7 +18,7 @@ use ratatui::{
 
 use crate::app::App;
 use crate::slash::{cmd_matches, Cmd};
-use crate::theme::{DIM_COLOR, PRIMARY, SECONDARY};
+use crate::theme::theme;
 
 /// Maximum number of palette entries shown at once.
 pub(crate) const PALETTE_MAX: usize = 8;
@@ -75,7 +75,11 @@ pub(crate) fn render_palette(app: &App, frame: &mut crate::runtime::terminal::Fr
             };
             let mut spans = vec![Span::styled(
                 indicator.to_string(),
-                Style::default().fg(if selected { PRIMARY } else { DIM_COLOR }),
+                Style::default().fg(if selected {
+                    theme().accent
+                } else {
+                    theme().hint
+                }),
             )];
             let mut label = palette_label(cmd, &match_query, selected, name_col);
             let label_width = crate::ui_text::line_width(&label);
@@ -83,7 +87,7 @@ pub(crate) fn render_palette(app: &App, frame: &mut crate::runtime::terminal::Fr
             spans.push(Span::raw(" ".repeat(name_col.saturating_sub(label_width))));
             spans.push(Span::styled(
                 cmd.description_with_aliases(),
-                Style::default().fg(DIM_COLOR),
+                Style::default().fg(theme().hint),
             ));
             crate::ui_text::fit_line_to_width(Line::from(spans), area.width as usize)
         })
@@ -139,12 +143,14 @@ fn palette_name_width(matches: &[Cmd], query: &str, area_width: usize) -> usize 
 
 fn palette_label(cmd: &Cmd, query: &str, selected: bool, width: usize) -> Line<'static> {
     let name_style = if selected {
-        Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(theme().accent)
+            .add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(PRIMARY)
+        Style::default().fg(theme().accent)
     };
     let mut highlight = Style::default()
-        .fg(SECONDARY)
+        .fg(theme().text)
         .add_modifier(Modifier::UNDERLINED);
     if selected {
         highlight = highlight.add_modifier(Modifier::BOLD);
@@ -165,7 +171,7 @@ fn palette_label(cmd: &Cmd, query: &str, selected: bool, width: usize) -> Line<'
         spans.push(Span::styled(cmd.name.clone(), name_style));
         if let Some(alias) = matching_alias(cmd, query) {
             let hit = query.chars().count().min(alias.chars().count());
-            spans.push(Span::styled(" · /", Style::default().fg(DIM_COLOR)));
+            spans.push(Span::styled(" · /", Style::default().fg(theme().hint)));
             spans.push(Span::styled(
                 alias.chars().take(hit).collect::<String>(),
                 highlight,

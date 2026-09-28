@@ -9,7 +9,7 @@
 
 use crate::markdown::render_markdown_block;
 use crate::sanitize::sanitize_lines;
-use crate::theme::{DIM_COLOR, ERROR_COLOR, PRIMARY};
+use crate::theme::theme;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -25,9 +25,6 @@ pub(crate) use tool::approval_summary;
 #[cfg(test)]
 use tool::format_tool_elapsed;
 use tool::render_tool_call_block;
-
-const USER_BAR_BG: Color = Color::Rgb(37, 38, 46);
-const USER_BAR_FG: Color = Color::Rgb(190, 195, 220);
 
 /// Inner-content margins for "turn content" blocks (thinking, tools,
 /// stats, assistant text). `UserBar` is exempt — it keeps its full-width
@@ -109,7 +106,7 @@ fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
     // blank line that separates this from the surrounding cells.
     vec![Line::from(Span::styled(
         prefix.to_string() + &display,
-        Style::default().bg(USER_BAR_BG).fg(USER_BAR_FG),
+        Style::default().bg(theme().raised).fg(theme().text),
     ))]
 }
 
@@ -143,7 +140,7 @@ fn render_thinking_block(
         text,
         width,
         Style::default()
-            .fg(DIM_COLOR)
+            .fg(theme().hint)
             .add_modifier(Modifier::ITALIC),
     );
     out
@@ -193,10 +190,10 @@ fn thinking_header_line(elapsed_ms: Option<u64>, expanded: bool) -> Line<'static
     // line so all "agent activity" blocks share the same indent level.
     Line::from(vec![
         Span::raw("  "),
-        Span::styled("◇ ", Style::default().fg(PRIMARY)),
-        Span::styled(label, Style::default().fg(DIM_COLOR)),
+        Span::styled("◇ ", Style::default().fg(theme().accent)),
+        Span::styled(label, Style::default().fg(theme().hint)),
         Span::raw("  "),
-        Span::styled(arrow, Style::default().fg(DIM_COLOR)),
+        Span::styled(arrow, Style::default().fg(theme().hint)),
     ])
 }
 
@@ -223,19 +220,19 @@ fn render_rejected_draft(
     );
     let header = Line::from(vec![
         Span::raw("  "),
-        Span::styled("↻ ", Style::default().fg(PRIMARY)),
+        Span::styled("↻ ", Style::default().fg(theme().accent)),
         Span::styled(
             label,
             Style::default()
-                .fg(DIM_COLOR)
+                .fg(theme().hint)
                 .add_modifier(Modifier::ITALIC),
         ),
         Span::raw("  "),
-        Span::styled(arrow, Style::default().fg(DIM_COLOR)),
+        Span::styled(arrow, Style::default().fg(theme().hint)),
     ]);
     let mut out = vec![header];
     if expanded {
-        push_dim_body(&mut out, text, width, Style::default().fg(DIM_COLOR));
+        push_dim_body(&mut out, text, width, Style::default().fg(theme().hint));
     }
     out
 }
@@ -336,7 +333,7 @@ fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'s
     };
     vec![Line::from(Span::styled(
         label,
-        Style::default().fg(DIM_COLOR),
+        Style::default().fg(theme().hint),
     ))]
 }
 
@@ -346,8 +343,8 @@ fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'s
 fn render_cancelled_block() -> Vec<Line<'static>> {
     vec![Line::from(vec![
         Span::raw("  "),
-        Span::styled("✗ ", Style::default().fg(PRIMARY)),
-        Span::styled("cancelled", Style::default().fg(DIM_COLOR)),
+        Span::styled("✗ ", Style::default().fg(theme().accent)),
+        Span::styled("cancelled", Style::default().fg(theme().hint)),
     ])]
 }
 
@@ -360,7 +357,10 @@ fn render_incomplete_block(text: &str) -> Vec<Line<'static>> {
             let prefix = if index == 0 { "⚠ " } else { "  " };
             Line::from(vec![
                 Span::raw("  "),
-                Span::styled(prefix.to_string() + line, Style::default().fg(PRIMARY)),
+                Span::styled(
+                    prefix.to_string() + line,
+                    Style::default().fg(theme().accent),
+                ),
             ])
         })
         .collect()
@@ -379,7 +379,7 @@ fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {
         .enumerate()
         .map(|(i, line)| {
             let prefix = if i == 0 {
-                Span::styled("→ ", Style::default().fg(PRIMARY))
+                Span::styled("→ ", Style::default().fg(theme().accent))
             } else {
                 Span::raw("  ")
             };
@@ -399,7 +399,7 @@ fn render_error_block(text: &str, _width: usize) -> Vec<Line<'static>> {
             let prefix = if index == 0 { "✗ " } else { "  " };
             Line::from(vec![
                 Span::raw("  "),
-                Span::styled(prefix.to_string() + line, Style::default().fg(ERROR_COLOR)),
+                Span::styled(prefix.to_string() + line, Style::default().fg(theme().err)),
             ])
         })
         .collect()
@@ -444,11 +444,11 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
             // `◇ Thought for Xs` row).
             vec![Line::from(vec![
                 Span::raw("  "),
-                Span::styled("◇ ", Style::default().fg(PRIMARY)),
+                Span::styled("◇ ", Style::default().fg(theme().accent)),
                 Span::styled(
                     "Thinking…",
                     Style::default()
-                        .fg(DIM_COLOR)
+                        .fg(theme().hint)
                         .add_modifier(Modifier::ITALIC),
                 ),
             ])]

@@ -18,9 +18,9 @@ use ratatui::{
 };
 
 use super::{
-    handle_arrow_navigation, prefix_span, render_hints, render_table_list, split_panel,
-    PanelAction, PRIMARY, SECONDARY,
+    handle_arrow_navigation, prefix_span, render_hints, render_table_list, split_panel, PanelAction,
 };
+use crate::theme::theme;
 
 #[derive(Debug)]
 pub(crate) struct ThinkingPanel {
@@ -48,10 +48,10 @@ impl ThinkingPanel {
         render_table_list(frame, body, self.levels.len(), self.idx, |i, is_sel| {
             let name = self.levels[i];
             let active = if i == self.sel { "● " } else { "  " };
-            let color = if is_sel { PRIMARY } else { SECONDARY };
+            let color = if is_sel { theme().accent } else { theme().text };
             Line::from(vec![
                 prefix_span(is_sel),
-                Span::styled(active.to_string(), Style::default().fg(PRIMARY)),
+                Span::styled(active.to_string(), Style::default().fg(theme().accent)),
                 Span::styled(
                     name.to_string(),
                     Style::default().fg(color).add_modifier(Modifier::BOLD),

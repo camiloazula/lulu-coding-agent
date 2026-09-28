@@ -14,8 +14,8 @@ use ratatui::{
 
 use super::{
     handle_arrow_navigation, pad, render_hints, render_table_list, split_panel, PanelAction,
-    DIM_COLOR, PRIMARY, SECONDARY,
 };
+use crate::theme::theme;
 
 #[derive(Debug)]
 pub(crate) struct PermissionsPanel {
@@ -54,20 +54,20 @@ impl PermissionsPanel {
             let is_active = mode == current_mode;
             let marker = if is_active { "● " } else { "  " };
             let name_color = if is_sel {
-                PRIMARY
+                theme().accent
             } else if is_active {
-                SECONDARY
+                theme().text
             } else {
-                DIM_COLOR
+                theme().hint
             };
             Line::from(vec![
                 super::prefix_span(is_sel),
-                Span::styled(marker.to_string(), Style::default().fg(PRIMARY)),
+                Span::styled(marker.to_string(), Style::default().fg(theme().accent)),
                 Span::styled(
                     pad(mode.as_str(), 14),
                     Style::default().fg(name_color).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(desc.to_string(), Style::default().fg(DIM_COLOR)),
+                Span::styled(desc.to_string(), Style::default().fg(theme().hint)),
             ])
         });
 

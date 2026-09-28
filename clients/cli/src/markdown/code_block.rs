@@ -11,7 +11,7 @@ use ratatui::{
 };
 
 use crate::markdown::highlighter::highlight;
-use crate::theme::DIM_COLOR;
+use crate::theme::theme;
 
 pub(crate) struct CodeBlockFrame {
     lang: Option<String>,
@@ -49,17 +49,19 @@ impl CodeBlockFrame {
                 let remaining =
                     rule_width.saturating_sub(crate::ui_text::display_width(&label) + 3);
                 vec![
-                    Span::styled("───".to_string(), Style::default().fg(DIM_COLOR)),
+                    Span::styled("───".to_string(), Style::default().fg(theme().hint)),
                     Span::styled(
                         label,
-                        Style::default().fg(DIM_COLOR).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(theme().hint)
+                            .add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled("─".repeat(remaining), Style::default().fg(DIM_COLOR)),
+                    Span::styled("─".repeat(remaining), Style::default().fg(theme().hint)),
                 ]
             }
             None => vec![Span::styled(
                 "─".repeat(rule_width),
-                Style::default().fg(DIM_COLOR),
+                Style::default().fg(theme().hint),
             )],
         };
         lines.push(Line::from(top));
@@ -76,7 +78,7 @@ impl CodeBlockFrame {
             for raw in body.split('\n') {
                 lines.push(Line::from(Span::styled(
                     raw.to_string(),
-                    Style::default().fg(DIM_COLOR),
+                    Style::default().fg(theme().hint),
                 )));
             }
         }
@@ -84,7 +86,7 @@ impl CodeBlockFrame {
         // Bottom rule.
         lines.push(Line::from(Span::styled(
             "─".repeat(rule_width),
-            Style::default().fg(DIM_COLOR),
+            Style::default().fg(theme().hint),
         )));
 
         lines
