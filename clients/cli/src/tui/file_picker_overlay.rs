@@ -1,4 +1,4 @@
-//! Inline `@`-mention file picker overlay (renders directly under the input bar).
+//! Inline `@`-mention file picker overlay (renders directly under the input box).
 
 use ratatui::{
     layout::Rect,

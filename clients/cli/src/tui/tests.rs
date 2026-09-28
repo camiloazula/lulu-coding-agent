@@ -165,6 +165,46 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     assert_eq!(short.iter().sum::<u16>(), layout.total - 5);
 }
 
+/// The input's hint row sits under the input box while the input has the
+/// keyboard, and gives way to a sheet, the file picker or a question, which
+/// show their own keys.
+#[test]
+fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
+    let mut app = test_app();
+    let hints = |app: &App| compute_chrome(app, 1, 0).height_of(Section::Hints);
+    assert_eq!(hints(&app), 1, "idle");
+    let at = |section| {
+        compute_chrome(&app, 1, 0)
+            .sections
+            .iter()
+            .position(|(s, _)| *s == section)
+    };
+    assert_eq!(at(Section::Hints), at(Section::SepBot).map(|i| i + 1));
+    app.composer.input_buf = "/mo".to_string();
+    assert_eq!(hints(&app), 1, "the command list has no keys row yet");
+    app.composer.input_buf.clear();
+
+    app.panel =
+        crate::panels::ActivePanel::Permissions(crate::panels::PermissionsPanel::new("default"));
+    assert_eq!(hints(&app), 0, "sheet");
+    app.panel = crate::panels::ActivePanel::None;
+
+    app.composer.fp_entries = vec![file_picker::FileEntry {
+        rel_path: "src/main.rs".into(),
+        name: "main.rs".into(),
+        is_dir: false,
+    }];
+    assert_eq!(hints(&app), 0, "file picker");
+    app.composer.fp_entries.clear();
+
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+        approval_id: 1,
+        tool_name: "bash".into(),
+        args: Value::Null,
+    });
+    assert_eq!(hints(&app), 0, "question");
+}
+
 #[test]
 fn working_section_reserves_exactly_one_row() {
     let mut app = test_app();

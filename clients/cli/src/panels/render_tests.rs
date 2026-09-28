@@ -140,7 +140,7 @@ fn painted(buffer: &Buffer) -> Vec<Color> {
 /// One screen drawn into a frame.
 type Screen<'a> = Box<dyn Fn(&mut Frame, Rect) + 'a>;
 
-/// The panels and the status bar, drawn with `theme`.
+/// The panels, the status bar and the live area, drawn with `theme`.
 fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let cfg = Config::default();
     let mut app = crate::app::App::new(
@@ -152,8 +152,11 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     );
     app.turn.context_window_tokens = 100;
     app.turn.context_used_tokens = 100;
+    // The live area with a command and a path typed into the input box.
+    let typing = std::cell::RefCell::new(live_app());
+    set_input(&mut typing.borrow_mut(), "/model x @src/main.rs");
     let area = Rect::new(0, 0, 120, 30);
-    let screens: [Screen<'_>; 6] = [
+    let screens: [Screen<'_>; 7] = [
         Box::new(|frame, area| TelemetryPanel::new().render(frame, area, &cfg)),
         Box::new(|frame, area| LoggerPanel::new().render(frame, area, &cfg)),
         Box::new(|frame, area| {
@@ -169,6 +172,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             let row = Rect::new(area.x, area.y, area.width, 1);
             crate::tui::status::render_status_bar(&app, frame, row);
         }),
+        Box::new(|frame, _| crate::tui::render(&mut typing.borrow_mut(), frame)),
     ];
     with_theme(theme, || {
         screens
@@ -353,8 +357,8 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     );
 }
 
-/// Until the input's own hint row is drawn (roadmap PR 5), `/help` is where
-/// the keys that changed are named: `ctrl+u` clears, `esc` never does.
+/// Besides the input's hint row, `/help` names the keys that changed:
+/// `ctrl+u` clears, `esc` never does.
 #[test]
 fn the_help_panels_input_section_names_the_clear_and_esc_keys() {
     let cfg = Config::default();
@@ -393,6 +397,12 @@ fn draw_live_area(app: &mut crate::app::App, width: u16) -> Vec<String> {
 
 /// The live area's buffer, `width` wide and as tall as the run loop sizes it.
 fn live_area_buffer(app: &mut crate::app::App, width: u16) -> Buffer {
+    live_area(app, width).0
+}
+
+/// The live area's buffer and where it leaves the terminal's cursor (`None`:
+/// hidden).
+fn live_area(app: &mut crate::app::App, width: u16) -> (Buffer, Option<ratatui::layout::Position>) {
     let active = crate::tui::active::active_lines(app, width as usize).len();
     let height = crate::tui::compute_chrome(
         app,
@@ -401,8 +411,12 @@ fn live_area_buffer(app: &mut crate::app::App, width: u16) -> Buffer {
     )
     .total;
     let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
-    crate::tui::render(app, &mut Frame::for_test(&mut buffer));
-    buffer
+    let cursor = {
+        let mut frame = Frame::for_test(&mut buffer);
+        crate::tui::render(app, &mut frame);
+        frame.cursor_position()
+    };
+    (buffer, cursor)
 }
 
 fn line_text(line: &ratatui::text::Line<'_>) -> String {
@@ -638,7 +652,7 @@ fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
             .is_some_and(|row| row.starts_with("  ● default")),
         "{rows:#?}"
     );
-    assert!(rows.iter().any(|row| row.starts_with('❯')), "{rows:#?}");
+    assert!(rows.iter().any(|row| row.starts_with("│ ❯")), "{rows:#?}");
 }
 
 /// The dot takes the mode's colour (`ok`, `info`, `warn`), bypass colours
@@ -698,4 +712,248 @@ fn the_live_line_shows_time_tokens_and_the_stop_key() {
         assert_eq!(label.style().fg, Some(crate::theme::theme().accent));
         assert!(last_row(&buffer).starts_with("  ● default"));
     }
+}
+
+// ── the input box and its hint row (design spec §9.1, §9.2) ──
+
+/// Put `text` in the input with the caret at its end, as typing it would.
+fn set_input(app: &mut crate::app::App, text: &str) {
+    app.composer.input_buf = text.to_string();
+    app.composer.cursor_pos = text.chars().count();
+}
+
+/// The row of the input box's top border, and the box's rows down to its
+/// bottom border.
+fn input_box(buffer: &Buffer) -> (u16, Vec<String>) {
+    let height = buffer.area.height;
+    let top = (0..height)
+        .find(|y| row_at(buffer, *y).starts_with('╭'))
+        .unwrap_or_else(|| panic!("no input box: {:#?}", rows(buffer)));
+    let bottom = (top..height)
+        .find(|y| row_at(buffer, *y).starts_with('╰'))
+        .unwrap_or_else(|| panic!("no bottom border: {:#?}", rows(buffer)));
+    (top, (top..=bottom).map(|y| row_at(buffer, y)).collect())
+}
+
+/// A text row of a box `width` wide: the border, one column of padding,
+/// `text`, and the padding and border on the right.
+fn boxed(text: &str, width: u16) -> String {
+    let fill = usize::from(width) - 4 - crate::ui_text::display_width(text);
+    format!("│ {text}{} │", " ".repeat(fill))
+}
+
+fn border(width: u16, left: char, right: char) -> String {
+    format!("{left}{}{right}", "─".repeat(usize::from(width) - 2))
+}
+
+fn style_at(buffer: &Buffer, x: u16, y: u16) -> ratatui::style::Style {
+    buffer[(x, y)].style()
+}
+
+/// A cell's foreground and whether it is bold.
+fn look(buffer: &Buffer, x: u16, y: u16) -> (Option<Color>, bool) {
+    let style = style_at(buffer, x, y);
+    (
+        style.fg,
+        style.add_modifier.contains(ratatui::style::Modifier::BOLD),
+    )
+}
+
+fn position(x: u16, y: u16) -> ratatui::layout::Position {
+    ratatui::layout::Position::new(x, y)
+}
+
+/// Empty and idle, in dark and light: a rounded box in `hint` (the input
+/// has the keyboard), the prompt in `accent`, the caret in the cell before
+/// the placeholder, then the input's hint row and the status line.
+#[test]
+fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
+    for theme in [
+        Theme::default(),
+        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+    ] {
+        with_theme(theme, || {
+            let mut app = status_app();
+            let (buffer, cursor) = live_area(&mut app, 80);
+            let (top, rows) = input_box(&buffer);
+            assert_eq!(
+                rows,
+                vec![
+                    border(80, '╭', '╮'),
+                    boxed("❯  Ask Lulu anything", 80),
+                    border(80, '╰', '╯'),
+                ]
+            );
+            assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.hint));
+            assert_eq!(style_at(&buffer, 79, top + 2).fg, Some(theme.hint));
+            assert_eq!(style_at(&buffer, 2, top + 1).fg, Some(theme.accent));
+            assert_eq!(style_at(&buffer, 5, top + 1).fg, Some(theme.hint));
+            assert_eq!(cursor, Some(position(4, top + 1)));
+            assert_eq!(
+                row_at(&buffer, top + 3),
+                "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  shift+tab mode"
+            );
+            assert_eq!(top + 4, buffer.area.height - 1, "the status line follows");
+
+            // A sheet takes the keyboard: the box goes to `line`, and the
+            // sheet carries its own keys row instead of the input's.
+            app.panel = super::ActivePanel::Permissions(super::PermissionsPanel::new("default"));
+            let (buffer, _) = live_area(&mut app, 80);
+            let (top, rows) = input_box(&buffer);
+            assert_eq!(rows[1], boxed("❯", 80));
+            assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.line));
+            assert_eq!(style_at(&buffer, 2, top + 1).fg, Some(theme.hint));
+            assert!(!row_at(&buffer, top + 3).contains("shift+tab mode"));
+        });
+    }
+}
+
+/// Typing: the text in `text`, a known `/command` at the start in accent
+/// bold, an `@path` in accent, the caret after the last character, and the
+/// hint row says what the keys do with text typed.
+#[test]
+fn typing_shows_a_known_command_and_an_at_path_in_accent() {
+    let theme = crate::theme::theme();
+    let mut app = status_app();
+    set_input(&mut app, "/model x @src/main.rs now");
+    let (buffer, cursor) = live_area(&mut app, 80);
+    let (top, rows) = input_box(&buffer);
+    let y = top + 1;
+    assert_eq!(rows[1], boxed("❯ /model x @src/main.rs now", 80));
+    let accent = (Some(theme.accent), false);
+    let text = (Some(theme.text), false);
+    for x in 4..10 {
+        assert_eq!(
+            look(&buffer, x, y),
+            (Some(theme.accent), true),
+            "/model at {x}"
+        );
+    }
+    assert_eq!(look(&buffer, 11, y), text, "x");
+    for x in 13..25 {
+        assert_eq!(look(&buffer, x, y), accent, "@src/main.rs at {x}");
+    }
+    assert_eq!(look(&buffer, 26, y), text, "now");
+    assert_eq!(cursor, Some(position(4 + 25, y)));
+    assert_eq!(
+        row_at(&buffer, top + 3),
+        "  enter send  ·  shift+enter new line  ·  shift+tab mode  ·  ctrl+u clear"
+    );
+
+    // A command that is not known yet, and an address, stay plain.
+    set_input(&mut app, "/mod mail a@b.c");
+    let (buffer, _) = live_area(&mut app, 80);
+    let (top, _) = input_box(&buffer);
+    for x in [4, 15] {
+        assert_eq!(look(&buffer, x, top + 1), text, "at {x}");
+    }
+}
+
+/// Continuation rows, from `shift+enter` or a soft wrap, indent under the
+/// text; past 8 rows the box stops growing and shows the caret's rows.
+#[test]
+fn a_multi_line_input_indents_its_continuation_rows() {
+    let mut app = status_app();
+    set_input(&mut app, "first line\nsecond line that wraps past the edge");
+    let (buffer, cursor) = live_area(&mut app, 30);
+    let (top, rows) = input_box(&buffer);
+    assert_eq!(
+        rows,
+        vec![
+            border(30, '╭', '╮'),
+            boxed("❯ first line", 30),
+            boxed("  second line that wraps p", 30),
+            boxed("  ast the edge", 30),
+            border(30, '╰', '╯'),
+        ]
+    );
+    assert_eq!(cursor, Some(position(4 + 12, top + 3)));
+
+    let lines: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
+    set_input(&mut app, &lines.join("\n"));
+    let (buffer, cursor) = live_area(&mut app, 30);
+    let (top, rows) = input_box(&buffer);
+    assert_eq!(rows.len(), 8 + 2, "{rows:#?}");
+    assert_eq!(rows[1], boxed("  3", 30));
+    assert_eq!(rows[8], boxed("  10", 30));
+    assert_eq!(cursor, Some(position(4 + 2, top + 8)));
+}
+
+/// While a question is open the input is disabled: its own placeholder, the
+/// box in `line` and its text in `hint`, no caret, and no hint row of its
+/// own (the question's keys are above). Typed text stays, in `hint`.
+#[test]
+fn a_question_disables_the_input() {
+    for theme in [
+        Theme::default(),
+        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+    ] {
+        with_theme(theme, || {
+            let mut app = status_app();
+            app.start_stream();
+            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+                approval_id: 1,
+                tool_name: "bash".to_string(),
+                args: serde_json::json!({ "command": "cargo test" }),
+            });
+            let (buffer, cursor) = live_area(&mut app, 80);
+            let (top, rows) = input_box(&buffer);
+            assert_eq!(
+                rows[1],
+                boxed("❯ Answer the question above to continue", 80)
+            );
+            assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.line));
+            for x in [2, 4] {
+                assert_eq!(style_at(&buffer, x, top + 1).fg, Some(theme.hint));
+            }
+            assert_eq!(cursor, None);
+            assert_eq!(top + 3, buffer.area.height - 1, "the status line follows");
+
+            set_input(&mut app, "/model later");
+            let (buffer, _) = live_area(&mut app, 80);
+            let (top, rows) = input_box(&buffer);
+            assert_eq!(rows[1], boxed("❯ /model later", 80));
+            assert_eq!(style_at(&buffer, 4, top + 1).fg, Some(theme.hint));
+        });
+    }
+}
+
+/// While a turn runs, `enter` queues: the hint row says so, the text leaves
+/// the input for a `↳ queued` row above the box, and the input is ready for
+/// the next message.
+#[test]
+fn a_message_sent_during_a_turn_is_queued_above_the_input() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let mut app = status_app();
+    app.start_stream();
+    set_input(&mut app, "also mention it in --help");
+    let (buffer, _) = live_area(&mut app, 100);
+    let (top, _) = input_box(&buffer);
+    assert!(
+        row_at(&buffer, top + 3).starts_with("  enter queue for after this turn  ·  "),
+        "{:#?}",
+        rows(&buffer)
+    );
+
+    // `enter` hands the text over; the run loop parks it while the turn runs.
+    let crate::events::keys::KeyAction::Submit(text) =
+        crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter))
+    else {
+        panic!("enter did not send");
+    };
+    app.turn
+        .pending_user_msgs
+        .push_back(crate::app::PendingMsg {
+            text,
+            images: Vec::new(),
+        });
+    let (buffer, cursor) = live_area(&mut app, 100);
+    let (top, rows) = input_box(&buffer);
+    assert_eq!(
+        row_at(&buffer, top - 2),
+        "  ↳ queued: also mention it in --help"
+    );
+    assert_eq!(rows[1], boxed("❯  Ask Lulu anything", 100));
+    assert_eq!(cursor, Some(position(4, top + 1)));
+    assert!(row_at(&buffer, top + 3).ends_with("esc stop"));
 }
