@@ -205,7 +205,12 @@ fn step_line(
     let mut spans = vec![
         Span::raw("  "),
         glyph,
-        Span::styled(verb, Style::default().add_modifier(Modifier::BOLD)),
+        Span::styled(
+            verb,
+            Style::default()
+                .fg(theme().text)
+                .add_modifier(Modifier::BOLD),
+        ),
     ];
     spans.extend(target(budget));
     if !meta.is_empty() {

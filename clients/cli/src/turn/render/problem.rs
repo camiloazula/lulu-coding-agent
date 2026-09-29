@@ -53,7 +53,8 @@ pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Li
 }
 
 /// `✗ The turn failed` (err, bold), the error as its cause, and the keys:
-/// `enter try again` (runs the question again) and `/model`.
+/// `enter try again` (runs the question again; a failed run only, as the
+/// input's `redo`) and `/model`.
 pub(super) fn render_failed(
     source: AgentErrorSource,
     message: &str,
@@ -64,7 +65,7 @@ pub(super) fn render_failed(
         AgentErrorSource::Agent | AgentErrorSource::Cancel => "Lulu could not run the turn",
     };
     let keys = Keys {
-        redo: Some(Redo::TryAgain),
+        redo: (source == AgentErrorSource::Run).then_some(Redo::TryAgain),
         commands: &[("/model", "change provider")],
     };
     problem(

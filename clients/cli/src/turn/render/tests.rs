@@ -212,6 +212,7 @@ fn a_step_row_is_a_verb_a_target_and_its_meta() {
         assert_eq!(crate::ui_text::line_width(&lines[0]), 98, "{name}");
         let verb = &lines[0].spans[2];
         assert!(verb.style.add_modifier.contains(Modifier::BOLD), "{name}");
+        assert_eq!(verb.style.fg, Some(theme().text), "{name}: the verb");
         assert_eq!(lines[0].spans[3].style.fg, Some(theme().muted), "{name}");
         assert_eq!(
             lines[0].spans.last().unwrap().style.fg,
@@ -721,7 +722,15 @@ fn a_failed_turn_is_a_problem_state_with_its_keys() {
     .iter()
     .map(line_text)
     .collect();
-    assert_eq!(session[0], "  ✗ Lulu could not run the turn");
+    assert_eq!(
+        session,
+        [
+            "  ✗ Lulu could not run the turn",
+            "    Failed to load the conversation: gone.",
+            "    /model change provider",
+        ],
+        "running it again would fail the same way, so no enter"
+    );
 }
 
 fn rejected_draft(expanded: bool) -> TurnBlock {

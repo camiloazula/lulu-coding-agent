@@ -562,7 +562,8 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   rejected by grounding: …`, not italic, and a command's `Error` takes the
   same shape without keys. The `enter` keys are real: `InputState::redo`
   binds `enter` on the empty, idle input to `resume` (sends `continue`:
-  any message resumes) or `try again` (`/retry`), first on the input's
+  any message resumes) or `try again` (`/retry`; a failed run only, not a
+  session-layer failure, which would repeat), first on the input's
   row, until a turn starts or the session changes. Spacing: the draft row
   joins the steps (states mockup), and every problem is a block of its
   own. The footer was already §8's (`2k`, not the mockup's `2.0k`: PR 2).

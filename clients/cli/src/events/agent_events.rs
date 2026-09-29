@@ -177,7 +177,10 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                 app.conversation
                     .pending_blocks
                     .push(TurnBlock::Failed { source, message });
-                app.turn.redo = Some(Redo::TryAgain);
+                // Only a failed run is worth running again: a session-layer
+                // failure (nothing to retry, a conversation that will not
+                // load) would fail the same way.
+                app.turn.redo = (source == AgentErrorSource::Run).then_some(Redo::TryAgain);
             }
             app.finish_stream();
         }
@@ -693,8 +696,8 @@ mod tests {
             .collect()
     }
 
-    /// A failed turn is a `✗` problem state whose `enter` tries it again; a
-    /// turn you stopped says how long it ran, and offers nothing to redo.
+    /// A failed run is a `✗` problem state whose `enter` tries it again; a
+    /// session-layer failure and a turn you stopped offer nothing to redo.
     #[tokio::test]
     async fn a_failed_turn_offers_try_again_and_a_stopped_one_does_not() {
         let mut app = test_app();
@@ -718,6 +721,28 @@ mod tests {
         );
         assert_eq!(app.turn.redo, Some(Redo::TryAgain));
         assert!(!app.turn.is_streaming);
+
+        // `/retry` with nothing to retry fails in the session layer: `enter`
+        // would run it again and fail the same way, so it is not offered.
+        app.conversation.pending_blocks.clear();
+        app.start_stream();
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Error {
+                message: "Nothing to retry: this conversation has no question yet.".to_string(),
+                source: AgentErrorSource::Agent,
+            },
+        )
+        .await;
+        assert_eq!(app.turn.redo, None);
+        let [block @ TurnBlock::Failed { .. }] = app.conversation.pending_blocks.as_slice() else {
+            panic!("{:?}", app.conversation.pending_blocks);
+        };
+        let rows = rendered(block);
+        assert!(
+            rows.iter().all(|row| !row.contains("enter")),
+            "no enter key: {rows:?}"
+        );
 
         app.conversation.pending_blocks.clear();
         app.start_stream();
