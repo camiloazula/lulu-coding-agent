@@ -11,6 +11,10 @@ use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
 use crate::slash::{cmd_focus, cmd_matches};
 
+/// What `enter resume` sends after a turn stopped before finishing (§9.10):
+/// the next message resumes the turn whatever its words.
+pub(crate) const RESUME_MESSAGE: &str = "continue";
+
 #[derive(Debug)]
 pub(crate) enum KeyAction {
     None,
@@ -122,6 +126,7 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
         empty: app.composer.input_buf.is_empty() && app.composer.attachments.is_empty(),
         commands_open: commands_open(app),
         history: !app.composer.input_history.is_empty(),
+        redo: app.turn.redo,
     })
 }
 
@@ -369,6 +374,9 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         Action::Files => app.insert_char('@'),
         Action::Shell => app.insert_char('!'),
         Action::Keys => return KeyAction::Submit("/keys".to_string()),
+        // Any message resumes an unfinished turn; this one says only that.
+        Action::Resume => return KeyAction::Submit(RESUME_MESSAGE.to_string()),
+        Action::TryAgain => return KeyAction::Submit("/retry".to_string()),
         Action::CycleMode => return KeyAction::CyclePermissions,
         Action::ClearInput => app.clear_input(),
         Action::Move => {

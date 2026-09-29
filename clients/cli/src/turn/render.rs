@@ -20,15 +20,20 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
+mod problem;
 mod tool;
 
 use crate::turn::{ToolStatus, TurnBlock};
+use problem::{render_cancelled, render_error, render_failed, render_incomplete};
 pub(crate) use tool::approval_summary;
-use tool::render_tool_call_block;
+use tool::{render_folded_steps, render_tool_call_block};
+
+/// Your message shows at most this many rows; a longer one shows one row
+/// fewer, then `… N more lines` (§9.4).
+const MESSAGE_MAX_ROWS: usize = 6;
 
 /// Inner-content margins for "turn content" blocks (thinking, tools,
-/// stats, assistant text). `UserBar` is exempt — it keeps its full-width
-/// gray bar.
+/// stats, assistant text, your message).
 ///
 ///   ┌──screen width─────────────────────────────────┐
 ///   │←LEFT→ block content                  ←RIGHT→  │
@@ -78,37 +83,60 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
             elapsed_ms,
             ..
         } => render_tool_call_block(name, args, status, result.as_deref(), *elapsed_ms, width),
+        TurnBlock::Steps { steps } => render_folded_steps(steps, width),
         TurnBlock::Stats {
             in_tok,
             out_tok,
             elapsed_ms,
         } => render_stats_block(*in_tok, *out_tok, *elapsed_ms),
-        TurnBlock::Cancelled => render_cancelled_block(),
-        TurnBlock::Incomplete { text } => render_incomplete_block(text),
+        TurnBlock::Cancelled { elapsed_ms } => render_cancelled(*elapsed_ms),
+        TurnBlock::Incomplete { ending } => render_incomplete(ending, width),
+        TurnBlock::Failed { source, message } => render_failed(*source, message, width),
         TurnBlock::System { text } => render_system_block(text, width),
-        TurnBlock::Error { text } => render_error_block(text, width),
+        TurnBlock::Error { text } => render_error(text, width),
     })
 }
 
+/// Your message (§9.4): every row behind `▌ ` in accent, in the content
+/// column, wrapped and never cut to one row. A message longer than six rows
+/// shows five, then `▌ … N more lines`.
 fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
-    // Single-row gray bar spanning the full viewport width.
-    let prefix = Glyph::YourMessage.marker();
-    let prefix_visual = crate::ui_text::display_width(prefix);
-    let max = width.saturating_sub(prefix_visual);
-    let single = text.replace('\n', " ");
-    let single_width = crate::ui_text::display_width(&single);
-    let display: String = if single_width > max {
-        crate::ui_text::truncate_to_width(&single, max)
-    } else {
-        format!("{}{}", single, " ".repeat(max.saturating_sub(single_width)))
+    let marker = crate::ui_text::display_width(Glyph::YourMessage.marker());
+    let body = width.saturating_sub(HORIZ_MARGIN as usize + marker).max(1);
+    let mut rows: Vec<String> = Vec::new();
+    for line in text.trim_end().lines() {
+        if line.trim().is_empty() {
+            rows.push(String::new());
+            continue;
+        }
+        rows.extend(
+            textwrap::wrap(line, body)
+                .into_iter()
+                .map(std::borrow::Cow::into_owned),
+        );
+    }
+    let mut more = None;
+    if rows.len() > MESSAGE_MAX_ROWS {
+        more = Some(rows.len() - (MESSAGE_MAX_ROWS - 1));
+        rows.truncate(MESSAGE_MAX_ROWS - 1);
+    }
+    let row = |text: String, color| {
+        Line::from(vec![
+            Span::raw("  "),
+            Glyph::YourMessage.span(),
+            Span::styled(text, Style::default().fg(color)),
+        ])
     };
     // Pure content — the joiner pass in `flush_pending` inserts the
     // blank line that separates this from the surrounding cells.
-    let bar = Style::default().bg(theme().raised);
-    vec![Line::from(vec![
-        Span::styled(prefix, bar.fg(theme().accent)),
-        Span::styled(display, bar.fg(theme().text)),
-    ])]
+    let mut out: Vec<Line<'static>> = rows
+        .into_iter()
+        .map(|text| row(text, theme().text))
+        .collect();
+    if let Some(more) = more {
+        out.push(row(format!("… {more} more lines"), theme().hint));
+    }
+    out
 }
 
 /// Render a settled thinking block.
@@ -196,9 +224,10 @@ fn thinking_header_line(elapsed_ms: Option<u64>, expanded: bool) -> Line<'static
     ])
 }
 
-/// Render an answer a capability sent back. Collapsed (the default) it is one
-/// dim row naming the capability and the first line of its reason:
-///   `↻ grounding rejected this draft: <reason>  ▸`
+/// Render an answer a capability sent back (§9.10). Collapsed (the default)
+/// it is one row in `hint` naming the capability and the first line of its
+/// reason:
+///   `↻ Draft rejected by grounding: <reason>  ▸`
 /// Expanded, the draft text follows, dimmed, like an expanded thought.
 fn render_rejected_draft(
     text: &str,
@@ -212,7 +241,7 @@ fn render_rejected_draft(
     let budget = width.saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize);
     let label = truncate_with_ellipsis(
         &format!(
-            "{capability} rejected this draft: {}",
+            "Draft rejected by {capability}: {}",
             crate::ui_text::first_line(reason)
         ),
         budget,
@@ -220,12 +249,7 @@ fn render_rejected_draft(
     let header = Line::from(vec![
         Span::raw("  "),
         Glyph::Retried.span(),
-        Span::styled(
-            label,
-            Style::default()
-                .fg(theme().hint)
-                .add_modifier(Modifier::ITALIC),
-        ),
+        Span::styled(label, Style::default().fg(theme().hint)),
         Span::raw("  "),
         Span::styled(arrow, Style::default().fg(theme().hint)),
     ]);
@@ -332,36 +356,6 @@ fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'s
     ))]
 }
 
-/// The footer of a turn the user stopped: `⊘ cancelled`, in the stats row's
-/// slot and gutter, all in `hint`: a choice of yours, not a failure.
-fn render_cancelled_block() -> Vec<Line<'static>> {
-    let hint = Style::default().fg(theme().hint);
-    vec![Line::from(vec![
-        Span::raw("  "),
-        Span::styled(Glyph::Halted.marker(), hint),
-        Span::styled("cancelled", hint),
-    ])]
-}
-
-/// `▲ Stopped before finishing: …` in `warn`, where an answer would be: the
-/// turn's text above it was unfinished narration.
-fn render_incomplete_block(text: &str) -> Vec<Line<'static>> {
-    text.lines()
-        .enumerate()
-        .map(|(index, line)| {
-            let prefix = if index == 0 {
-                Glyph::Incomplete.marker()
-            } else {
-                "  "
-            };
-            Line::from(vec![
-                Span::raw("  "),
-                Span::styled(prefix.to_string() + line, Style::default().fg(theme().warn)),
-            ])
-        })
-        .collect()
-}
-
 fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {
     if system_text_is_markdown(text) {
         return render_text_block(text, width);
@@ -369,8 +363,7 @@ fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {
 
     // First row carries the notice glyph; every later row gets a matching
     // 2-col gutter so the body stays aligned with the rest of the turn (tool
-    // calls, stats, thinking). Ordinary system prose always uses the
-    // terminal foreground; only the glyph has a colour.
+    // calls, stats, thinking). A notice is one line in `muted` (§9.9).
     text.lines()
         .enumerate()
         .map(|(i, line)| {
@@ -382,24 +375,7 @@ fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {
             Line::from(vec![
                 Span::raw("  "),
                 prefix,
-                Span::styled(line.to_string(), Style::default().fg(Color::Reset)),
-            ])
-        })
-        .collect()
-}
-
-fn render_error_block(text: &str, _width: usize) -> Vec<Line<'static>> {
-    text.lines()
-        .enumerate()
-        .map(|(index, line)| {
-            let prefix = if index == 0 {
-                Glyph::Failed.marker()
-            } else {
-                "  "
-            };
-            Line::from(vec![
-                Span::raw("  "),
-                Span::styled(prefix.to_string() + line, Style::default().fg(theme().err)),
+                Span::styled(line.to_string(), Style::default().fg(theme().muted)),
             ])
         })
         .collect()
@@ -445,12 +421,7 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
             vec![Line::from(vec![
                 Span::raw("  "),
                 Glyph::Reasoning.span(),
-                Span::styled(
-                    "Thinking…",
-                    Style::default()
-                        .fg(theme().hint)
-                        .add_modifier(Modifier::ITALIC),
-                ),
+                Span::styled("Thinking…", Style::default().fg(theme().hint)),
             ])]
         }
         TurnBlock::ToolCall {

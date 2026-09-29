@@ -12,7 +12,7 @@ use agent::Config;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::config_writer::ConfigWriter;
-use crate::keymap::{Action, Binding, Context, InputState, Keymap};
+use crate::keymap::{Action, Binding, Context, InputState, Keymap, Redo};
 use crate::slash::Cmd;
 
 /// A command row's id starts with this; a key row's with its group.
@@ -55,13 +55,18 @@ impl KeysSheet {
 /// and last the app keys every one of them shares.
 fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
     let inputs: Vec<Keymap> = (0..16u8)
-        .map(|bits| {
-            Keymap::input(InputState {
-                running: bits & 1 != 0,
-                empty: bits & 2 != 0,
-                commands_open: bits & 4 != 0,
-                history: bits & 8 != 0,
-            })
+        .flat_map(|bits| {
+            std::iter::once(None)
+                .chain(Redo::ALL.map(Some))
+                .map(move |redo| {
+                    Keymap::input(InputState {
+                        running: bits & 1 != 0,
+                        empty: bits & 2 != 0,
+                        commands_open: bits & 4 != 0,
+                        history: bits & 8 != 0,
+                        redo,
+                    })
+                })
         })
         .collect();
     // `esc` answers a question with its safe choice, or first closes the

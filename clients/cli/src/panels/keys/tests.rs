@@ -105,16 +105,19 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         for empty in [false, true] {
             for commands_open in [false, true] {
                 for history in [false, true] {
-                    let keymap = Keymap::input(InputState {
-                        running,
-                        empty,
-                        commands_open,
-                        history,
-                    });
-                    for binding in keymap.bindings() {
-                        expect("Input", *binding);
+                    for redo in [None, Some(Redo::Resume), Some(Redo::TryAgain)] {
+                        let keymap = Keymap::input(InputState {
+                            running,
+                            empty,
+                            commands_open,
+                            history,
+                            redo,
+                        });
+                        for binding in keymap.bindings() {
+                            expect("Input", *binding);
+                        }
+                        app_keys.push(("Input", keymap.app_keys().to_vec()));
                     }
-                    app_keys.push(("Input", keymap.app_keys().to_vec()));
                 }
             }
         }

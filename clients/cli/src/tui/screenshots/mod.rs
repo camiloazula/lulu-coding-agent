@@ -244,7 +244,15 @@ impl Session {
         if self.app.turn.is_streaming {
             self.app.turn.stream_start = now.checked_sub(Duration::from_secs(elapsed_s));
         }
-        for block in &mut self.app.conversation.pending_blocks {
+        if self.app.turn.tool_started_at.is_some() {
+            self.app.turn.tool_started_at = Some(now);
+        }
+        let conversation = &mut self.app.conversation;
+        for block in conversation
+            .pending_blocks
+            .iter_mut()
+            .chain(conversation.held_steps.iter_mut())
+        {
             match block {
                 TurnBlock::ToolCall { elapsed_ms, .. } if elapsed_ms.is_some() => {
                     *elapsed_ms = Some(self.tool_ms);
@@ -253,6 +261,7 @@ impl Session {
                     *elapsed_ms = Some(THOUGHT_MS);
                 }
                 TurnBlock::Stats { elapsed_ms, .. } => *elapsed_ms = STATS_MS,
+                TurnBlock::Cancelled { elapsed_ms } => *elapsed_ms = elapsed_s * 1_000,
                 _ => {}
             }
         }

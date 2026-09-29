@@ -197,6 +197,8 @@ impl App {
         self.conversation.pending_blocks.clear();
         self.conversation.transcript_cells.clear();
         self.conversation.active_block = None;
+        self.conversation.held_steps.clear();
+        self.turn.redo = None;
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
         self.turn.thinking_started_at = None;
@@ -248,6 +250,8 @@ impl App {
         self.turn.turn_output_done = false;
         self.turn.stream_start = Some(std::time::Instant::now());
         self.turn.stream_out_tokens = 0;
+        // A new turn answers the last one's problem, whatever it was.
+        self.turn.redo = None;
         // A fresh turn starts with reasoning collapsed (the default); Ctrl+R
         // opts this turn into showing it. Scoping the intent to the turn keeps
         // old turns' expanded/collapsed state exactly as the user left it.

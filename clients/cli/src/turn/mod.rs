@@ -11,6 +11,7 @@ use serde_json::Value;
 
 pub(crate) mod diff_render;
 pub(crate) mod render;
+pub(crate) mod step;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ToolStatus {
@@ -22,14 +23,20 @@ pub(crate) enum ToolStatus {
 /// Tag used by the scrollback joiner to decide whether to insert a blank
 /// line before this block. A blank is inserted when the new block's
 /// kind differs from the last one pushed; same-kind cells cluster
-/// without separators, so consecutive tool calls visually group.
+/// without separators, so a group of steps, or of notices, reads as one
+/// block (§7: one blank row between blocks, none inside one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BlockKind {
     UserBar,
     Thinking,
     Text,
-    ToolCall,
+    /// Steps, and the rejected drafts between them (the states mockup).
+    Steps,
     Stats,
+    /// A turn that ended on a problem (§9.10): stopped, failed, stopped by
+    /// you.
+    Problem,
+    /// Notices and a command's errors.
     System,
 }
 
@@ -86,23 +93,33 @@ pub(crate) enum TurnBlock {
         /// the header row, mirroring how `Thinking`/`Stats` carry timing.
         elapsed_ms: Option<u64>,
     },
+    /// Three or more settled reads (or searches) in a row, folded into one
+    /// row (§9.6): `✓ Read    3 files  ▸`. Each is a `ToolCall`.
+    Steps { steps: Vec<TurnBlock> },
     /// End-of-turn token / latency line.
     Stats {
         in_tok: u32,
         out_tok: u32,
         elapsed_ms: u64,
     },
-    /// The user stopped the turn (Esc). Closes the turn where `Stats` would
-    /// have, as one short `⊘ cancelled` row: not an error, not prose.
-    Cancelled,
+    /// The user stopped the turn (Esc), `elapsed_ms` into it. Closes the turn
+    /// where `Stats` would have, as `⊘ Stopped by you after 12s`: not an
+    /// error, not prose.
+    Cancelled { elapsed_ms: u64 },
     /// The turn stopped before the model finished (`AgentEvent::TurnIncomplete`).
-    /// A `▲` row in place of an answer, so the narration above it is never
-    /// read as one; `text` is the shared notice.
-    Incomplete { text: String },
+    /// A `▲` problem state in place of an answer, so the narration above it
+    /// is never read as one: the notice's words as title, cause and keys.
+    Incomplete { ending: agent::TurnIncomplete },
+    /// The turn failed (`AgentEvent::Error` from the run or the session
+    /// layer): a `✗` problem state with the error as its cause.
+    Failed {
+        source: agent::AgentErrorSource,
+        message: String,
+    },
     /// In-band system note (slash-command output, status, compactions).
     System { text: String },
-    /// In-band failure. Kept distinct from ordinary system prose so only
-    /// actual errors receive the error glyph and colour.
+    /// A command or the TUI failed (not a turn). Kept distinct from ordinary
+    /// system prose so only actual errors receive the error glyph and colour.
     Error { text: String },
 }
 
@@ -110,15 +127,18 @@ impl TurnBlock {
     pub(crate) fn kind(&self) -> BlockKind {
         match self {
             TurnBlock::UserBar { .. } => BlockKind::UserBar,
-            // A rejected draft is a compact activity row, like a settled
-            // thought: the two cluster without a separator.
-            TurnBlock::Thinking { .. } | TurnBlock::RejectedDraft { .. } => BlockKind::Thinking,
+            TurnBlock::Thinking { .. } => BlockKind::Thinking,
             TurnBlock::Text { .. } => BlockKind::Text,
-            TurnBlock::ToolCall { .. } => BlockKind::ToolCall,
-            TurnBlock::Stats { .. } | TurnBlock::Cancelled => BlockKind::Stats,
-            TurnBlock::System { .. } | TurnBlock::Incomplete { .. } | TurnBlock::Error { .. } => {
-                BlockKind::System
-            }
+            // A rejected draft is a compact activity row: it joins the steps
+            // around it, as the states mockup draws it.
+            TurnBlock::ToolCall { .. }
+            | TurnBlock::Steps { .. }
+            | TurnBlock::RejectedDraft { .. } => BlockKind::Steps,
+            TurnBlock::Stats { .. } => BlockKind::Stats,
+            TurnBlock::Cancelled { .. }
+            | TurnBlock::Incomplete { .. }
+            | TurnBlock::Failed { .. } => BlockKind::Problem,
+            TurnBlock::System { .. } | TurnBlock::Error { .. } => BlockKind::System,
         }
     }
 }

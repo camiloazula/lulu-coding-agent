@@ -5,6 +5,7 @@ use agent::{AgentErrorSource, AgentEvent};
 use serde_json::Value;
 
 use crate::app::App;
+use crate::keymap::Redo;
 use crate::turn::{ToolStatus, TurnBlock};
 
 /// The status glyph for a settled tool result: failure → [`ToolStatus::Error`],
@@ -48,19 +49,22 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // fold it into one collapsed row before the retry streams.
         AgentEvent::DraftRejected { capability, reason } => app.reject_draft(capability, reason),
         // The model stopped before finishing: the narration stays where it
-        // streamed, and a `▲` row closes it where an answer would be.
+        // streamed, and a `▲` problem state closes it where an answer would
+        // be. Its `enter resume` works until the next turn starts, unless
+        // this turn had already resumed one.
         AgentEvent::TurnIncomplete { ending } => {
             app.flush_active();
             // `/copy` takes the last answer; the narration is not one.
             app.conversation.last_response.clear();
-            app.conversation.pending_blocks.push(TurnBlock::Incomplete {
-                text: ending.notice(),
-            });
+            app.turn.redo = (!ending.recovery_spent).then_some(Redo::Resume);
+            app.conversation
+                .pending_blocks
+                .push(TurnBlock::Incomplete { ending });
         }
 
-        // Tool calls are their own block — each gets its own scrollback row.
-        // We don't try to group consecutive tools; they each flush as ToolEnd
-        // fires, so the user sees tools land in real time.
+        // Tool calls are their own block — each settles as ToolEnd fires, so
+        // the user sees steps land in real time. Reads and searches in a row
+        // wait in the live area to fold into one row (`scrollback::fold`).
         AgentEvent::ToolStart {
             name,
             args,
@@ -159,14 +163,21 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         AgentEvent::Error { message, source } => {
             app.flush_active();
             // A user-initiated cancel arrives on this channel too, but it's not
-            // a failure: it closes the turn with the `⊘ cancelled` footer, in
-            // place of the stats row, rather than an error or a system note.
+            // a failure: it closes the turn with `⊘ Stopped by you after 12s`,
+            // in place of the stats row, rather than an error or a system note.
             if source == AgentErrorSource::Cancel {
-                app.conversation.pending_blocks.push(TurnBlock::Cancelled);
+                let elapsed_ms = app
+                    .turn
+                    .stream_start
+                    .map_or(0, |start| start.elapsed().as_millis() as u64);
+                app.conversation
+                    .pending_blocks
+                    .push(TurnBlock::Cancelled { elapsed_ms });
             } else {
                 app.conversation
                     .pending_blocks
-                    .push(TurnBlock::Error { text: message });
+                    .push(TurnBlock::Failed { source, message });
+                app.turn.redo = Some(Redo::TryAgain);
             }
             app.finish_stream();
         }
@@ -174,7 +185,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         AgentEvent::Compacted { before, after } => {
             app.flush_active();
             // Same outcome as a manual `/compact`, so the same notice (§9.9).
-            crate::slash::sys_msg(app, format!("Compacted: {before} -> {after} messages."));
+            crate::slash::sys_msg(app, format!("Compacted {before} messages → {after}"));
         }
         AgentEvent::ContextUsage {
             used_tokens,
@@ -230,6 +241,7 @@ pub(crate) fn handle_agent_disconnect(app: &mut App) {
     app.flush_active();
     app.turn.suppress_agent_events_until_session_cleared = false;
     app.turn.approval_prompt = None;
+    app.turn.redo = None;
     app.turn.pending_user_msgs.clear();
     app.conversation.pending_blocks.push(TurnBlock::Error {
         text: "The agent stopped unexpectedly. Exit and restart lulu.".to_string(),
@@ -350,7 +362,7 @@ mod tests {
 
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
-            [TurnBlock::System { text }] if text == "Compacted: 42 -> 6 messages."
+            [TurnBlock::System { text }] if text == "Compacted 42 messages → 6"
         ));
     }
 
@@ -629,23 +641,104 @@ mod tests {
         )
         .await;
 
-        let notice = agent::IncompleteReason::Stalled.notice("Let me read the remaining crates:");
         assert!(
             matches!(
                 app.conversation.pending_blocks.as_slice(),
                 [
                     TurnBlock::Text { text: narration },
-                    TurnBlock::Incomplete { text },
+                    TurnBlock::Incomplete { ending },
                     TurnBlock::Stats { .. },
-                ] if narration == "Let me read the remaining crates:" && *text == notice
+                ] if narration == "Let me read the remaining crates:"
+                    && ending.promised == "Let me read the remaining crates:"
+                    && !ending.recovery_spent
             ),
             "{:?}",
             app.conversation.pending_blocks
+        );
+        // The shared notice's words: its title, then what went wrong.
+        let rows = rendered(&app.conversation.pending_blocks[1]);
+        let notice = agent::IncompleteReason::Stalled.notice("Let me read the remaining crates:");
+        assert_eq!(rows[0], "  ▲ Stopped before finishing");
+        assert!(
+            notice.starts_with("Stopped before finishing: it said"),
+            "{notice}"
+        );
+        assert_eq!(
+            rows[1].trim(),
+            "It said \"Let me read the remaining crates:\" but made no tool call."
         );
         assert!(
             app.conversation.last_response.is_empty(),
             "/copy must not take the narration as the answer"
         );
+        assert_eq!(
+            app.turn.redo,
+            Some(Redo::Resume),
+            "enter resumes it until the next turn starts"
+        );
+        app.start_stream();
+        assert_eq!(app.turn.redo, None);
+    }
+
+    /// The rows `block` prints, as text.
+    fn rendered(block: &TurnBlock) -> Vec<String> {
+        crate::turn::render::block_to_lines(block, 100)
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// A failed turn is a `✗` problem state whose `enter` tries it again; a
+    /// turn you stopped says how long it ran, and offers nothing to redo.
+    #[tokio::test]
+    async fn a_failed_turn_offers_try_again_and_a_stopped_one_does_not() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Error {
+                message: "model: request: connection refused".to_string(),
+                source: AgentErrorSource::Run,
+            },
+        )
+        .await;
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::Failed { source: AgentErrorSource::Run, message }]
+                    if message == "model: request: connection refused"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+        assert_eq!(app.turn.redo, Some(Redo::TryAgain));
+        assert!(!app.turn.is_streaming);
+
+        app.conversation.pending_blocks.clear();
+        app.start_stream();
+        app.turn.stream_start =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12));
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Error {
+                message: "Cancelled".to_string(),
+                source: AgentErrorSource::Cancel,
+            },
+        )
+        .await;
+        let [block @ TurnBlock::Cancelled { elapsed_ms }] =
+            app.conversation.pending_blocks.as_slice()
+        else {
+            panic!("{:?}", app.conversation.pending_blocks);
+        };
+        assert!((12_000..13_000).contains(elapsed_ms), "{elapsed_ms}");
+        assert_eq!(rendered(block), ["  ⊘ Stopped by you after 12s"]);
+        assert_eq!(app.turn.redo, None);
     }
 
     /// The second strike ends on the give-up notice: retry, rephrase, or
@@ -667,12 +760,22 @@ mod tests {
         )
         .await;
 
-        let Some(TurnBlock::Incomplete { text }) = app.conversation.pending_blocks.last() else {
+        let Some(block @ TurnBlock::Incomplete { ending: shown }) =
+            app.conversation.pending_blocks.last()
+        else {
             panic!("{:?}", app.conversation.pending_blocks);
         };
-        assert_eq!(*text, ending.notice());
-        assert!(text.starts_with("Stopped again before finishing"), "{text}");
-        assert!(text.contains("/retry"), "{text}");
+        assert_eq!(*shown, ending);
+        assert!(ending
+            .notice()
+            .starts_with("Stopped again before finishing"));
+        let rows = rendered(block);
+        assert_eq!(rows[0], "  ▲ Stopped again before finishing");
+        assert_eq!(
+            rows.last().unwrap(),
+            "    /retry start over  ·  /model try another model"
+        );
+        assert_eq!(app.turn.redo, None, "nothing resumes it on its own");
     }
 
     #[tokio::test]
