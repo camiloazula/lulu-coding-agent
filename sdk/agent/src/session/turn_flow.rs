@@ -403,6 +403,7 @@ impl Agent {
             },
         };
 
+        self.denied_call = None;
         let disposition = self.drive_turn(turn, op_rx, event_tx, &turn_span).await;
         self.drain_pending_approvals();
         let settled = match disposition {
@@ -429,6 +430,11 @@ impl Agent {
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
             TurnDisposition::Cancelled => {
+                if let Some((tool, args)) = self.denied_call.take() {
+                    self.bundle
+                        .record_denied_call(session_id, &run_id, &tool, &args)
+                        .await;
+                }
                 self.record_unfinished_turn(true, session_id, &run_id, input, &turn_span, event_tx)
                     .await;
                 return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;

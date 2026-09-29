@@ -3,7 +3,9 @@
 //! its words: the model no longer sees that turn's attempts (a small model
 //! copies its own stalled text), but a short factual note built from the
 //! journal (how it ended, the files it read) with the question restated, and
-//! its first request requires a tool call. A resumed turn that stops
+//! its first request requires a tool call, unless the user stopped the turn
+//! on a call they denied: then the note names that call, and the model owes
+//! the user's reason an answer, not a call. A resumed turn that stops
 //! incomplete again is the second strike: nothing resumes it on its own after
 //! that. `/retry` runs the last question again from scratch instead.
 //!
@@ -47,6 +49,36 @@ impl AgentBundle {
             .unwrap_or_default()
     }
 
+    /// Journal that the user denied `tool(args)` and stopped run `run_id` on
+    /// it, so the next message's resume names the call. Skipped where the
+    /// journal is (no session, memory capability or workspace).
+    pub(crate) async fn record_denied_call(
+        &self,
+        session_id: &str,
+        run_id: &str,
+        tool: &str,
+        args: &serde_json::Value,
+    ) {
+        let Some(layout) = self
+            .session_memory()
+            .filter(|_| !session_id.is_empty())
+            .and_then(|memory| memory.layout(session_id))
+        else {
+            return;
+        };
+        let Some(workspace) = self.workspace_dirs().first().cloned() else {
+            return;
+        };
+        let event = history::denied_call_event(session_id, run_id, tool, args);
+        let written = tokio::task::spawn_blocking(move || {
+            history::append_event_nofollow(&workspace, &layout, &event)
+        })
+        .await;
+        if let Ok(Err(error)) = written {
+            tracing::warn!(error = %error, "failed to journal a denied call");
+        }
+    }
+
     /// How a turn in `session_id` starts over `history`. A retry leaves the
     /// last question's attempts out and resumes nothing; a message after an
     /// unfinished turn resumes it, unless recovery is spent.
@@ -85,6 +117,7 @@ impl AgentBundle {
                 question,
                 resumes,
                 images,
+                require_tool_call: turn.denied.is_none(),
             }),
         }
     }
@@ -156,12 +189,23 @@ fn recovery_preamble(turn: &LastTurn, question: &str) -> String {
                 .join(", ")
         )
     };
+    // A turn the user stopped on a denied call waits on their reason: it
+    // owes no tool call, and must not repeat the call.
+    let (ended, next) = match &turn.denied {
+        Some(call) => (
+            format!("the user denied your {call} and stopped the turn to tell you why"),
+            "Do not make that call again unless the user asks for it: do what they say \
+             next, or answer.",
+        ),
+        None => (
+            how_it_ended(&turn.ending),
+            "Do not announce your next step: make the tool call now, then answer.",
+        ),
+    };
     format!(
-        "<unfinished_turn>\nYour last turn stopped before you finished it: {}. {read} \
-         Do not announce your next step: make the tool call now, then answer.\n\
-         </unfinished_turn>\n\nThe question you were answering: {question}\n\nThe user now \
-         says:",
-        how_it_ended(&turn.ending)
+        "<unfinished_turn>\nYour last turn stopped before you finished it: {ended}. {read} \
+         {next}\n</unfinished_turn>\n\nThe question you were answering: {question}\n\nThe \
+         user now says:"
     )
 }
 
@@ -217,6 +261,7 @@ mod tests {
             question: Some("journaled question".into()),
             ending,
             inspected_files: files.iter().map(ToString::to_string).collect(),
+            denied: None,
         }
     }
 
@@ -261,6 +306,24 @@ mod tests {
             &[],
         );
         assert!(recovery_preamble(&unknown, "q").contains("it ended incomplete (future_reason)"));
+    }
+
+    /// A turn the user stopped on a denied call names the call and asks for no
+    /// tool call: the user's reason comes first.
+    #[test]
+    fn the_note_names_a_denied_call_and_asks_for_no_call() {
+        let mut denied = turn(&["r1"], TurnEnding::Cancelled, &[]);
+        denied.denied = Some("`bash` call `rm -rf target`".into());
+        let note = recovery_preamble(&denied, "clean up");
+        assert!(
+            note.contains(
+                "the user denied your `bash` call `rm -rf target` and stopped the turn to tell \
+                 you why"
+            ),
+            "{note}"
+        );
+        assert!(note.contains("Do not make that call again"), "{note}");
+        assert!(!note.contains("make the tool call now"), "{note}");
     }
 
     #[test]

@@ -38,6 +38,9 @@ pub struct LastTurn {
     pub ending: TurnEnding,
     /// The files those runs read, most recent last.
     pub inspected_files: Vec<String>,
+    /// The call the user denied before stopping the latest run (a
+    /// [`HistoryKind::ApprovalDenied`]), in words: `` `bash` call `rm -rf x` ``.
+    pub denied: Option<String>,
 }
 
 impl LastTurn {
@@ -101,11 +104,21 @@ pub fn last_turn(events: &[HistoryEvent]) -> Option<LastTurn> {
             push_latest_unique(&mut inspected, path.clone());
         }
     }
+    let denied = (ending == TurnEnding::Cancelled)
+        .then(|| {
+            events
+                .iter()
+                .rev()
+                .find(|event| event.kind == HistoryKind::ApprovalDenied && event.run_id == latest)
+        })
+        .flatten()
+        .map(HistoryEvent::call_in_words);
     Some(LastTurn {
         runs,
         question,
         ending,
         inspected_files: tail(inspected),
+        denied,
     })
 }
 
@@ -123,6 +136,7 @@ fn ending_of(event: &HistoryEvent) -> Option<TurnEnding> {
         | HistoryKind::TurnResumed
         | HistoryKind::FinishRejected
         | HistoryKind::StallNudged
-        | HistoryKind::TurnRecovered => return None,
+        | HistoryKind::TurnRecovered
+        | HistoryKind::ApprovalDenied => return None,
     })
 }

@@ -619,7 +619,11 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   substitution or escape) whose program, a literal word (no quote, glob or
   `~`) matched by its file name (`/bin/sh` is `sh`), runs no other (`sudo`,
   `env`, `sh`, `dash`, `find`, `source`, `ssh` …); a compound command gets
-  no session choice. Skills' trust prompt (`use_skill`) is covered by its
+  no session choice. A runner that runs its next word (`uv run`, `poetry
+  run`, `bundle exec`, `npm exec`, `npx` …) is covered with that command
+  (`uv run pytest`), when it is literal and runs no other; one that runs a
+  command after other arguments (`docker exec`, `kubectl exec`, `nix run`,
+  `mise exec`, `direnv exec` …), or a flag before its subcommand, gets none. Skills' trust prompt (`use_skill`) is covered by its
   skill (`Allow review for this session`). The session layer names
   the rule on `ApprovalRequest` (`session_rule`); `ApprovalResponse` carries
   an `ApprovalAnswer` (`AllowOnce`, `AllowForSession`, `Deny`) instead of
@@ -638,7 +642,10 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   shown on their rows. `Deny, and tell Lulu why` (and `esc`, its safe
   choice) denies and stops the turn, so the input is yours and your next
   message resumes it: the only reading of the label without a new text
-  field. The mockup's `shift+tab switch to auto mode` is not bound (§6.1:
+  field. The session layer journals the denied call when the turn stops on
+  it (`HistoryKind::ApprovalDenied`, `LastTurn::denied`), so the resume's
+  note says the user denied it and stopped the turn to say why, and asks
+  for no tool call (a test runs it through the op loop with memory). The mockup's `shift+tab switch to auto mode` is not bound (§6.1:
   input only). Sheets' destructive actions already asked on the detail line
   (PRs 6–8); `/resume delete <id>`, the one that did not ask, now opens the
   states mockup's card (`⊘ Delete session 3fa2c1?`, its title in `muted`,

@@ -17,11 +17,15 @@ use super::*;
 /// The reasoning effort each request carried, in order.
 type SeenEfforts = Arc<Mutex<Vec<Option<String>>>>;
 
+/// Every request the model was sent, in order.
+type SeenRequests = Arc<Mutex<Vec<model::CompletionRequest>>>;
+
 /// A model that replays one scripted turn per request and records the
-/// effort each request carried.
+/// effort each request carried, and the request.
 struct ScriptedTurns {
     turns: Mutex<VecDeque<Vec<StreamEvent>>>,
     efforts: SeenEfforts,
+    requests: SeenRequests,
 }
 
 #[async_trait::async_trait]
@@ -50,7 +54,11 @@ impl model::Model for ScriptedTurns {
         self.efforts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(req.thinking);
+            .push(req.thinking.clone());
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(req);
         let frames = self
             .turns
             .lock()
@@ -145,10 +153,24 @@ fn start_recording(
     turns: Vec<Vec<StreamEvent>>,
     release: Option<Arc<Notify>>,
 ) -> (Started, SeenEfforts) {
+    let (started, efforts, _) = start_with(default_mode, turns, release, None);
+    (started, efforts)
+}
+
+/// [`start_recording`], also returning every request the model is sent, in
+/// `workspace` with its memory capability when one is given.
+fn start_with(
+    default_mode: &str,
+    turns: Vec<Vec<StreamEvent>>,
+    release: Option<Arc<Notify>>,
+    workspace: Option<&WorkspaceGuard>,
+) -> (Started, SeenEfforts, SeenRequests) {
     let efforts = SeenEfforts::default();
+    let requests = SeenRequests::default();
     let model = ScriptedTurns {
         turns: Mutex::new(turns.into()),
         efforts: efforts.clone(),
+        requests: requests.clone(),
     };
     let save = SaveTool {
         runs: Arc::new(AtomicUsize::new(0)),
@@ -185,15 +207,20 @@ fn start_recording(
             async { Ok::<String, String>(r#"{"code":"ok"}"#.to_string()) }
         },
     );
+    let mut capabilities: Vec<Arc<dyn capabilities_core::Capability>> =
+        vec![permission_in(default_mode)];
+    let mut workspace_dirs = test_workspace_dirs();
+    if let Some(workspace) = workspace {
+        capabilities.push(workspace.memory());
+        workspace_dirs = vec![workspace.path().to_path_buf()];
+    }
     let runner = Arc::new(
         crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(tool)
             .tool(bash)
-            .capabilities(vec![
-                permission_in(default_mode) as Arc<dyn capabilities_core::Capability>
-            ])
+            .capabilities(capabilities)
             .effort(crate::effort_setting(
                 &config::Config::default(),
                 Provider::OpenAi,
@@ -206,11 +233,11 @@ fn start_recording(
         Arc::new(config::Config::default()),
         Some(ModelRef::new(Provider::OpenAi, "scripted-turns")),
         None,
-        test_workspace_dirs(),
+        workspace_dirs,
     )
     .expect("a valid bundle");
     let (op_tx, event_rx, task) = Agent::new(bundle).start();
-    ((op_tx, event_rx, task, runs), efforts)
+    ((op_tx, event_rx, task, runs), efforts, requests)
 }
 
 /// The real permission capability, configured with `default_mode` as the
@@ -762,5 +789,67 @@ async fn an_allow_for_the_session_covers_the_same_program_in_that_session_only()
     answer(&op_tx, approval_id(&request), ApprovalAnswer::AllowOnce).await;
     until(&mut event_rx, is_idle).await;
     assert_eq!(runs.load(Ordering::SeqCst), 3);
+    stop(task).await;
+}
+
+/// `Deny, and tell Lulu why` (a deny, then a stop, as the TUI sends them):
+/// the user's next message resumes the turn with a note naming the denied
+/// call, and its first request does not force a tool call, so the model can
+/// answer the reason instead of asking for the call again.
+#[tokio::test]
+async fn a_turn_stopped_on_a_denial_resumes_naming_the_denied_call() {
+    let workspace = WorkspaceGuard::new("deny-why");
+    let ((op_tx, mut event_rx, task, runs), _, requests) = start_with(
+        "default",
+        // The call, then the answer to the user's reason: the stop lands
+        // before the run sends the deny back to the model.
+        vec![bash_call("c1", "rm -rf target"), text("Understood.")],
+        None,
+        Some(&workspace),
+    );
+    let say = |text: &str| AgentOp::Chat {
+        session_id: "s-deny".to_string(),
+        text: text.to_string(),
+        images: Vec::new(),
+    };
+    op_tx.send(say("clean up the build")).await.unwrap();
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
+    op_tx.send(AgentOp::Cancel).await.unwrap();
+    until(&mut event_rx, is_idle).await;
+
+    op_tx.send(say("no, that wipes my cache")).await.unwrap();
+    until(&mut event_rx, is_idle).await;
+    assert_eq!(runs.load(Ordering::SeqCst), 0, "the denied call never ran");
+    let resumed = requests
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .last()
+        .cloned()
+        .expect("the reason reached the model");
+    let asked = resumed
+        .messages
+        .iter()
+        .rev()
+        .find(|message| message.role == model::Role::User)
+        .map(Message::text_content)
+        .unwrap_or_default();
+    assert!(
+        asked.contains("the user denied your `bash` call `rm -rf target`"),
+        "{asked}"
+    );
+    assert!(
+        asked.contains("clean up the build"),
+        "the question: {asked}"
+    );
+    assert!(
+        asked.contains("The user now says:\n\nno, that wipes my cache"),
+        "{asked}"
+    );
+    assert_eq!(
+        resumed.tool_choice,
+        model::ToolChoice::Auto,
+        "the reason owes no call"
+    );
     stop(task).await;
 }
