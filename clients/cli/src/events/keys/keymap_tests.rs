@@ -240,6 +240,34 @@ fn esc_keeps_the_typed_text_and_ctrl_u_clears_it() {
     assert_eq!(app.composer.cursor_pos, 0);
 }
 
+/// The problem states' `enter` (§9.10): after a turn stopped before
+/// finishing, `enter` on the empty input sends the message that resumes it;
+/// after a failed turn, it runs `/retry`. With text typed, `enter` sends the
+/// text; with no problem, it does nothing.
+#[test]
+fn enter_on_an_empty_input_resumes_or_retries_the_last_turn() {
+    let mut app = test_app();
+    assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
+
+    app.turn.redo = Some(crate::keymap::Redo::Resume);
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Submit(text) if text == RESUME_MESSAGE
+    ));
+    app.turn.redo = Some(crate::keymap::Redo::TryAgain);
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Submit(command) if command == "/retry"
+    ));
+    type_text(&mut app, "why");
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Submit(text) if text == "why"
+    ));
+    app.start_stream();
+    assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
+}
+
 #[test]
 fn question_mark_opens_the_keys_only_on_an_empty_input() {
     let mut app = test_app();

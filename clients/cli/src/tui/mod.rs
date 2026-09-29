@@ -202,8 +202,8 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     let input_h = input_rows.clamp(1, INPUT_MAX_ROWS);
     let fp_h: u16 = file_picker_height(app);
     // Reserve one row above the active region as a section separator when
-    // the in-flight block's kind differs from the last thing pushed to
-    // scrollback — same role as `section_separator` in
+    // the first live block's kind (a held step, else the in-flight block)
+    // differs from the last thing pushed to scrollback — same role as `section_separator` in
     // `scrollback::flush_pending`, just applied at the chrome edge. Without
     // it, the active region butts directly against the last scrollback row
     // with no margin (e.g. thinking text → tool call).
@@ -218,8 +218,9 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
             && !app.conversation.last_pushed_was_blank
             && app
                 .conversation
-                .active_block
-                .as_ref()
+                .held_steps
+                .first()
+                .or(app.conversation.active_block.as_ref())
                 .zip(app.conversation.last_pushed_kind)
                 .is_some_and(|(a, k)| a.kind() != k),
     );

@@ -9,16 +9,19 @@ fn text(line: &Line<'_>) -> String {
         .collect()
 }
 
-/// Every input state: each combination of the four facts.
+/// Every input state: each combination of the four facts, with each redo.
 fn input_states() -> Vec<InputState> {
     let mut states = Vec::new();
     for bits in 0..16_u8 {
-        states.push(InputState {
-            running: bits & 1 != 0,
-            empty: bits & 2 != 0,
-            commands_open: bits & 4 != 0,
-            history: bits & 8 != 0,
-        });
+        for redo in [None, Some(Redo::Resume), Some(Redo::TryAgain)] {
+            states.push(InputState {
+                running: bits & 1 != 0,
+                empty: bits & 2 != 0,
+                commands_open: bits & 4 != 0,
+                history: bits & 8 != 0,
+                redo,
+            });
+        }
     }
     states
 }
@@ -191,6 +194,7 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
             empty: false,
             commands_open,
             history: false,
+            redo: None,
         })
         .resolve(esc)
     };
@@ -285,6 +289,7 @@ fn the_rows_read_as_the_spec_writes_them() {
         empty: false,
         commands_open: false,
         history: true,
+        redo: None,
     });
     assert_eq!(
         text(&running.hint_line(200)),
@@ -308,6 +313,47 @@ fn the_rows_read_as_the_spec_writes_them() {
         "↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+u clear  ·  \
          esc close"
     );
+}
+
+/// After a turn ended on a problem (§9.10), `enter` on the empty input is
+/// that problem's key, first on the row; typed text, a running turn or the
+/// command list take `enter` back.
+#[test]
+fn enter_on_an_empty_input_answers_the_last_problem() {
+    let enter = KeyEvent::from(KeyCode::Enter);
+    for (redo, action, words) in [
+        (Redo::Resume, Action::Resume, "resume"),
+        (Redo::TryAgain, Action::TryAgain, "try again"),
+    ] {
+        let idle = Keymap::input(InputState {
+            empty: true,
+            redo: Some(redo),
+            ..InputState::default()
+        });
+        assert_eq!(idle.resolve(enter), Some(action));
+        assert!(
+            text(&idle.hint_line(200)).starts_with(&format!("enter {words}  ·  / commands")),
+            "{}",
+            text(&idle.hint_line(200))
+        );
+        let running = Keymap::input(InputState {
+            running: true,
+            empty: true,
+            redo: Some(redo),
+            ..InputState::default()
+        });
+        assert_eq!(running.resolve(enter), None, "a running turn: {redo:?}");
+        let typed = Keymap::input(InputState {
+            redo: Some(redo),
+            ..InputState::default()
+        });
+        assert_eq!(typed.resolve(enter), Some(Action::Send));
+    }
+    let plain = Keymap::input(InputState {
+        empty: true,
+        ..InputState::default()
+    });
+    assert_eq!(plain.resolve(enter), None, "no problem, nothing to redo");
 }
 
 #[test]

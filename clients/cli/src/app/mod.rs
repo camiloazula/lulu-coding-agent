@@ -54,6 +54,9 @@ pub(crate) struct ConversationState {
     pub(crate) pending_blocks: Vec<crate::turn::TurnBlock>,
     pub(crate) transcript_cells: Vec<crate::turn::TranscriptCell>,
     pub(crate) active_block: Option<crate::turn::TurnBlock>,
+    /// Settled reads or searches in a row, held in the live area until the
+    /// run ends: three or more are printed as one folded row (§9.6).
+    pub(crate) held_steps: Vec<crate::turn::TurnBlock>,
     pub(crate) last_pushed_was_blank: bool,
     pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
     pub(crate) last_response: String,
@@ -98,6 +101,9 @@ pub(crate) struct TurnState {
     pub(crate) thinking_expanded: bool,
     pub(crate) approval_prompt: Option<ApprovalPrompt>,
     pub(crate) suppress_agent_events_until_session_cleared: bool,
+    /// What `enter` on the empty input does: the last turn ended on a problem
+    /// with an `enter` key (§9.10). Cleared when the next turn starts.
+    pub(crate) redo: Option<crate::keymap::Redo>,
 }
 
 /// Bundle-owned capability controllers that the TUI can operate directly.
@@ -309,6 +315,7 @@ impl App {
                 pending_blocks: Vec::new(),
                 transcript_cells: Vec::new(),
                 active_block: None,
+                held_steps: Vec::new(),
                 last_pushed_was_blank: true,
                 last_pushed_kind: None,
                 last_response: String::new(),
@@ -345,6 +352,7 @@ impl App {
                 thinking_expanded: false,
                 approval_prompt: None,
                 suppress_agent_events_until_session_cleared: false,
+                redo: None,
             },
             settings: ConfigState {
                 model,

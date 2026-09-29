@@ -429,7 +429,7 @@ fn active_sep_fires_when_scrollback_does_not_end_blank() {
     // thinking region does need a separator of its own.
     let mut app = test_app();
     app.conversation.active_block = Some(thinking());
-    app.conversation.last_pushed_kind = Some(BlockKind::ToolCall);
+    app.conversation.last_pushed_kind = Some(BlockKind::Steps);
     app.conversation.last_pushed_was_blank = false;
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
     let layout = compute_chrome(&app, 1, active_rows);

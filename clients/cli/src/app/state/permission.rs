@@ -77,10 +77,13 @@ impl App {
     }
 
     /// A session boundary: the agent dropped the session's settings, so the
-    /// mode, the effort and the profile are the configured defaults again.
+    /// mode, the effort and the profile are the configured defaults again,
+    /// and no problem waits on `enter`.
     pub(crate) fn reset_session_settings(&mut self) {
         self.settings.session_permission_mode = None;
         self.settings.session_effort.clear();
         self.settings.session_profile = None;
+        // Another session's problem is not this one's to redo.
+        self.turn.redo = None;
     }
 }

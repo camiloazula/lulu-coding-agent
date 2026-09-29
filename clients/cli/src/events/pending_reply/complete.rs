@@ -95,7 +95,7 @@ pub(crate) async fn handle_pending_reply(
                 resolution,
                 "Compact",
                 result,
-                |_app, (before, after)| format!("Compacted: {before} -> {after} messages."),
+                |_app, (before, after)| format!("Compacted {before} messages → {after}"),
             );
         }
         PendingReplyPayload::ContextReport { result } => match result {

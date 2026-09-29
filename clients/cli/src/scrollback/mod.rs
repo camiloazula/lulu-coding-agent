@@ -29,6 +29,8 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
+pub(crate) mod fold;
+
 use crate::app::App;
 use crate::runtime::terminal::{insert_before, Terminal};
 use crate::turn::{
@@ -37,7 +39,8 @@ use crate::turn::{
 };
 
 /// Inserts a blank line when the incoming block's kind differs from
-/// the last kind pushed to scrollback. Shared by `flush_pending` and
+/// the last kind pushed to scrollback, and before every problem state
+/// (each is a block of its own, §7). Shared by `flush_pending` and
 /// `reflow_now` so spacing is identical for live and rebuilt output.
 fn section_separator(
     combined: &mut Vec<Line<'static>>,
@@ -45,7 +48,7 @@ fn section_separator(
     last_kind: &mut Option<BlockKind>,
     new_kind: BlockKind,
 ) {
-    if last_kind.is_some_and(|k| k != new_kind) {
+    if last_kind.is_some_and(|k| k != new_kind || new_kind == BlockKind::Problem) {
         push_with_dedup(combined, last_blank, Line::raw(" "));
     }
     *last_kind = Some(new_kind);
@@ -102,8 +105,9 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
     let mut last_blank = app.conversation.last_pushed_was_blank;
     let mut last_kind = app.conversation.last_pushed_kind;
 
-    if !app.conversation.pending_blocks.is_empty() {
-        let blocks: Vec<TurnBlock> = std::mem::take(&mut app.conversation.pending_blocks);
+    let pending = std::mem::take(&mut app.conversation.pending_blocks);
+    let blocks = fold::settle(app, pending);
+    if !blocks.is_empty() {
         for block in &blocks {
             let mut lines = block_to_lines(block, width);
             trim_trailing_blanks(&mut lines);

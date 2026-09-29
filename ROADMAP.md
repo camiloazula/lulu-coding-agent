@@ -524,7 +524,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
 ### Phase 4. Transcript
 
-- [ ] **PR 11. Messages, steps, notices and problem states.** (M) SPEC §9.4–§9.6, §9.9, §9.10.
+- [x] **PR 11. Messages, steps, notices and problem states.** (M) SPEC §9.4–§9.6, §9.9, §9.10.
   - Your message is shown in full with `▌` (6+ lines fold).
   - Step rows: verbs, meta, three or more reads fold into one row, and the
     `└` rules.
@@ -533,6 +533,40 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - The turn footer.
   *Accept:* render tests matching `working`, `done` and `states`; a
   multi-line prompt is no longer cut to one row.
+
+  *As built:* your message sits in the content column on the terminal's
+  background (no `raised` bar), wrapped; over 6 wrapped rows it shows 5 and
+  `… N more lines` in `hint`. `turn/step.rs` names a step: `read` Read;
+  `text_search`, `ast_search`, `web_search` Search; `edit` Edit; `write`
+  Create; `bash` and `!cmd` Run; `web_fetch` Fetch; `browser_*` Browse; an
+  MCP call its tool's name, and any other tool (`repo_map`) its own (no
+  tool asks, so `Ask` is unused). Meta is the result's size (`112 lines`,
+  `4 matches`, `200+ matches`, a failed run's `exit 101`) and time; a
+  running step says `running 4s`. No `12 passed`: the `io` capability
+  reports no test count. Short of room the meta goes, never the row's
+  margin. Reads (or searches) fold by verb, as the mockup's Read, Search, 3
+  reads: `scrollback/fold.rs` holds settled ones in `held_steps`, drawn in
+  the live area while the run may add to them; 3 or more print as one
+  `TurnBlock::Steps` row (count, `▸`, summed time), fewer one row each.
+  `└` rows only for failures (a run's last 3 lines, else the error); the
+  running run's last line is not drawn, as no event streams a tool's
+  output; `!cmd` keeps its whole output (the user's command). Edit and
+  Create rows with a diff wait for PR 12. Notices are all `muted`; the
+  compaction notice is `Compacted 42 messages → 6` (the event counts
+  messages). Problems (`turn/render/problem.rs`): `Incomplete` holds the
+  `TurnIncomplete` (title, `detail()` as the cause, keys; the second strike
+  is `Stopped again…` without `enter resume`), a turn's `AgentEvent::Error`
+  is `Failed` (`The turn failed`, or `Lulu could not run the turn` from the
+  session layer: the event is only a message, so no `Model server
+  unreachable`), `Cancelled` carries its time, the draft row says `Draft
+  rejected by grounding: …`, not italic, and a command's `Error` takes the
+  same shape without keys. The `enter` keys are real: `InputState::redo`
+  binds `enter` on the empty, idle input to `resume` (sends `continue`:
+  any message resumes) or `try again` (`/retry`; a failed run only, not a
+  session-layer failure, which would repeat), first on the input's
+  row, until a turn starts or the session changes. Spacing: the draft row
+  joins the steps (states mockup), and every problem is a block of its
+  own. The footer was already §8's (`2k`, not the mockup's `2.0k`: PR 2).
 
 - [ ] **PR 12. Diffs.** (M) SPEC §9.7.
   - Diff rows use the tokens; syntax colours stay.

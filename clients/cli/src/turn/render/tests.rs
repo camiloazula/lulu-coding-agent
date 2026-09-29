@@ -42,6 +42,8 @@ fn the_turn_footer_reads_time_then_tokens_in_and_out() {
         "  2m 05s · 38k in · 1.2k out"
     );
     assert_eq!(footer(0, 0, 900), "  900ms");
+    let line = render_stats_block(1_800, 312, 5_400).remove(0);
+    assert_eq!(line.spans[0].style.fg, Some(theme().hint), "§9.8: in hint");
 }
 
 #[test]
@@ -49,13 +51,16 @@ fn a_path_argument_is_shortened_from_the_left_to_fit_the_row() {
     let args = serde_json::json!({ "path": "clients/cli/src/slash/status.rs" });
     let header =
         line_text(&render_tool_call_block("read", &args, &ToolStatus::Done, None, None, 32)[0]);
-    assert_eq!(header, "  ✓ read (…/slash/status.rs)");
+    assert_eq!(header, "  ✓ Read    …/slash/status.rs");
     let workspace = std::env::current_dir().unwrap();
     let absolute = workspace.join("src/lib.rs");
     let args = serde_json::json!({ "path": absolute.to_string_lossy() });
     let header =
         line_text(&render_tool_call_block("read", &args, &ToolStatus::Done, None, None, 80)[0]);
-    assert_eq!(header, "  ✓ read (src/lib.rs)", "relative to the workspace");
+    assert_eq!(
+        header, "  ✓ Read    src/lib.rs",
+        "relative to the workspace"
+    );
 }
 
 #[test]
@@ -104,32 +109,206 @@ fn done_row_ends_with_right_aligned_elapsed() {
 
 #[test]
 fn long_header_drops_elapsed_instead_of_overflowing() {
-    // A path long enough that the header alone reaches the right margin —
-    // there is no room to right-align a duration within the target column.
-    // (The header itself may exceed `width`; scrollback wraps it. The fix
-    // is that we don't *add* a forced-padding duration on top of that.)
+    // A path long enough to fill any row: it is shortened from the left, and
+    // the row never passes the right margin.
     let path = "a/very/deeply/nested/path/that/eats/the/whole/row/module.rs";
     let args = serde_json::json!({ "path": path });
-    let line =
-        render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(40), 40).remove(0);
-    // The duration is dropped: the header still ends at its own closing
-    // paren, with no padding + `ms` span pushed past the margin.
+    let row = |width| {
+        render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(40), width).remove(0)
+    };
+    let line = row(40);
+    assert_eq!(line.spans.last().unwrap().content, "40ms");
+    assert!(
+        line_text(&line).contains("…/row/module.rs"),
+        "{}",
+        line_text(&line)
+    );
     assert_eq!(
+        crate::ui_text::line_width(&line),
+        40 - RIGHT_MARGIN as usize
+    );
+    // Too narrow for a useful target beside it: the meta goes, the target
+    // stays, and the row still ends inside the margin.
+    let line = row(28);
+    assert_ne!(
         line.spans.last().unwrap().content,
-        ")",
-        "with no room, the header is left intact and the duration is omitted"
+        "40ms",
+        "with no room, the duration is omitted"
+    );
+    assert!(crate::ui_text::line_width(&line) <= 28 - RIGHT_MARGIN as usize);
+}
+
+/// A running step shows how long it has run (§9.6, the working mockup's
+/// `running 4s`), and nothing when no start was stamped.
+#[test]
+fn a_running_row_says_how_long_it_has_run() {
+    let args = serde_json::json!({ "command": "cargo test -p lulu status" });
+    let line =
+        render_tool_call_block("bash", &args, &ToolStatus::Running, None, None, 80).remove(0);
+    assert_eq!(line_text(&line), "  ⠋ Run     cargo test -p lulu status");
+    let line = render_tool_call_block("bash", &args, &ToolStatus::Running, None, Some(4_200), 80)
+        .remove(0);
+    assert!(
+        line_text(&line).ends_with("   running 4s"),
+        "{}",
+        line_text(&line)
     );
 }
 
+/// The verbs (§9.6): a step reads as what it did, not the tool's name; a
+/// tool with no verb, like an MCP tool, shows its own name.
 #[test]
-fn running_row_omits_elapsed() {
+fn a_step_row_is_a_verb_a_target_and_its_meta() {
+    let rows = [
+        (
+            "read",
+            serde_json::json!({ "path": "clients/cli/src/slash/status.rs" }),
+            Some(r#"{"code":"ok","summary":"FILE","data":{"lines":112}}"#),
+            "  ✓ Read    clients/cli/src/slash/status.rs",
+            "112 lines · 12ms",
+        ),
+        (
+            "text_search",
+            serde_json::json!({ "pattern": "print_table", "path": "clients/" }),
+            Some(r#"{"code":"ok","summary":"4 hits","data":{"count":4,"truncated":false}}"#),
+            "  ✓ Search  \"print_table\" in clients/",
+            "4 matches · 12ms",
+        ),
+        (
+            "text_search",
+            serde_json::json!({ "pattern": "fn" }),
+            Some(r#"{"code":"ok","summary":"200 hits","data":{"count":200,"truncated":true}}"#),
+            "  ✓ Search  \"fn\"",
+            "200+ matches · 12ms",
+        ),
+        (
+            "web_fetch",
+            serde_json::json!({ "url": "https://example.com" }),
+            None,
+            "  ✓ Fetch   https://example.com",
+            "12ms",
+        ),
+        (
+            "browser_navigate",
+            serde_json::json!({ "url": "https://example.com" }),
+            None,
+            "  ✓ Browse  https://example.com",
+            "12ms",
+        ),
+        (
+            "mcp_call_tool",
+            serde_json::json!({ "server": "github", "tool": "list_issues" }),
+            None,
+            "  ✓ list_issues github",
+            "12ms",
+        ),
+    ];
+    for (name, args, result, start, meta) in rows {
+        let lines = render_tool_call_block(name, &args, &ToolStatus::Done, result, Some(12), 100);
+        assert_eq!(lines.len(), 1, "a done step has no output rows: {name}");
+        let text = line_text(&lines[0]);
+        assert!(text.starts_with(start), "{name}: {text:?}");
+        assert!(text.ends_with(meta), "{name}: {text:?}");
+        assert_eq!(crate::ui_text::line_width(&lines[0]), 98, "{name}");
+        let verb = &lines[0].spans[2];
+        assert!(verb.style.add_modifier.contains(Modifier::BOLD), "{name}");
+        assert_eq!(verb.style.fg, Some(theme().text), "{name}: the verb");
+        assert_eq!(lines[0].spans[3].style.fg, Some(theme().muted), "{name}");
+        assert_eq!(
+            lines[0].spans.last().unwrap().style.fg,
+            Some(theme().hint),
+            "{name}"
+        );
+    }
+}
+
+/// `└` rows only say why a step failed (§9.6): a failed run's last three
+/// lines of output, any other failed step its error.
+#[test]
+fn only_a_failed_step_has_output_rows() {
     let args = serde_json::json!({ "command": "cargo test" });
-    let line =
-        render_tool_call_block("bash", &args, &ToolStatus::Running, None, None, 80).remove(0);
-    assert!(
-        !line.spans.last().unwrap().content.ends_with("ms"),
-        "a still-running row shows no duration"
+    let output = "Compiling lulu\nrunning 12 tests\ntest a ... ok\n\ntest b ... FAILED\n\
+                  test result: FAILED. 11 passed; 1 failed";
+    let failed = serde_json::json!({
+        "code": "error",
+        "summary": "exit=101: Compiling lulu",
+        "error": "command exited with code 101",
+        "data": { "exit": 101, "output": output },
+    })
+    .to_string();
+    let lines = render_tool_call_block(
+        "bash",
+        &args,
+        &ToolStatus::Error,
+        Some(&failed),
+        Some(6_200),
+        100,
     );
+    let texts: Vec<String> = lines.iter().map(line_text).collect();
+    assert!(texts[0].ends_with("exit 101 · 6.2s"), "{texts:?}");
+    assert_eq!(
+        texts[1..],
+        [
+            "    └ test a ... ok",
+            "      test b ... FAILED",
+            "      test result: FAILED. 11 passed; 1 failed",
+        ]
+    );
+    assert_eq!(lines[1].spans[1].style.fg, Some(theme().hint), "the └");
+
+    let args = serde_json::json!({ "path": "missing.rs" });
+    let error = r#"{"code":"error","summary":"not found","error":"missing.rs: no such file"}"#;
+    let lines = render_tool_call_block("read", &args, &ToolStatus::Error, Some(error), None, 100);
+    assert_eq!(
+        lines.iter().map(line_text).collect::<Vec<_>>(),
+        ["  ✗ Read    missing.rs", "    └ missing.rs: no such file"]
+    );
+    assert_eq!(lines[1].spans[2].style.fg, Some(theme().err));
+
+    let done = serde_json::json!({
+        "code": "ok",
+        "summary": "exit=0: Compiling lulu",
+        "data": { "exit": 0, "output": output },
+    })
+    .to_string();
+    let lines = render_tool_call_block("bash", &args, &ToolStatus::Done, Some(&done), None, 100);
+    assert_eq!(lines.len(), 1, "a run that passed is one row");
+}
+
+/// Three or more reads in a row fold into one row: the count, the fold
+/// arrow, and the time they took together (§9.6).
+#[test]
+fn folded_reads_are_one_row_with_their_count_and_time() {
+    let read = |path: &str, ms| TurnBlock::ToolCall {
+        call_id: path.to_string(),
+        name: "read".to_string(),
+        args: serde_json::json!({ "path": path }),
+        status: ToolStatus::Done,
+        result: None,
+        elapsed_ms: Some(ms),
+    };
+    let steps = vec![read("a.rs", 10), read("b.rs", 11), read("c.rs", 10)];
+    let lines = block_to_lines(&TurnBlock::Steps { steps }, 60);
+    assert_eq!(lines.len(), 1);
+    let text = line_text(&lines[0]);
+    assert!(text.starts_with("  ✓ Read    3 files  ▸   "), "{text:?}");
+    assert!(text.ends_with(" 31ms"), "{text:?}");
+    assert_eq!(crate::ui_text::line_width(&lines[0]), 58);
+    let search = TurnBlock::ToolCall {
+        call_id: "s".to_string(),
+        name: "text_search".to_string(),
+        args: serde_json::json!({ "pattern": "x" }),
+        status: ToolStatus::Done,
+        result: None,
+        elapsed_ms: Some(5),
+    };
+    let lines = block_to_lines(
+        &TurnBlock::Steps {
+            steps: vec![search.clone(), search.clone(), search.clone(), search],
+        },
+        60,
+    );
+    assert!(line_text(&lines[0]).starts_with("  ✓ Search  4 searches  ▸"));
 }
 
 #[test]
@@ -145,7 +324,7 @@ fn local_value_arg_renders_as_plain_summary() {
     );
     let rendered = lines.iter().map(line_text).collect::<Vec<_>>().join("\n");
 
-    assert!(rendered.contains("run (pwd)"), "{rendered}");
+    assert!(rendered.starts_with("  ✓ Run     pwd"), "{rendered}");
     assert!(!rendered.contains("value="), "{rendered}");
     assert!(rendered.contains("/tmp/project"), "{rendered}");
 }
@@ -180,16 +359,18 @@ fn system_rows_share_turn_gutter() {
     assert_eq!(lines[0].spans[1].content, "→ ");
     assert_eq!(lines[0].spans[2].content, "Profile: claude");
     assert_eq!(lines[0].spans[1].style.fg, Some(theme().muted));
-    assert_eq!(lines[0].spans[2].style.fg, Some(Color::Reset));
+    assert_eq!(lines[0].spans[2].style.fg, Some(theme().muted));
     assert_eq!(lines[1].spans[1].content, "  ");
     assert_eq!(lines[2].spans[2].content, "Instruction files: CLAUDE.md");
 }
 
+/// A notice is `→` and one line, all in `muted` (§9.9); a command's error is
+/// `✗` and a title in `err`, bold (§8's problem shape).
 #[test]
-fn system_errors_are_red_without_coloring_ordinary_prose() {
+fn errors_are_red_and_notices_muted() {
     let ordinary = block_to_lines(
         &TurnBlock::System {
-            text: "Configuration refreshed.".into(),
+            text: "Permission mode is bypass for this session".into(),
         },
         80,
     );
@@ -200,42 +381,102 @@ fn system_errors_are_red_without_coloring_ordinary_prose() {
         80,
     );
 
-    assert_eq!(ordinary[0].spans[1].style.fg, Some(theme().muted));
-    assert_eq!(ordinary[0].spans[2].style.fg, Some(Color::Reset));
-    assert_eq!(error[0].spans[1].style.fg, Some(theme().err));
     assert_eq!(
-        error[0].spans[1].content,
-        "✗ Provider authentication failed"
+        line_text(&ordinary[0]),
+        "  → Permission mode is bypass for this session"
     );
+    assert_eq!(ordinary[0].spans[1].style.fg, Some(theme().muted));
+    assert_eq!(ordinary[0].spans[2].style.fg, Some(theme().muted));
+    assert_eq!(error.len(), 1, "no cause, no keys: {error:?}");
+    assert_eq!(error[0].spans[1].content, "✗ ");
+    assert_eq!(error[0].spans[1].style.fg, Some(theme().err));
+    assert_eq!(error[0].spans[2].content, "Provider authentication failed");
+    assert_eq!(error[0].spans[2].style.fg, Some(theme().err));
+    assert!(error[0].spans[2]
+        .style
+        .add_modifier
+        .contains(Modifier::BOLD));
 }
 
-/// Your message is marked `▌` in accent, not the input prompt's `❯`.
+/// Your message is marked `▌` in accent, in the content column, on the
+/// terminal's own background (§9.4, §4: `bg` is never painted).
 #[test]
 fn user_bar_is_marked_as_your_message() {
     let line = render_user_bar("hi", 10).remove(0);
-    assert_eq!(line.spans[0].content, "▌ ");
-    assert_eq!(line.spans[0].style.fg, Some(theme().accent));
-    assert_eq!(line.spans[1].content, "hi      ");
-    assert_eq!(line.spans[1].style.fg, Some(theme().text));
-    assert!(line
-        .spans
-        .iter()
-        .all(|span| span.style.bg == Some(theme().raised)));
+    assert_eq!(line.spans[0].content, "  ");
+    assert_eq!(line.spans[1].content, "▌ ");
+    assert_eq!(line.spans[1].style.fg, Some(theme().accent));
+    assert_eq!(line.spans[2].content, "hi");
+    assert_eq!(line.spans[2].style.fg, Some(theme().text));
+    assert!(line.spans.iter().all(|span| span.style.bg.is_none()));
+}
+
+/// Every line of your message shows, each behind `▌`: a multi-line prompt is
+/// never cut to one row (roadmap PR 11's *Accept* line).
+#[test]
+fn a_multi_line_message_is_shown_in_full() {
+    let text = "Add a --json flag to the status command.\n\nKeep the table as the default.";
+    let rows: Vec<String> = render_user_bar(text, 80).iter().map(line_text).collect();
+    assert_eq!(
+        rows,
+        [
+            "  ▌ Add a --json flag to the status command.",
+            "  ▌ ",
+            "  ▌ Keep the table as the default.",
+        ]
+    );
+    // A long line wraps inside the content column; each row keeps `▌`.
+    let long = "Add a --json flag to the status command. Keep the table as the default output, \
+                and cover it with a test.";
+    let rows: Vec<String> = render_user_bar(long, 70).iter().map(line_text).collect();
+    assert_eq!(
+        rows,
+        [
+            "  ▌ Add a --json flag to the status command. Keep the table as the",
+            "  ▌ default output, and cover it with a test.",
+        ]
+    );
+}
+
+/// Six rows show whole; seven show five, then `… 2 more lines` (§9.4).
+#[test]
+fn a_message_over_six_rows_folds_after_five() {
+    let six = "1\n2\n3\n4\n5\n6";
+    assert_eq!(render_user_bar(six, 80).len(), 6);
+    let seven = "1\n2\n3\n4\n5\n6\n7";
+    let lines = render_user_bar(seven, 80);
+    let rows: Vec<String> = lines.iter().map(line_text).collect();
+    assert_eq!(
+        rows,
+        [
+            "  ▌ 1",
+            "  ▌ 2",
+            "  ▌ 3",
+            "  ▌ 4",
+            "  ▌ 5",
+            "  ▌ … 2 more lines"
+        ]
+    );
+    assert_eq!(lines[5].spans[1].style.fg, Some(theme().accent));
+    assert_eq!(lines[5].spans[2].style.fg, Some(theme().hint));
 }
 
 #[test]
 fn a_cancelled_turn_is_halted_not_failed() {
-    let line = block_to_lines(&TurnBlock::Cancelled, 80).remove(0);
-    assert_eq!(line_text(&line), "  ⊘ cancelled");
+    let line = block_to_lines(&TurnBlock::Cancelled { elapsed_ms: 12_400 }, 80).remove(0);
+    assert_eq!(line_text(&line), "  ⊘ Stopped by you after 12.4s");
     assert_eq!(line.spans[1].style.fg, Some(theme().hint));
+    assert_eq!(line.spans[2].style.fg, Some(theme().hint));
 }
 
 #[test]
 fn user_bar_uses_terminal_cells_for_wide_text() {
-    let line = render_user_bar("你好abcdef", 8).remove(0);
-    assert_eq!(crate::ui_text::line_width(&line), 8);
-    let text = line_text(&line);
-    assert!(text.ends_with('…'));
+    let lines = render_user_bar("你好abcdef", 12);
+    let rows: Vec<String> = lines.iter().map(line_text).collect();
+    assert_eq!(rows, ["  ▌ 你好", "  ▌ abcdef"]);
+    for line in &lines {
+        assert!(crate::ui_text::line_width(line) <= 12, "{rows:?}");
+    }
 }
 
 #[test]
@@ -255,9 +496,22 @@ fn markdown_system_blocks_render_commonmark() {
     assert!(!rendered.contains("→"), "{rendered}");
 }
 
+fn incomplete(recovery_spent: bool) -> TurnBlock {
+    TurnBlock::Incomplete {
+        ending: agent::TurnIncomplete {
+            reason: agent::IncompleteReason::Stalled,
+            promised: "Let me read:".to_string(),
+            recovery_spent,
+        },
+    }
+}
+
 #[test]
 fn finalized_turn_blocks_share_left_gutter() {
     let blocks = [
+        TurnBlock::UserBar {
+            text: "a question\nover two lines".into(),
+        },
         TurnBlock::Thinking {
             text: "reasoning".into(),
             elapsed_ms: Some(1_000),
@@ -280,9 +534,11 @@ fn finalized_turn_blocks_share_left_gutter() {
             out_tok: 34,
             elapsed_ms: 1_200,
         },
-        TurnBlock::Cancelled,
-        TurnBlock::Incomplete {
-            text: "Stopped before finishing.".into(),
+        TurnBlock::Cancelled { elapsed_ms: 900 },
+        incomplete(false),
+        TurnBlock::Failed {
+            source: agent::AgentErrorSource::Run,
+            message: "model: request: connection refused".into(),
         },
         TurnBlock::Error {
             text: "Error: failed".into(),
@@ -316,6 +572,22 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
     let hostile = "safe\x1b]0;x\x07\x1b[2J\u{202e}\u{200b}\u{9b}text";
     let tool_result =
         serde_json::json!({ "code": "error", "summary": hostile, "error": hostile }).to_string();
+    let tool = TurnBlock::ToolCall {
+        call_id: "c".to_string(),
+        name: "bash".to_string(),
+        args: serde_json::json!({ "command": hostile }),
+        status: ToolStatus::Error,
+        result: Some(tool_result),
+        elapsed_ms: Some(5),
+    };
+    let read = TurnBlock::ToolCall {
+        call_id: "r".to_string(),
+        name: "read".to_string(),
+        args: serde_json::json!({ "path": hostile }),
+        status: ToolStatus::Done,
+        result: None,
+        elapsed_ms: Some(5),
+    };
     let blocks = vec![
         TurnBlock::UserBar {
             text: hostile.to_string(),
@@ -334,19 +606,23 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
             reason: hostile.to_string(),
             expanded: true,
         },
-        TurnBlock::ToolCall {
-            call_id: "c".to_string(),
-            name: "bash".to_string(),
-            args: serde_json::json!({ "command": hostile }),
-            status: ToolStatus::Error,
-            result: Some(tool_result),
-            elapsed_ms: Some(5),
+        tool,
+        TurnBlock::Steps {
+            steps: vec![read.clone(), read.clone(), read],
         },
         TurnBlock::System {
             text: hostile.to_string(),
         },
         TurnBlock::Incomplete {
-            text: hostile.to_string(),
+            ending: agent::TurnIncomplete {
+                reason: agent::IncompleteReason::Stalled,
+                promised: hostile.to_string(),
+                recovery_spent: false,
+            },
+        },
+        TurnBlock::Failed {
+            source: agent::AgentErrorSource::Run,
+            message: hostile.to_string(),
         },
         TurnBlock::Error {
             text: hostile.to_string(),
@@ -372,21 +648,89 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
     assert!(rendered.contains("safe]0;x[2Jtext"), "{rendered:?}");
 }
 
+/// §9.10: `▲ Stopped before finishing` in `warn`, bold; the cause in
+/// `muted` under it; then the keys that fix it.
 #[test]
-fn an_incomplete_turn_is_one_warning_row() {
+fn an_incomplete_turn_is_a_problem_state_with_its_keys() {
+    let lines = block_to_lines(&incomplete(false), 120);
+    let rows: Vec<String> = lines.iter().map(line_text).collect();
+    assert_eq!(
+        rows,
+        [
+            "  ▲ Stopped before finishing",
+            "    It said \"Let me read:\" but made no tool call.",
+            "    enter resume  ·  /retry start over  ·  /model try another model",
+        ]
+    );
+    let title = Style::default()
+        .fg(theme().warn)
+        .add_modifier(Modifier::BOLD);
+    assert_eq!(lines[0].spans[1].style, title);
+    assert_eq!(lines[0].spans[2].style, title);
+    assert_eq!(lines[1].spans[1].style.fg, Some(theme().muted));
+    let keys = &lines[2].spans;
+    assert_eq!(keys[1].content, "enter");
+    assert_eq!(keys[1].style.fg, Some(theme().text));
+    assert!(keys[1].style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(keys[3].style.fg, Some(theme().hint));
+    assert_eq!(keys[5].content, "/retry");
+    assert!(keys[5].style.add_modifier.contains(Modifier::BOLD));
+
+    let again: Vec<String> = block_to_lines(&incomplete(true), 120)
+        .iter()
+        .map(line_text)
+        .collect();
+    assert_eq!(again[0], "  ▲ Stopped again before finishing");
+    assert_eq!(
+        again[2], "    /retry start over  ·  /model try another model",
+        "a second strike does not resume"
+    );
+}
+
+/// §9.10's error: `✗` and a title in `err`, bold, the error as its cause,
+/// and `enter try again · /model change provider`.
+#[test]
+fn a_failed_turn_is_a_problem_state_with_its_keys() {
     let lines = block_to_lines(
-        &TurnBlock::Incomplete {
-            text: "Stopped before finishing: it said \"Let me read:\" but made no tool call."
-                .to_string(),
+        &TurnBlock::Failed {
+            source: agent::AgentErrorSource::Run,
+            message: "model: request: error sending request for url (http://localhost:8000)".into(),
         },
         120,
     );
-    assert_eq!(lines.len(), 1, "{lines:?}");
+    let rows: Vec<String> = lines.iter().map(line_text).collect();
     assert_eq!(
-        line_text(&lines[0]),
-        "  ▲ Stopped before finishing: it said \"Let me read:\" but made no tool call."
+        rows,
+        [
+            "  ✗ The turn failed",
+            "    Model: request: error sending request for url (http://localhost:8000).",
+            "    enter try again  ·  /model change provider",
+        ]
     );
-    assert_eq!(lines[0].spans[1].style.fg, Some(theme().warn));
+    assert_eq!(lines[0].spans[2].style.fg, Some(theme().err));
+    assert!(lines[0].spans[2]
+        .style
+        .add_modifier
+        .contains(Modifier::BOLD));
+    let session: Vec<String> = block_to_lines(
+        &TurnBlock::Failed {
+            source: agent::AgentErrorSource::Agent,
+            message: "failed to load the conversation: gone".into(),
+        },
+        120,
+    )
+    .iter()
+    .map(line_text)
+    .collect();
+    assert_eq!(
+        session,
+        [
+            "  ✗ Lulu could not run the turn",
+            "    Failed to load the conversation: gone.",
+            "    /model change provider",
+        ],
+        "running it again would fail the same way, so no enter"
+    );
 }
 
 fn rejected_draft(expanded: bool) -> TurnBlock {
@@ -405,7 +749,7 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
     let row = &lines[0];
     assert_eq!(
         line_text(row),
-        "  ↻ grounding rejected this draft: the count 12 is not supported  ▸"
+        "  ↻ Draft rejected by grounding: the count 12 is not supported  ▸"
     );
     assert_eq!(
         row.spans[1].style.fg,
@@ -413,7 +757,10 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
         "the retried glyph is hint, like its row"
     );
     assert_eq!(row.spans[2].style.fg, Some(theme().hint));
-    assert!(row.spans[2].style.add_modifier.contains(Modifier::ITALIC));
+    assert!(
+        !row.spans[2].style.add_modifier.contains(Modifier::ITALIC),
+        "§4: italic is for comments and locked only"
+    );
 
     let narrow = block_to_lines(&rejected_draft(false), 30);
     assert!(

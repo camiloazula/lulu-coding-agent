@@ -178,6 +178,8 @@ pub(crate) enum Action {
     CycleMode,
     ClearInput,
     Stop,
+    Resume,
+    TryAgain,
     // ── lists: the slash-command list, the file picker, sheets ──
     Move,
     RunCommand,
@@ -233,6 +235,8 @@ impl Action {
             Self::CycleMode => "mode",
             Self::ClearInput => "clear",
             Self::Stop => "stop",
+            Self::Resume => "resume",
+            Self::TryAgain => "try again",
             Self::Move => "move",
             Self::RunCommand | Self::Run => "run",
             Self::Complete => "complete",
@@ -380,6 +384,33 @@ pub(crate) struct InputState {
     pub(crate) commands_open: bool,
     /// There is prompt history to walk.
     pub(crate) history: bool,
+    /// The last turn ended on a problem `enter` answers (§9.10).
+    pub(crate) redo: Option<Redo>,
+}
+
+/// What `enter` on an empty input does after a turn ended on a problem
+/// state (§9.10): its keys row offers it, and the input's hint row too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Redo {
+    /// The turn stopped before finishing: send a message that resumes it.
+    Resume,
+    /// The turn failed: run its question again (`/retry`).
+    TryAgain,
+}
+
+impl Redo {
+    pub(crate) const ALL: [Self; 2] = [Self::Resume, Self::TryAgain];
+
+    /// `enter` bound to this redo.
+    pub(crate) const fn binding(self) -> Binding {
+        Binding::new(
+            &[Key::ENTER],
+            match self {
+                Self::Resume => Action::Resume,
+                Self::TryAgain => Action::TryAgain,
+            },
+        )
+    }
 }
 
 /// The bindings of one context in one state: what the keyboard does now.
@@ -405,6 +436,9 @@ impl Keymap {
             Some(Action::Close)
         } else {
             if state.empty {
+                if let Some(redo) = state.redo.filter(|_| !state.running) {
+                    bindings.push(redo.binding());
+                }
                 bindings.extend([
                     Binding::new(const { &[Key::char('/')] }, Action::Commands),
                     Binding::new(const { &[Key::char('@')] }, Action::Files),
@@ -559,15 +593,21 @@ impl Keymap {
 
 /// One hint: the keys in `text` bold, the words in `hint`.
 pub(crate) fn hint_spans(binding: Binding) -> [Span<'static>; 3] {
+    hint_pair(binding.label(), binding.action.words())
+}
+
+/// `keys words` in the hint style: the keys (or a `/command`) in `text`
+/// bold, the words in `hint`.
+pub(crate) fn hint_pair(keys: String, words: &str) -> [Span<'static>; 3] {
     [
         Span::styled(
-            binding.label(),
+            keys,
             Style::default()
                 .fg(theme().text)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),
-        Span::styled(binding.action.words(), Style::default().fg(theme().hint)),
+        Span::styled(words.to_string(), Style::default().fg(theme().hint)),
     ]
 }
 

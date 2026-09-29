@@ -1,5 +1,6 @@
-//! The configuration panels drawn into a buffer and read back as text: the
-//! rows, labels and states a user sees, at the size the panel asks for.
+//! The panels, the live area and the transcript drawn into a buffer and read
+//! back as text: the rows, labels and states a user sees, at the size the
+//! panel asks for.
 
 use agent::config::DiffPalette;
 use agent::Config;
@@ -1188,3 +1189,5 @@ mod form_sheet_tests;
 mod settings_tests;
 
 mod palette_tests;
+
+mod transcript_tests;

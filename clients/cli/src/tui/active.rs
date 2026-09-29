@@ -10,17 +10,40 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::turn::render::active_block_to_lines;
+use crate::turn::render::{active_block_to_lines, block_to_lines};
+use crate::turn::{ToolStatus, TurnBlock};
 
-/// Renderable rows for the current live block. Keeping this as the shared
-/// source for both viewport sizing and drawing prevents an in-flight `Text`
-/// tail (which intentionally renders only after it reaches scrollback) from
-/// reserving invisible rows in the chrome.
+/// Renderable rows for the live blocks: the reads or searches held back for
+/// folding (`scrollback::fold`), then the current block. Keeping this as the
+/// shared source for both viewport sizing and drawing prevents an in-flight
+/// `Text` tail (which intentionally renders only after it reaches
+/// scrollback) from reserving invisible rows in the chrome. A running step
+/// shows how long it has run (`running 4s`).
 pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = crate::scrollback::fold::held(app)
+        .iter()
+        .flat_map(|block| block_to_lines(block, width))
+        .collect();
     match &app.conversation.active_block {
-        Some(active) => active_block_to_lines(active, width),
-        None => Vec::new(),
+        Some(
+            block @ TurnBlock::ToolCall {
+                status: ToolStatus::Running,
+                ..
+            },
+        ) => {
+            let mut running = block.clone();
+            if let TurnBlock::ToolCall { elapsed_ms, .. } = &mut running {
+                *elapsed_ms = app
+                    .turn
+                    .tool_started_at
+                    .map(|start| start.elapsed().as_millis() as u64);
+            }
+            lines.extend(active_block_to_lines(&running, width));
+        }
+        Some(active) => lines.extend(active_block_to_lines(active, width)),
+        None => {}
     }
+    lines
 }
 
 pub(crate) fn render_active(

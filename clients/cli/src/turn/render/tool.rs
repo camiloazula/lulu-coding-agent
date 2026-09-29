@@ -1,3 +1,6 @@
+//! Step rows (design spec §9.6): `✓ Read    path   112 lines · 12ms`, the
+//! folded `✓ Read    3 files  ▸   31ms`, and the `└` rows a failure adds.
+
 use agent::capabilities_core::ToolIdentity;
 use ratatui::{
     style::{Modifier, Style},
@@ -9,48 +12,14 @@ use super::RIGHT_MARGIN;
 use crate::format;
 use crate::glyph::Glyph;
 use crate::theme::theme;
-use crate::turn::ToolStatus;
+use crate::turn::step;
+use crate::turn::{ToolStatus, TurnBlock};
+use crate::ui_text::display_width;
 
-// ── tool arg summary ──────────────────────────────────────────────────────────
-
-/// One-line argument summary that fills the parens in the tool header.
-/// Unquoted so the tool call reads as a natural function-call expression
-/// — `bash(ls -R)`, `read(Cargo.toml)` — rather than the JSON-y
-/// `bash("ls -R")` shape.
-/// A path argument is shown relative to the workspace and shortened from
-/// the left to `path_width` cells.
-fn tool_summary(name: &str, args: &Value, path_width: usize) -> String {
-    match ToolIdentity::parse(name) {
-        Some(ToolIdentity::Bash) => {
-            let cmd = args["command"].as_str().unwrap_or("");
-            let t: String = cmd.chars().take(80).collect();
-            t.lines().next().unwrap_or("").to_string()
-        }
-        Some(identity) if identity.uses_path_arg() => {
-            let path = args["path"].as_str().unwrap_or("");
-            let workspace = std::env::current_dir().ok();
-            format::path(path, workspace.as_deref(), path_width)
-        }
-        _ => {
-            if let Some(value) = args.get("value").and_then(Value::as_str) {
-                return value.to_string();
-            }
-            if let Some(p) = args["path"].as_str() {
-                return p.to_string();
-            }
-            if let Value::Object(m) = args {
-                if let Some((k, v)) = m.iter().next() {
-                    let vs = match v {
-                        Value::String(s) => s.chars().take(40).collect::<String>(),
-                        other => other.to_string(),
-                    };
-                    return format!("{k}={vs}");
-                }
-            }
-            String::new()
-        }
-    }
-}
+/// The verb column: a verb is padded to this many cells (§9.6).
+const VERB_CELLS: usize = 8;
+/// A target narrower than this gives up the meta instead.
+const MIN_TARGET: usize = 12;
 
 /// Short, human-readable summary of a tool call's arguments for the
 /// interactive approval prompt (`Allow bash("rm -rf …")?`). This is the CLI's
@@ -100,53 +69,17 @@ pub(crate) fn approval_summary(name: &str, args: &Value) -> String {
     }
 }
 
-/// Pull a human-readable line out of a tool result.
-///
-/// lulu tools wrap their output in a small envelope:
-/// `{"code": "ok"|"error"|"truncated", "summary": "…", "data": {…}, "error": "…"?}`.
-/// The renderer wants ONLY the summary (for ok/truncated) or the error
-/// message (for error). Rendering the raw JSON — which was the prior
-/// behavior — leaks model-facing structure into the user's view.
-///
-/// Falls back to a truncated `first_line` of the raw string when the
-/// payload isn't JSON (external tools / legacy responses) so we never
-/// silently swallow output.
-fn tool_result_summary(json_str: &str, status: &ToolStatus) -> String {
-    if let Ok(v) = serde_json::from_str::<Value>(json_str) {
-        if matches!(status, ToolStatus::Error) {
-            if let Some(e) = v.get("error").and_then(Value::as_str) {
-                return e.to_string();
-            }
-        }
-        if let Some(s) = v.get("summary").and_then(Value::as_str) {
-            return s.to_string();
-        }
-    }
-    first_line(json_str, 200)
-}
-
-fn first_line(s: &str, max: usize) -> String {
-    let flat = s.replace('\n', "↵ ");
-    crate::ui_text::truncate_to_width(&flat, max)
-}
-
-/// Render a tool-call block as a compact header plus indented result:
+/// Render a step: its row, then the `└` rows a failure (or the user's own
+/// `!cmd`) adds. An edit or write that succeeded is drawn as its diff.
 ///
 /// ```text
-///   ✓ bash (ls -R)
-///     └ exit=0: Cargo.lock + 41 more entries
+///   ✓ Read    clients/cli/src/slash/status.rs          112 lines · 12ms
+///   ✗ Run     cargo test                                  exit 101 · 6.2s
+///     └ test result: FAILED. 11 passed; 1 failed
 /// ```
 ///
-/// Header: 2-space gutter, status icon, bold tool name, dim args in
-/// parens. Body (when a result is available): a child row prefixed by
-/// `└` that quotes the tool's own `summary` (or `error`) field — NOT
-/// the raw JSON envelope, which is model-facing plumbing the user
-/// shouldn't see. Errors switch the icon AND the body color to red so
-/// failures are visible at a glance.
-///
-/// Long summaries are pre-wrapped with `subsequent_indent` aligned
-/// under the text (past the `└`), so continuation rows read as a
-/// single attached thought, not a new event.
+/// On a running step `elapsed_ms` is how long it has run so far: the row
+/// says `running 4s`.
 pub(super) fn render_tool_call_block(
     name: &str,
     args: &Value,
@@ -155,10 +88,6 @@ pub(super) fn render_tool_call_block(
     elapsed_ms: Option<u64>,
     width: usize,
 ) -> Vec<Line<'static>> {
-    // Polished diff rendering for edit/write tools. Falls back to the
-    // generic envelope render below when the call failed, the sandbox
-    // returned a `truncated` capture, or this isn't an edit/write
-    // tool.
     if let Some(result_json) = result {
         if let Some(lines) =
             crate::turn::diff_render::render_diff_block(name, args, status, result_json, width)
@@ -166,102 +95,135 @@ pub(super) fn render_tool_call_block(
             return lines;
         }
     }
-
-    // A path argument is shortened so the header fits the row: gutter,
-    // glyph, name, the parens and the right margin come off the width.
-    let path_width = width
-        .saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize)
-        .saturating_sub(crate::ui_text::display_width(name))
-        .max(12);
-    let summary = tool_summary(name, args, path_width);
-    // Per-status glyph: completed work shows ✓, a live call the spinner's
-    // first frame, and failures show ✗ (a slash command's result is a
-    // notice, never a tool row). The match is exhaustive over `ToolStatus`, so there is
-    // no generic fallback marker.
-    let (icon, icon_color, body_color) = match status {
-        ToolStatus::Done => (Glyph::Done.as_str(), theme().ok, theme().hint),
-        ToolStatus::Running => (Glyph::Running.as_str(), theme().accent, theme().hint),
-        ToolStatus::Error => (Glyph::Failed.as_str(), theme().err, theme().err),
+    let glyph = match status {
+        ToolStatus::Done => Glyph::Done.span(),
+        ToolStatus::Running => Glyph::Running.span(),
+        ToolStatus::Error => Glyph::Failed.span(),
     };
-
-    // Header shape: `✓ name (args)` — bold name, dim args wrapped in
-    // dim parens. Single space between name and the opening paren.
-    // No-arg tools (empty `summary`) emit just `✓ name`.
-    let mut header_spans = vec![
-        Span::raw("  "),
-        Span::styled(format!("{icon} "), Style::default().fg(icon_color)),
-        Span::styled(
-            name.to_string(),
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-    ];
-    if !summary.is_empty() {
-        header_spans.push(Span::styled(" (", Style::default().fg(theme().hint)));
-        header_spans.push(Span::styled(summary, Style::default().fg(theme().hint)));
-        header_spans.push(Span::styled(")", Style::default().fg(theme().hint)));
-    }
-    // Right-aligned dim elapsed (e.g. `40ms`, `4.1s`): pad so the duration's
-    // last cell lands at `width - RIGHT_MARGIN`. Omitted while the call is
-    // still running (`None`) — the live Working bar carries elapsed then.
-    // When the header already fills the row (a long path/command), the
-    // duration is dropped rather than forced past the margin or wrapped onto
-    // a second line: it's supplementary, and a clean header wins.
-    if let Some(ms) = elapsed_ms {
-        let meta = format::duration(ms);
-        let used: usize = header_spans
-            .iter()
-            .map(|span| crate::ui_text::display_width(span.content.as_ref()))
-            .sum();
-        let target = width.saturating_sub(RIGHT_MARGIN as usize);
-        // Require room for the duration plus at least one separating space
-        // within the target column; otherwise omit it (no overflow, no wrap).
-        if let Some(pad) = target.checked_sub(used + crate::ui_text::display_width(meta.as_str())) {
-            if pad >= 1 {
-                header_spans.push(Span::raw(" ".repeat(pad)));
-                header_spans.push(Span::styled(meta, Style::default().fg(theme().hint)));
-            }
+    let mut meta = Vec::new();
+    if matches!(status, ToolStatus::Running) {
+        if let Some(ms) = elapsed_ms {
+            meta.push(format!("running {}", format::whole_seconds(ms / 1000)));
         }
+    } else {
+        meta.extend(step::size(name, status, result));
+        meta.extend(elapsed_ms.map(format::duration));
     }
-    let mut out = vec![Line::from(header_spans)];
-
-    if let Some(raw) = result {
-        let body = tool_result_summary(raw, status);
-        // Indent layout for the child row:
-        //   "    └ "  →  2-col gutter + 2-col tool indent + glyph + space
-        //   "      "  →  same 6-col offset for wrap continuations so the
-        //                text stays in a single visual column.
-        let body_width = width.saturating_sub(RIGHT_MARGIN as usize).max(8);
-        let body_style = Style::default().fg(body_color);
-        push_wrapped_tool_body(&mut out, &body, body_width, body_style);
+    let mut out = vec![step_line(
+        glyph,
+        &step::label(name, args),
+        |budget| {
+            vec![Span::styled(
+                step::target(name, args, budget),
+                Style::default().fg(theme().muted),
+            )]
+        },
+        &meta.join(format::FACT_SEPARATOR),
+        width,
+    )];
+    // `    └ ` (gutter, indent, glyph) comes off the row's width.
+    let body_width = width.saturating_sub(RIGHT_MARGIN as usize + 6).max(8);
+    for (at, (text, error)) in step::output(name, status, result).into_iter().enumerate() {
+        let style = Style::default().fg(if error { theme().err } else { theme().hint });
+        for (row, piece) in textwrap::wrap(&text, body_width).into_iter().enumerate() {
+            let lead = if at == 0 && row == 0 {
+                Glyph::Output.span()
+            } else {
+                Span::raw("  ")
+            };
+            out.push(Line::from(vec![
+                Span::raw("    "),
+                lead,
+                Span::styled(piece.into_owned(), style),
+            ]));
+        }
     }
     out
 }
 
-fn push_wrapped_tool_body(
-    out: &mut Vec<Line<'static>>,
-    body: &str,
-    body_width: usize,
-    body_style: Style,
-) {
-    let first_indent = format!("    {}", Glyph::Output.marker());
-    for (idx, raw_line) in body.lines().enumerate() {
-        let initial_indent = if idx == 0 {
-            first_indent.as_str()
-        } else {
-            "      "
-        };
-        if raw_line.is_empty() {
-            out.push(Line::from(Span::styled(
-                initial_indent.to_string(),
-                body_style,
-            )));
-            continue;
-        }
-        let opts = textwrap::Options::new(body_width)
-            .initial_indent(initial_indent)
-            .subsequent_indent("      ");
-        for piece in textwrap::wrap(raw_line, &opts) {
-            out.push(Line::from(Span::styled(piece.to_string(), body_style)));
-        }
+/// Three or more reads or searches in a row as one row:
+/// `✓ Read    3 files  ▸   31ms`, with the time their calls took together.
+pub(super) fn render_folded_steps(steps: &[TurnBlock], width: usize) -> Vec<Line<'static>> {
+    let Some((verb, (one, many))) = steps
+        .first()
+        .and_then(step::fold_verb)
+        .and_then(|verb| verb.fold_noun().map(|noun| (verb, noun)))
+    else {
+        return Vec::new();
+    };
+    let noun = if steps.len() == 1 { one } else { many };
+    let elapsed: u64 = steps
+        .iter()
+        .filter_map(|block| match block {
+            TurnBlock::ToolCall { elapsed_ms, .. } => *elapsed_ms,
+            _ => None,
+        })
+        .sum();
+    let count = format!("{} {noun}", steps.len());
+    vec![step_line(
+        Glyph::Done.span(),
+        verb.word(),
+        |_| {
+            vec![
+                Span::styled(count, Style::default().fg(theme().muted)),
+                Span::raw("  "),
+                Span::styled(
+                    Glyph::fold(false).as_str(),
+                    Style::default().fg(theme().hint),
+                ),
+            ]
+        },
+        &format::duration(elapsed),
+        width,
+    )]
+}
+
+/// One step row: gutter, `glyph`, the verb padded to 8 cells in bold, the
+/// target in `muted`, and `meta` in `hint` ending two cells before the edge.
+/// `target` is given the cells it may fill; when fewer than [`MIN_TARGET`]
+/// are left beside the meta, the meta goes.
+fn step_line(
+    glyph: Span<'static>,
+    label: &str,
+    target: impl FnOnce(usize) -> Vec<Span<'static>>,
+    meta: &str,
+    width: usize,
+) -> Line<'static> {
+    let verb = if display_width(label) < VERB_CELLS {
+        format!("{label}{}", " ".repeat(VERB_CELLS - display_width(label)))
+    } else {
+        format!("{label} ")
+    };
+    let edge = width.saturating_sub(RIGHT_MARGIN as usize);
+    let used = 2 + display_width(glyph.content.as_ref()) + display_width(&verb);
+    let beside_meta = edge.saturating_sub(used + display_width(meta) + 2);
+    let (budget, meta) = if meta.is_empty() || beside_meta < MIN_TARGET {
+        (edge.saturating_sub(used), "")
+    } else {
+        (beside_meta, meta)
+    };
+    let mut spans = vec![
+        Span::raw("  "),
+        glyph,
+        Span::styled(
+            verb,
+            Style::default()
+                .fg(theme().text)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    spans.extend(target(budget));
+    if !meta.is_empty() {
+        let filled: usize = spans
+            .iter()
+            .map(|span| display_width(span.content.as_ref()))
+            .sum();
+        let pad = edge.saturating_sub(filled + display_width(meta)).max(1);
+        spans.push(Span::raw(" ".repeat(pad)));
+        spans.push(Span::styled(
+            meta.to_string(),
+            Style::default().fg(theme().hint),
+        ));
     }
+    Line::from(spans)
 }

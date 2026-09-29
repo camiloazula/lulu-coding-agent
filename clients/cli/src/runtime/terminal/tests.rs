@@ -131,13 +131,14 @@ fn insert_before_never_prints_terminal_controls_from_a_tool_result() {
     use crate::turn::{ToolStatus, TurnBlock};
 
     // A tool result that tries to retitle the window and clear the screen.
+    // A failed step prints its error (§9.6), so the result reaches the rows.
     let summary = "listing\x1b]0;x\x07 done\x1b[2J ok";
-    let result = serde_json::json!({ "code": "ok", "summary": summary }).to_string();
+    let result = serde_json::json!({ "code": "error", "error": summary }).to_string();
     let block = TurnBlock::ToolCall {
         call_id: "call-1".to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": "ls" }),
-        status: ToolStatus::Done,
+        status: ToolStatus::Error,
         result: Some(result),
         elapsed_ms: Some(12),
     };
