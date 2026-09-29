@@ -568,7 +568,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   joins the steps (states mockup), and every problem is a block of its
   own. The footer was already §8's (`2k`, not the mockup's `2.0k`: PR 2).
 
-- [ ] **PR 12. Diffs.** (M) SPEC §9.7.
+- [x] **PR 12. Diffs.** (M) SPEC §9.7.
   - Diff rows use the tokens; syntax colours stay.
   - A sign cell, a hunk header, folding after 12 rows, and a new file shows
     its first 3 rows.
@@ -576,6 +576,27 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - `ui.diff_palette` is honoured.
   *Accept:* render tests matching `diffs` in dark, light and colour-blind;
   in 256-colour dark mode rows are not tinted and words are.
+
+  *As built:* `turn/diff_render.rs` returns a `Diff` (verb, path, counts,
+  rows) and `render/tool.rs` draws its step row, `✓ Edit    path    +2 −1 ·
+  22ms` (a new file `Create … +24`; a write over an existing file is an
+  `Edit`), replacing `✓ Update(path)` and its `└ Added …` row. A row is the
+  gutter, 2 cells, the number, a 4-cell sign cell (`−` is U+2212), then the
+  code (`text` for a language the highlighter lacks); the tint runs from the
+  cell after the gutter to the right margin, and an unpainted token (256-colour
+  dark, `NO_COLOR`) paints nothing. One row of context each side, as the
+  mockup (was 3). Every hunk not starting at line 1 has a header, which
+  replaces the `… (N unchanged lines)` gap rows; its name is a language-blind
+  guess (`diff_render/scope.rs`: the nearest `fn`, `def`, `class`, `impl` …
+  line indented less than the hunk), else `⋯ lines 38–43` alone. The fold
+  counts hunk headers among its 12 rows and code rows in `N more lines`.
+  The fold row has no `ctrl+o` until PR 15 binds the key (nothing binds it
+  yet). Words (`diff_render/words.rs`): the n-th removed row of a run pairs
+  with the n-th added one; words are identifier runs, space runs and single
+  punctuation; a pair sharing no word is a replaced line, not emphasized. A
+  diff is a block of its own (`BlockKind::Diff`), as the mockup spaces the
+  edit from the new file. `ui.diff_palette` was already read at start-up
+  (PR 1); the counts stay `ok`/`err` in the colour-blind palette, as §9.7 says.
 
 - [ ] **PR 13. The question card, and session allow-rules.** (M) SPEC §9.11.
   - The inline approval card: `Allow once`, `Allow <program> for this

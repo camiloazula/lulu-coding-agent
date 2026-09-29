@@ -1,355 +1,154 @@
-use ratatui::{
-    style::{Color, Style},
-    text::{Line, Span},
-};
+//! A line diff cut into hunks: the changed rows with [`CONTEXT_LINES`] of
+//! unchanged ones around them, and the removed/added pairs whose words the
+//! renderer emphasizes.
+
+use std::ops::Range;
+
 use similar::{ChangeTag, TextDiff};
 
-use super::{diff_body_width, CONTEXT_LINES, LEFT_GUTTER};
-use crate::theme::theme;
+use super::CONTEXT_LINES;
 
-/// The byte-slice of `s` containing only its first `n` lines (all of `s` if
-/// it has `n` or fewer, `""` if `n == 0`). Used to bound syntax highlighting
-/// to just the lines that will actually be rendered.
+/// One row of the line diff.
+pub(super) struct Row {
+    pub(super) tag: ChangeTag,
+    /// 1-based line numbers in the old and the new text.
+    pub(super) old: Option<usize>,
+    pub(super) new: Option<usize>,
+    pub(super) text: String,
+}
+
+impl Row {
+    /// The number the row shows: the new text's, or the old one's for a
+    /// removed row.
+    pub(super) fn number(&self) -> Option<usize> {
+        self.new.or(self.old)
+    }
+}
+
+/// Every row of the line diff from `before` to `after`.
+pub(super) fn rows(before: &str, after: &str) -> Vec<Row> {
+    TextDiff::from_lines(before, after)
+        .iter_all_changes()
+        .map(|change| Row {
+            tag: change.tag(),
+            old: change.old_index().map(|at| at + 1),
+            new: change.new_index().map(|at| at + 1),
+            text: change.value().trim_end_matches(['\n', '\r']).to_string(),
+        })
+        .collect()
+}
+
+/// `(added, removed)` rows.
+pub(super) fn counts(rows: &[Row]) -> (usize, usize) {
+    let count = |tag| rows.iter().filter(|row| row.tag == tag).count();
+    (count(ChangeTag::Insert), count(ChangeTag::Delete))
+}
+
+/// The hunks: runs of rows that are changed or within [`CONTEXT_LINES`] of
+/// a change, as index ranges into `rows`.
+pub(super) fn hunks(rows: &[Row]) -> Vec<Range<usize>> {
+    let changed: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.tag != ChangeTag::Equal)
+        .map(|(at, _)| at)
+        .collect();
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for at in changed {
+        let range = at.saturating_sub(CONTEXT_LINES)..(at + CONTEXT_LINES + 1).min(rows.len());
+        match out.last_mut() {
+            Some(last) if last.end >= range.start => last.end = last.end.max(range.end),
+            _ => out.push(range),
+        }
+    }
+    out
+}
+
+/// The changed line pairs in `range`: in a run of removed rows followed by
+/// added ones, the first removed with the first added, and so on.
+pub(super) fn pairs(rows: &[Row], range: Range<usize>) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = range.start;
+    while at < range.end {
+        let removed_start = at;
+        while at < range.end && rows[at].tag == ChangeTag::Delete {
+            at += 1;
+        }
+        let added_start = at;
+        while at < range.end && rows[at].tag == ChangeTag::Insert {
+            at += 1;
+        }
+        out.extend((removed_start..added_start).zip(added_start..at));
+        if at == removed_start {
+            at += 1;
+        }
+    }
+    out
+}
+
+/// The first `n` lines of `s` (all of it when it has fewer), so syntax
+/// highlighting stops at the last line drawn.
 pub(super) fn first_n_lines(s: &str, n: usize) -> &str {
     if n == 0 {
         return "";
     }
-    let mut seen = 0;
-    for (i, _) in s.match_indices('\n') {
-        seen += 1;
-        if seen == n {
-            return &s[..=i];
-        }
+    match s.match_indices('\n').nth(n - 1) {
+        Some((at, _)) => &s[..=at],
+        None => s,
     }
-    s
 }
 
-/// Highest 1-based line number among rows `keep` marks true, on whichever
-/// side `idx_of` reads (`old_idx` for the before-text, `new_idx` for the
-/// after-text). `0` if nothing on that side is kept.
-pub(super) fn last_kept_line(
-    rows: &[Row],
-    keep: &[bool],
-    idx_of: impl Fn(&Row) -> Option<usize>,
-) -> usize {
-    rows.iter()
-        .zip(keep)
-        .filter(|(_, &k)| k)
-        .filter_map(|(r, _)| idx_of(r))
-        .max()
-        .unwrap_or(0)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-// ── Hunk computation + rendering ──────────────────────────────────────
-
-/// One row in the rendered diff. We materialise all rows first so we
-/// can post-process: count totals, collapse long unchanged runs, and
-/// compute consistent line-number column widths.
-pub(super) struct Row {
-    tag: ChangeTag,
-    pub(super) old_idx: Option<usize>, // 1-based
-    pub(super) new_idx: Option<usize>, // 1-based
-    text: String,
-}
-
-pub(super) fn collect_rows<'a>(diff: &TextDiff<'a, 'a, str>) -> Vec<Row> {
-    let mut rows: Vec<Row> = Vec::new();
-    for change in diff.iter_all_changes() {
-        let mut text = change.value().to_string();
-        // Strip trailing newline — TextDiff::from_lines preserves it.
-        while text.ends_with('\n') || text.ends_with('\r') {
-            text.pop();
-        }
-        rows.push(Row {
-            tag: change.tag(),
-            old_idx: change.old_index().map(|i| i + 1),
-            new_idx: change.new_index().map(|i| i + 1),
-            text,
-        });
-    }
-    rows
-}
-
-pub(super) fn count_changes(rows: &[Row]) -> (usize, usize) {
-    let mut added = 0usize;
-    let mut removed = 0usize;
-    for r in rows {
-        match r.tag {
-            ChangeTag::Insert => added += 1,
-            ChangeTag::Delete => removed += 1,
-            _ => {}
-        }
-    }
-    (added, removed)
-}
-
-/// Decide which rows to keep: `CONTEXT_LINES` of `Equal` immediately before
-/// and after any run of `Insert`/`Delete`, plus the changed rows themselves.
-/// Longer unchanged runs collapse to a single `…  (N unchanged lines)` gap
-/// marker in [`render_hunks`]. Split out from `render_hunks` so the caller
-/// can compute it BEFORE syntax-highlighting — bounding highlighting to just
-/// the lines this will keep, instead of the whole file.
-pub(super) fn compute_keep(rows: &[Row]) -> Vec<bool> {
-    let n = rows.len();
-    let mut keep: Vec<bool> = vec![false; n];
-    for (i, r) in rows.iter().enumerate() {
-        if matches!(r.tag, ChangeTag::Insert | ChangeTag::Delete) {
-            // Mark this row and CONTEXT_LINES of Equal context on
-            // each side as "keep".
-            keep[i] = true;
-            // Look back.
-            let mut k = 0usize;
-            let mut j = i;
-            while k < CONTEXT_LINES && j > 0 {
-                j -= 1;
-                if rows[j].tag == ChangeTag::Equal {
-                    keep[j] = true;
-                    k += 1;
-                } else {
-                    break;
-                }
-            }
-            // Look forward.
-            let mut k = 0usize;
-            let mut j = i;
-            while k < CONTEXT_LINES && j + 1 < n {
-                j += 1;
-                if rows[j].tag == ChangeTag::Equal {
-                    keep[j] = true;
-                    k += 1;
-                } else {
-                    break;
-                }
-            }
-        }
-    }
-    keep
-}
-
-/// Render `rows`, keeping only what `keep` (from [`compute_keep`]) marks
-/// true and collapsing the rest into `…  (N unchanged lines)` gap markers.
-///
-/// `before_hl` / `after_hl` are syntax-highlighted span arrays — one
-/// `Vec<Span>` per source line — used to colour the body text. Empty
-/// vectors mean the highlighter didn't recognise the language; the renderer
-/// falls back to flat foreground in that case.
-pub(super) fn render_hunks(
-    rows: &[Row],
-    keep: &[bool],
-    before_hl: &[Vec<Span<'static>>],
-    after_hl: &[Vec<Span<'static>>],
-    width: usize,
-) -> Vec<Line<'static>> {
-    let body_width = diff_body_width(width);
-
-    // Max line-number width across both sides, computed across all
-    // rows so the gutter is uniform.
-    let max_line_num = rows
-        .iter()
-        .map(|r| r.new_idx.or(r.old_idx).unwrap_or(0))
-        .max()
-        .unwrap_or(0);
-    let line_num_width = max_line_num_width(max_line_num);
-    let n = rows.len();
-
-    let mut out: Vec<Line<'static>> = Vec::new();
-    let mut i = 0usize;
-    while i < n {
-        if keep[i] {
-            out.push(row_to_line(
-                &rows[i],
-                before_hl,
-                after_hl,
-                body_width,
-                line_num_width,
-            ));
-            i += 1;
-        } else {
-            // Collapse a run of dropped Equal rows.
-            let start = i;
-            while i < n && !keep[i] {
-                i += 1;
-            }
-            let dropped = i - start;
-            if dropped > 0 {
-                out.push(Line::from(vec![
-                    Span::raw("    "),
-                    Span::styled(
-                        format!("…  ({dropped} unchanged lines)"),
-                        Style::default().fg(theme().hint),
-                    ),
-                ]));
-            }
-        }
+    fn numbered(n: usize) -> String {
+        (1..=n)
+            .map(|at| format!("line {at}\n"))
+            .collect::<Vec<_>>()
+            .concat()
     }
 
-    out
-}
-
-fn row_to_line(
-    row: &Row,
-    before_hl: &[Vec<Span<'static>>],
-    after_hl: &[Vec<Span<'static>>],
-    body_width: usize,
-    line_num_width: usize,
-) -> Line<'static> {
-    let (sign, color, bg, num_for_display, hl_spans) = match row.tag {
-        ChangeTag::Equal => {
-            // Equal rows: content is the same on both sides; prefer
-            // the after-side highlight (it's the freshest copy).
-            let hl = row
-                .new_idx
-                .and_then(|i| after_hl.get(i - 1))
-                .or_else(|| row.old_idx.and_then(|i| before_hl.get(i - 1)))
-                .cloned();
-            (" ", theme().hint, None, row.new_idx.or(row.old_idx), hl)
-        }
-        ChangeTag::Insert => (
-            "+",
-            theme().sign_add,
-            Some(theme().diff_add),
-            row.new_idx,
-            row.new_idx.and_then(|i| after_hl.get(i - 1)).cloned(),
-        ),
-        ChangeTag::Delete => (
-            "-",
-            theme().sign_del,
-            Some(theme().diff_del),
-            row.old_idx,
-            row.old_idx.and_then(|i| before_hl.get(i - 1)).cloned(),
-        ),
-    };
-    diff_line(
-        sign,
-        num_for_display,
-        &row.text,
-        hl_spans.as_deref(),
-        color,
-        bg,
-        body_width,
-        line_num_width,
-    )
-}
-
-// ── Per-line render ───────────────────────────────────────────────────
-
-/// Render one line: `  [+- ] NNN  <syntax-highlighted text>`. The
-/// gutter (sign + line number) carries the diff color; the body uses
-/// the supplied syntax-highlighted spans when available, otherwise
-/// the diff color as a fallback. A subtle row background tint
-/// (`row_bg`) is applied only inside the shared turn margins for `+`/`-`
-/// rows, so add/del rows stay visually distinct without painting the
-/// outer gutter.
-#[allow(clippy::too_many_arguments)] // cohesive render helper; a params struct would only add ceremony
-pub(super) fn diff_line(
-    sign: &str,
-    line_num: Option<usize>,
-    text: &str,
-    hl_spans: Option<&[Span<'static>]>,
-    fallback_color: Color,
-    row_bg: Option<Color>,
-    body_width: usize,
-    line_num_width: usize,
-) -> Line<'static> {
-    let num_str = match line_num {
-        Some(n) => format!("{n:>line_num_width$}"),
-        None => " ".repeat(line_num_width),
-    };
-
-    // `body_width` excludes the shared outer margins. Inside it: 1-col sign
-    // gutter + space + line number + 2-space gutter + content.
-    let prefix_width = 1 + 1 + line_num_width + 2;
-    let content_budget = body_width.saturating_sub(prefix_width).max(1);
-
-    // Build the content spans: either syntax-highlighted (preferred)
-    // or a plain colored fallback.
-    let content_spans: Vec<Span<'static>> = match hl_spans {
-        Some(spans) if !spans.is_empty() => truncate_spans(spans, content_budget),
-        _ => vec![Span::styled(
-            crate::turn::render::truncate_with_ellipsis(text, content_budget),
-            Style::default().fg(fallback_color),
-        )],
-    };
-
-    // Keep the outer left margin in its own unstyled span. The remaining spans
-    // form the tinted diff body, beginning at the same content column as every
-    // other turn component.
-    let mut spans: Vec<Span<'static>> = Vec::with_capacity(5 + content_spans.len());
-    spans.push(Span::raw(" ".repeat(LEFT_GUTTER as usize)));
-    let body_start = spans.len();
-    spans.push(Span::styled(
-        sign.to_string(),
-        Style::default().fg(fallback_color),
-    ));
-    spans.push(Span::raw(" "));
-    spans.push(Span::styled(num_str, Style::default().fg(theme().hint)));
-    spans.push(Span::raw("  "));
-    spans.extend(content_spans);
-
-    // Pad the inner body so the tint ends at the shared right margin. The
-    // unstyled left span above and the terminal cells after this body remain
-    // untouched, producing symmetric outer margins.
-    let used: usize = spans[body_start..]
-        .iter()
-        .map(|span| crate::ui_text::display_width(span.content.as_ref()))
-        .sum();
-    if let Some(bg) = row_bg {
-        if used < body_width {
-            let pad = " ".repeat(body_width - used);
-            spans.push(Span::raw(pad));
-        }
-        // Apply the tint only inside the outer margins.
-        for s in &mut spans[body_start..] {
-            s.style = s.style.bg(bg);
-        }
+    #[test]
+    fn a_hunk_keeps_one_row_of_context_each_side() {
+        let before = numbered(10);
+        let after = before.replace("line 5\n", "line five\n");
+        let rows = rows(&before, &after);
+        let hunks = hunks(&rows);
+        assert_eq!(hunks.len(), 1);
+        let shown: Vec<&str> = rows[hunks[0].clone()]
+            .iter()
+            .map(|row| row.text.as_str())
+            .collect();
+        assert_eq!(shown, ["line 4", "line 5", "line five", "line 6"]);
+        assert_eq!(counts(&rows), (1, 1));
+        assert_eq!(pairs(&rows, hunks[0].clone()), [(4, 5)]);
     }
 
-    Line::from(spans)
-}
-
-/// Truncate a span list to at most `max` terminal cells total, appending
-/// a `…` (styled with the last span's fg color) when truncation kicks
-/// in. Preserves per-span styling — that's the point of doing this at
-/// span level instead of stringifying the line.
-fn truncate_spans(spans: &[Span<'static>], max: usize) -> Vec<Span<'static>> {
-    let total: usize = spans
-        .iter()
-        .map(|span| crate::ui_text::display_width(span.content.as_ref()))
-        .sum();
-    if total <= max {
-        return spans.to_vec();
+    #[test]
+    fn changes_two_rows_apart_share_a_hunk_and_further_ones_do_not() {
+        let before = numbered(20);
+        let near = before
+            .replace("line 5\n", "five\n")
+            .replace("line 8\n", "eight\n");
+        assert_eq!(hunks(&rows(&before, &near)).len(), 1);
+        let far = before
+            .replace("line 5\n", "five\n")
+            .replace("line 9\n", "nine\n");
+        assert_eq!(hunks(&rows(&before, &far)).len(), 2);
     }
-    let mut out: Vec<Span<'static>> = Vec::with_capacity(spans.len() + 1);
-    let mut used = 0usize;
-    let budget = max.saturating_sub(1); // leave room for the ellipsis
-    let mut last_style = Style::default();
-    for s in spans {
-        let n = crate::ui_text::display_width(s.content.as_ref());
-        if used + n <= budget {
-            last_style = s.style;
-            out.push(s.clone());
-            used += n;
-        } else {
-            let remaining = budget - used;
-            if remaining > 0 {
-                let truncated = crate::ui_text::truncate_to_width(s.content.as_ref(), remaining);
-                let truncated = truncated
-                    .strip_suffix('…')
-                    .unwrap_or(&truncated)
-                    .to_string();
-                last_style = s.style;
-                if !truncated.is_empty() {
-                    out.push(Span::styled(truncated, s.style));
-                }
-            }
-            break;
-        }
-    }
-    out.push(Span::styled("…".to_string(), last_style));
-    out
-}
 
-pub(super) fn max_line_num_width(max_line: usize) -> usize {
-    let s = max_line.to_string();
-    s.len().max(1)
+    #[test]
+    fn pairs_match_removed_and_added_rows_in_order() {
+        let rows = rows("a\nb\nc\nz\n", "A\nB\nz\n");
+        // a, b, c removed; A, B added: two pairs, `c` left alone.
+        assert_eq!(pairs(&rows, 0..rows.len()), [(0, 3), (1, 4)]);
+    }
+
+    #[test]
+    fn first_n_lines_stops_after_the_nth_newline() {
+        assert_eq!(first_n_lines("a\nb\nc\n", 2), "a\nb\n");
+        assert_eq!(first_n_lines("a\nb", 5), "a\nb");
+        assert_eq!(first_n_lines("a\n", 0), "");
+    }
 }

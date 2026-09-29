@@ -1,249 +1,450 @@
-//! Polished diff rendering for the `edit` and `write` tools.
-//!
-//! When the sandbox returns an `EditData` or `WriteData` envelope with
-//! `before`/`after` content, we render a Claude-style unified diff
-//! inline in the scrollback:
+//! The diff under an `edit` or `write` step (design spec §9.7).
 //!
 //! ```text
-//!   ✓ Update(sdk/foo/src/lib.rs)
-//!   └ Added 13 lines, removed 4 lines
-//!     17     pub fn discover(cfg: &Config) -> Vec<LoadedCapability> {
-//!     18 -      let mut caps = vec![Foo, Bar];
-//!     18 +      let mut caps = vec![Foo, Bar, Baz];
-//!     19 +      caps.extend(extra());
-//!     20         caps
-//!     21     }
-//!     …  (12 unchanged lines)
-//!     35     // tail
+//!   ✓ Edit    sdk/providers/src/http.rs                   +2 −1 · 22ms
+//!                ⋯ fn client · lines 38–43
+//!         38     pub(crate) fn client(cfg: &Config) -> Result<Client> {
+//!         39  −      let timeout = Duration::from_secs(30);
+//!         39  +      let timeout = Duration::from_secs(cfg.timeout_secs);
+//!         40         Client::builder()
 //! ```
 //!
-//! The frame is only produced on success; failed edits and oversized
-//! captures (where the sandbox set `truncated: true`) fall back to the
-//! caller's plain rendering.
+//! A row is the line number (`hint`, right-aligned in 5 cells), the sign
+//! cell (`+`/`−` bold in `sign_add`/`sign_del`, blank for context) and the
+//! code in its syntax colours. Added rows sit on `diff_add`, removed rows on
+//! `diff_del`; in a changed line pair the changed words get
+//! `diff_add_word`/`diff_del_word`. A hunk that does not start at line 1 has
+//! a header; the diff folds after 12 rows, a new file after 3.
+//!
+//! Only a successful edit or write whose result carries the file's text is
+//! drawn this way; anything else (a failure, a capture the sandbox cut
+//! short) is an ordinary step row.
 
 use std::path::Path;
 
 use agent::capabilities_core::ToolIdentity;
 use ratatui::{
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 use serde_json::Value;
-use similar::TextDiff;
+use similar::ChangeTag;
 
-use crate::glyph::Glyph;
+use crate::format;
 use crate::markdown::highlighter::highlight_per_line_for_path;
 use crate::theme::theme;
 use crate::turn::render::{LEFT_GUTTER, RIGHT_MARGIN};
+use crate::turn::step::Verb;
+use crate::turn::ToolStatus;
 
 mod hunks;
+mod scope;
+mod words;
 
-use crate::turn::ToolStatus;
-use hunks::{
-    collect_rows, compute_keep, count_changes, diff_line, first_n_lines, last_kept_line,
-    max_line_num_width, render_hunks,
-};
+use hunks::{first_n_lines, Row};
 
-const CONTEXT_LINES: usize = 3;
-/// Brand-new files (no "before") render their full content as
-/// additions when at or below this many lines. Larger creations show
-/// only the first preview block + a summary.
-const FULL_CREATE_THRESHOLD: usize = 200;
-/// How many lines of a large create we preview before saying
-/// "… N more lines".
-const CREATE_PREVIEW_LINES: usize = 20;
+/// Unchanged rows kept on each side of a change (the diffs mockup's one).
+const CONTEXT_LINES: usize = 1;
+/// A diff shows at most this many rows (hunk headers included) …
+const FOLD_AFTER: usize = 12;
+/// … and a new file its first this many.
+const NEW_FILE_ROWS: usize = 3;
+/// Cells between the gutter and the line number.
+const INDENT: usize = 2;
+/// The line number's cells, right-aligned (more for a longer number).
+const NUMBER_CELLS: usize = 5;
+/// The sign cell: a space, the sign, two spaces.
+const SIGN_CELLS: usize = 4;
+/// The removed sign: a minus, as wide as `+`.
+const MINUS: &str = "−";
 
-// Colours come from the theme's diff tokens: `sign_add`/`sign_del` for the
-// gutter, and the subtle `diff_add`/`diff_del` row tints. With syntax
-// highlighting on the foreground, `fg` alone cannot signal add/del; the tint
-// keeps the rows distinct without overpowering the syntax colours.
-
-fn diff_body_width(width: usize) -> usize {
-    width.saturating_sub((LEFT_GUTTER + RIGHT_MARGIN) as usize)
+/// A step's diff: what the step row says, and the rows under it.
+pub(crate) struct Diff {
+    /// `Create` for a new file, `Edit` for a changed one.
+    pub(crate) verb: Verb,
+    pub(crate) path: String,
+    pub(crate) added: usize,
+    pub(crate) removed: usize,
+    pub(crate) rows: Vec<Line<'static>>,
 }
 
-/// Try to render a polished diff for the tool call. Returns `None`
-/// when this isn't an edit/write call, the result isn't success, or
-/// the result lacks the diff-capture fields (sandbox set `truncated`,
-/// or older sandbox without the fields). Caller falls back to the
-/// plain `render_tool_call_block` envelope render in that case.
-pub(crate) fn render_diff_block(
-    name: &str,
-    _args: &Value,
-    status: &ToolStatus,
-    result_json: &str,
-    width: usize,
-) -> Option<Vec<Line<'static>>> {
-    let identity = ToolIdentity::parse(name);
-    if !matches!(identity, Some(ToolIdentity::Edit | ToolIdentity::Write)) {
-        return None;
-    }
-    if !matches!(status, ToolStatus::Done) {
-        return None;
-    }
+/// What an edit or write result says about the file.
+struct Capture {
+    path: String,
+    /// `None` for a file the step created.
+    before: Option<String>,
+    after: String,
+}
 
-    let parsed: Value = serde_json::from_str(result_json).ok()?;
-    if parsed.get("code").and_then(|v| v.as_str()) != Some("ok") {
+/// Whether a step is drawn as a diff (it is then a block of its own).
+pub(crate) fn shows_diff(name: &str, status: &ToolStatus, result: Option<&str>) -> bool {
+    result.is_some_and(|result| capture(name, status, result).is_some())
+}
+
+/// The diff of a settled edit or write step, or `None` when the step is not
+/// one or its result carries no text to compare.
+pub(crate) fn diff(name: &str, status: &ToolStatus, result: &str, width: usize) -> Option<Diff> {
+    let capture = capture(name, status, result)?;
+    let diff = match &capture.before {
+        Some(before) => edit_diff(&capture.path, before, &capture.after, width),
+        None => new_file(&capture.path, &capture.after, width),
+    };
+    Some(diff)
+}
+
+fn capture(name: &str, status: &ToolStatus, result: &str) -> Option<Capture> {
+    let identity = ToolIdentity::parse(name)?;
+    if !matches!(identity, ToolIdentity::Edit | ToolIdentity::Write) || *status != ToolStatus::Done
+    {
+        return None;
+    }
+    let parsed: Value = serde_json::from_str(result).ok()?;
+    if parsed.get("code").and_then(Value::as_str) != Some("ok") {
         return None;
     }
     let data = parsed.get("data")?;
-
-    // `truncated` means the sandbox bailed on capture for size — we
-    // don't try to render an inaccurate diff. Caller falls back.
+    // The sandbox gave up capturing a large file: no diff rather than a
+    // wrong one.
     if data.get("truncated").and_then(Value::as_bool) == Some(true) {
         return None;
     }
-
-    let path = data.get("path")?.as_str()?.to_string();
-
-    if identity == Some(ToolIdentity::Write) {
-        let after = data.get("after")?.as_str()?.to_string();
-        let created = data
-            .get("created")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let before = data
-            .get("before")
-            .and_then(|v| v.as_str())
-            .map(ToString::to_string);
-        Some(render_write_diff(
-            &path,
-            before.as_deref(),
-            &after,
-            created,
-            width,
-        ))
-    } else {
-        let before = data.get("before")?.as_str()?.to_string();
-        let after = data.get("after")?.as_str()?.to_string();
-        Some(render_edit_diff(&path, &before, &after, width))
-    }
-}
-
-// ── Edit (Update) diff ─────────────────────────────────────────────────
-
-fn render_edit_diff(path: &str, before: &str, after: &str, width: usize) -> Vec<Line<'static>> {
-    let p = Path::new(path);
-
-    let diff = TextDiff::from_lines(before, after);
-    let rows = collect_rows(&diff);
-    let keep = compute_keep(&rows);
-
-    // Only syntax-highlight through the last line `render_hunks` will
-    // actually render — everything past it collapses into a "… (N
-    // unchanged lines)" marker and never reaches the screen. Highlighting
-    // still has to walk sequentially from the start of the file, but for an
-    // edit clustered away from a large file's tail this skips the highlighter's
-    // per-line work for everything after the cutoff instead of running it over
-    // the whole file just to discard most of the output.
-    let before_cutoff = last_kept_line(&rows, &keep, |r| r.old_idx);
-    let after_cutoff = last_kept_line(&rows, &keep, |r| r.new_idx);
-    let before_hl =
-        highlight_per_line_for_path(first_n_lines(before, before_cutoff), p).unwrap_or_default();
-    let after_hl =
-        highlight_per_line_for_path(first_n_lines(after, after_cutoff), p).unwrap_or_default();
-
-    let (added, removed) = count_changes(&rows);
-    let mut out = vec![header_line("Update", path), summary_line(added, removed)];
-    out.extend(render_hunks(&rows, &keep, &before_hl, &after_hl, width));
-    out
-}
-
-// ── Write diff ─────────────────────────────────────────────────────────
-
-fn render_write_diff(
-    path: &str,
-    before: Option<&str>,
-    after: &str,
-    created: bool,
-    width: usize,
-) -> Vec<Line<'static>> {
-    if created || before.is_none() {
-        return render_create(path, after, width);
-    }
-    // Existing file overwritten — treat as an Update.
-    render_edit_diff(path, before.unwrap_or(""), after, width)
-}
-
-fn render_create(path: &str, after: &str, width: usize) -> Vec<Line<'static>> {
-    let total_lines = after.lines().count();
-    let take = if total_lines <= FULL_CREATE_THRESHOLD {
-        total_lines
-    } else {
-        CREATE_PREVIEW_LINES
+    let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
+    let created = data.get("created").and_then(Value::as_bool) == Some(true);
+    let before = match identity {
+        ToolIdentity::Edit => Some(text("before")?),
+        _ if created => None,
+        _ => text("before"),
     };
-    // Only highlight the `take` lines actually rendered below — for a large
-    // file capped to CREATE_PREVIEW_LINES, that's a small prefix instead of
-    // running the highlighter over the whole file just to show 20 lines of it.
-    let after_hl = highlight_per_line_for_path(first_n_lines(after, take), Path::new(path))
-        .unwrap_or_default();
+    Some(Capture {
+        path: text("path")?,
+        before,
+        after: text("after")?,
+    })
+}
 
-    let mut out = vec![header_line("Create", path)];
-    out.push(summary_line(total_lines, 0));
+// ── A changed file ─────────────────────────────────────────────────────
 
-    let body_width = diff_body_width(width);
-    let max_line_num_width = max_line_num_width(total_lines);
+/// One row the diff draws.
+enum Item {
+    Header(std::ops::Range<usize>),
+    Code(usize),
+}
 
-    for (i, line) in after.lines().take(take).enumerate() {
-        let hl = after_hl.get(i).cloned();
-        out.push(diff_line(
-            "+",
-            Some(i + 1),
-            line,
-            hl.as_deref(),
-            theme().sign_add,
-            Some(theme().diff_add),
-            body_width,
-            max_line_num_width,
-        ));
+fn edit_diff(path: &str, before: &str, after: &str, width: usize) -> Diff {
+    let rows = hunks::rows(before, after);
+    let (added, removed) = hunks::counts(&rows);
+    let hunks = hunks::hunks(&rows);
+
+    let mut plan = Vec::new();
+    for hunk in &hunks {
+        if hunk_lines(&rows, hunk.clone()).0 != 1 {
+            plan.push(Item::Header(hunk.clone()));
+        }
+        plan.extend(hunk.clone().map(Item::Code));
+    }
+    let hidden = hidden_lines(&mut plan);
+
+    let drawn: std::collections::HashSet<usize> = plan
+        .iter()
+        .filter_map(|item| match item {
+            Item::Code(at) => Some(*at),
+            Item::Header(_) => None,
+        })
+        .collect();
+
+    // Highlight only through the last line drawn.
+    let before_end = drawn.iter().filter_map(|at| rows[*at].old).max();
+    let after_end = drawn.iter().filter_map(|at| rows[*at].new).max();
+    let p = Path::new(path);
+    let before_hl = highlight_per_line_for_path(first_n_lines(before, before_end.unwrap_or(0)), p);
+    let after_hl = highlight_per_line_for_path(first_n_lines(after, after_end.unwrap_or(0)), p);
+
+    // Word emphasis for the changed pairs drawn.
+    let mut emphasis = std::collections::HashMap::new();
+    for hunk in &hunks {
+        let pairs = hunks::pairs(&rows, hunk.clone());
+        for (old, new) in pairs
+            .into_iter()
+            .filter(|(old, new)| drawn.contains(old) || drawn.contains(new))
+        {
+            let (removed, added) = words::changed(&rows[old].text, &rows[new].text);
+            emphasis.insert(old, removed);
+            emphasis.insert(new, added);
+        }
     }
 
-    if total_lines > FULL_CREATE_THRESHOLD {
-        let remaining = total_lines.saturating_sub(CREATE_PREVIEW_LINES);
-        out.push(Line::from(vec![
-            Span::raw("    "),
+    let layout = Layout::new(width, rows.iter().filter_map(Row::number).max());
+    let after_lines: Vec<&str> = after.lines().collect();
+    let mut lines: Vec<Line<'static>> = plan
+        .iter()
+        .map(|item| match item {
+            Item::Header(hunk) => header(&rows, hunk.clone(), &after_lines, &layout),
+            Item::Code(at) => {
+                let row = &rows[*at];
+                let (change, highlighted, line) = match row.tag {
+                    ChangeTag::Insert => (Change::Added, &after_hl, row.new),
+                    ChangeTag::Delete => (Change::Removed, &before_hl, row.old),
+                    ChangeTag::Equal => (Change::Context, &after_hl, row.new),
+                };
+                let code = highlighted
+                    .as_ref()
+                    .and_then(|lines| lines.get(line?.checked_sub(1)?))
+                    .cloned();
+                let code = code_spans(code, &row.text);
+                let words = emphasis.get(at).map_or(&[][..], Vec::as_slice);
+                layout.row(row.number(), change, code, words)
+            }
+        })
+        .collect();
+    if hidden > 0 {
+        lines.push(layout.more(hidden));
+    }
+    Diff {
+        verb: Verb::Edit,
+        path: path.to_string(),
+        added,
+        removed,
+        rows: lines,
+    }
+}
+
+/// Cut `plan` to [`FOLD_AFTER`] rows; the code rows cut off.
+fn hidden_lines(plan: &mut Vec<Item>) -> usize {
+    if plan.len() <= FOLD_AFTER {
+        return 0;
+    }
+    let cut = plan.split_off(FOLD_AFTER);
+    cut.iter()
+        .filter(|item| matches!(item, Item::Code(_)))
+        .count()
+}
+
+/// The first and last line of a hunk, in the new text (the old text's for a
+/// hunk that is all removals).
+fn hunk_lines(rows: &[Row], hunk: std::ops::Range<usize>) -> (usize, usize) {
+    let rows = &rows[hunk];
+    let numbers: Vec<usize> = if rows.iter().any(|row| row.new.is_some()) {
+        rows.iter().filter_map(|row| row.new).collect()
+    } else {
+        rows.iter().filter_map(|row| row.old).collect()
+    };
+    (
+        numbers.first().copied().unwrap_or(1),
+        numbers.last().copied().unwrap_or(1),
+    )
+}
+
+/// `⋯ fn client · lines 38–43`, in the code column.
+fn header(
+    rows: &[Row],
+    hunk: std::ops::Range<usize>,
+    after_lines: &[&str],
+    layout: &Layout,
+) -> Line<'static> {
+    let (first, last) = hunk_lines(rows, hunk.clone());
+    let at = rows[hunk]
+        .iter()
+        .find_map(|row| row.new)
+        .map(|line| line - 1);
+    let mut facts = Vec::new();
+    facts.extend(at.and_then(|at| scope::enclosing(after_lines, at)));
+    facts.push(if first == last {
+        format!("line {first}")
+    } else {
+        format!("lines {first}–{last}")
+    });
+    let text = format!("⋯ {}", facts.join(format::FACT_SEPARATOR));
+    layout.note(Span::styled(text, Style::default().fg(theme().hint)))
+}
+
+// ── A new file ─────────────────────────────────────────────────────────
+
+fn new_file(path: &str, after: &str, width: usize) -> Diff {
+    let total = after.lines().count();
+    let shown = total.min(NEW_FILE_ROWS);
+    let highlighted = highlight_per_line_for_path(first_n_lines(after, shown), Path::new(path))
+        .unwrap_or_default();
+    let layout = Layout::new(width, Some(shown));
+    let mut rows: Vec<Line<'static>> = after
+        .lines()
+        .take(shown)
+        .enumerate()
+        .map(|(at, text)| {
+            let code = code_spans(highlighted.get(at).cloned(), text);
+            layout.row(Some(at + 1), Change::Added, code, &[])
+        })
+        .collect();
+    if total > shown {
+        rows.push(layout.more(total - shown));
+    }
+    Diff {
+        verb: Verb::Create,
+        path: path.to_string(),
+        added: total,
+        removed: 0,
+        rows,
+    }
+}
+
+// ── Rows ───────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Context,
+    Added,
+    Removed,
+}
+
+/// The code of one line: its syntax colours, or plain `text` for a language
+/// the highlighter does not know.
+fn code_spans(highlighted: Option<Vec<Span<'static>>>, text: &str) -> Vec<Span<'static>> {
+    match highlighted {
+        Some(spans) if !spans.is_empty() => spans,
+        _ => vec![Span::styled(
+            text.to_string(),
+            Style::default().fg(theme().text),
+        )],
+    }
+}
+
+/// Where a diff's columns fall at one width.
+struct Layout {
+    number_cells: usize,
+    /// The cell the tint ends before.
+    edge: usize,
+}
+
+impl Layout {
+    fn new(width: usize, largest_number: Option<usize>) -> Self {
+        let digits = largest_number.unwrap_or(0).to_string().len();
+        Self {
+            number_cells: NUMBER_CELLS.max(digits),
+            edge: width.saturating_sub(RIGHT_MARGIN as usize),
+        }
+    }
+
+    /// The code column's first cell, counted after the gutter.
+    const fn code_column(&self) -> usize {
+        INDENT + self.number_cells + SIGN_CELLS
+    }
+
+    /// Cells left for the code.
+    fn code_cells(&self) -> usize {
+        self.edge
+            .saturating_sub(LEFT_GUTTER as usize + self.code_column())
+            .max(1)
+    }
+
+    fn row(
+        &self,
+        number: Option<usize>,
+        change: Change,
+        code: Vec<Span<'static>>,
+        words: &[std::ops::Range<usize>],
+    ) -> Line<'static> {
+        let (sign, sign_colour, tint, word) = match change {
+            Change::Context => (" ", theme().hint, None, None),
+            Change::Added => (
+                "+",
+                theme().sign_add,
+                Some(theme().diff_add),
+                Some(theme().diff_add_word),
+            ),
+            Change::Removed => (
+                MINUS,
+                theme().sign_del,
+                Some(theme().diff_del),
+                Some(theme().diff_del_word),
+            ),
+        };
+        let code = match word {
+            Some(word) => words::emphasize(code, words, word),
+            None => code,
+        };
+        let number = number.map_or_else(String::new, |n| n.to_string());
+        let mut spans = vec![
+            Span::raw(" ".repeat(LEFT_GUTTER as usize)),
+            Span::raw(" ".repeat(INDENT)),
             Span::styled(
-                format!("…  ({remaining} more lines)"),
+                format!("{number:>width$}", width = self.number_cells),
                 Style::default().fg(theme().hint),
             ),
-        ]));
+            Span::raw(" "),
+            Span::styled(
+                sign,
+                Style::default()
+                    .fg(sign_colour)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" ".repeat(SIGN_CELLS - 2)),
+        ];
+        spans.extend(truncate_spans(&code, self.code_cells()));
+        if let Some(tint) = tint.filter(|tint| *tint != Color::Reset) {
+            let used: usize = spans
+                .iter()
+                .map(|span| crate::ui_text::display_width(span.content.as_ref()))
+                .sum();
+            if used < self.edge {
+                spans.push(Span::raw(" ".repeat(self.edge - used)));
+            }
+            // The gutter stays unpainted; a changed word keeps its own.
+            for span in &mut spans[1..] {
+                if span.style.bg.is_none() {
+                    span.style = span.style.bg(tint);
+                }
+            }
+        }
+        Line::from(spans)
     }
+
+    /// A row with `note` in the code column (a hunk header).
+    fn note(&self, note: Span<'static>) -> Line<'static> {
+        Line::from(vec![
+            Span::raw(" ".repeat(LEFT_GUTTER as usize + self.code_column())),
+            note,
+        ])
+    }
+
+    /// `… 21 more lines`: what the fold hides. The detail view that shows
+    /// them (`ctrl+o`) arrives with roadmap PR 15.
+    fn more(&self, lines: usize) -> Line<'static> {
+        let noun = if lines == 1 { "line" } else { "lines" };
+        self.note(Span::styled(
+            format!("… {lines} more {noun}"),
+            Style::default().fg(theme().hint),
+        ))
+    }
+}
+
+/// `spans` cut to `max` cells, ending in `…` (in the last kept span's style)
+/// when something was cut.
+fn truncate_spans(spans: &[Span<'static>], max: usize) -> Vec<Span<'static>> {
+    let width = |span: &Span<'_>| crate::ui_text::display_width(span.content.as_ref());
+    if spans.iter().map(width).sum::<usize>() <= max {
+        return spans.to_vec();
+    }
+    let budget = max.saturating_sub(1);
+    let mut out: Vec<Span<'static>> = Vec::with_capacity(spans.len() + 1);
+    let mut used = 0;
+    let mut last_style = Style::default();
+    for span in spans {
+        let cells = width(span);
+        if used + cells <= budget {
+            last_style = span.style;
+            out.push(span.clone());
+            used += cells;
+            continue;
+        }
+        let cut = crate::ui_text::truncate_to_width(span.content.as_ref(), budget - used);
+        let cut = cut.strip_suffix('…').unwrap_or(&cut);
+        if !cut.is_empty() {
+            last_style = span.style;
+            out.push(Span::styled(cut.to_string(), span.style));
+        }
+        break;
+    }
+    out.push(Span::styled("…", last_style));
     out
-}
-
-// ── Header / summary ──────────────────────────────────────────────────
-
-fn header_line(verb: &str, path: &str) -> Line<'static> {
-    Line::from(vec![
-        Span::raw("  "),
-        Glyph::Done.span(),
-        Span::styled(
-            format!("{verb}("),
-            Style::default().fg(theme().ok).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            path.to_string(),
-            Style::default().fg(theme().ok).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            ")",
-            Style::default().fg(theme().ok).add_modifier(Modifier::BOLD),
-        ),
-    ])
-}
-
-fn summary_line(added: usize, removed: usize) -> Line<'static> {
-    let txt = match (added, removed) {
-        (0, 0) => "No changes".to_string(),
-        (a, 0) => format!("Added {a} lines"),
-        (0, r) => format!("Removed {r} lines"),
-        (a, r) => format!("Added {a} lines, removed {r} lines"),
-    };
-    Line::from(vec![
-        Span::raw("  "),
-        Glyph::Output.span(),
-        Span::styled(txt, Style::default().fg(theme().hint)),
-    ])
 }
 
 #[cfg(test)]
