@@ -38,5 +38,18 @@ pub fn register() -> Arc<dyn Capability> {
     Arc::new(WorkspaceContextCapability::default())
 }
 
+/// The guide files `profile` injects from `workspace_dirs`, as a frontend
+/// names them: the profile's guide, then the file a pointer guide names
+/// (`["CLAUDE.md", "GUIDELINES.md"]`); empty when the workspace has none.
+#[must_use]
+pub fn guide_files(workspace_dirs: &[std::path::PathBuf], profile: config::Profile) -> Vec<String> {
+    let project = context::discover_project_context(workspace_dirs, None, profile);
+    [project.guide, project.linked]
+        .into_iter()
+        .flatten()
+        .map(|guide| guide.file)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests;

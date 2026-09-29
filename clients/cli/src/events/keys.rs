@@ -34,6 +34,9 @@ pub(crate) enum KeyAction {
     /// configured to forward it) — matches the conventional "clear
     /// screen" keybind in bash/zsh/readline.
     ClearScreen,
+    /// `ctrl+k`: open the palette on everything (§9.13). The run loop lists
+    /// the recent sessions first, which is why it is not opened here.
+    OpenPalette,
     /// Toggle expanded/collapsed on the most recent settled Thinking
     /// block in scrollback (Ctrl+R). Flips the `expanded` field on the
     /// last `TurnBlock::Thinking` in `transcript_cells` and triggers a
@@ -108,6 +111,12 @@ pub(crate) fn keymap(app: &App) -> Keymap {
     if !app.composer.fp_entries.is_empty() {
         return Keymap::file_picker();
     }
+    input_keymap(app)
+}
+
+/// The input's keymap in its current state: the `/` palette's keys while it
+/// is open under the input.
+pub(crate) fn input_keymap(app: &App) -> Keymap {
     Keymap::input(InputState {
         running: app.turn.is_streaming,
         empty: app.composer.input_buf.is_empty() && app.composer.attachments.is_empty(),
@@ -169,6 +178,7 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
             KeyAction::ClearScreen
         }
         Action::Reasoning => KeyAction::ToggleThinking,
+        Action::Palette => KeyAction::OpenPalette,
         _ if keymap.context() == Context::Sheet => route_panel_key(app, key),
         _ if keymap.context() == Context::FilePicker => pick_file(app, action, key),
         _ => input_action(app, action, key),
@@ -301,6 +311,16 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
         PanelAction::RunSlashCommand(command) => {
             app.panel = ActivePanel::None;
             KeyAction::Submit(command)
+        }
+        PanelAction::OpenSettings { tab, row } => {
+            crate::slash::info::open(app, tab, Some(&row));
+            KeyAction::None
+        }
+        PanelAction::CompleteInput(text) => {
+            app.panel = ActivePanel::None;
+            app.composer.cursor_pos = text.chars().count();
+            app.composer.input_buf = text;
+            KeyAction::None
         }
         // Everything else needs run-loop work (agent round-trip, browser
         // control, live config apply) — forward it for `dispatch_key_action`.

@@ -71,6 +71,8 @@ pub(crate) struct ComposerState {
     pub(crate) palette_idx: i32,
     pub(crate) file_index: Option<Vec<file_picker::FileEntry>>,
     pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<Vec<file_picker::FileEntry>>>,
+    /// The folder the file picker lists from, named on its title row.
+    pub(crate) fp_root: PathBuf,
     pub(crate) fp_entries: Vec<file_picker::FileEntry>,
     pub(crate) fp_idx: usize,
     pub(crate) fp_at_char: Option<usize>,
@@ -190,6 +192,8 @@ pub(crate) struct App {
     pub(crate) panel: ActivePanel,
     /// The settings tab last shown: `/settings` opens on it.
     pub(crate) settings_tab: crate::panels::SettingsTab,
+    /// The welcome block printed at start-up, printed again by a reflow.
+    pub(crate) welcome: crate::runtime::welcome::Welcome,
     pub(crate) app_start: Instant,
 }
 
@@ -291,11 +295,11 @@ impl App {
         capabilities: CapabilityHandles,
     ) -> Self {
         let (file_index_tx, file_index_rx) = std::sync::mpsc::channel();
-        let scan_workspace_dirs = workspace_dirs.clone();
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let fp_root = file_picker::resolve_scan_root(&workspace_dirs, &cwd);
+        let scan_root = fp_root.clone();
         std::thread::spawn(move || {
-            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            let root = file_picker::resolve_scan_root(&scan_workspace_dirs, &cwd);
-            let _ = file_index_tx.send(file_picker::scan_files(&root));
+            let _ = file_index_tx.send(file_picker::scan_files(&scan_root));
         });
         let config_mtime = file_mtime(&agent::config::user_config_path());
 
@@ -319,6 +323,7 @@ impl App {
                 palette_idx: 0,
                 file_index: None,
                 file_index_rx: Some(file_index_rx),
+                fp_root,
                 fp_entries: Vec::new(),
                 fp_idx: 0,
                 fp_at_char: None,
@@ -363,6 +368,7 @@ impl App {
             session_id,
             panel: ActivePanel::None,
             settings_tab: crate::panels::SettingsTab::default(),
+            welcome: crate::runtime::welcome::Welcome::default(),
             app_start: Instant::now(),
         }
     }

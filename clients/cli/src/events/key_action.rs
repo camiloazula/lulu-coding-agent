@@ -127,6 +127,15 @@ pub(crate) async fn dispatch_key_action(
             // freshly-anchored top.
             terminal.clear_and_anchor_top()?;
         }
+        KeyAction::OpenPalette => {
+            let sessions = app
+                .settings
+                .capabilities
+                .memory
+                .list_sessions(crate::panels::palette::RECENT_SESSIONS)
+                .await;
+            app.open_palette(&sessions);
+        }
         KeyAction::ToggleThinking => {
             // Expand/collapse EVERY settled Thinking block and rejected draft
             // in the most recent turn as one unit (see
@@ -170,7 +179,9 @@ async fn dispatch_panel_action(
         PanelAction::None
         | PanelAction::Close
         | PanelAction::Message(_)
-        | PanelAction::RunSlashCommand(_) => {}
+        | PanelAction::RunSlashCommand(_)
+        | PanelAction::OpenSettings { .. }
+        | PanelAction::CompleteInput(_) => {}
         PanelAction::DeleteSession(session_id) => {
             crate::slash::session::delete_session(app, op_tx, &session_id).await;
         }

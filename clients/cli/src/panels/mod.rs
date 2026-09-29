@@ -19,6 +19,7 @@ pub(crate) mod keys;
 mod layout;
 pub(crate) mod mcp;
 pub(crate) mod model;
+pub(crate) mod palette;
 #[cfg(test)]
 mod render_tests;
 pub(crate) mod session;
@@ -34,16 +35,17 @@ pub(crate) use context::ContextSheet;
 pub(crate) use keys::KeysSheet;
 pub(crate) use mcp::McpSheet;
 pub(crate) use model::ModelSheet;
+pub(crate) use palette::PaletteSheet;
 pub(crate) use session::SessionsSheet;
+pub(crate) use settings::{every_row, SettingsContext, SettingsSheet, SettingsTab};
 #[cfg(test)]
 pub(crate) use settings::{EffortSheet, LogsSheet, Page, PermissionsSheet, ProfileSheet};
-pub(crate) use settings::{SettingsContext, SettingsSheet, SettingsTab};
 pub(crate) use skills::SkillsSheet;
 pub(crate) use status::StatusSheet;
 
 pub(crate) use action::PanelAction;
 pub(crate) use edit::{apply_config_change, apply_config_change_with, pad, paste_into_buffer};
-pub(crate) use layout::{scroll_offset, SELECTION_GUTTER, SELECTION_MARK};
+pub(crate) use layout::scroll_offset;
 
 mod active;
 pub(crate) use active::ActivePanel;

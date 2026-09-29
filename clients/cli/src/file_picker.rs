@@ -23,7 +23,6 @@ const SKIP_DIRS: &[&str] = &[
 
 const MAX_DEPTH: usize = 6;
 const MAX_FILES: usize = 5000;
-pub(crate) const PICKER_PAGE: usize = 8;
 
 #[derive(Debug, Clone)]
 pub(crate) struct FileEntry {

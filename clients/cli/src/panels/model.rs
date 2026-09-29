@@ -231,6 +231,61 @@ impl ModelSheet {
         }
     }
 
+    /// The rows the palette lists for the Model tab (§9.13): every
+    /// provider's details, then the model in use's settings. Their ids
+    /// name the sub-screen they sit in ([`Self::focus`] opens it). The
+    /// model list itself is fetched live, so it is not among them.
+    pub(crate) fn palette_rows(cfg: &Config) -> Vec<Row> {
+        let mut rows = Vec::new();
+        for provider in Provider::ALL {
+            for row in provider_rows(provider, cfg) {
+                let id = format!("{}/{}", provider_id(provider), row.id);
+                rows.push(Row { id, ..row }.describe(provider_name(provider)));
+            }
+        }
+        if let Some(model) = &cfg.model {
+            for row in settings::rows(model, cfg) {
+                let id = format!("{SETTINGS}/{}", row.id);
+                rows.push(Row { id, ..row }.describe(&model.id));
+            }
+        }
+        rows
+    }
+
+    /// Focus row `id`. A [palette row](Self::palette_rows) opens the
+    /// sub-screen it sits in first; any other id is the list's.
+    pub(crate) fn focus(&mut self, id: &str, cfg: &Config) {
+        let settings_row = id
+            .strip_prefix(SETTINGS)
+            .and_then(|rest| rest.strip_prefix('/'));
+        let provider_row = id
+            .split_once('/')
+            .filter(|(screen, _)| screen.starts_with(PROVIDER))
+            .and_then(|(screen, row)| Some((Self::provider_of(screen, cfg)?, row)));
+        let row = if let Some(row) = settings_row {
+            self.open_settings(cfg);
+            row
+        } else if let Some((provider, row)) = provider_row {
+            self.open_provider(provider, cfg);
+            row
+        } else {
+            self.list.set_focus(id);
+            return;
+        };
+        if self.sub.is_some() {
+            self.sheet_mut().set_focus(row);
+        }
+    }
+
+    /// Open the model in use's settings over the list.
+    fn open_settings(&mut self, cfg: &Config) {
+        if let Some(model) = cfg.model.clone() {
+            let title = format!("{} settings", model.id);
+            let sheet = Sheet::new(&title, Scope::Saved, settings::rows(&model, cfg)).going_back();
+            self.sub = Some(Sub::Settings(model, sheet));
+        }
+    }
+
     /// Open `provider`'s details over the list.
     fn open_provider(&mut self, provider: Provider, cfg: &Config) {
         let title = format!("{} provider", provider_name(provider));
@@ -439,12 +494,7 @@ impl SheetOwner for ModelSheet {
                 PanelAction::None
             }
             (None, SheetEvent::Open(row)) if row == SETTINGS => {
-                if let Some(model) = cfg.model.clone() {
-                    let title = format!("{} settings", model.id);
-                    let sheet =
-                        Sheet::new(&title, Scope::Saved, settings::rows(&model, cfg)).going_back();
-                    self.sub = Some(Sub::Settings(model, sheet));
-                }
+                self.open_settings(cfg);
                 PanelAction::None
             }
             (None, SheetEvent::Open(row)) => {

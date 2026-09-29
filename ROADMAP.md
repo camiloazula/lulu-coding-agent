@@ -478,7 +478,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   effort high for openai`); a notice keeps System's prose colour until PR
   11. The `!cmd` row stays a tool row: it is the user's command.
 
-- [ ] **PR 10. Palette, file picker and welcome.** (M) SPEC §9.13, §9.14, §9.16.
+- [x] **PR 10. Palette, file picker and welcome.** (M) SPEC §9.13, §9.14, §9.16.
   - `ctrl+k` opens the palette with groups: Commands, Settings (every
     settings row, with its value), Skills and Recent sessions.
   - `/` at the start of the input opens it filtered to commands.
@@ -486,6 +486,35 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - The welcome block replaces the block-art banner (`runtime/banner.rs`).
   *Accept:* render tests for the palette, the file picker and the welcome at
   120 and 50 columns; the palette finds a settings row by its value.
+
+  *As built:* `panels/palette.rs` builds the rows; `matching` keeps the
+  groups' order and ranks within each (`palette/fuzzy.rs`: starts with,
+  holds, letters apart, then a command's alias or a setting's value), the
+  typed characters bold (`Row::hits`). `ctrl+k` (an app key of the input and
+  the file picker, shown as `ctrl+k everything` on the empty input's row as
+  in the welcome mockup) opens `PaletteSheet`: an untitled sheet
+  (`Sheet::untitled`) whose owner filters (`filtered_by_owner`), with the
+  five newest sessions. A setting is a `Tab › Row` link with its value
+  (`Row::value_words`; the chosen option says `in use`); `enter` opens its
+  tab on it. The Model tab's model list is fetched live, so the palette
+  lists every provider's details and the model in use's settings instead
+  (the mockup's `Model › Base URL`), which open their sub-screen
+  (`ModelSheet::focus`). A command runs, `tab` completes it into the input
+  only while the input is empty, a session loads. `/` keeps the input's
+  keyboard, keymap and `palette_idx`: `tui/palette.rs` draws `cmd_matches`
+  (now the same match) as that sheet, Commands then Skills only (the row's
+  "filtered to commands": no Settings under `/mo` as the mockup has); its
+  hint row is the input's (with `shift+tab mode · ctrl+u clear`, PR 3) and
+  the input's own row goes (§7). Space never types into a filter. The file
+  picker is a `Files` sheet scoped `in ~/…` (`Scope::Folder`), a path's
+  folder in `muted`, the typed part bold, `folder` on the right; its title
+  row carries `esc close` like every sheet's. The welcome block
+  (`runtime/welcome.rs`) is gathered once and kept on the App for reflows:
+  version, workspace, branch (read from `.git`, worktrees too), three
+  languages (new `CodeIntelligence::languages`, waited on at most 500 ms),
+  Model, Mode and its blurb, Effort, Guide (`guide_files` of
+  workspace-context), three recent sessions (`format::ago`); facts use §8's
+  ` · `, not the mockup's `  ·  `.
 
 ### Phase 4. Transcript
 

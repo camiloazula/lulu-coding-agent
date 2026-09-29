@@ -82,10 +82,6 @@ impl Cmd {
             .join(", ");
         format!("{} · alias: {aliases}", self.desc)
     }
-
-    fn matches_query(&self, query: &str) -> bool {
-        self.name.starts_with(query) || self.aliases.iter().any(|alias| alias.starts_with(query))
-    }
 }
 
 /// Sorted alphabetically so the palette renders in stable order.
@@ -306,23 +302,36 @@ pub(crate) fn requires_idle(app: &App, verb: &str) -> bool {
     matches!(normalized.as_str(), "mcp" | "retry") || is_agent_verb(app, &normalized)
 }
 
+/// What the `/` palette lists (§9.13): with the input starting with `/`
+/// and no space yet, the commands then the skills that the word after the
+/// slash matches, best first ([`crate::panels::palette::matching`]).
+/// Nothing while `esc` has closed the list at this text, or a sheet is
+/// open over the input.
 pub(crate) fn cmd_matches(app: &App) -> Vec<Cmd> {
-    let text = &app.composer.input_buf;
-    if !text.starts_with('/') || app.lists_closed() {
+    let Some(query) = command_query(app) else {
         return vec![];
-    }
-    let query = text[1..]
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_lowercase();
-    if text.len() > 1 && text[1..].chars().any(char::is_whitespace) {
-        return vec![];
-    }
-    palette(app)
-        .into_iter()
-        .filter(|command| command.matches_query(&query))
+    };
+    let commands = palette(app);
+    let entries = crate::panels::palette::command_entries(&commands, true);
+    crate::panels::palette::matching(&entries, query)
+        .iter()
+        .filter_map(|row| {
+            commands
+                .iter()
+                .find(|command| row.id.strip_prefix('/') == Some(command.name.as_str()))
+        })
+        .cloned()
         .collect()
+}
+
+/// The word the `/` palette matches: what follows the slash, while the
+/// input starts with one, holds no space and nothing hides the list.
+pub(crate) fn command_query(app: &App) -> Option<&str> {
+    let query = app.composer.input_buf.strip_prefix('/')?;
+    if query.chars().any(char::is_whitespace) || app.lists_closed() || app.panel.is_open() {
+        return None;
+    }
+    Some(query)
 }
 
 pub(super) fn agent_command_for_verb<'a>(

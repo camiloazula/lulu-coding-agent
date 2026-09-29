@@ -9,8 +9,8 @@ use ratatui::layout::Rect;
 
 use super::sheet::SheetOwner;
 use super::{
-    ContextSheet, KeysSheet, PanelAction, SessionsSheet, SettingsSheet, SettingsTab, SkillsSheet,
-    StatusSheet,
+    ContextSheet, KeysSheet, PaletteSheet, PanelAction, SessionsSheet, SettingsSheet, SettingsTab,
+    SkillsSheet, StatusSheet,
 };
 
 /// The set of panels the CLI can have open, every one a sheet.
@@ -25,6 +25,8 @@ pub(crate) enum ActivePanel {
     Keys(KeysSheet),
     Session(SessionsSheet),
     Skills(SkillsSheet),
+    /// The `ctrl+k` palette (§9.13).
+    Palette(PaletteSheet),
 }
 
 impl ActivePanel {
@@ -72,6 +74,7 @@ impl ActivePanel {
             ActivePanel::Keys(p) => Some(p),
             ActivePanel::Session(p) => Some(p),
             ActivePanel::Skills(p) => Some(p),
+            ActivePanel::Palette(p) => Some(p),
         }
     }
 
@@ -84,6 +87,7 @@ impl ActivePanel {
             ActivePanel::Keys(p) => Some(p),
             ActivePanel::Session(p) => Some(p),
             ActivePanel::Skills(p) => Some(p),
+            ActivePanel::Palette(p) => Some(p),
         }
     }
 

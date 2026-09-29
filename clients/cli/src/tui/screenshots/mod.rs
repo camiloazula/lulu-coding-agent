@@ -47,7 +47,7 @@ use crate::events::keys::{handle_key, KeyAction};
 use crate::events::pending_reply::PendingReplyEvent;
 use crate::events::submit::handle_submit;
 use crate::panels::{ActivePanel, ModelSheet};
-use crate::runtime::{banner, terminal::Frame};
+use crate::runtime::terminal::Frame;
 use crate::scrollback;
 use crate::tui;
 use crate::turn::TurnBlock;
@@ -102,10 +102,11 @@ struct Screen {
 }
 
 impl Screen {
-    fn new() -> Self {
-        // `main` pushes the banner above the viewport before the first draw.
+    fn new(app: &App) -> Self {
+        // `runtime::run` pushes the welcome block above the viewport before
+        // the first draw.
         Self {
-            history: scrollback::wrap_rows(banner::banner_lines(COLS as usize), COLS),
+            history: scrollback::wrap_rows(app.welcome.lines(COLS as usize), COLS),
         }
     }
 
@@ -169,13 +170,20 @@ struct Session {
 impl Session {
     fn new(cfg: Config) -> Self {
         let cfg = Arc::new(cfg);
-        let app = App::new(cfg.model.clone(), Arc::clone(&cfg), cfg, None, Vec::new());
+        let mut app = App::new(cfg.model.clone(), Arc::clone(&cfg), cfg, None, Vec::new());
+        app.welcome = crate::runtime::welcome::Welcome::gather(
+            &app,
+            vec!["rust".to_string()],
+            &[],
+            chrono::Utc::now(),
+        );
+        let screen = Screen::new(&app);
         let (op_tx, op_rx) = mpsc::channel(16);
         let (local_tx, local_rx) = mpsc::unbounded_channel();
         let (pending_tx, pending_rx) = mpsc::unbounded_channel();
         Self {
             app,
-            screen: Screen::new(),
+            screen,
             shots: Vec::new(),
             op_tx,
             _op_rx: op_rx,
@@ -270,7 +278,7 @@ fn ok_result(summary: &str, data: serde_json::Value) -> String {
 async fn record_tour() -> Vec<Shot> {
     let mut s = Session::new(session_config());
 
-    // 1. A fresh start: banner, empty composer, status bar.
+    // 1. A fresh start: the welcome block, empty composer, status bar.
     s.shoot(0);
 
     // 2–3. The prompt is typed.

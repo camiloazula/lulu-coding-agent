@@ -13,14 +13,16 @@ use tokio::sync::mpsc;
 use crate::app::{App, CapabilityHandles};
 use crate::events::run_loop;
 
-pub(crate) mod banner;
 pub(crate) mod terminal;
+pub(crate) mod welcome;
 
 pub(crate) struct RunConfig {
     pub(crate) runtime: Arc<Config>,
     pub(crate) global: Config,
     pub(crate) workspace_dirs: Arc<[PathBuf]>,
     pub(crate) capabilities: CapabilityHandles,
+    /// The workspace's languages, most files first, for the welcome block.
+    pub(crate) languages: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,19 +53,6 @@ pub(crate) async fn run(
     // panic under raw mode would otherwise leave the shell unusable.
     terminal::install_panic_hook();
     let mut terminal = terminal::setup(stdout(), &config.runtime.ui)?;
-    // Push the banner into ratatui-managed scrollback above the viewport.
-    // Doing this AFTER setup (via insert_before) instead of writing to stdout
-    // before TUI init means the banner participates in viewport-resize
-    // bookkeeping: when chrome grows upward and claims rows that used to
-    // hold banner content, those rows get scrolled into native scrollback
-    // rather than wiped, so the logo is preserved (scroll up to see it).
-    let banner_width = terminal.size().map_or(80, |area| area.width as usize);
-    if let Err(error) = terminal::insert_before(&mut terminal, banner::banner_lines(banner_width)) {
-        return finish_with_teardown(Err(error.into()), terminal::teardown(&mut terminal));
-    }
-    // terminal::setup seeds an initial inline viewport; events::run_loop
-    // recomputes it before each draw via `set_viewport_area`.
-
     let mut app = App::new_with_runtime_capabilities(
         model,
         config.runtime,
@@ -73,6 +62,25 @@ pub(crate) async fn run(
         config.workspace_dirs,
         config.capabilities,
     );
+    // Push the welcome block into ratatui-managed scrollback above the
+    // viewport. Doing this AFTER setup (via insert_before) instead of
+    // writing to stdout before TUI init means the block participates in
+    // viewport-resize bookkeeping: when chrome grows upward and claims rows
+    // that used to hold it, those rows get scrolled into native scrollback
+    // rather than wiped (scroll up to see it).
+    let sessions = app
+        .settings
+        .capabilities
+        .memory
+        .list_sessions(welcome::RECENT)
+        .await;
+    app.welcome = welcome::Welcome::gather(&app, config.languages, &sessions, chrono::Utc::now());
+    let width = terminal.size().map_or(80, |area| area.width as usize);
+    if let Err(error) = terminal::insert_before(&mut terminal, app.welcome.lines(width)) {
+        return finish_with_teardown(Err(error.into()), terminal::teardown(&mut terminal));
+    }
+    // terminal::setup seeds an initial inline viewport; events::run_loop
+    // recomputes it before each draw via `set_viewport_area`.
 
     let result = run_until_termination(
         run_loop(&mut terminal, &mut app, &op_tx, &mut event_rx),

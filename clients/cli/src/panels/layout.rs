@@ -1,4 +1,4 @@
-//! The one scroller, and the focused-row marker every list draws.
+//! The one scroller: the sheet's (§9.12).
 
 /// Index of the first visible row in a windowed list, chosen so that
 /// `selected` stays in view (centered when there's room above and below).
@@ -17,10 +17,3 @@ pub(crate) fn scroll_offset(total: usize, page: usize, selected: usize) -> usize
         selected - half
     }
 }
-
-/// The focused-row marker (`›`, spec §5). The slash palette and the file
-/// picker draw their selection with this (the sheet with its own lead);
-/// unselected rows get [`SELECTION_GUTTER`] so columns line up.
-pub(crate) const SELECTION_MARK: &str = crate::glyph::Glyph::Focus.marker();
-/// Two cells of gutter matching [`SELECTION_MARK`]'s width.
-pub(crate) const SELECTION_GUTTER: &str = "  ";

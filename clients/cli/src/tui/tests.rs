@@ -169,7 +169,8 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
 
 /// Short of rows on an idle input, the hint row gives up its row; the
 /// input, its rules and the status line keep theirs. With the command list
-/// open, the list gives up all of its rows before the hint row does.
+/// open, its keys are on its own row, and the list gives up all of its rows
+/// before the input or the status line give up any.
 #[test]
 fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     let mut app = test_app();
@@ -196,26 +197,30 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     }
     assert_eq!(short.iter().sum::<u16>(), layout.total - 1);
 
+    // With the `/` palette open its keys are on its own hint row (§7), and
+    // it gives up its rows before the input or the status line do.
     app.composer.input_buf = "/".to_string();
     let layout = compute_chrome(&app, 1, 0);
     let palette = layout.height_of(Section::Palette);
     assert!(palette > 1, "the command list is open");
-    assert_eq!(layout.height_of(Section::Hints), 1);
+    assert_eq!(layout.height_of(Section::Hints), 0);
     let one_short = layout.heights_within(layout.total - 1);
     assert_eq!(height(&layout, &one_short, Section::Palette), palette - 1);
-    assert_eq!(height(&layout, &one_short, Section::Hints), 1);
     let no_list = layout.heights_within(layout.total - palette);
     assert_eq!(height(&layout, &no_list, Section::Palette), 0);
-    assert_eq!(height(&layout, &no_list, Section::Hints), 1);
-    let past_list = layout.heights_within(layout.total - palette - 1);
-    assert_eq!(height(&layout, &past_list, Section::Palette), 0);
-    assert_eq!(height(&layout, &past_list, Section::Hints), 0);
-    assert_eq!(height(&layout, &past_list, Section::Status), 1);
+    for section in [
+        Section::SepTop,
+        Section::Input,
+        Section::SepBot,
+        Section::Status,
+    ] {
+        assert_eq!(height(&layout, &no_list, section), 1, "{section:?}");
+    }
 }
 
 /// The input's hint row sits under the input box while the input has the
-/// keyboard, and gives way to a sheet, the file picker or a question, which
-/// show their own keys.
+/// keyboard, and gives way to a sheet, the palette, the file picker or a
+/// question, which show their own keys.
 #[test]
 fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     let mut app = test_app();
@@ -229,7 +234,7 @@ fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     };
     assert_eq!(at(Section::Hints), at(Section::SepBot).map(|i| i + 1));
     app.composer.input_buf = "/mo".to_string();
-    assert_eq!(hints(&app), 1, "the command list has no keys row yet");
+    assert_eq!(hints(&app), 0, "the palette carries its own keys row");
     app.composer.input_buf.clear();
 
     app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
@@ -238,7 +243,7 @@ fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     assert_eq!(hints(&app), 0, "sheet");
     app.panel = crate::panels::ActivePanel::None;
 
-    app.composer.fp_entries = vec![file_picker::FileEntry {
+    app.composer.fp_entries = vec![crate::file_picker::FileEntry {
         rel_path: "src/main.rs".into(),
         name: "main.rs".into(),
         is_dir: false,

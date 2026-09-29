@@ -386,3 +386,24 @@ async fn this_repository_injects_its_guidelines() {
         );
     }
 }
+
+/// A frontend names the guides a profile injects: the guide, then the file
+/// a pointer guide names; none for a workspace without one.
+#[test]
+fn guide_files_name_the_guide_and_the_file_it_points_at() {
+    let ws = tempfile::tempdir().unwrap();
+    let dirs = [ws.path().to_path_buf()];
+    assert!(crate::guide_files(&dirs, config::Profile::Claude).is_empty());
+    std::fs::write(ws.path().join("CLAUDE.md"), "Read `GUIDELINES.md` first.").unwrap();
+    assert_eq!(
+        crate::guide_files(&dirs, config::Profile::Claude),
+        ["CLAUDE.md"],
+        "the file it names is missing"
+    );
+    std::fs::write(ws.path().join("GUIDELINES.md"), "# Rules").unwrap();
+    assert_eq!(
+        crate::guide_files(&dirs, config::Profile::Claude),
+        ["CLAUDE.md", "GUIDELINES.md"]
+    );
+    assert!(crate::guide_files(&dirs, config::Profile::Agents).is_empty());
+}

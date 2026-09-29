@@ -94,6 +94,36 @@ pub(crate) fn path(path: &str, workspace: Option<&Path>, max_width: usize) -> St
     format!("…/{kept}")
 }
 
+/// A folder as a title row names it: under `home` it starts with `~`
+/// (`~/Development/lulu-coding-agent`), elsewhere it is whole.
+pub(crate) fn home(path: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// How long ago something happened, `secs` seconds back: `just now`, `5m
+/// ago`, `2h ago`, `yesterday`, `3 days ago`. Rounds down.
+pub(crate) fn ago(secs: u64) -> String {
+    match secs {
+        0..=59 => "just now".to_string(),
+        60..=3_599 => format!("{}m ago", secs / 60),
+        3_600..=86_399 => format!("{}h ago", secs / 3_600),
+        86_400..=172_799 => "yesterday".to_string(),
+        _ => format!("{} days ago", secs / 86_400),
+    }
+}
+
+/// [`ago`] for an RFC 3339 `timestamp` (a saved session's) seen at `now`;
+/// `None` when it does not parse. A time ahead of `now` is `just now`.
+pub(crate) fn since(timestamp: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+    let then = chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
+    let secs = now.signed_duration_since(then).num_seconds().max(0);
+    Some(ago(u64::try_from(secs).unwrap_or_default()))
+}
+
 /// A label in the one style §8 allows: sentence case, words apart, no
 /// trailing colon. `context_window` and `Max results:` become `Context
 /// window` and `Max results`; an acronym keeps its capitals (`MCP server`).

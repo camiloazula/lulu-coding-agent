@@ -317,6 +317,11 @@ async fn main() -> Result<std::process::ExitCode> {
     let session_memory = bundle
         .session_memory()
         .unwrap_or_else(|| memory_capability.handle());
+    // The welcome block's languages: a walk of the workspace, started now
+    // so it runs while the agent starts ([`welcome_languages`]).
+    let languages = bundle
+        .code_intelligence()
+        .map(|code| tokio::task::spawn_blocking(move || code.languages()));
 
     let (op_tx, mut event_rx, agent_task) = Agent::new(bundle).start();
     // The agent holds no session; ops name it. Resuming one runs the
@@ -464,6 +469,7 @@ async fn main() -> Result<std::process::ExitCode> {
     };
 
     // TUI mode
+    let languages = welcome_languages(languages).await;
     let outcome = runtime::run(
         op_tx,
         event_rx,
@@ -478,6 +484,7 @@ async fn main() -> Result<std::process::ExitCode> {
                 session_memory.clone(),
                 registry,
             ),
+            languages,
         },
         cli.session,
         slash_commands,
@@ -514,6 +521,23 @@ async fn main() -> Result<std::process::ExitCode> {
             }
         }
     }
+}
+
+/// The longest start-up waits for the welcome block's languages; a slower
+/// walk (a very large workspace) leaves them out.
+const WELCOME_LANGUAGES_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The languages `walk` found, or none when it is missing, failed, or takes
+/// longer than [`WELCOME_LANGUAGES_WAIT`].
+async fn welcome_languages(walk: Option<tokio::task::JoinHandle<Vec<String>>>) -> Vec<String> {
+    let Some(walk) = walk else {
+        return Vec::new();
+    };
+    tokio::time::timeout(WELCOME_LANGUAGES_WAIT, walk)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
 }
 
 const APPLICATION_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
@@ -903,6 +927,22 @@ mod cli_tests {
             ..Default::default()
         };
         assert!(raw_stream_sink(&on).is_some());
+    }
+
+    /// The welcome's languages: what the walk found, and none without a
+    /// walk, after a failed one, or past the wait.
+    #[tokio::test(start_paused = true)]
+    async fn the_welcome_waits_for_its_languages_only_so_long() {
+        let found = tokio::spawn(async { vec!["rust".to_string()] });
+        assert_eq!(welcome_languages(Some(found)).await, ["rust"]);
+        assert!(welcome_languages(None).await.is_empty());
+        let failed = tokio::spawn(async { panic!("the walk failed") });
+        assert!(welcome_languages(Some(failed)).await.is_empty());
+        let slow = tokio::spawn(async {
+            tokio::time::sleep(WELCOME_LANGUAGES_WAIT * 2).await;
+            vec!["rust".to_string()]
+        });
+        assert!(welcome_languages(Some(slow)).await.is_empty());
     }
 
     #[tokio::test]

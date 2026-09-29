@@ -244,7 +244,33 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         used_tokens: 50_000,
         segments: Vec::new(),
     };
-    let screens: [Screen<'_>; 16] = [
+    // The `/` palette over `/mo`, the `ctrl+k` palette, and the file picker.
+    let slash = std::cell::RefCell::new(live_app());
+    set_input(&mut slash.borrow_mut(), "/mo");
+    let mut everything = live_app();
+    everything.open_palette(std::slice::from_ref(&session));
+    let picking = std::cell::RefCell::new(live_app());
+    {
+        let mut picking = picking.borrow_mut();
+        set_input(&mut picking, "@src/");
+        picking.composer.fp_last_query = "src/".to_string();
+        picking.composer.fp_entries = [("src/tui", true), ("src/main.rs", false)]
+            .into_iter()
+            .map(|(path, is_dir)| crate::file_picker::FileEntry {
+                rel_path: path.to_string(),
+                name: path.trim_start_matches("src/").to_string(),
+                is_dir,
+            })
+            .collect();
+    }
+    let screens: [Screen<'_>; 20] = [
+        Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
+        Box::new(|frame, area| everything.panel.render(frame, area)),
+        Box::new(|frame, _| crate::tui::render(&mut picking.borrow_mut(), frame)),
+        Box::new(|frame, area| {
+            let lines = crate::runtime::welcome::Welcome::sample().lines(usize::from(area.width));
+            frame.render_widget(ratatui::widgets::Paragraph::new(lines), area);
+        }),
         Box::new(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| {
@@ -620,8 +646,9 @@ fn a_panels_hint_row_is_its_keymap() {
     );
 }
 
-/// The `@` picker's keys, at full and narrow width: the way out and the
-/// first key stay when the row is too wide.
+/// The `@` picker's keys, at full and narrow width, on the sheet's hint
+/// row (its last row inside the box): the way out and the first key stay
+/// when the row is too wide.
 #[test]
 fn the_file_pickers_hint_row_is_its_keymap() {
     let mut app = live_app();
@@ -634,18 +661,17 @@ fn the_file_pickers_hint_row_is_its_keymap() {
         })
         .collect();
     let draw_picker = |width| {
-        draw_sized(width, 3, |frame, area| {
+        let height = crate::tui::file_picker_overlay::file_picker_height(&app);
+        let lines = draw_sized(width, height, |frame, area| {
             crate::tui::file_picker_overlay::render_file_picker(&app, frame, area);
-        })
+        });
+        inside(&lines[lines.len() - 2]).trim().to_string()
     };
     assert_eq!(
-        draw_picker(120).last().map(String::as_str),
-        Some("  ↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close")
+        draw_picker(120),
+        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close"
     );
-    assert_eq!(
-        draw_picker(50).last().map(String::as_str),
-        Some("  ↑↓ move  ·  tab insert  ·  esc close")
-    );
+    assert_eq!(draw_picker(50), "↑↓ move  ·  tab insert  ·  esc close");
 }
 
 /// The approval's row and the live line's stop key come from the keymap:
@@ -1160,3 +1186,5 @@ mod list_sheet_tests;
 mod form_sheet_tests;
 
 mod settings_tests;
+
+mod palette_tests;

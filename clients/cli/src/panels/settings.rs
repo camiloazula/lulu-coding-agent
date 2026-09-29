@@ -22,12 +22,12 @@ mod tabs;
 
 #[cfg(test)]
 pub(crate) use tabs::Page;
-pub(crate) use tabs::{SettingsContext, SettingsSheet, SettingsTab};
+pub(crate) use tabs::{every_row, SettingsContext, SettingsSheet, SettingsTab};
 
 /// The one-line blurb for a mode (presentation copy only: spelling and order
 /// stay owned by the enum). An exhaustive match, so a new mode without a
 /// blurb is a compile error rather than a row that never renders.
-fn mode_blurb(mode: Mode) -> &'static str {
+pub(crate) fn mode_blurb(mode: Mode) -> &'static str {
     match mode {
         Mode::Default => "Confirm every file write/edit and shell command before it runs.",
         Mode::Auto => "A model screens each write/shell call: routine runs, risky asks.",

@@ -112,7 +112,7 @@ fn line_text(line: &Line<'_>) -> String {
 }
 
 #[test]
-fn reflow_restores_banner_before_retained_transcript() {
+fn reflow_restores_the_welcome_before_retained_transcript() {
     let mut terminal = test_terminal();
     let mut app = test_app();
     app.push_transcript_cell(TurnBlock::System {
@@ -122,24 +122,24 @@ fn reflow_restores_banner_before_retained_transcript() {
     assert_eq!(reflow_now(&mut terminal, &mut app).unwrap(), 80);
 
     let written = String::from_utf8_lossy(&terminal.backend().output);
-    let banner_at = written
-        .find("Coding Agent for Local LLMs")
-        .expect("reflow should restore the startup banner");
+    let welcome_at = written
+        .find("Guide     ")
+        .expect("reflow should restore the welcome block");
     let transcript_at = written
         .find("retained transcript marker")
         .expect("reflow should restore retained transcript content");
-    assert!(banner_at < transcript_at);
+    assert!(welcome_at < transcript_at);
 }
 
 #[test]
-fn reflow_restores_banner_when_transcript_is_empty() {
+fn reflow_restores_the_welcome_when_transcript_is_empty() {
     let mut terminal = test_terminal();
     let mut app = test_app();
 
     reflow_now(&mut terminal, &mut app).unwrap();
 
     let written = String::from_utf8_lossy(&terminal.backend().output);
-    assert!(written.contains("Coding Agent for Local LLMs"));
+    assert!(written.contains("Guide     "), "the welcome block");
 }
 
 #[test]

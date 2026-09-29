@@ -140,6 +140,7 @@ fn every_bound_key_is_shown_or_an_app_key() {
         Action::Interrupt,
         Action::ClearScreen,
         Action::Reasoning,
+        Action::Palette,
     ];
     for (name, keymap) in every_keymap() {
         for event in universe() {
@@ -170,6 +171,15 @@ fn every_bound_key_is_shown_or_an_app_key() {
     );
     assert_eq!(Keymap::question(Action::Deny).resolve(clear), None);
     assert_eq!(crate::panels::sheet::field_keymap().resolve(clear), None);
+    // `ctrl+k` opens the palette wherever the input or the file picker has
+    // the keyboard, in every state of the input; a sheet or a question
+    // keeps it.
+    let palette = press(Key::ctrl('k'));
+    for (name, keymap) in every_keymap() {
+        let expected = matches!(keymap.context(), Context::Input | Context::FilePicker)
+            .then_some(Action::Palette);
+        assert_eq!(keymap.resolve(palette), expected, "{name}");
+    }
 }
 
 #[test]
@@ -287,7 +297,7 @@ fn the_rows_read_as_the_spec_writes_them() {
     });
     assert_eq!(
         text(&idle.hint_line(200)),
-        "/ commands  ·  @ files  ·  ! shell  ·  ? keys  ·  shift+tab mode"
+        "/ commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode"
     );
     let commands = Keymap::input(InputState {
         commands_open: true,

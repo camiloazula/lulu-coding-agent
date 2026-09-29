@@ -219,6 +219,18 @@ impl CodeIntelligence for LocalIo {
             .and_then(|data| data.languages.into_iter().next())
             .map(|language| format!("{} {}%", language.language.to_lowercase(), language.percent))
     }
+
+    fn languages(&self) -> Vec<String> {
+        run_detect_languages(&self.inner.workspace, None)
+            .data
+            .map(|data| {
+                data.languages
+                    .into_iter()
+                    .map(|language| language.language)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 // ── Tool argument types ─────────────────────────────────────────────────────
@@ -395,6 +407,19 @@ mod cap_metadata_tests {
     #[test]
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&LocalIo::new().tools()).unwrap();
+    }
+
+    /// The welcome names the workspace's languages, most files first.
+    #[test]
+    fn languages_are_named_most_files_first() {
+        let root = tempfile::tempdir().unwrap();
+        for file in ["a.rs", "b.rs", "c.py"] {
+            std::fs::write(root.path().join(file), "x").unwrap();
+        }
+        let io = LocalIo::with_workspace(vec![root.path().to_path_buf()]).unwrap();
+        let languages = io.code_intelligence().unwrap().languages();
+        assert_eq!(languages.first().map(String::as_str), Some("rust"));
+        assert!(languages.iter().any(|language| language == "python"));
     }
 
     #[test]
