@@ -111,6 +111,31 @@ impl ModelSheet {
         Self::with_providers(providers, cfg)
     }
 
+    /// A sheet whose model lists are still loading, with no fetch spawned:
+    /// a test lands them with [`Self::arrive`].
+    #[cfg(test)]
+    pub(crate) fn loading(cfg: &Config) -> Self {
+        let providers = Provider::ALL
+            .into_iter()
+            .map(|provider| ProviderEntry {
+                provider,
+                state: Arc::new(Mutex::new(ModelListState::Loading)),
+                fetch: None,
+            })
+            .collect();
+        Self::with_providers(providers, cfg)
+    }
+
+    /// `provider`'s list came in with `models`, as a fetch writes it: the
+    /// rows are not read again here, only on the next refresh.
+    #[cfg(test)]
+    pub(crate) fn arrive(&self, provider: Provider, models: &[&str]) {
+        if let Some(entry) = self.providers.iter().find(|e| e.provider == provider) {
+            *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
+                ModelListState::Loaded(models.iter().map(ToString::to_string).collect());
+        }
+    }
+
     /// `provider`'s list failed with `message`, as a fetch reports it.
     #[cfg(test)]
     pub(crate) fn fail(&mut self, provider: Provider, message: &str, cfg: &Config) {

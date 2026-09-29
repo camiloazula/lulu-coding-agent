@@ -132,7 +132,8 @@ impl ActivePanel {
     }
 
     /// Read again what the open sheet's rows show (see
-    /// [`SheetOwner::refresh`]); the run loop calls it before every frame.
+    /// [`SheetOwner::refresh`]): before the viewport is sized, before every
+    /// frame is drawn and before every key.
     pub(crate) fn refresh(&mut self, cfg: &Config, global_cfg: &Config) {
         if let Some(owner) = self.owner_mut() {
             owner.refresh(cfg, global_cfg);

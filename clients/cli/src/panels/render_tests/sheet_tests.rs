@@ -549,3 +549,38 @@ fn a_row_asks_its_own_question() {
         " ⊘ Delete session 3fa2c1?  Turns end early"
     );
 }
+
+/// A row whose thing failed (`failing`, an MCP server in error) draws its
+/// value in `err`: a link's value and its `▸`, a value row's text. The same
+/// rows not failing keep `text` and `hint`, and the label is never `err`.
+#[test]
+fn a_failing_rows_value_is_drawn_in_err() {
+    let theme = Theme::default();
+    let sheet = Sheet::new(
+        "MCP servers",
+        Scope::Saved,
+        vec![
+            Row::link("server:github", "github", "error").failing(),
+            Row::link("server:search", "search", "connected"),
+            Row::value("url", "URL", Some("https://down.example"), Unset::NotSet).failing(),
+            Row::value("token", "Token env", Some("SEARCH_TOKEN"), Unset::NotSet),
+        ],
+    );
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), theme);
+    assert_eq!(value_style(&buffer, "github", "error").fg, Some(theme.err));
+    assert_eq!(value_style(&buffer, "github", "▸").fg, Some(theme.err));
+    assert_eq!(
+        value_style(&buffer, "URL", "https://down.example").fg,
+        Some(theme.err)
+    );
+    assert_ne!(style_of(&buffer, "github").fg, Some(theme.err));
+    assert_eq!(
+        value_style(&buffer, "search", "connected").fg,
+        Some(theme.text)
+    );
+    assert_eq!(value_style(&buffer, "search", "▸").fg, Some(theme.hint));
+    assert_eq!(
+        value_style(&buffer, "Token env", "SEARCH_TOKEN").fg,
+        Some(theme.text)
+    );
+}

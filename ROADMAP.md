@@ -414,8 +414,9 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   `navigation.rs` and `Keymap::field` went (the field's row gains `ctrl+u`);
   `scroll_offset` is the one scroller (the palette's until PR 10). A test
   fails if panel code outside the sheet reads a key, types, scrolls or sets
-  the cursor. Owners gained `refresh`, called before sizing, drawing and
-  each key, so rows follow a model list, an MCP server or Chrome. The
+  the cursor. Owners gained `refresh`, called by the viewport sizing,
+  `tui::render` and the key path before its keymap, so rows follow a model
+  list, an MCP server or Chrome (a test per call site). The
   cursor is drawn with its row, so it follows the scroll; a test edits every
   field of every form on a crowded 24-row terminal. Model: provider tabs
   (`←→ provider`), models as a choose-one list (`enter use`), `ctrl+e` the
@@ -427,7 +428,9 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   mockup's `ctx` column and third endpoint tab have no data. A failed list
   says why in `err`. MCP: servers are links, then add, reload and
   disconnect as actions (bare `a` `h` `r` `d` went); a server's form keeps
-  today's fields, not the mockup's per-variable rows and `Enabled`.
+  today's fields, not the mockup's per-variable rows and `Enabled`; a
+  secret in Env or Headers shows the §8 mask (`GITHUB_TOKEN=••••••••`),
+  and saving the mask back keeps it. A failing server's value is in `err`.
   Browser's run state is its detail line. Value rows gained a `unit`
   (`45 seconds`), and a long value loses its end to the label.
 

@@ -60,7 +60,7 @@ pub(super) fn schedule_reflow_if_needed(
 /// rules from a prior position can't survive as ghosts.
 pub(super) fn resize_viewport(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    app: &App,
+    app: &mut App,
 ) -> io::Result<()> {
     let prev_screen = terminal.last_known_screen_size();
     let screen = terminal.size()?;
@@ -84,7 +84,12 @@ pub(super) fn resize_viewport(
     Ok(())
 }
 
-fn desired_chrome_height(app: &App, width: u16) -> u16 {
+/// The rows the chrome wants at `width`. An open sheet reads its rows again
+/// first (see `SheetOwner::refresh`), so a model list that came in since the
+/// last frame makes the viewport taller in this one.
+pub(crate) fn desired_chrome_height(app: &mut App, width: u16) -> u16 {
+    app.panel
+        .refresh(&app.settings.config, &app.settings.global_config);
     // Single source of truth for chrome math — `tui::render` reads the
     // same struct to lay out chunks inside the viewport we size here. The
     // composer's height depends on how many visual rows it soft-wraps to at

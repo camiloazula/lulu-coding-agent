@@ -35,7 +35,9 @@ use serde_json::Map;
 
 const MCP_CAPABILITY: &str = "mcp";
 const CONFIG_SERVERS: &str = "servers";
-const REDACTED_VALUE: &str = "(set)";
+/// How a secret in an environment or headers map shows (§8): its value is
+/// never drawn, and saving the mask back keeps it.
+const REDACTED_VALUE: &str = crate::format::SECRET_MASK;
 
 /// The list's row ids: a server's starts with [`SERVER`], then the actions.
 const SERVER: &str = "server:";
@@ -312,40 +314,7 @@ fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Ro
         .into_iter()
         .map(|id| {
             let status = statuses.iter().find(|server| server.id == id);
-            let transport =
-                status.map_or_else(|| server_transport(global_cfg, &id), |s| s.transport);
-            let trusted = status.map_or_else(
-                || server_bool(global_cfg, &id, TRUSTED, false),
-                |server| server.trusted,
-            );
-            let trust = if trusted { "trusted" } else { "untrusted" };
-            let (state, detail, failed) = match status {
-                None => (
-                    "not loaded",
-                    "Not loaded yet: reload MCP to start it.".to_string(),
-                    false,
-                ),
-                Some(server) if server.status.starts_with("error:") => {
-                    ("error", server.status.clone(), true)
-                }
-                Some(server) if server.connected => (
-                    "connected",
-                    server
-                        .implementation
-                        .clone()
-                        .unwrap_or_else(|| server.status.clone()),
-                    false,
-                ),
-                Some(server) => ("not connected", server.status.clone(), false),
-            };
-            let row = Row::link(&format!("{SERVER}{id}"), &id, state)
-                .describe(&format!("{transport}{FACT_SEPARATOR}{trust}"))
-                .detail(&detail);
-            if failed {
-                row.failing()
-            } else {
-                row
-            }
+            server_row(&id, status, global_cfg)
         })
         .collect();
     rows.extend([
@@ -357,6 +326,49 @@ fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Ro
             .detail("Closes every session; the next MCP tool use reconnects."),
     ]);
     rows
+}
+
+/// Server `id`'s link: its transport and trust, and how it is doing as
+/// `status` has it (`None`: not loaded yet). A server that failed says
+/// `error` in `err`, the error on its detail line.
+fn server_row(
+    id: &str,
+    status: Option<&capability_mcp::McpServerStatus>,
+    global_cfg: &Config,
+) -> Row {
+    let transport = status.map_or_else(|| server_transport(global_cfg, id), |s| s.transport);
+    let trusted = status.map_or_else(
+        || server_bool(global_cfg, id, TRUSTED, false),
+        |server| server.trusted,
+    );
+    let trust = if trusted { "trusted" } else { "untrusted" };
+    let (state, detail, failed) = match status {
+        None => (
+            "not loaded",
+            "Not loaded yet: reload MCP to start it.".to_string(),
+            false,
+        ),
+        Some(server) if server.status.starts_with("error:") => {
+            ("error", server.status.clone(), true)
+        }
+        Some(server) if server.connected => (
+            "connected",
+            server
+                .implementation
+                .clone()
+                .unwrap_or_else(|| server.status.clone()),
+            false,
+        ),
+        Some(server) => ("not connected", server.status.clone(), false),
+    };
+    let row = Row::link(&format!("{SERVER}{id}"), id, state)
+        .describe(&format!("{transport}{FACT_SEPARATOR}{trust}"))
+        .detail(&detail);
+    if failed {
+        row.failing()
+    } else {
+        row
+    }
 }
 
 /// Server `id`'s form: every field of its transport.
@@ -382,8 +394,9 @@ fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
                 server_str_value(server, "bearer_token_env", "").to_string(),
             )
             .detail("The environment variable that holds the bearer token."),
-            value(MAP, "Headers", map_to_text(server.get("headers")))
-                .detail("NAME=value, comma-separated; a secret shows as (set)."),
+            value(MAP, "Headers", map_to_text(server.get("headers"))).detail(&format!(
+                "NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved."
+            )),
             value(
                 MAP_FROM,
                 "Headers from",
@@ -400,8 +413,9 @@ fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
             ),
             value(SECONDARY, "Args", array_to_text(server.get("args")))
                 .detail("Arguments, separated by spaces."),
-            value(MAP, "Env", map_to_text(server.get("env")))
-                .detail("NAME=value, comma-separated; a secret shows as (set)."),
+            value(MAP, "Env", map_to_text(server.get("env"))).detail(&format!(
+                "NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved."
+            )),
             value(MAP_FROM, "Env from", map_to_text(server.get("env_from")))
                 .detail("NAME=VARIABLE, comma-separated: variables passed on from yours."),
         )

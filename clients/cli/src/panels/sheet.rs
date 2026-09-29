@@ -813,11 +813,12 @@ pub(crate) trait SheetOwner {
 
     /// Read again what the rows show and the sheet does not change itself:
     /// the config the App changed (a model swapped in), a model list that
-    /// came in, a server that connected. Called before every frame and
-    /// every key, so neither acts on stale rows.
+    /// came in, a server that connected. The run loop calls it (through
+    /// `ActivePanel::refresh`) before sizing, drawing and every key, so none
+    /// of them acts on stale rows.
     fn refresh(&mut self, _cfg: &Config, _global_cfg: &Config) {}
 
-    /// Hand `key` to the sheet, on fresh rows, and answer what it did.
+    /// Hand `key` to the sheet and answer what it did.
     fn handle_key(
         &mut self,
         key: KeyEvent,
@@ -825,7 +826,6 @@ pub(crate) trait SheetOwner {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        self.refresh(cfg, global_cfg);
         let event = self.sheet_mut().handle_key(key);
         self.answer(event, cfg, global_cfg, writer)
     }

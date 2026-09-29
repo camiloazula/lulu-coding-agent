@@ -237,7 +237,7 @@ fn an_mcp_servers_form_edits_a_field_in_place() {
         "{rows:#?}"
     );
     let (_, env) = find_row(&rows, "Env  ");
-    assert!(env.ends_with(" GITHUB_TOKEN=(set)"), "{rows:#?}");
+    assert!(env.ends_with(" GITHUB_TOKEN=••••••••"), "{rows:#?}");
     assert!(!rows.join("\n").contains("ghp-secret"));
     let (_, startup) = find_row(&rows, "Startup timeout");
     assert!(startup.ends_with(" 45 seconds"), "{rows:#?}");
@@ -290,6 +290,153 @@ fn deleting_a_server_asks_first() {
     press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Esc));
     let (_, rows, _) = inner(&sheet);
     find_row(&rows, "MCP server github");
+}
+
+/// `enter` on the question deletes the server: it leaves the global config,
+/// MCP reloads, and the sheet is back on the list, without it.
+#[test]
+fn confirming_the_question_deletes_the_server() {
+    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let mut cfg = Arc::new(model_cfg());
+    let mut global = Arc::clone(&cfg);
+    let mut sheet = mcp_with_server();
+    sheet.sheet_mut().set_focus("delete");
+    let enter = KeyEvent::from(KeyCode::Enter);
+    SheetOwner::handle_key(&mut sheet, enter, &mut cfg, &mut global, &writer);
+    let action = SheetOwner::handle_key(&mut sheet, enter, &mut cfg, &mut global, &writer);
+    assert!(
+        matches!(&action, PanelAction::McpReloadWithMessage(text)
+            if text == "Deleted MCP server `github`."),
+        "{action:?}"
+    );
+    let servers = global
+        .capabilities
+        .get("mcp")
+        .and_then(|entry| entry.configurations.get("servers"))
+        .and_then(serde_json::Value::as_object)
+        .expect("the servers");
+    assert!(!servers.contains_key("github"), "{servers:?}");
+    assert!(servers.contains_key("search"), "{servers:?}");
+    let ids: Vec<&str> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| row.id.as_str())
+        .collect();
+    assert!(!ids.contains(&"server:github"), "{ids:?}");
+    assert!(ids.contains(&"server:search"), "{ids:?}");
+    let (_, rows, _) = inner(&sheet);
+    let (_, title) = find_row(&rows, "MCP servers");
+    assert!(title.ends_with("esc close"), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains("github")), "{rows:#?}");
+}
+
+/// The model sheet on [`model_cfg`] in an app, its lists still loading.
+fn loading_app() -> crate::app::App {
+    let cfg = Arc::new(model_cfg());
+    let mut app = live_app();
+    app.settings.config = Arc::clone(&cfg);
+    app.settings.global_config = Arc::clone(&cfg);
+    app.panel = ActivePanel::Model(ModelSheet::loading(&cfg));
+    app
+}
+
+/// The `OpenAI` list comes in on `app`'s open model sheet, as a fetch lands it.
+fn models_arrive(app: &crate::app::App) {
+    let ActivePanel::Model(sheet) = &app.panel else {
+        panic!("the model sheet");
+    };
+    sheet.arrive(
+        agent::Provider::OpenAi,
+        &["nemotron-3.5-lightning", "qwen2.5-coder:14b"],
+    );
+}
+
+/// A model list that comes in after `/model` opens: the next frame draws
+/// it, the viewport grows for it, and a key acts on it, each on its own
+/// (no other one has read the rows first).
+#[test]
+fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
+    // Drawn: the frame reads the rows it draws.
+    let mut app = loading_app();
+    let before = app.panel.height();
+    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    assert!(
+        screen.iter().any(|row| row.contains("loading models…")),
+        "{screen:#?}"
+    );
+    models_arrive(&app);
+    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    for text in ["qwen2.5-coder:14b", "Model settings"] {
+        assert!(
+            screen.iter().any(|row| row.contains(text)),
+            "{text}: {screen:#?}"
+        );
+    }
+    assert!(!screen.iter().any(|row| row.contains("loading models…")));
+    assert!(app.panel.height() > before, "the sheet grew");
+
+    // Sized: the viewport the run loop sizes grows before any frame.
+    let mut app = loading_app();
+    let loading = live_area_height(&mut app, WIDTH);
+    models_arrive(&app);
+    let loaded = live_area_height(&mut app, WIDTH);
+    assert_eq!(
+        loaded - loading,
+        app.panel.height() - before,
+        "grew by the rows"
+    );
+    assert!(loaded > loading);
+
+    // Chosen: with no frame since, `↓` and `enter` reach the list that came
+    // in and use its second model.
+    let mut app = loading_app();
+    models_arrive(&app);
+    crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Down));
+    let action = crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    assert!(
+        matches!(&action, crate::events::keys::KeyAction::Panel(PanelAction::SwapModel(model))
+            if model.to_string() == "openai:qwen2.5-coder:14b"),
+        "{action:?}"
+    );
+}
+
+/// The model in use changes under an open sheet (another tab, `/model`
+/// typed elsewhere): the next frame and the next key follow it. Here it
+/// moves to Anthropic, so the `OpenAI` tab loses its `Model settings` link,
+/// and `enter` on the focused link uses the model it falls back to.
+#[test]
+fn the_model_sheet_follows_the_model_in_use_between_frames() {
+    let mut app = loading_app();
+    app.panel = ActivePanel::Model(model_sheet());
+    if let Some(sheet) = app.panel.sheet_mut() {
+        sheet.set_focus("settings");
+    }
+    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    assert!(screen.iter().any(|row| row.contains("Model settings")));
+    let mut moved = model_cfg();
+    moved.model = Some("anthropic:claude-sonnet-4-5".parse().expect("a model"));
+    let moved = Arc::new(moved);
+    app.settings.config = Arc::clone(&moved);
+    app.settings.global_config = moved;
+
+    // The key, with no frame since: the link is gone, so `enter` uses the
+    // first model instead of opening the settings of a model on another tab.
+    let action = crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    assert!(
+        matches!(&action, crate::events::keys::KeyAction::Panel(PanelAction::SwapModel(model))
+            if model.to_string() == "openai:nemotron-3.5-lightning"),
+        "{action:?}"
+    );
+    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    assert!(
+        !screen.iter().any(|row| row.contains("Model settings")),
+        "{screen:#?}"
+    );
+    assert!(
+        !screen.iter().any(|row| row.contains("in use")),
+        "{screen:#?}"
+    );
 }
 
 /// An app on a 24-row terminal whose live area is already crowded: a turn

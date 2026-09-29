@@ -554,14 +554,8 @@ fn live_area(app: &mut crate::app::App, width: u16) -> (Buffer, Option<ratatui::
 }
 
 /// The rows the run loop sizes the live area of `app` to at `width`.
-fn live_area_height(app: &crate::app::App, width: u16) -> u16 {
-    let active = crate::tui::active::active_lines(app, width as usize).len();
-    crate::tui::compute_chrome(
-        app,
-        crate::tui::input::visual_row_count(app, width),
-        u16::try_from(active).unwrap_or(u16::MAX),
-    )
-    .total
+fn live_area_height(app: &mut crate::app::App, width: u16) -> u16 {
+    crate::events::viewport::desired_chrome_height(app, width)
 }
 
 fn line_text(line: &ratatui::text::Line<'_>) -> String {
@@ -830,7 +824,7 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
         full.iter().any(|row| row.contains("shift+tab mode")),
         "{full:#?}"
     );
-    let height = live_area_height(&app, 80) - 1;
+    let height = live_area_height(&mut app, 80) - 1;
     let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
         rows.last()
