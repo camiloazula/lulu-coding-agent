@@ -226,14 +226,15 @@ impl Sheet {
         let shown = self.shown();
         let items = Self::items(shown.iter().copied());
         if items.is_empty() {
-            let words = if self.filter.as_deref().is_some_and(|text| !text.is_empty()) {
-                "nothing matches the filter"
+            let (words, colour) = if self.filter.as_deref().is_some_and(|text| !text.is_empty()) {
+                ("nothing matches the filter", t.hint)
             } else {
-                &self.empty
+                let (words, failed) = &self.empty;
+                (words.as_str(), if *failed { t.err } else { t.hint })
             };
             let line = Line::from(vec![
                 Span::raw(" ".repeat(LEAD)),
-                Span::styled(words.to_string(), Style::default().fg(t.hint)),
+                Span::styled(words.to_string(), Style::default().fg(colour)),
             ]);
             self.draw_line(frame, Rect::new(rect.x, rect.y, rect.width, 1), line);
             return;
@@ -309,8 +310,13 @@ impl Sheet {
         };
         let line = if let Some(text) = editing {
             let lead = crate::ui_text::line_width(&Line::from(left.clone()));
-            // One cell stays free for the cursor.
-            let room = width.saturating_sub(lead + 1);
+            // The unit follows the cursor's cell, which stays free.
+            let unit = if row.unit.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", row.unit)
+            };
+            let room = width.saturating_sub(lead + 1 + display_width(&unit));
             let shown = crate::ui_text::truncate_start_to_width(&text, room);
             let x = rect.x as usize + lead + display_width(&shown);
             left.push(Span::styled(
@@ -319,12 +325,21 @@ impl Sheet {
                     .fg(t.text)
                     .add_modifier(Modifier::UNDERLINED),
             ));
+            if !unit.is_empty() {
+                left.push(Span::styled(
+                    format!(" {unit}"),
+                    Style::default().fg(t.hint),
+                ));
+            }
             frame.set_cursor_position((
                 u16::try_from(x).unwrap_or(u16::MAX).min(rect.right() - 1),
                 rect.y,
             ));
             crate::ui_text::fit_line_to_width(Line::from(left), width)
         } else {
+            // The lead, the mark and the label stay whole; a long value
+            // loses its end to them.
+            let keep = crate::ui_text::line_width(&Line::from(left.clone()));
             if !row.description.is_empty() {
                 left.push(Span::styled(
                     row.description.clone(),
@@ -332,6 +347,13 @@ impl Sheet {
                 ));
             }
             let mut right = value_spans(&row.kind);
+            if let (RowKind::Value { value: Some(_), .. }, false) = (&row.kind, row.unit.is_empty())
+            {
+                right.push(Span::styled(
+                    format!(" {}", row.unit),
+                    Style::default().fg(t.hint),
+                ));
+            }
             if row.failed {
                 right = right
                     .into_iter()
@@ -341,7 +363,7 @@ impl Sheet {
             if !right.is_empty() {
                 right.push(Span::raw(" "));
             }
-            spread_fit(left, right, width)
+            spread_fit(left, right, keep, width)
         };
         let mut paragraph = Paragraph::new(line);
         if focused {
@@ -455,9 +477,19 @@ fn spread(
     Some(Line::from(spans))
 }
 
-/// Like [`spread`], but the left side gives up its end so the value on the
-/// right always shows.
-fn spread_fit(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -> Line<'static> {
+/// Like [`spread`], but the value on the right gives up its end so the first
+/// `keep` cells of the left stay whole, then the rest of the left gives up
+/// its end so the value shows. `right` ends with its padding space.
+fn spread_fit(
+    left: Vec<Span<'static>>,
+    mut right: Vec<Span<'static>>,
+    keep: usize,
+    width: usize,
+) -> Line<'static> {
+    let pad = right.pop();
+    let room = width.saturating_sub(keep + 1 + usize::from(pad.is_some()));
+    let mut right = crate::ui_text::fit_line_to_width(Line::from(right), room).spans;
+    right.extend(pad);
     let right_width = crate::ui_text::line_width(&Line::from(right.clone()));
     let left_room = width.saturating_sub(right_width + usize::from(!right.is_empty()));
     let left = crate::ui_text::fit_line_to_width(Line::from(left), left_room).spans;

@@ -36,7 +36,8 @@ pub(crate) struct BrowserSheet {
 impl BrowserSheet {
     pub(crate) fn new(browser: Arc<capability_browser::BrowserCapability>, cfg: &Config) -> Self {
         let running = browser.is_running();
-        let sheet = Sheet::new("Browser", Scope::Saved, rows(cfg, running)).with_note(note(running));
+        let sheet =
+            Sheet::new("Browser", Scope::Saved, rows(cfg, running)).with_note(note(running));
         Self { browser, sheet }
     }
 }
@@ -51,8 +52,9 @@ const fn note(running: bool) -> &'static str {
 }
 
 fn rows(cfg: &Config, running: bool) -> Vec<Row> {
-    let stored = |key: &str| Some(cfg.capability_config_str("browser", key, ""))
-        .filter(|value| !value.is_empty());
+    let stored = |key: &str| {
+        Some(cfg.capability_config_str("browser", key, "")).filter(|value| !value.is_empty())
+    };
     let headless = cfg.capability_config_str("browser", HEADLESS, "true") != "false";
     vec![
         Row::toggle(HEADLESS, LABELS[0], headless).describe("Chrome without a window"),

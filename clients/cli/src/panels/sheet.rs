@@ -90,6 +90,9 @@ pub(crate) struct Row {
     pub(crate) secret: bool,
     /// What the row stands for failed: its value is in `err`.
     pub(crate) failed: bool,
+    /// The unit after a value row's value (`seconds`), in `hint`; never
+    /// part of the field's text.
+    pub(crate) unit: String,
     /// What the question asks before the row is deleted or run; its label
     /// when empty.
     pub(crate) question: String,
@@ -106,6 +109,7 @@ impl Row {
             kind,
             secret: false,
             failed: false,
+            unit: String::new(),
             question: String::new(),
         }
     }
@@ -176,6 +180,12 @@ impl Row {
     /// Its value is a failure (an MCP server's error): drawn in `err`.
     pub(crate) fn failing(mut self) -> Self {
         self.failed = true;
+        self
+    }
+
+    /// The unit its value is in, shown after the value and after the field.
+    pub(crate) fn unit(mut self, unit: &str) -> Self {
+        self.unit = unit.to_string();
         self
     }
 
@@ -295,8 +305,9 @@ pub(crate) struct Sheet {
     focus: Option<String>,
     /// The detail line when the focused row has none.
     note: String,
-    /// What the list says when it has no rows at all.
-    empty: String,
+    /// What the list says when it has no rows at all, and whether that is a
+    /// failure (drawn in `err`).
+    empty: (String, bool),
     /// Offers `ctrl+e` ([`SheetEvent::Details`]) whatever row is focused.
     details: bool,
     /// Offers `ctrl+s` on choices (a session-scoped sheet).
@@ -392,6 +403,11 @@ pub(crate) const KEYS: &[Binding] = &[
     BACK,
 ];
 
+/// The one field editor's keys (§9.12), in every sheet.
+pub(crate) fn field_keymap() -> Keymap {
+    Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD]).with_typing(Typing::Field)
+}
+
 impl Sheet {
     /// A sheet with a filter, focused on its chosen option if it has one.
     pub(crate) fn new(title: &str, scope: Scope, rows: Vec<Row>) -> Self {
@@ -410,7 +426,7 @@ impl Sheet {
             rows,
             focus,
             note: String::new(),
-            empty: "nothing to show".to_string(),
+            empty: ("nothing to show".to_string(), false),
             details: false,
             saves_default: false,
             read_only: false,
@@ -459,9 +475,19 @@ impl Sheet {
     }
 
     /// What the list says while it has no rows (`nothing to show` until
-    /// set): that it is loading, or why it failed.
-    pub(crate) fn set_empty(&mut self, words: &str) {
-        self.empty = words.to_string();
+    /// set): that it is loading, or, `failed`, why it failed.
+    pub(crate) fn set_empty(&mut self, words: &str, failed: bool) {
+        self.empty = (words.to_string(), failed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn empty(&self) -> (&str, bool) {
+        (&self.empty.0, self.empty.1)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn title(&self) -> &str {
+        &self.title
     }
 
     /// Offer `ctrl+s save as default` on choices.
@@ -579,9 +605,7 @@ impl Sheet {
     /// keys while a value is edited; `enter` / `esc` while it asks.
     pub(crate) fn keymap(&self) -> Keymap {
         match &self.step {
-            Step::Editing { .. } => {
-                Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD]).with_typing(Typing::Field)
-            }
+            Step::Editing { .. } => field_keymap(),
             Step::Confirming { .. } => Keymap::sheet(vec![ASK, KEEP]),
             Step::List => {
                 let mut bindings = Vec::new();

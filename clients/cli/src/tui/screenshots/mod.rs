@@ -46,7 +46,7 @@ use crate::events::agent_events::handle_agent_event;
 use crate::events::keys::{handle_key, KeyAction};
 use crate::events::pending_reply::PendingReplyEvent;
 use crate::events::submit::handle_submit;
-use crate::panels::{ActivePanel, ModelPanel};
+use crate::panels::{ActivePanel, ModelSheet};
 use crate::runtime::{banner, terminal::Frame};
 use crate::scrollback;
 use crate::tui;
@@ -396,7 +396,7 @@ async fn record_tour() -> Vec<Shot> {
     // would have answered with, and step down to the active model.
     s.type_text("del");
     s.submit().await;
-    s.app.panel = ActivePanel::Model(ModelPanel::with_loaded_models(
+    s.app.panel = ActivePanel::Model(ModelSheet::with_loaded_models(
         &s.app.settings.config,
         &[
             (

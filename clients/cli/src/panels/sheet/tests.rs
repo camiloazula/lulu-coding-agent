@@ -346,6 +346,31 @@ fn arrows_switch_tabs_and_stop_at_the_ends() {
     assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
 }
 
+/// Tabs that are providers say so, and `ctrl+e` edits the provider from any
+/// row, or with no row at all (a provider that lists nothing).
+#[test]
+fn provider_tabs_and_ctrl_e() {
+    let mut sheet = every_kind()
+        .with_tabs(&["Anthropic", "OpenAI"], 0)
+        .tabs_are_providers()
+        .editing_provider();
+    let keymap = sheet.keymap();
+    assert_eq!(keymap.binding(Action::Section), None);
+    assert_eq!(
+        keymap.binding(Action::Provider).map(Binding::label),
+        Some("←→".to_string())
+    );
+    assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::Tab(1));
+    assert_eq!(ctrl(&mut sheet, 'e'), SheetEvent::Details);
+    sheet.set_rows(Vec::new());
+    assert_eq!(ctrl(&mut sheet, 'e'), SheetEvent::Details);
+    assert_eq!(
+        ctrl(&mut every_kind(), 'e'),
+        SheetEvent::None,
+        "offered only"
+    );
+}
+
 #[test]
 fn new_rows_keep_the_focus_on_its_row() {
     let mut sheet = every_kind();

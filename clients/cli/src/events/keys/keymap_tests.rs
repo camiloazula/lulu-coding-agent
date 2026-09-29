@@ -12,9 +12,9 @@ use crate::file_picker::FileEntry;
 use crate::keymap::test_keys::{press as key_event, universe};
 use crate::keymap::Binding;
 use crate::panels::{
-    BrowserPanel, CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, McpPanel,
-    ModelPanel, PermissionsSheet, ProfileSheet, SessionsSheet, SkillsSheet, StatusSheet,
-    TelemetryPanel,
+    BrowserSheet, CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, McpSheet,
+    ModelSheet, PermissionsSheet, ProfileSheet, SessionsSheet, SkillsSheet, StatusSheet,
+    TelemetrySheet,
 };
 
 fn test_app() -> App {
@@ -144,12 +144,12 @@ fn esc_leaves_a_sub_screen_one_level_at_a_time() {
 #[test]
 fn esc_walks_the_ladder_in_order() {
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
     // Down to the endpoint row, and edit it.
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.panel.keymap(), Keymap::field());
+    assert_eq!(app.panel.keymap(), crate::panels::sheet::field_keymap());
     app.composer.input_buf = "/he".to_string();
     app.composer.cursor_pos = 3;
     ask(&mut app);
@@ -159,7 +159,7 @@ fn esc_walks_the_ladder_in_order() {
     assert_eq!(escape_step(&app), Escape::Sheet);
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
-    assert_ne!(app.panel.keymap(), Keymap::field());
+    assert_ne!(app.panel.keymap(), crate::panels::sheet::field_keymap());
 
     // 2. Close the sheet...
     assert_eq!(escape_step(&app), Escape::Sheet);
@@ -300,7 +300,7 @@ fn ctrl_c_stops_a_turn_and_quits_only_from_an_idle_empty_input() {
 #[test]
 fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
     app.start_stream();
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
     assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
@@ -309,9 +309,9 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.panel.keymap(), Keymap::field());
+    assert_eq!(app.panel.keymap(), crate::panels::sheet::field_keymap());
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
-    assert_eq!(app.panel.keymap(), Keymap::field());
+    assert_eq!(app.panel.keymap(), crate::panels::sheet::field_keymap());
 
     let mut app = test_app();
     app.start_stream();
@@ -321,7 +321,7 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
 
     // A question over a sheet: the turn stops, the sheet stays.
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
     app.start_stream();
     ask(&mut app);
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
@@ -339,7 +339,7 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
 
     // Idle with an empty input, a sheet open: two presses quit, as anywhere.
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetryPanel::new());
+    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
     assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
@@ -394,14 +394,46 @@ fn after_ctrl_d(mut app: App) -> App {
     app
 }
 
-fn model_panel() -> ActivePanel {
-    ActivePanel::Model(ModelPanel::with_loaded_models(
-        &agent::Config::default(),
+/// The model sheet with `openai:gpt-a` in use, after `keys`.
+fn model_app(keys: &[KeyEvent]) -> App {
+    let mut app = test_app();
+    let cfg = Arc::new(agent::Config {
+        model: Some("openai:gpt-a".parse().unwrap()),
+        ..agent::Config::default()
+    });
+    app.settings.config = Arc::clone(&cfg);
+    app.settings.global_config = cfg;
+    app.panel = ActivePanel::Model(ModelSheet::with_loaded_models(
+        &app.settings.config,
         &[
-            (agent::Provider::OpenAi, vec!["gpt-a".to_string()]),
+            (
+                agent::Provider::OpenAi,
+                vec!["gpt-a".to_string(), "gpt-b".to_string()],
+            ),
             (agent::Provider::Anthropic, vec!["claude-a".to_string()]),
         ],
-    ))
+    ));
+    for key in keys {
+        handle_key(&mut app, *key);
+    }
+    app
+}
+
+/// The MCP sheet after adding a stdio server (its form opens), then
+/// `keys`, then the focus on `focus` when given.
+fn mcp_app(keys: &[KeyCode], focus: Option<&str>) -> App {
+    let mut app = test_app();
+    let mut sheet = McpSheet::new(capability_mcp::register(), &app.settings.global_config);
+    crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("add-stdio");
+    app.panel = ActivePanel::Mcp(sheet);
+    press(&mut app, KeyCode::Enter);
+    for code in keys {
+        press(&mut app, *code);
+    }
+    if let (ActivePanel::Mcp(sheet), Some(focus)) = (&mut app.panel, focus) {
+        crate::panels::sheet::SheetOwner::sheet_mut(sheet).set_focus(focus);
+    }
+    app
 }
 
 /// Every context the TUI has today, in the states that change its keys.
@@ -566,38 +598,58 @@ fn states() -> Vec<Setup> {
             with_panel(ActivePanel::Keys(two_commands()), &keys)
         }),
         ("sheet: browser", || {
-            let panel = BrowserPanel::new(capability_browser::register());
+            let panel =
+                BrowserSheet::new(capability_browser::register(), &agent::Config::default());
             with_panel(ActivePanel::Browser(panel), &[KeyCode::Down])
         }),
         ("sheet: browser, editing", || {
-            let panel = BrowserPanel::new(capability_browser::register());
+            let panel =
+                BrowserSheet::new(capability_browser::register(), &agent::Config::default());
             with_panel(
                 ActivePanel::Browser(panel),
-                &[KeyCode::Down, KeyCode::Enter],
+                &[KeyCode::Down, KeyCode::Enter, KeyCode::Char('9')],
             )
         }),
         ("sheet: telemetry", || {
             with_panel(
-                ActivePanel::Telemetry(TelemetryPanel::new()),
+                ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default())),
                 &[KeyCode::Down, KeyCode::Down],
             )
         }),
-        ("sheet: mcp list", || {
-            let panel = McpPanel::new(capability_mcp::register());
-            with_panel(ActivePanel::Mcp(panel), &[KeyCode::Char('a'), KeyCode::Esc])
+        ("sheet: mcp list", || mcp_app(&[KeyCode::Esc], None)),
+        ("sheet: mcp list, a server", || {
+            mcp_app(&[KeyCode::Esc], Some("server:stdio"))
         }),
-        ("sheet: mcp server", || {
-            let panel = McpPanel::new(capability_mcp::register());
-            with_panel(ActivePanel::Mcp(panel), &[KeyCode::Char('a'), KeyCode::End])
+        ("sheet: mcp server", || mcp_app(&[], None)),
+        ("sheet: mcp server, trust", || mcp_app(&[], Some("trusted"))),
+        ("sheet: mcp server, transport", || {
+            mcp_app(&[], Some("http"))
         }),
-        ("sheet: model", || {
-            with_panel(model_panel(), &[KeyCode::End])
+        ("sheet: mcp server, delete", || mcp_app(&[], Some("delete"))),
+        ("sheet: mcp server, deleting", || {
+            let mut app = mcp_app(&[], Some("delete"));
+            press(&mut app, KeyCode::Enter);
+            app
         }),
+        ("sheet: mcp server, editing", || {
+            mcp_app(&[KeyCode::Enter, KeyCode::Char('x')], None)
+        }),
+        ("sheet: model", || model_app(&[])),
+        ("sheet: model, settings link", || {
+            model_app(&[key_event(Key::DOWN), key_event(Key::DOWN)])
+        }),
+        ("sheet: model, provider", || model_app(&[ctrl('e')])),
+        ("sheet: model, provider strict tools", || {
+            model_app(&[ctrl('e'), key_event(Key::DOWN), key_event(Key::DOWN)])
+        }),
+        // The base URL: with no API key, saving it starts no fetch.
         ("sheet: model, editing a field", || {
-            with_panel(model_panel(), &[KeyCode::Enter])
+            let keys = [Key::DOWN, Key::ENTER, Key::char('k')].map(key_event);
+            model_app(&[&[ctrl('e')][..], &keys].concat())
         }),
         ("sheet: model settings", || {
-            with_panel(model_panel(), &[KeyCode::End, KeyCode::Enter])
+            let down = key_event(Key::DOWN);
+            model_app(&[down, down, key_event(Key::ENTER)])
         }),
     ]
 }

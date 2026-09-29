@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::panels::sheet::RowKind;
-use crate::panels::PanelChrome;
+use crate::panels::sheet::SheetOwner;
 
 struct SlotCap(&'static str);
 
@@ -426,7 +426,7 @@ fn typed_setting_normalizes_positive_integers_or_resets() {
 fn paste_appends_into_active_field_without_saving() {
     let mut cfg = Arc::new(Config::default());
     let mut sheet = CapabilitiesSheet::opened_on(&cfg, registry(), "web-search-exa");
-    sheet.paste("pasted-exa-key");
+    sheet.sheet_mut().paste("pasted-exa-key");
     assert_eq!(
         cfg.capability_config_value("web-search-exa", "api_key"),
         None
@@ -442,8 +442,8 @@ fn paste_appends_into_active_field_without_saving() {
 
     let mut sheet = CapabilitiesSheet::opened_on(&cfg, registry(), "web-search-exa");
     drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
-    sheet.paste("exa-");
-    sheet.paste("key\n");
+    sheet.sheet_mut().paste("exa-");
+    sheet.sheet_mut().paste("key\n");
     assert!(sheet
         .sheet()
         .keymap()

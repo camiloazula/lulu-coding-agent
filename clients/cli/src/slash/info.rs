@@ -21,12 +21,13 @@ pub(crate) fn logger(app: &mut App) {
 }
 
 pub(crate) fn telemetry(app: &mut App) {
-    app.panel = ActivePanel::Telemetry(panels::TelemetryPanel::new());
+    app.panel = ActivePanel::Telemetry(panels::TelemetrySheet::new(&app.settings.config));
 }
 
 pub(crate) fn browser(app: &mut App) {
-    app.panel = ActivePanel::Browser(panels::BrowserPanel::new(
+    app.panel = ActivePanel::Browser(panels::BrowserSheet::new(
         app.settings.capabilities.browser.clone(),
+        &app.settings.config,
     ));
 }
 

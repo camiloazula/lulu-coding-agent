@@ -23,8 +23,8 @@ mod config_edit;
 use config_edit::{
     apply_mcp_config_change, array_to_text, default_server, enable_mcp, map_to_text,
     materialize_transport_defaults, parse_map_preserving_redacted, parse_timeout,
-    sanitize_server_id, server_bool_from_object, server_ids, server_map_value, server_object,
-    server_str_value, server_transport, server_u64_from_object, unique_server_id,
+    sanitize_server_id, server_bool, server_bool_from_object, server_ids, server_map_value,
+    server_object, server_str_value, server_transport, server_u64_from_object, unique_server_id,
     with_server_mut, with_servers_mut,
 };
 
@@ -77,8 +77,9 @@ pub(crate) struct McpSheet {
 impl McpSheet {
     /// `global_cfg` is where the servers live: MCP is configured globally.
     pub(crate) fn new(mcp: Arc<capability_mcp::McpCapability>, global_cfg: &Config) -> Self {
-        let list = Sheet::new("MCP servers", Scope::Saved, list_rows(&mcp, global_cfg))
-            .with_note("Each change is saved and reloads MCP; untrusted tools ask before they run.");
+        let list = Sheet::new("MCP servers", Scope::Saved, list_rows(&mcp, global_cfg)).with_note(
+            "Each change is saved and reloads MCP; untrusted tools ask before they run.",
+        );
         Self {
             mcp,
             list,
@@ -190,8 +191,7 @@ impl McpSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let next = !server_object(global_cfg, id)
-            .is_some_and(|server| server_bool_from_object(server, TRUSTED, false));
+        let next = !server_bool(global_cfg, id, TRUSTED, false);
         apply_mcp_config_change(cfg, global_cfg, writer, |config| {
             with_server_mut(config, id, |server| {
                 server.insert(TRUSTED.to_string(), Value::Bool(next));
@@ -312,17 +312,19 @@ fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Ro
         .into_iter()
         .map(|id| {
             let status = statuses.iter().find(|server| server.id == id);
-            let transport = status.map_or_else(|| server_transport(global_cfg, &id), |s| s.transport);
+            let transport =
+                status.map_or_else(|| server_transport(global_cfg, &id), |s| s.transport);
             let trusted = status.map_or_else(
-                || {
-                    server_object(global_cfg, &id)
-                        .is_some_and(|server| server_bool_from_object(server, TRUSTED, false))
-                },
+                || server_bool(global_cfg, &id, TRUSTED, false),
                 |server| server.trusted,
             );
             let trust = if trusted { "trusted" } else { "untrusted" };
             let (state, detail, failed) = match status {
-                None => ("not loaded", "Not loaded yet: reload MCP to start it.".to_string(), false),
+                None => (
+                    "not loaded",
+                    "Not loaded yet: reload MCP to start it.".to_string(),
+                    false,
+                ),
                 Some(server) if server.status.starts_with("error:") => {
                     ("error", server.status.clone(), true)
                 }
@@ -347,7 +349,8 @@ fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Ro
         })
         .collect();
     rows.extend([
-        Row::action(ADD_STDIO, "Add stdio server", false).detail("A server Lulu starts as a local program"),
+        Row::action(ADD_STDIO, "Add stdio server", false)
+            .detail("A server Lulu starts as a local program"),
         Row::action(ADD_HTTP, "Add HTTP server", false).detail("A server Lulu reaches at a URL"),
         Row::action(RELOAD, "Reload MCP config", false),
         Row::action(DISCONNECT, "Disconnect all MCP", false)
@@ -368,7 +371,11 @@ fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
     };
     let (primary, secondary, map, map_from) = if http {
         (
-            value(PRIMARY, "URL", server_str_value(server, "url", "").to_string()),
+            value(
+                PRIMARY,
+                "URL",
+                server_str_value(server, "url", "").to_string(),
+            ),
             value(
                 SECONDARY,
                 "Bearer token env",
@@ -377,12 +384,20 @@ fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
             .detail("The environment variable that holds the bearer token."),
             value(MAP, "Headers", map_to_text(server.get("headers")))
                 .detail("NAME=value, comma-separated; a secret shows as (set)."),
-            value(MAP_FROM, "Headers from", map_to_text(server.get("headers_from")))
-                .detail("NAME=VARIABLE, comma-separated: headers read from the environment."),
+            value(
+                MAP_FROM,
+                "Headers from",
+                map_to_text(server.get("headers_from")),
+            )
+            .detail("NAME=VARIABLE, comma-separated: headers read from the environment."),
         )
     } else {
         (
-            value(PRIMARY, "Command", server_str_value(server, "command", "").to_string()),
+            value(
+                PRIMARY,
+                "Command",
+                server_str_value(server, "command", "").to_string(),
+            ),
             value(SECONDARY, "Args", array_to_text(server.get("args")))
                 .detail("Arguments, separated by spaces."),
             value(MAP, "Env", map_to_text(server.get("env")))
@@ -399,9 +414,9 @@ fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
             id,
             label,
             stored.as_deref(),
-            Unset::Default(Some(&default.to_string())),
+            Unset::Default(Some(&format!("{default} seconds"))),
         )
-        .describe("seconds")
+        .unit("seconds")
     };
     vec![
         Row::value(NAME, "Name", Some(id), Unset::NotSet),
@@ -414,9 +429,12 @@ fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
         Row::toggle(TRUSTED, "Trusted", server_bool_from_object(server, TRUSTED, false))
             .detail("A trusted server's tools run without asking."),
         seconds(STARTUP, "Startup timeout", "startup_timeout_secs", STARTUP_DEFAULT)
-            .detail("Seconds to wait for the server to start."),
-        seconds(TOOL_TIMEOUT, "Tool timeout", "tool_timeout_secs", TOOL_DEFAULT)
-            .detail("Seconds to wait for one tool call."),
+            .detail(&format!(
+                "Seconds to wait for the server to start. Leave it empty to use the default, {STARTUP_DEFAULT}."
+            )),
+        seconds(TOOL_TIMEOUT, "Tool timeout", "tool_timeout_secs", TOOL_DEFAULT).detail(&format!(
+            "Seconds to wait for one tool call. Leave it empty to use the default, {TOOL_DEFAULT}."
+        )),
         Row::action(DELETE, "Delete this server", true).asking(&format!("Delete MCP server {id}")),
     ]
 }

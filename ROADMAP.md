@@ -396,7 +396,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   on the input's keys and `enter` runs a command. The detail view's keys
   join with PR 15, the four form panels' own keys with PR 8.
 
-- [ ] **PR 8. Form panels on the sheet.** (L) SPEC §9.12.
+- [x] **PR 8. Form panels on the sheet.** (L) SPEC §9.12.
   - Model, with provider tabs, a provider edit sub-screen (`ctrl+e`) and
     the model settings form.
   - MCP: the server list, the editor, and a delete confirmation.
@@ -408,6 +408,28 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - No panel keeps its own edit buffer or scroller.
   - The cursor lands on the edited field at every scroll offset (a test).
   - Every form scrolls on a 24-row terminal.
+
+  *As built:* `ActivePanel` holds `SheetOwner`s only: `PanelChrome`,
+  `panels/chrome/`, the five edit buffers, `render_table_list`,
+  `navigation.rs` and `Keymap::field` went (the field's row gains `ctrl+u`);
+  `scroll_offset` is the one scroller (the palette's until PR 10). A test
+  fails if panel code outside the sheet reads a key, types, scrolls or sets
+  the cursor. Owners gained `refresh`, called before sizing, drawing and
+  each key, so rows follow a model list, an MCP server or Chrome. The
+  cursor is drawn with its row, so it follows the scroll; a test edits every
+  field of every form on a crowded 24-row terminal. Model: provider tabs
+  (`←→ provider`), models as a choose-one list (`enter use`), `ctrl+e` the
+  provider (key masked and typed fresh, base URL, `Strict tool calls` for
+  OpenAI), and a `Model settings` link to the model in use's settings
+  (`space` use and `enter` settings on any model went). Its scope is
+  `saved to …`, not the mockup's session scope and `ctrl+s`: choosing a
+  model saves it (per-session models are out of this roadmap); the
+  mockup's `ctx` column and third endpoint tab have no data. A failed list
+  says why in `err`. MCP: servers are links, then add, reload and
+  disconnect as actions (bare `a` `h` `r` `d` went); a server's form keeps
+  today's fields, not the mockup's per-variable rows and `Enabled`.
+  Browser's run state is its detail line. Value rows gained a `unit`
+  (`45 seconds`), and a long value loses its end to the label.
 
 - [ ] **PR 9. `/settings` and the command names.** (M) SPEC §10.
   - `/settings` with the tabs Model · Permissions · Effort · Profile ·

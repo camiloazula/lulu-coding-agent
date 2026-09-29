@@ -1,0 +1,376 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::*;
+use crate::panels::sheet::RowKind;
+
+fn sheet(cfg: &Config) -> ModelSheet {
+    ModelSheet::with_loaded_models(
+        cfg,
+        &[
+            (Provider::Anthropic, vec!["claude-test".to_string()]),
+            (
+                Provider::OpenAi,
+                vec!["gpt-a".to_string(), "gpt-test".to_string()],
+            ),
+        ],
+    )
+}
+
+fn in_use(model: &str) -> Config {
+    Config {
+        model: Some(model.parse().unwrap()),
+        ..Config::default()
+    }
+}
+
+/// Press `code` (with `modifiers`) on the sheet, as `ActivePanel` hands keys
+/// over.
+fn press_with(
+    sheet: &mut ModelSheet,
+    code: KeyCode,
+    modifiers: KeyModifiers,
+    cfg: &mut Arc<Config>,
+    global: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> PanelAction {
+    SheetOwner::handle_key(sheet, KeyEvent::new(code, modifiers), cfg, global, writer)
+}
+
+fn press(
+    sheet: &mut ModelSheet,
+    code: KeyCode,
+    cfg: &mut Arc<Config>,
+    global: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> PanelAction {
+    press_with(sheet, code, KeyModifiers::NONE, cfg, global, writer)
+}
+
+fn type_text(
+    sheet: &mut ModelSheet,
+    text: &str,
+    cfg: &mut Arc<Config>,
+    global: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) {
+    for ch in text.chars() {
+        press(sheet, KeyCode::Char(ch), cfg, global, writer);
+    }
+}
+
+fn ids(sheet: &ModelSheet) -> Vec<String> {
+    sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| row.id.clone())
+        .collect()
+}
+
+fn focused(sheet: &ModelSheet) -> String {
+    sheet.sheet().focused().map(|row| row.id.clone()).unwrap()
+}
+
+/// Each tab lists only its provider's models, the one in use chosen and
+/// focused, then the link to its settings; the detail line sums up the
+/// provider `ctrl+e` edits.
+#[test]
+fn each_tab_lists_its_models_with_the_one_in_use_chosen() {
+    let cfg = in_use("openai:gpt-test");
+    let mut sheet = sheet(&cfg);
+    assert_eq!(
+        sheet.provider(),
+        Provider::OpenAi,
+        "opens on the provider in use"
+    );
+    assert_eq!(ids(&sheet), ["model:gpt-a", "model:gpt-test", SETTINGS]);
+    assert_eq!(focused(&sheet), "model:gpt-test");
+    let rows = sheet.sheet().rows();
+    assert_eq!(rows[0].kind, RowKind::Choice { chosen: false });
+    assert_eq!(rows[1].kind, RowKind::Choice { chosen: true });
+    assert_eq!(rows[1].description, "in use");
+    assert_eq!(
+        rows[2].kind,
+        RowKind::Link {
+            value: "gpt-test".to_string()
+        }
+    );
+    assert_eq!(
+        provider_note(Provider::OpenAi, &cfg),
+        "Provider  base URL default · no API key · strict tool calls"
+    );
+
+    // The other provider: its models only, none in use, no settings link.
+    sheet.tab = 0;
+    sheet.show_tab(&cfg);
+    assert_eq!(ids(&sheet), ["model:claude-test"]);
+    assert_eq!(
+        provider_note(Provider::Anthropic, &cfg),
+        "Provider  base URL default · no API key"
+    );
+}
+
+/// `←` `→` switch provider without changing the model in use.
+#[test]
+fn arrows_switch_provider_and_keep_the_model() {
+    let mut cfg = Arc::new(in_use("anthropic:claude-test"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    assert_eq!(sheet.provider(), Provider::Anthropic);
+
+    let action = press(&mut sheet, KeyCode::Right, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::None));
+    assert_eq!(sheet.provider(), Provider::OpenAi);
+    assert_eq!(focused(&sheet), "model:gpt-a", "none in use: the first");
+    press(&mut sheet, KeyCode::Right, &mut cfg, &mut global, &writer);
+    assert_eq!(sheet.provider(), Provider::OpenAi, "no tab past the last");
+    press(&mut sheet, KeyCode::Left, &mut cfg, &mut global, &writer);
+    assert_eq!(sheet.provider(), Provider::Anthropic);
+    assert_eq!(focused(&sheet), "model:claude-test");
+    assert_eq!(cfg.model, Some("anthropic:claude-test".parse().unwrap()));
+}
+
+/// `enter` on a model makes it the one in use; the sheet stays open.
+#[test]
+fn enter_uses_the_focused_model() {
+    let mut cfg = Arc::new(in_use("openai:gpt-test"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(
+        action,
+        PanelAction::SwapModel(model) if model.to_string() == "openai:gpt-a"
+    ));
+    assert!(sheet.sub.is_none());
+    // Letters filter the list; they never use a model.
+    type_text(&mut sheet, "test", &mut cfg, &mut global, &writer);
+    assert_eq!(focused(&sheet), "model:gpt-test");
+}
+
+/// `ctrl+e` opens the provider's details: the key is typed masked and saved
+/// with `enter` (an empty one keeps the saved key); `esc` cancels an edit,
+/// then goes back to the list, then closes. Saving restarts that provider's
+/// model fetch, a spawned task: the base URL is a closed local port, so the
+/// test stays offline.
+#[tokio::test]
+async fn ctrl_e_edits_the_providers_key_and_base_url() {
+    let mut offline = in_use("anthropic:claude-test");
+    offline
+        .providers
+        .entry(Provider::Anthropic)
+        .or_default()
+        .base_url = Some("http://127.0.0.1:9".to_string());
+    let mut cfg = Arc::new(offline);
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+
+    press_with(
+        &mut sheet,
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL,
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    assert!(matches!(sheet.sub, Some(Sub::Provider(_))));
+    assert_eq!(
+        ids(&sheet),
+        [API_KEY, BASE_URL],
+        "no strict tools for Anthropic"
+    );
+    assert_eq!(focused(&sheet), API_KEY);
+
+    // An empty key saves nothing.
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::None));
+    assert!(cfg.api_key(Provider::Anthropic).is_none());
+
+    press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    type_text(&mut sheet, "sk-1", &mut cfg, &mut global, &writer);
+    assert!(
+        !format!("{:?}", sheet.sheet()).contains("sk-1"),
+        "the key never reaches Debug"
+    );
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    assert!(cfg.api_key(Provider::Anthropic).is_some());
+    assert!(global.api_key(Provider::Anthropic).is_some());
+    assert_eq!(
+        sheet.sheet().rows()[0].kind,
+        RowKind::Value {
+            value: None,
+            unset: Unset::Secret.render()
+        },
+        "a saved key shows only that it is set"
+    );
+
+    // The base URL starts from the saved value; empty clears the override.
+    sheet.sheet_mut().set_focus(BASE_URL);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    press_with(
+        &mut sheet,
+        KeyCode::Char('u'),
+        KeyModifiers::CONTROL,
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    assert!(cfg.provider_base_url(Provider::Anthropic).is_none());
+
+    sheet.sheet_mut().set_focus(BASE_URL);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    sheet.sheet_mut().paste("http://127.0.0.1:9\n");
+    press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
+    assert!(
+        cfg.provider_base_url(Provider::Anthropic).is_none(),
+        "esc cancels the edit"
+    );
+    assert!(matches!(sheet.sub, Some(Sub::Provider(_))));
+    press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
+    assert!(sheet.sub.is_none(), "esc goes back to the list");
+    let action = press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::Close));
+}
+
+/// On the `OpenAI` tab the provider has a strict tool calls switch; space
+/// saves the other value explicitly.
+#[test]
+fn space_switches_strict_tool_calls_for_openai() {
+    let mut cfg = Arc::new(in_use("openai:gpt-test"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    press_with(
+        &mut sheet,
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL,
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    assert_eq!(ids(&sheet), [API_KEY, BASE_URL, STRICT_TOOLS]);
+    assert_eq!(sheet.sheet().title(), "OpenAI provider");
+    sheet.sheet_mut().set_focus(STRICT_TOOLS);
+    assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: true });
+    let action = press(
+        &mut sheet,
+        KeyCode::Char(' '),
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    assert_eq!(cfg.constrain_tools(Provider::OpenAi), Some(false));
+    assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: false });
+}
+
+/// The settings link opens the sampling settings of the model in use; a
+/// saved field is written under that model and the next row is focused.
+#[test]
+fn the_settings_link_edits_the_model_in_use() {
+    let mut cfg = Arc::new(in_use("openai:gpt-test"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    sheet.sheet_mut().set_focus(SETTINGS);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(&sheet.sub, Some(Sub::Settings(model, _)) if model.id == "gpt-test"));
+    assert_eq!(sheet.sheet().title(), "gpt-test settings");
+    sheet.sheet_mut().set_focus("Max tokens");
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    type_text(&mut sheet, "2048", &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    let model: ModelRef = "openai:gpt-test".parse().unwrap();
+    assert_eq!(cfg.model_settings(&model).max_tokens, Some(2048));
+    assert_eq!(focused(&sheet), "Top p", "enter saves and moves on");
+    assert!(matches!(
+        &sheet.sheet().rows()[2].kind,
+        RowKind::Value { value: Some(value), .. } if value == "2048"
+    ));
+}
+
+/// While a list loads or after it failed, the list says so (a failure in
+/// `err`); a key that is missing never starts a fetch.
+#[test]
+fn a_list_that_is_loading_or_failed_says_so() {
+    let cfg = in_use("openai:gpt-test");
+    let mut sheet = sheet(&cfg);
+    *sheet.providers[1].state.lock().unwrap() = ModelListState::Loading;
+    sheet.refresh(&cfg, &cfg);
+    assert!(
+        ids(&sheet).is_empty(),
+        "no settings link while nothing is listed"
+    );
+    assert_eq!(sheet.sheet().empty(), ("loading models…", false));
+
+    *sheet.providers[1].state.lock().unwrap() = ModelListState::Error("down".to_string());
+    sheet.refresh(&cfg, &cfg);
+    assert_eq!(sheet.sheet().empty(), ("down", true));
+
+    let state = Arc::new(Mutex::new(ModelListState::Loading));
+    assert!(spawn_models_fetch(Arc::clone(&state), Provider::OpenAi, &cfg).is_none());
+    assert!(matches!(
+        &*state.lock().unwrap(),
+        ModelListState::Error(message) if message == "No API key: ctrl+e to add one."
+    ));
+}
+
+/// The sheet is interactive, so a stalled endpoint must become a visible
+/// error rather than an indefinite "loading models…". Before the deadline
+/// existed there was none at all — and for a localhost `base_url`
+/// `list_models` also probes several native metadata paths in series through
+/// the retry wrapper, so the row could sit loading for minutes.
+#[tokio::test]
+async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row() {
+    // A listener that accepts and never replies. Inlined rather than shared:
+    // the providers crate's equivalent helper is `#[cfg(test)]`, so it does
+    // not cross the crate boundary.
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind stalling listener");
+    let addr = listener.local_addr().expect("listener addr");
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            held.push(socket);
+        }
+    });
+
+    let mut cfg = Config::default();
+    {
+        let entry = cfg.providers.entry(Provider::OpenAi).or_default();
+        entry.api_key = Some("k".into());
+        entry.base_url = Some(format!("http://{addr}"));
+    }
+
+    let state = Arc::new(Mutex::new(ModelListState::Loading));
+    let handle = spawn_models_fetch_within(
+        Arc::clone(&state),
+        Provider::OpenAi,
+        &cfg,
+        std::time::Duration::from_millis(120),
+    )
+    .expect("an api key is configured, so the fetch starts");
+    handle.await.expect("fetch task completes");
+
+    let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+    match &*guard {
+        ModelListState::Error(message) => {
+            assert!(message.contains("timed out"), "{message}");
+            assert!(
+                message.contains("reachable"),
+                "the message must name the unreachable endpoint: {message}"
+            );
+        }
+        other => panic!("expected a timeout error, got {other:?}"),
+    }
+}

@@ -120,6 +120,17 @@ impl ActivePanel {
         }
     }
 
+    /// The open sheet, as it shows now.
+    #[cfg(test)]
+    pub(crate) fn sheet(&self) -> Option<&super::sheet::Sheet> {
+        self.owner().map(SheetOwner::sheet)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sheet_mut(&mut self) -> Option<&mut super::sheet::Sheet> {
+        self.owner_mut().map(SheetOwner::sheet_mut)
+    }
+
     /// Read again what the open sheet's rows show (see
     /// [`SheetOwner::refresh`]); the run loop calls it before every frame.
     pub(crate) fn refresh(&mut self, cfg: &Config, global_cfg: &Config) {

@@ -1,33 +1,4 @@
 use super::*;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::Rect;
-
-#[test]
-fn split_panel_preserves_the_horizontal_panel_bounds() {
-    let area = Rect::new(5, 7, 40, 12);
-    let (body, footer) = split_panel(area);
-
-    assert_eq!(body.x, area.x);
-    assert_eq!(footer.x, area.x);
-    assert_eq!(body.width, area.width);
-    assert_eq!(footer.width, area.width);
-    assert_eq!(body.right(), area.right());
-    assert_eq!(footer.right(), area.right());
-}
-
-#[test]
-fn non_selectable_content_is_inset_without_moving_selection_rows() {
-    let selection_area = Rect::new(5, 7, 40, 12);
-    let content_area = inset_panel_content(selection_area);
-
-    assert_eq!(selection_area.x, 5, "arrow rows stay at the panel edge");
-    assert_eq!(content_area.x, selection_area.x + PANEL_CONTENT_GUTTER);
-    assert_eq!(
-        content_area.width,
-        selection_area.width - PANEL_CONTENT_GUTTER
-    );
-    assert_eq!(content_area.right(), selection_area.right());
-}
 
 #[test]
 fn paste_into_buffer_appends_and_strips_control_chars() {
@@ -41,78 +12,6 @@ fn paste_into_buffer_appends_and_strips_control_chars() {
     let mut u = String::new();
     paste_into_buffer(&mut u, "café\r\n");
     assert_eq!(u, "café");
-}
-
-#[test]
-fn edit_field_view_keeps_wide_text_tail_and_reserves_cursor_cell() {
-    let row_width = 20;
-    let label_width = 10;
-    let visible = edit_field_view("prefix-你好XYZ", row_width, label_width);
-
-    assert!(visible.starts_with('…'));
-    assert!(visible.ends_with("好XYZ"));
-    let available = row_width - usize::from(EDIT_PREFIX_W) - label_width - 1;
-    assert!(crate::ui_text::display_width(&visible) <= available);
-}
-
-// A 5-row list whose rows 0 and 3 are non-selectable headers, so the
-// selectable rows are {1, 2, 4} — the same shape as a capabilities panel
-// with two `[slot]`/`[open]` sections.
-fn selectable(i: usize) -> bool {
-    matches!(i, 1 | 2 | 4)
-}
-
-fn nav(code: KeyCode, idx: usize) -> usize {
-    let mut idx = idx;
-    let key = KeyEvent::new(code, KeyModifiers::NONE);
-    assert!(handle_arrow_navigation_skip(key, &mut idx, 5, selectable));
-    idx
-}
-
-#[test]
-fn up_at_top_boundary_stays_on_first_selectable() {
-    // The reported bug: Up from the first selectable row must NOT fall
-    // onto header row 0 (where the cursor would vanish) — it stays put.
-    assert_eq!(nav(KeyCode::Up, 1), 1);
-}
-
-#[test]
-fn down_at_bottom_boundary_stays_on_last_selectable() {
-    assert_eq!(nav(KeyCode::Down, 4), 4);
-}
-
-#[test]
-fn down_skips_interior_header() {
-    // From row 2, Down skips header 3 and lands on selectable 4.
-    assert_eq!(nav(KeyCode::Down, 2), 4);
-}
-
-#[test]
-fn up_skips_interior_header() {
-    // From row 4, Up skips header 3 and lands on selectable 2.
-    assert_eq!(nav(KeyCode::Up, 4), 2);
-}
-
-#[test]
-fn home_and_end_skip_headers() {
-    // Home → first selectable (1, not header 0); End → last selectable (4).
-    assert_eq!(nav(KeyCode::Home, 4), 1);
-    assert_eq!(nav(KeyCode::End, 1), 4);
-}
-
-#[test]
-fn empty_list_is_not_consumed() {
-    let mut idx = 0;
-    let key = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
-    assert!(!handle_arrow_navigation_skip(key, &mut idx, 0, |_| true));
-}
-
-#[test]
-fn non_nav_key_is_not_consumed() {
-    let mut idx = 1;
-    let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
-    assert!(!handle_arrow_navigation_skip(key, &mut idx, 5, selectable));
-    assert_eq!(idx, 1);
 }
 
 #[test]
@@ -137,17 +36,23 @@ fn scroll_offset_keeps_selection_in_view() {
 
 #[test]
 fn narrow_hint_rows_keep_navigation_and_close_visible() {
-    // The MCP list has the longest panel hint row: eight keys.
-    let keymap = McpPanel::new(capability_mcp::register()).keymap();
-    assert_eq!(keymap.bindings().len(), 8);
+    use sheet::SheetOwner;
+    // The model list has the longest list hint row: five keys.
+    let cfg = agent::Config::default();
+    let model = ModelSheet::with_loaded_models(
+        &cfg,
+        &[(agent::Provider::Anthropic, vec!["a".into(), "b".into()])],
+    );
+    let keymap = model.sheet().keymap();
+    assert_eq!(keymap.bindings().len(), 5);
     let line = keymap.hint_line(60);
     let text = line
         .spans
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert!(text.starts_with("↑↓/home/end move"), "{text}");
-    assert!(text.ends_with("esc/← close"), "{text}");
+    assert!(text.starts_with("↑↓ move"), "{text}");
+    assert!(text.ends_with("esc close"), "{text}");
     assert!(crate::ui_text::line_width(&line) <= 60);
 
     let tiny = keymap.hint_line(12);
@@ -156,5 +61,47 @@ fn narrow_hint_rows_keep_navigation_and_close_visible() {
         .iter()
         .map(|span| span.content.as_ref())
         .collect::<String>();
-    assert_eq!(tiny_text, "esc/← close");
+    assert_eq!(tiny_text, "esc close");
+}
+
+/// One sheet (§12): outside the sheet, no panel reads a key, types into a
+/// buffer, places the cursor or scrolls a list; `panels/chrome/` is gone.
+#[test]
+fn no_panel_keeps_its_own_edit_buffer_or_scroller() {
+    use crate::glyph::tests::{production_lines, rust_files, source_root};
+    let panels = source_root().join("panels");
+    assert!(!panels.join("chrome").exists());
+    let sheet = |path: &std::path::Path| {
+        path == panels.join("sheet.rs")
+            || path == panels.join("sheet/render.rs")
+            || path == panels.join("layout.rs")
+            || path == panels.join("edit.rs")
+            || path == panels.join("render_tests.rs")
+            || path.starts_with(panels.join("render_tests"))
+            || path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "tests.rs")
+    };
+    let mut files = Vec::new();
+    rust_files(&panels, &mut files);
+    assert!(files.iter().any(|path| path.ends_with("panels/model.rs")));
+    let mut offenders = Vec::new();
+    for path in files.iter().filter(|path| !sheet(path)) {
+        let source = std::fs::read_to_string(path).unwrap();
+        for (line, code) in production_lines(&source) {
+            if [
+                "KeyCode::",
+                "set_cursor_position",
+                "scroll_offset(",
+                "paste_into_buffer(",
+            ]
+            .iter()
+            .any(|pattern| code.contains(pattern))
+            {
+                offenders.push(format!("{}:{line}: {}", path.display(), code.trim()));
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "{offenders:#?}");
 }

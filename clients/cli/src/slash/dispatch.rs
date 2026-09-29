@@ -152,8 +152,9 @@ async fn dispatch_builtin(
         BuiltinHandler::Help => info::help(app),
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => {
-            app.panel = panels::ActivePanel::Mcp(panels::McpPanel::new(
+            app.panel = panels::ActivePanel::Mcp(panels::McpSheet::new(
                 app.settings.capabilities.mcp.clone(),
+                &app.settings.global_config,
             ));
         }
         BuiltinHandler::Model => {

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::panels::sheet::SheetOwner;
-use crate::panels::{ActivePanel, KeysSheet, McpPanel, ProfileSheet};
+use crate::panels::{ActivePanel, KeysSheet, McpSheet, ProfileSheet};
 
 /// The keys sheet with one command, focused on it.
 fn help_panel() -> ActivePanel {
@@ -97,10 +97,15 @@ fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
         None,
         vec![],
     );
-    app.panel = ActivePanel::Mcp(McpPanel::new(app.settings.capabilities.mcp.clone()));
+    let mut sheet = McpSheet::new(
+        app.settings.capabilities.mcp.clone(),
+        &app.settings.global_config,
+    );
+    sheet.sheet_mut().set_focus("reload");
+    app.panel = ActivePanel::Mcp(sheet);
     app.start_stream();
 
-    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Char('r')));
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
 
     assert!(matches!(
         action,

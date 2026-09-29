@@ -345,7 +345,11 @@ pub(crate) async fn run_loop(
         // tick (e.g. is_streaming just flipped true and the working bar
         // appeared), `set_viewport_area` claims rows that were scrollback
         // and wipes them. If we flushed first, the freshly-inserted user
-        // bar / vspace would land in exactly those rows and get wiped.
+        // bar / vspace would land in exactly those rows and get wiped. An
+        // open sheet's rows come first: a model list that came in makes it
+        // taller.
+        app.panel
+            .refresh(&app.settings.config, &app.settings.global_config);
         resize_viewport(terminal, app)?;
         flush_pending(terminal, app)?;
         // `flush_pending` can move completed streaming content out of the live

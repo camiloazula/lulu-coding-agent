@@ -33,7 +33,7 @@ fn every_keymap() -> Vec<(String, Keymap)> {
     for esc in [Action::Deny, Action::Close, Action::CancelEdit] {
         all.push((format!("question, esc {esc:?}"), Keymap::question(esc)));
     }
-    all.push(("field".into(), Keymap::field()));
+    all.push(("field".into(), crate::panels::sheet::field_keymap()));
     all.push(("detail".into(), Keymap::detail()));
     all.push((
         "sheet".into(),
@@ -58,7 +58,7 @@ fn keys_read_in_the_grammar_words() {
         (Key::TAB, "tab"),
         (Key::SHIFT_TAB, "shift+tab"),
         (Key::SPACE, "space"),
-        (Key::DELETE, "delete"),
+        (Key::plain(KeyCode::Delete), "delete"),
         (Key::plain(KeyCode::PageUp), "page up"),
         (Key::ctrl('u'), "ctrl+u"),
         (Key::char('?'), "?"),
@@ -71,7 +71,14 @@ fn keys_read_in_the_grammar_words() {
         (&[Key::ESC, Key::LEFT][..], "esc/←"),
         (&[Key::ENTER, Key::SPACE][..], "enter/space"),
         (
-            &[Key::UP, Key::DOWN, Key::HOME, Key::END][..],
+            const {
+                &[
+                    Key::UP,
+                    Key::DOWN,
+                    Key::plain(KeyCode::Home),
+                    Key::plain(KeyCode::End),
+                ]
+            },
             "↑↓/home/end",
         ),
     ] {
@@ -162,7 +169,7 @@ fn every_bound_key_is_shown_or_an_app_key() {
         Some(Action::ClearScreen)
     );
     assert_eq!(Keymap::question(Action::Deny).resolve(clear), None);
-    assert_eq!(Keymap::field().resolve(clear), None);
+    assert_eq!(crate::panels::sheet::field_keymap().resolve(clear), None);
 }
 
 #[test]
@@ -186,7 +193,10 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
         Keymap::question(Action::Deny).resolve(esc),
         Some(Action::Deny)
     );
-    assert_eq!(Keymap::field().resolve(esc), Some(Action::CancelEdit));
+    assert_eq!(
+        crate::panels::sheet::field_keymap().resolve(esc),
+        Some(Action::CancelEdit)
+    );
     for (name, keymap) in every_keymap() {
         assert_ne!(keymap.resolve(esc), Some(Action::ClearInput), "{name}");
     }
@@ -252,8 +262,8 @@ fn the_rows_read_as_the_spec_writes_them() {
         "y allow  ·  n deny  ·  enter allow  ·  esc deny"
     );
     assert_eq!(
-        text(&Keymap::field().hint_line(200)),
-        "enter save the field  ·  esc cancel the edit"
+        text(&crate::panels::sheet::field_keymap().hint_line(200)),
+        "enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field"
     );
     assert_eq!(
         text(&Keymap::detail().hint_line(200)),
