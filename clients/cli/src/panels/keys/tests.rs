@@ -229,7 +229,7 @@ fn the_keys_sheet_lists_every_catalog_command() {
         let cfg = Arc::new(Config::default());
         let mut global = Arc::clone(&cfg);
         let writer = ConfigWriter::test_sink();
-        let action = crate::panels::PanelChrome::handle_key(
+        let action = SheetOwner::handle_key(
             &mut sheet,
             KeyEvent::from(KeyCode::Enter),
             &mut cfg.clone(),

@@ -164,11 +164,11 @@ Two provider names, `anthropic` and `openai`, both over HTTP:
 - `openai:<model>` for OpenAI's cloud, or any OpenAI-compatible server
   (Ollama, llama.cpp, vLLM and the like) with a custom `base_url`.
 
-The setup path is the TUI: `/model`, pick the provider, edit its API key
-and optional `base_url`, choose the model. For a local server, enter
-whatever key value it expects. `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`
-and direct edits of the config file work for scripts and CI, but the panel
-is the normal flow.
+The setup path is the TUI: `/model`, pick the provider's tab, `ctrl+e` to
+edit its API key and optional `base_url`, then choose the model. For a
+local server, enter whatever key value it expects. `ANTHROPIC_API_KEY` and
+`OPENAI_API_KEY` and direct edits of the config file work for scripts and
+CI, but the sheet is the normal flow.
 
 When a reply announces an action ("Let me read the file:") but makes no
 tool call, LULU sends one short nudge and asks the server to require a
@@ -222,8 +222,8 @@ lulu
 
 Inside the TUI:
 
-1. `/model` to pick a provider and model, and enter the key and optional
-   `base_url`.
+1. `/model` to pick a provider and model; `ctrl+e` enters the key and
+   optional `base_url`.
 2. `/status` to check the local configuration.
 3. `/permissions` to choose how much to ask.
 4. `/capabilities` to inspect or tune the active set.

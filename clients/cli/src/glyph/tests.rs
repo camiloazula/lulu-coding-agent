@@ -84,11 +84,11 @@ fn no_retired_symbol_is_in_the_vocabulary() {
     }
 }
 
-fn source_root() -> PathBuf {
+pub(crate) fn source_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
+pub(crate) fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
@@ -101,7 +101,7 @@ fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
 
 /// The production lines of a source file: comments are skipped, and the
 /// file ends at its inline `#[cfg(test)] mod … {` block.
-fn production_lines(source: &str) -> Vec<(usize, &str)> {
+pub(crate) fn production_lines(source: &str) -> Vec<(usize, &str)> {
     let lines: Vec<&str> = source.lines().collect();
     let mut out = Vec::new();
     for (at, line) in lines.iter().enumerate() {

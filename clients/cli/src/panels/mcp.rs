@@ -1,20 +1,24 @@
-//! `McpPanel`: configure and operate Model Context Protocol servers.
+//! The MCP sheet (§10 `/mcp`): the Model Context Protocol servers in the
+//! global config, and a sub-screen editing one of them.
+//!
+//! The list shows each server as a link (its transport and trust, and how
+//! it is doing), then the actions: add a stdio or an HTTP server, reload
+//! the config, disconnect every server. A server's sub-screen is a form:
+//! its name, its transport (a choice), the fields of that transport, its
+//! trust, its timeouts, and a delete that asks first. Every change is saved
+//! at once and reloads MCP.
 
 use std::sync::Arc;
 
-use crate::config_writer::ConfigWriter;
 use agent::Config;
-use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{json, Value};
 
-use super::{
-    bool_display, edit_field_line, handle_arrow_navigation, pad, render_table_list, split_panel,
-    text_value, PanelAction, BACK, CLOSE, MOVE, USE_ROW,
-};
-use crate::keymap::{Action, Binding, Key, Keymap};
+use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
+use super::PanelAction;
+use crate::config_writer::ConfigWriter;
+use crate::format::{Unset, FACT_SEPARATOR};
 
 mod config_edit;
-mod render;
 
 use config_edit::{
     apply_mcp_config_change, array_to_text, default_server, enable_mcp, map_to_text,
@@ -31,435 +35,94 @@ use serde_json::Map;
 
 const MCP_CAPABILITY: &str = "mcp";
 const CONFIG_SERVERS: &str = "servers";
-const LABEL_W: usize = 16;
-const REDACTED_VALUE: &str = "(set)";
+/// How a secret in an environment or headers map shows (§8): its value is
+/// never drawn, and saving the mask back keeps it.
+const REDACTED_VALUE: &str = crate::format::SECRET_MASK;
 
-const LIST_ADD_STDIO: usize = 0;
-const LIST_ADD_HTTP: usize = 1;
-const LIST_RELOAD: usize = 2;
-const LIST_DISCONNECT: usize = 3;
-const LIST_ACTION_COUNT: usize = 4;
+/// The list's row ids: a server's starts with [`SERVER`], then the actions.
+const SERVER: &str = "server:";
+const ADD_STDIO: &str = "add-stdio";
+const ADD_HTTP: &str = "add-http";
+const RELOAD: &str = "reload";
+const DISCONNECT: &str = "disconnect";
 
-const EDIT_BACK: usize = 0;
-const EDIT_ID: usize = 1;
-const EDIT_TRANSPORT: usize = 2;
-const EDIT_PRIMARY: usize = 3;
-const EDIT_SECONDARY: usize = 4;
-const EDIT_MAP: usize = 5;
-const EDIT_MAP_FROM: usize = 6;
-const EDIT_TRUSTED: usize = 7;
-const EDIT_STARTUP: usize = 8;
-const EDIT_TOOL_TIMEOUT: usize = 9;
-const EDIT_DELETE: usize = 10;
-const EDIT_ROW_COUNT: usize = 11;
+/// A server form's row ids.
+const NAME: &str = "name";
+const STDIO: &str = "stdio";
+const HTTP: &str = "http";
+/// The command (stdio) or the URL (HTTP).
+const PRIMARY: &str = "primary";
+/// The arguments (stdio) or the bearer token's variable (HTTP).
+const SECONDARY: &str = "secondary";
+/// The environment (stdio) or the headers (HTTP).
+const MAP: &str = "map";
+/// Where the environment (stdio) or the headers (HTTP) come from.
+const MAP_FROM: &str = "map-from";
+const TRUSTED: &str = "trusted";
+const STARTUP: &str = "startup";
+const TOOL_TIMEOUT: &str = "tool-timeout";
+const DELETE: &str = "delete";
 
-#[derive(Debug, Clone)]
-enum Mode {
-    List,
-    Edit { server_id: String },
-}
+/// The timeouts' defaults, in seconds.
+const STARTUP_DEFAULT: u64 = 10;
+const TOOL_DEFAULT: u64 = 30;
 
 #[derive(Debug)]
-pub(crate) struct McpPanel {
-    idx: usize,
-    mode: Mode,
-    edit_buffer: Option<String>,
+pub(crate) struct McpSheet {
     mcp: Arc<capability_mcp::McpCapability>,
+    /// The server list.
+    list: Sheet,
+    /// The server being edited, and its form over the list.
+    form: Option<(String, Sheet)>,
 }
 
-impl McpPanel {
-    pub(crate) fn new(mcp: Arc<capability_mcp::McpCapability>) -> Self {
+impl McpSheet {
+    /// `global_cfg` is where the servers live: MCP is configured globally.
+    pub(crate) fn new(mcp: Arc<capability_mcp::McpCapability>, global_cfg: &Config) -> Self {
+        let list = Sheet::new("MCP servers", Scope::Saved, list_rows(&mcp, global_cfg)).with_note(
+            "Each change is saved and reloads MCP; untrusted tools ask before they run.",
+        );
         Self {
-            idx: 0,
-            mode: Mode::List,
-            edit_buffer: None,
             mcp,
+            list,
+            form: None,
         }
     }
 
-    pub(crate) fn is_editing(&self) -> bool {
-        // True while a field edit is active OR while drilled into a server's
-        // editor — the same trick ModelPanel uses (`drill.is_some()`): it
-        // routes esc/← to this panel (back to the list) instead of letting
-        // the universal close shim in `panels/mod.rs` shut the whole panel.
-        self.edit_buffer.is_some() || matches!(self.mode, Mode::Edit { .. })
+    /// Open the form of server `id`.
+    fn open(&mut self, id: &str, global_cfg: &Config) {
+        let form = Sheet::new(
+            &format!("MCP server {id}"),
+            Scope::Saved,
+            form_rows(id, global_cfg),
+        )
+        .going_back();
+        self.form = Some((id.to_string(), form));
     }
 
-    /// The server list; a server's editor (a sub-screen: `esc` or `←` goes
-    /// back to the list); or a field of it being edited.
-    pub(crate) fn keymap(&self) -> Keymap {
-        if !self.is_editing() {
-            return Keymap::sheet(vec![
-                MOVE,
-                Binding::new(USE_ROW, Action::EditOrRun),
-                Binding::new(&[Key::RIGHT], Action::Edit),
-                Binding::new(const { &[Key::char('a')] }, Action::AddStdio),
-                Binding::new(const { &[Key::char('h')] }, Action::AddHttp),
-                Binding::new(const { &[Key::char('r')] }, Action::Reload),
-                Binding::new(const { &[Key::char('d')] }, Action::Disconnect),
-                CLOSE,
-            ]);
-        }
-        if self.edit_buffer.is_some() {
-            return Keymap::field();
-        }
-        Keymap::sheet(vec![
-            MOVE,
-            Binding::new(USE_ROW, Action::EditOrToggle),
-            Binding::new(&[Key::DELETE], Action::Delete),
-            BACK,
-        ])
-    }
-
-    pub(crate) fn paste(&mut self, s: &str) {
-        if let Some(buf) = self.edit_buffer.as_mut() {
-            super::paste_into_buffer(buf, s);
+    fn rebuild(&mut self, global_cfg: &Config) {
+        self.list.set_rows(list_rows(&self.mcp, global_cfg));
+        if let Some((id, form)) = &mut self.form {
+            form.set_rows(form_rows(id, global_cfg));
         }
     }
 
-    pub(crate) fn handle_key(
+    /// Enter on a list row: open a server, add one, or run an action.
+    fn run(
         &mut self,
-        key: KeyEvent,
+        row: &str,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        match self.mode.clone() {
-            Mode::List => self.handle_list_key(key, cfg, global_cfg, writer),
-            Mode::Edit { server_id } => {
-                self.handle_editor_key(key, cfg, global_cfg, writer, server_id)
-            }
-        }
-    }
-
-    fn handle_list_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let ids = server_ids(global_cfg);
-        let count = ids.len() + LIST_ACTION_COUNT;
-        if handle_arrow_navigation(key, &mut self.idx, count) {
-            return PanelAction::None;
-        }
-        match key.code {
-            KeyCode::Char('a') => self.add_server(cfg, global_cfg, writer, "stdio"),
-            KeyCode::Char('h') => self.add_server(cfg, global_cfg, writer, "http"),
-            KeyCode::Char('r') => PanelAction::McpReload,
-            KeyCode::Char('d') => PanelAction::McpDisconnect,
-            KeyCode::Enter | KeyCode::Char(' ') => {
-                if let Some(id) = ids.get(self.idx) {
-                    self.mode = Mode::Edit {
-                        server_id: id.clone(),
-                    };
-                    self.idx = 0;
-                    return PanelAction::None;
-                }
-                match self.idx - ids.len() {
-                    LIST_ADD_STDIO => self.add_server(cfg, global_cfg, writer, "stdio"),
-                    LIST_ADD_HTTP => self.add_server(cfg, global_cfg, writer, "http"),
-                    LIST_RELOAD => PanelAction::McpReload,
-                    LIST_DISCONNECT => PanelAction::McpDisconnect,
-                    _ => PanelAction::None,
-                }
-            }
-            // → drills into a server's editor (the /model idiom: → = edit a
-            // deeper level, ← backs out). Action rows have no deeper level, so
-            // → is inert on them — enter runs those.
-            KeyCode::Right => {
-                if let Some(id) = ids.get(self.idx) {
-                    self.mode = Mode::Edit {
-                        server_id: id.clone(),
-                    };
-                    self.idx = 0;
-                }
-                PanelAction::None
-            }
+        match row {
+            ADD_STDIO => self.add_server(cfg, global_cfg, writer, "stdio"),
+            ADD_HTTP => self.add_server(cfg, global_cfg, writer, "http"),
+            RELOAD => PanelAction::McpReload,
+            DISCONNECT => PanelAction::McpDisconnect,
+            DELETE => self.delete_server(cfg, global_cfg, writer),
             _ => PanelAction::None,
         }
-    }
-
-    fn handle_editor_key(
-        &mut self,
-        key: KeyEvent,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-        server_id: String,
-    ) -> PanelAction {
-        if let Some(buf) = self.edit_buffer.as_mut() {
-            match key.code {
-                KeyCode::Enter => {
-                    let raw = std::mem::take(buf).trim().to_string();
-                    self.edit_buffer = None;
-                    return self.save_editor_field(cfg, global_cfg, writer, &server_id, raw);
-                }
-                KeyCode::Esc => self.edit_buffer = None,
-                _ => {
-                    super::handle_text_edit_input(key, buf);
-                }
-            }
-            return PanelAction::None;
-        }
-
-        // Esc or ← → back to the server list (← pairs with the → that drilled
-        // in; this branch runs only when no field edit is active, so a cursor
-        // habit can't abandon an in-progress edit).
-        if key.code == KeyCode::Esc || key.code == KeyCode::Left {
-            self.mode = Mode::List;
-            self.idx = 0;
-            return PanelAction::None;
-        }
-        if handle_arrow_navigation(key, &mut self.idx, EDIT_ROW_COUNT) {
-            return PanelAction::None;
-        }
-        // Delete only ever deletes the server, and only from the Delete row —
-        // it must not fall through to the Enter/space handlers below (which
-        // would toggle Transport/Trusted when Del is pressed on those rows).
-        if key.code == KeyCode::Delete {
-            return if self.idx == EDIT_DELETE {
-                self.delete_server(cfg, global_cfg, writer, &server_id)
-            } else {
-                PanelAction::None
-            };
-        }
-        if key.code != KeyCode::Enter && key.code != KeyCode::Char(' ') {
-            return PanelAction::None;
-        }
-        match self.idx {
-            EDIT_BACK => {
-                self.mode = Mode::List;
-                self.idx = 0;
-                PanelAction::None
-            }
-            EDIT_TRANSPORT => self.toggle_transport(cfg, global_cfg, writer, &server_id),
-            EDIT_TRUSTED => self.toggle_bool(cfg, global_cfg, writer, &server_id, "trusted"),
-            EDIT_DELETE => self.delete_server(cfg, global_cfg, writer, &server_id),
-            _ => {
-                self.edit_buffer = Some(self.initial_editor_value(global_cfg, &server_id));
-                PanelAction::None
-            }
-        }
-    }
-
-    fn initial_editor_value(&self, cfg: &Config, server_id: &str) -> String {
-        if self.idx == EDIT_ID {
-            return server_id.to_string();
-        }
-        let Some(server) = server_object(cfg, server_id) else {
-            return String::new();
-        };
-        let is_http = server_str_value(server, "transport", "stdio") == "http";
-        match self.idx {
-            EDIT_PRIMARY if is_http => server_str_value(server, "url", "").to_string(),
-            EDIT_PRIMARY => server_str_value(server, "command", "").to_string(),
-            EDIT_SECONDARY if is_http => {
-                server_str_value(server, "bearer_token_env", "").to_string()
-            }
-            EDIT_SECONDARY => array_to_text(server.get("args")),
-            EDIT_MAP if is_http => map_to_text(server.get("headers")),
-            EDIT_MAP => map_to_text(server.get("env")),
-            EDIT_MAP_FROM if is_http => map_to_text(server.get("headers_from")),
-            EDIT_MAP_FROM => map_to_text(server.get("env_from")),
-            EDIT_STARTUP => server_u64_from_object(server, "startup_timeout_secs", 10).to_string(),
-            EDIT_TOOL_TIMEOUT => {
-                server_u64_from_object(server, "tool_timeout_secs", 30).to_string()
-            }
-            _ => String::new(),
-        }
-    }
-
-    fn save_editor_field(
-        &mut self,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-        server_id: &str,
-        raw: String,
-    ) -> PanelAction {
-        match self.idx {
-            EDIT_ID => {
-                let new_id = sanitize_server_id(&raw);
-                if new_id.is_empty() {
-                    return PanelAction::Message("Server id cannot be empty.".to_string());
-                }
-                if new_id != server_id && server_object(global_cfg, &new_id).is_some() {
-                    return PanelAction::Message(format!("Server `{new_id}` already exists."));
-                }
-                apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-                    with_servers_mut(config, |servers| {
-                        if let Some(server) = servers.remove(server_id) {
-                            servers.insert(new_id.clone(), server);
-                        }
-                    });
-                });
-                self.mode = Mode::Edit {
-                    server_id: new_id.clone(),
-                };
-                PanelAction::McpReloadWithMessage(format!("Renamed MCP server to `{new_id}`."))
-            }
-            EDIT_PRIMARY => {
-                let field = if server_transport(global_cfg, server_id) == "http" {
-                    "url"
-                } else {
-                    "command"
-                };
-                self.set_server_value(
-                    cfg,
-                    global_cfg,
-                    writer,
-                    server_id,
-                    field,
-                    Value::String(raw),
-                )
-            }
-            EDIT_SECONDARY => {
-                if server_transport(global_cfg, server_id) == "http" {
-                    let value = if raw.is_empty() {
-                        Value::Null
-                    } else {
-                        Value::String(raw)
-                    };
-                    self.set_server_value(
-                        cfg,
-                        global_cfg,
-                        writer,
-                        server_id,
-                        "bearer_token_env",
-                        value,
-                    )
-                } else {
-                    self.set_server_value(
-                        cfg,
-                        global_cfg,
-                        writer,
-                        server_id,
-                        "args",
-                        Value::Array(
-                            raw.split_whitespace()
-                                .map(|arg| Value::String(arg.to_string()))
-                                .collect(),
-                        ),
-                    )
-                }
-            }
-            EDIT_MAP => {
-                let field = if server_transport(global_cfg, server_id) == "http" {
-                    "headers"
-                } else {
-                    "env"
-                };
-                let parsed = parse_map_preserving_redacted(
-                    &raw,
-                    server_map_value(global_cfg, server_id, field),
-                );
-                self.set_server_value(
-                    cfg,
-                    global_cfg,
-                    writer,
-                    server_id,
-                    field,
-                    Value::Object(parsed),
-                )
-            }
-            EDIT_MAP_FROM => {
-                let field = if server_transport(global_cfg, server_id) == "http" {
-                    "headers_from"
-                } else {
-                    "env_from"
-                };
-                let parsed = parse_map_preserving_redacted(
-                    &raw,
-                    server_map_value(global_cfg, server_id, field),
-                );
-                self.set_server_value(
-                    cfg,
-                    global_cfg,
-                    writer,
-                    server_id,
-                    field,
-                    Value::Object(parsed),
-                )
-            }
-            EDIT_STARTUP => self.set_server_value(
-                cfg,
-                global_cfg,
-                writer,
-                server_id,
-                "startup_timeout_secs",
-                json!(parse_timeout(&raw, 10)),
-            ),
-            EDIT_TOOL_TIMEOUT => self.set_server_value(
-                cfg,
-                global_cfg,
-                writer,
-                server_id,
-                "tool_timeout_secs",
-                json!(parse_timeout(&raw, 30)),
-            ),
-            _ => PanelAction::None,
-        }
-    }
-
-    fn set_server_value(
-        &mut self,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-        server_id: &str,
-        field: &'static str,
-        value: Value,
-    ) -> PanelAction {
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_server_mut(config, server_id, |server| {
-                if value.is_null() {
-                    server.remove(field);
-                } else {
-                    server.insert(field.to_string(), value.clone());
-                }
-            });
-        });
-        PanelAction::McpReloadWithMessage(format!("Saved MCP `{field}`."))
-    }
-
-    fn toggle_transport(
-        &mut self,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-        server_id: &str,
-    ) -> PanelAction {
-        let next = if server_transport(global_cfg, server_id) == "http" {
-            "stdio"
-        } else {
-            "http"
-        };
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_server_mut(config, server_id, |server| {
-                server.insert("transport".to_string(), Value::String(next.to_string()));
-                materialize_transport_defaults(server, next);
-            });
-        });
-        PanelAction::McpReloadWithMessage(format!("MCP transport set to `{next}`."))
-    }
-
-    fn toggle_bool(
-        &mut self,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-        server_id: &str,
-        field: &'static str,
-    ) -> PanelAction {
-        let next = !server_bool(global_cfg, server_id, field, false);
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_server_mut(config, server_id, |server| {
-                server.insert(field.to_string(), Value::Bool(next));
-            });
-        });
-        PanelAction::McpReloadWithMessage(format!("Saved MCP `{field}`."))
     }
 
     fn add_server(
@@ -476,10 +139,12 @@ impl McpPanel {
                 servers.insert(id.clone(), default_server(transport));
             });
         });
-        self.mode = Mode::Edit {
-            server_id: id.clone(),
-        };
-        self.idx = EDIT_PRIMARY;
+        self.list.set_rows(list_rows(&self.mcp, global_cfg));
+        self.list.set_focus(&format!("{SERVER}{id}"));
+        self.open(&id, global_cfg);
+        if let Some((_, form)) = &mut self.form {
+            form.set_focus(PRIMARY);
+        }
         PanelAction::McpReloadWithMessage(format!("Added MCP server `{id}`."))
     }
 
@@ -488,16 +153,357 @@ impl McpPanel {
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
-        server_id: &str,
     ) -> PanelAction {
+        let Some((id, _)) = self.form.take() else {
+            return PanelAction::None;
+        };
         apply_mcp_config_change(cfg, global_cfg, writer, |config| {
             with_servers_mut(config, |servers| {
-                servers.remove(server_id);
+                servers.remove(&id);
             });
         });
-        self.mode = Mode::List;
-        self.idx = 0;
-        PanelAction::McpReloadWithMessage(format!("Deleted MCP server `{server_id}`."))
+        self.rebuild(global_cfg);
+        PanelAction::McpReloadWithMessage(format!("Deleted MCP server `{id}`."))
+    }
+
+    /// Enter on a transport: switch the server to it.
+    fn set_transport(
+        &mut self,
+        id: &str,
+        next: &'static str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        if server_transport(global_cfg, id) == next {
+            return PanelAction::None;
+        }
+        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
+            with_server_mut(config, id, |server| {
+                server.insert("transport".to_string(), Value::String(next.to_string()));
+                materialize_transport_defaults(server, next);
+            });
+        });
+        PanelAction::McpReloadWithMessage(format!("MCP transport set to `{next}`."))
+    }
+
+    fn toggle_trusted(
+        id: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let next = !server_bool(global_cfg, id, TRUSTED, false);
+        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
+            with_server_mut(config, id, |server| {
+                server.insert(TRUSTED.to_string(), Value::Bool(next));
+            });
+        });
+        PanelAction::McpReloadWithMessage("Saved MCP `trusted`.".to_string())
+    }
+
+    /// Enter in the field editor: the field's new text, saved.
+    fn save(
+        &mut self,
+        id: &str,
+        row: &str,
+        text: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let raw = text.trim().to_string();
+        let http = server_transport(global_cfg, id) == "http";
+        let (field, value) = match row {
+            NAME => return self.rename(id, &raw, cfg, global_cfg, writer),
+            PRIMARY => (if http { "url" } else { "command" }, Value::String(raw)),
+            SECONDARY if http => (
+                "bearer_token_env",
+                if raw.is_empty() {
+                    Value::Null
+                } else {
+                    Value::String(raw)
+                },
+            ),
+            SECONDARY => (
+                "args",
+                Value::Array(
+                    raw.split_whitespace()
+                        .map(|arg| Value::String(arg.to_string()))
+                        .collect(),
+                ),
+            ),
+            MAP | MAP_FROM => {
+                let field = match (row == MAP, http) {
+                    (true, true) => "headers",
+                    (true, false) => "env",
+                    (false, true) => "headers_from",
+                    (false, false) => "env_from",
+                };
+                let parsed =
+                    parse_map_preserving_redacted(&raw, server_map_value(global_cfg, id, field));
+                (field, Value::Object(parsed))
+            }
+            STARTUP => (
+                "startup_timeout_secs",
+                json!(parse_timeout(&raw, STARTUP_DEFAULT)),
+            ),
+            TOOL_TIMEOUT => (
+                "tool_timeout_secs",
+                json!(parse_timeout(&raw, TOOL_DEFAULT)),
+            ),
+            _ => return PanelAction::None,
+        };
+        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
+            with_server_mut(config, id, |server| {
+                if value.is_null() {
+                    server.remove(field);
+                } else {
+                    server.insert(field.to_string(), value.clone());
+                }
+            });
+        });
+        PanelAction::McpReloadWithMessage(format!("Saved MCP `{field}`."))
+    }
+
+    fn rename(
+        &mut self,
+        id: &str,
+        raw: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let new_id = sanitize_server_id(raw);
+        if new_id.is_empty() {
+            return PanelAction::Message("Server id cannot be empty.".to_string());
+        }
+        if new_id == id {
+            return PanelAction::None;
+        }
+        if server_object(global_cfg, &new_id).is_some() {
+            return PanelAction::Message(format!("Server `{new_id}` already exists."));
+        }
+        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
+            with_servers_mut(config, |servers| {
+                if let Some(server) = servers.remove(id) {
+                    servers.insert(new_id.clone(), server);
+                }
+            });
+        });
+        // The form follows the server under its new name, on the next row.
+        let focus = self
+            .form
+            .as_ref()
+            .and_then(|(_, form)| form.focused())
+            .map(|row| row.id.clone());
+        self.list.set_rows(list_rows(&self.mcp, global_cfg));
+        self.list.set_focus(&format!("{SERVER}{new_id}"));
+        self.open(&new_id, global_cfg);
+        if let (Some((_, form)), Some(focus)) = (&mut self.form, focus) {
+            form.set_focus(&focus);
+        }
+        PanelAction::McpReloadWithMessage(format!("Renamed MCP server to `{new_id}`."))
+    }
+}
+
+/// Each server, a link to its form, then the actions.
+fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Row> {
+    let statuses = mcp.server_statuses();
+    let mut rows: Vec<Row> = server_ids(global_cfg)
+        .into_iter()
+        .map(|id| {
+            let status = statuses.iter().find(|server| server.id == id);
+            server_row(&id, status, global_cfg)
+        })
+        .collect();
+    rows.extend([
+        Row::action(ADD_STDIO, "Add stdio server", false)
+            .detail("A server Lulu starts as a local program"),
+        Row::action(ADD_HTTP, "Add HTTP server", false).detail("A server Lulu reaches at a URL"),
+        Row::action(RELOAD, "Reload MCP config", false),
+        Row::action(DISCONNECT, "Disconnect all MCP", false)
+            .detail("Closes every session; the next MCP tool use reconnects."),
+    ]);
+    rows
+}
+
+/// Server `id`'s link: its transport and trust, and how it is doing as
+/// `status` has it (`None`: not loaded yet). A server that failed says
+/// `error` in `err`, the error on its detail line.
+fn server_row(
+    id: &str,
+    status: Option<&capability_mcp::McpServerStatus>,
+    global_cfg: &Config,
+) -> Row {
+    let transport = status.map_or_else(|| server_transport(global_cfg, id), |s| s.transport);
+    let trusted = status.map_or_else(
+        || server_bool(global_cfg, id, TRUSTED, false),
+        |server| server.trusted,
+    );
+    let trust = if trusted { "trusted" } else { "untrusted" };
+    let (state, detail, failed) = match status {
+        None => (
+            "not loaded",
+            "Not loaded yet: reload MCP to start it.".to_string(),
+            false,
+        ),
+        Some(server) if server.status.starts_with("error:") => {
+            ("error", server.status.clone(), true)
+        }
+        Some(server) if server.connected => (
+            "connected",
+            server
+                .implementation
+                .clone()
+                .unwrap_or_else(|| server.status.clone()),
+            false,
+        ),
+        Some(server) => ("not connected", server.status.clone(), false),
+    };
+    let row = Row::link(&format!("{SERVER}{id}"), id, state)
+        .describe(&format!("{transport}{FACT_SEPARATOR}{trust}"))
+        .detail(&detail);
+    if failed {
+        row.failing()
+    } else {
+        row
+    }
+}
+
+/// Server `id`'s form: every field of its transport.
+fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
+    let Some(server) = server_object(global_cfg, id) else {
+        return Vec::new();
+    };
+    let http = server_str_value(server, "transport", "stdio") == "http";
+    let text = |value: String| Some(value).filter(|value| !value.is_empty());
+    let value = |id: &str, label: &str, stored: String| {
+        Row::value(id, label, text(stored).as_deref(), Unset::NotSet)
+    };
+    let (primary, secondary, map, map_from) = if http {
+        (
+            value(
+                PRIMARY,
+                "URL",
+                server_str_value(server, "url", "").to_string(),
+            ),
+            value(
+                SECONDARY,
+                "Bearer token env",
+                server_str_value(server, "bearer_token_env", "").to_string(),
+            )
+            .detail("The environment variable that holds the bearer token."),
+            value(MAP, "Headers", map_to_text(server.get("headers"))).detail(&format!(
+                "NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved."
+            )),
+            value(
+                MAP_FROM,
+                "Headers from",
+                map_to_text(server.get("headers_from")),
+            )
+            .detail("NAME=VARIABLE, comma-separated: headers read from the environment."),
+        )
+    } else {
+        (
+            value(
+                PRIMARY,
+                "Command",
+                server_str_value(server, "command", "").to_string(),
+            ),
+            value(SECONDARY, "Args", array_to_text(server.get("args")))
+                .detail("Arguments, separated by spaces."),
+            value(MAP, "Env", map_to_text(server.get("env"))).detail(&format!(
+                "NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved."
+            )),
+            value(MAP_FROM, "Env from", map_to_text(server.get("env_from")))
+                .detail("NAME=VARIABLE, comma-separated: variables passed on from yours."),
+        )
+    };
+    let seconds = |id: &str, label: &str, key: &str, default: u64| {
+        let stored = server
+            .get(key)
+            .map(|_| server_u64_from_object(server, key, default).to_string());
+        Row::value(
+            id,
+            label,
+            stored.as_deref(),
+            Unset::Default(Some(&format!("{default} seconds"))),
+        )
+        .unit("seconds")
+    };
+    vec![
+        Row::value(NAME, "Name", Some(id), Unset::NotSet),
+        Row::choice(STDIO, "stdio", !http).describe("A local program"),
+        Row::choice(HTTP, "HTTP", http).describe("A URL"),
+        primary,
+        secondary,
+        map,
+        map_from,
+        Row::toggle(TRUSTED, "Trusted", server_bool_from_object(server, TRUSTED, false))
+            .detail("A trusted server's tools run without asking."),
+        seconds(STARTUP, "Startup timeout", "startup_timeout_secs", STARTUP_DEFAULT)
+            .detail(&format!(
+                "Seconds to wait for the server to start. Leave it empty to use the default, {STARTUP_DEFAULT}."
+            )),
+        seconds(TOOL_TIMEOUT, "Tool timeout", "tool_timeout_secs", TOOL_DEFAULT).detail(&format!(
+            "Seconds to wait for one tool call. Leave it empty to use the default, {TOOL_DEFAULT}."
+        )),
+        Row::action(DELETE, "Delete this server", true).asking(&format!("Delete MCP server {id}")),
+    ]
+}
+
+impl SheetOwner for McpSheet {
+    fn sheet(&self) -> &Sheet {
+        self.form.as_ref().map_or(&self.list, |(_, form)| form)
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        match &mut self.form {
+            Some((_, form)) => form,
+            None => &mut self.list,
+        }
+    }
+
+    fn refresh(&mut self, _cfg: &Config, global_cfg: &Config) {
+        self.rebuild(global_cfg);
+    }
+
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let editing = self.form.as_ref().map(|(id, _)| id.clone());
+        let action = match (event, editing) {
+            (SheetEvent::Close, _) => return PanelAction::Close,
+            (SheetEvent::Back, _) => {
+                self.form = None;
+                PanelAction::None
+            }
+            (SheetEvent::Open(row), None) => {
+                if let Some(id) = row.strip_prefix(SERVER) {
+                    self.open(id, global_cfg);
+                }
+                PanelAction::None
+            }
+            (SheetEvent::Run(row), _) => self.run(&row, cfg, global_cfg, writer),
+            (SheetEvent::Choose(row), Some(id)) => {
+                let next = if row == HTTP { "http" } else { "stdio" };
+                self.set_transport(&id, next, cfg, global_cfg, writer)
+            }
+            (SheetEvent::Toggle(row), Some(id)) if row == TRUSTED => {
+                Self::toggle_trusted(&id, cfg, global_cfg, writer)
+            }
+            (SheetEvent::Save { row, value }, Some(id)) => {
+                self.save(&id, &row, &value, cfg, global_cfg, writer)
+            }
+            _ => PanelAction::None,
+        };
+        self.rebuild(global_cfg);
+        action
     }
 }
 

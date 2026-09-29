@@ -141,6 +141,11 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> KeyAction {
 }
 
 fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
+    // An open sheet reads its rows again first, so the keymap and the key
+    // act on what it shows now: a model list that came in since the last
+    // frame is chosen from, not a stale `loading models…`.
+    app.panel
+        .refresh(&app.settings.config, &app.settings.global_config);
     let keymap = keymap(app);
     if Key::ESC.matches(key) {
         return escape(app);

@@ -11,13 +11,10 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
-    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
 };
 
-use crate::runtime::terminal::Frame;
 use crate::theme::theme;
 
 /// Where the keyboard is.
@@ -75,15 +72,12 @@ impl Key {
     pub(crate) const DOWN: Self = Self::plain(KeyCode::Down);
     pub(crate) const LEFT: Self = Self::plain(KeyCode::Left);
     pub(crate) const RIGHT: Self = Self::plain(KeyCode::Right);
-    pub(crate) const HOME: Self = Self::plain(KeyCode::Home);
-    pub(crate) const END: Self = Self::plain(KeyCode::End);
     pub(crate) const ENTER: Self = Self::plain(KeyCode::Enter);
     pub(crate) const SHIFT_ENTER: Self = Self::new(KeyCode::Enter, KeyModifiers::SHIFT);
     pub(crate) const ESC: Self = Self::plain(KeyCode::Esc);
     pub(crate) const TAB: Self = Self::plain(KeyCode::Tab);
     pub(crate) const SHIFT_TAB: Self = Self::plain(KeyCode::BackTab);
     pub(crate) const SPACE: Self = Self::char(' ');
-    pub(crate) const DELETE: Self = Self::plain(KeyCode::Delete);
 
     pub(crate) const fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
         Self { code, modifiers }
@@ -199,23 +193,14 @@ pub(crate) enum Action {
     Scroll,
     Section,
     Provider,
+    EditProvider,
     Run,
     Load,
     Delete,
     Choose,
     SaveDefault,
-    Reload,
     Toggle,
     Edit,
-    ToggleOrEdit,
-    ToggleEditOrRun,
-    EditOrToggle,
-    EditOrRun,
-    EditOrOpen,
-    UseModel,
-    AddStdio,
-    AddHttp,
-    Disconnect,
     SaveField,
     CancelEdit,
     ClearField,
@@ -260,22 +245,13 @@ impl Action {
             Self::Scroll => "scroll",
             Self::Section => "section",
             Self::Provider => "provider",
+            Self::EditProvider => "edit provider",
             Self::Load => "load",
             Self::Delete => "delete",
             Self::Choose => "use",
             Self::SaveDefault => "save as default",
-            Self::Reload => "reload",
             Self::Toggle => "turn on or off",
             Self::Edit => "edit",
-            Self::ToggleOrEdit => "toggle or edit",
-            Self::ToggleEditOrRun => "toggle, edit or run",
-            Self::EditOrToggle => "edit or toggle",
-            Self::EditOrRun => "edit or run",
-            Self::EditOrOpen => "edit or open settings",
-            Self::UseModel => "use this model",
-            Self::AddStdio => "add stdio",
-            Self::AddHttp => "add http",
-            Self::Disconnect => "disconnect",
             Self::SaveField => "save the field",
             Self::CancelEdit => "cancel the edit",
             Self::ClearField => "clear the field",
@@ -513,20 +489,6 @@ impl Keymap {
         self
     }
 
-    /// A field being edited in a panel that has not moved onto the sheet
-    /// yet (roadmap PR 8): those edit buffers have no `ctrl+u`.
-    pub(crate) fn field() -> Self {
-        Self {
-            context: Context::Sheet,
-            bindings: vec![
-                Binding::new(&[Key::ENTER], Action::SaveField),
-                Binding::new(&[Key::ESC], Action::CancelEdit),
-            ],
-            typing: Typing::Field,
-            app_keys: OVERLAY_APP_KEYS,
-        }
-    }
-
     /// The detail view (§9.15), wired by roadmap PR 15.
     #[cfg_attr(
         not(test),
@@ -586,18 +548,6 @@ impl Keymap {
     /// The hint row at `width` cells.
     pub(crate) fn hint_line(&self, width: usize) -> Line<'static> {
         hint_line(&self.bindings, width)
-    }
-
-    /// Draw the hint row on the last row of a sheet's two-row hint slot,
-    /// inset by the content gutter; the row above stays blank.
-    pub(crate) fn render_hint_row(&self, frame: &mut Frame, area: Rect) {
-        let row = crate::panels::inset_panel_content(Rect::new(
-            area.x,
-            area.y + area.height.saturating_sub(1),
-            area.width,
-            1.min(area.height),
-        ));
-        frame.render_widget(Paragraph::new(self.hint_line(row.width as usize)), row);
     }
 }
 

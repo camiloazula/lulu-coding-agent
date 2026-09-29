@@ -24,7 +24,7 @@ pub(crate) mod key_action;
 pub(crate) mod keys;
 pub(crate) mod pending_reply;
 pub(crate) mod submit;
-mod viewport;
+pub(crate) mod viewport;
 
 use agent_events::{handle_agent_disconnect, handle_agent_event};
 use config_reload::maybe_reload_config;
@@ -345,7 +345,9 @@ pub(crate) async fn run_loop(
         // tick (e.g. is_streaming just flipped true and the working bar
         // appeared), `set_viewport_area` claims rows that were scrollback
         // and wipes them. If we flushed first, the freshly-inserted user
-        // bar / vspace would land in exactly those rows and get wiped.
+        // bar / vspace would land in exactly those rows and get wiped. The
+        // sizing reads an open sheet's rows first: a model list that came in
+        // makes it taller.
         resize_viewport(terminal, app)?;
         flush_pending(terminal, app)?;
         // `flush_pending` can move completed streaming content out of the live

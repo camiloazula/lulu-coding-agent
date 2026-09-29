@@ -189,7 +189,7 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent};
 
     use super::*;
-    use crate::panels::PanelChrome;
+    use crate::panels::sheet::SheetOwner;
 
     #[test]
     fn descriptions_truncate_by_terminal_cells() {

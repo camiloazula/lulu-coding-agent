@@ -8,7 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use super::sheet::SheetOwner;
-use super::{BrowserPanel, CapabilitiesSheet, LogsSheet, McpPanel, TelemetryPanel};
+use super::{BrowserSheet, CapabilitiesSheet, LogsSheet, McpSheet, TelemetrySheet};
 use crate::runtime::terminal::Frame;
 use crate::theme::{with_theme, Depth, Mode, Theme, Token};
 
@@ -48,8 +48,8 @@ fn draw_sized(width: u16, height: u16, render: impl FnOnce(&mut Frame, Rect)) ->
 #[test]
 fn the_telemetry_panel_shows_its_switch_endpoint_and_experiment_rows() {
     let cfg = Config::default();
-    let panel = TelemetryPanel::new();
-    let text = draw(|frame, area| panel.render(frame, area, &cfg)).join("\n");
+    let panel = TelemetrySheet::new(&cfg);
+    let text = draw(|frame, area| panel.sheet().render(frame, area)).join("\n");
     assert!(
         text.contains("Enabled") || text.contains("enabled"),
         "{text}"
@@ -128,7 +128,7 @@ fn the_capabilities_panel_lines_up_options_and_toggles() {
     let cfg = std::sync::Arc::new(cfg);
     let mut global = std::sync::Arc::clone(&cfg);
     let writer = crate::config_writer::ConfigWriter::test_sink();
-    super::PanelChrome::handle_key(
+    SheetOwner::handle_key(
         &mut panel,
         KeyEvent::from(KeyCode::Enter),
         &mut std::sync::Arc::clone(&cfg),
@@ -167,13 +167,18 @@ fn the_capabilities_panel_lines_up_options_and_toggles() {
 #[test]
 fn the_browser_panel_shows_its_settings_rows_and_hints() {
     let cfg = Config::default();
-    let panel = BrowserPanel::new(capability_browser::register());
-    let lines = draw(|frame, area| panel.render(frame, area, &cfg));
+    let panel = BrowserSheet::new(capability_browser::register(), &cfg);
+    let lines = draw(|frame, area| panel.sheet().render(frame, area));
     let text = lines.join("\n").to_lowercase();
     assert!(text.contains("headless"), "{text}");
     assert!(
-        lines.last().is_some_and(|hints| hints.contains("esc")),
-        "{lines:?}"
+        text.contains("chrome is not running; a change applies when it starts."),
+        "the detail line says whether Chrome runs: {text}"
+    );
+    assert!(text.contains("start browser"), "{text}");
+    assert_eq!(
+        inside(&lines[lines.len() - 2]).trim(),
+        "↑↓ move  ·  space turn on or off  ·  esc close"
     );
 }
 
@@ -235,8 +240,8 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         used_tokens: 50_000,
         segments: Vec::new(),
     };
-    let screens: [Screen<'_>; 13] = [
-        Box::new(|frame, area| TelemetryPanel::new().render(frame, area, &cfg)),
+    let screens: [Screen<'_>; 16] = [
+        Box::new(|frame, area| TelemetrySheet::new(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| {
             CapabilitiesSheet::new(&cfg, std::sync::Arc::default())
@@ -291,10 +296,36 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             .render(frame, area);
         }),
         Box::new(|frame, area| {
-            BrowserPanel::new(capability_browser::register()).render(frame, area, &cfg);
+            BrowserSheet::new(capability_browser::register(), &cfg)
+                .sheet()
+                .render(frame, area);
         }),
         Box::new(|frame, area| {
-            McpPanel::new(capability_mcp::register()).render(frame, area, &cfg);
+            McpSheet::new(capability_mcp::register(), &cfg)
+                .sheet()
+                .render(frame, area);
+        }),
+        // The form sheets: an MCP server's form editing a field, the model
+        // list (a failed provider's list in `err`) and its provider details.
+        Box::new(|frame, area| {
+            let mut mcp = form_sheet_tests::mcp_with_server();
+            mcp.sheet_mut().set_focus("startup");
+            mcp.sheet_mut().handle_key(crossterm::event::KeyEvent::from(
+                crossterm::event::KeyCode::Enter,
+            ));
+            mcp.sheet().render(frame, area);
+        }),
+        Box::new(|frame, area| {
+            form_sheet_tests::model_sheet().sheet().render(frame, area);
+        }),
+        Box::new(|frame, area| {
+            let mut model = form_sheet_tests::model_sheet();
+            model.fail(
+                agent::Provider::OpenAi,
+                "No API key: ctrl+e to add one.",
+                &form_sheet_tests::model_cfg(),
+            );
+            model.sheet().render(frame, area);
         }),
         Box::new(|frame, area| {
             let row = Rect::new(area.x, area.y, area.width, 1);
@@ -357,32 +388,41 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     let cfg = std::sync::Arc::new(cfg);
     let mut global = std::sync::Arc::clone(&cfg);
     let writer = crate::config_writer::ConfigWriter::test_sink();
-    let mut panel = TelemetryPanel::new();
-    let mut press = |panel: &mut TelemetryPanel, code| {
-        panel.handle_key(KeyEvent::from(code), &mut cfg.clone(), &mut global, &writer);
+    let mut panel = TelemetrySheet::new(&cfg);
+    let mut press = |panel: &mut TelemetrySheet, code| {
+        SheetOwner::handle_key(
+            panel,
+            KeyEvent::from(code),
+            &mut cfg.clone(),
+            &mut global,
+            &writer,
+        );
     };
     press(&mut panel, KeyCode::Down);
     press(&mut panel, KeyCode::Down);
     let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
-    let endpoint_row = |panel: &TelemetryPanel| {
+    let endpoint_row = |panel: &TelemetrySheet| {
         let lines = with_theme(theme, || {
-            draw(|frame, area| panel.render(frame, area, &cfg))
+            draw(|frame, area| panel.sheet().render(frame, area))
         });
         lines
             .into_iter()
+            .map(|line| inside(&line))
             .find(|line| line.contains("Endpoint"))
             .unwrap()
     };
+    // The label stays whole; the value shows its head and loses its end.
     let selected = endpoint_row(&panel);
     assert!(
-        selected.contains("Endpoint          https://head.example/"),
+        selected.starts_with("  › Endpoint           https://head.example/xxx"),
         "{selected}"
     );
+    assert!(selected.ends_with("x…  "), "{selected}");
     assert!(!selected.contains("/tail"), "{selected}");
     press(&mut panel, KeyCode::Enter);
     let editing = endpoint_row(&panel);
-    assert!(editing.contains("Endpoint          …"), "{editing}");
-    assert!(editing.ends_with("x/tail"), "{editing}");
+    assert!(editing.starts_with("  › Endpoint          …"), "{editing}");
+    assert!(editing.trim_end().ends_with("x/tail"), "{editing}");
 }
 
 /// Settings labels read the one way (spec §8): sentence case, no colon, no
@@ -396,24 +436,25 @@ fn settings_rows_use_the_label_style_and_the_empty_value_words() {
         assert!(crate::format::is_label(label), "{label}");
     }
     let cfg = Config::default();
-    let telemetry = draw(|frame, area| TelemetryPanel::new().render(frame, area, &cfg));
-    let endpoint = telemetry
-        .iter()
-        .find(|row| row.contains("Endpoint"))
-        .unwrap();
-    assert!(
-        endpoint.ends_with("Endpoint          not set"),
-        "{endpoint}"
-    );
+    let value_of = |rows: &[String], label: &str| {
+        rows.iter()
+            .map(|row| inside(row))
+            .find(|row| row.contains(label))
+            .map_or_else(
+                || panic!("no {label}: {rows:#?}"),
+                |row| row.trim_end().to_string(),
+            )
+    };
+    let telemetry = draw(|frame, area| TelemetrySheet::new(&cfg).sheet().render(frame, area));
+    assert!(value_of(&telemetry, "Endpoint").ends_with(" not set"));
     let browser = draw(|frame, area| {
-        BrowserPanel::new(capability_browser::register()).render(frame, area, &cfg);
+        BrowserSheet::new(capability_browser::register(), &cfg)
+            .sheet()
+            .render(frame, area);
     });
+    assert!(value_of(&browser, "Window size").ends_with(" default"));
+    assert!(value_of(&browser, "Chrome path").ends_with(" auto-detect  default"));
     let text = browser.join("\n");
-    assert!(text.contains("Window size   default"), "{text}");
-    assert!(
-        text.contains("Chrome path   auto-detect  default"),
-        "{text}"
-    );
     assert!(
         !text.contains("(unset") && !text.contains("(default"),
         "{text}"
@@ -442,17 +483,38 @@ fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
     assert!(!text.contains('❯'), "the prompt glyph is only the prompt");
 }
 
+/// Without servers the MCP sheet lists only its actions.
 #[test]
 fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     let cfg = Config::default();
-    let panel = McpPanel::new(capability_mcp::register());
-    let lines = draw(|frame, area| panel.render(frame, area, &cfg));
-    assert!(!lines.is_empty(), "the panel draws even without servers");
-    let text = lines.join("\n").to_lowercase();
-    assert!(text.contains("server") || text.contains("mcp"), "{text}");
+    let panel = McpSheet::new(capability_mcp::register(), &cfg);
+    let height = panel.sheet().height();
+    let lines = draw_sized(100, height, |frame, area| panel.sheet().render(frame, area));
+    let rows: Vec<String> = lines
+        .iter()
+        .map(|line| inside(line).trim().to_string())
+        .collect();
     assert!(
-        lines.last().is_some_and(|hints| hints.contains("esc")),
-        "{lines:?}"
+        rows[1].starts_with("MCP servers   saved to ~/.lulu/config.yaml"),
+        "{rows:#?}"
+    );
+    let first = rows.iter().position(|row| row == "› Add stdio server");
+    assert_eq!(
+        first.map(|at| &rows[at..at + 4]),
+        Some(
+            &[
+                "› Add stdio server".to_string(),
+                "Add HTTP server".to_string(),
+                "Reload MCP config".to_string(),
+                "Disconnect all MCP".to_string(),
+            ][..]
+        ),
+        "{rows:#?}"
+    );
+    assert_eq!(
+        rows[rows.len() - 2],
+        "↑↓ move  ·  enter run  ·  esc close",
+        "{rows:#?}"
     );
 }
 
@@ -492,14 +554,8 @@ fn live_area(app: &mut crate::app::App, width: u16) -> (Buffer, Option<ratatui::
 }
 
 /// The rows the run loop sizes the live area of `app` to at `width`.
-fn live_area_height(app: &crate::app::App, width: u16) -> u16 {
-    let active = crate::tui::active::active_lines(app, width as usize).len();
-    crate::tui::compute_chrome(
-        app,
-        crate::tui::input::visual_row_count(app, width),
-        u16::try_from(active).unwrap_or(u16::MAX),
-    )
-    .total
+fn live_area_height(app: &mut crate::app::App, width: u16) -> u16 {
+    crate::events::viewport::desired_chrome_height(app, width)
 }
 
 fn line_text(line: &ratatui::text::Line<'_>) -> String {
@@ -510,8 +566,8 @@ fn line_text(line: &ratatui::text::Line<'_>) -> String {
 }
 
 /// A sheet shows its keymap: `ctrl+s` on the title row, every other key on
-/// its hint row, the last row inside the box. A panel not yet on the sheet
-/// draws its keymap's row last, in list and in edit state.
+/// its hint row, the last row inside the box; a form editing a field shows
+/// the field editor's keys (§9.12).
 #[test]
 fn a_panels_hint_row_is_its_keymap() {
     let cfg = Config::default();
@@ -540,19 +596,20 @@ fn a_panels_hint_row_is_its_keymap() {
     let shared = std::sync::Arc::new(Config::default());
     let mut global = std::sync::Arc::clone(&shared);
     let writer = crate::config_writer::ConfigWriter::test_sink();
-    let mut panel = TelemetryPanel::new();
+    let mut panel = TelemetrySheet::new(&cfg);
     for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
-        panel.handle_key(
+        SheetOwner::handle_key(
+            &mut panel,
             KeyEvent::from(code),
             &mut shared.clone(),
             &mut global,
             &writer,
         );
     }
-    let lines = draw(|frame, area| panel.render(frame, area, &cfg));
+    let lines = draw(|frame, area| panel.sheet().render(frame, area));
     assert_eq!(
-        lines.last().map(|row| row.trim()),
-        Some("enter save the field  ·  esc cancel the edit")
+        inside(&lines[lines.len() - 2]).trim(),
+        "enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field"
     );
 }
 
@@ -767,7 +824,7 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
         full.iter().any(|row| row.contains("shift+tab mode")),
         "{full:#?}"
     );
-    let height = live_area_height(&app, 80) - 1;
+    let height = live_area_height(&mut app, 80) - 1;
     let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
         rows.last()
@@ -1092,3 +1149,5 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
 mod sheet_tests;
 
 mod list_sheet_tests;
+
+mod form_sheet_tests;

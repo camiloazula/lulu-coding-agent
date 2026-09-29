@@ -308,6 +308,10 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
 }
 
 pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
+    // The open sheet's rows follow what changed since the last frame: the
+    // config, a model list or a server that came in.
+    app.panel
+        .refresh(&app.settings.config, &app.settings.global_config);
     let area = frame.area();
     let width = area.width as usize;
 
@@ -509,10 +513,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     // ── panel dropdown (below input, in place of palette when open) ──────────
     if let Some(a) = panel_area {
-        let cfg_snapshot = app.settings.config.clone();
-        let global_cfg_snapshot = app.settings.global_config.clone();
-        app.panel
-            .render(frame, a, &cfg_snapshot, &global_cfg_snapshot);
+        app.panel.render(frame, a);
     }
 
     // ── file picker (under input/palette/panel) ──────────────────────────────

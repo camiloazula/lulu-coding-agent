@@ -185,4 +185,4 @@ impl fmt::Display for Glyph {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
