@@ -21,6 +21,7 @@ use crate::keymap::{Action, Binding, Key, Keymap, Typing};
 use crate::panels::PanelAction;
 
 mod render;
+pub(crate) use render::MAX_LABEL;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +29,7 @@ mod tests;
 const MAX_LIST_ROWS: usize = 12;
 
 /// Where a sheet's changes go, stated on its title row (§8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
     /// The current session only; `ctrl+s` saves as default where offered.
     Session,
@@ -39,15 +40,18 @@ pub(crate) enum Scope {
     /// Nothing: the sheet shows what is, or runs a command (§10's
     /// read-only sheets).
     ReadOnly,
+    /// What a picker lists from: the file picker's workspace (§9.14).
+    Folder(String),
 }
 
 impl Scope {
-    pub(crate) const fn words(self) -> &'static str {
+    pub(crate) fn words(&self) -> String {
         match self {
-            Scope::Session => "applies to this session",
-            Scope::Saved => "saved to ~/.lulu/config.yaml",
-            Scope::Sessions => "saved in ~/.lulu/sessions",
-            Scope::ReadOnly => "read-only",
+            Scope::Session => "applies to this session".to_string(),
+            Scope::Saved => "saved to ~/.lulu/config.yaml".to_string(),
+            Scope::Sessions => "saved in ~/.lulu/sessions".to_string(),
+            Scope::ReadOnly => "read-only".to_string(),
+            Scope::Folder(folder) => format!("in {folder}"),
         }
     }
 }
@@ -96,6 +100,16 @@ pub(crate) struct Row {
     /// What the question asks before the row is deleted or run; its label
     /// when empty.
     pub(crate) question: String,
+    /// The label's characters (by index) a query matched: drawn bold, as
+    /// the palette and the file picker show what was typed (§9.13).
+    pub(crate) hits: Vec<usize>,
+    /// How many of the label's first characters are drawn in `muted`: the
+    /// folder a path sits in (§9.14).
+    pub(crate) lead: usize,
+    /// An action row `tab` completes into the input (a command).
+    pub(crate) completes: bool,
+    /// An action row whose `enter` loads (a session) rather than runs.
+    pub(crate) loads: bool,
 }
 
 impl Row {
@@ -111,6 +125,61 @@ impl Row {
             failed: false,
             unit: String::new(),
             question: String::new(),
+            hits: Vec::new(),
+            lead: 0,
+            completes: false,
+            loads: false,
+        }
+    }
+
+    /// A fact whose value column holds `tag` in `hint` (a picker's
+    /// `folder`); nothing edits it.
+    pub(crate) fn tagged(id: &str, label: &str, tag: &str) -> Self {
+        Self::new(
+            id,
+            label,
+            RowKind::Value {
+                value: None,
+                unset: tag.to_string(),
+            },
+        )
+    }
+
+    /// Draw the label's characters at `hits` bold.
+    pub(crate) fn matched(mut self, hits: Vec<usize>) -> Self {
+        self.hits = hits;
+        self
+    }
+
+    /// Draw the label's first `chars` characters in `muted`.
+    pub(crate) fn muted_lead(mut self, chars: usize) -> Self {
+        self.lead = chars;
+        self
+    }
+
+    /// `tab` completes this action row into the input.
+    pub(crate) fn completing(mut self) -> Self {
+        self.completes = true;
+        self
+    }
+
+    /// `enter` on this action row says `load`.
+    pub(crate) fn loading(mut self) -> Self {
+        self.loads = true;
+        self
+    }
+
+    /// The row's value as words, as the palette lists a setting with it: a
+    /// toggle's `on`/`off`, a value or its empty word, a link's value, the
+    /// chosen option's `in use`, `locked`; nothing for an action.
+    pub(crate) fn value_words(&self) -> String {
+        match &self.kind {
+            RowKind::Choice { chosen: true } => "in use".to_string(),
+            RowKind::Choice { chosen: false } | RowKind::Action { .. } => String::new(),
+            RowKind::Toggle { on } => if *on { "on" } else { "off" }.to_string(),
+            RowKind::Value { value, unset } => value.clone().unwrap_or_else(|| unset.clone()),
+            RowKind::Link { value } => value.clone(),
+            RowKind::Locked => "locked".to_string(),
         }
     }
 
@@ -265,6 +334,8 @@ pub(crate) enum SheetEvent {
     /// `ctrl+e`: edit the details of what the sheet lists (the model
     /// sheet's provider).
     Details,
+    /// `tab` on a [completing](Row::completing) row.
+    Complete(String),
 }
 
 /// What the sheet is doing.
@@ -321,6 +392,11 @@ pub(crate) struct Sheet {
     runs: Binding,
     /// A sub-screen: `esc` goes back to its list instead of closing.
     back: bool,
+    /// No title row (nor the gap under it): the palette (§9.13).
+    untitled: bool,
+    /// The owner filters and orders the rows by the filter's text (the
+    /// palette's fuzzy match): the sheet shows every row it is given.
+    owner_filters: bool,
     step: Step,
 }
 
@@ -354,6 +430,8 @@ impl std::fmt::Debug for Sheet {
             .field("deletes", &self.deletes)
             .field("runs", &self.runs.action)
             .field("back", &self.back)
+            .field("untitled", &self.untitled)
+            .field("owner_filters", &self.owner_filters)
             .field("step", &step)
             .finish()
     }
@@ -379,6 +457,7 @@ const SAVE_FIELD: Binding = Binding::new(&[Key::ENTER], Action::SaveField);
 const CANCEL_EDIT: Binding = Binding::new(&[Key::ESC], Action::CancelEdit);
 const CLEAR_FIELD: Binding = Binding::new(const { &[Key::ctrl('u')] }, Action::ClearField);
 const KEEP: Binding = Binding::new(&[Key::ESC], Action::Keep);
+const COMPLETE: Binding = Binding::new(&[Key::TAB], Action::Complete);
 
 /// The sheet's keys for the keys sheet, in the order a user meets them.
 pub(crate) const KEYS: &[Binding] = &[
@@ -390,6 +469,7 @@ pub(crate) const KEYS: &[Binding] = &[
     OPEN,
     RUN,
     LOAD,
+    COMPLETE,
     SAVE_DEFAULT,
     DETAILS,
     DELETE,
@@ -432,8 +512,28 @@ impl Sheet {
             deletes: false,
             runs: RUN,
             back: false,
+            untitled: false,
+            owner_filters: false,
             step: Step::List,
         }
+    }
+
+    /// Without the title row and its gap (the palette, §9.13).
+    pub(crate) fn untitled(mut self) -> Self {
+        self.untitled = true;
+        self
+    }
+
+    /// The owner filters the rows by [`Self::filter_text`] and hands the
+    /// sheet those it keeps, in its order; the sheet filters none out.
+    pub(crate) fn filtered_by_owner(mut self) -> Self {
+        self.owner_filters = true;
+        self
+    }
+
+    /// What is typed in the filter; empty for a sheet without one.
+    pub(crate) fn filter_text(&self) -> &str {
+        self.filter.as_deref().unwrap_or_default()
     }
 
     /// Without a filter: letters do nothing.
@@ -563,7 +663,7 @@ impl Sheet {
         self.refocus();
     }
 
-    #[cfg(test)]
+    /// Every row the owner handed over, filtered or not.
     pub(crate) fn rows(&self) -> &[Row] {
         &self.rows
     }
@@ -587,6 +687,9 @@ impl Sheet {
 
     /// The rows the filter keeps, in order.
     fn shown(&self) -> Vec<&Row> {
+        if self.owner_filters {
+            return self.rows.iter().collect();
+        }
         let query = self
             .filter
             .as_deref()
@@ -621,12 +724,14 @@ impl Sheet {
     }
 
     /// The rows this sheet asks for below the input: its borders, title
-    /// and gap, tabs and filter when present, the list (at most
-    /// [`MAX_LIST_ROWS`], at least one), the detail line and the hint row.
+    /// and gap (unless [untitled](Self::untitled)), tabs and filter when
+    /// present, the list (at most [`MAX_LIST_ROWS`], at least one), the
+    /// detail line and the hint row.
     pub(crate) fn height(&self) -> u16 {
         let list = Self::items(&self.rows).len().clamp(1, MAX_LIST_ROWS);
+        let title = if self.untitled { 0 } else { 2 };
         let optional = usize::from(!self.tabs.is_empty()) + usize::from(self.filter.is_some());
-        u16::try_from(2 + 2 + optional + list + 2).unwrap_or(u16::MAX)
+        u16::try_from(2 + title + optional + list + 2).unwrap_or(u16::MAX)
     }
 
     /// What the sheet answers to now: the focused row's key, `ctrl+s` where
@@ -652,10 +757,14 @@ impl Sheet {
                         RowKind::Value { .. } => Some(EDIT),
                         RowKind::Link { .. } => Some(OPEN),
                         RowKind::Action { destructive: true } => Some(ASK),
+                        RowKind::Action { destructive: false } if row.loads => Some(LOAD),
                         RowKind::Action { destructive: false } => Some(self.runs),
                         // Never focused.
                         RowKind::Locked => None,
                     });
+                    if row.completes {
+                        bindings.push(COMPLETE);
+                    }
                     if self.deletes && row.kind != (RowKind::Action { destructive: true }) {
                         bindings.push(DELETE);
                     }
@@ -729,6 +838,7 @@ impl Sheet {
             (Action::Toggle, Some(row)) => return SheetEvent::Toggle(row),
             (Action::Open, Some(row)) => return SheetEvent::Open(row),
             (Action::Run | Action::Load, Some(row)) => return SheetEvent::Run(row),
+            (Action::Complete, Some(row)) => return SheetEvent::Complete(row),
             _ => {}
         }
         SheetEvent::None

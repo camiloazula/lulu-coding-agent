@@ -19,7 +19,8 @@ pub(crate) mod status;
 #[cfg(test)]
 pub(crate) use catalog::COMMANDS;
 pub(crate) use catalog::{
-    cmd_matches, is_builtin_verb, is_known_verb, palette, requires_idle, Cmd,
+    cmd_focus, cmd_matches, command_query, is_builtin_verb, is_known_verb, palette, requires_idle,
+    Cmd,
 };
 pub(crate) use dispatch::{handle_slash, SlashAction};
 pub(crate) use feedback::{error_msg, outcome, sys_msg};

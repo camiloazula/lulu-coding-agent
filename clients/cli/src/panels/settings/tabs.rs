@@ -16,7 +16,7 @@ use capability_permission::Mode;
 
 use crate::config_writer::ConfigWriter;
 use crate::panels::integrations::IntegrationsSheet;
-use crate::panels::sheet::{Sheet, SheetEvent, SheetOwner};
+use crate::panels::sheet::{Row, Sheet, SheetEvent, SheetOwner};
 use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction};
 
 use super::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
@@ -183,6 +183,15 @@ impl Page {
         }
     }
 
+    /// Focus row `id`: on the Model tab it may name a row of a sub-screen
+    /// (a provider's details, the model's settings), which then opens.
+    fn focus(&mut self, id: &str, cfg: &Config) {
+        match self {
+            Page::Model(page) => page.focus(id, cfg),
+            page => page.owner_mut().sheet_mut().set_focus(id),
+        }
+    }
+
     fn owner_mut(&mut self) -> &mut dyn SheetOwner {
         match self {
             Page::Model(page) => &mut **page,
@@ -194,6 +203,30 @@ impl Page {
             Page::Logs(page) => page,
         }
     }
+}
+
+/// Every settings row, tab by tab, as the palette lists them (§9.13): each
+/// page's rows as it opens, and for the Model tab the rows that need no
+/// model list (every provider's details and the model in use's settings),
+/// since its list is fetched live. Building them opens nothing.
+pub(crate) fn every_row(
+    context: &SettingsContext,
+    cfg: &Config,
+    global_cfg: &Config,
+) -> Vec<(SettingsTab, Row)> {
+    let mut rows = Vec::new();
+    for tab in SettingsTab::ALL {
+        let page_rows = match tab {
+            SettingsTab::Model => ModelSheet::palette_rows(cfg),
+            tab => Page::build(tab, context, cfg, global_cfg)
+                .owner()
+                .sheet()
+                .rows()
+                .to_vec(),
+        };
+        rows.extend(page_rows.into_iter().map(|row| (tab, row)));
+    }
+    rows
 }
 
 #[derive(Debug)]
@@ -212,22 +245,22 @@ impl SettingsSheet {
         cfg: &Config,
         global_cfg: &Config,
     ) -> Self {
-        let page = Page::build(tab, &context, cfg, global_cfg);
-        Self::on(context, page, focus)
+        let mut page = Page::build(tab, &context, cfg, global_cfg);
+        if let Some(id) = focus {
+            page.focus(id, cfg);
+        }
+        Self::on(context, page)
     }
 
     /// Open on `page`, already built: for tests that need a page's own
     /// shape (a model list that came in, a registry of their own).
     #[cfg(test)]
     pub(crate) fn with_page(context: SettingsContext, page: Page) -> Self {
-        Self::on(context, page, None)
+        Self::on(context, page)
     }
 
-    fn on(context: SettingsContext, page: Page, focus: Option<&str>) -> Self {
+    fn on(context: SettingsContext, page: Page) -> Self {
         let mut sheet = Self { context, page };
-        if let Some(id) = focus {
-            sheet.page.owner_mut().sheet_mut().set_focus(id);
-        }
         sheet.place();
         sheet
     }

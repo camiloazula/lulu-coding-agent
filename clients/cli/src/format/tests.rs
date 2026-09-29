@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use super::{
-    duration, is_label, label, path, tokens, whole_seconds, Unset, FACT_SEPARATOR, SECRET_MASK,
+    ago, duration, home, is_label, label, path, since, tokens, whole_seconds, Unset,
+    FACT_SEPARATOR, SECRET_MASK,
 };
 
 #[test]
@@ -130,4 +131,48 @@ fn labels_are_sentence_case_without_colons_or_snake_case() {
     ] {
         assert!(!is_label(bad), "{bad}");
     }
+}
+
+#[test]
+fn a_folder_under_home_starts_with_a_tilde() {
+    let home_dir = Path::new("/Users/me");
+    assert_eq!(
+        home(Path::new("/Users/me/Development/lulu"), Some(home_dir)),
+        "~/Development/lulu"
+    );
+    assert_eq!(home(home_dir, Some(home_dir)), "~");
+    assert_eq!(home(Path::new("/srv/work"), Some(home_dir)), "/srv/work");
+    assert_eq!(home(Path::new("/srv/work"), None), "/srv/work");
+}
+
+#[test]
+fn ages_round_down_to_the_unit_a_person_says() {
+    assert_eq!(ago(0), "just now");
+    assert_eq!(ago(59), "just now");
+    assert_eq!(ago(60), "1m ago");
+    assert_eq!(ago(3_599), "59m ago");
+    assert_eq!(ago(2 * 3_600 + 59), "2h ago");
+    assert_eq!(ago(86_400), "yesterday");
+    assert_eq!(ago(3 * 86_400 + 5), "3 days ago");
+}
+
+#[test]
+fn a_saved_timestamp_reads_as_an_age() {
+    let now = chrono::DateTime::parse_from_rfc3339("2026-09-29T12:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    assert_eq!(
+        since("2026-09-29T10:00:00Z", now).as_deref(),
+        Some("2h ago")
+    );
+    assert_eq!(
+        since("2026-09-28T11:00:00+00:00", now).as_deref(),
+        Some("yesterday")
+    );
+    assert_eq!(
+        since("2026-09-29T13:00:00Z", now).as_deref(),
+        Some("just now"),
+        "a clock ahead is not the future"
+    );
+    assert_eq!(since("not a time", now), None);
 }

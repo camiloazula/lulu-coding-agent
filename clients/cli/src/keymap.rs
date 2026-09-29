@@ -5,9 +5,9 @@
 //! row never shows a key its screen ignores, nor hides one it answers to.
 //!
 //! Two kinds of key are accepted without a hint: typing into a text field
-//! ([`Typing`]), and the app keys every screen shares (quit, stop, clear the
-//! screen), which the spec's own hint rows leave out; the keys sheet lists
-//! them.
+//! ([`Typing`]), and the app keys screens share (quit, stop, clear the
+//! screen, the palette), which the spec's own hint rows leave out; the keys
+//! sheet lists them.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -214,6 +214,7 @@ pub(crate) enum Action {
     Quit,
     Interrupt,
     ClearScreen,
+    Palette,
     Reasoning,
 }
 
@@ -263,6 +264,7 @@ impl Action {
             Self::Interrupt => "stop, or quit when pressed twice",
             Self::ClearScreen => "clear the screen",
             Self::Reasoning => "show or hide reasoning",
+            Self::Palette => "everything",
         }
     }
 }
@@ -344,11 +346,14 @@ impl Typing {
 const MOVE_KEYS: &[Key] = &[Key::UP, Key::DOWN];
 const QUIT: Binding = Binding::new(&[Key::ctrl('q')], Action::Quit);
 const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
+/// `ctrl+k`, the palette on everything (§6.1, §9.13).
+const PALETTE: Binding = Binding::new(const { &[Key::ctrl('k')] }, Action::Palette);
 
 /// App keys where the input or the file picker has the keyboard.
 const INPUT_APP_KEYS: &[Binding] = &[
     QUIT,
     INTERRUPT,
+    PALETTE,
     Binding::new(
         &[
             Key::ctrl('l'),
@@ -405,6 +410,9 @@ impl Keymap {
                     Binding::new(const { &[Key::char('@')] }, Action::Files),
                     Binding::new(const { &[Key::char('!')] }, Action::Shell),
                     Binding::new(const { &[Key::char('?')] }, Action::Keys),
+                    // Shown where the welcome mockup shows it; an app key
+                    // in every other state of the input.
+                    PALETTE,
                 ]);
             } else {
                 let send = if state.running {

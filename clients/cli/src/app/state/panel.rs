@@ -3,9 +3,28 @@
 use std::sync::Arc;
 
 use crate::app::App;
-use crate::panels::{ActivePanel, SettingsContext};
+use crate::panels::palette::{command_entries, session_entries, setting_entries};
+use crate::panels::{every_row, ActivePanel, PaletteSheet, SettingsContext};
 
 impl App {
+    /// Open the palette (`ctrl+k`, §9.13) on every command, settings row
+    /// and skill, and `sessions`, the recent ones. The command list and the
+    /// file picker close under it. `tab` completes a command into the input
+    /// only while the input is empty: it never replaces what was typed.
+    pub(crate) fn open_palette(&mut self, sessions: &[agent::capabilities_core::SessionMeta]) {
+        self.close_lists();
+        let commands = crate::slash::palette(self);
+        let completes = self.composer.input_buf.is_empty() && self.composer.attachments.is_empty();
+        let settings = every_row(
+            &self.settings_context(),
+            &self.settings.config,
+            &self.settings.global_config,
+        );
+        let mut entries = command_entries(&commands, completes);
+        entries.extend(setting_entries(settings));
+        entries.extend(session_entries(sessions, chrono::Utc::now()));
+        self.panel = ActivePanel::Palette(PaletteSheet::new(entries));
+    }
     /// What the settings sheet's pages are built from: the agent's handles,
     /// and the session's settings as they stand now.
     pub(crate) fn settings_context(&self) -> SettingsContext {

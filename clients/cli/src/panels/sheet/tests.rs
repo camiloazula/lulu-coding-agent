@@ -483,7 +483,7 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
     let events = universe();
     for (name, sheet) in &setups {
         let rebuild = || {
-            let mut copy = Sheet::new(&sheet.title, sheet.scope, sheet.rows.clone());
+            let mut copy = Sheet::new(&sheet.title, sheet.scope.clone(), sheet.rows.clone());
             copy.tabs.clone_from(&sheet.tabs);
             copy.tab = sheet.tab;
             copy.filter.clone_from(&sheet.filter);
@@ -646,4 +646,73 @@ fn a_secret_field_is_redacted_from_debug() {
     // A plain field is shown as it is.
     press(&mut sheet, KeyCode::Enter);
     assert!(format!("{sheet:?}").contains("plain"));
+}
+
+/// The palette's rows (§9.13): `tab` completes a completing row, `enter`
+/// loads a loading one, and each offers only its own key.
+#[test]
+fn a_completing_row_answers_tab_and_a_loading_row_says_load() {
+    let mut sheet = Sheet::new(
+        "T",
+        Scope::ReadOnly,
+        vec![
+            Row::action("/model", "/model", false).completing(),
+            Row::action("session:a", "A session", false).loading(),
+        ],
+    );
+    let actions = |sheet: &Sheet| -> Vec<Action> {
+        sheet
+            .keymap()
+            .bindings()
+            .iter()
+            .map(|binding| binding.action)
+            .collect()
+    };
+    assert_eq!(
+        actions(&sheet),
+        [Action::Move, Action::Run, Action::Complete, Action::Close]
+    );
+    assert_eq!(
+        press(&mut sheet, KeyCode::Tab),
+        SheetEvent::Complete("/model".into())
+    );
+    press(&mut sheet, KeyCode::Down);
+    assert_eq!(actions(&sheet), [Action::Move, Action::Load, Action::Close]);
+    assert_eq!(press(&mut sheet, KeyCode::Tab), SheetEvent::None);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Run("session:a".into())
+    );
+}
+
+/// Untitled, a sheet asks for two rows less; filtered by its owner, it
+/// shows every row it is given whatever the filter says, and hands the
+/// owner the filter's text.
+#[test]
+fn an_untitled_sheet_its_owner_filters_shows_what_it_is_given() {
+    assert_eq!(every_kind().untitled().height(), every_kind().height() - 2);
+    let mut sheet = every_kind().untitled().filtered_by_owner();
+    type_text(&mut sheet, "zzz");
+    assert_eq!(sheet.filter_text(), "zzz");
+    assert_eq!(labels(&sheet).len(), sheet.rows().len());
+    assert_eq!(
+        Sheet::new("T", Scope::Saved, Vec::new())
+            .without_filter()
+            .filter_text(),
+        ""
+    );
+}
+
+/// A row's value as the palette lists a setting with it.
+#[test]
+fn a_rows_value_reads_as_words() {
+    let sheet = every_kind();
+    let words: Vec<String> = sheet.rows().iter().map(Row::value_words).collect();
+    assert_eq!(
+        words,
+        ["in use", "", "on", "locked", "45", "not set", "12", "", ""]
+    );
+    assert_eq!(Row::toggle("t", "T", false).value_words(), "off");
+    assert_eq!(Row::tagged("d", "src/", "folder").value_words(), "folder");
+    assert_eq!(Scope::Folder("~/work".into()).words(), "in ~/work");
 }

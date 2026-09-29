@@ -62,11 +62,11 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
         let _ = execute!(io::stdout(), EnableBracketedPaste);
         let backend = CrosstermBackend::new(stdout);
         let mut terminal = Terminal::with_options(backend)?;
-        // Position the initial viewport right after the banner. Terminal::
-        // with_options has already queried the post-banner cursor position and
+        // Position the initial viewport right after the cursor. Terminal::
+        // with_options has already queried the cursor position and
         // stored it as viewport.y (with height 0). We use that as our anchor
         // when it fits; otherwise (the terminal had prior content and the
-        // banner scrolled the cursor near the bottom) we fall back to the
+        // cursor sits near the bottom) we fall back to the
         // bottom of the screen.
         let screen = terminal.size()?;
         let initial_h: u16 = 5_u16.min(screen.height).max(1);

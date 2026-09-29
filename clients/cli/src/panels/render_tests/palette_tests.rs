@@ -1,0 +1,281 @@
+//! The palette, the file picker and the welcome block (roadmap PR 10,
+//! design spec §9.13, §9.14, §9.16) drawn into a buffer at 120 and 50
+//! columns, against the `palette`, `files` and `welcome` mockups.
+
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::widgets::Paragraph;
+
+use super::*;
+
+const WIDTHS: [u16; 2] = [120, 50];
+
+/// The rows between the input box's bottom border and the status line: the
+/// open list's box.
+fn under_input(buffer: &Buffer) -> Vec<String> {
+    let rows: Vec<String> = (0..buffer.area.height).map(|y| row_at(buffer, y)).collect();
+    let bottom = rows
+        .iter()
+        .position(|row| row.starts_with('╰'))
+        .unwrap_or_else(|| panic!("no input box: {rows:#?}"));
+    rows[bottom + 1..rows.len() - 1].to_vec()
+}
+
+/// Where `text` sits on the buffer's rows: its first cell.
+fn cell_of(buffer: &Buffer, text: &str) -> (u16, u16) {
+    (0..buffer.area.height)
+        .find_map(|y| {
+            let row = row_at(buffer, y);
+            row.find(text)
+                .map(|at| (u16::try_from(row[..at].chars().count()).unwrap(), y))
+        })
+        .unwrap_or_else(|| panic!("no `{text}`: {:#?}", rows(buffer)))
+}
+
+/// The palette mockup: `/mo` typed, and under the input a box without a
+/// title: the Commands heading, `/mode` focused (it starts with the typed
+/// word) and `/model`, the typed part bold, then the input's keys on the
+/// palette's own hint row; no hint row under the input, the status line
+/// last.
+#[test]
+fn the_slash_palette_lists_the_commands_the_word_matches() {
+    for width in WIDTHS {
+        let mut app = status_app();
+        set_input(&mut app, "/mo");
+        let buffer = live_area_buffer(&mut app, width);
+        let list = under_input(&buffer);
+        assert!(list[0].starts_with('╭'), "{width}: {list:#?}");
+        let inner: Vec<String> = list
+            .iter()
+            .map(|row| inside(row).trim_end().to_string())
+            .collect();
+        assert_eq!(inner[1], " Commands", "{width}: {inner:#?}");
+        assert!(inner[2].starts_with("  › /mode"), "{width}: {inner:#?}");
+        assert!(inner[3].starts_with("    /model"), "{width}: {inner:#?}");
+        let keys = inner[inner.len() - 2].trim();
+        if width == 120 {
+            assert_eq!(
+                keys,
+                "↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+u clear  ·  \
+                 esc close"
+            );
+        } else {
+            assert!(keys.starts_with("↑↓ move"), "{keys}");
+            assert!(keys.ends_with("esc close"), "{keys}");
+        }
+        assert!(list.last().unwrap().starts_with('╰'));
+        // The typed `mo` is bold; the rest of the name is not.
+        let (x, y) = cell_of(&buffer, "/model");
+        assert!(look(&buffer, x + 1, y).1 && look(&buffer, x + 2, y).1);
+        assert!(!look(&buffer, x + 3, y).1);
+        assert!(last_row(&buffer).starts_with("  ● default"), "{width}");
+        for row in rows(&buffer) {
+            assert!(crate::ui_text::display_width(&row) <= usize::from(width));
+        }
+    }
+}
+
+/// A very long command or skill name never takes its description's place:
+/// at 50 columns its label is cut with `…` to the label column, the row
+/// stays inside the box, and the description still starts on it.
+#[test]
+fn long_names_are_capped_to_preserve_description_space() {
+    let mut app = status_app();
+    let name = "a-project-command-with-an-extremely-long-name";
+    assert_eq!(name.len(), 45);
+    app.settings
+        .slash_commands
+        .push(agent::SlashCommandSpec::new(name, "Describes it"));
+    set_input(&mut app, "/a-project");
+    let buffer = live_area_buffer(&mut app, 50);
+    let list = under_input(&buffer);
+    let row = list
+        .iter()
+        .find(|row| row.contains("/a-project"))
+        .unwrap_or_else(|| panic!("no long name: {list:#?}"));
+    assert!(row.starts_with('│') && row.ends_with('│'), "{row}");
+    assert_eq!(crate::ui_text::display_width(row), 50, "{row}");
+    let inner = inside(row);
+    assert!(!inner.contains(name), "the name is cut: {inner}");
+    let cut = inner.find('…').unwrap_or_else(|| panic!("no `…`: {inner}"));
+    let label = inner[..cut].trim_start_matches([' ', '›']);
+    assert_eq!(label.chars().count() + 1, crate::panels::sheet::MAX_LABEL);
+    assert!(
+        inner[cut..].contains("Desc"),
+        "the description starts on the row: {inner}"
+    );
+}
+
+/// `ctrl+k`: the same untitled box with its own filter row, every group,
+/// and the input unfocused above it. Typing narrows it; a setting is found
+/// by its value and listed as `Tab › Row` with it.
+#[test]
+fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
+    for width in WIDTHS {
+        let mut app = status_app();
+        let mut cfg = (*app.settings.config).clone();
+        cfg.providers
+            .entry(agent::Provider::OpenAi)
+            .or_default()
+            .base_url = Some("http://localhost:8000/v1".to_string());
+        app.settings.config = std::sync::Arc::new(cfg);
+        let session = agent::capabilities_core::SessionMeta {
+            id: "3fa2c1".to_string(),
+            timestamp: "2026-09-28T14:03:11Z".to_string(),
+            model: "openai:gpt".to_string(),
+            cwd: "/work".to_string(),
+            turns: 14,
+            title: Some("Turns end early".to_string()),
+        };
+        app.open_palette(&[session]);
+        let buffer = live_area_buffer(&mut app, width);
+        let list = under_input(&buffer);
+        let inner: Vec<String> = list
+            .iter()
+            .map(|row| inside(row).trim_end().to_string())
+            .collect();
+        assert!(
+            inner[1].starts_with(" filter   type to narrow the list"),
+            "{inner:#?}"
+        );
+        assert_eq!(inner[2], " Commands", "{width}: {inner:#?}");
+        assert!(inner[3].starts_with("  › /browser"), "{width}: {inner:#?}");
+        assert!(last_row(&buffer).ends_with("42%"), "{width}");
+
+        for ch in "8000".chars() {
+            app.panel.handle_key(
+                KeyEvent::from(KeyCode::Char(ch)),
+                &mut app.settings.config,
+                &mut app.settings.global_config,
+                &app.settings.config_writer,
+            );
+        }
+        let buffer = live_area_buffer(&mut app, width);
+        let inner: Vec<String> = under_input(&buffer)
+            .iter()
+            .map(|row| inside(row).trim_end().to_string())
+            .collect();
+        assert!(inner[1].starts_with(" filter  8000"), "{inner:#?}");
+        assert_eq!(inner[2], " Settings", "{width}: {inner:#?}");
+        let found = &inner[3];
+        assert!(
+            found.starts_with("  › Model › Base URL"),
+            "{width}: {found}"
+        );
+        assert!(found.contains("http://localhost"), "{width}: {found}");
+        if width == 120 {
+            assert!(
+                found.ends_with("OpenAI") || found.contains("OpenAI"),
+                "{found}"
+            );
+            assert!(found.ends_with("http://localhost:8000/v1 ▸"), "{found}");
+            assert_eq!(
+                inner[inner.len() - 2].trim(),
+                "enter open  ·  esc close",
+                "one row: nothing to move to"
+            );
+        }
+    }
+}
+
+fn picker_app() -> crate::app::App {
+    let mut app = status_app();
+    let home = std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/home/me"));
+    app.composer.fp_root = home.join("Development/lulu-coding-agent");
+    set_input(
+        &mut app,
+        "why is the status bar hidden when @clients/cli/src/tu",
+    );
+    app.composer.fp_last_query = "clients/cli/src/tu".to_string();
+    // What `file_picker::query_files` lists for `clients/cli/src/tu`: the
+    // entries of that folder whose name holds `tu`, folders first.
+    app.composer.fp_entries = [
+        ("clients/cli/src/tui", true),
+        ("clients/cli/src/turn", true),
+        ("clients/cli/src/setup.rs", false),
+    ]
+    .into_iter()
+    .map(|(path, is_dir)| crate::file_picker::FileEntry {
+        rel_path: path.to_string(),
+        name: path.rsplit('/').next().unwrap().to_string(),
+        is_dir,
+    })
+    .collect();
+    app
+}
+
+/// The files mockup: a sheet titled `Files` with the workspace, a folder
+/// ending in `/` with `folder` on the right, the folder a path sits in in
+/// `muted`, the typed part bold, and the picker's keys.
+#[test]
+fn the_file_picker_is_a_sheet_titled_files() {
+    for width in WIDTHS {
+        let mut app = picker_app();
+        let buffer = live_area_buffer(&mut app, width);
+        let inner: Vec<String> = under_input(&buffer)
+            .iter()
+            .map(|row| inside(row).trim_end().to_string())
+            .collect();
+        assert!(
+            inner[1].starts_with(" Files   in ~/Development/lulu-coding-agent"),
+            "{width}: {inner:#?}"
+        );
+        assert_eq!(inner[2], "");
+        for (row, path) in inner[3..5].iter().zip(["tui/", "turn/"]) {
+            assert!(row.contains(&format!("clients/cli/src/{path}")), "{row}");
+            assert!(row.ends_with("folder"), "{width}: {row}");
+        }
+        assert!(
+            inner[3].starts_with("  › clients/cli/src/tui/"),
+            "{inner:#?}"
+        );
+        assert_eq!(inner[5], "    clients/cli/src/setup.rs");
+        assert!(inner[inner.len() - 2].trim().ends_with("esc close"));
+        let t = crate::theme::theme();
+        let (x, y) = cell_of(&buffer, "clients/cli/src/setup.rs");
+        assert_eq!(look(&buffer, x, y), (Some(t.muted), false), "its folder");
+        assert_eq!(look(&buffer, x + 16, y), (Some(t.text), false), "`se`");
+        assert_eq!(look(&buffer, x + 18, y), (Some(t.text), true), "`tu` typed");
+        assert_eq!(look(&buffer, x + 19, y), (Some(t.text), true), "`tu` typed");
+        assert_eq!(look(&buffer, x + 20, y), (Some(t.text), false), "the rest");
+        assert!(last_row(&buffer).starts_with("  ● default"));
+    }
+}
+
+/// The welcome mockup at 120 and 50 columns: `lulu` and the version, the
+/// workspace's facts, the four settings, the recent sessions with their
+/// age and turns on the right, and `/resume`; nothing wider than the
+/// terminal.
+#[test]
+fn the_welcome_block_draws_at_both_widths() {
+    let welcome = crate::runtime::welcome::Welcome::sample();
+    for width in WIDTHS {
+        let lines = welcome.lines(usize::from(width));
+        let height = u16::try_from(lines.len()).unwrap();
+        let drawn = draw_sized(width, height, |frame, area| {
+            frame.render_widget(Paragraph::new(lines.clone()), area);
+        });
+        assert_eq!(drawn[0], "  lulu  0.1.0");
+        assert!(drawn[1].starts_with("  ~/Development/lulu-coding-agent"));
+        assert!(drawn[2].starts_with("  Model     openai · nemotron"));
+        assert!(drawn[3].starts_with("  Mode      default"));
+        assert_eq!(drawn[4], "  Effort    low");
+        assert_eq!(drawn[5], "  Guide     CLAUDE.md → GUIDELINES.md");
+        assert_eq!(drawn[6], "  Recent");
+        for (row, facts) in drawn[7..10].iter().zip([
+            "2h ago · 14 turns",
+            "yesterday · 6 turns",
+            "3 days ago · 9 turns",
+        ]) {
+            assert!(row.ends_with(facts), "{width}: {row}");
+            assert_eq!(
+                row.chars().count(),
+                usize::from(width) - 2,
+                "{width}: the facts end two columns before the edge"
+            );
+        }
+        assert_eq!(drawn[10], "    /resume open a recent session");
+        if width == 120 {
+            assert_eq!(drawn[1], "  ~/Development/lulu-coding-agent · main · Rust");
+        }
+    }
+}

@@ -29,6 +29,9 @@ serde_json   = { workspace = true }
 tracing      = { workspace = true }
 anyhow       = { workspace = true }
 unicode-width = "0.2"
+# When a saved session was last used (`2h ago`), on the welcome block and in
+# the palette. Already in the tree through the session store.
+chrono       = { workspace = true }
 textwrap     = "0.16"
 arboard      = { workspace = true }
 # Markdown renderer for assistant text. We use the event stream so we can map
@@ -73,6 +76,8 @@ rustix = { version = "1", default-features = false, features = ["std", "event", 
 [dev-dependencies]
 serde_yaml = { workspace = true }
 tempfile = "3"
+# Paused time for the tests of a wait (the welcome's languages).
+tokio = { workspace = true, features = ["test-util"] }
 # README visuals (`just screenshots`): the ignored `tui::screenshots` tests
 # rasterise real TUI frames with a vendored OFL font (`docs/assets/fonts`) and
 # write PNG stills + an animated GIF. Test-only: the binary never draws pixels.

@@ -11,7 +11,7 @@ use ratatui::{
 
 use super::{Item, Row, RowKind, Sheet, Step};
 use crate::glyph::Glyph;
-use crate::keymap::{hint_line, hint_spans, Action, Binding};
+use crate::keymap::{hint_line, hint_spans, Action, Binding, Keymap};
 use crate::runtime::terminal::Frame;
 use crate::theme::theme;
 use crate::ui_text::display_width;
@@ -30,7 +30,7 @@ const FILTER: &str = "filter  ";
 /// One typed character of a secret, in its field.
 const MASK: &str = "•";
 /// The widest the label column grows; a longer label overflows it.
-const MAX_LABEL: usize = 32;
+pub(crate) const MAX_LABEL: usize = 32;
 
 /// The parts of a sheet, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +58,13 @@ impl Part {
 
 impl Sheet {
     pub(crate) fn render(&self, frame: &mut Frame, area: Rect) {
+        self.render_with(frame, area, &self.keymap());
+    }
+
+    /// Draw with the hint row of `keymap`: the keys of the context that has
+    /// the keyboard, for a sheet that shows a list the input still types
+    /// into (the `/` palette, the file picker).
+    pub(crate) fn render_with(&self, frame: &mut Frame, area: Rect, keymap: &Keymap) {
         let t = theme();
         frame.render_widget(
             Block::bordered()
@@ -75,7 +82,6 @@ impl Sheet {
         if content.width == 0 || content.height == 0 {
             return;
         }
-        let keymap = self.keymap();
         let parts = self.layout(content.height);
         // The title row carries `ctrl+s` where the sheet saves defaults, else
         // the way out; the hint row shows every other key, and `ctrl+s` too
@@ -112,7 +118,11 @@ impl Sheet {
     /// Each part's rows within `rows`: the list takes what the rest leave;
     /// short of rows, the parts in [`Part::SHED`] go first, then the list.
     fn layout(&self, rows: u16) -> Vec<(Part, u16)> {
-        let mut parts = vec![(Part::Title, 1), (Part::Gap, 1)];
+        let mut parts = if self.untitled {
+            Vec::new()
+        } else {
+            vec![(Part::Title, 1), (Part::Gap, 1)]
+        };
         if !self.tabs.is_empty() {
             parts.push((Part::Tabs, 1));
         }
@@ -312,10 +322,7 @@ impl Sheet {
         }
         // A label wider than the column overflows it rather than being cut.
         let label_width = columns.label.max(display_width(&row.label)) + LABEL_GAP;
-        left.push(Span::styled(
-            crate::panels::pad(&row.label, label_width),
-            label_style,
-        ));
+        left.extend(label_spans(row, label_width, label_style));
 
         let editing = match &self.step {
             // A secret's field shows a mask, one cell per character.
@@ -451,6 +458,34 @@ impl Columns {
                 .any(|row| matches!(row.kind, RowKind::Choice { .. })),
         }
     }
+}
+
+/// A row's label padded to `width`: its [lead](Row::lead) in `muted`, the
+/// characters a query [matched](Row::hits) bold, the rest in `style`.
+fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
+    let padded = crate::panels::pad(&row.label, width);
+    if row.hits.is_empty() && row.lead == 0 {
+        return vec![Span::styled(padded, style)];
+    }
+    let muted = style.fg(theme().muted);
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut run = String::new();
+    let mut run_style = style;
+    for (at, ch) in padded.chars().enumerate() {
+        let mut ch_style = if at < row.lead { muted } else { style };
+        if row.hits.contains(&at) {
+            ch_style = ch_style.add_modifier(Modifier::BOLD);
+        }
+        if ch_style != run_style && !run.is_empty() {
+            spans.push(Span::styled(std::mem::take(&mut run), run_style));
+        }
+        run_style = ch_style;
+        run.push(ch);
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, run_style));
+    }
+    spans
 }
 
 /// A row kind's value column (§9.12).

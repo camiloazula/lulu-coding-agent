@@ -57,6 +57,13 @@ pub trait CodeIntelligence: Send + Sync + 'static {
     fn primary_language(&self) -> Option<String> {
         None
     }
+
+    /// The repository's language names, most files first (`rust`,
+    /// `python`), for a frontend's welcome. This may do blocking work and
+    /// must be called from a blocking worker.
+    fn languages(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Typed resources contributed by loaded capabilities and injected into their

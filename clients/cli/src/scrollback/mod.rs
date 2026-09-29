@@ -30,10 +30,7 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::runtime::{
-    banner,
-    terminal::{insert_before, Terminal},
-};
+use crate::runtime::terminal::{insert_before, Terminal};
 use crate::turn::{
     render::{block_to_lines, buffer_rows_to_lines, render_text_block},
     BlockKind, TurnBlock,
@@ -255,7 +252,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
 /// Step-by-step:
 ///   1. Wipe terminal scrollback + visible screen + re-anchor the inline
 ///      viewport at row 0 (via `clear_scrollback_and_anchor_top`).
-///   2. Reinsert the startup banner at the top of the rebuilt scrollback.
+///   2. Reinsert the welcome block at the top of the rebuilt scrollback.
 ///   3. Reset the joiner's dedup/kind tracking on `App` so the rebuild
 ///      starts from a fresh page — first block won't get a leading
 ///      blank, kind transitions still get one separator.
@@ -276,7 +273,7 @@ where
     let width = terminal.size().map_or(80, |r| r.width as usize).max(1);
 
     terminal.clear_scrollback_and_anchor_top()?;
-    insert_before(terminal, banner::banner_lines(width))?;
+    insert_before(terminal, app.welcome.lines(width))?;
 
     // Joiner state starts fresh — the previous-emission flags are about
     // a transcript that no longer exists on the terminal.

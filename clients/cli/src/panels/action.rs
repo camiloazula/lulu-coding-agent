@@ -49,6 +49,15 @@ pub(crate) enum PanelAction {
     Message(String),
     /// Close the panel and submit a slash command selected from a picker.
     RunSlashCommand(String),
+    /// Open the settings sheet on `tab` with `row` focused (a settings row
+    /// chosen in the palette).
+    OpenSettings {
+        tab: super::SettingsTab,
+        row: String,
+    },
+    /// Close the panel and put this text in the input (`tab` on a command
+    /// in the palette).
+    CompleteInput(String),
     /// `/mcp` Reload: re-read global MCP config, reconcile persistent sessions,
     /// refresh MCP inventory, and rebuild the agent bundle.
     McpReload,

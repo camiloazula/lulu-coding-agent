@@ -2818,6 +2818,7 @@ dependencies = [
  "capability-web-search-exa",
  "capability-web-search-tavily",
  "capability-workspace-context",
+ "chrono",
  "clap",
  "crossterm",
  "image",

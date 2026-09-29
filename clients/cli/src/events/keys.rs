@@ -9,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
-use crate::slash::cmd_matches;
+use crate::slash::{cmd_focus, cmd_matches};
 
 #[derive(Debug)]
 pub(crate) enum KeyAction {
@@ -34,6 +34,9 @@ pub(crate) enum KeyAction {
     /// configured to forward it) — matches the conventional "clear
     /// screen" keybind in bash/zsh/readline.
     ClearScreen,
+    /// `ctrl+k`: open the palette on everything (§9.13). The run loop lists
+    /// the recent sessions first, which is why it is not opened here.
+    OpenPalette,
     /// Toggle expanded/collapsed on the most recent settled Thinking
     /// block in scrollback (Ctrl+R). Flips the `expanded` field on the
     /// last `TurnBlock::Thinking` in `transcript_cells` and triggers a
@@ -108,6 +111,12 @@ pub(crate) fn keymap(app: &App) -> Keymap {
     if !app.composer.fp_entries.is_empty() {
         return Keymap::file_picker();
     }
+    input_keymap(app)
+}
+
+/// The input's keymap in its current state: the `/` palette's keys while it
+/// is open under the input.
+pub(crate) fn input_keymap(app: &App) -> Keymap {
     Keymap::input(InputState {
         running: app.turn.is_streaming,
         empty: app.composer.input_buf.is_empty() && app.composer.attachments.is_empty(),
@@ -169,6 +178,7 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
             KeyAction::ClearScreen
         }
         Action::Reasoning => KeyAction::ToggleThinking,
+        Action::Palette => KeyAction::OpenPalette,
         _ if keymap.context() == Context::Sheet => route_panel_key(app, key),
         _ if keymap.context() == Context::FilePicker => pick_file(app, action, key),
         _ => input_action(app, action, key),
@@ -302,6 +312,16 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
             app.panel = ActivePanel::None;
             KeyAction::Submit(command)
         }
+        PanelAction::OpenSettings { tab, row } => {
+            crate::slash::info::open(app, tab, Some(&row));
+            KeyAction::None
+        }
+        PanelAction::CompleteInput(text) => {
+            app.panel = ActivePanel::None;
+            app.composer.cursor_pos = text.chars().count();
+            app.composer.input_buf = text;
+            KeyAction::None
+        }
         // Everything else needs run-loop work (agent round-trip, browser
         // control, live config apply) — forward it for `dispatch_key_action`.
         action => KeyAction::Panel(action),
@@ -352,13 +372,18 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         Action::CycleMode => return KeyAction::CyclePermissions,
         Action::ClearInput => app.clear_input(),
         Action::Move => {
-            let last = cmd_matches(app).len().saturating_sub(1) as i32;
-            let step = if up { -1 } else { 1 };
-            app.composer.palette_idx = (app.composer.palette_idx + step).clamp(0, last);
+            // `palette_idx` counts moves from where the focus starts.
+            let (matches, focus) = cmd_focus(app);
+            let target = if up {
+                focus.saturating_sub(1)
+            } else {
+                (focus + 1).min(matches.len().saturating_sub(1))
+            };
+            app.composer.palette_idx += target as i32 - focus as i32;
         }
         Action::Complete => {
-            let matches = cmd_matches(app);
-            if let Some(command) = matches.get(app.composer.palette_idx as usize) {
+            let (matches, focus) = cmd_focus(app);
+            if let Some(command) = matches.get(focus) {
                 app.composer.input_buf = format!("/{} ", command.name);
                 app.composer.cursor_pos = app.composer.input_buf.chars().count();
                 app.composer.palette_idx = 0;
@@ -371,8 +396,8 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
 }
 
 fn run_command(app: &mut App) -> KeyAction {
-    let matches = cmd_matches(app);
-    let Some(command) = matches.get(app.composer.palette_idx as usize) else {
+    let (matches, focus) = cmd_focus(app);
+    let Some(command) = matches.get(focus) else {
         return KeyAction::None;
     };
     let text = format!("/{}", command.name);

@@ -10,7 +10,6 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::file_picker;
 use crate::keymap::{Action, Binding};
 use crate::theme::theme;
 
@@ -21,7 +20,7 @@ pub(crate) mod palette;
 pub(crate) mod status;
 
 use active::{active_lines, render_active};
-use file_picker_overlay::render_file_picker;
+use file_picker_overlay::{file_picker_height, render_file_picker};
 use input::build_input_lines;
 use palette::{palette_height, render_palette};
 use status::render_status_bar;
@@ -201,11 +200,7 @@ fn queue_height(app: &App) -> u16 {
 /// visible rather than growing without bound.
 pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> ChromeLayout {
     let input_h = input_rows.clamp(1, INPUT_MAX_ROWS);
-    let fp_h: u16 = if app.composer.fp_entries.is_empty() {
-        0
-    } else {
-        (app.composer.fp_entries.len().min(file_picker::PICKER_PAGE) as u16) + 1
-    };
+    let fp_h: u16 = file_picker_height(app);
     // Reserve one row above the active region as a section separator when
     // the in-flight block's kind differs from the last thing pushed to
     // scrollback — same role as `section_separator` in
@@ -265,11 +260,14 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
                 && working_tail_sep == 0
                 && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
     );
-    // The input's hint row, only while the input has the keyboard: a sheet,
-    // the file picker and a question each carry their own keys row (§7).
-    let hints_h: u16 =
-        u16::from(crate::events::keys::keymap(app).context() == crate::keymap::Context::Input);
+    // The input's hint row, only while the input has the keyboard and no
+    // list is open under it: a sheet, the palette, the file picker and a
+    // question each carry their own keys row (§7).
     let palette_h = palette_height(app);
+    let hints_h: u16 = u16::from(
+        palette_h == 0
+            && crate::events::keys::keymap(app).context() == crate::keymap::Context::Input,
+    );
     let panel_h = app.panel.height();
     // The status line is always the bottom row (§7): an open palette, panel
     // or file picker stacks above it, never in its place.
