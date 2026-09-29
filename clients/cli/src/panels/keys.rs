@@ -1,5 +1,6 @@
-//! The keys sheet (§10 `/help`, `?` on an empty input): every key of the
-//! keymap, grouped by where it works, then every command of the catalog.
+//! The keys sheet (§10 `/keys`, alias `/help`, `?` on an empty input):
+//! every key of the keymap, grouped by where it works, then every command
+//! of the catalog.
 //! Nothing here is kept by hand: the keys come from the keymap's contexts
 //! and the sheet's own bindings, the commands from `slash::palette`.
 //! `enter` on a command runs it.

@@ -6,11 +6,11 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
-use crate::panels::{self, CommandResultTone};
+use crate::panels::{self, SettingsTab};
 
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
-use super::feedback::command_output;
-use super::{compact, context, info, model, permissions, profile, session, status};
+use super::feedback::{error_msg, sys_msg};
+use super::{compact, context, info, permissions, profile, session, status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlashAction {
@@ -57,12 +57,9 @@ pub(crate) async fn handle_slash(
         run_agent_slash(app, op_tx, &canonical, arg).await;
         SlashAction::Continue
     } else {
-        command_output(
+        error_msg(
             app,
-            "command",
-            Some(&verb),
-            CommandResultTone::Error,
-            format!("Unknown command: {verb}. Type /help to see available commands."),
+            format!("Unknown command: {verb}. Type /keys to see every command."),
         );
         SlashAction::Continue
     }
@@ -88,13 +85,7 @@ async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &st
         .await
         .is_err()
     {
-        command_output(
-            app,
-            verb,
-            None,
-            CommandResultTone::Error,
-            "Command failed because the agent is unavailable.",
-        );
+        error_msg(app, "Command failed because the agent is unavailable.");
         return;
     }
     match response.await {
@@ -102,14 +93,8 @@ async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &st
             refresh_agent_commands(app, op_tx).await;
             apply_outcome(app, op_tx, verb, outcome).await;
         }
-        Ok(Err(error)) => command_output(app, verb, None, CommandResultTone::Error, error),
-        Err(_) => command_output(
-            app,
-            verb,
-            None,
-            CommandResultTone::Error,
-            "Command failed because the agent stopped responding.",
-        ),
+        Ok(Err(error)) => error_msg(app, error),
+        Err(_) => error_msg(app, "Command failed because the agent stopped responding."),
     }
 }
 
@@ -147,43 +132,33 @@ async fn dispatch_builtin(
         BuiltinHandler::Context => context::context(app, op_tx, pending_tx).await,
         BuiltinHandler::Copy => session::copy(app),
         BuiltinHandler::Ddg => info::ddg(app),
+        BuiltinHandler::Effort => permissions::effort(app, op_tx, arg).await,
         BuiltinHandler::Exa => info::exa(app),
         BuiltinHandler::Exit => return SlashAction::Quit,
-        BuiltinHandler::Help => info::help(app),
+        BuiltinHandler::Keys => info::keys(app),
         BuiltinHandler::Logger => info::logger(app),
-        BuiltinHandler::Mcp => {
-            app.panel = panels::ActivePanel::Mcp(panels::McpSheet::new(
-                app.settings.capabilities.mcp.clone(),
-                &app.settings.global_config,
-            ));
-        }
+        BuiltinHandler::Mcp => info::mcp(app),
         BuiltinHandler::Model => {
             if arg.is_empty() {
-                model::model(app);
+                info::open(app, SettingsTab::Model, None);
             } else {
                 // `/model <id>` is a string boundary: parse strictly, once.
                 match arg.parse::<agent::ModelRef>() {
                     Ok(reference) => {
                         pending_reply::start_model_change(app, op_tx, pending_tx, reference).await;
                     }
-                    Err(error) => command_output(
-                        app,
-                        "model",
-                        Some(arg),
-                        CommandResultTone::Error,
-                        error.to_string(),
-                    ),
+                    Err(error) => error_msg(app, error.to_string()),
                 }
             }
         }
-        BuiltinHandler::Permissions => permissions::permissions(app, op_tx, arg).await,
+        BuiltinHandler::Mode => permissions::mode(app, op_tx, arg).await,
         BuiltinHandler::Profile => profile::profile(app, op_tx, arg).await,
         BuiltinHandler::Retry => session::retry(app, op_tx).await,
-        BuiltinHandler::Session => session::session(app, op_tx, pending_tx, arg).await,
+        BuiltinHandler::Resume => session::resume(app, op_tx, pending_tx, arg).await,
+        BuiltinHandler::Settings => info::settings(app),
         BuiltinHandler::Status => status::status(app, op_tx).await,
         BuiltinHandler::Tavily => info::tavily(app),
         BuiltinHandler::Telemetry => info::telemetry(app),
-        BuiltinHandler::Thinking => permissions::thinking(app, op_tx, arg).await,
     }
     SlashAction::Continue
 }
@@ -195,13 +170,7 @@ pub(super) async fn apply_outcome(
     outcome: SlashOutcome,
 ) {
     match outcome {
-        SlashOutcome::SysMsg(text) => command_output(
-            app,
-            verb.trim_start_matches('/'),
-            None,
-            CommandResultTone::Info,
-            text,
-        ),
+        SlashOutcome::SysMsg(text) => sys_msg(app, text),
         SlashOutcome::Chat(text) => {
             app.start_stream();
             let session_id = app.session_for_turn().await;
@@ -215,21 +184,15 @@ pub(super) async fn apply_outcome(
                 .is_err()
             {
                 app.finish_stream();
-                command_output(
+                error_msg(
                     app,
-                    verb.trim_start_matches('/'),
-                    None,
-                    CommandResultTone::Error,
                     "Command could not start a turn because the agent is unavailable.",
                 );
             }
         }
-        SlashOutcome::Unhandled => command_output(
+        SlashOutcome::Unhandled => error_msg(
             app,
-            verb.trim_start_matches('/'),
-            None,
-            CommandResultTone::Error,
-            format!("Capability did not handle {verb}. Type /help to see available commands."),
+            format!("Capability did not handle {verb}. Type /keys to see every command."),
         ),
     }
 }

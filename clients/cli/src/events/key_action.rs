@@ -12,10 +12,10 @@ use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
 use crate::app::{App, PendingMsg};
-use crate::panels::{CommandResultTone, PanelAction};
+use crate::panels::PanelAction;
 use crate::runtime::terminal::Terminal;
-use crate::slash::{command_output, sys_msg, SlashAction};
-use crate::turn::{local_tool_block, ToolStatus, TurnBlock};
+use crate::slash::{outcome, sys_msg, SlashAction};
+use crate::turn::TurnBlock;
 
 use super::keys::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
@@ -47,11 +47,8 @@ pub(crate) async fn dispatch_key_action(
         }
         KeyAction::Cancel => {
             if let Some(kind) = app.abandon_agent_reply_wait() {
-                command_output(
+                sys_msg(
                     app,
-                    kind.command_name(),
-                    None,
-                    CommandResultTone::Info,
                     format!(
                         "Stopped waiting for {}; the operation is still running.",
                         kind.label()
@@ -97,11 +94,8 @@ pub(crate) async fn dispatch_key_action(
                 }
             } else if app.pending_reply.pending.is_some() && !is_local {
                 if let Some(kind) = app.pending_reply.pending.map(|pending| pending.kind) {
-                    command_output(
+                    sys_msg(
                         app,
-                        kind.command_name(),
-                        None,
-                        CommandResultTone::Warning,
                         format!(
                             "Still waiting for {}; cannot start a new turn yet.",
                             kind.label()
@@ -121,13 +115,7 @@ pub(crate) async fn dispatch_key_action(
                 }
             }
         }
-        KeyAction::CommandNotice {
-            command,
-            tone,
-            text,
-        } => {
-            command_output(app, command, None, tone, text);
-        }
+        KeyAction::Notice { text, failed } => outcome(app, !failed, text),
         KeyAction::Panel(panel_action) => {
             dispatch_panel_action(app, op_tx, local_tx, pending_tx, panel_action).await;
         }
@@ -167,9 +155,9 @@ pub(crate) async fn dispatch_key_action(
 /// browser-control await, or a live config apply). Single source of truth for
 /// what each [`PanelAction`] *does*.
 ///
-/// Every outcome is reported as a command row (`✓ name (value)` + message),
-/// never as a bare system line: a panel selection and the typed `/name value`
-/// form are the same command and must read the same in the transcript.
+/// Every outcome is a notice or an error (§9.9), as the typed command's: a
+/// panel selection and the typed `/name value` form are the same command
+/// and read the same in the transcript.
 async fn dispatch_panel_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -216,11 +204,8 @@ async fn dispatch_panel_action(
         }
         PanelAction::BrowserRestart => {
             if app.turn.is_streaming {
-                command_output(
+                sys_msg(
                     app,
-                    "browser",
-                    Some("restart"),
-                    CommandResultTone::Warning,
                     "Finish or cancel the current turn before restarting the browser.",
                 );
                 return;
@@ -235,23 +220,14 @@ async fn dispatch_panel_action(
                     .await
                     .map(|()| "Browser restarted.".to_string())
                     .map_err(|error| format!("Browser restart failed: {error}"));
-                let _ = local_tx.send(operation_result_block("browser", "restart", result));
+                let _ = local_tx.send(operation_result_block(result));
             });
-            command_output(
-                app,
-                "browser",
-                Some("restart"),
-                CommandResultTone::Info,
-                "Browser restart requested.",
-            );
+            sys_msg(app, "Browser restart requested.");
         }
         PanelAction::BrowserStop => {
             if app.turn.is_streaming {
-                command_output(
+                sys_msg(
                     app,
-                    "browser",
-                    Some("stop"),
-                    CommandResultTone::Warning,
                     "Finish or cancel the current turn before stopping the browser.",
                 );
                 return;
@@ -260,19 +236,9 @@ async fn dispatch_panel_action(
             let browser = app.settings.capabilities.browser.clone();
             tokio::spawn(async move {
                 browser.stop().await;
-                let _ = local_tx.send(operation_result_block(
-                    "browser",
-                    "stop",
-                    Ok("Browser stopped.".to_string()),
-                ));
+                let _ = local_tx.send(operation_result_block(Ok("Browser stopped.".to_string())));
             });
-            command_output(
-                app,
-                "browser",
-                Some("stop"),
-                CommandResultTone::Info,
-                "Browser stop requested.",
-            );
+            sys_msg(app, "Browser stop requested.");
         }
         PanelAction::ReloadConfig => {
             // The panel just persisted a config change (api_key,
@@ -301,16 +267,13 @@ async fn dispatch_panel_action(
             start_mcp_reload_or_warn(app, pending_tx);
         }
         PanelAction::McpReloadWithMessage(message) => {
-            command_output(app, "mcp", None, CommandResultTone::Success, message);
+            sys_msg(app, message);
             start_mcp_reload_or_warn(app, pending_tx);
         }
         PanelAction::McpDisconnect => {
             if app.turn.is_streaming {
-                command_output(
+                sys_msg(
                     app,
-                    "mcp",
-                    Some("disconnect"),
-                    CommandResultTone::Warning,
                     "Finish or cancel the current turn before disconnecting MCP servers.",
                 );
                 return;
@@ -323,26 +286,17 @@ async fn dispatch_panel_action(
                     .await
                     .map(|()| "MCP sessions disconnected.".to_string())
                     .map_err(|error| format!("MCP disconnect failed: {error}"));
-                let _ = local_tx.send(operation_result_block("mcp", "disconnect", result));
+                let _ = local_tx.send(operation_result_block(result));
             });
-            command_output(
-                app,
-                "mcp",
-                Some("disconnect"),
-                CommandResultTone::Info,
-                "MCP disconnect requested.",
-            );
+            sys_msg(app, "MCP disconnect requested.");
         }
     }
 }
 
 fn start_mcp_reload_or_warn(app: &mut App, pending_tx: &PendingReplySender) {
     if app.turn.is_streaming {
-        command_output(
+        sys_msg(
             app,
-            "mcp",
-            Some("reload"),
-            CommandResultTone::Warning,
             "Finish or cancel the current turn before reloading MCP servers.",
         );
     } else {
@@ -350,17 +304,12 @@ fn start_mcp_reload_or_warn(app: &mut App, pending_tx: &PendingReplySender) {
     }
 }
 
-/// The settled outcome of a panel-started background operation, as the same
-/// `name (value)` command row its "requested" notice used.
-fn operation_result_block(
-    name: &str,
-    value: &str,
-    result: std::result::Result<String, String>,
-) -> TurnBlock {
-    let args = serde_json::json!({ "value": value });
+/// The settled outcome of a panel-started background operation: a notice
+/// like its "requested" one, or an error.
+fn operation_result_block(result: std::result::Result<String, String>) -> TurnBlock {
     match result {
-        Ok(text) => local_tool_block(name, args, ToolStatus::Done, text, None),
-        Err(text) => local_tool_block(name, args, ToolStatus::Error, text, None),
+        Ok(text) => TurnBlock::System { text },
+        Err(text) => TurnBlock::Error { text },
     }
 }
 
@@ -397,17 +346,17 @@ mod tests {
         press(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
     }
 
+    /// A background operation settles as a notice, or an error: never a
+    /// tool row.
     #[test]
-    fn async_operation_results_render_as_command_rows() {
+    fn async_operation_results_render_as_notices() {
         assert!(matches!(
-            operation_result_block("mcp", "disconnect", Ok("MCP sessions disconnected.".to_string())),
-            TurnBlock::ToolCall { name, args, status: ToolStatus::Done, result: Some(result), .. }
-                if name == "mcp" && args["value"] == "disconnect" && result.contains("MCP sessions disconnected.")
+            operation_result_block(Ok("MCP sessions disconnected.".to_string())),
+            TurnBlock::System { text } if text == "MCP sessions disconnected."
         ));
         assert!(matches!(
-            operation_result_block("browser", "restart", Err("Browser restart failed: offline".to_string())),
-            TurnBlock::ToolCall { name, args, status: ToolStatus::Error, result: Some(result), .. }
-                if name == "browser" && args["value"] == "restart" && result.contains("offline")
+            operation_result_block(Err("Browser restart failed: offline".to_string())),
+            TurnBlock::Error { text } if text.contains("offline")
         ));
     }
 
@@ -416,7 +365,7 @@ mod tests {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
         app.panel =
-            ActivePanel::Permissions(PermissionsSheet::new(capability_permission::Mode::Default));
+            ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default));
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -444,15 +393,7 @@ mod tests {
         assert!(app.settings.config.permission_mode().is_none());
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
-            [TurnBlock::ToolCall {
-                name,
-                args,
-                status: ToolStatus::Done,
-                result: Some(result),
-                ..
-            }] if name == "permissions"
-                && args["value"].is_string()
-                && result.contains("Permission mode: ")
+            [TurnBlock::System { text }] if text == "Permission mode is auto for this session"
         ));
     }
 
@@ -463,7 +404,7 @@ mod tests {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
         let mut panel =
-            ActivePanel::Permissions(PermissionsSheet::new(capability_permission::Mode::Default));
+            ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default));
         let action = save_from(&mut app, &mut panel);
         assert!(matches!(
             action,
@@ -497,7 +438,7 @@ mod tests {
     async fn selecting_a_thinking_level_renders_like_the_typed_command() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
-        app.panel = ActivePanel::Effort(EffortSheet::new(&["low", "high"], "low"));
+        app.panel = ActivePanel::settings(EffortSheet::new(&["low", "high"], "low"));
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -528,14 +469,7 @@ mod tests {
         );
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
-            [TurnBlock::ToolCall {
-                name,
-                args,
-                status: ToolStatus::Done,
-                result: Some(result),
-                ..
-            }] if name == "thinking" && args["value"] == "high"
-                && result.contains("Thinking: high for this session")
+            [TurnBlock::System { text }] if text == "Effort is high for this session"
         ));
     }
 
@@ -546,7 +480,7 @@ mod tests {
     async fn saving_a_thinking_level_from_the_picker_writes_the_default() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
-        let mut panel = ActivePanel::Effort(EffortSheet::new(&["low", "high"], "low"));
+        let mut panel = ActivePanel::settings(EffortSheet::new(&["low", "high"], "low"));
         let action = save_from(&mut app, &mut panel);
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
@@ -571,7 +505,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn panel_guards_render_as_warning_command_rows() {
+    async fn panel_guards_render_as_notices() {
         let mut app = app();
         app.start_stream();
         let (op_tx, _op_rx) = mpsc::channel(1);
@@ -589,8 +523,7 @@ mod tests {
 
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
-            [TurnBlock::ToolCall { name, args, status: ToolStatus::Warning, result: Some(result), .. }]
-                if name == "mcp" && args["value"] == "reload" && result.contains("current turn")
+            [TurnBlock::System { text }] if text.contains("current turn")
         ));
     }
 }

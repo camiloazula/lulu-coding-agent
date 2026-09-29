@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::{App, PendingMsg};
-use crate::panels::{self, CommandResultTone};
-use crate::turn::{ToolStatus, TurnBlock};
+use crate::panels;
+use crate::turn::TurnBlock;
 use agent::capabilities_core::{SlashCommandSpec, SlashOutcome};
 use agent::AgentOp;
 use capability_permission::PermissionConfigExt;
@@ -164,7 +164,10 @@ async fn profile_slash_dispatch_opens_panel() {
     let action = handle_slash(&mut app, &op_tx, &pending_tx, "/profile").await;
 
     assert_eq!(action, SlashAction::Continue);
-    assert!(matches!(app.panel, panels::ActivePanel::Profile(_)));
+    assert!(matches!(
+        app.panel.settings_tab(),
+        Some(panels::SettingsTab::Profile)
+    ));
 }
 
 /// Answer the palette refresh a profile change asks for with `commands`,
@@ -334,12 +337,7 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
     assert!(op_rx.try_recv().is_err());
     assert!(matches!(
         app.conversation.pending_blocks.as_slice(),
-        [TurnBlock::ToolCall {
-            name,
-            status: ToolStatus::Error,
-            result: Some(result),
-            ..
-        }] if name == "profile" && result.contains("Unknown profile")
+        [TurnBlock::Error { text }] if text.contains("Unknown profile")
     ));
 }
 
@@ -437,8 +435,7 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
     assert_eq!(blocks.len(), 3);
     assert!(blocks.iter().all(|block| matches!(
         block,
-        TurnBlock::ToolCall { name, status: ToolStatus::Warning, result: Some(result), .. }
-            if name == "thinking" && result.contains("Still waiting for model change")
+        TurnBlock::System { text } if text.contains("Still waiting for model change")
     )));
 
     // The switch lands: the agent now runs Anthropic.
@@ -503,7 +500,10 @@ async fn bare_model_still_opens_the_picker() {
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/model").await;
 
-    assert!(matches!(app.panel, panels::ActivePanel::Model(_)));
+    assert!(matches!(
+        app.panel.settings_tab(),
+        Some(panels::SettingsTab::Model)
+    ));
     assert!(op_rx.try_recv().is_err());
 }
 
@@ -567,7 +567,10 @@ async fn mcp_slash_dispatch_opens_panel() {
     let action = handle_slash(&mut app, &op_tx, &pending_tx, "/mcp").await;
 
     assert_eq!(action, SlashAction::Continue);
-    assert!(matches!(app.panel, panels::ActivePanel::Mcp(_)));
+    assert!(matches!(
+        app.panel.settings_tab(),
+        Some(panels::SettingsTab::Integrations)
+    ));
 }
 
 #[tokio::test]
@@ -613,7 +616,7 @@ async fn status_slash_dispatch_opens_result_panel() {
 }
 
 #[tokio::test]
-async fn unknown_slash_dispatch_emits_command_output() {
+async fn unknown_slash_dispatch_is_an_error_row() {
     let mut app = App::new(
         Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
         Arc::new(agent::Config::default()),
@@ -630,15 +633,8 @@ async fn unknown_slash_dispatch_emits_command_output() {
     assert!(matches!(app.panel, panels::ActivePanel::None));
     assert!(matches!(
         app.conversation.pending_blocks.as_slice(),
-        [TurnBlock::ToolCall {
-            name,
-            args,
-            status: ToolStatus::Error,
-            result: Some(result),
-            ..
-        }] if name == "command"
-            && args["value"] == "/wat"
-            && result.contains("Unknown command")
+        [TurnBlock::Error { text }]
+            if text == "Unknown command: /wat. Type /keys to see every command."
     ));
 }
 
@@ -702,12 +698,7 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     assert!(matches!(app.panel, panels::ActivePanel::None));
     assert!(matches!(
         app.conversation.pending_blocks.as_slice(),
-        [TurnBlock::ToolCall {
-            name,
-            status: ToolStatus::Done,
-            result: Some(result),
-            ..
-        }] if name == "clear" && result.contains("Conversation cleared")
+        [TurnBlock::System { text }] if text == "Conversation cleared."
     ));
 }
 
@@ -776,8 +767,10 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
     assert_ne!(session_app.pending_reply.generation, generation);
 }
 
+/// A result is a notice (`→`), or an error (`✗`) when it failed: never a
+/// tool row (§9.6, §9.9).
 #[test]
-fn informational_and_warning_outputs_keep_distinct_statuses() {
+fn results_are_notices_and_failures_are_errors() {
     let mut app = App::new(
         Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
         Arc::new(agent::Config::default()),
@@ -786,33 +779,19 @@ fn informational_and_warning_outputs_keep_distinct_statuses() {
         vec![],
     );
 
-    command_output(
-        &mut app,
-        "info",
-        None,
-        CommandResultTone::Info,
-        "For reference.",
-    );
-    command_output(
-        &mut app,
-        "warning",
-        None,
-        CommandResultTone::Warning,
-        "Check this.",
-    );
+    sys_msg(&mut app, "For reference.");
+    outcome(&mut app, true, "Done.");
+    outcome(&mut app, false, "Failed.");
+    error_msg(&mut app, "Broken.");
 
     assert!(matches!(
         app.conversation.pending_blocks.as_slice(),
         [
-            TurnBlock::ToolCall {
-                status: ToolStatus::Info,
-                ..
-            },
-            TurnBlock::ToolCall {
-                status: ToolStatus::Warning,
-                ..
-            }
-        ]
+            TurnBlock::System { text: a },
+            TurnBlock::System { text: b },
+            TurnBlock::Error { text: c },
+            TurnBlock::Error { text: d },
+        ] if a == "For reference." && b == "Done." && c == "Failed." && d == "Broken."
     ));
 }
 
@@ -837,7 +816,7 @@ async fn permissions_change_the_session_and_only_save_writes_the_config() {
     });
     let (op_tx, mut op_rx) = mpsc::channel(4);
 
-    permissions::permissions(&mut app, &op_tx, "bypass").await;
+    permissions::mode(&mut app, &op_tx, "bypass").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
@@ -848,7 +827,7 @@ async fn permissions_change_the_session_and_only_save_writes_the_config() {
     assert!(app.settings.global_config.permission_mode().is_none());
     assert!(app.turn.approval_prompt.is_some(), "the prompt still waits");
 
-    permissions::permissions(&mut app, &op_tx, "auto --save").await;
+    permissions::mode(&mut app, &op_tx, "auto --save").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { value, .. }) if value == "auto"
@@ -863,8 +842,7 @@ async fn permissions_change_the_session_and_only_save_writes_the_config() {
     );
     assert!(matches!(
         app.conversation.pending_blocks.last(),
-        Some(TurnBlock::ToolCall { result: Some(result), .. })
-            if result.contains("saved as the default")
+        Some(TurnBlock::System { text }) if text == "Saved as default: permission mode auto"
     ));
 }
 
@@ -879,16 +857,12 @@ async fn invalid_permissions_guidance_includes_cycle() {
     );
 
     let (op_tx, mut op_rx) = mpsc::channel(1);
-    permissions::permissions(&mut app, &op_tx, "unknown").await;
+    permissions::mode(&mut app, &op_tx, "unknown").await;
     assert!(op_rx.try_recv().is_err(), "nothing reaches the agent");
 
     assert!(matches!(
         app.conversation.pending_blocks.as_slice(),
-        [TurnBlock::ToolCall {
-            status: ToolStatus::Error,
-            result: Some(result),
-            ..
-        }] if result.contains("default, auto, bypass, cycle")
+        [TurnBlock::Error { text }] if text.contains("default, auto, bypass, cycle")
     ));
 }
 
@@ -915,12 +889,7 @@ async fn turn_driving_command_send_failure_finishes_with_error() {
     assert!(!app.turn.is_streaming);
     assert!(matches!(
         app.conversation.pending_blocks.last(),
-        Some(TurnBlock::ToolCall {
-            name,
-            status: ToolStatus::Error,
-            result: Some(result),
-            ..
-        }) if name == "skill-test" && result.contains("agent is unavailable")
+        Some(TurnBlock::Error { text }) if text.contains("agent is unavailable")
     ));
 }
 
@@ -983,23 +952,41 @@ async fn web_search_provider_slash_dispatch_opens_settings_panel() {
         capability_browser::register(),
     ));
 
-    // Each opens the capabilities sheet on the web-search slot, the
-    // backend's first setting focused.
-    for (command, setting) in [
-        ("/ddg", "set:web-search-ddg/max_results"),
-        ("/exa", "set:web-search-exa/api_key"),
-        ("/tavily", "set:web-search-tavily/api_key"),
+    // Each opens Settings › Integrations on its backend's row (§10); `enter`
+    // opens the web-search sub-screen on the backend's first setting.
+    for (command, row, setting) in [
+        ("/ddg", "web-search-ddg", "set:web-search-ddg/max_results"),
+        (
+            "/duckduckgo",
+            "web-search-ddg",
+            "set:web-search-ddg/max_results",
+        ),
+        ("/exa", "web-search-exa", "set:web-search-exa/api_key"),
+        (
+            "/tavily",
+            "web-search-tavily",
+            "set:web-search-tavily/api_key",
+        ),
     ] {
         handle_slash(&mut app, &op_tx, &pending_tx, command).await;
-        let panels::ActivePanel::Capabilities(sheet) = &app.panel else {
-            panic!("{command} opens the capabilities sheet: {:?}", app.panel);
-        };
-        use crate::panels::sheet::SheetOwner;
         assert_eq!(
-            sheet.sheet().focused().map(|row| row.id.as_str()),
-            Some(setting),
+            app.panel.settings_tab(),
+            Some(panels::SettingsTab::Integrations),
             "{command}"
         );
+        let focused = |app: &App| {
+            app.panel
+                .sheet()
+                .and_then(|sheet| sheet.focused().map(|row| row.id.clone()))
+        };
+        assert_eq!(focused(&app).as_deref(), Some(row), "{command}");
+        let _ = app.panel.handle_key(
+            crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter),
+            &mut app.settings.config,
+            &mut app.settings.global_config,
+            &app.settings.config_writer,
+        );
+        assert_eq!(focused(&app).as_deref(), Some(setting), "{command}");
     }
 }
 

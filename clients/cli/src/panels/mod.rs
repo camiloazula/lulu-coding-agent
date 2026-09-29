@@ -12,9 +12,9 @@
 mod action;
 pub(crate) mod browser;
 pub(crate) mod capabilities;
-pub(crate) mod command_result;
 pub(crate) mod context;
 mod edit;
+pub(crate) mod integrations;
 pub(crate) mod keys;
 mod layout;
 pub(crate) mod mcp;
@@ -30,16 +30,16 @@ pub(crate) mod telemetry;
 
 pub(crate) use browser::BrowserSheet;
 pub(crate) use capabilities::CapabilitiesSheet;
-pub(crate) use command_result::CommandResultTone;
 pub(crate) use context::ContextSheet;
 pub(crate) use keys::KeysSheet;
 pub(crate) use mcp::McpSheet;
 pub(crate) use model::ModelSheet;
 pub(crate) use session::SessionsSheet;
-pub(crate) use settings::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
+#[cfg(test)]
+pub(crate) use settings::{EffortSheet, LogsSheet, Page, PermissionsSheet, ProfileSheet};
+pub(crate) use settings::{SettingsContext, SettingsSheet, SettingsTab};
 pub(crate) use skills::SkillsSheet;
 pub(crate) use status::StatusSheet;
-pub(crate) use telemetry::TelemetrySheet;
 
 pub(crate) use action::PanelAction;
 pub(crate) use edit::{apply_config_change, apply_config_change_with, pad, paste_into_buffer};

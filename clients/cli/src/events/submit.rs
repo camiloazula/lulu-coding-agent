@@ -110,7 +110,7 @@ pub(crate) async fn handle_submit(
     // A leading '/' is a slash command when its verb is one lulu dispatches
     // (`slash::is_known_verb`, the same set as `handle_slash`), or when it is a
     // bare `/word` that cannot be a path: that is a command attempt, and
-    // `handle_slash` reports it as an unknown command in the usual command row.
+    // `handle_slash` reports it as an unknown command, an error row.
     // A dropped/absolute file path (`/Users/me/shot.png`) still falls through
     // to normal chat, where `expand_at_refs` inlines it as an image. We do NOT
     // mutate the paste or auto-`@`-prefix anything (that would silently read

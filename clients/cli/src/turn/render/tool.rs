@@ -175,14 +175,12 @@ pub(super) fn render_tool_call_block(
         .max(12);
     let summary = tool_summary(name, args, path_width);
     // Per-status glyph: completed work shows ✓, a live call the spinner's
-    // first frame, local informational/warning results show i/!, and
-    // failures show ✗. The match is exhaustive over `ToolStatus`, so there is
+    // first frame, and failures show ✗ (a slash command's result is a
+    // notice, never a tool row). The match is exhaustive over `ToolStatus`, so there is
     // no generic fallback marker.
     let (icon, icon_color, body_color) = match status {
         ToolStatus::Done => (Glyph::Done.as_str(), theme().ok, theme().hint),
         ToolStatus::Running => (Glyph::Running.as_str(), theme().accent, theme().hint),
-        ToolStatus::Info => ("i", theme().info, theme().hint),
-        ToolStatus::Warning => ("!", theme().warn, theme().warn),
         ToolStatus::Error => (Glyph::Failed.as_str(), theme().err, theme().err),
     };
 

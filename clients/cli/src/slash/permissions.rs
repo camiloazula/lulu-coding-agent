@@ -1,13 +1,13 @@
-//! `/permissions` and `/thinking` slash commands.
+//! `/mode` (alias `/permissions`) and `/effort` (alias `/thinking`).
 
 use agent::AgentOp;
 use capability_permission::Mode;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::panels::{self, ActivePanel, CommandResultTone};
+use crate::panels::SettingsTab;
 
-use super::command_output;
+use super::feedback::{error_msg, sys_msg};
 
 /// The flag that also makes the chosen mode, effort or profile the configured
 /// default.
@@ -21,34 +21,30 @@ pub(super) fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
     (words, !flags.is_empty())
 }
 
-/// `/thinking`: open the picker. `/thinking <level>` switches the current
+/// `/effort`: open Settings › Effort. `/effort <level>` switches the current
 /// session's reasoning effort for the selected provider, applied by the
 /// agent at once (the next model request carries it, mid-turn included) and
 /// never written to the config. `--save` also makes it the configured
-/// default; `/thinking --save` alone saves the current one.
-pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
+/// default; `/effort --save` alone saves the current one.
+pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
+    let (words, save) = split_save_flag(arg);
+    if words.is_empty() && !save {
+        super::info::open(app, SettingsTab::Effort, None);
+        return;
+    }
     // Effort is per provider, and the selection carries its provider: no
     // selection means there is nothing to configure.
     let Some(provider) = app.settings.model.as_ref().map(|model| model.provider) else {
-        command_output(
+        sys_msg(
             app,
-            "thinking",
-            None,
-            CommandResultTone::Warning,
-            "Assign a model first with /model before setting a thinking effort.".to_string(),
+            "Choose a model first with /model: the effort levels are its provider's.",
         );
         return;
     };
     let levels: Vec<&'static str> = agent::providers::effort_level_names(provider);
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
-        let current = app.thinking_level();
-        app.panel = ActivePanel::Effort(panels::EffortSheet::new(&levels, &current));
-        return;
-    }
     // Checked before validating: while a rebuild is pending, `levels` may be
     // the outgoing provider's, not the one the agent will check against.
-    if effort_change_blocked(app, arg) {
+    if effort_change_blocked(app) {
         return;
     }
     let current = app.thinking_level();
@@ -62,13 +58,10 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
     let level =
         requested.and_then(|requested| levels.iter().find(|l| l.eq_ignore_ascii_case(requested)));
     let Some(&level) = level else {
-        command_output(
+        error_msg(
             app,
-            "thinking",
-            Some(arg),
-            CommandResultTone::Error,
             format!(
-                "Unknown thinking effort '{arg}' for {}. Use one of: {} \
+                "Unknown effort '{arg}' for {}. Use one of: {} \
                  (add {SAVE_FLAG} to make it the default)",
                 provider.as_str(),
                 levels.join(", ")
@@ -80,8 +73,8 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
 }
 
 /// Switch the current session's effort to `level` and, with `save`, make it
-/// the configured default for the selected provider. Shared by `/thinking`
-/// and the picker, so both read the same in the transcript.
+/// the configured default for the selected provider. Shared by `/effort`
+/// and its tab, so both read the same in the transcript.
 pub(crate) async fn set_thinking(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -91,35 +84,20 @@ pub(crate) async fn set_thinking(
     let Some(provider) = app.settings.model.as_ref().map(|model| model.provider) else {
         return;
     };
-    if effort_change_blocked(app, level) {
+    if effort_change_blocked(app) {
         return;
     }
     if !app.request_effort(op_tx, level).await {
-        command_output(
-            app,
-            "thinking",
-            Some(level),
-            CommandResultTone::Error,
-            "The agent is not running; the thinking effort is unchanged.".to_string(),
-        );
+        error_msg(app, "The agent is not running; the effort is unchanged.");
         return;
     }
     let message = if save {
         app.save_effort(op_tx, provider, level).await;
-        format!(
-            "Thinking: {level} (saved as the {} default)",
-            provider.as_str()
-        )
+        format!("Saved as default: effort {level} for {}", provider.as_str())
     } else {
-        format!("Thinking: {level} for this session")
+        format!("Effort is {level} for this session")
     };
-    command_output(
-        app,
-        "thinking",
-        Some(level),
-        CommandResultTone::Success,
-        message,
-    );
+    sys_msg(app, message);
 }
 
 /// Whether an effort change must wait for a rebuild in flight, saying so in
@@ -129,28 +107,25 @@ pub(crate) async fn set_thinking(
 /// could report success for a level the agent then rejects, or file an
 /// accepted one under the wrong provider. A turn never blocks it: only a
 /// model, config or MCP rebuild does, so mid-turn changes still apply.
-fn effort_change_blocked(app: &mut App, arg: &str) -> bool {
+fn effort_change_blocked(app: &mut App) -> bool {
     let Some(label) = app.config_change_blocker() else {
         return false;
     };
-    command_output(
+    sys_msg(
         app,
-        "thinking",
-        Some(arg),
-        CommandResultTone::Warning,
-        format!("Still waiting for {label}; the thinking effort is unchanged."),
+        format!("Still waiting for {label}; the effort is unchanged."),
     );
     true
 }
 
-/// `/permissions`: open the picker. `/permissions <mode>|cycle` switches the
+/// `/mode`: open Settings › Permissions. `/mode <mode>|cycle` switches the
 /// current session only, applied by the agent at once (mid-turn included)
 /// and never written to the config. `--save` also makes the mode the
-/// configured default; `/permissions --save` alone saves the current one.
-pub(crate) async fn permissions(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
+/// configured default; `/mode --save` alone saves the current one.
+pub(crate) async fn mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
     let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
-        app.panel = ActivePanel::Permissions(panels::PermissionsSheet::new(app.permission_mode()));
+        super::info::open(app, SettingsTab::Permissions, None);
         return;
     }
     let current = app.permission_mode();
@@ -166,11 +141,8 @@ pub(crate) async fn permissions(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, ar
             .map(|m| m.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        command_output(
+        error_msg(
             app,
-            "permissions",
-            Some(arg),
-            CommandResultTone::Error,
             format!(
                 "Unknown permission mode: {arg}. Use one of: {names}, cycle \
                  (add {SAVE_FLAG} to make it the default)"
@@ -182,8 +154,8 @@ pub(crate) async fn permissions(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, ar
 }
 
 /// Switch the current session to `mode` and, with `save`, make it the
-/// configured default. Shared by `/permissions` and the picker, so both read
-/// the same in the transcript.
+/// configured default. Shared by `/mode` and its tab, so both read the same
+/// in the transcript.
 pub(crate) async fn set_permission_mode(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -195,37 +167,25 @@ pub(crate) async fn set_permission_mode(
     // a runaway turn out of `bypass` must not queue behind anything.
     if save {
         if let Some(label) = app.config_change_blocker() {
-            command_output(
+            sys_msg(
                 app,
-                "permissions",
-                Some(mode.as_str()),
-                CommandResultTone::Warning,
                 format!("Still waiting for {label}; cannot save the permission mode yet."),
             );
             return;
         }
     }
     if !app.request_permission_mode(op_tx, mode).await {
-        command_output(
+        error_msg(
             app,
-            "permissions",
-            Some(mode.as_str()),
-            CommandResultTone::Error,
-            "The agent is not running; the permission mode is unchanged.".to_string(),
+            "The agent is not running; the permission mode is unchanged.",
         );
         return;
     }
     let message = if save {
         app.save_permission_mode(op_tx, mode).await;
-        format!("Permission mode: {} (saved as the default)", mode.as_str())
+        format!("Saved as default: permission mode {}", mode.as_str())
     } else {
-        format!("Permission mode: {} for this session", mode.as_str())
+        format!("Permission mode is {} for this session", mode.as_str())
     };
-    command_output(
-        app,
-        "permissions",
-        Some(mode.as_str()),
-        CommandResultTone::Success,
-        message,
-    );
+    sys_msg(app, message);
 }

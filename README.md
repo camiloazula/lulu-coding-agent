@@ -76,7 +76,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 
 | Capability | What it does | Notes |
 | --- | --- | --- |
-| `permission` | Approval gate for file edits, shell commands and sensitive tools. | Locked approval slot; configure with `/permissions`. |
+| `permission` | Approval gate for file edits, shell commands and sensitive tools. | Locked approval slot; configure with `/mode`. |
 | `io-local` | Reads, writes, edits files, runs shell commands and searches text. | Workspace-aware local IO slot. |
 | `code` | Builds repo maps, performs AST search and detects languages. | Structural code understanding on top of local files. |
 | `grounding` | Tracks tool observations and rejects unverified final claims. | Prevents "I did X" answers when X was not observed. |
@@ -118,21 +118,23 @@ even when the configuration says `bypass`.
 
 ### The terminal UI
 
-Start `lulu` in a repository and type. Slash commands open focused panels
-or act on the conversation:
+Start `lulu` in a repository and type. Slash commands open a sheet or act on
+the conversation; every setting lives in `/settings`, one tab each, and the
+commands below open their tab. Old names (`/permissions`, `/thinking`,
+`/session`, `/help`) still work as aliases:
 
 | Command | Purpose |
 | --- | --- |
-| `/help`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
+| `/keys`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
-| `/model`, `/permissions`, `/profile`, `/thinking` | Configure the model, approval mode, agent conventions and reasoning effort. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
+| `/settings`, `/model`, `/mode`, `/effort`, `/profile` | Configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/ddg`, `/exa`, `/tavily` | Configure the web-search backends. |
-| `/session`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking) or leave. |
+| `/resume`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking) or leave. |
 
 A line starting with `!` runs as your own shell command, without the
-approval gate, and its output joins the conversation. `/help` (or `?` on an
+approval gate, and its output joins the conversation. `/keys` (or `?` on an
 empty input) lists every key by where it works, then the commands with their
 descriptions, argument hints and aliases, including the commands contributed by
 loaded capabilities and discovered skills.
@@ -225,7 +227,7 @@ Inside the TUI:
 1. `/model` to pick a provider and model; `ctrl+e` enters the key and
    optional `base_url`.
 2. `/status` to check the local configuration.
-3. `/permissions` to choose how much to ask.
+3. `/mode` to choose how much to ask.
 4. `/capabilities` to inspect or tune the active set.
 
 ## What to know before pointing it at a workspace

@@ -188,6 +188,8 @@ pub(crate) struct App {
     pub(crate) pending_reply: PendingReplyState,
     pub(crate) session_id: Option<String>,
     pub(crate) panel: ActivePanel,
+    /// The settings tab last shown: `/settings` opens on it.
+    pub(crate) settings_tab: crate::panels::SettingsTab,
     pub(crate) app_start: Instant,
 }
 
@@ -221,22 +223,6 @@ impl PendingAgentReplyKind {
             Self::SessionLoad => "session load",
             Self::Compact => "compaction",
             Self::ContextReport => "context report",
-        }
-    }
-
-    /// The slash command this operation was started by, so notices about it
-    /// (busy, stale, abandoned) render as that command's `name` row.
-    pub(crate) fn command_name(self) -> &'static str {
-        use crate::slash::BuiltinHandler;
-        match self {
-            Self::ModelChange => BuiltinHandler::Model.command_name(),
-            // Not a catalog builtin: a config reload comes from a panel save
-            // or the file watcher.
-            Self::ConfigReload => "config",
-            Self::McpReload => BuiltinHandler::Mcp.command_name(),
-            Self::SessionLoad => BuiltinHandler::Session.command_name(),
-            Self::Compact => BuiltinHandler::Compact.command_name(),
-            Self::ContextReport => BuiltinHandler::Context.command_name(),
         }
     }
 }
@@ -376,6 +362,7 @@ impl App {
             },
             session_id,
             panel: ActivePanel::None,
+            settings_tab: crate::panels::SettingsTab::default(),
             app_start: Instant::now(),
         }
     }

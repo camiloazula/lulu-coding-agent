@@ -9,9 +9,8 @@ use ratatui::layout::Rect;
 
 use super::sheet::SheetOwner;
 use super::{
-    BrowserSheet, CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, McpSheet,
-    ModelSheet, PanelAction, PermissionsSheet, ProfileSheet, SessionsSheet, SkillsSheet,
-    StatusSheet, TelemetrySheet,
+    ContextSheet, KeysSheet, PanelAction, SessionsSheet, SettingsSheet, SettingsTab, SkillsSheet,
+    StatusSheet,
 };
 
 /// The set of panels the CLI can have open, every one a sheet.
@@ -19,20 +18,13 @@ use super::{
 #[derive(Debug)]
 pub(crate) enum ActivePanel {
     None,
-    Browser(BrowserSheet),
-    Capabilities(CapabilitiesSheet),
+    /// `/settings`, and every command that opens one of its tabs.
+    Settings(Box<SettingsSheet>),
     Status(StatusSheet),
     Context(ContextSheet),
     Keys(KeysSheet),
-    Mcp(McpSheet),
-    Model(ModelSheet),
-    Permissions(PermissionsSheet),
-    Profile(ProfileSheet),
     Session(SessionsSheet),
     Skills(SkillsSheet),
-    Effort(EffortSheet),
-    Logs(LogsSheet),
-    Telemetry(TelemetrySheet),
 }
 
 impl ActivePanel {
@@ -40,68 +32,58 @@ impl ActivePanel {
         !matches!(self, ActivePanel::None)
     }
 
-    /// The slash command this panel is the interactive form of. Notices the
-    /// panel raises (guards, validation) are rendered under this name so they
-    /// look exactly like the typed-argument form of the same command.
-    pub(crate) fn command_name(&self) -> &'static str {
-        use crate::slash::BuiltinHandler;
+    /// The settings tab shown, when the settings sheet is open.
+    pub(crate) fn settings_tab(&self) -> Option<SettingsTab> {
         match self {
-            ActivePanel::None => "command",
-            // `/profile` and `/skills` are routed before the builtin catalog.
-            ActivePanel::Profile(_) => "profile",
-            ActivePanel::Skills(_) => "skills",
-            ActivePanel::Browser(_) => BuiltinHandler::Browser.command_name(),
-            ActivePanel::Capabilities(_) => BuiltinHandler::Capabilities.command_name(),
-            ActivePanel::Context(_) => BuiltinHandler::Context.command_name(),
-            ActivePanel::Keys(_) => BuiltinHandler::Help.command_name(),
-            ActivePanel::Status(_) => BuiltinHandler::Status.command_name(),
-            ActivePanel::Mcp(_) => BuiltinHandler::Mcp.command_name(),
-            ActivePanel::Model(_) => BuiltinHandler::Model.command_name(),
-            ActivePanel::Permissions(_) => BuiltinHandler::Permissions.command_name(),
-            ActivePanel::Session(_) => BuiltinHandler::Session.command_name(),
-            ActivePanel::Effort(_) => BuiltinHandler::Thinking.command_name(),
-            ActivePanel::Logs(_) => BuiltinHandler::Logger.command_name(),
-            ActivePanel::Telemetry(_) => BuiltinHandler::Telemetry.command_name(),
+            ActivePanel::Settings(settings) => Some(settings.tab()),
+            _ => None,
         }
+    }
+
+    /// The settings sheet opened on `page`, as a test builds it.
+    #[cfg(test)]
+    pub(crate) fn settings(page: impl Into<super::Page>) -> Self {
+        ActivePanel::Settings(Box::new(SettingsSheet::with_page(
+            super::SettingsContext::for_test(),
+            page.into(),
+        )))
+    }
+
+    /// The settings sheet's page, when it is open.
+    #[cfg(test)]
+    pub(crate) fn page(&self) -> Option<&super::Page> {
+        match self {
+            ActivePanel::Settings(settings) => Some(settings.page()),
+            _ => None,
+        }
+    }
+
+    /// Whether the MCP server list (or a server's form) is open.
+    pub(crate) fn edits_mcp(&self) -> bool {
+        matches!(self, ActivePanel::Settings(settings) if settings.edits_mcp())
     }
 
     fn owner(&self) -> Option<&dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
-            ActivePanel::Browser(p) => Some(p),
-            ActivePanel::Capabilities(p) => Some(p),
+            ActivePanel::Settings(p) => Some(&**p),
             ActivePanel::Status(p) => Some(p),
             ActivePanel::Context(p) => Some(p),
             ActivePanel::Keys(p) => Some(p),
-            ActivePanel::Mcp(p) => Some(p),
-            ActivePanel::Model(p) => Some(p),
-            ActivePanel::Permissions(p) => Some(p),
-            ActivePanel::Profile(p) => Some(p),
             ActivePanel::Session(p) => Some(p),
             ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Effort(p) => Some(p),
-            ActivePanel::Logs(p) => Some(p),
-            ActivePanel::Telemetry(p) => Some(p),
         }
     }
 
     fn owner_mut(&mut self) -> Option<&mut dyn SheetOwner> {
         match self {
             ActivePanel::None => None,
-            ActivePanel::Browser(p) => Some(p),
-            ActivePanel::Capabilities(p) => Some(p),
+            ActivePanel::Settings(p) => Some(&mut **p),
             ActivePanel::Status(p) => Some(p),
             ActivePanel::Context(p) => Some(p),
             ActivePanel::Keys(p) => Some(p),
-            ActivePanel::Mcp(p) => Some(p),
-            ActivePanel::Model(p) => Some(p),
-            ActivePanel::Permissions(p) => Some(p),
-            ActivePanel::Profile(p) => Some(p),
             ActivePanel::Session(p) => Some(p),
             ActivePanel::Skills(p) => Some(p),
-            ActivePanel::Effort(p) => Some(p),
-            ActivePanel::Logs(p) => Some(p),
-            ActivePanel::Telemetry(p) => Some(p),
         }
     }
 

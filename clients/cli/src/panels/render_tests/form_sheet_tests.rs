@@ -1,5 +1,5 @@
 //! The form sheets (roadmap PR 8, design spec §9.12) drawn into a buffer:
-//! the model sheet with its provider tabs, an MCP server's form, and every
+//! the model tab with its providers as groups, an MCP server's form, and every
 //! form on a 24-row terminal, scrolled, with the cursor on the edited field.
 
 use std::sync::Arc;
@@ -69,6 +69,24 @@ pub(super) fn model_sheet() -> ModelSheet {
     )
 }
 
+/// Settings › Integrations on [`model_cfg`], the row `id` focused.
+pub(super) fn integrations(cfg: &Config, id: &str) -> ActivePanel {
+    let registry = Arc::new(crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
+    ));
+    let mut page = crate::panels::integrations::IntegrationsSheet::new(
+        capability_mcp::register(),
+        capability_browser::register(),
+        registry,
+        cfg,
+        cfg,
+    );
+    page.sheet_mut().set_focus(id);
+    ActivePanel::settings(page)
+}
+
 /// The MCP sheet on [`model_cfg`], with the `github` server's form open.
 pub(super) fn mcp_with_server() -> McpSheet {
     let cfg = Arc::new(model_cfg());
@@ -120,28 +138,45 @@ fn style_on(buffer: &Buffer, y: u16, text: &str) -> ratatui::style::Style {
     style_at(buffer, x, y)
 }
 
-/// The model mockup: provider tabs with the active one underlined, the
-/// filter, the models as a choose-one list with the one in use, the link to
-/// its settings, the provider on the detail line, and the list's keys.
+/// `page` on the settings sheet (§10), as a command opens it.
+pub(super) fn on_settings(page: impl Into<crate::panels::Page>) -> crate::panels::SettingsSheet {
+    crate::panels::SettingsSheet::with_page(crate::panels::SettingsContext::for_test(), page.into())
+}
+
+/// The model mockup, on the settings sheet: the settings tabs with Model
+/// underlined, the filter, each provider a group of its models as one
+/// choose-one list with the one in use, the link to its settings, the
+/// provider on the detail line, and the list's keys.
 #[test]
-fn the_model_sheet_has_provider_tabs_and_a_choose_one_list() {
+fn the_model_tab_groups_the_models_by_provider() {
     let theme = crate::theme::theme();
-    let (buffer, rows, _) = inner(&model_sheet());
-    let (_, title) = find_row(&rows, "Model");
+    let (buffer, rows, _) = inner(&on_settings(model_sheet()));
+    let (_, title) = find_row(&rows, "Settings");
     assert!(
-        title.starts_with(" Model   saved to ~/.lulu/config.yaml"),
+        title.starts_with(" Settings   saved to ~/.lulu/config.yaml"),
         "{rows:#?}"
     );
     assert!(title.ends_with("esc close"), "{rows:#?}");
-    let (y, tabs) = find_row(&rows, "Anthropic");
-    assert_eq!(tabs, " Anthropic   OpenAI");
-    let active = style_on(&buffer, y, "OpenAI");
+    let (y, tabs) = find_row(&rows, "Permissions");
+    assert_eq!(
+        tabs,
+        " Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+    );
+    let active = style_on(&buffer, y, "Model");
     assert_eq!(active.fg, Some(theme.accent));
     assert!(active
         .add_modifier
         .contains(Modifier::BOLD | Modifier::UNDERLINED));
-    assert_eq!(style_on(&buffer, y, "Anthropic").fg, Some(theme.muted));
+    assert_eq!(style_on(&buffer, y, "Logs").fg, Some(theme.muted));
     assert_eq!(rows[y as usize + 1], " filter   type to narrow the list");
+    assert_eq!(rows[y as usize + 2], " Anthropic");
+    assert_eq!(rows[y as usize + 3], "    ○ claude-sonnet-4-5");
+    assert_eq!(rows[y as usize + 4], " OpenAI");
+    assert_eq!(
+        style_on(&buffer, y + 4, "OpenAI").fg,
+        Some(theme.hint),
+        "a group heading"
+    );
     let (_, chosen) = find_row(&rows, "nemotron-3.5-lightning  ");
     assert!(
         chosen.starts_with("  › ● nemotron-3.5-lightning  in use"),
@@ -163,24 +198,28 @@ fn the_model_sheet_has_provider_tabs_and_a_choose_one_list() {
     );
     assert_eq!(
         rows[rows.len() - 2],
-        " ↑↓ move  ·  ←→ provider  ·  enter use  ·  ctrl+e edit provider  ·  esc close"
+        " ↑↓ move  ·  ←→ section  ·  enter use  ·  ctrl+e edit provider  ·  esc close"
     );
 }
 
-/// A provider whose list failed says why, in `err`; `ctrl+e` opens its
-/// details, a sub-screen with the key masked.
+/// A provider whose list failed says why on its `Provider` row, in `err`;
+/// `ctrl+e` there opens its details, a sub-screen with the key masked,
+/// behind the trail `Settings › Model`.
 #[test]
 fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     let theme = crate::theme::theme();
     let cfg = Arc::new(model_cfg());
-    let mut sheet = model_sheet();
-    sheet.fail(agent::Provider::OpenAi, "Model server unreachable.", &cfg);
+    let mut model = model_sheet();
+    model.fail(agent::Provider::OpenAi, "Model server unreachable.", &cfg);
+    let mut sheet = on_settings(model);
     let (buffer, rows, _) = inner(&sheet);
     let (y, row) = find_row(&rows, "Model server unreachable.");
-    assert_eq!(row, "    Model server unreachable.");
+    assert!(row.starts_with("      Provider"), "{rows:#?}");
+    assert!(row.ends_with("Model server unreachable. ▸"), "{rows:#?}");
     assert_eq!(style_on(&buffer, y, "Model server").fg, Some(theme.err));
     assert!(!rows.iter().any(|row| row.contains("Model settings")));
 
+    sheet.sheet_mut().set_focus("provider:openai");
     press(
         &mut sheet,
         &cfg,
@@ -188,6 +227,10 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     );
     let (_, rows, _) = inner(&sheet);
     let (_, title) = find_row(&rows, "OpenAI provider");
+    assert!(
+        title.starts_with(" Settings  ›  Model  ›  OpenAI provider   saved to"),
+        "{rows:#?}"
+    );
     assert!(title.ends_with("esc back"), "{rows:#?}");
     let (_, key) = find_row(&rows, "API key");
     assert!(key.starts_with("  › API key"), "{rows:#?}");
@@ -195,7 +238,10 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     let (_, url) = find_row(&rows, "Base URL");
     assert!(url.ends_with("http://localhost:8000/v1"), "{rows:#?}");
     find_row(&rows, "Strict tool calls");
-    assert_eq!(rows[rows.len() - 2], " ↑↓ move  ·  enter edit  ·  esc back");
+    assert_eq!(
+        rows[rows.len() - 2],
+        " ↑↓ move  ·  ←→ section  ·  enter edit  ·  esc back"
+    );
 
     // The key is typed masked, the cursor after the mask.
     press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Enter));
@@ -337,13 +383,13 @@ fn loading_app() -> crate::app::App {
     let mut app = live_app();
     app.settings.config = Arc::clone(&cfg);
     app.settings.global_config = Arc::clone(&cfg);
-    app.panel = ActivePanel::Model(ModelSheet::loading(&cfg));
+    app.panel = ActivePanel::settings(ModelSheet::loading(&cfg));
     app
 }
 
 /// The `OpenAI` list comes in on `app`'s open model sheet, as a fetch lands it.
 fn models_arrive(app: &crate::app::App) {
-    let ActivePanel::Model(sheet) = &app.panel else {
+    let Some(crate::panels::Page::Model(sheet)) = app.panel.page() else {
         panic!("the model sheet");
     };
     sheet.arrive(
@@ -360,11 +406,14 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
     // Drawn: the frame reads the rows it draws.
     let mut app = loading_app();
     let before = app.panel.height();
+    let loading = |screen: &[String]| {
+        screen
+            .iter()
+            .filter(|row| row.contains("loading models…"))
+            .count()
+    };
     let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
-    assert!(
-        screen.iter().any(|row| row.contains("loading models…")),
-        "{screen:#?}"
-    );
+    assert_eq!(loading(&screen), 2, "both providers: {screen:#?}");
     models_arrive(&app);
     let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
     for text in ["qwen2.5-coder:14b", "Model settings"] {
@@ -373,7 +422,7 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
             "{text}: {screen:#?}"
         );
     }
-    assert!(!screen.iter().any(|row| row.contains("loading models…")));
+    assert_eq!(loading(&screen), 1, "Anthropic's list is still loading");
     assert!(app.panel.height() > before, "the sheet grew");
 
     // Sized: the viewport the run loop sizes grows before any frame.
@@ -389,9 +438,10 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
     assert!(loaded > loading);
 
     // Chosen: with no frame since, `↓` and `enter` reach the list that came
-    // in and use its second model.
+    // in (under Anthropic's row, still loading) and use its second model.
     let mut app = loading_app();
     models_arrive(&app);
+    crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Down));
     crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Down));
     let action = crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
     assert!(
@@ -401,40 +451,54 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
     );
 }
 
-/// The model in use changes under an open sheet (another tab, `/model`
-/// typed elsewhere): the next frame and the next key follow it. Here it
-/// moves to Anthropic, so the `OpenAI` tab loses its `Model settings` link,
-/// and `enter` on the focused link uses the model it falls back to.
+/// The model in use changes under an open sheet (`/model` typed from a
+/// queued message, a reload): the next frame and the next key follow it.
+/// Here it moves to Anthropic, so the `Model settings` link moves to that
+/// group, and `enter` on it opens the settings of the model now in use.
 #[test]
 fn the_model_sheet_follows_the_model_in_use_between_frames() {
     let mut app = loading_app();
-    app.panel = ActivePanel::Model(model_sheet());
+    app.panel = ActivePanel::settings(model_sheet());
     if let Some(sheet) = app.panel.sheet_mut() {
         sheet.set_focus("settings");
     }
     let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
-    assert!(screen.iter().any(|row| row.contains("Model settings")));
+    let link = screen
+        .iter()
+        .find(|row| row.contains("Model settings"))
+        .expect("the link");
+    assert!(link.contains("nemotron-3.5-lightning ▸"), "{screen:#?}");
     let mut moved = model_cfg();
     moved.model = Some("anthropic:claude-sonnet-4-5".parse().expect("a model"));
     let moved = Arc::new(moved);
     app.settings.config = Arc::clone(&moved);
     app.settings.global_config = moved;
 
-    // The key, with no frame since: the link is gone, so `enter` uses the
-    // first model instead of opening the settings of a model on another tab.
+    // The key, with no frame since: the link now names the Anthropic model,
+    // and `enter` opens that model's settings, not the old one's.
     let action = crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
     assert!(
-        matches!(&action, crate::events::keys::KeyAction::Panel(PanelAction::SwapModel(model))
-            if model.to_string() == "openai:nemotron-3.5-lightning"),
+        matches!(&action, crate::events::keys::KeyAction::None),
         "{action:?}"
     );
     let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
-        !screen.iter().any(|row| row.contains("Model settings")),
+        screen
+            .iter()
+            .any(|row| row.contains("Settings  ›  Model  ›  claude-sonnet-4-5 settings")),
         "{screen:#?}"
     );
+    crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+    let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
+    let in_use = screen
+        .iter()
+        .find(|row| row.contains("in use"))
+        .expect("the model in use");
+    assert!(in_use.contains("● claude-sonnet-4-5"), "{screen:#?}");
     assert!(
-        !screen.iter().any(|row| row.contains("in use")),
+        !screen
+            .iter()
+            .any(|row| row.contains("● nemotron-3.5-lightning")),
         "{screen:#?}"
     );
 }
@@ -482,56 +546,50 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
     let forms: [(&str, Open); 7] = [
         ("telemetry", || {
             let cfg = model_cfg();
-            let panel = ActivePanel::Telemetry(TelemetrySheet::new(&cfg));
+            let panel = ActivePanel::settings(telemetry_sheet(&cfg));
             (cfg, panel, Vec::new())
         }),
         ("browser", || {
             let cfg = model_cfg();
-            let panel =
-                ActivePanel::Browser(BrowserSheet::new(capability_browser::register(), &cfg));
-            (cfg, panel, Vec::new())
+            let enter = KeyEvent::from(KeyCode::Enter);
+            (cfg.clone(), integrations(&cfg, "browser"), vec![enter])
         }),
         ("mcp stdio server", || {
             let cfg = model_cfg();
-            let mut sheet = McpSheet::new(capability_mcp::register(), &cfg);
-            sheet.sheet_mut().set_focus("server:github");
-            (
-                cfg,
-                ActivePanel::Mcp(sheet),
-                vec![KeyEvent::from(KeyCode::Enter)],
-            )
+            let enter = KeyEvent::from(KeyCode::Enter);
+            // The server list opens on its first server, `github`.
+            (cfg.clone(), integrations(&cfg, "mcp"), vec![enter, enter])
         }),
         ("mcp http server", || {
             let cfg = model_cfg();
-            let mut sheet = McpSheet::new(capability_mcp::register(), &cfg);
-            sheet.sheet_mut().set_focus("server:search");
+            let enter = KeyEvent::from(KeyCode::Enter);
+            let down = KeyEvent::from(KeyCode::Down);
             (
-                cfg,
-                ActivePanel::Mcp(sheet),
-                vec![KeyEvent::from(KeyCode::Enter)],
+                cfg.clone(),
+                integrations(&cfg, "mcp"),
+                vec![enter, down, enter],
             )
         }),
         ("model provider", || {
             let cfg = model_cfg();
             let ctrl_e = KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL);
-            (cfg, ActivePanel::Model(model_sheet()), vec![ctrl_e])
+            (cfg, ActivePanel::settings(model_sheet()), vec![ctrl_e])
         }),
         ("model settings", || {
             let cfg = model_cfg();
             let mut sheet = model_sheet();
             sheet.sheet_mut().set_focus("settings");
             let enter = KeyEvent::from(KeyCode::Enter);
-            (cfg, ActivePanel::Model(sheet), vec![enter])
+            (cfg, ActivePanel::settings(sheet), vec![enter])
         }),
         ("web search settings", || {
             let cfg = model_cfg();
-            let registry = Arc::new(crate::registration::capability_registry(
-                capability_memory::register(),
-                capability_mcp::register(),
-                capability_browser::register(),
-            ));
-            let sheet = CapabilitiesSheet::opened_on(&cfg, registry, "web-search-exa");
-            (cfg, ActivePanel::Capabilities(sheet), Vec::new())
+            let enter = KeyEvent::from(KeyCode::Enter);
+            (
+                cfg.clone(),
+                integrations(&cfg, "web-search-exa"),
+                vec![enter],
+            )
         }),
     ];
     for (name, open) in forms {
@@ -554,9 +612,10 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
             let (screen, _) = draw_terminal(&mut app);
             let status = screen.last().cloned().unwrap_or_default();
             assert!(status.starts_with("  ● default"), "{name}: {screen:#?}");
+            // The focused row's lead, not a sub-screen's trail.
             let focused = screen
                 .iter()
-                .find(|line| line.contains(" › "))
+                .find(|line| line.starts_with("│  › "))
                 .unwrap_or_else(|| panic!("{name}: {} not shown: {screen:#?}", row.id));
             assert!(focused.contains(&row.label), "{name}: {screen:#?}");
             hidden |= rows

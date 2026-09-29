@@ -216,12 +216,8 @@ mod tests {
 
         assert!(matches!(
             app.conversation.pending_blocks.last(),
-            Some(crate::turn::TurnBlock::ToolCall {
-                name,
-                status: crate::turn::ToolStatus::Error,
-                result: Some(result),
-                ..
-            }) if name == "model" && result.contains("Model change failed: invalid model")
+            Some(crate::turn::TurnBlock::Error { text })
+                if text.contains("Model change failed: invalid model")
         ));
     }
 
@@ -314,15 +310,8 @@ mod tests {
         assert!(app.pending_reply.pending.is_none());
         assert!(matches!(
             app.conversation.pending_blocks.last(),
-            Some(crate::turn::TurnBlock::ToolCall {
-                name,
-                args,
-                status: crate::turn::ToolStatus::Done,
-                result: Some(result),
-                ..
-            }) if name == "mcp"
-                && args["value"] == "reload"
-                && result.contains("MCP reloaded: 3 server(s).")
+            Some(crate::turn::TurnBlock::System { text })
+                if text.contains("MCP reloaded: 3 server(s).")
         ));
     }
 }

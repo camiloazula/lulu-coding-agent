@@ -71,26 +71,41 @@ fn focused(sheet: &ModelSheet) -> String {
     sheet.sheet().focused().map(|row| row.id.clone()).unwrap()
 }
 
-/// Each tab lists only its provider's models, the one in use chosen and
-/// focused, then the link to its settings; the detail line sums up the
-/// provider `ctrl+e` edits.
+/// Each provider is a group of its models, one choose-one list across them:
+/// the one in use chosen and focused, then the link to its settings in its
+/// provider's group; each row's detail line sums up the provider `ctrl+e`
+/// edits.
 #[test]
-fn each_tab_lists_its_models_with_the_one_in_use_chosen() {
+fn each_provider_is_a_group_with_the_model_in_use_chosen() {
     let cfg = in_use("openai:gpt-test");
-    let mut sheet = sheet(&cfg);
+    let sheet = sheet(&cfg);
     assert_eq!(
-        sheet.provider(),
-        Provider::OpenAi,
-        "opens on the provider in use"
+        ids(&sheet),
+        [
+            "model:anthropic:claude-test",
+            "model:openai:gpt-a",
+            "model:openai:gpt-test",
+            SETTINGS
+        ]
     );
-    assert_eq!(ids(&sheet), ["model:gpt-a", "model:gpt-test", SETTINGS]);
-    assert_eq!(focused(&sheet), "model:gpt-test");
+    assert_eq!(focused(&sheet), "model:openai:gpt-test");
     let rows = sheet.sheet().rows();
-    assert_eq!(rows[0].kind, RowKind::Choice { chosen: false });
-    assert_eq!(rows[1].kind, RowKind::Choice { chosen: true });
-    assert_eq!(rows[1].description, "in use");
+    let groups: Vec<Option<&str>> = rows.iter().map(|row| row.group.as_deref()).collect();
     assert_eq!(
-        rows[2].kind,
+        groups,
+        [
+            Some("Anthropic"),
+            Some("OpenAI"),
+            Some("OpenAI"),
+            Some("OpenAI")
+        ]
+    );
+    assert_eq!(rows[0].kind, RowKind::Choice { chosen: false });
+    assert_eq!(rows[1].kind, RowKind::Choice { chosen: false });
+    assert_eq!(rows[2].kind, RowKind::Choice { chosen: true });
+    assert_eq!(rows[2].description, "in use");
+    assert_eq!(
+        rows[3].kind,
         RowKind::Link {
             value: "gpt-test".to_string()
         }
@@ -99,35 +114,41 @@ fn each_tab_lists_its_models_with_the_one_in_use_chosen() {
         provider_note(Provider::OpenAi, &cfg),
         "Provider  base URL default · no API key · strict tool calls"
     );
-
-    // The other provider: its models only, none in use, no settings link.
-    sheet.tab = 0;
-    sheet.show_tab(&cfg);
-    assert_eq!(ids(&sheet), ["model:claude-test"]);
+    assert_eq!(rows[2].detail, provider_note(Provider::OpenAi, &cfg));
     assert_eq!(
         provider_note(Provider::Anthropic, &cfg),
         "Provider  base URL default · no API key"
     );
+    assert_eq!(rows[0].detail, provider_note(Provider::Anthropic, &cfg));
 }
 
-/// `←` `→` switch provider without changing the model in use.
+/// `↑` `↓` move across the providers; `←` `→` are not the sheet's (the
+/// settings sheet's tabs take them), and nothing changes the model in use.
 #[test]
-fn arrows_switch_provider_and_keep_the_model() {
+fn the_arrows_move_across_providers_and_keep_the_model() {
     let mut cfg = Arc::new(in_use("anthropic:claude-test"));
     let mut global = Arc::clone(&cfg);
     let writer = ConfigWriter::test_sink();
     let mut sheet = sheet(&cfg);
-    assert_eq!(sheet.provider(), Provider::Anthropic);
+    assert_eq!(focused(&sheet), "model:anthropic:claude-test");
+    assert_eq!(
+        sheet
+            .sheet()
+            .keymap()
+            .binding(crate::keymap::Action::Section),
+        None
+    );
 
-    let action = press(&mut sheet, KeyCode::Right, &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Down, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::None));
-    assert_eq!(sheet.provider(), Provider::OpenAi);
-    assert_eq!(focused(&sheet), "model:gpt-a", "none in use: the first");
+    assert_eq!(focused(&sheet), SETTINGS, "the link under the model in use");
+    press(&mut sheet, KeyCode::Down, &mut cfg, &mut global, &writer);
+    assert_eq!(focused(&sheet), "model:openai:gpt-a", "into the next group");
     press(&mut sheet, KeyCode::Right, &mut cfg, &mut global, &writer);
-    assert_eq!(sheet.provider(), Provider::OpenAi, "no tab past the last");
-    press(&mut sheet, KeyCode::Left, &mut cfg, &mut global, &writer);
-    assert_eq!(sheet.provider(), Provider::Anthropic);
-    assert_eq!(focused(&sheet), "model:claude-test");
+    assert_eq!(focused(&sheet), "model:openai:gpt-a");
+    press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
+    press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
+    assert_eq!(focused(&sheet), "model:anthropic:claude-test");
     assert_eq!(cfg.model, Some("anthropic:claude-test".parse().unwrap()));
 }
 
@@ -145,9 +166,15 @@ fn enter_uses_the_focused_model() {
         PanelAction::SwapModel(model) if model.to_string() == "openai:gpt-a"
     ));
     assert!(sheet.sub.is_none());
-    // Letters filter the list; they never use a model.
-    type_text(&mut sheet, "test", &mut cfg, &mut global, &writer);
-    assert_eq!(focused(&sheet), "model:gpt-test");
+    // Letters filter the list, across providers; they never use a model.
+    type_text(&mut sheet, "claude", &mut cfg, &mut global, &writer);
+    assert_eq!(focused(&sheet), "model:anthropic:claude-test");
+    assert!(sheet.sub.is_none());
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(
+        action,
+        PanelAction::SwapModel(model) if model.to_string() == "anthropic:claude-test"
+    ));
 }
 
 /// `ctrl+e` opens the provider's details: the key is typed masked and saved
@@ -176,7 +203,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
         &mut global,
         &writer,
     );
-    assert!(matches!(sheet.sub, Some(Sub::Provider(_))));
+    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
     assert_eq!(
         ids(&sheet),
         [API_KEY, BASE_URL],
@@ -233,7 +260,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
         cfg.provider_base_url(Provider::Anthropic).is_none(),
         "esc cancels the edit"
     );
-    assert!(matches!(sheet.sub, Some(Sub::Provider(_))));
+    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
     press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
     assert!(sheet.sub.is_none(), "esc goes back to the list");
     let action = press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
@@ -298,23 +325,52 @@ fn the_settings_link_edits_the_model_in_use() {
     ));
 }
 
-/// While a list loads or after it failed, the list says so (a failure in
-/// `err`); a key that is missing never starts a fetch.
+/// While a provider's list loads or after it failed, its group says so on
+/// one `Provider` row (a failure in `err`) that opens its details; the
+/// other provider's models stay. A key that is missing never starts a
+/// fetch.
 #[test]
 fn a_list_that_is_loading_or_failed_says_so() {
-    let cfg = in_use("openai:gpt-test");
+    let mut cfg = Arc::new(in_use("openai:gpt-test"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
     let mut sheet = sheet(&cfg);
     *sheet.providers[1].state.lock().unwrap() = ModelListState::Loading;
     sheet.refresh(&cfg, &cfg);
-    assert!(
-        ids(&sheet).is_empty(),
+    assert_eq!(
+        ids(&sheet),
+        ["model:anthropic:claude-test", "provider:openai"],
         "no settings link while nothing is listed"
     );
-    assert_eq!(sheet.sheet().empty(), ("loading models…", false));
+    let row = &sheet.sheet().rows()[1];
+    assert_eq!(
+        row.kind,
+        RowKind::Link {
+            value: "loading models…".to_string()
+        }
+    );
+    assert_eq!(row.group.as_deref(), Some("OpenAI"));
+    assert!(!row.failed);
 
     *sheet.providers[1].state.lock().unwrap() = ModelListState::Error("down".to_string());
     sheet.refresh(&cfg, &cfg);
-    assert_eq!(sheet.sheet().empty(), ("down", true));
+    let row = &sheet.sheet().rows()[1];
+    assert_eq!(
+        row.kind,
+        RowKind::Link {
+            value: "down".to_string()
+        }
+    );
+    assert!(row.failed);
+
+    // `enter` on it opens that provider's details.
+    sheet.sheet_mut().set_focus("provider:openai");
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(
+        sheet.sub,
+        Some(Sub::Provider(Provider::OpenAi, _))
+    ));
+    assert_eq!(sheet.sheet().title(), "OpenAI provider");
 
     let state = Arc::new(Mutex::new(ModelListState::Loading));
     assert!(spawn_models_fetch(Arc::clone(&state), Provider::OpenAi, &cfg).is_none());

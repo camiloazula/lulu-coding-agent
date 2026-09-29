@@ -5,18 +5,14 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind};
 use crate::events::{agent_reply, session_user_prompts};
-use crate::panels::CommandResultTone;
-use crate::slash::command_output;
+use crate::slash::{error_msg, sys_msg};
 
 use super::{ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender};
 
 fn busy(app: &mut App, kind: PendingAgentReplyKind) -> bool {
     if let Some(label) = app.pending_agent_reply_label() {
-        command_output(
+        sys_msg(
             app,
-            kind.command_name(),
-            None,
-            CommandResultTone::Warning,
             format!(
                 "Still waiting for {label}; cannot start {} yet. Press Esc to abandon the wait.",
                 kind.label()
@@ -38,11 +34,8 @@ fn begin(app: &mut App, kind: PendingAgentReplyKind) -> Option<u64> {
 
 pub(super) fn send_failed(app: &mut App, generation: u64, kind: PendingAgentReplyKind) {
     let _ = app.finish_agent_reply(generation, kind);
-    command_output(
+    error_msg(
         app,
-        kind.command_name(),
-        None,
-        CommandResultTone::Error,
         format!("{} could not be sent to the agent.", kind.label()),
     );
 }

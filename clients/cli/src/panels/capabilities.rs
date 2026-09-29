@@ -280,6 +280,32 @@ impl CapabilitiesSheet {
     }
 }
 
+/// A capability as another page lists it (the integrations page's search
+/// backends).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Listed {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    /// On, and holding its slot.
+    pub(crate) in_use: bool,
+}
+
+/// Capability `id` as the registry holds it, if it does.
+pub(crate) fn listed(cfg: &Config, registry: &Registry, id: &str) -> Option<Listed> {
+    build_rows(cfg, registry)
+        .into_iter()
+        .find_map(|node| match node {
+            Node::Capability { cap, .. } if cap.id == id => Some(cap),
+            Node::Group { children, .. } => children.into_iter().find(|cap| cap.id == id),
+            Node::Capability { .. } => None,
+        })
+        .map(|cap| Listed {
+            name: cap.name,
+            description: cap.description,
+            in_use: cap.enabled && cap.selected,
+        })
+}
+
 /// Row ids: a capability, a setting, a slot's link.
 const CAPABILITY: &str = "cap:";
 const SETTING: &str = "set:";

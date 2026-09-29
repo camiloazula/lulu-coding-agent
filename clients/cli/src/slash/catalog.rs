@@ -19,6 +19,7 @@ pub(crate) struct BuiltinCommand {
     pub(super) handler: BuiltinHandler,
 }
 
+/// What a builtin command does; `dispatch_builtin` runs it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BuiltinHandler {
     Browser,
@@ -28,32 +29,21 @@ pub(crate) enum BuiltinHandler {
     Context,
     Copy,
     Ddg,
+    Effort,
     Exa,
     Exit,
-    Help,
+    Keys,
     Logger,
     Mcp,
+    Mode,
     Model,
-    Permissions,
     Profile,
+    Resume,
     Retry,
-    Session,
+    Settings,
     Status,
     Telemetry,
-    Thinking,
     Tavily,
-}
-
-impl BuiltinHandler {
-    /// The catalog name of the command this handler backs. Panels label the
-    /// notices they raise with it so a selection renders exactly like the
-    /// typed `/name value` form.
-    pub(crate) fn command_name(self) -> &'static str {
-        COMMANDS
-            .iter()
-            .find(|command| command.handler == self)
-            .map_or("command", |command| command.name)
-    }
 }
 
 impl BuiltinCommand {
@@ -99,17 +89,20 @@ impl Cmd {
 }
 
 /// Sorted alphabetically so the palette renders in stable order.
+/// The builtin commands under their canonical names (§10), each with the
+/// old names it keeps as aliases. Sorted alphabetically so the palette
+/// renders in stable order.
 pub(crate) const COMMANDS: &[BuiltinCommand] = &[
     BuiltinCommand {
         name: "browser",
-        desc: "Configure the browser (headless, window size, Chrome path)",
+        desc: "The browser: headless, window size, Chrome path (Integrations tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Browser,
     },
     BuiltinCommand {
         name: "capabilities",
-        desc: "Configure capabilities (io and web-search backends, on/off toggles)",
+        desc: "Turn capabilities on or off (Capabilities tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Capabilities,
@@ -144,14 +137,21 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
     },
     BuiltinCommand {
         name: "ddg",
-        desc: "Configure DuckDuckGo web-search result limit",
+        desc: "DuckDuckGo web search (Integrations tab)",
         usage: "",
         aliases: &["duckduckgo"],
         handler: BuiltinHandler::Ddg,
     },
     BuiltinCommand {
+        name: "effort",
+        desc: "This session's reasoning effort (Effort tab)",
+        usage: "level [--save]",
+        aliases: &["thinking"],
+        handler: BuiltinHandler::Effort,
+    },
+    BuiltinCommand {
         name: "exa",
-        desc: "Configure Exa web-search API key",
+        desc: "Exa web search (Integrations tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Exa,
@@ -164,46 +164,53 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
         handler: BuiltinHandler::Exit,
     },
     BuiltinCommand {
-        name: "help",
-        desc: "List available commands",
+        name: "keys",
+        desc: "Every key and command",
         usage: "",
-        aliases: &[],
-        handler: BuiltinHandler::Help,
+        aliases: &["help"],
+        handler: BuiltinHandler::Keys,
     },
     BuiltinCommand {
         name: "logger",
-        desc: "Configure the daily log file",
+        desc: "The daily log files (Logs tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Logger,
     },
     BuiltinCommand {
         name: "mcp",
-        desc: "Inspect and reload MCP server connections",
+        desc: "MCP servers: edit, reload, disconnect (Integrations tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Mcp,
     },
     BuiltinCommand {
+        name: "mode",
+        desc: "This session's permission mode (Permissions tab)",
+        usage: "default | auto | bypass | cycle [--save]",
+        aliases: &["permissions"],
+        handler: BuiltinHandler::Mode,
+    },
+    BuiltinCommand {
         name: "model",
-        desc: "Switch model · per-model sampling · provider keys",
+        desc: "Switch model · per-model sampling · provider keys (Model tab)",
         usage: "provider:model",
         aliases: &[],
         handler: BuiltinHandler::Model,
     },
     BuiltinCommand {
-        name: "permissions",
-        desc: "Show / set this session's permission mode",
-        usage: "default | auto | bypass | cycle [--save]",
-        aliases: &[],
-        handler: BuiltinHandler::Permissions,
-    },
-    BuiltinCommand {
         name: "profile",
-        desc: "Show / set this session's convention profile",
+        desc: "This session's convention profile (Profile tab)",
         usage: "agents | claude [--save]",
         aliases: &[],
         handler: BuiltinHandler::Profile,
+    },
+    BuiltinCommand {
+        name: "resume",
+        desc: "Load or delete a saved session",
+        usage: "id",
+        aliases: &["session", "sessions"],
+        handler: BuiltinHandler::Resume,
     },
     BuiltinCommand {
         name: "retry",
@@ -213,11 +220,11 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
         handler: BuiltinHandler::Retry,
     },
     BuiltinCommand {
-        name: "session",
-        desc: "Browse, load, or delete saved sessions",
-        usage: "list | load <id> | delete <id>",
+        name: "settings",
+        desc: "Every setting, one tab each (the tab last used)",
+        usage: "",
         aliases: &[],
-        handler: BuiltinHandler::Session,
+        handler: BuiltinHandler::Settings,
     },
     BuiltinCommand {
         name: "status",
@@ -228,24 +235,17 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
     },
     BuiltinCommand {
         name: "tavily",
-        desc: "Configure Tavily web-search API key",
+        desc: "Tavily web search (Integrations tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Tavily,
     },
     BuiltinCommand {
         name: "telemetry",
-        desc: "Configure OpenTelemetry export",
+        desc: "OpenTelemetry span export (Logs tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Telemetry,
-    },
-    BuiltinCommand {
-        name: "thinking",
-        desc: "Show / set this session's reasoning effort",
-        usage: "reasoning level [--save]",
-        aliases: &[],
-        handler: BuiltinHandler::Thinking,
     },
 ];
 

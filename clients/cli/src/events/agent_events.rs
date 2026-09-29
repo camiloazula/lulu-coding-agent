@@ -173,15 +173,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 
         AgentEvent::Compacted { before, after } => {
             app.flush_active();
-            // Same outcome as a manual `/compact`, so the same row, with the
-            // trigger in the value column.
-            crate::slash::command_output(
-                app,
-                "compact",
-                Some("auto"),
-                crate::panels::CommandResultTone::Success,
-                format!("Compacted: {before} -> {after} messages."),
-            );
+            // Same outcome as a manual `/compact`, so the same notice (§9.9).
+            crate::slash::sys_msg(app, format!("Compacted: {before} -> {after} messages."));
         }
         AgentEvent::ContextUsage {
             used_tokens,

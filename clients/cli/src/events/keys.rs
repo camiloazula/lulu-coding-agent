@@ -8,7 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
-use crate::panels::{ActivePanel, CommandResultTone, PanelAction};
+use crate::panels::{ActivePanel, PanelAction};
 use crate::slash::cmd_matches;
 
 #[derive(Debug)]
@@ -18,13 +18,11 @@ pub(crate) enum KeyAction {
     Cancel,
     Submit(String),
     CyclePermissions,
-    /// A panel raised a notice (a guard or a validation failure). Rendered as
-    /// the `name (value)` command row of the command the panel belongs to, so
-    /// it looks the same as the typed-argument form would.
-    CommandNotice {
-        command: &'static str,
-        tone: CommandResultTone,
+    /// A panel raised a notice (a guard), or, `failed`, an error (a
+    /// validation failure): §9.9's `→` row, or `✗`.
+    Notice {
         text: String,
+        failed: bool,
     },
     /// A panel emitted a [`PanelAction`] that needs run-loop work (agent
     /// round-trip, browser control, live config apply). The single forwarding
@@ -236,19 +234,18 @@ fn interrupt(app: &mut App) -> KeyAction {
 /// -> KeyAction::Panel` forwarding for ops that need run-loop work.
 /// Precondition: `app.panel.is_open()`.
 fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
-    // `/mcp` is normally queued until `TurnIdle`, so this state is only a
-    // defensive fallback (for example, a future programmatic panel open).
-    // Do not let the panel edit config or reconcile global MCP clients while
-    // an in-flight tool call may still be using them.
-    if app.turn.is_streaming && matches!(app.panel, ActivePanel::Mcp(_)) {
+    // `/mcp` is normally queued until `TurnIdle`, but the settings sheet
+    // reaches the MCP servers mid-turn too. Do not let it edit config or
+    // reconcile global MCP clients while an in-flight tool call may still
+    // be using them.
+    if app.turn.is_streaming && app.panel.edits_mcp() {
         if key.code == KeyCode::Esc {
             app.panel = ActivePanel::None;
             return KeyAction::None;
         }
-        return KeyAction::CommandNotice {
-            command: app.panel.command_name(),
-            tone: CommandResultTone::Warning,
+        return KeyAction::Notice {
             text: "Finish or cancel the current turn before changing MCP connections.".to_string(),
+            failed: false,
         };
     }
 
@@ -262,23 +259,24 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
             app.panel = ActivePanel::None;
             return KeyAction::None;
         }
-        return KeyAction::CommandNotice {
-            command: app.panel.command_name(),
-            tone: CommandResultTone::Warning,
+        return KeyAction::Notice {
             text: format!(
                 "Still waiting for {label}; close this panel or wait before changing settings."
             ),
+            failed: false,
         };
     }
 
-    // Captured before the panel handles the key: a handler may close it.
-    let command = app.panel.command_name();
     let action = app.panel.handle_key(
         key,
         &mut app.settings.config,
         &mut app.settings.global_config,
         &app.settings.config_writer,
     );
+    // `/settings` opens on the tab last shown.
+    if let Some(tab) = app.panel.settings_tab() {
+        app.settings_tab = tab;
+    }
     // Panels that mutate config enqueue a global-doc write. Flush and re-seed
     // our mtime baseline so the external-edit watcher doesn't treat this
     // TUI-initiated save as an external reload.
@@ -289,11 +287,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
             app.panel = ActivePanel::None;
             KeyAction::None
         }
-        PanelAction::Message(text) => KeyAction::CommandNotice {
-            command,
-            tone: CommandResultTone::Error,
-            text,
-        },
+        PanelAction::Message(text) => KeyAction::Notice { text, failed: true },
         PanelAction::RunSlashCommand(command) => {
             app.panel = ActivePanel::None;
             KeyAction::Submit(command)
@@ -305,19 +299,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
 }
 
 fn config_mutating_panel(panel: &ActivePanel) -> bool {
-    matches!(
-        panel,
-        ActivePanel::Browser(_)
-            | ActivePanel::Capabilities(_)
-            | ActivePanel::Mcp(_)
-            | ActivePanel::Model(_)
-            | ActivePanel::Permissions(_)
-            | ActivePanel::Profile(_)
-            | ActivePanel::Skills(_)
-            | ActivePanel::Effort(_)
-            | ActivePanel::Logs(_)
-            | ActivePanel::Telemetry(_)
-    )
+    matches!(panel, ActivePanel::Settings(_) | ActivePanel::Skills(_))
 }
 
 /// The file picker's keys (§9.14); typing is handled with the input's.
@@ -356,7 +338,7 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         Action::Commands => app.insert_char('/'),
         Action::Files => app.insert_char('@'),
         Action::Shell => app.insert_char('!'),
-        Action::Keys => return KeyAction::Submit("/help".to_string()),
+        Action::Keys => return KeyAction::Submit("/keys".to_string()),
         Action::CycleMode => return KeyAction::CyclePermissions,
         Action::ClearInput => app.clear_input(),
         Action::Move => {
