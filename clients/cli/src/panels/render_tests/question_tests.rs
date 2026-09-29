@@ -273,6 +273,8 @@ fn an_edit_previews_its_diff_and_a_new_file_its_first_rows() {
     assert!(text.contains("+  c"), "{text}");
     assert!(!text.contains("+  d"), "three rows: {text}");
     assert!(text.contains("… 2 more lines"), "{text}");
+    // The card has the keyboard: its fold names no key it does not take.
+    assert!(!text.contains("ctrl+o"), "{text}");
 
     let over = ApprovalPrompt::new(
         3,

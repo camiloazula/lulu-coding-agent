@@ -1,0 +1,293 @@
+//! The detail view's state (design spec §9.15): the step it shows, how far
+//! its content is scrolled, and its search. `ctrl+o` opens it on the last
+//! step; nothing printed to scrollback takes a focus (§2), so there is no
+//! other step to open it on, and `←` `→` reach the rest.
+//!
+//! The steps are read from the conversation on every frame and key, oldest
+//! first (printed, then held in the live area, then waiting to print), so a
+//! step that settles while the view is open joins the count.
+
+use std::sync::Arc;
+
+use ratatui::text::Line;
+
+use crate::app::App;
+use crate::turn::{detail, TurnBlock};
+
+/// Rows the view gives to its frame: the title row, the two rules, the hint
+/// row and the status line. The step's content has the rest.
+pub(crate) const FRAME_ROWS: u16 = 5;
+
+/// The screen a view is sized for until it is first drawn.
+const FIRST_SCREEN: (u16, u16) = (80, 24);
+
+#[derive(Debug)]
+pub(crate) struct DetailView {
+    /// The step shown, counted from the conversation's first step.
+    pub(crate) step: usize,
+    /// The first content row on screen.
+    pub(crate) scroll: usize,
+    /// The search field, while it is open.
+    pub(crate) search: Option<Search>,
+    /// What the last key did, when it says so (a copy): shown until the
+    /// next key. `true` for a failure.
+    pub(crate) notice: Option<(String, bool)>,
+    /// The screen it was last drawn on, width and height: what the keys
+    /// scroll within.
+    pub(crate) screen: (u16, u16),
+    content: Cached,
+}
+
+/// The search field (§9.15 `/ search`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Search {
+    pub(crate) query: String,
+    /// The occurrence the view is on, counted in reading order.
+    pub(crate) current: usize,
+}
+
+/// A step's row and content, rendered for one step, width and count.
+#[derive(Clone)]
+pub(crate) struct Content {
+    step: usize,
+    width: u16,
+    count: usize,
+    /// Where the step is among the steps: `step 3 of 7`.
+    pub(crate) counter: String,
+    /// The step's row, as wide as the counter leaves it.
+    pub(crate) row: Line<'static>,
+    pub(crate) body: Arc<Vec<Line<'static>>>,
+}
+
+/// Cells between the step's row and its counter.
+pub(crate) const COUNTER_GAP: usize = 2;
+
+/// The last content rendered, so a frame does not diff or wrap it again.
+#[derive(Default)]
+struct Cached(Option<Content>);
+
+impl std::fmt::Debug for Cached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("…")
+    }
+}
+
+impl DetailView {
+    fn on(step: usize) -> Self {
+        Self {
+            step,
+            scroll: 0,
+            search: None,
+            notice: None,
+            screen: FIRST_SCREEN,
+            content: Cached::default(),
+        }
+    }
+
+    /// Content rows on screen.
+    pub(crate) fn body_rows(&self) -> usize {
+        usize::from(self.screen.1.saturating_sub(FRAME_ROWS))
+    }
+
+    /// The occurrences of the search's query in `body`.
+    pub(crate) fn occurrences(&self, body: &[Line<'_>]) -> Vec<(usize, usize)> {
+        self.search
+            .as_ref()
+            .map(|search| detail::occurrences(body, &search.query))
+            .unwrap_or_default()
+    }
+
+    /// Scroll so that content row `row` is on screen, at the top when it can
+    /// be.
+    fn show_row(&mut self, row: usize, body_len: usize) {
+        self.scroll = row.min(body_len.saturating_sub(self.body_rows()));
+    }
+}
+
+impl App {
+    /// Every step of the conversation, oldest first.
+    pub(crate) fn detail_steps(&self) -> Vec<&TurnBlock> {
+        let conversation = &self.conversation;
+        detail::steps(
+            conversation
+                .transcript_cells
+                .iter()
+                .map(|cell| &cell.block)
+                .chain(&conversation.held_steps)
+                .chain(&conversation.pending_blocks),
+        )
+    }
+
+    /// `ctrl+o`: open the detail view on the last step. `false` when there
+    /// is no step yet.
+    pub(crate) fn open_detail(&mut self) -> bool {
+        let count = self.detail_steps().len();
+        if count == 0 {
+            return false;
+        }
+        self.detail = Some(DetailView::on(count - 1));
+        true
+    }
+
+    /// The shown step's row and content at the view's width, and how many
+    /// steps there are. `None` when the view is closed; a view whose steps
+    /// went (the conversation was cleared) closes.
+    pub(crate) fn detail_content(&mut self) -> Option<(Content, usize)> {
+        let view = self.detail.as_ref()?;
+        let (step, width) = (view.step, view.screen.0);
+        let steps = self.detail_steps();
+        let count = steps.len();
+        if count == 0 {
+            self.detail = None;
+            return None;
+        }
+        let step = step.min(count - 1);
+        let cached = view
+            .content
+            .0
+            .as_ref()
+            .filter(|content| {
+                content.step == step && content.width == width && content.count == count
+            })
+            .cloned();
+        let content = cached.unwrap_or_else(|| {
+            let block = steps[step];
+            let counter = format!("step {} of {count}", step + 1);
+            // The row's right margin is the gap before the counter.
+            let row_width = usize::from(width)
+                .saturating_sub(crate::ui_text::display_width(&counter) + COUNTER_GAP);
+            Content {
+                step,
+                width,
+                count,
+                row: detail::row(block, row_width),
+                counter,
+                body: Arc::new(detail::body(block, usize::from(width))),
+            }
+        });
+        let view = self.detail.as_mut()?;
+        view.step = step;
+        view.content.0 = Some(content.clone());
+        Some((content, count))
+    }
+
+    /// Size the view for a `width` × `height` screen, keeping its scroll in
+    /// the content.
+    pub(crate) fn fit_detail(&mut self, width: u16, height: u16) {
+        if let Some(view) = self.detail.as_mut() {
+            view.screen = (width, height);
+        }
+        let Some((content, _)) = self.detail_content() else {
+            return;
+        };
+        if let Some(view) = self.detail.as_mut() {
+            let last = content.body.len().saturating_sub(view.body_rows());
+            view.scroll = view.scroll.min(last);
+        }
+    }
+
+    /// `↑` `↓`: scroll the content a row, never past its end.
+    pub(crate) fn scroll_detail(&mut self, down: bool) {
+        let Some((content, _)) = self.detail_content() else {
+            return;
+        };
+        if let Some(view) = self.detail.as_mut() {
+            let last = content.body.len().saturating_sub(view.body_rows());
+            view.scroll = if down {
+                (view.scroll + 1).min(last)
+            } else {
+                view.scroll.saturating_sub(1)
+            };
+        }
+    }
+
+    /// `←` `→`: the previous or the next step, from its top.
+    pub(crate) fn step_detail(&mut self, next: bool) {
+        let count = self.detail_steps().len();
+        if let Some(view) = self.detail.as_mut() {
+            let step = if next {
+                (view.step + 1).min(count.saturating_sub(1))
+            } else {
+                view.step.saturating_sub(1)
+            };
+            if step != view.step {
+                view.step = step;
+                view.scroll = 0;
+            }
+        }
+    }
+
+    /// `/`: open the search field.
+    pub(crate) fn open_detail_search(&mut self) {
+        if let Some(view) = self.detail.as_mut() {
+            view.search = Some(Search::default());
+        }
+    }
+
+    /// Type into the search field (`None`: backspace), then go to the first
+    /// occurrence at or below the top row.
+    pub(crate) fn type_detail_search(&mut self, ch: Option<char>) {
+        let Some(search) = self.detail.as_mut().and_then(|view| view.search.as_mut()) else {
+            return;
+        };
+        match ch {
+            Some(ch) => search.query.push(ch),
+            None => {
+                search.query.pop();
+            }
+        }
+        self.seek_detail(false);
+    }
+
+    /// `ctrl+u` in the search field: clear it.
+    pub(crate) fn clear_detail_search(&mut self) {
+        if let Some(search) = self.detail.as_mut().and_then(|view| view.search.as_mut()) {
+            search.query.clear();
+            search.current = 0;
+        }
+    }
+
+    /// `enter` in the search field: the next occurrence, from the last back
+    /// to the first.
+    pub(crate) fn next_detail_match(&mut self) {
+        self.seek_detail(true);
+    }
+
+    /// Go to an occurrence: the one after the current (`next`), or the first
+    /// at or below the top row.
+    fn seek_detail(&mut self, next: bool) {
+        let Some((content, _)) = self.detail_content() else {
+            return;
+        };
+        let Some(view) = self.detail.as_mut() else {
+            return;
+        };
+        let found = view.occurrences(&content.body);
+        let Some(search) = view.search.as_mut() else {
+            return;
+        };
+        if found.is_empty() {
+            search.current = 0;
+            return;
+        }
+        search.current = if next {
+            (search.current + 1) % found.len()
+        } else {
+            found
+                .iter()
+                .position(|(row, _)| *row >= view.scroll)
+                .unwrap_or(0)
+        };
+        let row = found[search.current].0;
+        view.show_row(row, content.body.len());
+    }
+
+    /// `y`: the shown step's content as the clipboard gets it.
+    pub(crate) fn detail_text(&mut self) -> Option<String> {
+        let (content, _) = self.detail_content()?;
+        Some(detail::plain(&content.body))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

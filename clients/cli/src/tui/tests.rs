@@ -26,7 +26,6 @@ fn thinking() -> TurnBlock {
     TurnBlock::Thinking {
         text: "…".into(),
         elapsed_ms: None,
-        expanded: false,
     }
 }
 

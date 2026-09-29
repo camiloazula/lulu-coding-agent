@@ -331,3 +331,72 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
     assert!(picker_ids(&app).is_empty());
     assert!(memory.list_sessions(10).await.is_empty());
 }
+
+/// The detail view on the alternate screen (§2, §9.15): `ctrl+o` opens it
+/// full screen over the last step, `→` reaches a step that settled
+/// meanwhile, and nothing is printed into scrollback while it is open; `esc`
+/// returns to the inline viewport where it was, repainted, and prints what
+/// settled.
+#[test]
+fn the_detail_view_leaves_the_inline_viewport_intact() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::layout::Rect;
+
+    use super::keys::handle_key;
+    use crate::app::detail::tests::run;
+    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+
+    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    app.conversation.pending_blocks.push(run("first", 3));
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let inline = terminal.viewport_area();
+    let printed = app.conversation.transcript_cells.len();
+    assert_eq!(printed, 1);
+
+    handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+    );
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    assert!(terminal.in_alternate_screen());
+    assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 30));
+    let written = terminal.backend().written();
+    assert!(written.contains("\x1b[?1049h"));
+    assert!(written.contains("step 1 of 1"), "{written:?}");
+
+    // A step settles: counted, not printed.
+    app.conversation.pending_blocks.push(run("second", 1));
+    handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let (content, count) = app.detail_content().unwrap();
+    assert_eq!((content.counter.as_str(), count), ("step 2 of 2", 2));
+    assert!(terminal.in_alternate_screen());
+    assert_eq!(app.conversation.transcript_cells.len(), printed);
+    assert_eq!(app.conversation.pending_blocks.len(), 1);
+
+    let mark = terminal.backend().written().len();
+    handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+    assert!(app.detail.is_none());
+    terminal.leave_alternate_screen().unwrap();
+    assert_eq!(terminal.viewport_area(), inline, "intact");
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let after = terminal.backend().written()[mark..].to_string();
+    assert!(after.contains("\x1b[?1049l"), "{after:?}");
+    assert!(after.contains("Ask Lulu anything"), "repainted: {after:?}");
+    assert_eq!(
+        app.conversation.transcript_cells.len(),
+        printed + 1,
+        "printed once back"
+    );
+    assert!(app.conversation.pending_blocks.is_empty());
+    assert!(!terminal.in_alternate_screen());
+    assert_eq!(terminal.viewport_area().bottom(), 30);
+}

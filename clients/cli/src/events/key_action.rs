@@ -136,15 +136,16 @@ pub(crate) async fn dispatch_key_action(
                 .await;
             app.open_palette(&sessions);
         }
-        KeyAction::ToggleThinking => {
-            // Expand/collapse EVERY settled Thinking block and rejected draft
-            // in the most recent turn as one unit (see
-            // `App::toggle_current_turn_thinking`). Only reflow when
-            // something actually changed.
-            if app.toggle_current_turn_thinking() {
-                // Force `reflow_now` on the next loop tick by arming the
-                // scheduler with a 0-delay deadline.
-                app.conversation.reflow.schedule(None);
+        KeyAction::CopyStep(text) => {
+            // Scrubbed as `/copy` scrubs: the view drew no control
+            // character, and the clipboard gets none.
+            let text = crate::sanitize::sanitize_text(&text).into_owned();
+            let notice = match crate::slash::session::copy_to_clipboard(&text) {
+                Ok(()) => (format!("Copied {} characters", text.chars().count()), false),
+                Err(error) => (format!("Copy failed: {error}"), true),
+            };
+            if let Some(view) = app.detail.as_mut() {
+                view.notice = Some(notice);
             }
         }
         KeyAction::RespondApproval {

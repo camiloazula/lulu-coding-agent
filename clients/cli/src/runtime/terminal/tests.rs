@@ -19,6 +19,81 @@ impl CaptureBackend {
             cursor: Position { x: 0, y: 0 },
         }
     }
+
+    /// Everything written so far, escapes included.
+    pub(crate) fn written(&self) -> String {
+        String::from_utf8_lossy(&self.output).into_owned()
+    }
+
+    /// The screen changes size, as a terminal window resized.
+    pub(crate) fn resize(&mut self, width: u16, height: u16) {
+        self.size = Size { width, height };
+    }
+}
+
+/// The detail view's screen (§9.15): the alternate screen, all of it the
+/// viewport; leaving it puts the inline viewport back where it was, its
+/// rows cleared for a whole repaint.
+#[test]
+fn the_alternate_screen_keeps_the_inline_viewport() {
+    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let inline = Rect::new(0, 20, 80, 6);
+    term.set_viewport_area(inline);
+    term.leave_alternate_screen().unwrap();
+    assert!(
+        !term.backend().written().contains("\x1b[?1049l"),
+        "not shown: nothing to leave"
+    );
+
+    term.show_alternate_screen().unwrap();
+    assert!(term.in_alternate_screen());
+    assert!(term.backend().written().contains("\x1b[?1049h"));
+    assert_eq!(term.viewport_area(), Rect::new(0, 0, 80, 30));
+    assert_eq!(term.current_buffer().area, Rect::new(0, 0, 80, 30));
+    // Every frame asks again; the same screen changes nothing.
+    let before = term.backend().written().len();
+    term.show_alternate_screen().unwrap();
+    assert_eq!(term.backend().written().len(), before);
+    assert_eq!(term.backend().written().matches("\x1b[?1049h").count(), 1);
+    // A resized screen is taken whole.
+    term.backend_mut().resize(100, 40);
+    term.show_alternate_screen().unwrap();
+    assert_eq!(term.viewport_area(), Rect::new(0, 0, 100, 40));
+
+    term.backend_mut().resize(80, 30);
+    term.leave_alternate_screen().unwrap();
+    assert!(!term.in_alternate_screen());
+    let cleared: Vec<String> = (20..30)
+        .map(|y| format!("\x1b[{};1H\x1b[2K", y + 1))
+        .collect();
+    assert!(
+        term.backend().written().ends_with(&cleared.concat()),
+        "its rows are cleared: {:?}",
+        term.backend().written()
+    );
+    assert_eq!(term.viewport_area(), inline, "back where it was");
+    assert_eq!(term.previous_buffer().area, inline);
+
+    // On a screen that shrank meanwhile, as low as it still fits.
+    term.show_alternate_screen().unwrap();
+    term.backend_mut().resize(60, 22);
+    term.leave_alternate_screen().unwrap();
+    assert_eq!(term.viewport_area(), Rect::new(0, 16, 60, 6));
+
+    // Clearing the screen (a queued `/clear`) or rebuilding scrollback is
+    // the main screen's business: the alternate one is left first.
+    for clear in [
+        Terminal::clear_and_anchor_top,
+        Terminal::clear_scrollback_and_anchor_top,
+    ] {
+        term.show_alternate_screen().unwrap();
+        let mark = term.backend().written().len();
+        clear(&mut term).unwrap();
+        assert!(!term.in_alternate_screen());
+        let after = term.backend().written()[mark..].to_string();
+        let left = after.find("\x1b[?1049l").expect("left");
+        assert!(left < after.find("\x1b[2J").expect("cleared"), "{after:?}");
+    }
 }
 
 impl Write for CaptureBackend {

@@ -21,19 +21,13 @@ impl App {
         // The turn-total token count is recorded separately by the Done
         // event via the Stats block.
         if let TurnBlock::Thinking {
-            elapsed_ms,
-            expanded,
+            elapsed_ms: elapsed_ms @ None,
             ..
         } = &mut block
         {
-            if elapsed_ms.is_none() {
-                if let Some(start) = self.turn.thinking_started_at.take() {
-                    *elapsed_ms = Some(start.elapsed().as_millis() as u64);
-                }
+            if let Some(start) = self.turn.thinking_started_at.take() {
+                *elapsed_ms = Some(start.elapsed().as_millis() as u64);
             }
-            // Inherit the turn's current view state so a block settling after a
-            // mid-turn `Ctrl+R` comes in expanded (or collapsed) to match.
-            *expanded = self.turn.thinking_expanded;
         }
         if !drop_empty {
             self.conversation.pending_blocks.push(block);
@@ -102,8 +96,6 @@ impl App {
             text: pieces.concat(),
             capability,
             reason,
-            // Match the turn's Ctrl+R state, as a settling thought does.
-            expanded: self.turn.thinking_expanded,
         };
         if reprint {
             // `pending_blocks` is empty, so the row belongs right after the
@@ -116,20 +108,17 @@ impl App {
         self.conversation.last_response.clear();
     }
 
-    /// Same shape as `append_text`, for Thinking deltas. Thinking blocks default
-    /// to collapsed; `Ctrl+R` expands an individual block. (There is no global
-    /// compact/expanded preference.)
+    /// Same shape as `append_text`, for Thinking deltas. A settled thought is
+    /// one row; the detail view (`ctrl+o`) shows its text.
     pub(crate) fn append_thinking(&mut self, data: &str) {
         if !matches!(
             self.conversation.active_block,
             Some(TurnBlock::Thinking { .. })
         ) {
             self.flush_active();
-            let expanded = false;
             self.conversation.active_block = Some(TurnBlock::Thinking {
                 text: String::new(),
                 elapsed_ms: None,
-                expanded,
             });
             self.turn.thinking_started_at = Some(std::time::Instant::now());
         }

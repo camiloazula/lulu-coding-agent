@@ -73,7 +73,6 @@ fn the_transcript_matches_the_working_mockup() {
         TurnBlock::Thinking {
             text: "The table printer is called unconditionally.".to_string(),
             elapsed_ms: Some(3_000),
-            expanded: false,
         },
         read("clients/cli/src/slash/status.rs", 112, 12),
         step(
@@ -219,7 +218,6 @@ fn the_transcript_matches_the_states_mockup() {
             text: "It needs three crates.".to_string(),
             capability: "grounding".to_string(),
             reason: "\"three crates\" was never counted".to_string(),
-            expanded: false,
         },
         TurnBlock::Incomplete {
             ending: TurnIncomplete {
@@ -489,7 +487,7 @@ fn the_transcript_matches_the_diffs_mockup() {
                 "        1 +  //! Request timeouts, in seconds.",
                 "        2 +  pub const DEFAULT_TIMEOUT_SECS: u64 = 30;",
                 "        3 +  pub const CONNECT_TIMEOUT_SECS: u64 = 5;",
-                "             … 21 more lines",
+                "             … 21 more lines  ctrl+o",
             ],
             "{case}"
         );

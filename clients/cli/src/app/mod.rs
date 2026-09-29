@@ -39,7 +39,9 @@ pub(crate) struct PendingMsg {
     pub(crate) images: Vec<Part>,
 }
 
+pub(crate) mod detail;
 pub(crate) mod question;
+pub(crate) use detail::DetailView;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
 pub(crate) mod state;
@@ -100,7 +102,6 @@ pub(crate) struct TurnState {
     pub(crate) context_window_tokens: usize,
     pub(crate) thinking_started_at: Option<Instant>,
     pub(crate) tool_started_at: Option<Instant>,
-    pub(crate) thinking_expanded: bool,
     pub(crate) approval_prompt: Option<ApprovalPrompt>,
     pub(crate) suppress_agent_events_until_session_cleared: bool,
     /// What `enter` on the empty input does: the last turn ended on a problem
@@ -201,6 +202,8 @@ pub(crate) struct App {
     pub(crate) panel: ActivePanel,
     /// A destructive action waiting on its confirmation (§9.11).
     pub(crate) confirmation: Option<Confirmation>,
+    /// The full-screen detail view (§9.15), while it is open.
+    pub(crate) detail: Option<DetailView>,
     /// The settings tab last shown: `/settings` opens on it.
     pub(crate) settings_tab: crate::panels::SettingsTab,
     /// The welcome block printed at start-up, printed again by a reflow.
@@ -342,7 +345,6 @@ impl App {
                 context_window_tokens: 0,
                 thinking_started_at: None,
                 tool_started_at: None,
-                thinking_expanded: false,
                 approval_prompt: None,
                 suppress_agent_events_until_session_cleared: false,
                 redo: None,
@@ -370,6 +372,7 @@ impl App {
             session_id,
             panel: ActivePanel::None,
             confirmation: None,
+            detail: None,
             settings_tab: crate::panels::SettingsTab::default(),
             welcome: crate::runtime::welcome::Welcome::default(),
             app_start: Instant::now(),

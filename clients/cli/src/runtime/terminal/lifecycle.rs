@@ -9,7 +9,9 @@ use crossterm::{
     },
     execute,
     style::Print,
-    terminal::{disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement},
+    terminal::{
+        disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement, LeaveAlternateScreen,
+    },
 };
 use ratatui::{backend::CrosstermBackend, layout::Rect};
 
@@ -86,6 +88,9 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
 }
 
 pub(crate) fn teardown(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
+    // Quitting from the detail view: the main screen first, so what is
+    // cleared below is the live area, not the view.
+    let _ = terminal.leave_alternate_screen();
     // Undo everything we set up — keyboard flags and bracketed paste —
     // so the user's shell doesn't inherit them after lulu exits.
     let _ = execute!(io::stdout(), DisableBracketedPaste);
@@ -104,6 +109,7 @@ pub(crate) fn teardown(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Res
 /// process is exiting and potentially-blocking cosmetic I/O should not delay
 /// signal handling. Terminal's own Drop still restores cursor visibility/style.
 pub(crate) fn teardown_after_signal() -> Result<()> {
+    leave_alternate_screen();
     let _ = execute!(io::stdout(), DisableBracketedPaste);
     let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
     disable_raw_mode()?;
@@ -116,10 +122,20 @@ pub(crate) fn teardown_after_signal() -> Result<()> {
 /// (bracketed paste, keyboard flags, raw mode) so a panic mid-TUI doesn't
 /// leave the user's shell in raw mode with paste/keyboard flags stuck on.
 fn restore_terminal() {
+    leave_alternate_screen();
     let _ = execute!(io::stdout(), DisableBracketedPaste);
     let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
     let _ = disable_raw_mode();
     let _ = execute!(io::stdout(), Print("\r\n"));
+}
+
+/// Back to the main screen when the detail view had the alternate one: only
+/// then, as leaving a screen that was never entered moves some terminals'
+/// cursor.
+fn leave_alternate_screen() {
+    if super::alternate_screen_shown() {
+        let _ = execute!(io::stdout(), LeaveAlternateScreen);
+    }
 }
 
 /// Install a panic hook that restores the terminal before running the

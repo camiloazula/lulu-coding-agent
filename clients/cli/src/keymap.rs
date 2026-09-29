@@ -6,8 +6,8 @@
 //!
 //! Two kinds of key are accepted without a hint: typing into a text field
 //! ([`Typing`]), and the app keys screens share (quit, stop, clear the
-//! screen, the palette), which the spec's own hint rows leave out; the keys
-//! sheet lists them.
+//! screen, the palette, the detail view), which the spec's own hint rows
+//! leave out; the keys sheet lists them.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -26,13 +26,7 @@ pub(crate) enum Context {
     Sheet,
     /// A question waiting on you: an approval or a confirmation.
     Question,
-    /// The full-screen detail view of a step (§9.15). Only
-    /// [`Keymap::detail`] names it until the view exists; whether that counts
-    /// as a use differs between toolchains, hence `allow`, not `expect`.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the detail view arrives with roadmap PR 15")
-    )]
+    /// The full-screen detail view of a step (§9.15).
     Detail,
     /// The `@` file picker.
     FilePicker,
@@ -214,12 +208,14 @@ pub(crate) enum Action {
     Search,
     Copy,
     BackToConversation,
+    NextMatch,
+    CloseSearch,
     // ── app keys, on every screen ──
     Quit,
     Interrupt,
     ClearScreen,
     Palette,
-    Reasoning,
+    Detail,
 }
 
 impl Action {
@@ -268,10 +264,12 @@ impl Action {
             Self::Search => "search",
             Self::Copy => "copy",
             Self::BackToConversation => "back to the conversation",
+            Self::NextMatch => "next match",
+            Self::CloseSearch => "close the search",
             Self::Quit => "quit",
             Self::Interrupt => "stop, or quit when pressed twice",
             Self::ClearScreen => "clear the screen",
-            Self::Reasoning => "show or hide reasoning",
+            Self::Detail => "show the last step in full",
             Self::Palette => "everything",
         }
     }
@@ -356,6 +354,9 @@ const QUIT: Binding = Binding::new(&[Key::ctrl('q')], Action::Quit);
 const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
 /// `ctrl+k`, the palette on everything (§6.1, §9.13).
 const PALETTE: Binding = Binding::new(const { &[Key::ctrl('k')] }, Action::Palette);
+/// `ctrl+o`, the detail view of the last step (§6.1, §9.15). A diff's fold
+/// row names it (§9.7).
+pub(crate) const DETAIL: Binding = Binding::new(const { &[Key::ctrl('o')] }, Action::Detail);
 
 /// App keys where the input or the file picker has the keyboard.
 const INPUT_APP_KEYS: &[Binding] = &[
@@ -370,8 +371,7 @@ const INPUT_APP_KEYS: &[Binding] = &[
         ],
         Action::ClearScreen,
     ),
-    // Until the detail view (roadmap PR 15) replaces it.
-    Binding::new(&[Key::ctrl('r')], Action::Reasoning),
+    DETAIL,
 ];
 /// App keys where a sheet, a question or the detail view has the keyboard:
 /// `ctrl+c` means what it means everywhere (§6.1), stop the running turn.
@@ -565,23 +565,37 @@ impl Keymap {
         self
     }
 
-    /// The detail view (§9.15), wired by roadmap PR 15.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the detail view arrives with roadmap PR 15")
-    )]
-    pub(crate) fn detail() -> Self {
+    /// The detail view (§9.15). While its search field is open, typing goes
+    /// into the field, `enter` goes to the next match and `esc` closes the
+    /// search (the esc ladder's first step: the field being edited).
+    pub(crate) fn detail(searching: bool) -> Self {
+        let (bindings, typing) = if searching {
+            (
+                vec![
+                    Binding::new(MOVE_KEYS, Action::Scroll),
+                    Binding::new(&[Key::ENTER], Action::NextMatch),
+                    Binding::new(const { &[Key::ctrl('u')] }, Action::ClearField),
+                    Binding::new(&[Key::ESC], Action::CloseSearch),
+                ],
+                Typing::Field,
+            )
+        } else {
+            (
+                vec![
+                    Binding::new(MOVE_KEYS, Action::Scroll),
+                    Binding::new(&[Key::LEFT, Key::RIGHT], Action::Step),
+                    Binding::new(const { &[Key::char('/')] }, Action::Search),
+                    Binding::new(const { &[Key::char('y')] }, Action::Copy),
+                    Binding::new(&[Key::ESC], Action::BackToConversation),
+                ],
+                Typing::Off,
+            )
+        };
         Self {
             context: Context::Detail,
-            bindings: vec![
-                Binding::new(MOVE_KEYS, Action::Scroll),
-                Binding::new(&[Key::LEFT, Key::RIGHT], Action::Step),
-                Binding::new(const { &[Key::char('/')] }, Action::Search),
-                Binding::new(const { &[Key::char('y')] }, Action::Copy),
-                Binding::new(&[Key::ESC], Action::BackToConversation),
-            ],
+            bindings,
             choices: Vec::new(),
-            typing: Typing::Off,
+            typing,
             app_keys: OVERLAY_APP_KEYS,
         }
     }

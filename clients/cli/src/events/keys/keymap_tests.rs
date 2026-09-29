@@ -83,7 +83,8 @@ fn row(app: &App) -> String {
 /// Everything a key can change that a user would see.
 fn snapshot(app: &App) -> String {
     format!(
-        "{:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?}",
+        "{:?} | {:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?}",
+        app.detail,
         app.panel,
         app.composer.input_buf,
         app.composer.cursor_pos,
@@ -212,6 +213,58 @@ fn esc_walks_the_ladder_in_order() {
     // Changing the text opens the list again.
     type_text(&mut app, "l");
     assert!(!cmd_matches(&app).is_empty());
+}
+
+/// `ctrl+o` opens the detail view on the last step (§9.15); `←` `→` move
+/// between steps, `/` searches, `y` copies, and `esc` walks back: the
+/// search field first (rung 1), then the view (rung 2). The typed text
+/// stays throughout.
+#[test]
+fn ctrl_o_opens_the_detail_view_and_esc_returns() {
+    let mut app = test_app();
+    type_text(&mut app, "draft");
+    assert!(matches!(handle_key(&mut app, ctrl('o')), KeyAction::None));
+    assert!(app.detail.is_none(), "no step yet: nothing opens");
+    assert!(matches!(handle_key(&mut app, ctrl('r')), KeyAction::None));
+    assert_eq!(
+        snapshot(&app),
+        snapshot(&{
+            let mut app = test_app();
+            type_text(&mut app, "draft");
+            app
+        }),
+        "ctrl+r unfolds nothing any more"
+    );
+
+    let mut app = detail_app(None);
+    assert_eq!(keymap(&app).context(), Context::Detail);
+    assert_eq!(app.detail.as_ref().unwrap().step, 1, "the last step");
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.detail.as_ref().unwrap().step, 0);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.detail.as_ref().unwrap().step, 1);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.detail.as_ref().unwrap().scroll, 1);
+    match handle_key(&mut app, KeyEvent::from(KeyCode::Char('y'))) {
+        KeyAction::CopyStep(text) => assert!(text.starts_with("$ second\n"), "{text}"),
+        other => panic!("y copies: {other:?}"),
+    }
+
+    type_text(&mut app, "/");
+    assert_eq!(keymap(&app), Keymap::detail(true));
+    type_text(&mut app, "y/");
+    assert_eq!(
+        app.detail.as_ref().unwrap().search.as_ref().unwrap().query,
+        "y/",
+        "letters type into the field"
+    );
+    assert_eq!(escape_step(&app), Escape::Detail);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.detail.as_ref().unwrap().search.is_none(), "rung 1");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.detail.is_none(), "rung 2: back to the conversation");
+    assert_eq!(app.composer.input_buf, "draft");
+    assert_eq!(keymap(&app).context(), Context::Input);
 }
 
 #[test]
@@ -495,9 +548,27 @@ fn telemetry() -> ActivePanel {
     ActivePanel::settings(logs)
 }
 
+/// Two steps, the last one long, and the detail view open on it (`ctrl+o`),
+/// with `typed` in its search field when there is one.
+fn detail_app(typed: Option<&str>) -> App {
+    let mut app = test_app();
+    app.push_transcript_cell(crate::app::detail::tests::run("first", 2));
+    app.push_transcript_cell(crate::app::detail::tests::run("second", 60));
+    type_text(&mut app, "draft");
+    assert!(matches!(handle_key(&mut app, ctrl('o')), KeyAction::None));
+    assert!(app.detail.is_some());
+    if let Some(typed) = typed {
+        type_text(&mut app, "/");
+        type_text(&mut app, typed);
+    }
+    app
+}
+
 /// Every context the TUI has today, in the states that change its keys.
 fn states() -> Vec<Setup> {
     vec![
+        ("detail view", || detail_app(None)),
+        ("detail view, searching", || detail_app(Some("line 1"))),
         ("input, empty", || {
             let mut app = test_app();
             app.composer.input_history.push("earlier".to_string());

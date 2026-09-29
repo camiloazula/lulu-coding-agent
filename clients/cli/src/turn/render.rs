@@ -15,7 +15,7 @@ use crate::theme::theme;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span, Text},
     widgets::{Paragraph, Widget, Wrap},
 };
@@ -63,18 +63,11 @@ pub(crate) fn truncate_with_ellipsis(s: &str, max_width: usize) -> String {
 pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'static>> {
     sanitize_lines(match block {
         TurnBlock::UserBar { text } => render_user_bar(text, width),
-        TurnBlock::Thinking {
-            text,
-            elapsed_ms,
-            expanded,
-        } => render_thinking_block(text, *elapsed_ms, *expanded, width),
+        TurnBlock::Thinking { text, elapsed_ms } => render_thinking_block(text, *elapsed_ms),
         TurnBlock::Text { text } => render_text_block(text, width),
         TurnBlock::RejectedDraft {
-            text,
-            capability,
-            reason,
-            expanded,
-        } => render_rejected_draft(text, capability, reason, *expanded, width),
+            capability, reason, ..
+        } => vec![rejected_draft_row(capability, reason, false, width)],
         TurnBlock::ToolCall {
             name,
             args,
@@ -139,73 +132,19 @@ fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
     out
 }
 
-/// Render a settled thinking block.
-///
-/// `compact` (the default) is one row:
-///   `◇ Thought for Xs`
-///
-/// `expanded` is the header row plus the full reasoning indented two
-/// spaces, dim-italic — i.e. the older "verbose thinking" rendering.
-/// The user toggles between the two with `Ctrl+R`; the `expanded` flag
-/// rides along on the [`TurnBlock::Thinking`] and survives reflow.
-fn render_thinking_block(
-    text: &str,
-    elapsed_ms: Option<u64>,
-    expanded: bool,
-    width: usize,
-) -> Vec<Line<'static>> {
+/// A settled thinking block (§9.5): one row, `◇ Thought for 3s  ▸`. The
+/// reasoning itself opens in the detail view (`ctrl+o`).
+fn render_thinking_block(text: &str, elapsed_ms: Option<u64>) -> Vec<Line<'static>> {
     if text.trim().is_empty() {
         return Vec::new();
     }
-
-    let header = thinking_header_line(elapsed_ms, expanded);
-    if !expanded {
-        return vec![header];
-    }
-
-    let mut out = vec![header];
-    push_dim_body(
-        &mut out,
-        text,
-        width,
-        Style::default()
-            .fg(theme().hint)
-            .add_modifier(Modifier::ITALIC),
-    );
-    out
+    vec![thinking_row(elapsed_ms, false)]
 }
 
-/// Append `text` under a header row as an indented body in `style`, the shape
-/// of an expanded thinking block or rejected draft.
-fn push_dim_body(out: &mut Vec<Line<'static>>, text: &str, width: usize, style: Style) {
-    // Pre-wrap each source line at `width - RIGHT_MARGIN` (textwrap
-    // counts the leading "  " inside its width budget), with "  " as
-    // both initial and subsequent indent. Each emitted row gets its
-    // own left gutter; the right margin falls out naturally because
-    // every row caps short of the screen edge by `RIGHT_MARGIN` cols.
-    let body_width = width.saturating_sub(RIGHT_MARGIN as usize).max(3);
-    let opts = textwrap::Options::new(body_width)
-        .initial_indent("  ")
-        .subsequent_indent("  ");
-    for raw in text.lines() {
-        if raw.trim().is_empty() {
-            // Preserve paragraph-style internal blanks but drop runs —
-            // matches the old streamed dim-italic behavior.
-            if !matches!(out.last(), Some(l) if l.spans.is_empty()) {
-                out.push(Line::from(""));
-            }
-            continue;
-        }
-        for piece in textwrap::wrap(raw, &opts) {
-            out.push(Line::from(Span::styled(piece.to_string(), style)));
-        }
-    }
-}
-
-/// Header row for a settled thinking block, all in `hint`: the reasoning
-/// glyph, `Thought for 3.2s` (just `Thought` when no time was stamped), and
-/// the fold arrow.
-fn thinking_header_line(elapsed_ms: Option<u64>, expanded: bool) -> Line<'static> {
+/// The row of a settled thinking block, all in `hint`: the reasoning glyph,
+/// `Thought for 3.2s` (just `Thought` when no time was stamped), and the
+/// fold arrow: `▾` when the detail view shows the reasoning under it.
+pub(crate) fn thinking_row(elapsed_ms: Option<u64>, expanded: bool) -> Line<'static> {
     let label = elapsed_ms.map_or_else(
         || "Thought".to_string(),
         |ms| format!("Thought for {}", format::duration(ms)),
@@ -224,18 +163,16 @@ fn thinking_header_line(elapsed_ms: Option<u64>, expanded: bool) -> Line<'static
     ])
 }
 
-/// Render an answer a capability sent back (§9.10). Collapsed (the default)
-/// it is one row in `hint` naming the capability and the first line of its
-/// reason:
+/// An answer a capability sent back (§9.10): one row in `hint` naming the
+/// capability and the first line of its reason:
 ///   `↻ Draft rejected by grounding: <reason>  ▸`
-/// Expanded, the draft text follows, dimmed, like an expanded thought.
-fn render_rejected_draft(
-    text: &str,
+/// The detail view (`ctrl+o`) shows the draft, under the row with `▾`.
+pub(crate) fn rejected_draft_row(
     capability: &str,
     reason: &str,
     expanded: bool,
     width: usize,
-) -> Vec<Line<'static>> {
+) -> Line<'static> {
     let arrow = Glyph::fold(expanded).as_str();
     // Gutter, glyph, and the arrow with its gap come off the label's budget.
     let budget = width.saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize);
@@ -246,18 +183,13 @@ fn render_rejected_draft(
         ),
         budget,
     );
-    let header = Line::from(vec![
+    Line::from(vec![
         Span::raw("  "),
         Glyph::Retried.span(),
         Span::styled(label, Style::default().fg(theme().hint)),
         Span::raw("  "),
         Span::styled(arrow, Style::default().fg(theme().hint)),
-    ]);
-    let mut out = vec![header];
-    if expanded {
-        push_dim_body(&mut out, text, width, Style::default().fg(theme().hint));
-    }
-    out
+    ])
 }
 
 pub(crate) fn render_text_block(text: &str, width: usize) -> Vec<Line<'static>> {

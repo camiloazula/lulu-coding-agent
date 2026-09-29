@@ -49,7 +49,7 @@ use std::io::{self, Write};
 use crossterm::{
     cursor::{MoveTo, SetCursorStyle},
     queue,
-    terminal::{Clear, ClearType},
+    terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use ratatui::{
     backend::{Backend, ClearType as RClearType},
@@ -87,6 +87,18 @@ where
     /// Last known cursor position — used by `insert_before` to restore the
     /// cursor after scroll-region manipulation.
     last_known_cursor_pos: Position,
+    /// The inline viewport's area while the alternate screen is shown (the
+    /// detail view, §9.15): where the live area goes back to.
+    inline_area: Option<Rect>,
+}
+
+/// Whether some terminal shows the alternate screen: the panic hook and the
+/// signal path leave it before restoring the shell.
+static ALTERNATE_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the alternate screen may be showing (see [`ALTERNATE_SCREEN`]).
+pub(crate) fn alternate_screen_shown() -> bool {
+    ALTERNATE_SCREEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl<B> Drop for Terminal<B>
@@ -95,6 +107,8 @@ where
 {
     #[allow(clippy::print_stderr)]
     fn drop(&mut self) {
+        // The shell gets its main screen back, whatever was open.
+        let _ = self.leave_alternate_screen();
         // Reset the cursor style so the shell prompt isn't left with our
         // overridden block/bar shape.
         let _ = self.reset_cursor_style();
@@ -129,7 +143,63 @@ where
             viewport_area: Rect::new(0, cursor_pos.y, 0, 0),
             last_known_screen_size: screen_size,
             last_known_cursor_pos: cursor_pos,
+            inline_area: None,
         })
+    }
+
+    /// Show the alternate screen, the whole of it the viewport: the detail
+    /// view (§9.15). The inline viewport's area is kept for
+    /// [`Self::leave_alternate_screen`]; scrollback and the live area stay
+    /// on the main screen, untouched. Called every frame the view is open:
+    /// a screen that changed size is cleared and redrawn whole.
+    pub(crate) fn show_alternate_screen(&mut self) -> io::Result<()> {
+        let screen = self.backend.size()?;
+        let full = Rect::new(0, 0, screen.width, screen.height);
+        if self.inline_area.is_none() {
+            queue!(self.backend, EnterAlternateScreen)?;
+            ALTERNATE_SCREEN.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.inline_area = Some(self.viewport_area);
+        } else if self.viewport_area == full {
+            return Ok(());
+        }
+        queue!(self.backend, Clear(ClearType::All))?;
+        <B as Write>::flush(&mut self.backend)?;
+        self.current_buffer_mut().reset();
+        self.previous_buffer_mut().reset();
+        self.current_buffer_mut().resize(full);
+        self.previous_buffer_mut().resize(full);
+        self.viewport_area = full;
+        self.last_known_screen_size = screen;
+        self.last_known_cursor_pos = Position { x: 0, y: 0 };
+        Ok(())
+    }
+
+    /// Back to the main screen and the inline viewport where it was (on a
+    /// screen that shrank meanwhile, as low as still fits). Its rows are
+    /// cleared and the next frame repaints them whole. Nothing when the
+    /// alternate screen is not shown.
+    pub(crate) fn leave_alternate_screen(&mut self) -> io::Result<()> {
+        let Some(inline) = self.inline_area.take() else {
+            return Ok(());
+        };
+        queue!(self.backend, LeaveAlternateScreen)?;
+        <B as Write>::flush(&mut self.backend)?;
+        ALTERNATE_SCREEN.store(false, std::sync::atomic::Ordering::Relaxed);
+        let screen = self.backend.size()?;
+        let height = inline.height.min(screen.height);
+        let area = Rect::new(
+            0,
+            inline.y.min(screen.height.saturating_sub(height)),
+            screen.width,
+            height,
+        );
+        self.viewport_area = inline;
+        self.reanchor_for_resize(area)
+    }
+
+    /// Whether the alternate screen is shown.
+    pub(crate) const fn in_alternate_screen(&self) -> bool {
+        self.inline_area.is_some()
     }
 
     /// The current viewport rectangle.
@@ -424,6 +494,9 @@ where
     /// refreshes cells inside the viewport rect, so anything that lived
     /// above stays put.
     pub(crate) fn clear_and_anchor_top(&mut self) -> io::Result<()> {
+        // What is cleared is the conversation's screen, never the detail
+        // view's (a queued `/clear` can run while it is open).
+        self.leave_alternate_screen()?;
         queue!(self.backend, Clear(ClearType::All), MoveTo(0, 0))?;
         <B as Write>::flush(&mut self.backend)?;
         let screen = self.backend.size()?;
@@ -466,7 +539,9 @@ where
         // ED3 + ED2 + cursor home — match the `clear`(1) sequence so
         // terminals that are picky about order (Terminal.app, some
         // serial consoles) behave consistently. ED3 is xterm's CSI 3J
-        // for "erase saved lines"; crossterm exposes this as Purge.
+        // for "erase saved lines"; crossterm exposes this as Purge. The
+        // scrollback rebuilt is the main screen's, never the detail view's.
+        self.leave_alternate_screen()?;
         queue!(
             self.backend,
             MoveTo(0, 0),

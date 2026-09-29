@@ -691,7 +691,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   taller block shows its last rows until it closes. ACP and one-shot are
   unchanged (ACP already streams chunks; one-shot keeps drafts off stdout).
 
-- [ ] **PR 15. The detail view.** (M) SPEC §9.15.
+- [x] **PR 15. The detail view.** (M) SPEC §9.15.
   - `ctrl+o` opens the alternate screen for the last step, or the focused
     one.
   - Inside it, `←→` moves between steps, `/` searches and `y` copies;
@@ -700,6 +700,31 @@ All paths are under `clients/cli/src/` unless they say otherwise.
     scrollback.
   *Accept:* tests for opening, navigating and returning; the inline
   viewport is intact after `esc`.
+
+  *As built:* `ctrl+o` (`keymap::DETAIL`, an app key of the input and the
+  file picker, where `ctrl+r` was) opens `app/detail.rs`'s `DetailView` on
+  the last step, and `flush_and_draw` draws `tui/detail.rs` on the
+  alternate screen (`Terminal::show_alternate_screen`; `leave_alternate_screen`
+  puts the inline area back and clears its rows for a whole repaint, and
+  runs before a screen clear, a scrollback rebuild, teardown, a signal or a
+  panic). Steps (`turn/detail.rs`): tool calls, settled thoughts, rejected
+  drafts, a folded run as its reads, read each frame from the printed,
+  held and waiting blocks, so one that settles meanwhile joins the count;
+  nothing prints and no reflow runs until the view closes. Content: an
+  edit's whole diff (`diff_render::whole`: no fold, 3 rows of context), a
+  run's whole command then its error and output, a read's excerpt, other
+  tools' summary and data, a thought or a draft (under its reason) as
+  markdown, their row with `▾`. `/` opens a field on the lower rule (`/
+  query`, `2 of 5`; `enter next match · ctrl+u clear the field · esc close
+  the search`; matches on `accent_soft`, the current bold); `y` copies the
+  content as plain text, scrubbed, and says so there. A step's fold row now
+  ends `ctrl+o` (not the question card's). `ctrl+r`, `expanded` and the
+  toggle went with their tests; the keys sheet has a Detail view group.
+  *Decision:* nothing printed takes a focus (§2), so `ctrl+o` always opens
+  the last step, and a sheet or a question does not bind it; an approval
+  closes the view so its card is seen. The meta stays right-aligned, before
+  `step 3 of 7`; the whole diff keeps §9.7's hunk header (the mockup has
+  none and starts one row higher).
 
 ### Phase 5. Fit and finish
 

@@ -282,7 +282,19 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             })
             .collect();
     }
-    let screens: [Screen<'_>; 22] = [
+    // The detail view on the mockup's edit, and searching it.
+    let detail = std::cell::RefCell::new(detail_tests::detail_app());
+    let searching = std::cell::RefCell::new(detail_tests::detail_app());
+    {
+        let mut searching = searching.borrow_mut();
+        searching.open_detail_search();
+        for ch in "timeout".chars() {
+            searching.type_detail_search(Some(ch));
+        }
+    }
+    let screens: [Screen<'_>; 24] = [
+        Box::new(|frame, _| crate::tui::detail::render(&mut detail.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::detail::render(&mut searching.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
         Box::new(|frame, area| everything.panel.render(frame, area)),
         Box::new(|frame, _| crate::tui::render(&mut picking.borrow_mut(), frame)),
@@ -1220,3 +1232,5 @@ mod palette_tests;
 mod question_tests;
 
 mod transcript_tests;
+
+mod detail_tests;
