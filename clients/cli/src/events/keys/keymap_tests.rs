@@ -765,6 +765,31 @@ fn the_palette_closes_the_command_list_under_it() {
     assert_eq!(cmd_matches(&app)[0].name, "mode");
 }
 
+/// A command whose name starts with the typed letter leads, over those
+/// that only hold it (`/browser`, `/capabilities`): `/e` + `tab` completes
+/// `/effort`, `/s` + `enter` runs `/settings`, and `t` in `ctrl+k` runs
+/// `/tavily`.
+#[test]
+fn one_typed_letter_leads_with_the_command_it_starts() {
+    let mut app = test_app();
+    type_text(&mut app, "/e");
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.composer.input_buf, "/effort ");
+
+    let mut app = test_app();
+    type_text(&mut app, "/s");
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Submit(command) if command == "/settings"
+    ));
+
+    let mut app = palette_app("", &['t']);
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Submit(command) if command == "/tavily"
+    ));
+}
+
 /// A typed name runs itself (§9.13): with a skill `pr`, `/pr` + `enter`
 /// submits `/pr`, though `/profile` leads the list; `↑` moves from it to
 /// the command above, and typing brings the focus back to it.

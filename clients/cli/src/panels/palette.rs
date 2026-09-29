@@ -56,8 +56,18 @@ impl Entry {
     /// The row this entry lists for `query`, and how well it matched; `None`
     /// when it does not.
     fn matched(&self, query: &str) -> Option<(u8, Row)> {
-        if let Some(found) = fuzzy::fuzzy(&self.row.label, query) {
-            let (label, hits) = self.name_within(0, found.hits);
+        // A command matches by its name, typed with or without the slash:
+        // `e` starts `/effort` and is only inside `/browser`.
+        let lead = usize::from(self.row.id.starts_with(COMMAND) && self.row.label.starts_with('/'));
+        let query = if lead > 0 {
+            query.trim().trim_start_matches('/')
+        } else {
+            query
+        };
+        let name: String = self.row.label.chars().skip(lead).collect();
+        if let Some(found) = fuzzy::fuzzy(&name, query) {
+            let hits = found.hits.iter().map(|at| at + lead).collect();
+            let (label, hits) = self.name_within(0, hits);
             let mut row = self.row.clone();
             row.label = label;
             return Some((found.rank, row.matched(hits)));

@@ -489,8 +489,10 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
   *As built:* `panels/palette.rs` builds the rows; `matching` keeps the
   groups' order and ranks within each (`palette/fuzzy.rs`: starts with,
-  holds, letters apart, then a command's alias or a setting's value), the
-  typed characters bold (`Row::hits`). `ctrl+k` (an app key of the input and
+  holds, letters apart, then a command's alias or a setting's value; a
+  command or skill is matched by its name after the slash, so `/e` leads
+  with `/effort`, not `/browser`), the typed characters bold
+  (`Row::hits`). `ctrl+k` (an app key of the input and
   the file picker, shown as `ctrl+k everything` on the empty input's row as
   in the welcome mockup) opens `PaletteSheet`: an untitled sheet
   (`Sheet::untitled`) whose owner filters (`filtered_by_owner`), with the

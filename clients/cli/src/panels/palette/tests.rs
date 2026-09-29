@@ -95,6 +95,35 @@ fn commands_come_first_then_skills_and_what_starts_with_the_query_leads() {
     assert_eq!(rows[4].group.as_deref(), Some("Skills"));
 }
 
+/// A command is matched by its name, not its slash: `e` starts `/effort`
+/// and is only inside `/browser` and `/clear`, so `/effort` leads though
+/// it is listed after them, the slash typed or not; a skill's name ranks
+/// the same way within its group, and an alias's start never beats a
+/// name's.
+#[test]
+fn a_name_that_starts_with_the_query_leads_its_group() {
+    let listed = vec![
+        command("browser", &[]),
+        command("clear", &["effortless"]),
+        command("effort", &[]),
+        command("setup", &[]),
+        command("ensure", &[]),
+    ];
+    let entries = command_entries(&listed, true);
+    let rows = matching(&entries, "e");
+    assert_eq!(
+        labels(&rows),
+        ["/effort", "/browser", "/clear", "/ensure", "/setup"]
+    );
+    assert_eq!(rows[3].group.as_deref(), Some("Skills"));
+    assert_eq!(rows[0].hits, [1]);
+    assert_eq!(labels(&matching(&entries, "/e"))[0], "/effort");
+    assert_eq!(
+        labels(&matching(&entries, "eff")),
+        ["/effort", "/clear · /effortless"]
+    );
+}
+
 #[test]
 fn a_fuzzy_match_finds_letters_apart_after_the_closer_matches() {
     let rows = matching(&command_entries(&commands(), true), "mdl");
