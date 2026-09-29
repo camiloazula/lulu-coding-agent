@@ -15,8 +15,8 @@ use crate::ToolIdentity;
 /// Programs that never get a rule: runners, which run a command, script or
 /// shell given as their arguments (`sudo`, `xargs`, `find -exec`, `npx`),
 /// and interpreters or evaluators, any of whose arguments can be code
-/// (`python3`, `node`, `sed`, `jq`). Matched lowercased and without trailing
-/// version digits, so `Python3` is `python`.
+/// (`python3`, `node`, `sed`, `jq`). Matched lowercased, as it is or without
+/// trailing version digits, so `Python3` is `python` and `m4` is `m4`.
 const NEVER_A_RULE: &[&str] = &[
     // Shells and runners (with the g-prefixed GNU ones Homebrew installs).
     "arch",
@@ -98,21 +98,28 @@ const NEVER_A_RULE: &[&str] = &[
     "deno",
     "ed",
     "emacs",
+    "erb",
     "erl",
     "escript",
     "ex",
     "expect",
     "gawk",
     "gdb",
+    "gm4",
     "groovy",
     "gsed",
     "guile",
     "irb",
+    "java",
+    "jjs",
     "jq",
+    "jrunscript",
+    "jshell",
     "julia",
     "lldb",
     "lua",
     "luajit",
+    "m4",
     "mawk",
     "nawk",
     "node",
@@ -122,6 +129,7 @@ const NEVER_A_RULE: &[&str] = &[
     "perl",
     "php",
     "powershell",
+    "pydoc",
     "pypy",
     "python",
     "r",
@@ -242,11 +250,12 @@ fn is_subcommand(word: &str) -> bool {
         && !never_a_rule(word)
 }
 
-/// Whether `word` is in [`NEVER_A_RULE`], matched lowercased and without
-/// trailing version digits (`Python3` is `python`).
+/// Whether `word` is in [`NEVER_A_RULE`], matched lowercased, as it is
+/// (`m4`) or without trailing version digits (`Python3` is `python`).
 fn never_a_rule(word: &str) -> bool {
     let name = word.to_ascii_lowercase();
-    NEVER_A_RULE.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit()))
+    NEVER_A_RULE.contains(&name.as_str())
+        || NEVER_A_RULE.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit()))
 }
 
 /// A plain flag with no value: a long one (`--lib`), matching
@@ -332,11 +341,17 @@ mod tests {
             ("git grep", "git grep -Osh -eTODO"),
             ("make", "make -fevil"),
             ("valgrind cargo", "valgrind node --test"),
+            ("valgrind cargo", "valgrind m4"),
+            ("valgrind cargo", "valgrind gm4"),
         ] {
             assert_ne!(bash(allowed), bash(other), "{allowed:?} vs {other:?}");
         }
         for command in ["cargo test foo", "cargo test -p lulu status"] {
             assert_eq!(bash(command), None, "a free argument: {command:?}");
+        }
+        // A name ending in digits is looked up as it is too: `m4` is not `m`.
+        for command in ["m4", "M4 -P", "gm4 --version"] {
+            assert_eq!(bash(command), None, "{command:?}");
         }
     }
 
@@ -522,6 +537,14 @@ mod tests {
             "sed --version",
             "jq --version",
             "osascript -e",
+            "erb evil",
+            "m4 mevil",
+            "gm4 mevil",
+            "pydoc3 pevil",
+            "jshell jevil",
+            "java evil",
+            "jrunscript --x",
+            "valgrind erb",
         ] {
             assert_eq!(bash(command), None, "{command:?}");
         }
