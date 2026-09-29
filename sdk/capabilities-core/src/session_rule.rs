@@ -18,7 +18,8 @@ use crate::ToolIdentity;
 /// (`python3`, `node`, `sed`, `jq`). Matched lowercased and without trailing
 /// version digits, so `Python3` is `python`.
 const NEVER_A_RULE: &[&str] = &[
-    // Shells and runners.
+    // Shells and runners (with the g-prefixed GNU ones Homebrew installs).
+    "arch",
     "ash",
     "bash",
     "builtin",
@@ -38,6 +39,14 @@ const NEVER_A_RULE: &[&str] = &[
     "fish",
     "find",
     "flock",
+    "genv",
+    "gfind",
+    "gnice",
+    "gnohup",
+    "gstdbuf",
+    "gtime",
+    "gtimeout",
+    "gxargs",
     "ionice",
     "ksh",
     "mksh",
@@ -228,15 +237,19 @@ fn is_subcommand(word: &str) -> bool {
         && !RUNNER_SUBCOMMANDS.contains(&word)
 }
 
-/// A plain flag with no value (`-la`, `--lib`), matching
-/// `^--?[A-Za-z0-9][A-Za-z0-9-]*$`.
+/// A plain flag with no value: a long one (`--lib`), matching
+/// `^--[A-Za-z0-9][A-Za-z0-9-]*$`, or one or two short ones (`-V`, `-la`),
+/// matching `^-[A-Za-z0-9]{1,2}$`. A longer short word is an option with
+/// its value attached (`-Osh`, `-xreboot`, `-fevil`), so it is not one.
 fn is_plain_flag(word: &str) -> bool {
-    let name = word
-        .strip_prefix("--")
-        .or_else(|| word.strip_prefix('-'))
-        .unwrap_or_default();
-    name.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    if let Some(name) = word.strip_prefix("--") {
+        name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    } else {
+        word.strip_prefix('-').is_some_and(|name| {
+            (1..=2).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric())
+        })
+    }
 }
 
 #[cfg(test)]
@@ -282,6 +295,11 @@ mod tests {
             ("g++ --version", "g++"),
             ("uv sync", "uv sync"),
             ("uv --version", "uv"),
+            ("git rebase", "git rebase"),
+            ("git grep", "git grep"),
+            ("pip install -U", "pip install"),
+            ("ls -l -a", "ls"),
+            ("ls -1", "ls"),
         ] {
             assert_eq!(words(command).as_deref(), Some(rule), "{command:?}");
         }
@@ -297,6 +315,9 @@ mod tests {
             ("cargo test", "cargo --version"),
             ("git status", "git push"),
             ("npm test", "npm install"),
+            ("git rebase", "git rebase -xreboot"),
+            ("git grep", "git grep -Osh -eTODO"),
+            ("make", "make -fevil"),
         ] {
             assert_ne!(bash(allowed), bash(other), "{allowed:?} vs {other:?}");
         }
@@ -345,6 +366,21 @@ mod tests {
             "cargo --config x test",
             "echo hi there",
             "grep -r foo",
+            // A short option with its value attached.
+            "git grep -Osh -eTODO",
+            "git grep -eTODO",
+            "git rebase -xreboot",
+            "make -fevil",
+            "pip install -rreqs",
+            "pip install -eevil",
+            "just verify -fevil",
+            "man ls -Psh",
+            "ls -lah",
+            "-",
+            "ls -",
+            "ls --",
+            "ls ---x",
+            "ls -l-",
             // A program that is not a bare literal name.
             "./check.sh fast",
             "/bin/ls",
@@ -387,6 +423,17 @@ mod tests {
             "bunx --bun rm x",
             "uvx ruff",
             "uvx --from x rm",
+            "arch python3 -mevil",
+            "arch -x86_64",
+            "gfind -delete",
+            "gfind",
+            "genv sh",
+            "gxargs rm",
+            "gnohup cargo",
+            "gtimeout --help",
+            "gnice cargo",
+            "gstdbuf --help",
+            "gtime cargo",
             // Runner subcommands.
             "uv run pytest",
             "uv run -- rm x",
