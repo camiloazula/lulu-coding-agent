@@ -88,6 +88,48 @@ fn pending_rebuild_blocks_panel_mutation_before_handler_runs() {
 }
 
 #[test]
+fn pending_reply_blocks_changes_but_not_moving_about_the_sheet() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    // A save on the server list starts an MCP reload; the sheet stays nested.
+    crate::slash::info::mcp(&mut app);
+    handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    assert!(app.panel.edits_mcp());
+    app.panel.sheet_mut().unwrap().set_focus("reload");
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::McpReload)
+        .unwrap();
+
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+
+    assert!(matches!(
+        action,
+        KeyAction::Notice { text, failed: false } if text.contains("Still waiting for")
+    ));
+    assert!(app.panel.edits_mcp());
+
+    // `esc` goes back one level to the integrations page (§6.2), not out of
+    // the whole sheet.
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+
+    assert!(matches!(action, KeyAction::None));
+    assert!(app.panel.is_open(), "esc closes one level, not the sheet");
+    assert!(!app.panel.edits_mcp());
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Integrations));
+
+    // `→` still switches tab while the reply is pending.
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+
+    assert!(matches!(action, KeyAction::None));
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Logs));
+    assert!(app.pending_reply.pending.is_some());
+}
+
+#[test]
 fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),

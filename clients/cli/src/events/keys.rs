@@ -261,16 +261,14 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
         };
     }
 
-    let config_blocker = if config_mutating_panel(&app.panel) {
+    // A reply the agent still owes (a reload, a model change) would race a
+    // second config change; moving about changes nothing, so it goes on.
+    let config_blocker = if config_mutating_panel(&app.panel) && !only_moves(app, key) {
         app.pending_agent_reply_label()
     } else {
         None
     };
     if let Some(label) = config_blocker {
-        if key.code == KeyCode::Esc {
-            app.panel = ActivePanel::None;
-            return KeyAction::None;
-        }
         return KeyAction::Notice {
             text: format!(
                 "Still waiting for {label}; close this panel or wait before changing settings."

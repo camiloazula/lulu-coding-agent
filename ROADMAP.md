@@ -463,8 +463,9 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   servers`, `Browser` and the registry's search backends (under `Web
   search`); each opens its sheet as a sub-screen, `esc` back one level; a
   backend opens PR 7's web-search sub-screen on its first setting. Mid-turn
-  the MCP sub-screen is read-only, but `esc` still goes back and `←→`
-  still switch tab. Telemetry joined Logs as a group (`TelemetrySheet` went; `Enabled` is
+  the MCP sub-screen is read-only, and while a reply is pending (a
+  reload, a model change) the sheet is too, but `esc` still goes back and
+  `←→` still switch tab. Telemetry joined Logs as a group (`TelemetrySheet` went; `Enabled` is
   `Export spans`). Without a model the Effort tab says so. `/resume <id>`
   loads; `list`, `load`, `delete` still work; `?` runs `/keys`. ACP keeps
   its own `/permissions`, `/thinking`, `/session` (what an editor sees).
