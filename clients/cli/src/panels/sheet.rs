@@ -88,6 +88,8 @@ pub(crate) struct Row {
     pub(crate) kind: RowKind,
     /// A secret value: its field is masked, and never shown in `Debug`.
     pub(crate) secret: bool,
+    /// What the row stands for failed: its value is in `err`.
+    pub(crate) failed: bool,
     /// What the question asks before the row is deleted or run; its label
     /// when empty.
     pub(crate) question: String,
@@ -103,6 +105,7 @@ impl Row {
             detail: String::new(),
             kind,
             secret: false,
+            failed: false,
             question: String::new(),
         }
     }
@@ -167,6 +170,12 @@ impl Row {
     /// Mask the field while this row's value is edited.
     pub(crate) fn secret(mut self) -> Self {
         self.secret = true;
+        self
+    }
+
+    /// Its value is a failure (an MCP server's error): drawn in `err`.
+    pub(crate) fn failing(mut self) -> Self {
+        self.failed = true;
         self
     }
 
@@ -243,6 +252,9 @@ pub(crate) enum SheetEvent {
     },
     /// `←` `→` moved to the tab at this index.
     Tab(usize),
+    /// `ctrl+e`: edit the details of what the sheet lists (the model
+    /// sheet's provider).
+    Details,
 }
 
 /// What the sheet is doing.
@@ -274,6 +286,8 @@ pub(crate) struct Sheet {
     scope: Scope,
     tabs: Vec<String>,
     tab: usize,
+    /// What `←` `→` say they switch: a section, or a provider.
+    switches: Binding,
     /// `None` for a sheet without a filter.
     filter: Option<String>,
     rows: Vec<Row>,
@@ -281,6 +295,10 @@ pub(crate) struct Sheet {
     focus: Option<String>,
     /// The detail line when the focused row has none.
     note: String,
+    /// What the list says when it has no rows at all.
+    empty: String,
+    /// Offers `ctrl+e` ([`SheetEvent::Details`]) whatever row is focused.
+    details: bool,
     /// Offers `ctrl+s` on choices (a session-scoped sheet).
     saves_default: bool,
     /// Value rows show their value and never edit it.
@@ -312,10 +330,13 @@ impl std::fmt::Debug for Sheet {
             .field("scope", &self.scope)
             .field("tabs", &self.tabs)
             .field("tab", &self.tab)
+            .field("switches", &self.switches.action)
             .field("filter", &self.filter)
             .field("rows", &self.rows)
             .field("focus", &self.focus)
             .field("note", &self.note)
+            .field("empty", &self.empty)
+            .field("details", &self.details)
             .field("saves_default", &self.saves_default)
             .field("read_only", &self.read_only)
             .field("deletes", &self.deletes)
@@ -330,6 +351,8 @@ impl std::fmt::Debug for Sheet {
 /// in any step is drawn from these, and the keys sheet lists them.
 const MOVE: Binding = Binding::new(&[Key::UP, Key::DOWN], Action::Move);
 const SECTION: Binding = Binding::new(&[Key::LEFT, Key::RIGHT], Action::Section);
+const PROVIDER: Binding = Binding::new(&[Key::LEFT, Key::RIGHT], Action::Provider);
+const DETAILS: Binding = Binding::new(const { &[Key::ctrl('e')] }, Action::EditProvider);
 const CHOOSE: Binding = Binding::new(&[Key::ENTER], Action::Choose);
 const TOGGLE: Binding = Binding::new(&[Key::SPACE], Action::Toggle);
 const EDIT: Binding = Binding::new(&[Key::ENTER], Action::Edit);
@@ -350,6 +373,7 @@ const KEEP: Binding = Binding::new(&[Key::ESC], Action::Keep);
 pub(crate) const KEYS: &[Binding] = &[
     MOVE,
     SECTION,
+    PROVIDER,
     CHOOSE,
     TOGGLE,
     EDIT,
@@ -357,6 +381,7 @@ pub(crate) const KEYS: &[Binding] = &[
     RUN,
     LOAD,
     SAVE_DEFAULT,
+    DETAILS,
     DELETE,
     ASK,
     KEEP,
@@ -380,10 +405,13 @@ impl Sheet {
             scope,
             tabs: Vec::new(),
             tab: 0,
+            switches: SECTION,
             filter: Some(String::new()),
             rows,
             focus,
             note: String::new(),
+            empty: "nothing to show".to_string(),
+            details: false,
             saves_default: false,
             read_only: false,
             deletes: false,
@@ -400,13 +428,22 @@ impl Sheet {
     }
 
     /// Tabs across the top, `active` selected; `←` `→` switch them.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "tabs arrive with roadmap PRs 8 and 9")
-    )]
     pub(crate) fn with_tabs(mut self, tabs: &[&str], active: usize) -> Self {
         self.tabs = tabs.iter().map(|tab| (*tab).to_string()).collect();
         self.tab = active.min(self.tabs.len().saturating_sub(1));
+        self
+    }
+
+    /// The tabs are providers: `←→ provider`, not `←→ section`.
+    pub(crate) fn tabs_are_providers(mut self) -> Self {
+        self.switches = PROVIDER;
+        self
+    }
+
+    /// Offer `ctrl+e edit provider` on the list, whatever row is focused
+    /// (even none: a provider without models is still edited).
+    pub(crate) fn editing_provider(mut self) -> Self {
+        self.details = true;
         self
     }
 
@@ -414,6 +451,17 @@ impl Sheet {
     pub(crate) fn with_note(mut self, note: &str) -> Self {
         self.note = note.to_string();
         self
+    }
+
+    /// A new detail line for rows without their own.
+    pub(crate) fn set_note(&mut self, note: &str) {
+        self.note = note.to_string();
+    }
+
+    /// What the list says while it has no rows (`nothing to show` until
+    /// set): that it is loading, or why it failed.
+    pub(crate) fn set_empty(&mut self, words: &str) {
+        self.empty = words.to_string();
     }
 
     /// Offer `ctrl+s save as default` on choices.
@@ -541,7 +589,7 @@ impl Sheet {
                     bindings.push(MOVE);
                 }
                 if self.tabs.len() > 1 {
-                    bindings.push(SECTION);
+                    bindings.push(self.switches);
                 }
                 if let Some(row) = self.focused() {
                     bindings.extend(match row.kind {
@@ -561,6 +609,9 @@ impl Sheet {
                     if self.saves_default && matches!(row.kind, RowKind::Choice { .. }) {
                         bindings.push(SAVE_DEFAULT);
                     }
+                }
+                if self.details {
+                    bindings.push(DETAILS);
                 }
                 bindings.push(if self.back { BACK } else { CLOSE });
                 let typing = if self.filter.is_some() {
@@ -586,7 +637,10 @@ impl Sheet {
         let focused = self.focused().map(|row| row.id.clone());
         match (action, focused) {
             (Action::Move, _) => self.move_focus(key.code == KeyCode::Up),
-            (Action::Section, _) => return self.switch_tab(key.code == KeyCode::Right),
+            (Action::Section | Action::Provider, _) => {
+                return self.switch_tab(key.code == KeyCode::Right);
+            }
+            (Action::EditProvider, _) => return SheetEvent::Details,
             (Action::Close, _) => return SheetEvent::Close,
             (Action::Back, _) => return SheetEvent::Back,
             (Action::SaveField, _) => return self.save_field(),
@@ -732,4 +786,23 @@ pub(crate) trait SheetOwner {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction;
+
+    /// Read again what the rows show and the sheet does not change itself:
+    /// the config the App changed (a model swapped in), a model list that
+    /// came in, a server that connected. Called before every frame and
+    /// every key, so neither acts on stale rows.
+    fn refresh(&mut self, _cfg: &Config, _global_cfg: &Config) {}
+
+    /// Hand `key` to the sheet, on fresh rows, and answer what it did.
+    fn handle_key(
+        &mut self,
+        key: KeyEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        self.refresh(cfg, global_cfg);
+        let event = self.sheet_mut().handle_key(key);
+        self.answer(event, cfg, global_cfg, writer)
+    }
 }

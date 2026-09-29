@@ -229,11 +229,11 @@ impl Sheet {
             let words = if self.filter.as_deref().is_some_and(|text| !text.is_empty()) {
                 "nothing matches the filter"
             } else {
-                "nothing to show"
+                &self.empty
             };
             let line = Line::from(vec![
                 Span::raw(" ".repeat(LEAD)),
-                Span::styled(words, Style::default().fg(t.hint)),
+                Span::styled(words.to_string(), Style::default().fg(t.hint)),
             ]);
             self.draw_line(frame, Rect::new(rect.x, rect.y, rect.width, 1), line);
             return;
@@ -332,6 +332,12 @@ impl Sheet {
                 ));
             }
             let mut right = value_spans(&row.kind);
+            if row.failed {
+                right = right
+                    .into_iter()
+                    .map(|span| span.style(Style::default().fg(t.err)))
+                    .collect();
+            }
             if !right.is_empty() {
                 right.push(Span::raw(" "));
             }
