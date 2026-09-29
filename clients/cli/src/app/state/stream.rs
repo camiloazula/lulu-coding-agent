@@ -4,7 +4,7 @@ use crate::turn::TurnBlock;
 impl App {
     /// Finalize the active block. For Text/Thinking, the trailing partial
     /// line (if any) is pushed to `pending_blocks`. The joiner pass in
-    /// `flush_pending` is responsible for the blank line that separates
+    /// `pending_lines` is responsible for the blank line that separates
     /// this block from the next — uniform block spacing applied at the
     /// join site, not baked into each renderer.
     pub(crate) fn flush_active(&mut self) {
@@ -39,7 +39,7 @@ impl App {
             self.conversation.pending_blocks.push(block);
         }
         // Spacing between this finalized block and whatever lands next
-        // is handled by the joiner in `flush_pending`. No trailing
+        // is handled by the joiner in `pending_lines`. No trailing
         // separator pushed here.
     }
 

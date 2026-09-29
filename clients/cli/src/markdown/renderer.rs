@@ -423,8 +423,9 @@ fn inline_style(tag: &Tag<'_>) -> Option<Style> {
 
 /// The style for inline `` `code` `` spans — shared by both the block sink
 /// and the table sink.
+/// Inline code: `accent` on `accent_soft` (§9.8).
 fn code_style() -> Style {
-    Style::default().fg(theme().accent)
+    Style::default().fg(theme().accent).bg(theme().accent_soft)
 }
 
 #[cfg(test)]

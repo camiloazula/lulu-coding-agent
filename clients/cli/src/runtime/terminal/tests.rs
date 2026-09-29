@@ -3,14 +3,16 @@ use ratatui::backend::WindowSize;
 use ratatui::buffer::Cell;
 use ratatui::text::Line;
 
-struct CaptureBackend {
+/// A backend with a screen size that keeps what is written to it and draws
+/// nothing: enough to drive the viewport's bookkeeping in tests.
+pub(crate) struct CaptureBackend {
     output: Vec<u8>,
     size: Size,
     cursor: Position,
 }
 
 impl CaptureBackend {
-    fn new(width: u16, height: u16) -> Self {
+    pub(crate) fn new(width: u16, height: u16) -> Self {
         Self {
             output: Vec::new(),
             size: Size { width, height },

@@ -664,12 +664,32 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   states mockup's card (`⊘ Delete session 3fa2c1?`, its title in `muted`,
   `enter delete · esc keep` inside). ACP's `/session delete` is unchanged.
 
-- [ ] **PR 14. Streaming assistant text.** (M) SPEC §9.8.
+- [x] **PR 14. Streaming assistant text.** (M) SPEC §9.8.
   - Assistant text streams into the live area as it arrives, and is
     committed to scrollback when its block closes.
   - Rejected drafts keep today's handling.
   *Accept:* a test that text appears before the block closes; `just dogfood`
   passes; nothing is printed twice to scrollback.
+
+  *As built:* a closed markdown block was already printed at its blank
+  line (`scrollback::collect_streaming_lines`); the block still being
+  written, which drew nothing, now draws in the live area
+  (`active_block_to_lines`) with the same markdown render it is printed
+  with, over the live line, one blank row from each neighbour. The live
+  area holds only what is not yet printed, so no row is in both; a test
+  streams an answer (paragraphs, an open fence, a table) a character at a
+  time and checks what is printed is always a prefix of the whole answer
+  printed at once. A rejected draft is unchanged: its live text leaves for
+  the `↻` row, never printed. Inline code gained `accent_soft` (§9.8). The
+  run loop now takes a flush's rows, sizes the viewport, then prints
+  (`events::flush_and_draw`, was size, print, size again), so a block that
+  closes gives its live rows back first and is printed where it was drawn,
+  with no gap under the status line. The old test pinning an invisible
+  text tail now pins a blank one. *Decision:* while text streams the
+  viewport stops two rows short of the screen (`ROOM_ABOVE_LIVE_TEXT`), as
+  a scroll region needs two rows to print a closing block above it; a
+  taller block shows its last rows until it closes. ACP and one-shot are
+  unchanged (ACP already streams chunks; one-shot keeps drafts off stdout).
 
 - [ ] **PR 15. The detail view.** (M) SPEC §9.15.
   - `ctrl+o` opens the alternate screen for the last step, or the focused

@@ -870,4 +870,146 @@ mod tests {
             "nothing printed changed, so nothing is reprinted"
         );
     }
+
+    // ── assistant text streams live (design spec §9.8) ──
+
+    fn row_texts(lines: &[ratatui::text::Line<'_>]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// What the live area draws above the live line.
+    fn live(app: &App) -> Vec<String> {
+        row_texts(&crate::tui::active::active_lines(app, 80))
+    }
+
+    /// What one run-loop flush prints into scrollback.
+    fn flush(app: &mut App) -> Vec<String> {
+        let lines = crate::scrollback::pending_lines(app, 80);
+        row_texts(&crate::scrollback::wrap_rows(lines, 80))
+    }
+
+    /// Text shows in the live area as it arrives, before its block closes;
+    /// a block is printed when it closes, and leaves the live area as it is.
+    #[tokio::test]
+    async fn text_is_drawn_live_before_its_block_closes() {
+        let mut app = test_app();
+        app.start_stream();
+        let mut printed = flush(&mut app);
+
+        handle_agent_event(&mut app, text_delta("The answer is")).await;
+        printed.extend(flush(&mut app));
+        assert_eq!(live(&app), ["  The answer is"]);
+        assert!(printed.is_empty(), "nothing closed yet: {printed:?}");
+
+        handle_agent_event(&mut app, text_delta(" **42**.\n\n- one\n- tw")).await;
+        printed.extend(flush(&mut app));
+        assert_eq!(printed, ["  The answer is 42.", ""]);
+        assert_eq!(
+            live(&app),
+            ["    • one", "    • tw"],
+            "the next block, live"
+        );
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+        )
+        .await;
+        printed.extend(flush(&mut app));
+        assert!(live(&app).is_empty(), "{:?}", live(&app));
+        assert_eq!(
+            printed[..4],
+            ["  The answer is 42.", "", "    • one", "    • tw"],
+            "{printed:?}"
+        );
+        for row in ["  The answer is 42.", "    • one", "    • tw"] {
+            assert_eq!(
+                printed.iter().filter(|printed| *printed == row).count(),
+                1,
+                "{row:?} printed once: {printed:?}"
+            );
+        }
+    }
+
+    /// Streamed a character at a time, with a flush after each, an answer
+    /// prints exactly the rows it prints when it arrives whole: at every
+    /// step what is printed is a prefix of that, so no row is printed twice,
+    /// and the block being written is always on screen, a fenced code block
+    /// included.
+    #[tokio::test]
+    async fn text_streamed_a_character_at_a_time_prints_every_row_once() {
+        const ANSWER: &str = "First, some `code` and *emphasis*.\n\n\
+            ```rust\nfn main() {}\n\nlet x = 1;\n```\n\n\
+            | a | b |\n|---|---|\n| 1 | 2 |\n\n\
+            Last line.";
+        let mut whole = test_app();
+        whole.conversation.pending_blocks.push(TurnBlock::Text {
+            text: ANSWER.to_string(),
+        });
+        let expected = flush(&mut whole);
+
+        let mut app = test_app();
+        app.start_stream();
+        let mut printed = flush(&mut app);
+        let mut streamed = String::new();
+        for ch in ANSWER.chars() {
+            streamed.push(ch);
+            handle_agent_event(&mut app, text_delta(&ch.to_string())).await;
+            printed.extend(flush(&mut app));
+            assert!(
+                expected.starts_with(&printed),
+                "after {streamed:?}: printed {printed:?}, expected {expected:?}"
+            );
+            if streamed.ends_with("fn main") {
+                assert!(
+                    live(&app).iter().any(|row| row.contains("fn main")),
+                    "the open fence is live: {:?}",
+                    live(&app)
+                );
+            }
+            if !ch.is_whitespace() {
+                assert!(!live(&app).is_empty(), "after {streamed:?}: nothing live");
+            }
+        }
+        app.flush_active();
+        printed.extend(flush(&mut app));
+        assert_eq!(printed, expected);
+    }
+
+    /// A draft streamed live and then rejected leaves the live area for its
+    /// one `↻` row; its words are never printed.
+    #[tokio::test]
+    async fn a_rejected_draft_leaves_the_live_area_unprinted() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("There are 12 crates")).await;
+        let mut printed = flush(&mut app);
+        assert_eq!(live(&app), ["  There are 12 crates"]);
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+        printed.extend(flush(&mut app));
+        assert!(live(&app).is_empty(), "{:?}", live(&app));
+        assert_eq!(
+            printed,
+            ["  ↻ Draft rejected by grounding: unsupported claim  ▸"]
+        );
+
+        handle_agent_event(&mut app, text_delta("There are 3.")).await;
+        printed.extend(flush(&mut app));
+        assert_eq!(live(&app), ["  There are 3."]);
+        assert!(!printed.iter().any(|row| row.contains("12 crates")));
+    }
 }

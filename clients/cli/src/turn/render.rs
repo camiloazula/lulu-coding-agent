@@ -127,7 +127,7 @@ fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
             Span::styled(text, Style::default().fg(color)),
         ])
     };
-    // Pure content — the joiner pass in `flush_pending` inserts the
+    // Pure content — the joiner pass in `pending_lines` inserts the
     // blank line that separates this from the surrounding cells.
     let mut out: Vec<Line<'static>> = rows
         .into_iter()
@@ -401,17 +401,33 @@ fn contains_markdown_table(text: &str) -> bool {
     false
 }
 
+/// The assistant text not yet printed, as the live area draws it: the rows
+/// `render_text_block` will print when its block closes, without the blank
+/// rows a flush trims from a block's end (the tail's own trailing blank line
+/// would otherwise hold a row between it and the live line).
+fn live_text_lines(text: &str, width: usize) -> Vec<Line<'static>> {
+    let mut lines = render_text_block(text, width);
+    while lines.last().is_some_and(|line| {
+        line.spans
+            .iter()
+            .all(|span| span.content.trim().is_empty() && span.style.bg.is_none())
+    }) {
+        lines.pop();
+    }
+    lines
+}
+
 // ── active block rendering (live viewport) ────────────────────────────────────
 //
-// Text and Thinking partial tails are intentionally NOT rendered here —
-// they only land in scrollback once a block boundary arrives, fully
-// formatted. The Working spinner is the user-facing "model is producing
-// output" indicator. Tool calls still appear live so the user sees what
-// is currently running.
+// Assistant text streams here as it arrives (§9.8): the markdown block still
+// being written, drawn as it will be printed. Blocks that closed are already
+// in scrollback (`scrollback::collect_streaming_lines` peels them off the
+// active block's text), so no row is ever both here and there. Reasoning
+// shows only its `◇ Thinking…` row; tool calls show their step row.
 
 pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'static>> {
     sanitize_lines(match block {
-        TurnBlock::Text { .. } => Vec::new(),
+        TurnBlock::Text { text } => live_text_lines(text, width),
         TurnBlock::Thinking { .. } => {
             // Live indicator while the model reasons: a single status
             // row, not the streaming text. The reasoning content stays in

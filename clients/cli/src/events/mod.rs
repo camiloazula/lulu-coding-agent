@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::runtime::terminal::{should_repaint_prompt_mark, Terminal};
-use crate::scrollback::{flush_pending, reflow_now};
+use crate::scrollback::{pending_lines, print_lines, reflow_now};
 use crate::slash::SlashAction;
 use crate::tui;
 
@@ -143,9 +143,7 @@ pub(crate) async fn run_loop(
     });
 
     // Initial draw before any event arrives.
-    resize_viewport(terminal, app)?;
-    flush_pending(terminal, app)?;
-    terminal.draw(|f| tui::render(app, f))?;
+    flush_and_draw(terminal, app)?;
 
     let mut agent_events_open = true;
     loop {
@@ -341,23 +339,30 @@ pub(crate) async fn run_loop(
             app.conversation.reflow.mark_reflowed_width(width);
         }
 
-        // Size the viewport BEFORE pushing scrollback. If chrome grew this
-        // tick (e.g. is_streaming just flipped true and the working bar
-        // appeared), `set_viewport_area` claims rows that were scrollback
-        // and wipes them. If we flushed first, the freshly-inserted user
-        // bar / vspace would land in exactly those rows and get wiped. The
-        // sizing reads an open sheet's rows first: a model list that came in
-        // makes it taller.
-        resize_viewport(terminal, app)?;
-        flush_pending(terminal, app)?;
-        // `flush_pending` can move completed streaming content out of the live
-        // block and change whether scrollback already owns the separator row.
-        // Recompute once more so this draw uses the post-flush section heights;
-        // otherwise the stale live region temporarily appears as extra blank
-        // rows and only settles on the next event-loop tick.
-        resize_viewport(terminal, app)?;
-        terminal.draw(|f| tui::render(app, f))?;
+        flush_and_draw(terminal, app)?;
     }
+}
+
+/// Print what settled into scrollback, then redraw the live area. The
+/// viewport is sized to the live area as the flush leaves it BEFORE anything
+/// is printed: chrome that grew (the live line appearing) claims its rows
+/// first, so nothing printed lands in rows it would then wipe; a block that
+/// left the live area (streamed text whose block closed, §9.8) gives its rows
+/// back first, so it is printed where it was drawn. The sizing reads an open
+/// sheet's rows first: a model list that came in makes it taller.
+fn flush_and_draw<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
+where
+    B: ratatui::backend::Backend<Error = io::Error> + io::Write,
+{
+    let width = terminal
+        .size()
+        .map_or(80, |size| size.width as usize)
+        .max(1);
+    let printed = pending_lines(app, width);
+    resize_viewport(terminal, app)?;
+    print_lines(terminal, printed, width)?;
+    terminal.draw(|f| tui::render(app, f))?;
+    Ok(())
 }
 
 #[cfg(test)]

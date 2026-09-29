@@ -12,17 +12,18 @@
 //!      renderer, which emits a `Vec<Line>` covering all the `CommonMark`
 //!      / GFM constructs that ended at that boundary. The block's `text`
 //!      field is then trimmed down to whatever sits after the boundary
-//!      — the live partial block being typed, still rendered as wrapped
-//!      plain text in the viewport's tiny active region.
+//!      — the block still being written, which the live area draws with
+//!      the same markdown render until it closes (§9.8), so every row
+//!      reaches scrollback exactly once.
 //!
-//!      Thinking blocks still stream line-by-line as dim italic (no
-//!      markdown structure to wait for).
+//!      Thinking blocks never stream: they land as one `◇ Thought for Xs`
+//!      row when they settle.
 
 use std::io::{self, Write};
 
 use anyhow::Result;
 use ratatui::{
-    backend::{Backend, CrosstermBackend},
+    backend::Backend,
     buffer::Buffer,
     layout::Rect,
     text::{Line, Text},
@@ -40,7 +41,7 @@ use crate::turn::{
 
 /// Inserts a blank line when the incoming block's kind differs from
 /// the last kind pushed to scrollback, and before every problem state and
-/// diff (each is a block of its own, §7). Shared by `flush_pending` and
+/// diff (each is a block of its own, §7). Shared by `pending_lines` and
 /// `reflow_now` so spacing is identical for live and rebuilt output.
 fn section_separator(
     combined: &mut Vec<Line<'static>>,
@@ -78,25 +79,28 @@ fn append_rendered_block<I>(
     }
 }
 
-pub(crate) fn flush_pending(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    app: &mut App,
-) -> Result<()> {
-    let width = terminal.size().map_or(80, |r| r.width as usize).max(1);
-    let combined = pending_lines(app, width);
-    if !combined.is_empty() {
-        emit_wrapped(terminal, combined, width)?;
-    }
-    Ok(())
+/// Print a flush's rows (from [`pending_lines`] at `width`) into scrollback
+/// above the viewport. The run loop sizes the viewport between the two
+/// (`events::flush_and_draw`).
+pub(crate) fn print_lines<B>(
+    terminal: &mut Terminal<B>,
+    lines: Vec<Line<'static>>,
+    width: usize,
+) -> Result<()>
+where
+    B: Backend<Error = io::Error> + Write,
+{
+    emit_wrapped(terminal, lines, width)
 }
 
-/// The logical rows one flush would push into scrollback at `width`: finalized
-/// pending blocks first, then the settled prefix of a streaming Text block,
-/// joined with the same separator/dedup rules the terminal path uses. Updates
-/// the joiner state on `app` exactly as `flush_pending` does; the returned
+/// The logical rows one flush pushes into scrollback at `width` (the
+/// flush): finalized pending blocks first, then the settled prefix of a
+/// streaming Text block, joined with the same separator/dedup rules the
+/// terminal path uses, and the joiner state on `app` updated. The returned
 /// lines still need [`wrap_rows`] before they stand for physical rows.
-/// Separate from the emit so a test can drive the real flush without a
-/// terminal (the screenshot harness composes its own screen from these).
+/// Separate from the emit ([`print_lines`]) so the viewport can be sized in
+/// between, and so a test can drive the real flush without a terminal (the
+/// screenshot harness composes its own screen from these).
 pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
     // Build the combined line stream from finalized pending blocks first,
     // then streamed lines, dedup consecutive blanks, and emit in one
@@ -177,7 +181,7 @@ const EMIT_LINES_PER_BATCH: usize = 256;
 
 /// Wrap `lines` to `width` via `Paragraph::wrap`, read each physical
 /// row back as a styled `Line`, and push into terminal scrollback via
-/// `insert_before`. Shared by `flush_pending` and `reflow_now` —
+/// `insert_before`. Shared by `pending_lines` and `reflow_now` —
 /// `insert_before` treats each `Line` as one physical row, so wrap MUST
 /// happen before the handoff. `Wrap { trim: false }` preserves leading
 /// whitespace so the 2-space gutter survives onto continuation rows.
@@ -263,7 +267,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
 ///      blank, kind transitions still get one separator.
 ///   4. Iterate the retained source blocks, run them through the same
 ///      `block_to_lines` + `section_separator` + `Paragraph::wrap`
-///      pipeline that `flush_pending` uses.
+///      pipeline that `pending_lines` uses.
 ///   5. Hand the wrapped rows to `insert_before` as a single batch.
 ///
 /// Streaming-active blocks (the partial Text/Thinking tail still
@@ -318,7 +322,7 @@ where
             lines.iter().cloned(),
             trailing_blank,
         );
-        // Mirror the live `flush_pending` path: consecutive same-kind
+        // Mirror the live `pending_lines` path: consecutive same-kind
         // Text peels need a blank between them since `section_separator`
         // only fires on kind changes. Without this the post-resize
         // rebuild flushes all paragraphs against each other.
@@ -383,7 +387,7 @@ pub(crate) fn collect_streaming_lines(app: &mut App, width: u16) -> Option<Vec<L
         // Thinking no longer streams per-line into scrollback. The full
         // reasoning accumulates in `active_block.text` and only lands as a
         // single compact `◇ Thought for Xs` row when the block settles
-        // (`flush_active` → `flush_pending` → `render_thinking_block`). While
+        // (`flush_active` → `pending_lines` → `render_thinking_block`). While
         // still active, the chrome shows the live `◇ Thinking…` indicator
         // (`active_block_to_lines` in `turn/render.rs`).
         Some(TurnBlock::Thinking { .. }) => None,

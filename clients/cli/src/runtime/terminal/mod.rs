@@ -498,4 +498,4 @@ pub(crate) use lifecycle::{
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -70,8 +70,9 @@ pub(crate) enum Section {
     /// Separator row above the active region (in-flight block kind differs
     /// from the last scrollback row's kind). 1 row when present.
     ActiveSep,
-    /// Rendered rows of the live conversation tail. Invisible partial text
-    /// does not create this section.
+    /// Rendered rows of the live conversation tail: held steps, then the
+    /// in-flight block (the assistant text not yet printed, a thought, a
+    /// step). Absent when none of them draws a row.
     Active,
     /// One deduplicated blank row between live conversation content and the
     /// Working indicator.
@@ -206,7 +207,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     // Reserve one row above the active region as a section separator when
     // the first live block's kind (a held step, else the in-flight block)
     // differs from the last thing pushed to scrollback — same role as `section_separator` in
-    // `scrollback::flush_pending`, just applied at the chrome edge. Without
+    // `scrollback::pending_lines`, just applied at the chrome edge. Without
     // it, the active region butts directly against the last scrollback row
     // with no margin (e.g. thinking text → tool call).
     //
@@ -230,9 +231,9 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     // layout enforces exactly one blank between rendered items without adding
     // trailing padding below the indicator. With no active block, reuse a blank
     // already emitted by scrollback rather than reserving a second one. Base
-    // this on rendered rows, not merely `active_block.is_some()`: streaming
-    // Text tails intentionally render through scrollback and must not count as
-    // an item or reserve an invisible row here.
+    // this on rendered rows, not merely `active_block.is_some()`: an active
+    // block that draws nothing (a text tail that is only blank lines) is not
+    // an item and must not reserve an invisible row here.
     let working_h: u16 = u16::from(app.turn.is_streaming);
     let working_sep: u16 = u16::from(
         app.turn.is_streaming && (active_rows > 0 || !app.conversation.last_pushed_was_blank),
