@@ -14,11 +14,10 @@ use crate::turn::render::{active_block_to_lines, block_to_lines};
 use crate::turn::{ToolStatus, TurnBlock};
 
 /// Renderable rows for the live blocks: the reads or searches held back for
-/// folding (`scrollback::fold`), then the current block. Keeping this as the
-/// shared source for both viewport sizing and drawing prevents an in-flight
-/// `Text` tail (which intentionally renders only after it reaches
-/// scrollback) from reserving invisible rows in the chrome. A running step
-/// shows how long it has run (`running 4s`).
+/// folding (`scrollback::fold`), then the current block: the assistant text
+/// not yet printed (§9.8), the `◇ Thinking…` row, or a step. Viewport sizing
+/// and drawing share this, so the live area is exactly as tall as what it
+/// draws. A running step shows how long it has run (`running 4s`).
 pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = crate::scrollback::fold::held(app)
         .iter()
@@ -52,7 +51,7 @@ pub(crate) fn render_active(
     lines: Vec<Line<'static>>,
 ) {
     // We only render the single in-flight block here. Everything else
-    // has already been pushed to scrollback by `flush_pending`. This is
+    // has already been pushed to scrollback by `pending_lines`. This is
     // the core of the stacking feel: the viewport is just a mutable
     // "live tail" of the current block, not an aggregate of the whole
     // turn.

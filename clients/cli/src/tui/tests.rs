@@ -381,8 +381,30 @@ fn active_section_present_with_an_in_flight_block() {
     assert!(active_rows > 0);
 }
 
+/// A text tail that draws nothing yet (only a line break so far) is not an
+/// item: no live row and no separator above it, one before the live line.
 #[test]
-fn invisible_streaming_text_reserves_only_one_separator_before_working() {
+fn a_blank_text_tail_reserves_only_one_separator_before_working() {
+    let mut app = test_app();
+    app.turn.is_streaming = true;
+    app.conversation.active_block = Some(TurnBlock::Text { text: "\n".into() });
+    app.conversation.last_pushed_kind = Some(BlockKind::Thinking);
+    app.conversation.last_pushed_was_blank = false;
+
+    let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
+    let layout = compute_chrome(&app, 1, active_rows);
+
+    assert_eq!(active_rows, 0, "a blank tail draws no row");
+    assert_eq!(layout.height_of(Section::ActiveSep), 0);
+    assert_eq!(layout.height_of(Section::Active), 0);
+    assert_eq!(layout.height_of(Section::WorkingSep), 1);
+}
+
+/// Assistant text streams into the live area (§9.8): the block still being
+/// written is the Active section, one blank row from the thought printed
+/// above it and one from the live line.
+#[test]
+fn streaming_text_is_drawn_live_one_blank_row_from_each_neighbour() {
     let mut app = test_app();
     app.turn.is_streaming = true;
     app.conversation.active_block = Some(TurnBlock::Text {
@@ -391,12 +413,22 @@ fn invisible_streaming_text_reserves_only_one_separator_before_working() {
     app.conversation.last_pushed_kind = Some(BlockKind::Thinking);
     app.conversation.last_pushed_was_blank = false;
 
-    let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
+    let lines = active_lines(&app, 80);
+    let active_rows = u16::try_from(lines.len()).unwrap();
     let layout = compute_chrome(&app, 1, active_rows);
 
-    assert_eq!(active_rows, 0, "Text tails render through scrollback");
-    assert_eq!(layout.height_of(Section::ActiveSep), 0);
-    assert_eq!(layout.height_of(Section::Active), 0);
+    let text: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
+        .collect();
+    assert_eq!(text, ["  partial response"]);
+    assert_eq!(layout.height_of(Section::ActiveSep), 1);
+    assert_eq!(layout.height_of(Section::Active), 1);
     assert_eq!(layout.height_of(Section::WorkingSep), 1);
 }
 

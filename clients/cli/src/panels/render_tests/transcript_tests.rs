@@ -323,6 +323,59 @@ fn the_input_row_offers_the_problems_enter_key() {
     );
 }
 
+/// Assistant text streams into the live area (§9.8): the block being written
+/// sits over the live line, drawn as it will be printed (inline code in
+/// `accent` on `accent_soft`, a list's `•` in `hint`); a block that closed is
+/// printed once and leaves the live area.
+#[test]
+fn streaming_text_is_drawn_live_until_its_block_closes() {
+    let mut app = status_app();
+    app.start_stream();
+    app.turn.stream_start = Instant::now().checked_sub(Duration::from_secs(14));
+    app.turn.stream_out_tokens = 3_100;
+    app.append_text("**Done.** `lulu status --json` prints the report.\n\n- Added a `json` flag");
+    assert_eq!(
+        printed(&mut app),
+        ["  Done. lulu status --json prints the report.", ""]
+    );
+
+    let buffer = live_area_buffer(&mut app, WIDTH);
+    let text = rows(&buffer);
+    assert_eq!(
+        text[..2],
+        [
+            "    • Added a json flag",
+            "  ⠋ Working  14s · 3.1k tokens · esc stop"
+        ],
+        "{text:#?}"
+    );
+    let y = (0..buffer.area.height)
+        .find(|&y| row_at(&buffer, y).contains("Added"))
+        .unwrap();
+    let cell = |symbol: &str| {
+        (0..WIDTH)
+            .find(|&x| buffer[(x, y)].symbol() == symbol)
+            .unwrap_or_else(|| panic!("no {symbol}"))
+    };
+    assert_eq!(style_at(&buffer, cell("•"), y).fg, Some(theme().hint));
+    let code = style_at(&buffer, cell("j"), y);
+    assert_eq!(
+        (code.fg, code.bg),
+        (Some(theme().accent), Some(theme().accent_soft))
+    );
+    assert_eq!(
+        row_at(&buffer, y + 1),
+        "",
+        "one blank row before the live line"
+    );
+
+    app.append_text("\n\nNext");
+    assert_eq!(printed(&mut app), ["    • Added a json flag", ""]);
+    let text = draw_live_area(&mut app, WIDTH);
+    assert_eq!(text[0], "  Next", "{text:#?}");
+    assert!(!text.iter().any(|row| row.contains("Added")), "{text:#?}");
+}
+
 /// The diffs mockup's edit of `http.rs`: lines 38 to 43 of a longer file,
 /// before and after.
 fn http_rs() -> (String, String) {
