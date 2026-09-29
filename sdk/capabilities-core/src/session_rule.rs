@@ -136,7 +136,8 @@ impl SessionRule {
     /// other tool but `bash` as a whole (`edit`). A `bash` command is
     /// covered by its program only when it is one simple command whose
     /// program does not run other commands: its first word, with the second
-    /// when that is a subcommand (`cargo test`, but `ls` for `ls -la`), and
+    /// when that is a subcommand (`cargo test`), alone when every other word
+    /// is a plain flag (`ls -la`, but none for `git --no-pager diff`), and
     /// with the command a runner runs (`uv run pytest`, `npx prettier`).
     #[must_use]
     pub fn for_call(tool_name: &str, args: &Value) -> Option<Self> {
@@ -182,14 +183,21 @@ fn program(command: &str) -> Option<String> {
     if let Some(runs) = runner(name, None) {
         return ran_by(first, runs, words.next());
     }
-    let subcommand = words.next().filter(|word| {
+    let second = words.next();
+    if second.is_some_and(|word| word.starts_with('-')) {
+        // A flag may take a value that runs a command (`git -c alias.x=!rm
+        // x`) or come before a subcommand (`git -C . push`), so only plain
+        // flags (`ls -la`) get the program alone, and never a runner's.
+        let plain = |word: &str| word.starts_with('-') && !word.contains('=');
+        let all_plain = second.into_iter().chain(words).all(plain);
+        return (all_plain && !has_runner(name)).then(|| first.to_string());
+    }
+    let subcommand = second.filter(|word| {
         word.starts_with(|c: char| c.is_ascii_lowercase())
             && word
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
     });
-    // A flag may come before a runner subcommand (`docker -H h exec`), so a
-    // program with one gets no rule for its flags.
     let Some(subcommand) = subcommand else {
         return (!has_runner(name)).then(|| first.to_string());
     };
@@ -257,6 +265,7 @@ mod tests {
         assert_eq!(words("  git   status ").as_deref(), Some("git status"));
         assert_eq!(words("make").as_deref(), Some("make"));
         assert_eq!(words("ls -la").as_deref(), Some("ls"), "a flag");
+        assert_eq!(words("cargo --version").as_deref(), Some("cargo"));
         assert_eq!(
             words("python3 run.py").as_deref(),
             Some("python3"),
@@ -309,6 +318,11 @@ mod tests {
             "docker compose exec web rm x",
             "docker -H h exec box rm x",
             "docker --version",
+            "git --no-pager diff",
+            "git -c alias.x=!rm x",
+            "git -C /tmp push",
+            "cargo --locked install x",
+            "ls --color=always",
             "kubectl exec pod -- rm x",
             "nix run nixpkgs#hello",
             "nix shell nixpkgs#hello -c rm x",

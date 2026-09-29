@@ -614,8 +614,9 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
   *As built:* `capabilities_core::SessionRule` is what an allow for the
   session covers: any tool but `bash` whole (`edit`, an MCP tool), and a
-  `bash` command by its program and subcommand (`cargo test`; `ls` for `ls
-  -la`), only when it is one simple command (no pipe, list, redirection,
+  `bash` command by its program and subcommand (`cargo test`), or its
+  program alone when only plain flags follow (`ls -la`, `cargo --version`;
+  no `=`), only when it is one simple command (no pipe, list, redirection,
   substitution or escape) whose program, a literal word (no quote, glob or
   `~`) matched by its file name (`/bin/sh` is `sh`), runs no other (`sudo`,
   `env`, `sh`, `dash`, `find`, `source`, `ssh` …); a compound command gets
@@ -623,8 +624,10 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   run`, `bundle exec`, `npm exec`, `npx` …) is covered with that command
   (`uv run pytest`), when it is literal and runs no other; one that runs a
   command after other arguments (`docker exec`, `kubectl exec`, `nix run`,
-  `mise exec`, `direnv exec` …), or a flag before its subcommand, gets
-  none. Skills' trust prompt (`use_skill`) is covered by its skill (`Allow
+  `mise exec`, `direnv exec` …) gets none, and so does any program with a
+  flag before a subcommand or a flag's value (`git --no-pager diff`, `git
+  -c alias.x=!rm x`, `git -C /tmp push`), since a flag's value can run a
+  command or hide the subcommand. Skills' trust prompt (`use_skill`) is covered by its skill (`Allow
   review for this session`). The session layer names
   the rule on `ApprovalRequest` (`session_rule`); `ApprovalResponse` carries
   an `ApprovalAnswer` (`AllowOnce`, `AllowForSession`, `Deny`) instead of
