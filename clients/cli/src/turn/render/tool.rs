@@ -1,5 +1,6 @@
 //! Step rows (design spec §9.6): `✓ Read    path   112 lines · 12ms`, the
-//! folded `✓ Read    3 files  ▸   31ms`, and the `└` rows a failure adds.
+//! folded `✓ Read    3 files  ▸   31ms`, the `└` rows a failure adds, and
+//! the `✓ Edit … +2 −1 · 22ms` row over a diff (§9.7).
 
 use agent::capabilities_core::ToolIdentity;
 use ratatui::{
@@ -88,12 +89,10 @@ pub(super) fn render_tool_call_block(
     elapsed_ms: Option<u64>,
     width: usize,
 ) -> Vec<Line<'static>> {
-    if let Some(result_json) = result {
-        if let Some(lines) =
-            crate::turn::diff_render::render_diff_block(name, args, status, result_json, width)
-        {
-            return lines;
-        }
+    if let Some(diff) =
+        result.and_then(|result| crate::turn::diff_render::diff(name, status, result, width))
+    {
+        return render_diff_step(diff, elapsed_ms, width);
     }
     let glyph = match status {
         ToolStatus::Done => Glyph::Done.span(),
@@ -118,7 +117,7 @@ pub(super) fn render_tool_call_block(
                 Style::default().fg(theme().muted),
             )]
         },
-        &meta.join(format::FACT_SEPARATOR),
+        &hint_meta(&meta.join(format::FACT_SEPARATOR)),
         width,
     )];
     // `    └ ` (gutter, indent, glyph) comes off the row's width.
@@ -173,20 +172,74 @@ pub(super) fn render_folded_steps(steps: &[TurnBlock], width: usize) -> Vec<Line
                 ),
             ]
         },
-        &format::duration(elapsed),
+        &hint_meta(&format::duration(elapsed)),
         width,
     )]
 }
 
+/// An edit or write drawn as its diff (§9.7): the step row with the `+N −M`
+/// counts in `ok` and `err` before the time, then the diff's rows.
+fn render_diff_step(
+    diff: crate::turn::diff_render::Diff,
+    elapsed_ms: Option<u64>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut meta = vec![Span::styled(
+        format!("+{}", diff.added),
+        Style::default().fg(theme().ok),
+    )];
+    if diff.verb == step::Verb::Edit {
+        meta.push(Span::raw(" "));
+        meta.push(Span::styled(
+            format!("−{}", diff.removed),
+            Style::default().fg(theme().err),
+        ));
+    }
+    if let Some(ms) = elapsed_ms {
+        meta.extend(hint_meta(&format!(
+            "{}{}",
+            format::FACT_SEPARATOR,
+            format::duration(ms)
+        )));
+    }
+    let workspace = std::env::current_dir().ok();
+    let mut out = vec![step_line(
+        Glyph::Done.span(),
+        diff.verb.word(),
+        |budget| {
+            vec![Span::styled(
+                format::path(&diff.path, workspace.as_deref(), budget),
+                Style::default().fg(theme().muted),
+            )]
+        },
+        &meta,
+        width,
+    )];
+    out.extend(diff.rows);
+    out
+}
+
+/// A step's meta in `hint`; nothing for an empty one.
+fn hint_meta(meta: &str) -> Vec<Span<'static>> {
+    if meta.is_empty() {
+        return Vec::new();
+    }
+    vec![Span::styled(
+        meta.to_string(),
+        Style::default().fg(theme().hint),
+    )]
+}
+
 /// One step row: gutter, `glyph`, the verb padded to 8 cells in bold, the
-/// target in `muted`, and `meta` in `hint` ending two cells before the edge.
+/// target in `muted`, and `meta` (styled spans) ending two cells before the
+/// edge.
 /// `target` is given the cells it may fill; when fewer than [`MIN_TARGET`]
 /// are left beside the meta, the meta goes.
 fn step_line(
     glyph: Span<'static>,
     label: &str,
     target: impl FnOnce(usize) -> Vec<Span<'static>>,
-    meta: &str,
+    meta: &[Span<'static>],
     width: usize,
 ) -> Line<'static> {
     let verb = if display_width(label) < VERB_CELLS {
@@ -196,11 +249,15 @@ fn step_line(
     };
     let edge = width.saturating_sub(RIGHT_MARGIN as usize);
     let used = 2 + display_width(glyph.content.as_ref()) + display_width(&verb);
-    let beside_meta = edge.saturating_sub(used + display_width(meta) + 2);
-    let (budget, meta) = if meta.is_empty() || beside_meta < MIN_TARGET {
-        (edge.saturating_sub(used), "")
+    let meta_width: usize = meta
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    let beside_meta = edge.saturating_sub(used + meta_width + 2);
+    let (budget, meta, meta_width) = if meta.is_empty() || beside_meta < MIN_TARGET {
+        (edge.saturating_sub(used), &[][..], 0)
     } else {
-        (beside_meta, meta)
+        (beside_meta, meta, meta_width)
     };
     let mut spans = vec![
         Span::raw("  "),
@@ -218,12 +275,9 @@ fn step_line(
             .iter()
             .map(|span| display_width(span.content.as_ref()))
             .sum();
-        let pad = edge.saturating_sub(filled + display_width(meta)).max(1);
+        let pad = edge.saturating_sub(filled + meta_width).max(1);
         spans.push(Span::raw(" ".repeat(pad)));
-        spans.push(Span::styled(
-            meta.to_string(),
-            Style::default().fg(theme().hint),
-        ));
+        spans.extend_from_slice(meta);
     }
     Line::from(spans)
 }

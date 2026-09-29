@@ -32,6 +32,9 @@ pub(crate) enum BlockKind {
     Text,
     /// Steps, and the rejected drafts between them (the states mockup).
     Steps,
+    /// A step drawn with its diff (§9.7): a block of its own, as the diffs
+    /// mockup spaces an edit from the step after it.
+    Diff,
     Stats,
     /// A turn that ended on a problem (§9.10): stopped, failed, stopped by
     /// you.
@@ -129,6 +132,12 @@ impl TurnBlock {
             TurnBlock::UserBar { .. } => BlockKind::UserBar,
             TurnBlock::Thinking { .. } => BlockKind::Thinking,
             TurnBlock::Text { .. } => BlockKind::Text,
+            TurnBlock::ToolCall {
+                name,
+                status,
+                result,
+                ..
+            } if diff_render::shows_diff(name, status, result.as_deref()) => BlockKind::Diff,
             // A rejected draft is a compact activity row: it joins the steps
             // around it, as the states mockup draws it.
             TurnBlock::ToolCall { .. }

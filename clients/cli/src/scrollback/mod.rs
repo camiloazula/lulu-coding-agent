@@ -39,8 +39,8 @@ use crate::turn::{
 };
 
 /// Inserts a blank line when the incoming block's kind differs from
-/// the last kind pushed to scrollback, and before every problem state
-/// (each is a block of its own, §7). Shared by `flush_pending` and
+/// the last kind pushed to scrollback, and before every problem state and
+/// diff (each is a block of its own, §7). Shared by `flush_pending` and
 /// `reflow_now` so spacing is identical for live and rebuilt output.
 fn section_separator(
     combined: &mut Vec<Line<'static>>,
@@ -48,7 +48,8 @@ fn section_separator(
     last_kind: &mut Option<BlockKind>,
     new_kind: BlockKind,
 ) {
-    if last_kind.is_some_and(|k| k != new_kind || new_kind == BlockKind::Problem) {
+    let own_block = matches!(new_kind, BlockKind::Problem | BlockKind::Diff);
+    if last_kind.is_some_and(|k| k != new_kind || own_block) {
         push_with_dedup(combined, last_blank, Line::raw(" "));
     }
     *last_kind = Some(new_kind);

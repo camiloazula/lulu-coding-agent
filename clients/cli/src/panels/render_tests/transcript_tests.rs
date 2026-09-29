@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use agent::{AgentErrorSource, IncompleteReason, TurnIncomplete};
 use ratatui::style::Modifier;
+use ratatui::text::Line;
 
 use crate::theme::theme;
 
@@ -319,5 +320,184 @@ fn the_input_row_offers_the_problems_enter_key() {
         rows.iter()
             .any(|row| row.starts_with("  enter try again  ·  / commands")),
         "{rows:#?}"
+    );
+}
+
+/// The diffs mockup's edit of `http.rs`: lines 38 to 43 of a longer file,
+/// before and after.
+fn http_rs() -> (String, String) {
+    let mut before = (1..=37)
+        .map(|at| format!("// line {at}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    before.push_str(
+        "pub(crate) fn client(cfg: &Config) -> Result<Client> {\n\
+         \x20   let timeout = Duration::from_secs(30);\n\
+         \x20   Client::builder()\n\
+         \x20       .timeout(timeout)\n\
+         \x20       .build()\n\
+         }\n",
+    );
+    let after = before
+        .replace("from_secs(30)", "from_secs(cfg.timeout_secs)")
+        .replace(
+            "        .timeout(timeout)\n",
+            "        .timeout(timeout)\n        .connect_timeout(Duration::from_secs(5))\n",
+        );
+    (before, after)
+}
+
+/// The diffs mockup as scrollback gets it, and the lines behind the rows.
+fn diffs_mockup() -> (Vec<String>, Vec<Line<'static>>) {
+    let (before, after) = http_rs();
+    let edit = serde_json::json!({
+        "code": "ok",
+        "data": { "path": "sdk/providers/src/http.rs", "before": before, "after": after }
+    });
+    let mut timeouts = String::from(
+        "//! Request timeouts, in seconds.\n\
+         pub const DEFAULT_TIMEOUT_SECS: u64 = 30;\n\
+         pub const CONNECT_TIMEOUT_SECS: u64 = 5;\n",
+    );
+    timeouts.push_str(&"\n".repeat(21));
+    let create = serde_json::json!({
+        "code": "ok",
+        "data": { "path": "sdk/config/src/timeouts.rs", "after": timeouts, "created": true }
+    });
+    let mut app = status_app();
+    app.conversation.pending_blocks = vec![
+        message("Make the request timeout configurable, with a separate connect timeout."),
+        step(
+            "edit",
+            serde_json::json!({ "path": "sdk/providers/src/http.rs" }),
+            Some(&edit.to_string()),
+            22,
+        ),
+        step(
+            "write",
+            serde_json::json!({ "path": "sdk/config/src/timeouts.rs" }),
+            Some(&create.to_string()),
+            4,
+        ),
+    ];
+    let lines = crate::scrollback::pending_lines(&mut app, WIDTH as usize);
+    let rows = crate::scrollback::wrap_rows(lines.clone(), WIDTH)
+        .iter()
+        .map(|line| line_text(line).trim_end().to_string())
+        .collect();
+    (rows, lines)
+}
+
+/// The background of the cells holding `text` in the row holding `row`.
+fn bg_in(lines: &[Line<'static>], row: &str, text: &str) -> Option<Color> {
+    let line = lines
+        .iter()
+        .find(|line| line_text(line).contains(row))
+        .unwrap_or_else(|| panic!("no row {row}"));
+    line.spans
+        .iter()
+        .find(|span| span.content.contains(text))
+        .unwrap_or_else(|| panic!("no {text} in {row}"))
+        .style
+        .bg
+}
+
+/// The diffs mockup (§9.7) in dark, light and colour-blind: the edit's step
+/// row with its counts, the hunk header, the number, sign and code columns,
+/// the changed words on their stronger tint, and the new file folded after
+/// 3 rows, each diff a block of its own.
+#[test]
+fn the_transcript_matches_the_diffs_mockup() {
+    for (mode, diffs) in [
+        (Mode::Dark, DiffPalette::Standard),
+        (Mode::Light, DiffPalette::Standard),
+        (Mode::Dark, DiffPalette::ColourBlindSafe),
+        (Mode::Light, DiffPalette::ColourBlindSafe),
+    ] {
+        let theme = Theme::new(mode, Depth::TrueColor, diffs);
+        let case = format!("{mode:?} {diffs:?}");
+        let (rows, lines) = with_theme(theme, diffs_mockup);
+        assert_eq!(
+            rows,
+            [
+                "  ▌ Make the request timeout configurable, with a separate connect timeout.",
+                "",
+                &step_row("  ✓ Edit    sdk/providers/src/http.rs", "+2 −1 · 22ms"),
+                "             ⋯ fn client · lines 38–43",
+                "       38    pub(crate) fn client(cfg: &Config) -> Result<Client> {",
+                "       39 −      let timeout = Duration::from_secs(30);",
+                "       39 +      let timeout = Duration::from_secs(cfg.timeout_secs);",
+                "       40        Client::builder()",
+                "       41            .timeout(timeout)",
+                "       42 +          .connect_timeout(Duration::from_secs(5))",
+                "       43            .build()",
+                "",
+                &step_row("  ✓ Create  sdk/config/src/timeouts.rs", "+24 · 4ms"),
+                "        1 +  //! Request timeouts, in seconds.",
+                "        2 +  pub const DEFAULT_TIMEOUT_SECS: u64 = 30;",
+                "        3 +  pub const CONNECT_TIMEOUT_SECS: u64 = 5;",
+                "             … 21 more lines",
+            ],
+            "{case}"
+        );
+        // Changed rows on their tint, the changed words on the stronger one,
+        // context rows on none.
+        assert_eq!(bg_in(&lines, "39 −", "let"), Some(theme.diff_del), "{case}");
+        assert_eq!(
+            bg_in(&lines, "39 −", "30"),
+            Some(theme.diff_del_word),
+            "{case}"
+        );
+        assert_eq!(bg_in(&lines, "39 +", "let"), Some(theme.diff_add), "{case}");
+        assert_eq!(
+            bg_in(&lines, "39 +", "cfg"),
+            Some(theme.diff_add_word),
+            "{case}"
+        );
+        assert_eq!(
+            bg_in(&lines, "39 +", "timeout_secs"),
+            Some(theme.diff_add_word),
+            "{case}"
+        );
+        assert_eq!(
+            bg_in(&lines, "42 +", "connect_timeout"),
+            Some(theme.diff_add),
+            "{case}"
+        );
+        assert_eq!(bg_in(&lines, "40 ", "Client"), None, "{case}");
+        // Signs in their colours, the header in `hint`.
+        let sign = |row: &str, sign: &str| {
+            lines
+                .iter()
+                .find(|line| line_text(line).contains(row))
+                .and_then(|line| line.spans.iter().find(|span| span.content == sign))
+                .and_then(|span| span.style.fg)
+        };
+        assert_eq!(sign("39 −", "−"), Some(theme.sign_del), "{case}");
+        assert_eq!(sign("42 +", "+"), Some(theme.sign_add), "{case}");
+        assert_eq!(sign("1 +", "+"), Some(theme.sign_add), "{case}");
+        let header = lines
+            .iter()
+            .find(|line| line_text(line).contains("⋯ fn client"))
+            .unwrap();
+        assert_eq!(header.spans[1].style.fg, Some(theme.hint), "{case}");
+    }
+}
+
+/// In 256-colour dark mode diff rows are not tinted; the changed words are.
+#[test]
+fn in_256_colour_dark_only_the_changed_words_are_tinted() {
+    let theme = Theme::new(Mode::Dark, Depth::Ansi256, DiffPalette::Standard);
+    let (_, lines) = with_theme(theme, diffs_mockup);
+    assert_eq!(bg_in(&lines, "39 −", "let"), None);
+    assert_eq!(bg_in(&lines, "39 +", "let"), None);
+    assert_eq!(bg_in(&lines, "42 +", "connect_timeout"), None);
+    assert_eq!(bg_in(&lines, "1 +", "Request"), None);
+    assert_eq!(bg_in(&lines, "39 −", "30"), Some(theme.diff_del_word));
+    assert_eq!(bg_in(&lines, "39 +", "cfg"), Some(theme.diff_add_word));
+    assert_ne!(
+        theme.diff_add_word,
+        Color::Reset,
+        "256 colours paint the words"
     );
 }
