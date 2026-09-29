@@ -128,105 +128,21 @@ fn no_chips_in_text_drops_all_attachments() {
     assert!(app.composer.attachments.is_empty());
 }
 
-fn thinking(text: &str, expanded: bool) -> TurnBlock {
-    TurnBlock::Thinking {
-        text: text.to_string(),
-        elapsed_ms: Some(1),
-        expanded,
-    }
-}
-
-fn thinking_states(app: &App) -> Vec<bool> {
-    app.conversation
-        .transcript_cells
-        .iter()
-        .filter_map(|c| match &c.block {
-            TurnBlock::Thinking { expanded, .. } => Some(*expanded),
-            _ => None,
-        })
-        .collect()
-}
-
+/// A thought settles as one row with its time, and keeps its whole text for
+/// the detail view (`ctrl+o`, §9.5): no key unfolds it in scrollback.
 #[test]
-fn toggle_thinking_expands_then_collapses_the_whole_turn() {
+fn a_settled_thought_keeps_its_text_and_time() {
     let mut app = test_app();
-    // Prior turn — must stay untouched.
-    app.push_transcript_cell(thinking("prior", false));
-    app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
-    // Current turn — two thinking segments split by a tool call.
-    app.push_transcript_cell(thinking("a", false));
-    app.push_transcript_cell(TurnBlock::ToolCall {
-        call_id: "c".into(),
-        name: "bash".into(),
-        args: serde_json::Value::Null,
-        status: crate::turn::ToolStatus::Done,
-        result: None,
-        elapsed_ms: Some(5),
-    });
-    app.push_transcript_cell(thinking("b", false));
-
-    // First press: expand every thinking block in the current turn only.
-    assert!(app.toggle_current_turn_thinking());
-    assert_eq!(
-        thinking_states(&app),
-        vec![false, true, true],
-        "prior-turn block stays collapsed; both current-turn blocks expand"
-    );
-
-    // Second press: collapse them all again.
-    assert!(app.toggle_current_turn_thinking());
-    assert_eq!(thinking_states(&app), vec![false, false, false]);
-}
-
-#[test]
-fn toggle_thinking_from_mixed_state_forces_one_unified_state() {
-    let mut app = test_app();
-    app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
-    app.push_transcript_cell(thinking("a", false));
-    app.push_transcript_cell(thinking("b", true));
-    // First press flips the (false) turn intent to expanded and forces
-    // every block to it — no per-block flip that would leave segments out
-    // of sync.
-    assert!(app.toggle_current_turn_thinking());
-    assert_eq!(thinking_states(&app), vec![true, true]);
-}
-
-#[test]
-fn toggle_thinking_is_a_noop_without_thinking_blocks() {
-    let mut app = test_app();
-    app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
-    assert!(!app.toggle_current_turn_thinking());
-}
-
-#[test]
-fn thinking_settling_after_expand_inherits_the_expanded_state() {
-    // The reported bug: Ctrl+R mid-turn expanded the settled blocks, but a
-    // thinking segment that settled *afterwards* came in collapsed.
-    let mut app = test_app();
-    app.push_transcript_cell(TurnBlock::UserBar { text: "ask".into() });
-    app.push_transcript_cell(thinking("a", false));
-    assert!(app.toggle_current_turn_thinking(), "user expands the turn");
-
-    // A later thinking segment streams in and settles.
-    app.append_thinking("later reasoning");
+    app.append_thinking("later ");
+    app.append_thinking("reasoning");
     app.flush_active();
-
     match app.conversation.pending_blocks.last() {
-        Some(TurnBlock::Thinking { expanded, text, .. }) => {
+        Some(TurnBlock::Thinking { text, elapsed_ms }) => {
             assert_eq!(text.as_str(), "later reasoning");
-            assert!(*expanded, "a late block inherits the turn's expanded state");
+            assert!(elapsed_ms.is_some(), "stamped when it settles");
         }
         other => panic!("expected a settled thinking block, got {other:?}"),
     }
-}
-
-#[test]
-fn new_turn_resets_thinking_to_collapsed() {
-    let mut app = test_app();
-    app.turn.thinking_expanded = true;
-    app.start_stream();
-    assert!(
-        !app.turn.thinking_expanded,
-        "each turn starts with reasoning collapsed by default"
-    );
+    let rows = crate::turn::render::block_to_lines(&app.conversation.pending_blocks[0], 80);
+    assert_eq!(rows.len(), 1, "one row in scrollback: {rows:?}");
 }

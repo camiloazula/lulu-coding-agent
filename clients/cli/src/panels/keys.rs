@@ -51,8 +51,8 @@ impl KeysSheet {
 }
 
 /// Where each key works, and its keys: the input in every state, the file
-/// picker, a sheet, a question, each with the app keys only it answers to,
-/// and last the app keys every one of them shares.
+/// picker, a sheet, a question, the detail view, each with the app keys only
+/// it answers to, and last the app keys every one of them shares.
 fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
     let inputs: Vec<Keymap> = (0..16u8)
         .flat_map(|bits| {
@@ -79,7 +79,15 @@ fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
         .collect();
     let sheet = Keymap::sheet(super::sheet::KEYS.to_vec());
     let picker = Keymap::file_picker();
-    let every = || inputs.iter().chain(&questions).chain([&sheet, &picker]);
+    // The detail view, and its search field open.
+    let details = [false, true].map(Keymap::detail);
+    let every = || {
+        inputs
+            .iter()
+            .chain(&questions)
+            .chain(&details)
+            .chain([&sheet, &picker])
+    };
     let everywhere: Vec<Binding> = inputs[0]
         .app_keys()
         .iter()
@@ -108,6 +116,7 @@ fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
         ),
         (Context::Sheet.name(), keys(std::slice::from_ref(&sheet))),
         (Context::Question.name(), keys(&questions)),
+        (Context::Detail.name(), keys(&details)),
         ("Everywhere", everywhere),
     ]
 }

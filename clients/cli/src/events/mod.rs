@@ -153,7 +153,14 @@ pub(crate) async fn run_loop(
         // sooner than the default, shrink the tick to wake at the
         // deadline so the rebuild fires without waiting up to 500ms.
         let default_tick_ms: u64 = if app.turn.is_streaming { 80 } else { 500 };
-        let tick_ms = if let Some(deadline) = app.conversation.reflow.pending_until() {
+        // The detail view holds a reflow back until it closes: its deadline
+        // must not spin the loop meanwhile.
+        let reflow_deadline = app
+            .conversation
+            .reflow
+            .pending_until()
+            .filter(|_| app.detail.is_none());
+        let tick_ms = if let Some(deadline) = reflow_deadline {
             let now = std::time::Instant::now();
             if deadline <= now {
                 0
@@ -183,7 +190,9 @@ pub(crate) async fn run_loop(
                 // stranded inside the new chrome and its [ ] indicators stay
                 // visible. Hence the two-stage lifecycle: clear the
                 // composer frame first, commit user history afterward.
-                if repaint_prompt_mark {
+                // Not on the alternate screen: the detail view has no row
+                // mark, and the live area is not there to repaint.
+                if repaint_prompt_mark && app.detail.is_none() && !terminal.in_alternate_screen() {
                     terminal.clear()?;
                     terminal.draw(|f| tui::render(app, f))?;
                 }
@@ -202,7 +211,13 @@ pub(crate) async fn run_loop(
             // the user can compose (or queue) the next message without
             // waiting.
             Some(s) = paste_rx.recv() => {
-                if app.panel.is_open() {
+                if app.detail.is_some() {
+                    // The detail view's only field is its search: a paste
+                    // types its first line there, or goes nowhere.
+                    for ch in s.lines().next().unwrap_or_default().chars() {
+                        app.type_detail_search(Some(ch));
+                    }
+                } else if app.panel.is_open() {
                     // A panel owns the keyboard: route the paste to its edit
                     // field (e.g. the provider API-key / base-URL inputs). The
                     // call is a no-op for panels with no field or not mid-edit,
@@ -322,7 +337,17 @@ pub(crate) async fn run_loop(
         // force one final rebuild so the scrollback reflects the
         // post-stream wrapping instead of whatever partial wraps the
         // live flush emitted at the old width.
-        if !app.turn.is_streaming && app.conversation.reflow.take_stream_finish_needed() {
+        // Scrollback is rebuilt only on the main screen: with the detail
+        // view open, both rebuilds wait for it to close, and once it has,
+        // the main screen is back before either runs.
+        let main_screen = app.detail.is_none();
+        if main_screen {
+            terminal.leave_alternate_screen()?;
+        }
+        if main_screen
+            && !app.turn.is_streaming
+            && app.conversation.reflow.take_stream_finish_needed()
+        {
             let width = reflow_now(terminal, app)?;
             app.conversation.reflow.mark_reflowed_width(width);
         }
@@ -333,7 +358,7 @@ pub(crate) async fn run_loop(
         // scrollback and re-emits at the current width; the chrome
         // lands wherever `insert_before` placed it after pushing the
         // re-emitted rows (right below the conversation).
-        if app.conversation.reflow.is_due(std::time::Instant::now()) {
+        if main_screen && app.conversation.reflow.is_due(std::time::Instant::now()) {
             app.conversation.reflow.clear_pending();
             let width = reflow_now(terminal, app)?;
             app.conversation.reflow.mark_reflowed_width(width);
@@ -350,10 +375,20 @@ pub(crate) async fn run_loop(
 /// left the live area (streamed text whose block closed, §9.8) gives its rows
 /// back first, so it is printed where it was drawn. The sizing reads an open
 /// sheet's rows first: a model list that came in makes it taller.
+///
+/// While the detail view is open it is drawn on the alternate screen instead
+/// (§2, §9.15), and nothing is printed: what settles meanwhile waits, and is
+/// printed into scrollback once the view closes and the main screen is back.
 fn flush_and_draw<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {
+    if app.detail.is_some() {
+        terminal.show_alternate_screen()?;
+        terminal.draw(|f| tui::detail::render(app, f))?;
+        return Ok(());
+    }
+    terminal.leave_alternate_screen()?;
     let width = terminal
         .size()
         .map_or(80, |size| size.width as usize)

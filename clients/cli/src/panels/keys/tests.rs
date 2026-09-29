@@ -137,6 +137,13 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         }
         app_keys.push(("Questions", question.app_keys().to_vec()));
     }
+    for searching in [false, true] {
+        let detail = Keymap::detail(searching);
+        for binding in detail.bindings() {
+            expect("Detail view", *binding);
+        }
+        app_keys.push(("Detail view", detail.app_keys().to_vec()));
+    }
     for state in every_sheet_state() {
         let keymap = state.keymap();
         for binding in keymap.bindings() {
@@ -164,7 +171,7 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         .filter(|(group, _, _)| group == "Everywhere")
         .map(|(_, _, words)| words.as_str())
         .collect();
-    for local in [Action::ClearScreen, Action::Reasoning] {
+    for local in [Action::ClearScreen, Action::Detail] {
         assert!(
             !everywhere.contains(&local.words()),
             "{local:?} works only in the input and the file picker"

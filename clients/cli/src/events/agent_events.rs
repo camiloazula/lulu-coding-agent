@@ -228,6 +228,9 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             // renders one prompt at a time and doesn't need it.
             ..
         } => {
+            // The card waits in the live area: a full-screen detail view
+            // would hide it (§9.15).
+            app.detail = None;
             app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::new(
                 approval_id,
                 tool_name,
@@ -612,7 +615,7 @@ mod tests {
                 [
                     TurnBlock::Text { text: earlier },
                     TurnBlock::UserBar { .. },
-                    TurnBlock::RejectedDraft { text, capability, reason, expanded: false },
+                    TurnBlock::RejectedDraft { text, capability, reason },
                 ] if earlier == "An earlier answer."
                     && text == "There are 12.\n\nAll in src."
                     && capability == "grounding"
@@ -638,17 +641,40 @@ mod tests {
         ));
         assert_eq!(app.conversation.last_response, "There are 3.");
 
+        // `ctrl+o` shows the draft: the rejected draft is the last step.
+        assert!(app.open_detail());
+        let (content, count) = app.detail_content().unwrap();
+        assert_eq!(count, 1);
         assert!(
-            app.toggle_current_turn_thinking(),
-            "Ctrl+R expands the draft"
+            crate::turn::detail::plain(&content.body).contains("All in src."),
+            "{:?}",
+            content.body
         );
-        assert!(matches!(
-            app.conversation
-                .transcript_cells
-                .last()
-                .map(|cell| &cell.block),
-            Some(TurnBlock::RejectedDraft { expanded: true, .. })
-        ));
+    }
+
+    /// A question closes the detail view (§9.15): the card waits in the live
+    /// area, which the full-screen view would hide.
+    #[tokio::test]
+    async fn an_approval_closes_the_detail_view() {
+        let mut app = test_app();
+        app.push_transcript_cell(TurnBlock::Thinking {
+            text: "why".to_string(),
+            elapsed_ms: Some(1),
+        });
+        assert!(app.open_detail());
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ApprovalRequest {
+                approval_id: 3,
+                call_id: "c".to_string(),
+                tool_name: "bash".to_string(),
+                args: serde_json::json!({ "command": "cargo test" }),
+                session_rule: None,
+            },
+        )
+        .await;
+        assert!(app.detail.is_none());
+        assert!(app.turn.approval_prompt.is_some());
     }
 
     /// An incomplete turn keeps the narration it streamed, closes it with the

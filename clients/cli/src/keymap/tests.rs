@@ -48,7 +48,8 @@ fn every_keymap() -> Vec<(String, Keymap)> {
         ));
     }
     all.push(("field".into(), crate::panels::sheet::field_keymap()));
-    all.push(("detail".into(), Keymap::detail()));
+    all.push(("detail".into(), Keymap::detail(false)));
+    all.push(("detail, searching".into(), Keymap::detail(true)));
     all.push((
         "sheet".into(),
         Keymap::sheet(vec![
@@ -153,7 +154,7 @@ fn every_bound_key_is_shown_or_an_app_key() {
         Action::Quit,
         Action::Interrupt,
         Action::ClearScreen,
-        Action::Reasoning,
+        Action::Detail,
         Action::Palette,
     ];
     for (name, keymap) in every_keymap() {
@@ -173,7 +174,7 @@ fn every_bound_key_is_shown_or_an_app_key() {
         }
     }
     // The app keys themselves: quit and stop everywhere (§6.1); clear the
-    // screen and reasoning only where the input has the keyboard.
+    // screen and the detail view only where the input has the keyboard.
     let quit = press(Key::ctrl('q'));
     let stop = press(Key::ctrl('c'));
     let clear = press(Key::ctrl('l'));
@@ -274,12 +275,17 @@ fn shift_tab_belongs_to_the_input_alone() {
     }
 }
 
-/// `ctrl+o` is kept free for the detail view (roadmap PR 15).
+/// `ctrl+o` opens the detail view (§6.1) where `ctrl+r` used to unfold
+/// reasoning: the input and the file picker. `ctrl+r` is gone (§12).
 #[test]
-fn nothing_binds_ctrl_o() {
+fn ctrl_o_opens_the_detail_view_and_ctrl_r_does_nothing() {
     let ctrl_o = press(Key::ctrl('o'));
+    let ctrl_r = press(Key::ctrl('r'));
     for (name, keymap) in every_keymap() {
-        assert_eq!(keymap.resolve(ctrl_o), None, "{name}");
+        let expected = matches!(keymap.context(), Context::Input | Context::FilePicker)
+            .then_some(Action::Detail);
+        assert_eq!(keymap.resolve(ctrl_o), expected, "{name}");
+        assert_eq!(keymap.resolve(ctrl_r), None, "{name}");
     }
 }
 
@@ -302,9 +308,13 @@ fn the_rows_read_as_the_spec_writes_them() {
         "enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field"
     );
     assert_eq!(
-        text(&Keymap::detail().hint_line(200)),
+        text(&Keymap::detail(false).hint_line(200)),
         "↑↓ scroll  ·  ←→ previous or next step  ·  / search  ·  y copy  ·  \
          esc back to the conversation"
+    );
+    assert_eq!(
+        text(&Keymap::detail(true).hint_line(200)),
+        "↑↓ scroll  ·  enter next match  ·  ctrl+u clear the field  ·  esc close the search"
     );
     let running = Keymap::input(InputState {
         running: true,

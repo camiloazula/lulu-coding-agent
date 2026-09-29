@@ -315,20 +315,37 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
         press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
     }
 
-    // `ctrl+r` works where the input or the file picker has the keyboard,
+    // `ctrl+o` works where the input or the file picker has the keyboard,
     // not in a sheet or a question: it is never drawn under Everywhere.
-    for ch in "reasoning".chars() {
+    for ch in "last".chars() {
         press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
     }
     let (_, rows) = inner(&sheet);
     assert_eq!(line(&rows, "Input").1, " Input");
     assert_eq!(line(&rows, "File picker").1, " File picker");
-    assert!(line(&rows, "› ctrl+r").1.contains("show or hide reasoning"));
+    assert!(line(&rows, "› ctrl+o")
+        .1
+        .contains("show the last step in full"));
     assert!(
         !rows.iter().any(|row| row.contains("Everywhere")),
         "{rows:#?}"
     );
-    for _ in 0.."reasoning".len() {
+    for _ in 0.."last".len() {
+        press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
+    }
+
+    // The detail view's keys have their group (§9.15).
+    for ch in "search".chars() {
+        press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
+    }
+    let (_, rows) = inner(&sheet);
+    assert_eq!(line(&rows, "Detail view").1, " Detail view");
+    assert!(line(&rows, "› /").1.contains("search"), "{rows:#?}");
+    assert!(
+        line(&rows, "close the search").1.starts_with("    esc  "),
+        "{rows:#?}"
+    );
+    for _ in 0.."search".len() {
         press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
     }
 

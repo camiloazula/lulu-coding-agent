@@ -259,13 +259,39 @@ fn a_long_diff_folds_after_twelve_rows() {
     assert_eq!(lines.len(), 1 + 12 + 1);
     // 20 removed + 20 added + 1 context row, 12 of them shown.
     let fold = line_to_string(&lines[13]);
-    assert_eq!(fold.trim(), "… 29 more lines");
+    assert_eq!(fold.trim(), "… 29 more lines  ctrl+o");
     assert_eq!(fold.find('…'), Some(13), "in the code column");
-    assert!(lines[13]
+    // The count in `hint`; the key that shows the rest as a hint's key
+    // (§9.7), in `text` bold.
+    let spans: Vec<&Span<'static>> = lines[13]
         .spans
         .iter()
         .filter(|span| !span.content.trim().is_empty())
-        .all(|span| span.style.fg == Some(theme().hint)));
+        .collect();
+    assert_eq!(spans[0].style.fg, Some(theme().hint));
+    let key = spans.last().unwrap();
+    assert_eq!(key.content, "ctrl+o");
+    assert_eq!(key.style.fg, Some(theme().text));
+    assert!(key.style.add_modifier.contains(Modifier::BOLD));
+}
+
+/// The detail view's diff is whole (§9.15): no fold, three rows of context.
+#[test]
+fn the_whole_diff_has_every_row_and_more_context() {
+    let before = numbered(30);
+    let after = (1..=20).fold(before.clone(), |text, at| {
+        text.replacen(&format!("line {at}\n"), &format!("new {at}\n"), 1)
+    });
+    let result = edit_json("long.txt", &before, &after);
+    let edit = whole("edit", &ToolStatus::Done, &result, 80).unwrap();
+    let text = lines_to_strings(&edit.rows);
+    // 20 removed, 20 added, 3 context rows after them; no fold row.
+    assert_eq!(text.len(), 43, "{text:#?}");
+    assert!(!text.iter().any(|row| row.contains("more line")));
+    assert!(text[42].trim_end().ends_with("line 23"), "{text:#?}");
+    let created = create_json("new.rs", &numbered(24));
+    let created = whole("write", &ToolStatus::Done, &created, 80).unwrap();
+    assert_eq!(created.rows.len(), 24, "a new file whole");
 }
 
 /// A fold that lands on a hunk header drops the header: no header is drawn
@@ -284,7 +310,7 @@ fn a_fold_never_ends_on_a_hunk_header() {
     // The step row, 11 rows, the fold row.
     assert_eq!(text.len(), 1 + 11 + 1, "{text:#?}");
     assert!(!text[11].contains('⋯'), "{text:#?}");
-    assert_eq!(text[12].trim(), "… 4 more lines", "{text:#?}");
+    assert_eq!(text[12].trim(), "… 4 more lines  ctrl+o", "{text:#?}");
 }
 
 /// A new file shows its first 3 rows, then what the fold hides.
@@ -307,7 +333,7 @@ fn a_new_file_shows_its_first_three_rows() {
             "        1 +  line 1",
             "        2 +  line 2",
             "        3 +  line 3",
-            "             … 21 more lines",
+            "             … 21 more lines  ctrl+o",
         ]
     );
     // Three lines or fewer: all of them, no fold row.

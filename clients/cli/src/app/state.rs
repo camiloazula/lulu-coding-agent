@@ -144,52 +144,6 @@ impl App {
         }
     }
 
-    /// Toggle expand/collapse on EVERY settled `Thinking` and `RejectedDraft`
-    /// block in the most recent turn — all cells after the last `UserBar` — as
-    /// one unit. A single turn often has several thinking segments interleaved
-    /// with tool calls, and `Ctrl+R` should reveal (or hide) the whole turn's
-    /// reasoning and rejected drafts at once, not one segment at a time.
-    /// Earlier turns are left untouched.
-    ///
-    /// Flips the turn-level [`TurnState::thinking_expanded`](crate::app::TurnState::thinking_expanded)
-    /// intent and forces every
-    /// current-turn block to it, so the flag and the visible blocks stay in
-    /// sync. `flush_active` reads the same flag as blocks settle, so segments
-    /// arriving after the press inherit the toggle too. Per-block/-turn view
-    /// state only — no `app.settings.config` change. Returns whether any settled block
-    /// changed, so the caller can skip a needless reflow (a block still
-    /// streaming isn't in `transcript_cells` yet — it settles into the new
-    /// state on its own). If no `UserBar` remains (the transcript cap dropped
-    /// it), falls back to the whole transcript.
-    pub(crate) fn toggle_current_turn_thinking(&mut self) -> bool {
-        self.turn.thinking_expanded = !self.turn.thinking_expanded;
-        let expand = self.turn.thinking_expanded;
-        let cells = &mut self.conversation.transcript_cells;
-        let turn_start = cells
-            .iter()
-            .rposition(|cell| matches!(cell.block, TurnBlock::UserBar { .. }))
-            .map_or(0, |i| i + 1);
-        let mut changed = false;
-        for cell in &mut cells[turn_start..] {
-            let flipped = match &mut cell.block {
-                TurnBlock::Thinking { expanded, .. }
-                | TurnBlock::RejectedDraft { expanded, .. }
-                    if *expanded != expand =>
-                {
-                    *expanded = expand;
-                    true
-                }
-                _ => false,
-            };
-            if flipped {
-                // Mutating the block in place invalidates its cached render.
-                cell.invalidate();
-                changed = true;
-            }
-        }
-        changed
-    }
-
     /// Reset the TUI-side conversation source of truth for a new session.
     /// This mirrors the agent's `NewSession` history reset so terminal
     /// reflow cannot resurrect blocks that were visible before `/clear`.
@@ -202,7 +156,8 @@ impl App {
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
         self.turn.thinking_started_at = None;
-        self.turn.thinking_expanded = false;
+        // The steps it showed are gone.
+        self.detail = None;
         self.conversation.last_response.clear();
         self.turn.pending_user_msgs.clear();
     }
@@ -252,10 +207,6 @@ impl App {
         self.turn.stream_out_tokens = 0;
         // A new turn answers the last one's problem, whatever it was.
         self.turn.redo = None;
-        // A fresh turn starts with reasoning collapsed (the default); Ctrl+R
-        // opts this turn into showing it. Scoping the intent to the turn keeps
-        // old turns' expanded/collapsed state exactly as the user left it.
-        self.turn.thinking_expanded = false;
     }
 
     /// Tear down streaming state when a turn reaches `TurnIdle` or errors.

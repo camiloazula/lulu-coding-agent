@@ -45,6 +45,8 @@ use hunks::{first_n_lines, Row};
 
 /// Unchanged rows kept on each side of a change (the diffs mockup's one).
 const CONTEXT_LINES: usize = 1;
+/// … and in the detail view's whole diff (a unified diff's three).
+const WHOLE_CONTEXT_LINES: usize = 3;
 /// A diff shows at most this many rows (hunk headers included) …
 const FOLD_AFTER: usize = 12;
 /// … and a new file its first this many.
@@ -82,13 +84,66 @@ pub(crate) fn shows_diff(name: &str, status: &ToolStatus, result: Option<&str>) 
     result.is_some_and(|result| capture(name, status, result).is_some())
 }
 
+/// How much of a diff is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Extent {
+    /// Under its step (§9.7): folded after 12 rows, a new file after 3; the
+    /// fold row names `ctrl+o`, which shows the rest.
+    Step,
+    /// The question card's preview (§9.11): folded after this many rows,
+    /// with no key (the card has the keyboard).
+    Preview(usize),
+    /// The detail view (§9.15): every row, with more context.
+    Whole,
+}
+
+impl Extent {
+    const fn context(self) -> usize {
+        match self {
+            Self::Step | Self::Preview(_) => CONTEXT_LINES,
+            Self::Whole => WHOLE_CONTEXT_LINES,
+        }
+    }
+
+    const fn fold_after(self) -> usize {
+        match self {
+            Self::Step => FOLD_AFTER,
+            Self::Preview(rows) => rows,
+            Self::Whole => usize::MAX,
+        }
+    }
+
+    const fn new_file_rows(self) -> usize {
+        match self {
+            Self::Step | Self::Preview(_) => NEW_FILE_ROWS,
+            Self::Whole => usize::MAX,
+        }
+    }
+}
+
 /// The diff of a settled edit or write step, or `None` when the step is not
 /// one or its result carries no text to compare.
 pub(crate) fn diff(name: &str, status: &ToolStatus, result: &str, width: usize) -> Option<Diff> {
+    captured(name, status, result, width, Extent::Step)
+}
+
+/// The same step's diff whole, as the detail view shows it (§9.15): not
+/// folded, with three rows of context each side.
+pub(crate) fn whole(name: &str, status: &ToolStatus, result: &str, width: usize) -> Option<Diff> {
+    captured(name, status, result, width, Extent::Whole)
+}
+
+fn captured(
+    name: &str,
+    status: &ToolStatus,
+    result: &str,
+    width: usize,
+    extent: Extent,
+) -> Option<Diff> {
     let capture = capture(name, status, result)?;
     let diff = match &capture.before {
-        Some(before) => edit_diff(&capture.path, before, &capture.after, width, FOLD_AFTER),
-        None => new_file(&capture.path, &capture.after, width),
+        Some(before) => edit_diff(&capture.path, before, &capture.after, width, extent),
+        None => new_file(&capture.path, &capture.after, width, extent),
     };
     Some(diff)
 }
@@ -104,9 +159,10 @@ pub(crate) fn preview(
     width: usize,
     fold_after: usize,
 ) -> Diff {
+    let extent = Extent::Preview(fold_after);
     match before {
-        Some(before) => edit_diff(path, before, after, width, fold_after),
-        None => new_file(path, after, width),
+        Some(before) => edit_diff(path, before, after, width, extent),
+        None => new_file(path, after, width, extent),
     }
 }
 
@@ -148,10 +204,10 @@ enum Item {
     Code(usize),
 }
 
-fn edit_diff(path: &str, before: &str, after: &str, width: usize, fold_after: usize) -> Diff {
+fn edit_diff(path: &str, before: &str, after: &str, width: usize, extent: Extent) -> Diff {
     let rows = hunks::rows(before, after);
     let (added, removed) = hunks::counts(&rows);
-    let hunks = hunks::hunks(&rows);
+    let hunks = hunks::hunks(&rows, extent.context());
 
     let mut plan = Vec::new();
     for hunk in &hunks {
@@ -160,7 +216,7 @@ fn edit_diff(path: &str, before: &str, after: &str, width: usize, fold_after: us
         }
         plan.extend(hunk.clone().map(Item::Code));
     }
-    let hidden = hidden_lines(&mut plan, fold_after);
+    let hidden = hidden_lines(&mut plan, extent.fold_after());
 
     let drawn: std::collections::HashSet<usize> = plan
         .iter()
@@ -215,7 +271,7 @@ fn edit_diff(path: &str, before: &str, after: &str, width: usize, fold_after: us
         })
         .collect();
     if hidden > 0 {
-        lines.push(layout.more(hidden));
+        lines.push(layout.more(hidden, extent));
     }
     Diff {
         verb: Verb::Edit,
@@ -281,9 +337,9 @@ fn header(
 
 // ── A new file ─────────────────────────────────────────────────────────
 
-fn new_file(path: &str, after: &str, width: usize) -> Diff {
+fn new_file(path: &str, after: &str, width: usize, extent: Extent) -> Diff {
     let total = after.lines().count();
-    let shown = total.min(NEW_FILE_ROWS);
+    let shown = total.min(extent.new_file_rows());
     let highlighted = highlight_per_line_for_path(first_n_lines(after, shown), Path::new(path))
         .unwrap_or_default();
     let layout = Layout::new(width, Some(shown));
@@ -297,7 +353,7 @@ fn new_file(path: &str, after: &str, width: usize) -> Diff {
         })
         .collect();
     if total > shown {
-        rows.push(layout.more(total - shown));
+        rows.push(layout.more(total - shown, extent));
     }
     Diff {
         verb: Verb::Create,
@@ -427,14 +483,24 @@ impl Layout {
         ])
     }
 
-    /// `… 21 more lines`: what the fold hides. The detail view that shows
-    /// them (`ctrl+o`) arrives with roadmap PR 15.
-    fn more(&self, lines: usize) -> Line<'static> {
+    /// `… 21 more lines  ctrl+o`: what the fold hides, and under a step the
+    /// key of the detail view that shows them (§9.7).
+    fn more(&self, lines: usize, extent: Extent) -> Line<'static> {
         let noun = if lines == 1 { "line" } else { "lines" };
-        self.note(Span::styled(
+        let mut row = self.note(Span::styled(
             format!("… {lines} more {noun}"),
             Style::default().fg(theme().hint),
-        ))
+        ));
+        if extent == Extent::Step {
+            row.spans.push(Span::raw("  "));
+            row.spans.push(Span::styled(
+                crate::keymap::DETAIL.label(),
+                Style::default()
+                    .fg(theme().text)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        row
     }
 }
 

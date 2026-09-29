@@ -14,6 +14,7 @@ use crate::keymap::{Action, Binding};
 use crate::theme::theme;
 
 pub(crate) mod active;
+pub(crate) mod detail;
 pub(crate) mod file_picker_overlay;
 pub(crate) mod input;
 pub(crate) mod palette;

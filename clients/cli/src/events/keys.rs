@@ -42,11 +42,9 @@ pub(crate) enum KeyAction {
     /// `ctrl+k`: open the palette on everything (§9.13). The run loop lists
     /// the recent sessions first, which is why it is not opened here.
     OpenPalette,
-    /// Toggle expanded/collapsed on the most recent settled Thinking
-    /// block in scrollback (Ctrl+R). Flips the `expanded` field on the
-    /// last `TurnBlock::Thinking` in `transcript_cells` and triggers a
-    /// reflow so scrollback re-renders at the new height.
-    ToggleThinking,
+    /// `y` in the detail view: hand the step's content to the clipboard.
+    /// The run loop does it, so a key test never touches the real one.
+    CopyStep(String),
     /// User answered the interactive approval prompt. Routed to the agent
     /// as `AgentOp::ApprovalResponse` so the paused tool call resumes
     /// (allow) or is denied; a deny also stops the turn, so the user can
@@ -63,6 +61,9 @@ pub(crate) enum KeyAction {
 /// applies, and nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Escape {
+    /// Steps 1 and 2 in the detail view: it closes the search field, or
+    /// goes back to the conversation.
+    Detail,
     /// Steps 1 and 2 in a sheet: it cancels the field being edited, or goes
     /// back one level (a sub-screen to its list, the list closed).
     Sheet,
@@ -81,7 +82,9 @@ pub(crate) enum Escape {
 }
 
 pub(crate) fn escape_step(app: &App) -> Escape {
-    if app.panel.is_open() {
+    if app.detail.is_some() {
+        Escape::Detail
+    } else if app.panel.is_open() {
         Escape::Sheet
     } else if !app.composer.fp_entries.is_empty() {
         Escape::FilePicker
@@ -102,10 +105,13 @@ fn commands_open(app: &App) -> bool {
     !cmd_matches(app).is_empty()
 }
 
-/// The keymap of the context that has the keyboard: a question first (an
-/// approval holds the turn, then a confirmation), then an open sheet, the
-/// file picker, and the input.
+/// The keymap of the context that has the keyboard: the detail view, which
+/// covers the screen; a question (an approval holds the turn, then a
+/// confirmation); then an open sheet, the file picker, and the input.
 pub(crate) fn keymap(app: &App) -> Keymap {
+    if let Some(view) = &app.detail {
+        return Keymap::detail(view.search.is_some());
+    }
     if let Some(prompt) = &app.turn.approval_prompt {
         return Keymap::approval(
             question_esc(app, Action::Deny),
@@ -129,6 +135,8 @@ pub(crate) fn keymap(app: &App) -> Keymap {
 /// closes first), else the question's safe choice.
 fn question_esc(app: &App, safe: Action) -> Action {
     match escape_step(app) {
+        // The detail view has the keyboard before any question (`keymap`).
+        Escape::Detail => Action::BackToConversation,
         Escape::Sheet => app
             .panel
             .keymap()
@@ -178,6 +186,10 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     // act on what it shows now: a model list that came in since the last
     // frame is chosen from, not a stale `loading models…`.
     app.refresh_panel();
+    // What the last key said in the detail view lasts until the next.
+    if let Some(view) = app.detail.as_mut() {
+        view.notice = None;
+    }
     let keymap = keymap(app);
     if Key::ESC.matches(key) {
         return escape(app);
@@ -186,6 +198,14 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
         if keymap.is_typing(key) {
             return match keymap.context() {
                 Context::Sheet => route_panel_key(app, key),
+                Context::Detail => {
+                    let ch = match key.code {
+                        KeyCode::Char(ch) => Some(ch),
+                        _ => None,
+                    };
+                    app.type_detail_search(ch);
+                    KeyAction::None
+                }
                 _ => type_into_input(app, key),
             };
         }
@@ -202,8 +222,12 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
             app.composer.fp_at_char = None;
             KeyAction::ClearScreen
         }
-        Action::Reasoning => KeyAction::ToggleThinking,
+        Action::Detail => {
+            app.open_detail();
+            KeyAction::None
+        }
         Action::Palette => KeyAction::OpenPalette,
+        _ if keymap.context() == Context::Detail => detail_action(app, action, key),
         _ if keymap.context() == Context::Question => answer(app, action, key),
         _ if keymap.context() == Context::Sheet => route_panel_key(app, key),
         _ if keymap.context() == Context::FilePicker => pick_file(app, action, key),
@@ -214,6 +238,14 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
 /// `esc`: the first step of the ladder that applies.
 fn escape(app: &mut App) -> KeyAction {
     match escape_step(app) {
+        Escape::Detail => {
+            if let Some(view) = app.detail.as_mut() {
+                if view.search.take().is_none() {
+                    app.detail = None;
+                }
+            }
+            KeyAction::None
+        }
         Escape::Sheet => route_panel_key(app, KeyEvent::from(KeyCode::Esc)),
         Escape::FilePicker | Escape::Commands => {
             app.close_lists();
@@ -227,6 +259,24 @@ fn escape(app: &mut App) -> KeyAction {
         Escape::Stop => KeyAction::Cancel,
         Escape::Nothing => KeyAction::None,
     }
+}
+
+/// The detail view's keys (§9.15): scroll, step, search, copy.
+fn detail_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
+    match action {
+        Action::Scroll => app.scroll_detail(Key::DOWN.matches(key)),
+        Action::Step => app.step_detail(Key::RIGHT.matches(key)),
+        Action::Search => app.open_detail_search(),
+        Action::NextMatch => app.next_detail_match(),
+        Action::ClearField => app.clear_detail_search(),
+        Action::Copy => {
+            if let Some(text) = app.detail_text() {
+                return KeyAction::CopyStep(text);
+            }
+        }
+        _ => {}
+    }
+    KeyAction::None
 }
 
 /// A key the open question answers to: moving between an approval's

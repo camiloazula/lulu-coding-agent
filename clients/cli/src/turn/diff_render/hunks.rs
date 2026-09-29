@@ -1,12 +1,10 @@
-//! A line diff cut into hunks: the changed rows with [`CONTEXT_LINES`] of
+//! A line diff cut into hunks: the changed rows with a few
 //! unchanged ones around them, and the removed/added pairs whose words the
 //! renderer emphasizes.
 
 use std::ops::Range;
 
 use similar::{ChangeTag, TextDiff};
-
-use super::CONTEXT_LINES;
 
 /// One row of the line diff.
 pub(super) struct Row {
@@ -44,9 +42,9 @@ pub(super) fn counts(rows: &[Row]) -> (usize, usize) {
     (count(ChangeTag::Insert), count(ChangeTag::Delete))
 }
 
-/// The hunks: runs of rows that are changed or within [`CONTEXT_LINES`] of
+/// The hunks: runs of rows that are changed or within `context` rows of
 /// a change, as index ranges into `rows`.
-pub(super) fn hunks(rows: &[Row]) -> Vec<Range<usize>> {
+pub(super) fn hunks(rows: &[Row], context: usize) -> Vec<Range<usize>> {
     let changed: Vec<usize> = rows
         .iter()
         .enumerate()
@@ -55,7 +53,7 @@ pub(super) fn hunks(rows: &[Row]) -> Vec<Range<usize>> {
         .collect();
     let mut out: Vec<Range<usize>> = Vec::new();
     for at in changed {
-        let range = at.saturating_sub(CONTEXT_LINES)..(at + CONTEXT_LINES + 1).min(rows.len());
+        let range = at.saturating_sub(context)..(at + context + 1).min(rows.len());
         match out.last_mut() {
             Some(last) if last.end >= range.start => last.end = last.end.max(range.end),
             _ => out.push(range),
@@ -100,6 +98,7 @@ pub(super) fn first_n_lines(s: &str, n: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{CONTEXT_LINES, WHOLE_CONTEXT_LINES};
     use super::*;
 
     fn numbered(n: usize) -> String {
@@ -114,7 +113,7 @@ mod tests {
         let before = numbered(10);
         let after = before.replace("line 5\n", "line five\n");
         let rows = rows(&before, &after);
-        let hunks = hunks(&rows);
+        let hunks = hunks(&rows, CONTEXT_LINES);
         assert_eq!(hunks.len(), 1);
         let shown: Vec<&str> = rows[hunks[0].clone()]
             .iter()
@@ -125,17 +124,43 @@ mod tests {
         assert_eq!(pairs(&rows, hunks[0].clone()), [(4, 5)]);
     }
 
+    /// The detail view's whole diff keeps three rows each side (§9.15).
+    #[test]
+    fn a_whole_diff_keeps_three_rows_of_context_each_side() {
+        let before = numbered(10);
+        let after = before.replace("line 5\n", "line five\n");
+        let rows = rows(&before, &after);
+        let hunks = hunks(&rows, WHOLE_CONTEXT_LINES);
+        let shown: Vec<&str> = rows[hunks[0].clone()]
+            .iter()
+            .map(|row| row.text.as_str())
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "line 2",
+                "line 3",
+                "line 4",
+                "line 5",
+                "line five",
+                "line 6",
+                "line 7",
+                "line 8"
+            ]
+        );
+    }
+
     #[test]
     fn changes_two_rows_apart_share_a_hunk_and_further_ones_do_not() {
         let before = numbered(20);
         let near = before
             .replace("line 5\n", "five\n")
             .replace("line 8\n", "eight\n");
-        assert_eq!(hunks(&rows(&before, &near)).len(), 1);
+        assert_eq!(hunks(&rows(&before, &near), CONTEXT_LINES).len(), 1);
         let far = before
             .replace("line 5\n", "five\n")
             .replace("line 9\n", "nine\n");
-        assert_eq!(hunks(&rows(&before, &far)).len(), 2);
+        assert_eq!(hunks(&rows(&before, &far), CONTEXT_LINES).len(), 2);
     }
 
     #[test]

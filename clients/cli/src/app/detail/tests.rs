@@ -1,0 +1,225 @@
+//! The detail view's state: opening on the last step, moving between steps,
+//! scrolling, searching.
+
+use super::*;
+use crate::turn::ToolStatus;
+
+fn test_app() -> App {
+    App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    )
+}
+
+/// A run that printed `lines` lines, `line 1` to `line N`.
+pub(crate) fn run(command: &str, lines: usize) -> TurnBlock {
+    let output = (1..=lines)
+        .map(|at| format!("line {at}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    TurnBlock::ToolCall {
+        call_id: command.to_string(),
+        name: "bash".to_string(),
+        args: serde_json::json!({ "command": command }),
+        status: ToolStatus::Done,
+        result: Some(
+            serde_json::json!({ "code": "ok", "data": { "exit": 0, "output": output } })
+                .to_string(),
+        ),
+        elapsed_ms: Some(10),
+    }
+}
+
+/// An app whose conversation holds three steps: two printed, one waiting
+/// to print.
+fn three_steps() -> App {
+    let mut app = test_app();
+    app.push_transcript_cell(TurnBlock::UserBar {
+        text: "go".to_string(),
+    });
+    app.push_transcript_cell(run("first", 3));
+    app.push_transcript_cell(TurnBlock::Text {
+        text: "between".to_string(),
+    });
+    app.push_transcript_cell(run("second", 60));
+    app.conversation.pending_blocks.push(run("third", 2));
+    app
+}
+
+fn shown_command(app: &mut App) -> String {
+    let (content, _) = app.detail_content().unwrap();
+    detail::plain(&content.body)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[test]
+fn it_opens_on_the_last_step_and_only_when_there_is_one() {
+    let mut app = test_app();
+    assert!(!app.open_detail(), "no step yet");
+    assert!(app.detail.is_none());
+
+    let mut app = three_steps();
+    assert!(app.open_detail());
+    let (_, count) = app.detail_content().unwrap();
+    assert_eq!(count, 3);
+    assert_eq!(app.detail.as_ref().unwrap().step, 2);
+    assert_eq!(
+        shown_command(&mut app),
+        "$ third",
+        "not yet printed, still a step"
+    );
+}
+
+/// `←` `→` move between the steps, stopping at the ends, each from its top.
+#[test]
+fn left_and_right_move_between_steps() {
+    let mut app = three_steps();
+    app.open_detail();
+    app.step_detail(true);
+    assert_eq!(app.detail.as_ref().unwrap().step, 2, "the last stays last");
+    app.step_detail(false);
+    assert_eq!(shown_command(&mut app), "$ second");
+    app.scroll_detail(true);
+    assert_eq!(app.detail.as_ref().unwrap().scroll, 1);
+    app.step_detail(false);
+    assert_eq!(shown_command(&mut app), "$ first");
+    assert_eq!(app.detail.as_ref().unwrap().scroll, 0, "from the top");
+    app.step_detail(false);
+    assert_eq!(
+        app.detail.as_ref().unwrap().step,
+        0,
+        "the first stays first"
+    );
+}
+
+/// `↑` `↓` scroll a row at a time within the content, never past its end.
+#[test]
+fn up_and_down_scroll_within_the_content() {
+    let mut app = three_steps();
+    app.open_detail();
+    app.step_detail(false);
+    app.fit_detail(80, 24);
+    // `$ second`, a blank row, 60 lines: 62 rows, 19 on screen.
+    let last = 62 - 19;
+    for _ in 0..100 {
+        app.scroll_detail(true);
+    }
+    assert_eq!(app.detail.as_ref().unwrap().scroll, last);
+    app.scroll_detail(false);
+    assert_eq!(app.detail.as_ref().unwrap().scroll, last - 1);
+    // A taller screen shows more: the scroll follows.
+    app.fit_detail(80, 60);
+    assert_eq!(app.detail.as_ref().unwrap().scroll, 62 - 55);
+    for _ in 0..100 {
+        app.scroll_detail(false);
+    }
+    assert_eq!(app.detail.as_ref().unwrap().scroll, 0);
+}
+
+/// `/` opens the search; typing goes to the first occurrence at or below
+/// the top row, `enter` to the next (round to the first), `ctrl+u` clears.
+#[test]
+fn the_search_finds_and_steps_through_occurrences() {
+    let mut app = three_steps();
+    app.open_detail();
+    app.step_detail(false);
+    app.fit_detail(80, 24);
+    app.open_detail_search();
+    for ch in "LINE 5".chars() {
+        app.type_detail_search(Some(ch));
+    }
+    // `line 5`, `line 50` … `line 59`: 11 occurrences; the first on row 6.
+    let view = app.detail.as_ref().unwrap();
+    assert_eq!(view.search.as_ref().unwrap().current, 0);
+    assert_eq!(view.scroll, 6);
+    app.next_detail_match();
+    let view = app.detail.as_ref().unwrap();
+    assert_eq!(view.search.as_ref().unwrap().current, 1);
+    assert_eq!(
+        view.scroll, 43,
+        "`line 50` is on row 51: on screen, as far down as the content goes"
+    );
+    for _ in 0..10 {
+        app.next_detail_match();
+    }
+    let view = app.detail.as_ref().unwrap();
+    assert_eq!(
+        view.search.as_ref().unwrap().current,
+        0,
+        "round to the first"
+    );
+    assert_eq!(view.scroll, 6);
+
+    // Typing from further down finds the next occurrence below the top.
+    app.detail.as_mut().unwrap().scroll = 20;
+    app.type_detail_search(None);
+    app.type_detail_search(Some('5'));
+    assert_eq!(
+        app.detail
+            .as_ref()
+            .unwrap()
+            .search
+            .as_ref()
+            .unwrap()
+            .current,
+        1
+    );
+
+    app.clear_detail_search();
+    let search = app.detail.as_ref().unwrap().search.clone().unwrap();
+    assert_eq!(search, Search::default());
+    for ch in "zzz".chars() {
+        app.type_detail_search(Some(ch));
+    }
+    let (content, _) = app.detail_content().unwrap();
+    assert!(app
+        .detail
+        .as_ref()
+        .unwrap()
+        .occurrences(&content.body)
+        .is_empty());
+}
+
+/// The copy is the shown step's content.
+#[test]
+fn the_copy_is_the_shown_step() {
+    let mut app = three_steps();
+    app.open_detail();
+    assert_eq!(app.detail_text().unwrap(), "$ third\n\nline 1\nline 2");
+}
+
+/// A view whose steps went (the conversation was cleared) closes.
+#[test]
+fn a_cleared_conversation_closes_the_view() {
+    let mut app = three_steps();
+    app.open_detail();
+    app.clear_conversation_view();
+    assert!(app.detail.is_none());
+
+    let mut app = three_steps();
+    app.open_detail();
+    app.conversation.transcript_cells.clear();
+    app.conversation.pending_blocks.clear();
+    assert!(app.detail_content().is_none());
+    assert!(app.detail.is_none());
+}
+
+/// A step that settles while the view is open joins the count; the view
+/// stays on its step.
+#[test]
+fn a_step_that_settles_meanwhile_joins_the_count() {
+    let mut app = three_steps();
+    app.open_detail();
+    app.conversation.pending_blocks.push(run("fourth", 1));
+    let (_, count) = app.detail_content().unwrap();
+    assert_eq!(count, 4);
+    assert_eq!(shown_command(&mut app), "$ third");
+    app.step_detail(true);
+    assert_eq!(shown_command(&mut app), "$ fourth");
+}

@@ -9,6 +9,7 @@ use ratatui::text::Line;
 use serde_json::json;
 use serde_json::Value;
 
+pub(crate) mod detail;
 pub(crate) mod diff_render;
 pub(crate) mod render;
 pub(crate) mod step;
@@ -52,18 +53,13 @@ pub(crate) enum TurnBlock {
     /// Model reasoning. During streaming `text` holds the live partial
     /// trailing buffer (same shape as Text); once settled (Thinking →
     /// Text transition, or Done), the full reasoning is retained here
-    /// behind a compact `◇ Thought for Xs` row in scrollback
-    /// and the user can expand it via the per-block toggle.
+    /// behind a compact `◇ Thought for Xs  ▸` row in scrollback, and the
+    /// detail view (`ctrl+o`, §9.15) shows it.
     Thinking {
         text: String,
         /// Wall-clock the model spent in this Thinking block. Stamped
         /// when the block settles. `None` while still streaming.
         elapsed_ms: Option<u64>,
-        /// View state: `false` shows the compact header row, `true`
-        /// shows header + full text body. Blocks default to collapsed and
-        /// are flipped per-block by the `Ctrl+R` toggle. Not persisted across
-        /// sessions (there is no global compact/expanded preference).
-        expanded: bool,
     },
     /// Streaming model reply text. Same semantics as Thinking: `text` is
     /// only the partial trailing line during streaming; complete lines
@@ -72,15 +68,14 @@ pub(crate) enum TurnBlock {
     /// An answer a capability's `before_finish` sent back for another pass.
     /// Its streamed `Text` blocks collapse into this one when the rejection
     /// arrives, so the draft is not mistaken for the final answer. Renders as
-    /// a compact `↻ … rejected this draft` row; `expanded` (toggled with
-    /// `Ctrl+R`, like `Thinking`) adds the draft text.
+    /// a compact `↻ Draft rejected by …  ▸` row; the detail view (`ctrl+o`)
+    /// shows the whole reason and the draft.
     RejectedDraft {
         text: String,
         capability: String,
         /// The capability's feedback to the model; may run to several
         /// lines, and the row shows the first.
         reason: String,
-        expanded: bool,
     },
     /// Tool invocation. Single-line render; goes to scrollback as one
     /// unit when `ToolEnd` fires.
@@ -185,8 +180,8 @@ pub(crate) fn local_tool_block(
 /// every cell on each settled width change; without a cache each pass re-runs
 /// pulldown-cmark + highlighting (Text) or serde + `similar` + highlighting (diffs) per
 /// cell. Caching the rendered lines keyed by width lets a reflow at an unchanged
-/// width — a height-grow, or a `Ctrl+R` thinking-toggle that only mutated one
-/// cell — reuse the work. Holds at most ONE generation (overwritten when the
+/// width — a height-grow — reuse the work. A cell's block is never mutated
+/// once printed. Holds at most ONE generation (overwritten when the
 /// width changes), so the cache stays O(transcript), not O(transcript × widths).
 #[derive(Debug, Clone)]
 pub(crate) struct TranscriptCell {
@@ -217,11 +212,5 @@ impl TranscriptCell {
             Some((_, lines)) => lines,
             None => &[],
         }
-    }
-
-    /// Drop the memoized render — call after mutating `block` in place so the
-    /// next reflow re-renders it (e.g. a thinking block's expand/collapse flip).
-    pub(crate) fn invalidate(&mut self) {
-        self.cache = None;
     }
 }

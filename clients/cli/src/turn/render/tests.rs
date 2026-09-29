@@ -1,4 +1,5 @@
 use super::*;
+use ratatui::style::Modifier;
 
 /// The tool row's meta, the thought header and the turn footer all read a
 /// time through the one duration formatter.
@@ -24,13 +25,10 @@ fn tool_elapsed_formats_ms_seconds_and_minutes() {
     ] {
         assert_eq!(meta(ms), shown, "{ms}ms");
     }
-    let thought = |ms| line_text(&thinking_header_line(Some(ms), false));
+    let thought = |ms| line_text(&thinking_row(Some(ms), false));
     assert_eq!(thought(3_200), "  ◇ Thought for 3.2s  ▸");
     assert_eq!(thought(65_000), "  ◇ Thought for 1m 05s  ▸");
-    assert_eq!(
-        line_text(&thinking_header_line(None, true)),
-        "  ◇ Thought  ▾"
-    );
+    assert_eq!(line_text(&thinking_row(None, true)), "  ◇ Thought  ▾");
 }
 
 #[test]
@@ -515,12 +513,11 @@ fn finalized_turn_blocks_share_left_gutter() {
         TurnBlock::Thinking {
             text: "reasoning".into(),
             elapsed_ms: Some(1_000),
-            expanded: false,
         },
         TurnBlock::Text {
             text: "assistant reply".into(),
         },
-        rejected_draft(true),
+        rejected_draft(),
         TurnBlock::ToolCall {
             call_id: "call-1".into(),
             name: "read".into(),
@@ -595,7 +592,6 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         TurnBlock::Thinking {
             text: hostile.to_string(),
             elapsed_ms: Some(10),
-            expanded: true,
         },
         TurnBlock::Text {
             text: hostile.to_string(),
@@ -604,7 +600,6 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
             text: hostile.to_string(),
             capability: hostile.to_string(),
             reason: hostile.to_string(),
-            expanded: true,
         },
         tool,
         TurnBlock::Steps {
@@ -629,9 +624,14 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         },
     ];
     for block in &blocks {
+        // The detail view's row and content too (§9.15): the reasoning and
+        // the draft reach the screen only there.
+        let detail = [crate::turn::detail::row(block, 80)];
         for line in block_to_lines(block, 80)
             .iter()
             .chain(active_block_to_lines(block, 80).iter())
+            .chain(detail.iter())
+            .chain(crate::turn::detail::body(block, 80).iter())
         {
             let text = line_text(line);
             assert!(
@@ -733,18 +733,17 @@ fn a_failed_turn_is_a_problem_state_with_its_keys() {
     );
 }
 
-fn rejected_draft(expanded: bool) -> TurnBlock {
+fn rejected_draft() -> TurnBlock {
     TurnBlock::RejectedDraft {
         text: "There are 12.\n\nAll in src.".to_string(),
         capability: "grounding".to_string(),
         reason: "\nthe count 12 is not supported\nquote the search".to_string(),
-        expanded,
     }
 }
 
 #[test]
 fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
-    let lines = block_to_lines(&rejected_draft(false), 80);
+    let lines = block_to_lines(&rejected_draft(), 80);
     assert_eq!(lines.len(), 1, "{lines:?}");
     let row = &lines[0];
     assert_eq!(
@@ -762,7 +761,7 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
         "§4: italic is for comments and locked only"
     );
 
-    let narrow = block_to_lines(&rejected_draft(false), 30);
+    let narrow = block_to_lines(&rejected_draft(), 30);
     assert!(
         crate::ui_text::line_width(&narrow[0]) <= 30 - RIGHT_MARGIN as usize,
         "a long reason is cut to the row: {:?}",
@@ -771,11 +770,25 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
     assert!(line_text(&narrow[0]).contains('…'));
 }
 
+/// The draft opens in the detail view (§9.15), under its row with `▾`: the
+/// whole reason in `muted`, then the draft as it streamed.
 #[test]
-fn an_expanded_rejected_draft_shows_the_draft_dimmed() {
-    let lines = block_to_lines(&rejected_draft(true), 80);
-    let texts: Vec<String> = lines.iter().map(line_text).collect();
-    assert!(texts[0].ends_with('▾'), "{texts:?}");
-    assert_eq!(texts[1..], ["  There are 12.", "", "  All in src."]);
-    assert_eq!(lines[1].spans[0].style.fg, Some(theme().hint));
+fn the_detail_view_shows_a_rejected_draft_under_its_row() {
+    let draft = rejected_draft();
+    let row = line_text(&crate::turn::detail::row(&draft, 80));
+    assert!(row.ends_with('▾'), "{row:?}");
+    let body = crate::turn::detail::body(&draft, 80);
+    let texts: Vec<String> = body.iter().map(line_text).collect();
+    assert_eq!(
+        texts,
+        [
+            "  the count 12 is not supported",
+            "  quote the search",
+            "",
+            "  There are 12.",
+            "",
+            "  All in src."
+        ]
+    );
+    assert_eq!(body[0].spans[1].style.fg, Some(theme().muted));
 }
