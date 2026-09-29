@@ -308,12 +308,21 @@ pub(crate) fn requires_idle(app: &App, verb: &str) -> bool {
 /// Nothing while `esc` has closed the list at this text, or a sheet is
 /// open over the input.
 pub(crate) fn cmd_matches(app: &App) -> Vec<Cmd> {
+    cmd_focus(app).0
+}
+
+/// [`cmd_matches`], and the index of the focused one: the input's
+/// `palette_idx` counts the moves from where the focus starts, on the
+/// command the word names exactly, else the best match
+/// ([`crate::panels::palette::matching_focused`]).
+pub(crate) fn cmd_focus(app: &App) -> (Vec<Cmd>, usize) {
     let Some(query) = command_query(app) else {
-        return vec![];
+        return (vec![], 0);
     };
     let commands = palette(app);
     let entries = crate::panels::palette::command_entries(&commands, true);
-    crate::panels::palette::matching(&entries, query)
+    let (rows, first) = crate::panels::palette::matching_focused(&entries, query);
+    let matches: Vec<Cmd> = rows
         .iter()
         .filter_map(|row| {
             commands
@@ -321,7 +330,9 @@ pub(crate) fn cmd_matches(app: &App) -> Vec<Cmd> {
                 .find(|command| row.id.strip_prefix('/') == Some(command.name.as_str()))
         })
         .cloned()
-        .collect()
+        .collect();
+    let focus = crate::panels::palette::moved_focus(first, app.composer.palette_idx, matches.len());
+    (matches, focus)
 }
 
 /// The word the `/` palette matches: what follows the slash, while the

@@ -68,6 +68,7 @@ pub(crate) struct ComposerState {
     pub(crate) next_attachment_id: usize,
     pub(crate) input_history: Vec<String>,
     pub(crate) history_idx: i32,
+    /// The `/` palette's focus: rows moved from where it starts (`cmd_focus`).
     pub(crate) palette_idx: i32,
     pub(crate) file_index: Option<Vec<file_picker::FileEntry>>,
     pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<Vec<file_picker::FileEntry>>>,

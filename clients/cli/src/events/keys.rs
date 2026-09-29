@@ -9,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
-use crate::slash::cmd_matches;
+use crate::slash::{cmd_focus, cmd_matches};
 
 #[derive(Debug)]
 pub(crate) enum KeyAction {
@@ -372,13 +372,18 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         Action::CycleMode => return KeyAction::CyclePermissions,
         Action::ClearInput => app.clear_input(),
         Action::Move => {
-            let last = cmd_matches(app).len().saturating_sub(1) as i32;
-            let step = if up { -1 } else { 1 };
-            app.composer.palette_idx = (app.composer.palette_idx + step).clamp(0, last);
+            // `palette_idx` counts moves from where the focus starts.
+            let (matches, focus) = cmd_focus(app);
+            let target = if up {
+                focus.saturating_sub(1)
+            } else {
+                (focus + 1).min(matches.len().saturating_sub(1))
+            };
+            app.composer.palette_idx += target as i32 - focus as i32;
         }
         Action::Complete => {
-            let matches = cmd_matches(app);
-            if let Some(command) = matches.get(app.composer.palette_idx as usize) {
+            let (matches, focus) = cmd_focus(app);
+            if let Some(command) = matches.get(focus) {
                 app.composer.input_buf = format!("/{} ", command.name);
                 app.composer.cursor_pos = app.composer.input_buf.chars().count();
                 app.composer.palette_idx = 0;
@@ -391,8 +396,8 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
 }
 
 fn run_command(app: &mut App) -> KeyAction {
-    let matches = cmd_matches(app);
-    let Some(command) = matches.get(app.composer.palette_idx as usize) else {
+    let (matches, focus) = cmd_focus(app);
+    let Some(command) = matches.get(focus) else {
         return KeyAction::None;
     };
     let text = format!("/{}", command.name);

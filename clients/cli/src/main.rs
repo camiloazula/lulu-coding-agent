@@ -317,11 +317,9 @@ async fn main() -> Result<std::process::ExitCode> {
     let session_memory = bundle
         .session_memory()
         .unwrap_or_else(|| memory_capability.handle());
-    // The welcome block's languages: a walk of the workspace, started now
-    // so it runs while the agent starts ([`welcome_languages`]).
-    let languages = bundle
-        .code_intelligence()
-        .map(|code| tokio::task::spawn_blocking(move || code.languages()));
+    // The welcome block's languages come from a workspace walk that only the
+    // TUI starts ([`spawn_languages_walk`]).
+    let code_intelligence = bundle.code_intelligence();
 
     let (op_tx, mut event_rx, agent_task) = Agent::new(bundle).start();
     // The agent holds no session; ops name it. Resuming one runs the
@@ -423,6 +421,11 @@ async fn main() -> Result<std::process::ExitCode> {
             }
         };
     }
+
+    // TUI mode from here: the welcome's languages walk runs while the
+    // command catalog loads.
+    let languages =
+        code_intelligence.and_then(|code| spawn_languages_walk(move || code.languages()));
 
     // Seed the TUI from the agent's authoritative command catalog. Subsequent
     // config/capability rebuilds publish `SlashCommandsUpdated`, so this list
@@ -527,9 +530,29 @@ async fn main() -> Result<std::process::ExitCode> {
 /// walk (a very large workspace) leaves them out.
 const WELCOME_LANGUAGES_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// Runs the welcome's languages `walk` on a detached OS thread and hands back
+/// its result's receiver, or none when the thread cannot start. Like
+/// [`spawn_startup_build`], it stays off Tokio's blocking pool: the runtime
+/// waits for running `spawn_blocking` closures when it drops, so a walk of a
+/// very large tree would hold the process open after quit.
+fn spawn_languages_walk(
+    walk: impl FnOnce() -> Vec<String> + Send + 'static,
+) -> Option<tokio::sync::oneshot::Receiver<Vec<String>>> {
+    let (found_tx, found_rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("lulu-welcome-languages".to_string())
+        .spawn(move || {
+            let _ = found_tx.send(walk());
+        })
+        .ok()?;
+    Some(found_rx)
+}
+
 /// The languages `walk` found, or none when it is missing, failed, or takes
 /// longer than [`WELCOME_LANGUAGES_WAIT`].
-async fn welcome_languages(walk: Option<tokio::task::JoinHandle<Vec<String>>>) -> Vec<String> {
+async fn welcome_languages(
+    walk: Option<tokio::sync::oneshot::Receiver<Vec<String>>>,
+) -> Vec<String> {
     let Some(walk) = walk else {
         return Vec::new();
     };
@@ -933,16 +956,40 @@ mod cli_tests {
     /// walk, after a failed one, or past the wait.
     #[tokio::test(start_paused = true)]
     async fn the_welcome_waits_for_its_languages_only_so_long() {
-        let found = tokio::spawn(async { vec!["rust".to_string()] });
+        let (found_tx, found) = tokio::sync::oneshot::channel();
+        found_tx.send(vec!["rust".to_string()]).unwrap();
         assert_eq!(welcome_languages(Some(found)).await, ["rust"]);
         assert!(welcome_languages(None).await.is_empty());
-        let failed = tokio::spawn(async { panic!("the walk failed") });
+        let (failed_tx, failed) = tokio::sync::oneshot::channel::<Vec<String>>();
+        drop(failed_tx);
         assert!(welcome_languages(Some(failed)).await.is_empty());
-        let slow = tokio::spawn(async {
-            tokio::time::sleep(WELCOME_LANGUAGES_WAIT * 2).await;
-            vec!["rust".to_string()]
-        });
+        let (_slow_tx, slow) = tokio::sync::oneshot::channel::<Vec<String>>();
         assert!(welcome_languages(Some(slow)).await.is_empty());
+    }
+
+    /// A walk still running at quit never holds the runtime (and so the
+    /// process) open, and its result still arrives when it ends.
+    #[test]
+    fn the_languages_walk_never_holds_the_runtime_open() {
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let walk = runtime
+            .block_on(async {
+                spawn_languages_walk(move || {
+                    let _ = release_rx.recv();
+                    vec!["rust".to_string()]
+                })
+            })
+            .expect("the walk thread starts");
+        let (dropped_tx, dropped_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(runtime);
+            let _ = dropped_tx.send(());
+        });
+        let dropped = dropped_rx.recv_timeout(std::time::Duration::from_secs(10));
+        release_tx.send(()).unwrap();
+        assert!(dropped.is_ok(), "the runtime waited for the walk");
+        assert_eq!(walk.blocking_recv().unwrap(), ["rust"]);
     }
 
     #[tokio::test]

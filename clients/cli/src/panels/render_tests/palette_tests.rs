@@ -74,6 +74,37 @@ fn the_slash_palette_lists_the_commands_the_word_matches() {
     }
 }
 
+/// A very long command or skill name never takes its description's place:
+/// at 50 columns its label is cut with `…` to the label column, the row
+/// stays inside the box, and the description still starts on it.
+#[test]
+fn long_names_are_capped_to_preserve_description_space() {
+    let mut app = status_app();
+    let name = "a-project-command-with-an-extremely-long-name";
+    assert_eq!(name.len(), 45);
+    app.settings
+        .slash_commands
+        .push(agent::SlashCommandSpec::new(name, "Describes it"));
+    set_input(&mut app, "/a-project");
+    let buffer = live_area_buffer(&mut app, 50);
+    let list = under_input(&buffer);
+    let row = list
+        .iter()
+        .find(|row| row.contains("/a-project"))
+        .unwrap_or_else(|| panic!("no long name: {list:#?}"));
+    assert!(row.starts_with('│') && row.ends_with('│'), "{row}");
+    assert_eq!(crate::ui_text::display_width(row), 50, "{row}");
+    let inner = inside(row);
+    assert!(!inner.contains(name), "the name is cut: {inner}");
+    let cut = inner.find('…').unwrap_or_else(|| panic!("no `…`: {inner}"));
+    let label = inner[..cut].trim_start_matches([' ', '›']);
+    assert_eq!(label.chars().count() + 1, crate::panels::sheet::MAX_LABEL);
+    assert!(
+        inner[cut..].contains("Desc"),
+        "the description starts on the row: {inner}"
+    );
+}
+
 /// `ctrl+k`: the same untitled box with its own filter row, every group,
 /// and the input unfocused above it. Typing narrows it; a setting is found
 /// by its value and listed as `Tab › Row` with it.

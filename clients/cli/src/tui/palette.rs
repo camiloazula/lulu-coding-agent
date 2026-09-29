@@ -2,22 +2,21 @@
 //! commands and skills the word after it matches, drawn as the palette's
 //! sheet under the input. The input keeps the keyboard, so the sheet's hint
 //! row is the input's keymap (`↑↓ move · enter run · tab complete …`), and
-//! the focused row is the input's `palette_idx` into `cmd_matches`.
+//! the focused row is `cmd_focus`'s: `palette_idx` moves from an exact name.
 
 use ratatui::layout::Rect;
 
 use crate::app::App;
-use crate::panels::palette::{command_entries, matching};
+use crate::panels::palette::{command_entries, matching_focused, moved_focus};
 use crate::panels::sheet::{Scope, Sheet};
 use crate::slash::{command_query, palette};
 
 /// The palette as it shows now, or `None` while it is closed.
 fn commands_sheet(app: &App) -> Option<Sheet> {
     let query = command_query(app)?;
-    let rows = matching(&command_entries(&palette(app), true), query);
+    let (rows, first) = matching_focused(&command_entries(&palette(app), true), query);
     let focus = rows
-        .get(usize::try_from(app.composer.palette_idx).unwrap_or_default())
-        .or_else(|| rows.last())
+        .get(moved_focus(first, app.composer.palette_idx, rows.len()))
         .map(|row| row.id.clone())?;
     let mut sheet = Sheet::new("", Scope::ReadOnly, rows)
         .untitled()

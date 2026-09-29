@@ -765,6 +765,38 @@ fn the_palette_closes_the_command_list_under_it() {
     assert_eq!(cmd_matches(&app)[0].name, "mode");
 }
 
+/// A typed name runs itself (§9.13): with a skill `pr`, `/pr` + `enter`
+/// submits `/pr`, though `/profile` leads the list; `↑` moves from it to
+/// the command above, and typing brings the focus back to it.
+#[test]
+fn a_typed_name_runs_itself_over_a_command_listed_first() {
+    let mut app = test_app();
+    app.settings
+        .slash_commands
+        .push(agent::SlashCommandSpec::new("pr", "Open a pull request"));
+    type_text(&mut app, "/pr");
+    assert_eq!(cmd_matches(&app)[0].name, "profile");
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Submit(command) if command == "/pr"
+    ));
+
+    type_text(&mut app, "/p");
+    press(&mut app, KeyCode::Down);
+    type_text(&mut app, "r");
+    press(&mut app, KeyCode::Up);
+    let above = match press(&mut app, KeyCode::Enter) {
+        KeyAction::Submit(command) => command,
+        other => panic!("{other:?}"),
+    };
+    assert_ne!(above, "/pr");
+    assert!(crate::slash::is_builtin_verb(&above), "{above}");
+
+    type_text(&mut app, "/pr");
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.composer.input_buf, "/pr ");
+}
+
 /// Bindings whose every effect reaches outside the TUI (the logger swaps
 /// the process's log layer): shown and resolved, never pressed here.
 const NOT_PRESSED: &[(&str, Action)] = &[

@@ -500,18 +500,22 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   lists every provider's details and the model in use's settings instead
   (the mockup's `Model › Base URL`), which open their sub-screen
   (`ModelSheet::focus`). A command runs, `tab` completes it into the input
-  only while the input is empty, a session loads. `/` keeps the input's
-  keyboard, keymap and `palette_idx`: `tui/palette.rs` draws `cmd_matches`
-  (now the same match) as that sheet, Commands then Skills only (the row's
-  "filtered to commands": no Settings under `/mo` as the mockup has); its
-  hint row is the input's (with `shift+tab mode · ctrl+u clear`, PR 3) and
-  the input's own row goes (§7). Space never types into a filter. The file
-  picker is a `Files` sheet scoped `in ~/…` (`Scope::Folder`), a path's
-  folder in `muted`, the typed part bold, `folder` on the right; its title
-  row carries `esc close` like every sheet's. The welcome block
-  (`runtime/welcome.rs`) is gathered once and kept on the App for reflows:
-  version, workspace, branch (read from `.git`, worktrees too), three
-  languages (new `CodeIntelligence::languages`, waited on at most 500 ms),
+  only while the input is empty, a session loads. A name typed whole (or an
+  alias) takes the focus whatever its group (`matching_focused`), and a
+  command label wider than the label column is cut with `…`. `/` keeps the
+  input's keyboard and keymap; `palette_idx` counts moves from that first
+  focus, and `tui/palette.rs` draws `cmd_focus` (the same match) as that
+  sheet, Commands then Skills only (the row's "filtered to commands": no
+  Settings under `/mo` as the mockup has); its hint row is the input's
+  (with `shift+tab mode · ctrl+u clear`, PR 3) and the input's own row goes
+  (§7). Space never types into a filter. The file picker is a `Files` sheet
+  scoped `in ~/…` (`Scope::Folder`), a path's folder in `muted`, the typed
+  part bold, `folder` on the right; its title row carries `esc close` like
+  every sheet's. The welcome block (`runtime/welcome.rs`) is gathered once
+  and kept on the App for reflows: version, workspace, branch (read from
+  `.git`, worktrees too), three languages (new
+  `CodeIntelligence::languages`, walked on a detached thread in TUI mode
+  only, so quitting never waits for it, and waited on at most 500 ms),
   Model, Mode and its blurb, Effort, Guide (`guide_files` of
   workspace-context), three recent sessions (`format::ago`); facts use §8's
   ` · `, not the mockup's `  ·  `.

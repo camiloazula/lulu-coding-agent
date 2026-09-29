@@ -13,7 +13,7 @@ use std::sync::Arc;
 use agent::capabilities_core::SessionMeta;
 use agent::Config;
 
-use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
+use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner, MAX_LABEL};
 use super::{PanelAction, SettingsTab};
 use crate::config_writer::ConfigWriter;
 use crate::format::FACT_SEPARATOR;
@@ -57,12 +57,17 @@ impl Entry {
     /// when it does not.
     fn matched(&self, query: &str) -> Option<(u8, Row)> {
         if let Some(found) = fuzzy::fuzzy(&self.row.label, query) {
-            return Some((found.rank, self.row.clone().matched(found.hits)));
+            let (label, hits) = self.name_within(0, found.hits);
+            let mut row = self.row.clone();
+            row.label = label;
+            return Some((found.rank, row.matched(hits)));
         }
         // A command found by another name shows it: `/keys · /help`.
         for alias in &self.aliases {
             if let Some(found) = fuzzy::fuzzy(alias, query) {
-                let label = format!("{} · /{alias}", self.row.label);
+                let tail = format!(" · /{alias}");
+                let (name, _) = self.name_within(crate::ui_text::display_width(&tail), Vec::new());
+                let label = format!("{name}{tail}");
                 let offset = label.chars().count() - alias.chars().count();
                 let mut row = self.row.clone();
                 row.label = label;
@@ -70,7 +75,37 @@ impl Entry {
                 return Some((found.rank.max(fuzzy::INSIDE), row.matched(hits)));
             }
         }
-        fuzzy::within(&self.value, query).map(|_| (ASIDE, self.row.clone()))
+        let (label, _) = self.name_within(0, Vec::new());
+        let mut row = self.row.clone();
+        row.label = label;
+        fuzzy::within(&self.value, query).map(|_| (ASIDE, row))
+    }
+
+    /// A command's name with its bold `hits`, cut with `…` to leave `room`
+    /// cells of the sheet's label column ([`MAX_LABEL`]), so a long name
+    /// never takes its description's place; other labels stay whole.
+    fn name_within(&self, room: usize, hits: Vec<usize>) -> (String, Vec<usize>) {
+        let label = &self.row.label;
+        if !self.row.id.starts_with(COMMAND) {
+            return (label.clone(), hits);
+        }
+        let name = crate::ui_text::truncate_to_width(label, MAX_LABEL.saturating_sub(room).max(1));
+        if name == *label {
+            return (name, hits);
+        }
+        let kept = name.chars().count() - 1;
+        (name, hits.into_iter().filter(|at| *at < kept).collect())
+    }
+
+    /// Whether `query` is this entry's whole name or one of its aliases,
+    /// with or without the slash: what the user typed names it exactly.
+    fn named(&self, query: &str) -> bool {
+        let bare = |name: &str| name.trim().trim_start_matches('/').to_lowercase();
+        let query = bare(query);
+        !query.is_empty()
+            && std::iter::once(&self.row.label)
+                .chain(&self.aliases)
+                .any(|name| bare(name) == query)
     }
 }
 
@@ -185,7 +220,15 @@ pub(crate) fn turns(count: usize) -> String {
 /// The rows `query` keeps, group by group in the palette's order, the best
 /// matches first within each; the typed part of each label is bold.
 pub(crate) fn matching(entries: &[Entry], query: &str) -> Vec<Row> {
-    let mut found: Vec<(usize, u8, usize, Row)> = entries
+    matching_focused(entries, query).0
+}
+
+/// [`matching`]'s rows, and the index of the one the focus starts on: the
+/// first row `query` names exactly, whatever its group, so a typed name
+/// runs itself (`/pr` a skill, not `/profile` listed above it); else the
+/// first row.
+pub(crate) fn matching_focused(entries: &[Entry], query: &str) -> (Vec<Row>, usize) {
+    let mut found: Vec<(usize, bool, u8, usize, Row)> = entries
         .iter()
         .enumerate()
         .filter_map(|(at, entry)| {
@@ -195,11 +238,23 @@ pub(crate) fn matching(entries: &[Entry], query: &str) -> Vec<Row> {
                 .unwrap_or(GROUPS.len());
             entry
                 .matched(query)
-                .map(|(rank, row)| (group, rank, at, row))
+                .map(|(rank, row)| (group, !entry.named(query), rank, at, row))
         })
         .collect();
-    found.sort_by_key(|(group, rank, at, _)| (*group, *rank, *at));
-    found.into_iter().map(|(_, _, _, row)| row).collect()
+    found.sort_by_key(|(group, inexact, rank, at, _)| (*group, *inexact, *rank, *at));
+    let first = found
+        .iter()
+        .position(|(_, inexact, ..)| !inexact)
+        .unwrap_or_default();
+    (found.into_iter().map(|(.., row)| row).collect(), first)
+}
+
+/// The row a list of `len` focuses, `moves` rows away from `first` (the
+/// `/` palette's `palette_idx`), kept inside the list.
+pub(crate) fn moved_focus(first: usize, moves: i32, len: usize) -> usize {
+    let last = i64::try_from(len.saturating_sub(1)).unwrap_or(i64::MAX);
+    let at = i64::try_from(first).unwrap_or(i64::MAX) + i64::from(moves);
+    usize::try_from(at.clamp(0, last)).unwrap_or_default()
 }
 
 /// The `ctrl+k` palette: every group, narrowed by its own filter.
@@ -224,15 +279,15 @@ impl PaletteSheet {
         }
     }
 
-    /// Match the rows again when the filter changed: the best match gets
-    /// the focus.
+    /// Match the rows again when the filter changed: the exact name, else
+    /// the best match, gets the focus.
     fn narrow(&mut self) {
         let query = self.sheet.filter_text().to_string();
         if query == self.query {
             return;
         }
-        let rows = matching(&self.entries, &query);
-        let first = rows.first().map(|row| row.id.clone());
+        let (rows, first) = matching_focused(&self.entries, &query);
+        let first = rows.get(first).map(|row| row.id.clone());
         self.sheet.set_rows(rows);
         if let Some(id) = first {
             self.sheet.set_focus(&id);

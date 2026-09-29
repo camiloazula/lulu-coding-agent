@@ -30,7 +30,7 @@ const FILTER: &str = "filter  ";
 /// One typed character of a secret, in its field.
 const MASK: &str = "•";
 /// The widest the label column grows; a longer label overflows it.
-const MAX_LABEL: usize = 32;
+pub(crate) const MAX_LABEL: usize = 32;
 
 /// The parts of a sheet, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

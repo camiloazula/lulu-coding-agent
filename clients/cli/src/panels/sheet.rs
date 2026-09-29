@@ -21,6 +21,7 @@ use crate::keymap::{Action, Binding, Key, Keymap, Typing};
 use crate::panels::PanelAction;
 
 mod render;
+pub(crate) use render::MAX_LABEL;
 #[cfg(test)]
 mod tests;
 

@@ -218,6 +218,46 @@ fn typing_narrows_the_palette_and_enter_runs_the_best_match() {
     ));
 }
 
+/// A typed name takes the focus whatever its group: with a skill `pr`,
+/// `pr` focuses it though `/profile` is listed first, and `enter` runs
+/// it; an alias typed whole focuses its command.
+#[test]
+fn a_typed_name_takes_the_focus_over_a_command_listed_first() {
+    let mut listed = commands();
+    listed.push(command("profile", &[]));
+    listed.push(command("pr", &[]));
+    let mut palette = PaletteSheet::new(command_entries(&listed, true));
+    type_text(&mut palette, "pr");
+    assert_eq!(labels(palette.sheet().rows())[0], "/profile");
+    assert_eq!(focused(&palette), "/pr");
+    assert!(matches!(
+        press(&mut palette, KeyCode::Enter),
+        PanelAction::RunSlashCommand(command) if command == "/pr"
+    ));
+
+    let mut palette = PaletteSheet::new(command_entries(&listed, true));
+    type_text(&mut palette, "permissions");
+    assert_eq!(focused(&palette), "/mode · /permissions");
+}
+
+/// A name wider than the sheet's label column is cut with `…`, and its
+/// bold hits past the cut go with it; an alias stays whole after its cut
+/// name.
+#[test]
+fn a_long_name_is_cut_to_the_label_column() {
+    let long = "a-project-command-with-an-extremely-long-name";
+    let listed = vec![command(long, &["alias"])];
+    let rows = matching(&command_entries(&listed, true), "name");
+    assert_eq!(rows[0].label.chars().count(), MAX_LABEL);
+    assert!(rows[0].label.ends_with('…'));
+    assert!(rows[0].hits.is_empty(), "`name` is past the cut");
+    let rows = matching(&command_entries(&listed, true), "a-pro");
+    assert_eq!(rows[0].hits, [1, 2, 3, 4, 5]);
+    let rows = matching(&command_entries(&listed, true), "alias");
+    assert_eq!(rows[0].label.chars().count(), MAX_LABEL);
+    assert!(rows[0].label.ends_with("… · /alias"), "{}", rows[0].label);
+}
+
 /// `tab` is offered only where it completes: not over typed text.
 #[test]
 fn tab_completes_only_when_the_input_is_empty() {
