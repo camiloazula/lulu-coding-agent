@@ -28,6 +28,7 @@ const NEVER_A_RULE: &[&str] = &[
     "caffeinate",
     "chroot",
     "command",
+    "coproc",
     "csh",
     "dash",
     "doas",
@@ -52,6 +53,8 @@ const NEVER_A_RULE: &[&str] = &[
     "mksh",
     "nice",
     "nix-shell",
+    "nocorrect",
+    "noglob",
     "nohup",
     "npx",
     "nu",
@@ -73,6 +76,7 @@ const NEVER_A_RULE: &[&str] = &[
     "su",
     "sudo",
     "systemd-run",
+    "taskpolicy",
     "taskset",
     "tcsh",
     "time",
@@ -216,25 +220,33 @@ fn program(command: &str) -> Option<String> {
 }
 
 /// A bare program name (`cargo`, `g++`, `docker-compose`): no path, quote,
-/// glob, `~`, `=` or `.`, and not one in [`NEVER_A_RULE`].
+/// glob, `~`, `=` or `.`, and not one that is never a rule.
 fn is_program(word: &str) -> bool {
-    let bare = word.starts_with(|c: char| c.is_ascii_alphanumeric())
+    word.starts_with(|c: char| c.is_ascii_alphanumeric())
         && word
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+'));
-    let name = word.to_ascii_lowercase();
-    let name = name.trim_end_matches(|c: char| c.is_ascii_digit());
-    bare && !NEVER_A_RULE.contains(&name)
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+'))
+        && !never_a_rule(word)
 }
 
 /// A bare subcommand (`test`, `status`, `nextest`), matching
-/// `^[a-z][a-z0-9-]*$`, that runs no command given after it.
+/// `^[a-z][a-z0-9-]*$`, that runs no command given after it and is not
+/// itself a runner or interpreter, so a runner missing from
+/// [`NEVER_A_RULE`] still gets no rule for one (`valgrind node`).
 fn is_subcommand(word: &str) -> bool {
     word.starts_with(|c: char| c.is_ascii_lowercase())
         && word
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         && !RUNNER_SUBCOMMANDS.contains(&word)
+        && !never_a_rule(word)
+}
+
+/// Whether `word` is in [`NEVER_A_RULE`], matched lowercased and without
+/// trailing version digits (`Python3` is `python`).
+fn never_a_rule(word: &str) -> bool {
+    let name = word.to_ascii_lowercase();
+    NEVER_A_RULE.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit()))
 }
 
 /// A plain flag with no value: a long one (`--lib`), matching
@@ -298,6 +310,7 @@ mod tests {
             ("git rebase", "git rebase"),
             ("git grep", "git grep"),
             ("pip install -U", "pip install"),
+            ("valgrind cargo", "valgrind cargo"),
             ("ls -l -a", "ls"),
             ("ls -1", "ls"),
         ] {
@@ -318,6 +331,7 @@ mod tests {
             ("git rebase", "git rebase -xreboot"),
             ("git grep", "git grep -Osh -eTODO"),
             ("make", "make -fevil"),
+            ("valgrind cargo", "valgrind node --test"),
         ] {
             assert_ne!(bash(allowed), bash(other), "{allowed:?} vs {other:?}");
         }
@@ -434,6 +448,18 @@ mod tests {
             "gnice cargo",
             "gstdbuf --help",
             "gtime cargo",
+            "taskpolicy node --test",
+            "noglob node --test",
+            "coproc node --test",
+            "nocorrect sh -s",
+            "taskpolicy bash --login",
+            "noglob cargo",
+            // A runner or interpreter as the subcommand, whatever runs it.
+            "valgrind python3",
+            "valgrind node --test",
+            "valgrind sh -s",
+            "which python3",
+            "man bash",
             // Runner subcommands.
             "uv run pytest",
             "uv run -- rm x",

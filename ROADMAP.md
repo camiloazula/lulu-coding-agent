@@ -618,11 +618,13 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   blocklist of dangerous shapes failed five review rounds): words split on
   space and tab; the program a bare name (no path, quote, glob, `~`, `=` or
   `.`) that is neither a runner (shells, `env`, `sudo`, `xargs`, `find`,
-  `source`, `nohup`, `timeout`, `ssh`, `npx`, `arch`, `gxargs` …) nor an interpreter or
+  `source`, `nohup`, `timeout`, `ssh`, `npx`, `arch`, `gxargs`, `noglob`, `taskpolicy` …) nor an interpreter or
   evaluator (`python3`, `node`, `perl`, `sed`, `awk`, `jq` …; matched
   lowercased, version digits dropped); then, as the first word only, a
   bare subcommand (`[a-z][a-z0-9-]*`) that is not a runner's (`run`,
-  `exec`, `x`, `dlx`, `shell`, `develop`, `debug`, `compose` …); then plain
+  `exec`, `x`, `dlx`, `shell`, `develop`, `debug`, `compose` …) and is not
+  itself a runner or interpreter, so an unlisted runner still gets no rule
+  for one (`valgrind node`, `which python3`); then plain
   flags only (`--[A-Za-z0-9][A-Za-z0-9-]*`, or `-` and one or two
   characters: no value, so an attached one such as `-Osh` or `-fevil` means
   no rule; a one-character value, `-Ox`, still passes). The rule is
