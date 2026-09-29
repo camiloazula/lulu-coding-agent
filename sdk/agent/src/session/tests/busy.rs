@@ -118,7 +118,7 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
             .is_empty(),
         "turn boundary must drop unanswered approvals"
     );
-    agent.route_approval(first_id, true);
+    agent.route_approval(first_id, ApprovalAnswer::AllowOnce);
     assert!(
         matches!(
             first_task.await.expect("first approval task"),
@@ -141,7 +141,7 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
         "approval ids must be agent-lifetime monotonic"
     );
 
-    agent.route_approval(first_id, true);
+    agent.route_approval(first_id, ApprovalAnswer::AllowOnce);
     assert!(
         agent
             .approval_pending
@@ -150,7 +150,7 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
             .contains_key(&second_id),
         "late response for old id must not resolve the new approval"
     );
-    agent.route_approval(second_id, false);
+    agent.route_approval(second_id, ApprovalAnswer::Deny);
     assert!(
         matches!(
             second_task.await.expect("second approval task"),

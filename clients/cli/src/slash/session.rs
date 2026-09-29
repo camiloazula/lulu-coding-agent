@@ -131,7 +131,7 @@ pub(crate) async fn resume(
             if sub_arg.is_empty() {
                 error_msg(app, "Usage: /resume delete <id>");
             } else {
-                delete_session(app, op_tx, sub_arg).await;
+                ask_to_delete(app, sub_arg).await;
             }
         }
         // One word: a session's id.
@@ -143,6 +143,28 @@ pub(crate) async fn resume(
             format!("Unknown resume argument: {arg}. Use /resume [id] or /resume delete <id>."),
         ),
     }
+}
+
+/// `/resume delete <id>`: a destructive action always asks first (§9.11).
+/// The question card names the session and its title; `enter` deletes it
+/// (`delete_session`), `esc` keeps it.
+async fn ask_to_delete(app: &mut App, session_id: &str) {
+    let title = app
+        .settings
+        .capabilities
+        .memory
+        .list_sessions(usize::MAX)
+        .await
+        .into_iter()
+        .find(|session| session.id == session_id)
+        .and_then(|session| session.title)
+        .map(|title| title.trim().to_string())
+        .unwrap_or_default();
+    app.confirmation = Some(crate::app::Confirmation {
+        question: format!("Delete session {session_id}"),
+        detail: title,
+        action: crate::app::question::Confirmed::DeleteSession(session_id.to_string()),
+    });
 }
 
 /// Delete a saved session through the bundle's session memory — its

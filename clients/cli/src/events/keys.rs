@@ -6,6 +6,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
+use crate::app::question::Choice;
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
@@ -48,11 +49,14 @@ pub(crate) enum KeyAction {
     ToggleThinking,
     /// User answered the interactive approval prompt. Routed to the agent
     /// as `AgentOp::ApprovalResponse` so the paused tool call resumes
-    /// (allow) or is denied.
+    /// (allow) or is denied; a deny also stops the turn, so the user can
+    /// tell Lulu why (§9.11).
     RespondApproval {
         approval_id: u64,
-        allow: bool,
+        answer: agent::ApprovalAnswer,
     },
+    /// The user confirmed a destructive action (§9.11).
+    Confirm(crate::app::question::Confirmed),
 }
 
 /// What `esc` does now: the first step of the esc ladder (spec §6.2) that
@@ -66,8 +70,10 @@ pub(crate) enum Escape {
     FilePicker,
     /// Step 2: close the slash-command list.
     Commands,
-    /// Step 3: answer the open question with its safe choice.
+    /// Step 3: answer the open approval with its safe choice.
     Deny,
+    /// Step 3: answer the open confirmation with its safe choice.
+    Keep,
     /// Step 4: stop the running turn. The typed text stays.
     Stop,
     /// Step 5: nothing. `esc` never clears the input (`ctrl+u` does).
@@ -83,6 +89,8 @@ pub(crate) fn escape_step(app: &App) -> Escape {
         Escape::Commands
     } else if app.turn.approval_prompt.is_some() {
         Escape::Deny
+    } else if app.confirmation.is_some() {
+        Escape::Keep
     } else if app.turn.is_streaming {
         Escape::Stop
     } else {
@@ -94,20 +102,18 @@ fn commands_open(app: &App) -> bool {
     !cmd_matches(app).is_empty()
 }
 
-/// The keymap of the context that has the keyboard: a question first (it
-/// holds the turn), then an open sheet, the file picker, and the input.
+/// The keymap of the context that has the keyboard: a question first (an
+/// approval holds the turn, then a confirmation), then an open sheet, the
+/// file picker, and the input.
 pub(crate) fn keymap(app: &App) -> Keymap {
-    if app.turn.approval_prompt.is_some() {
-        let esc = match escape_step(app) {
-            Escape::Sheet => app
-                .panel
-                .keymap()
-                .resolve(KeyEvent::from(KeyCode::Esc))
-                .unwrap_or(Action::Close),
-            Escape::FilePicker | Escape::Commands => Action::Close,
-            Escape::Deny | Escape::Stop | Escape::Nothing => Action::Deny,
-        };
-        return Keymap::question(esc);
+    if let Some(prompt) = &app.turn.approval_prompt {
+        return Keymap::approval(
+            question_esc(app, Action::Deny),
+            prompt.session_rule.is_some(),
+        );
+    }
+    if app.confirmation.is_some() {
+        return Keymap::confirmation(question_esc(app, Action::Keep));
     }
     if app.panel.is_open() {
         return app.panel.keymap();
@@ -116,6 +122,21 @@ pub(crate) fn keymap(app: &App) -> Keymap {
         return Keymap::file_picker();
     }
     input_keymap(app)
+}
+
+/// What `esc` does with a question open: the ladder's step before the
+/// question when there is one (a sheet, the file picker or the command list
+/// closes first), else the question's safe choice.
+fn question_esc(app: &App, safe: Action) -> Action {
+    match escape_step(app) {
+        Escape::Sheet => app
+            .panel
+            .keymap()
+            .resolve(KeyEvent::from(KeyCode::Esc))
+            .unwrap_or(Action::Close),
+        Escape::FilePicker | Escape::Commands => Action::Close,
+        Escape::Deny | Escape::Keep | Escape::Stop | Escape::Nothing => safe,
+    }
 }
 
 /// The input's keymap in its current state: the `/` palette's keys while it
@@ -172,7 +193,6 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     };
     match action {
         Action::Quit => KeyAction::Quit,
-        Action::Allow | Action::Deny => answer_question(app, action == Action::Allow),
         Action::Interrupt => interrupt(app),
         Action::ClearScreen => {
             app.composer.input_buf.clear();
@@ -184,6 +204,7 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
         }
         Action::Reasoning => KeyAction::ToggleThinking,
         Action::Palette => KeyAction::OpenPalette,
+        _ if keymap.context() == Context::Question => answer(app, action, key),
         _ if keymap.context() == Context::Sheet => route_panel_key(app, key),
         _ if keymap.context() == Context::FilePicker => pick_file(app, action, key),
         _ => input_action(app, action, key),
@@ -198,17 +219,45 @@ fn escape(app: &mut App) -> KeyAction {
             app.close_lists();
             KeyAction::None
         }
-        Escape::Deny => answer_question(app, false),
+        Escape::Deny => answer_approval(app, Choice::Deny),
+        Escape::Keep => {
+            app.confirmation = None;
+            KeyAction::None
+        }
         Escape::Stop => KeyAction::Cancel,
         Escape::Nothing => KeyAction::None,
     }
 }
 
-fn answer_question(app: &mut App, allow: bool) -> KeyAction {
+/// A key the open question answers to: moving between an approval's
+/// choices, choosing one, or confirming.
+fn answer(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
+    if let Some(prompt) = app.turn.approval_prompt.as_mut() {
+        let choice = match action {
+            Action::Move => {
+                prompt.move_focus(Key::DOWN.matches(key));
+                return KeyAction::None;
+            }
+            Action::Answer => prompt.focused(),
+            other => match Choice::of(other) {
+                Some(choice) => choice,
+                None => return KeyAction::None,
+            },
+        };
+        return answer_approval(app, choice);
+    }
+    match (action, app.confirmation.take()) {
+        (Action::Delete, Some(confirmation)) => KeyAction::Confirm(confirmation.action),
+        _ => KeyAction::None,
+    }
+}
+
+/// Close the approval card with `choice` as its answer.
+fn answer_approval(app: &mut App, choice: Choice) -> KeyAction {
     match app.turn.approval_prompt.take() {
         Some(prompt) => KeyAction::RespondApproval {
             approval_id: prompt.approval_id,
-            allow,
+            answer: choice.answer(),
         },
         None => KeyAction::None,
     }

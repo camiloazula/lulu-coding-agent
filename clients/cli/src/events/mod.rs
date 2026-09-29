@@ -211,9 +211,9 @@ pub(crate) async fn run_loop(
                     // so the text is swallowed rather than leaking into the chat
                     // composer hidden behind the panel.
                     app.panel.paste(&s);
-                } else if app.turn.approval_prompt.is_none() {
-                    // Swallow pastes while an approval prompt is up — the prompt
-                    // owns the keyboard and stray text must not leak into input.
+                } else if app.turn.approval_prompt.is_none() && app.confirmation.is_none() {
+                    // Swallow pastes while a question is up — the card owns the
+                    // keyboard and stray text must not leak into input.
                     //
                     // A pure image-file drop becomes a structured attachment +
                     // an `[Image #N]` chip rather than a raw path; anything else

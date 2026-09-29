@@ -206,7 +206,8 @@ impl SkillsCapability {
             .approve("use_skill", &args, &ctx.tool_call_id)
             .await
         {
-            ApprovalDecision::Allow => {
+            // The grant lasts the session either way.
+            ApprovalDecision::Allow | ApprovalDecision::AllowForSession => {
                 session_grants(ctx)
                     .write()
                     .unwrap_or_else(PoisonError::into_inner)

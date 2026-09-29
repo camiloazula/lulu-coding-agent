@@ -184,17 +184,7 @@ fn render_diff_step(
     elapsed_ms: Option<u64>,
     width: usize,
 ) -> Vec<Line<'static>> {
-    let mut meta = vec![Span::styled(
-        format!("+{}", diff.added),
-        Style::default().fg(theme().ok),
-    )];
-    if diff.verb == step::Verb::Edit {
-        meta.push(Span::raw(" "));
-        meta.push(Span::styled(
-            format!("−{}", diff.removed),
-            Style::default().fg(theme().err),
-        ));
-    }
+    let mut meta = diff_counts(&diff);
     if let Some(ms) = elapsed_ms {
         meta.extend(hint_meta(&format!(
             "{}{}",
@@ -217,6 +207,22 @@ fn render_diff_step(
     )];
     out.extend(diff.rows);
     out
+}
+
+/// A diff's `+N −M` counts in `ok` and `err` (a new file has no `−`).
+pub(crate) fn diff_counts(diff: &crate::turn::diff_render::Diff) -> Vec<Span<'static>> {
+    let mut counts = vec![Span::styled(
+        format!("+{}", diff.added),
+        Style::default().fg(theme().ok),
+    )];
+    if diff.verb == step::Verb::Edit {
+        counts.push(Span::raw(" "));
+        counts.push(Span::styled(
+            format!("−{}", diff.removed),
+            Style::default().fg(theme().err),
+        ));
+    }
+    counts
 }
 
 /// A step's meta in `hint`; nothing for an empty one.

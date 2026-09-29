@@ -175,6 +175,62 @@ fn last_command_row(app: &App) -> (bool, String) {
     }
 }
 
+/// `/session delete <id>`: it asks first (§9.11), naming the session and
+/// its title, and deletes nothing until `enter` answers; then the run loop's
+/// work for the confirmed delete.
+async fn delete_after_confirming(
+    app: &mut App,
+    memory: &Arc<dyn agent::capabilities_core::SessionMemory>,
+    op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>,
+    id: &str,
+) {
+    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::slash::handle_slash(app, op_tx, &pending_tx, &format!("/session delete {id}")).await;
+    let asked = app.confirmation.clone().expect("a delete asks first");
+    assert_eq!(asked.question, format!("Delete session {id}"));
+    assert_eq!(asked.detail, "keep me");
+    assert!(
+        memory.load_transcript(id).await.is_ok(),
+        "nothing deleted yet"
+    );
+    let enter = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter);
+    match crate::events::keys::handle_key(app, enter) {
+        super::keys::KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(
+            confirmed,
+        )) => crate::slash::session::delete_session(app, op_tx, &confirmed).await,
+        other => panic!("enter confirms the delete, got {other:?}"),
+    }
+    assert!(app.confirmation.is_none());
+}
+
+/// `esc` keeps the session: the question closes and nothing is deleted.
+#[tokio::test]
+async fn a_session_delete_asks_and_esc_keeps_it() {
+    let home = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
+    let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
+        Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    let id = saved_session(&memory, workspace.path()).await;
+    let mut app = app_with_memory(memory.clone());
+    let (op_tx, _op_rx) = tokio::sync::mpsc::channel(4);
+    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::slash::handle_slash(
+        &mut app,
+        &op_tx,
+        &pending_tx,
+        &format!("/resume delete {id}"),
+    )
+    .await;
+    assert!(app.confirmation.is_some(), "a delete asks first");
+    let esc = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc);
+    assert!(matches!(
+        crate::events::keys::handle_key(&mut app, esc),
+        super::keys::KeyAction::None
+    ));
+    assert!(app.confirmation.is_none());
+    assert!(memory.load_transcript(&id).await.is_ok(), "kept");
+}
+
 #[tokio::test]
 async fn deleting_the_active_session_mid_turn_is_refused() {
     let home = tempfile::TempDir::new().unwrap();
@@ -187,14 +243,7 @@ async fn deleting_the_active_session_mid_turn_is_refused() {
     app.session_id = Some(id.clone());
     app.turn.is_streaming = true;
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
-    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::handle_slash(
-        &mut app,
-        &op_tx,
-        &pending_tx,
-        &format!("/session delete {id}"),
-    )
-    .await;
+    delete_after_confirming(&mut app, &memory, &op_tx, &id).await;
 
     // The turn in flight would save the conversation back under the id, so
     // the delete must not happen at all.
@@ -218,14 +267,7 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
     app.session_id = Some(id.clone());
     app.conversation.last_response = "old answer".to_string();
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
-    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
-    crate::slash::handle_slash(
-        &mut app,
-        &op_tx,
-        &pending_tx,
-        &format!("/session delete {id}"),
-    )
-    .await;
+    delete_after_confirming(&mut app, &memory, &op_tx, &id).await;
 
     assert!(memory.list_sessions(10).await.is_empty());
     // Exactly as `/clear`: the next message must not name the deleted id,

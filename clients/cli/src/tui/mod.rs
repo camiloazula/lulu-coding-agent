@@ -4,7 +4,7 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{Block, BorderType, Clear, Paragraph},
 };
@@ -17,6 +17,7 @@ pub(crate) mod active;
 pub(crate) mod file_picker_overlay;
 pub(crate) mod input;
 pub(crate) mod palette;
+pub(crate) mod question;
 pub(crate) mod status;
 
 use active::{active_lines, render_active};
@@ -78,10 +79,11 @@ pub(crate) enum Section {
     /// The live line: `⠋ Working  14s · 3.1k tokens · esc stop`.
     Working,
     /// One blank row between Working and the next lower rendered item. Omitted
-    /// when Approval already supplies its leading separator.
+    /// when Question already supplies its leading separator.
     WorkingTailSep,
-    /// Interactive approval prompt (blank · question · hint · blank).
-    Approval,
+    /// The question card (§9.11): an approval or a confirmation (blank ·
+    /// card · an approval's keys row · blank).
+    Question,
     /// Queued user messages parked while a turn is in flight.
     Queue,
     /// Deduplicated blank row between the last rendered turn item and the
@@ -235,29 +237,25 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     let working_sep: u16 = u16::from(
         app.turn.is_streaming && (active_rows > 0 || !app.conversation.last_pushed_was_blank),
     );
-    // Interactive approval prompt. 4 rows: blank, "Allow <tool>(…)?"
-    // label, the key-hint row, blank. Sits just above the input chrome
-    // while a tool call is paused awaiting the user's y/n.
-    let approval_h: u16 = if app.turn.approval_prompt.is_some() {
-        4
-    } else {
-        0
-    };
-    // Keep Working one row away from the input chrome (or queued message). An
-    // approval prompt already starts with a blank row, so reserving this row as
+    // The question card (§9.11), just above the input chrome while an
+    // approval or a confirmation waits: a blank row, the card, an approval's
+    // keys row, a blank row.
+    let question_h = question::height(app);
+    // Keep Working one row away from the input chrome (or queued message). A
+    // question already starts with a blank row, so reserving this row as
     // well would violate the same single-separator rule on that path.
-    let working_tail_sep: u16 = u16::from(app.turn.is_streaming && approval_h == 0);
+    let working_tail_sep: u16 = u16::from(app.turn.is_streaming && question_h == 0);
     // Queued user messages (parked while a turn is in flight). One row
     // per message, capped at `QUEUE_MAX_VISIBLE` + 1 overflow row.
     let queue_h = queue_height(app);
     // The input border is also a rendered boundary, so it follows the same
     // one-blank-row rule as turn items. WorkingTailSep already supplies the
-    // row on the normal streaming path, and Approval owns a trailing blank.
+    // row on the normal streaming path, and Question owns a trailing blank.
     // A queued message comes after both, so it needs its own lower margin.
     // When only scrollback sits above the input, reuse its trailing blank.
     let input_margin: u16 = u16::from(
         queue_h > 0
-            || (approval_h == 0
+            || (question_h == 0
                 && working_tail_sep == 0
                 && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
     );
@@ -281,7 +279,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     // contributes 0 rows. The input box's two borders are always present.
     //
     //   active_sep + active + working_sep + working + working_tail_sep
-    //   + approval + queue + input_margin + border + input + border + hints
+    //   + question + queue + input_margin + border + input + border + hints
     //   + palette + panel + filepicker + status
     let candidates = [
         (Section::ActiveSep, active_sep),
@@ -289,7 +287,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
         (Section::WorkingSep, working_sep),
         (Section::Working, working_h),
         (Section::WorkingTailSep, working_tail_sep),
-        (Section::Approval, approval_h),
+        (Section::Question, question_h),
         (Section::Queue, queue_h),
         (Section::InputMargin, input_margin),
         (Section::SepTop, 1),
@@ -371,7 +369,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // them as default cells, which is exactly the blank we want.
     let active_area = area_of(Section::Active).unwrap_or_default();
     let working_area = area_of(Section::Working);
-    let approval_area = area_of(Section::Approval);
+    let question_area = area_of(Section::Question);
     let queue_area = area_of(Section::Queue);
     let sep_top_area = area_of(Section::SepTop).unwrap_or_default();
     let input_area = area_of(Section::Input).unwrap_or_default();
@@ -415,41 +413,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         );
     }
 
-    // ── interactive approval prompt (above the input chrome) ──────────────────
-    // 4 rows: blank, "Allow <tool>(<args>)?" label, key-hint row, blank.
-    // Rendered only while a tool call is paused awaiting the user's answer.
-    if let Some(a) = approval_area {
-        if let Some(prompt) = &app.turn.approval_prompt {
-            let label_row = Rect::new(a.x, a.y + 1, a.width, 1);
-            let hint_row = Rect::new(a.x, a.y + 2, a.width, 1);
-            let summary = crate::turn::render::approval_summary(&prompt.tool_name, &prompt.args);
-            let question = if summary.is_empty() {
-                format!("Allow {}?", prompt.tool_name)
-            } else {
-                format!("Allow {}({})?", prompt.tool_name, summary)
-            };
-            let question = crate::ui_text::truncate_to_width(
-                &question,
-                label_row.width.saturating_sub(2) as usize,
-            );
-            frame.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(
-                        question,
-                        Style::default()
-                            .fg(theme().accent)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ])),
-                label_row,
-            );
-            // The question's keys, from its keymap (spec §6.1, §9.2).
-            let mut hints = crate::events::keys::keymap(app)
-                .hint_line(hint_row.width.saturating_sub(2) as usize);
-            hints.spans.insert(0, Span::raw("  "));
-            frame.render_widget(Paragraph::new(hints), hint_row);
-        }
+    // ── the question card (above the input chrome, §9.11) ───────────────────
+    if let Some(a) = question_area {
+        question::render(app, frame, a);
     }
 
     // ── queued user messages (dim stack above the input) ─────────────────────

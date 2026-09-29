@@ -25,7 +25,7 @@ struct PendingPermission {
 }
 
 impl std::future::Future for PendingPermission {
-    type Output = Result<bool>;
+    type Output = Result<ApprovalAnswer>;
 
     fn poll(
         self: std::pin::Pin<&mut Self>,

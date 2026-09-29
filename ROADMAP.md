@@ -599,7 +599,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   edit from the new file. `ui.diff_palette` was already read at start-up
   (PR 1); the counts stay `ok`/`err` in the colour-blind palette, as §9.7 says.
 
-- [ ] **PR 13. The question card, and session allow-rules.** (M) SPEC §9.11.
+- [x] **PR 13. The question card, and session allow-rules.** (M) SPEC §9.11.
   - The inline approval card: `Allow once`, `Allow <program> for this
     session`, `Deny, and tell Lulu why`.
   - Confirmations for every destructive action.
@@ -611,6 +611,35 @@ All paths are under `clients/cli/src/` unless they say otherwise.
     without asking, while `cargo build` still asks.
   - Tests in the TUI, ACP and the permission capability.
   - One-shot still denies every approval.
+
+  *As built:* `capabilities_core::SessionRule` is what an allow for the
+  session covers: any tool but `bash` whole (`edit`, an MCP tool), and a
+  `bash` command by its program and subcommand (`cargo test`; `ls` for `ls
+  -la`), only when it is one simple command (no pipe, list, redirection,
+  substitution or escape) whose program runs no other (`sudo`, `env`, `sh`
+  …); a compound command gets no session choice. The session layer names
+  the rule on `ApprovalRequest` (`session_rule`); `ApprovalResponse` carries
+  an `ApprovalAnswer` (`AllowOnce`, `AllowForSession`, `Deny`) instead of
+  `allow`, and `ApprovalDecision` gained `AllowForSession` (skills treats it
+  as its session grant). Permission checks the rules after a caller's
+  decision and read-only, before the ask and auto mode's classifier. ACP
+  adds an `allow_always` option `Allow <rule> for this session`; its other
+  options keep their labels. The card (`tui/question.rs`, from
+  `app/question.rs`): `warn` border in the content column, a title by verb
+  (`Run a command?`, `Edit a file?`, `Create a file?`, `Use <tool>?`) with
+  the mode's reason on the right, the preview (`$ command`, `in <dir>`; an
+  edit or write as §9.7's diff, read from the file once and folded after 6
+  rows so the card fits 80×24; else one summary line), the choices (focused
+  bold on `raised`, letter on the right), no half-row gaps. `↑↓ move · enter
+  choose · esc deny` sits under the card; the letters are `Keymap::choices`,
+  shown on their rows. `Deny, and tell Lulu why` (and `esc`, its safe
+  choice) denies and stops the turn, so the input is yours and your next
+  message resumes it: the only reading of the label without a new text
+  field. The mockup's `shift+tab switch to auto mode` is not bound (§6.1:
+  input only). Sheets' destructive actions already asked on the detail line
+  (PRs 6–8); `/resume delete <id>`, the one that did not ask, now opens the
+  states mockup's card (`⊘ Delete session 3fa2c1?`, its title in `muted`,
+  `enter delete · esc keep` inside). ACP's `/session delete` is unchanged.
 
 - [ ] **PR 14. Streaming assistant text.** (M) SPEC §9.8.
   - Assistant text streams into the live area as it arrives, and is

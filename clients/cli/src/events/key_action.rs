@@ -147,15 +147,34 @@ pub(crate) async fn dispatch_key_action(
                 app.conversation.reflow.schedule(None);
             }
         }
-        KeyAction::RespondApproval { approval_id, allow } => {
-            op_tx
-                .send(AgentOp::ApprovalResponse { approval_id, allow })
-                .await
-                .ok();
+        KeyAction::RespondApproval {
+            approval_id,
+            answer,
+        } => {
+            for op in approval_ops(approval_id, answer) {
+                op_tx.send(op).await.ok();
+            }
+        }
+        KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(session_id)) => {
+            crate::slash::session::delete_session(app, op_tx, &session_id).await;
         }
         KeyAction::None => {}
     }
     Ok(ControlFlow::Continue(()))
+}
+
+/// What an approval's answer sends the agent: the answer, and after a deny
+/// a stop (`Deny, and tell Lulu why`, §9.11): the input is the user's, and
+/// their next message resumes the turn.
+fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp> {
+    let mut ops = vec![AgentOp::ApprovalResponse {
+        approval_id,
+        answer,
+    }];
+    if answer == agent::ApprovalAnswer::Deny {
+        ops.push(AgentOp::Cancel);
+    }
+    ops
 }
 
 /// Carry out a panel-driven op. `route_panel_key` already handled the panel
@@ -331,6 +350,32 @@ mod tests {
     use super::*;
     use crate::panels::{ActivePanel, EffortSheet, PermissionsSheet};
     use capability_permission::PermissionConfigExt;
+
+    /// An allow is only the answer; `Deny, and tell Lulu why` also stops the
+    /// turn, so the input is the user's to say why.
+    #[test]
+    fn a_deny_stops_the_turn_and_an_allow_does_not() {
+        use agent::ApprovalAnswer::{AllowForSession, AllowOnce, Deny};
+        for answer in [AllowOnce, AllowForSession] {
+            let ops = approval_ops(4, answer);
+            assert_eq!(ops.len(), 1, "{answer:?}");
+            assert!(matches!(
+                ops[0],
+                AgentOp::ApprovalResponse { approval_id: 4, answer: sent } if sent == answer
+            ));
+        }
+        let ops = approval_ops(4, Deny);
+        assert!(matches!(
+            ops.as_slice(),
+            [
+                AgentOp::ApprovalResponse {
+                    approval_id: 4,
+                    answer: Deny
+                },
+                AgentOp::Cancel
+            ]
+        ));
+    }
 
     fn app() -> App {
         App::new(

@@ -223,15 +223,18 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             approval_id,
             tool_name,
             args,
+            session_rule,
             // `call_id` correlates the prompt with a specific tool call; the TUI
             // renders one prompt at a time and doesn't need it.
             ..
         } => {
-            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
+            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::new(
                 approval_id,
                 tool_name,
                 args,
-            });
+                session_rule,
+                &app.composer.fp_root,
+            ));
         }
     }
 }
@@ -265,6 +268,39 @@ mod tests {
             None,
             Vec::new(),
         )
+    }
+
+    /// An approval request opens the question card, which offers the
+    /// session choice exactly when the request names a rule, in its words.
+    #[tokio::test]
+    async fn an_approval_request_opens_the_card_with_the_offered_rule() {
+        use crate::app::question::Choice;
+        for (session_rule, choices) in [
+            (
+                Some("cargo test".to_string()),
+                vec![Choice::AllowOnce, Choice::AllowForSession, Choice::Deny],
+            ),
+            (None, vec![Choice::AllowOnce, Choice::Deny]),
+        ] {
+            let mut app = test_app();
+            app.start_stream();
+            handle_agent_event(
+                &mut app,
+                AgentEvent::ApprovalRequest {
+                    approval_id: 9,
+                    tool_name: "bash".to_string(),
+                    args: serde_json::json!({"command": "cargo test -p lulu"}),
+                    call_id: "c1".to_string(),
+                    session_rule: session_rule.clone(),
+                },
+            )
+            .await;
+            let prompt = app.turn.approval_prompt.as_ref().expect("the card");
+            assert_eq!(prompt.approval_id, 9);
+            assert_eq!(prompt.session_rule, session_rule);
+            assert_eq!(prompt.choices(), choices);
+            assert_eq!(prompt.title(), "Run a command?");
+        }
     }
 
     #[test]

@@ -39,6 +39,8 @@ pub(crate) struct PendingMsg {
     pub(crate) images: Vec<Part>,
 }
 
+pub(crate) mod question;
+pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
 pub(crate) mod state;
 
@@ -197,22 +199,13 @@ pub(crate) struct App {
     pub(crate) pending_reply: PendingReplyState,
     pub(crate) session_id: Option<String>,
     pub(crate) panel: ActivePanel,
+    /// A destructive action waiting on its confirmation (§9.11).
+    pub(crate) confirmation: Option<Confirmation>,
     /// The settings tab last shown: `/settings` opens on it.
     pub(crate) settings_tab: crate::panels::SettingsTab,
     /// The welcome block printed at start-up, printed again by a reflow.
     pub(crate) welcome: crate::runtime::welcome::Welcome,
     pub(crate) app_start: Instant,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct ApprovalPrompt {
-    pub(crate) approval_id: u64,
-    pub(crate) tool_name: String,
-    /// The tool call's raw arguments, forwarded verbatim from the agent. The
-    /// CLI owns turning these into a human summary (see
-    /// `turn::render::approval_summary`) — the agent does not know any
-    /// capability's argument schema.
-    pub(crate) args: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -376,6 +369,7 @@ impl App {
             },
             session_id,
             panel: ActivePanel::None,
+            confirmation: None,
             settings_tab: crate::panels::SettingsTab::default(),
             welcome: crate::runtime::welcome::Welcome::default(),
             app_start: Instant::now(),

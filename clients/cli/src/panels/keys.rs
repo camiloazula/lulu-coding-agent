@@ -70,10 +70,12 @@ fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
         })
         .collect();
     // `esc` answers a question with its safe choice, or first closes the
-    // sheet open over it (the esc ladder, §6.2).
+    // sheet open over it (the esc ladder, §6.2). An approval offers the
+    // session choice when a rule can cover the call.
     let questions: Vec<Keymap> = [Action::Deny, Action::Close]
         .into_iter()
-        .map(Keymap::question)
+        .flat_map(|esc| [false, true].map(|session| Keymap::approval(esc, session)))
+        .chain([Action::Keep, Action::Close].map(Keymap::confirmation))
         .collect();
     let sheet = Keymap::sheet(super::sheet::KEYS.to_vec());
     let picker = Keymap::file_picker();
@@ -88,7 +90,7 @@ fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
     let keys = |keymaps: &[Keymap]| -> Vec<Binding> {
         let mut keys: Vec<Binding> = keymaps
             .iter()
-            .flat_map(|keymap| keymap.bindings().to_vec())
+            .flat_map(|keymap| [keymap.bindings(), keymap.choices()].concat())
             .collect();
         keys.extend(
             keymaps

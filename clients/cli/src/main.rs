@@ -891,7 +891,7 @@ async fn run_one_shot_to(
                 let _ = op_tx
                     .send(AgentOp::ApprovalResponse {
                         approval_id,
-                        allow: false,
+                        answer: agent::ApprovalAnswer::Deny,
                     })
                     .await;
             }
@@ -1207,6 +1207,54 @@ mod cli_tests {
         assert!(error.to_string().contains("provider unavailable"));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    /// One-shot has nobody to ask: it denies every approval, even one that
+    /// offers an allow for the session, and the turn goes on to its answer.
+    #[tokio::test]
+    async fn one_shot_denies_every_approval() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::ApprovalRequest {
+                approval_id: 3,
+                tool_name: "bash".to_string(),
+                args: serde_json::json!({"command": "cargo test"}),
+                call_id: "c1".to_string(),
+                session_rule: Some("cargo test".to_string()),
+            },
+            AgentEvent::TextDelta {
+                data: "It was denied.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            "one-shot".to_string(),
+            "run the tests".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a denied call still ends the turn");
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(
+            op_rx.recv().await,
+            Some(AgentOp::ApprovalResponse {
+                approval_id: 3,
+                answer: agent::ApprovalAnswer::Deny,
+            })
+        ));
+        assert_eq!(String::from_utf8(out).unwrap(), "It was denied.\n");
     }
 
     /// `/retry` asks the agent to run the session's last question again; the
