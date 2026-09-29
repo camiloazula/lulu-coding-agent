@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::panels::sheet::SheetOwner;
-use crate::panels::{ActivePanel, KeysSheet, McpSheet, ProfileSheet};
+use crate::panels::{ActivePanel, KeysSheet, ProfileSheet, SettingsTab};
 
 /// The keys sheet with one command, focused on it.
 fn help_panel() -> ActivePanel {
@@ -73,7 +73,7 @@ fn pending_rebuild_blocks_panel_mutation_before_handler_runs() {
         None,
         vec![],
     );
-    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
+    app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
     app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
         .unwrap();
 
@@ -81,11 +81,52 @@ fn pending_rebuild_blocks_panel_mutation_before_handler_runs() {
 
     assert!(matches!(
         action,
-        KeyAction::CommandNotice { command: "profile", tone: CommandResultTone::Warning, text }
-            if text.contains("model change")
+        KeyAction::Notice { text, failed: false } if text.contains("model change")
     ));
     assert!(app.settings.config.profile.is_none());
-    assert!(matches!(app.panel, ActivePanel::Profile(_)));
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Profile));
+}
+
+#[test]
+fn pending_reply_blocks_changes_but_not_moving_about_the_sheet() {
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    // A save on the server list starts an MCP reload; the sheet stays nested.
+    crate::slash::info::mcp(&mut app);
+    handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    assert!(app.panel.edits_mcp());
+    app.panel.sheet_mut().unwrap().set_focus("reload");
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::McpReload)
+        .unwrap();
+
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+
+    assert!(matches!(
+        action,
+        KeyAction::Notice { text, failed: false } if text.contains("Still waiting for")
+    ));
+    assert!(app.panel.edits_mcp());
+
+    // `esc` goes back one level to the integrations page (§6.2), not out of
+    // the whole sheet.
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+
+    assert!(matches!(action, KeyAction::None));
+    assert!(app.panel.is_open(), "esc closes one level, not the sheet");
+    assert!(!app.panel.edits_mcp());
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Integrations));
+
+    // `→` still switches tab while the reply is pending.
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+
+    assert!(matches!(action, KeyAction::None));
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Logs));
+    assert!(app.pending_reply.pending.is_some());
 }
 
 #[test]
@@ -97,21 +138,38 @@ fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
         None,
         vec![],
     );
-    let mut sheet = McpSheet::new(
-        app.settings.capabilities.mcp.clone(),
-        &app.settings.global_config,
-    );
-    sheet.sheet_mut().set_focus("reload");
-    app.panel = ActivePanel::Mcp(sheet);
+    // `/mcp` opens the integrations page on its row; `enter` opens the
+    // server list, which a turn in flight then keeps read-only.
+    crate::slash::info::mcp(&mut app);
+    handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    assert!(app.panel.edits_mcp());
+    app.panel.sheet_mut().unwrap().set_focus("reload");
     app.start_stream();
 
     let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
 
     assert!(matches!(
         action,
-        KeyAction::CommandNotice { command: "mcp", tone: CommandResultTone::Warning, text }
-            if text.contains("current turn")
+        KeyAction::Notice { text, failed: false } if text.contains("current turn")
     ));
     assert!(app.pending_reply.pending.is_none());
-    assert!(matches!(app.panel, ActivePanel::Mcp(_)));
+    assert!(app.panel.edits_mcp());
+
+    // The guard blocks only what edits MCP state: `esc` still goes back one
+    // level to the integrations page (§6.2), not out of the whole sheet.
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+
+    assert!(matches!(action, KeyAction::None));
+    assert!(app.panel.is_open(), "esc closes one level, not the sheet");
+    assert!(!app.panel.edits_mcp());
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Integrations));
+
+    // Back on the server list, `→` still leaves it for the next tab.
+    handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    assert!(app.panel.edits_mcp());
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+
+    assert!(matches!(action, KeyAction::None));
+    assert!(!app.panel.edits_mcp());
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Logs));
 }

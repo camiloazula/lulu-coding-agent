@@ -346,19 +346,21 @@ fn arrows_switch_tabs_and_stop_at_the_ends() {
     assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
 }
 
-/// Tabs that are providers say so, and `ctrl+e` edits the provider from any
-/// row, or with no row at all (a provider that lists nothing).
+/// `ctrl+e` edits the details of what the sheet lists (a provider) from any
+/// row, or with no row at all; tabs over it still say `←→ section`.
 #[test]
-fn provider_tabs_and_ctrl_e() {
+fn ctrl_e_edits_the_details_from_any_row() {
     let mut sheet = every_kind()
-        .with_tabs(&["Anthropic", "OpenAI"], 0)
-        .tabs_are_providers()
+        .with_tabs(&["Model", "Permissions"], 0)
         .editing_provider();
     let keymap = sheet.keymap();
-    assert_eq!(keymap.binding(Action::Section), None);
     assert_eq!(
-        keymap.binding(Action::Provider).map(Binding::label),
+        keymap.binding(Action::Section).map(Binding::label),
         Some("←→".to_string())
+    );
+    assert_eq!(
+        keymap.binding(Action::EditProvider).map(Binding::label),
+        Some("ctrl+e".to_string())
     );
     assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::Tab(1));
     assert_eq!(ctrl(&mut sheet, 'e'), SheetEvent::Details);

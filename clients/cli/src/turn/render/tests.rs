@@ -69,13 +69,12 @@ fn status_glyphs_are_distinct_per_tool_state() {
     };
     assert_eq!(glyph(ToolStatus::Done, Some(40)), "✓ ");
     assert_eq!(glyph(ToolStatus::Running, None), "⠋ ");
-    assert_eq!(glyph(ToolStatus::Info, None), "i ");
-    assert_eq!(glyph(ToolStatus::Warning, None), "! ");
     assert_eq!(glyph(ToolStatus::Error, Some(12)), "✗ ");
 }
 
+/// Each state's glyph takes its own token (§5): only a finished step is `ok`.
 #[test]
-fn informational_and_warning_rows_do_not_use_the_success_color() {
+fn each_status_glyph_takes_its_token() {
     use crate::theme::theme;
 
     let args = serde_json::Value::Null;
@@ -85,10 +84,9 @@ fn informational_and_warning_rows_do_not_use_the_success_color() {
             .fg
     };
 
-    assert_eq!(icon_color(ToolStatus::Info), Some(theme().info));
-    assert_eq!(icon_color(ToolStatus::Warning), Some(theme().warn));
-    assert_ne!(icon_color(ToolStatus::Info), Some(theme().ok));
-    assert_ne!(icon_color(ToolStatus::Warning), Some(theme().ok));
+    assert_eq!(icon_color(ToolStatus::Done), Some(theme().ok));
+    assert_eq!(icon_color(ToolStatus::Running), Some(theme().accent));
+    assert_eq!(icon_color(ToolStatus::Error), Some(theme().err));
 }
 
 #[test]

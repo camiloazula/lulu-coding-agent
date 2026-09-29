@@ -192,7 +192,6 @@ pub(crate) enum Action {
     // ── sheets (today's panels) ──
     Scroll,
     Section,
-    Provider,
     EditProvider,
     Run,
     Load,
@@ -244,7 +243,6 @@ impl Action {
             Self::Deny => "deny",
             Self::Scroll => "scroll",
             Self::Section => "section",
-            Self::Provider => "provider",
             Self::EditProvider => "edit provider",
             Self::Load => "load",
             Self::Delete => "delete",

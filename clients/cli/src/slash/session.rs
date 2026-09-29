@@ -1,26 +1,21 @@
-//! `/session`, `/clear`, `/copy`.
+//! `/resume`, `/clear`, `/copy`, `/retry`.
 
 use agent::AgentOp;
 use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
-use crate::panels::{self, ActivePanel, CommandResultTone};
+use crate::panels::{self, ActivePanel};
 use crate::sanitize::sanitize_text;
 
-use super::{command_output, command_parts};
+use super::command_parts;
+use super::feedback::{error_msg, outcome, sys_msg};
 
 pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     let reset_sent = start_new_session(app, op_tx).await;
-    command_output(
+    outcome(
         app,
-        "clear",
-        None,
-        if reset_sent {
-            CommandResultTone::Success
-        } else {
-            CommandResultTone::Error
-        },
+        reset_sent,
         if reset_sent {
             "Conversation cleared."
         } else {
@@ -34,23 +29,14 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
 /// when there is nothing to retry), so the stream starts here, as it does
 /// for a message.
 pub(crate) async fn retry(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
-    command_output(
-        app,
-        "retry",
-        None,
-        CommandResultTone::Info,
-        "Running the last question again from scratch.",
-    );
+    sys_msg(app, "Running the last question again from scratch.");
     app.start_stream();
     // Nothing to retry before the first turn: no id is reserved for it.
     let session_id = app.conversation_id();
     if op_tx.send(AgentOp::Retry { session_id }).await.is_err() {
         app.finish_stream();
-        command_output(
+        error_msg(
             app,
-            "retry",
-            None,
-            CommandResultTone::Error,
             "Retry could not start a turn because the agent is unavailable.",
         );
     }
@@ -95,36 +81,24 @@ pub(crate) fn clipboard_text(app: &App) -> String {
 
 pub(crate) fn copy(app: &mut App) {
     if app.conversation.last_response.is_empty() {
-        command_output(
-            app,
-            "copy",
-            None,
-            CommandResultTone::Warning,
-            "Nothing to copy yet.",
-        );
+        sys_msg(app, "Nothing to copy yet.");
     } else {
         let text = clipboard_text(app);
         let chars = text.chars().count();
         match copy_to_clipboard(&text) {
-            Ok(()) => command_output(
+            Ok(()) => sys_msg(
                 app,
-                "copy",
-                None,
-                CommandResultTone::Success,
                 format!("Copied last response to clipboard ({chars} chars)."),
             ),
-            Err(e) => command_output(
-                app,
-                "copy",
-                None,
-                CommandResultTone::Error,
-                format!("Copy failed: {e}"),
-            ),
+            Err(e) => error_msg(app, format!("Copy failed: {e}")),
         }
     }
 }
 
-pub(crate) async fn session(
+/// `/resume` (§10; `/session` and `/sessions` are its aliases): the
+/// sessions sheet; `/resume <id>` loads that session. The old sub-commands
+/// (`list`, `load <id>`, `delete <id>`) still work.
+pub(crate) async fn resume(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
@@ -147,13 +121,7 @@ pub(crate) async fn session(
         }
         "load" => {
             if sub_arg.is_empty() {
-                command_output(
-                    app,
-                    "session",
-                    Some("load"),
-                    CommandResultTone::Error,
-                    "Usage: /session load <id>",
-                );
+                error_msg(app, "Usage: /resume <id>");
             } else {
                 pending_reply::start_session_load(app, op_tx, pending_tx, sub_arg.to_string())
                     .await;
@@ -161,23 +129,18 @@ pub(crate) async fn session(
         }
         "delete" => {
             if sub_arg.is_empty() {
-                command_output(
-                    app,
-                    "session",
-                    Some("delete"),
-                    CommandResultTone::Error,
-                    "Usage: /session delete <id>",
-                );
+                error_msg(app, "Usage: /resume delete <id>");
             } else {
                 delete_session(app, op_tx, sub_arg).await;
             }
         }
-        _ => command_output(
+        // One word: a session's id.
+        _ if sub_arg.is_empty() => {
+            pending_reply::start_session_load(app, op_tx, pending_tx, sub.to_string()).await;
+        }
+        _ => error_msg(
             app,
-            "session",
-            Some(sub),
-            CommandResultTone::Error,
-            format!("Unknown session sub-command: {sub}. Use list | load <id> | delete <id>."),
+            format!("Unknown resume argument: {arg}. Use /resume [id] or /resume delete <id>."),
         ),
     }
 }
@@ -194,11 +157,8 @@ pub(crate) async fn session(
 pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
     let active = app.session_id.as_deref() == Some(session_id);
     if active && app.session_in_use() {
-        command_output(
+        sys_msg(
             app,
-            "session",
-            Some(session_id),
-            CommandResultTone::Warning,
             format!("Session {session_id} is in use; finish or cancel the turn first."),
         );
         return;
@@ -216,42 +176,24 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
     }
     match result {
         Ok(true) if active => {
-            let (tone, message) = if start_new_session(app, op_tx).await {
+            let (ok, message) = if start_new_session(app, op_tx).await {
                 (
-                    CommandResultTone::Success,
+                    true,
                     format!("Session deleted: {session_id}. Started a new conversation."),
                 )
             } else {
                 (
-                    CommandResultTone::Error,
+                    false,
                     format!(
                         "Session deleted: {session_id}. The local view was cleared, but the agent is unavailable."
                     ),
                 )
             };
-            command_output(app, "session", Some(session_id), tone, message);
+            outcome(app, ok, message);
         }
-        Ok(true) => command_output(
-            app,
-            "session",
-            Some(session_id),
-            CommandResultTone::Success,
-            format!("Session deleted: {session_id}"),
-        ),
-        Ok(false) => command_output(
-            app,
-            "session",
-            Some(session_id),
-            CommandResultTone::Warning,
-            format!("Session not found: {session_id}"),
-        ),
-        Err(e) => command_output(
-            app,
-            "session",
-            Some(session_id),
-            CommandResultTone::Error,
-            format!("Delete failed: {e}"),
-        ),
+        Ok(true) => sys_msg(app, format!("Session deleted: {session_id}")),
+        Ok(false) => sys_msg(app, format!("Session not found: {session_id}")),
+        Err(e) => error_msg(app, format!("Delete failed: {e}")),
     }
 }
 

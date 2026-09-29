@@ -12,9 +12,8 @@ use crate::file_picker::FileEntry;
 use crate::keymap::test_keys::{press as key_event, universe};
 use crate::keymap::Binding;
 use crate::panels::{
-    BrowserSheet, CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, McpSheet,
-    ModelSheet, PermissionsSheet, ProfileSheet, SessionsSheet, SkillsSheet, StatusSheet,
-    TelemetrySheet,
+    CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, ModelSheet,
+    PermissionsSheet, ProfileSheet, SessionsSheet, SettingsTab, SkillsSheet, StatusSheet,
 };
 
 fn test_app() -> App {
@@ -101,14 +100,14 @@ fn snapshot(app: &App) -> String {
 fn esc_leaves_a_sub_screen_one_level_at_a_time() {
     let mut sheet = capabilities();
     crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:Web search");
-    let mut app = with_panel(ActivePanel::Capabilities(sheet), &[KeyCode::Enter]);
+    let mut app = with_panel(ActivePanel::settings(sheet), &[KeyCode::Enter]);
     app.composer.input_buf = "draft".to_string();
-    let title = |app: &App| match &app.panel {
-        ActivePanel::Capabilities(sheet) => {
-            let rows = crate::panels::sheet::SheetOwner::sheet(sheet).rows();
+    let title = |app: &App| match app.panel.sheet() {
+        Some(sheet) => {
+            let rows = sheet.rows();
             rows.first().map(|row| row.id.clone()).unwrap_or_default()
         }
-        _ => "closed".to_string(),
+        None => "closed".to_string(),
     };
     assert_eq!(title(&app), "slot", "the web-search sub-screen");
     // Down to a setting, and edit it.
@@ -133,7 +132,10 @@ fn esc_leaves_a_sub_screen_one_level_at_a_time() {
     );
     press(&mut app, KeyCode::Esc);
     assert_ne!(title(&app), "slot", "back to the list");
-    assert!(matches!(app.panel, ActivePanel::Capabilities(_)));
+    assert!(matches!(
+        app.panel.settings_tab(),
+        Some(SettingsTab::Capabilities)
+    ));
     press(&mut app, KeyCode::Esc);
     assert!(matches!(app.panel, ActivePanel::None));
     assert_eq!(app.composer.input_buf, "draft");
@@ -144,7 +146,7 @@ fn esc_leaves_a_sub_screen_one_level_at_a_time() {
 #[test]
 fn esc_walks_the_ladder_in_order() {
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
+    app.panel = telemetry();
     // Down to the endpoint row, and edit it.
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down);
@@ -158,7 +160,7 @@ fn esc_walks_the_ladder_in_order() {
     // 1. Cancel the field being edited: the sheet stays open.
     assert_eq!(escape_step(&app), Escape::Sheet);
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
-    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+    assert!(matches!(app.panel.settings_tab(), Some(SettingsTab::Logs)));
     assert_ne!(app.panel.keymap(), crate::panels::sheet::field_keymap());
 
     // 2. Close the sheet...
@@ -244,7 +246,7 @@ fn question_mark_opens_the_keys_only_on_an_empty_input() {
     let question_mark = KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT);
     assert!(matches!(
         handle_key(&mut app, question_mark),
-        KeyAction::Submit(command) if command == "/help"
+        KeyAction::Submit(command) if command == "/keys"
     ));
     assert_eq!(app.composer.input_buf, "");
 
@@ -274,7 +276,7 @@ fn shift_tab_cycles_the_mode_from_the_input_only() {
     assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
 
     let mut app = test_app();
-    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
+    app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
     assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
 }
 
@@ -300,10 +302,10 @@ fn ctrl_c_stops_a_turn_and_quits_only_from_an_idle_empty_input() {
 #[test]
 fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
+    app.panel = telemetry();
     app.start_stream();
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
-    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+    assert!(matches!(app.panel.settings_tab(), Some(SettingsTab::Logs)));
 
     // Editing a field: the edit stays too.
     press(&mut app, KeyCode::Down);
@@ -321,12 +323,12 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
 
     // A question over a sheet: the turn stops, the sheet stays.
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
+    app.panel = telemetry();
     app.start_stream();
     ask(&mut app);
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
     assert!(app.turn.approval_prompt.is_none());
-    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+    assert!(matches!(app.panel.settings_tab(), Some(SettingsTab::Logs)));
 
     // While a reply is awaited, the press only stops that wait
     // (`dispatch_key_action`): the turn goes on, so its question stays.
@@ -339,9 +341,9 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
 
     // Idle with an empty input, a sheet open: two presses quit, as anywhere.
     let mut app = test_app();
-    app.panel = ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default()));
+    app.panel = telemetry();
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
-    assert!(matches!(app.panel, ActivePanel::Telemetry(_)));
+    assert!(matches!(app.panel.settings_tab(), Some(SettingsTab::Logs)));
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
 }
 
@@ -403,7 +405,7 @@ fn model_app(keys: &[KeyEvent]) -> App {
     });
     app.settings.config = Arc::clone(&cfg);
     app.settings.global_config = cfg;
-    app.panel = ActivePanel::Model(ModelSheet::with_loaded_models(
+    app.panel = ActivePanel::settings(ModelSheet::with_loaded_models(
         &app.settings.config,
         &[
             (
@@ -422,18 +424,38 @@ fn model_app(keys: &[KeyEvent]) -> App {
 /// The MCP sheet after adding a stdio server (its form opens), then
 /// `keys`, then the focus on `focus` when given.
 fn mcp_app(keys: &[KeyCode], focus: Option<&str>) -> App {
-    let mut app = test_app();
-    let mut sheet = McpSheet::new(capability_mcp::register(), &app.settings.global_config);
-    crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("add-stdio");
-    app.panel = ActivePanel::Mcp(sheet);
+    let mut app = integration_app(crate::panels::integrations::MCP, &[]);
+    if let Some(sheet) = app.panel.sheet_mut() {
+        sheet.set_focus("add-stdio");
+    }
     press(&mut app, KeyCode::Enter);
     for code in keys {
         press(&mut app, *code);
     }
-    if let (ActivePanel::Mcp(sheet), Some(focus)) = (&mut app.panel, focus) {
-        crate::panels::sheet::SheetOwner::sheet_mut(sheet).set_focus(focus);
+    if let (Some(sheet), Some(focus)) = (app.panel.sheet_mut(), focus) {
+        sheet.set_focus(focus);
     }
     app
+}
+
+/// Settings › Integrations with integration `id` open (`/mcp`, `/browser`
+/// and `enter`), then `keys`.
+fn integration_app(id: &str, keys: &[KeyCode]) -> App {
+    let mut app = test_app();
+    crate::slash::info::open(&mut app, SettingsTab::Integrations, Some(id));
+    press(&mut app, KeyCode::Enter);
+    for code in keys {
+        press(&mut app, *code);
+    }
+    app
+}
+
+/// Settings › Logs, on the telemetry rows (`/telemetry`).
+fn telemetry() -> ActivePanel {
+    let mut logs = LogsSheet::new(&agent::Config::default());
+    crate::panels::sheet::SheetOwner::sheet_mut(&mut logs)
+        .set_focus(crate::panels::telemetry::ENABLED);
+    ActivePanel::settings(logs)
 }
 
 /// Every context the TUI has today, in the states that change its keys.
@@ -493,19 +515,17 @@ fn states() -> Vec<Setup> {
         }),
         ("sheet: permissions", || {
             with_panel(
-                ActivePanel::Permissions(PermissionsSheet::new(
-                    capability_permission::Mode::Default,
-                )),
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default)),
                 &[],
             )
         }),
         ("sheet: profile", || {
             let active = test_app().profile();
-            with_panel(ActivePanel::Profile(ProfileSheet::new(active)), &[])
+            with_panel(ActivePanel::settings(ProfileSheet::new(active)), &[])
         }),
         ("sheet: effort", || {
             let panel = EffortSheet::new(&["off", "low", "high"], "off");
-            with_panel(ActivePanel::Effort(panel), &[])
+            with_panel(ActivePanel::settings(panel), &[])
         }),
         ("sheet: sessions", || {
             let panel = SessionsSheet::new(vec![session("a"), session("b")]);
@@ -528,29 +548,25 @@ fn states() -> Vec<Setup> {
         }),
         ("sheet: logs", || {
             with_panel(
-                ActivePanel::Logs(LogsSheet::new(&agent::Config::default())),
+                ActivePanel::settings(LogsSheet::new(&agent::Config::default())),
                 &[],
             )
         }),
         ("sheet: logs, a level", || {
             with_panel(
-                ActivePanel::Logs(LogsSheet::new(&agent::Config::default())),
+                ActivePanel::settings(LogsSheet::new(&agent::Config::default())),
                 &[KeyCode::Down],
             )
         }),
         ("sheet: permissions, filtered to one", || {
             with_panel(
-                ActivePanel::Permissions(PermissionsSheet::new(
-                    capability_permission::Mode::Default,
-                )),
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default)),
                 &[KeyCode::Char('b'), KeyCode::Char('y')],
             )
         }),
         ("sheet: permissions, filtered to none", || {
             with_panel(
-                ActivePanel::Permissions(PermissionsSheet::new(
-                    capability_permission::Mode::Default,
-                )),
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default)),
                 &[KeyCode::Char('z')],
             )
         }),
@@ -580,15 +596,15 @@ fn states() -> Vec<Setup> {
         }),
         ("sheet: no capabilities", || {
             let panel = CapabilitiesSheet::new(&agent::Config::default(), Arc::default());
-            with_panel(ActivePanel::Capabilities(panel), &[])
+            with_panel(ActivePanel::settings(panel), &[])
         }),
         ("sheet: capabilities", || {
-            with_panel(ActivePanel::Capabilities(capabilities()), &[])
+            with_panel(ActivePanel::settings(capabilities()), &[])
         }),
         ("sheet: capabilities, web search", || {
             let mut sheet = capabilities();
             crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:Web search");
-            with_panel(ActivePanel::Capabilities(sheet), &[KeyCode::Enter])
+            with_panel(ActivePanel::settings(sheet), &[KeyCode::Enter])
         }),
         ("sheet: keys", || {
             with_panel(ActivePanel::Keys(two_commands()), &[])
@@ -597,24 +613,33 @@ fn states() -> Vec<Setup> {
             let keys = [KeyCode::Char('/'), KeyCode::Char('s'), KeyCode::Char('t')];
             with_panel(ActivePanel::Keys(two_commands()), &keys)
         }),
+        ("sheet: integrations", || {
+            with_panel(
+                ActivePanel::settings(crate::panels::integrations::IntegrationsSheet::new(
+                    capability_mcp::register(),
+                    capability_browser::register(),
+                    Arc::new(crate::registration::capability_registry(
+                        capability_memory::register(),
+                        capability_mcp::register(),
+                        capability_browser::register(),
+                    )),
+                    &agent::Config::default(),
+                    &agent::Config::default(),
+                )),
+                &[],
+            )
+        }),
         ("sheet: browser", || {
-            let panel =
-                BrowserSheet::new(capability_browser::register(), &agent::Config::default());
-            with_panel(ActivePanel::Browser(panel), &[KeyCode::Down])
+            integration_app(crate::panels::integrations::BROWSER, &[KeyCode::Down])
         }),
         ("sheet: browser, editing", || {
-            let panel =
-                BrowserSheet::new(capability_browser::register(), &agent::Config::default());
-            with_panel(
-                ActivePanel::Browser(panel),
+            integration_app(
+                crate::panels::integrations::BROWSER,
                 &[KeyCode::Down, KeyCode::Enter, KeyCode::Char('9')],
             )
         }),
         ("sheet: telemetry", || {
-            with_panel(
-                ActivePanel::Telemetry(TelemetrySheet::new(&agent::Config::default())),
-                &[KeyCode::Down, KeyCode::Down],
-            )
+            with_panel(telemetry(), &[KeyCode::Down, KeyCode::Down])
         }),
         ("sheet: mcp list", || mcp_app(&[KeyCode::Esc], None)),
         ("sheet: mcp list, a server", || {
@@ -661,6 +686,15 @@ const NOT_PRESSED: &[(&str, Action)] = &[
     ("sheet: logs, a level", Action::Choose),
 ];
 
+/// The state `setup` builds, as the run loop has drawn it before any key:
+/// the open sheet brought up to date with the session, so a key is judged
+/// only by what it changes.
+fn drawn(setup: fn() -> App) -> App {
+    let mut app = setup();
+    app.refresh_panel();
+    app
+}
+
 /// Every key a hint row shows does something in that context, and every key
 /// that does something is on the row, unless it types into a field or is an
 /// app key (quit, stop, clear the screen), which the spec's rows leave out.
@@ -677,7 +711,7 @@ fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
                 continue;
             }
             let acted = binding.keys.iter().any(|key| {
-                let mut app = setup();
+                let mut app = drawn(setup);
                 let before = snapshot(&app);
                 let action = handle_key(&mut app, key_event(*key));
                 !matches!(action, KeyAction::None) || snapshot(&app) != before
@@ -692,7 +726,7 @@ fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
 
         // Accepted → shown: a key the keymap neither binds nor types does
         // nothing at all.
-        let mut app = setup();
+        let mut app = drawn(setup);
         let before = snapshot(&app);
         for event in &events {
             if keymap.resolve(*event).is_some() || keymap.is_typing(*event) {
@@ -719,7 +753,7 @@ fn the_question_row_and_the_live_line_follow_the_ladder() {
     let mut app = test_app();
     ask(&mut app);
     assert_eq!(row(&app), "y allow  ·  n deny  ·  enter allow  ·  esc deny");
-    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
+    app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
     assert_eq!(
         row(&app),
         "y allow  ·  n deny  ·  enter allow  ·  esc close",
@@ -730,6 +764,6 @@ fn the_question_row_and_the_live_line_follow_the_ladder() {
     app.start_stream();
     let stop = keymap(&app).binding(Action::Stop);
     assert_eq!(stop.map(Binding::label), Some("esc".to_string()));
-    app.panel = ActivePanel::Profile(ProfileSheet::new(app.profile()));
+    app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
     assert_eq!(keymap(&app).binding(Action::Stop), None);
 }

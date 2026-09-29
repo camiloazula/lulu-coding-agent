@@ -396,7 +396,7 @@ async fn record_tour() -> Vec<Shot> {
     // would have answered with, and step down to the active model.
     s.type_text("del");
     s.submit().await;
-    s.app.panel = ActivePanel::Model(ModelSheet::with_loaded_models(
+    s.app.panel = ActivePanel::settings(ModelSheet::with_loaded_models(
         &s.app.settings.config,
         &[
             (

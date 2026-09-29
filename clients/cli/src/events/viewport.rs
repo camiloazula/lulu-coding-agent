@@ -88,8 +88,7 @@ pub(super) fn resize_viewport(
 /// first (see `SheetOwner::refresh`), so a model list that came in since the
 /// last frame makes the viewport taller in this one.
 pub(crate) fn desired_chrome_height(app: &mut App, width: u16) -> u16 {
-    app.panel
-        .refresh(&app.settings.config, &app.settings.global_config);
+    app.refresh_panel();
     // Single source of truth for chrome math — `tui::render` reads the
     // same struct to lay out chunks inside the viewport we size here. The
     // composer's height depends on how many visual rows it soft-wraps to at

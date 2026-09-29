@@ -400,7 +400,7 @@ fn a_narrow_sheet_draws_without_a_panic() {
         let mut permissions =
             super::super::PermissionsSheet::new(capability_permission::Mode::Default);
         press(permissions.sheet_mut(), KeyCode::Char('d'));
-        app.panel = super::super::ActivePanel::Permissions(permissions);
+        app.panel = super::super::ActivePanel::settings(permissions);
         live_area(&mut app, width);
     }
 }
@@ -482,7 +482,7 @@ fn draw_title(sheet: &Sheet) -> String {
 #[test]
 fn an_open_sheet_holds_the_cursor_in_its_filter() {
     let mut app = status_app();
-    app.panel = super::super::ActivePanel::Permissions(super::super::PermissionsSheet::new(
+    app.panel = super::super::ActivePanel::settings(super::super::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
     let (buffer, cursor) = live_area(&mut app, WIDTH);
@@ -491,7 +491,7 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
     let text = rows(&buffer);
     let top = text
         .iter()
-        .position(|row| row.contains("Permissions"))
+        .position(|row| row.contains("Settings   applies to this session"))
         .unwrap()
         - 1;
     assert_eq!(text[top], border(WIDTH, '╭', '╮'));

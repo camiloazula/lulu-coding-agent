@@ -5,12 +5,12 @@ use agent::AgentOp;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::panels::{self, ActivePanel, CommandResultTone};
+use crate::panels::SettingsTab;
 
-use super::command_output;
+use super::feedback::{error_msg, sys_msg};
 use super::permissions::{split_save_flag, SAVE_FLAG};
 
-/// `/profile`: open the picker. `/profile <profile>` switches the current
+/// `/profile`: open Settings › Profile. `/profile <profile>` switches the current
 /// session, applied by the agent at once (the next model request reads that
 /// profile's instruction files and skills, mid-turn included) and never
 /// written to the config. `--save` also makes it the configured default;
@@ -18,7 +18,7 @@ use super::permissions::{split_save_flag, SAVE_FLAG};
 pub(crate) async fn profile(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
     let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
-        app.panel = ActivePanel::Profile(panels::ProfileSheet::new(app.profile()));
+        super::info::open(app, SettingsTab::Profile, None);
         return;
     }
     let profile = match words.as_slice() {
@@ -32,11 +32,8 @@ pub(crate) async fn profile(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &
             .map(|profile| profile.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        command_output(
+        error_msg(
             app,
-            "profile",
-            Some(arg),
-            CommandResultTone::Error,
             format!(
                 "Unknown profile: {arg}. Use one of: {names} (add {SAVE_FLAG} to make it the default)"
             ),
@@ -58,39 +55,31 @@ pub(crate) async fn set_profile(
     // The palette refresh below waits for the agent, which answers at once
     // unless a rebuild is in flight; a turn never blocks it.
     if let Some(label) = app.config_change_blocker() {
-        command_output(
+        sys_msg(
             app,
-            "profile",
-            Some(profile.as_str()),
-            CommandResultTone::Warning,
             format!("Still waiting for {label}; the profile is unchanged."),
         );
         return;
     }
     if !app.request_profile(op_tx, profile).await {
-        command_output(
-            app,
-            "profile",
-            Some(profile.as_str()),
-            CommandResultTone::Error,
-            "The agent is not running; the profile is unchanged.".to_string(),
-        );
+        error_msg(app, "The agent is not running; the profile is unchanged.");
         return;
     }
     super::dispatch::refresh_agent_commands(app, op_tx).await;
     let message = if save {
         app.save_profile(op_tx, profile).await;
-        format!("Profile: {} (saved as the default)", profile.as_str())
+        format!("Saved as default: profile {}", profile.as_str())
     } else {
-        format!("Profile: {} for this session", profile.as_str())
+        format!("Profile is {} for this session", profile.as_str())
     };
-    let status = format_status(profile);
-    command_output(
+    // One line (§9.9): what the profile reads.
+    sys_msg(
         app,
-        "profile",
-        Some(profile.as_str()),
-        CommandResultTone::Success,
-        format!("{message}\n\n{status}"),
+        format!(
+            "{message}; it reads {} and the skills in {}",
+            profile.instruction_files().join(", "),
+            profile.skill_roots().join(", ")
+        ),
     );
 }
 
@@ -106,14 +95,4 @@ pub(crate) async fn after_boundary(
     if had_profile && app.config_change_blocker().is_none() {
         super::dispatch::refresh_agent_commands(app, op_tx).await;
     }
-}
-
-/// What `profile` reads: its instruction files and skill folders.
-fn format_status(profile: Profile) -> String {
-    format!(
-        "{}\n\nInstruction files: {}\nSkill roots: {}",
-        profile.description(),
-        profile.instruction_files().join(", "),
-        profile.skill_roots().join(", ")
-    )
 }

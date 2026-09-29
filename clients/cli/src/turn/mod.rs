@@ -16,8 +16,6 @@ pub(crate) mod render;
 pub(crate) enum ToolStatus {
     Running,
     Done,
-    Info,
-    Warning,
     Error,
 }
 
@@ -138,7 +136,7 @@ pub(crate) fn local_tool_block(
             "code": "error",
             "error": summary,
         }),
-        ToolStatus::Running | ToolStatus::Done | ToolStatus::Info | ToolStatus::Warning => json!({
+        ToolStatus::Running | ToolStatus::Done => json!({
             "code": "ok",
             "summary": summary,
         }),

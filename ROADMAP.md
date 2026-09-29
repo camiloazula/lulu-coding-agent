@@ -434,7 +434,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   Browser's run state is its detail line. Value rows gained a `unit`
   (`45 seconds`), and a long value loses its end to the label.
 
-- [ ] **PR 9. `/settings` and the command names.** (M) SPEC §10.
+- [x] **PR 9. `/settings` and the command names.** (M) SPEC §10.
   - `/settings` with the tabs Model · Permissions · Effort · Profile ·
     Capabilities · Integrations · Logs.
   - Every old command opens its tab, with its row focused.
@@ -444,6 +444,39 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   - Slash results become notices (`→`), not tool rows (`slash/feedback.rs`).
   *Accept:* tests for every alias; `/permissions bypass --save` still works;
   no slash result renders as a tool row.
+
+  *As built:* `panels/settings/tabs.rs`: a `SettingsSheet` holds one page,
+  the owner the tab's command opened before (built on each tab switch from
+  a `SettingsContext`, which `App::refresh_panel` renews before every key
+  and frame: a model swap keeps the sheet open, so the Effort tab follows
+  it, and `set_thinking` refuses a level its provider lacks); `ActivePanel` lost its nine settings variants for
+  `Settings`. A page's list is titled `Settings` with the tab row; a
+  sub-screen keeps the tab row (form mockup) and its title behind the trail
+  `Settings  ›  <tab>  ›` (short of room the trail goes). `←→` switch tabs
+  from any level but a field. `/settings` opens the tab last shown
+  (`App::settings_tab`, Model at first). Choosing a mode, effort or profile
+  still closes the sheet (PR 6). Model: the providers are groups, not tabs
+  (spec over mockup: §9.12 has one tab row and §6.1 gives `←→` to it), one
+  choose-one list across them; `←→ provider` went. A provider listing no
+  model shows a `Provider` link saying why (loading, none, its error in
+  `err`), which opens its details like `ctrl+e`. Integrations links `MCP
+  servers`, `Browser` and the registry's search backends (under `Web
+  search`); each opens its sheet as a sub-screen, `esc` back one level; a
+  backend opens PR 7's web-search sub-screen on its first setting. Mid-turn
+  the MCP sub-screen is read-only, and while a reply is pending (a
+  reload, a model change) the sheet is too, but `esc` still goes back and
+  `←→` still switch tab. Telemetry joined Logs as a group (`TelemetrySheet` went; `Enabled` is
+  `Export spans`). Without a model the Effort tab says so. `/resume <id>`
+  loads; `list`, `load`, `delete` still work; `?` runs `/keys`. ACP keeps
+  its own `/permissions`, `/thinking`, `/session` (what an editor sees).
+  Results are `→` notices (`TurnBlock::System`) or `✗` errors; warnings
+  became notices (§5 has no warning notice), and `command_output`,
+  `CommandResultTone` and the tool rows' `i`/`!` went. An automatic
+  compaction (`Compacted`) is the `/compact` notice (TUI only; ACP and
+  one-shot skip the event). Wording follows
+  §9.9 (`Permission mode is bypass for this session`, `Saved as default:
+  effort high for openai`); a notice keeps System's prose colour until PR
+  11. The `!cmd` row stays a tool row: it is the user's command.
 
 - [ ] **PR 10. Palette, file picker and welcome.** (M) SPEC §9.13, §9.14, §9.16.
   - `ctrl+k` opens the palette with groups: Commands, Settings (every

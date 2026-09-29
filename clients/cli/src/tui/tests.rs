@@ -108,7 +108,7 @@ fn the_status_line_is_always_the_last_section() {
     assert_eq!(last(&app), Some((Section::Status, 1)), "idle");
     app.turn.is_streaming = true;
     assert_eq!(last(&app), Some((Section::Status, 1)), "streaming");
-    app.panel = crate::panels::ActivePanel::Permissions(crate::panels::PermissionsSheet::new(
+    app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
     let layout = compute_chrome(&app, 1, 0);
@@ -131,7 +131,7 @@ fn the_status_line_is_always_the_last_section() {
 fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     let mut app = test_app();
     app.conversation.active_block = Some(thinking());
-    app.panel = crate::panels::ActivePanel::Permissions(crate::panels::PermissionsSheet::new(
+    app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
     let layout = compute_chrome(&app, 1, 3);
@@ -232,7 +232,7 @@ fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     assert_eq!(hints(&app), 1, "the command list has no keys row yet");
     app.composer.input_buf.clear();
 
-    app.panel = crate::panels::ActivePanel::Permissions(crate::panels::PermissionsSheet::new(
+    app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
     assert_eq!(hints(&app), 0, "sheet");

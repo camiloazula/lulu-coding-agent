@@ -173,15 +173,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 
         AgentEvent::Compacted { before, after } => {
             app.flush_active();
-            // Same outcome as a manual `/compact`, so the same row, with the
-            // trigger in the value column.
-            crate::slash::command_output(
-                app,
-                "compact",
-                Some("auto"),
-                crate::panels::CommandResultTone::Success,
-                format!("Compacted: {before} -> {after} messages."),
-            );
+            // Same outcome as a manual `/compact`, so the same notice (§9.9).
+            crate::slash::sys_msg(app, format!("Compacted: {before} -> {after} messages."));
         }
         AgentEvent::ContextUsage {
             used_tokens,
@@ -337,6 +330,28 @@ mod tests {
         handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
         assert!(!app.turn.is_streaming);
         assert!(!app.turn.turn_output_done);
+    }
+
+    /// An automatic compaction reads as the manual `/compact`'s notice
+    /// (§9.9), never as a tool row. Only the TUI shows `Compacted`: ACP and
+    /// one-shot mode have no row for it and skip the event.
+    #[tokio::test]
+    async fn compacted_renders_as_a_notice() {
+        let mut app = test_app();
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Compacted {
+                before: 42,
+                after: 6,
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::System { text }] if text == "Compacted: 42 -> 6 messages."
+        ));
     }
 
     #[tokio::test]

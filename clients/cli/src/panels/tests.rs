@@ -36,14 +36,13 @@ fn scroll_offset_keeps_selection_in_view() {
 
 #[test]
 fn narrow_hint_rows_keep_navigation_and_close_visible() {
-    use sheet::SheetOwner;
-    // The model list has the longest list hint row: five keys.
+    // The model tab has the longest list hint row: five keys.
     let cfg = agent::Config::default();
-    let model = ModelSheet::with_loaded_models(
+    let model = ActivePanel::settings(ModelSheet::with_loaded_models(
         &cfg,
         &[(agent::Provider::Anthropic, vec!["a".into(), "b".into()])],
-    );
-    let keymap = model.sheet().keymap();
+    ));
+    let keymap = model.keymap();
     assert_eq!(keymap.bindings().len(), 5);
     let line = keymap.hint_line(60);
     let text = line

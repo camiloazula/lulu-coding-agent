@@ -166,13 +166,12 @@ async fn saved_session(
     id
 }
 
-/// The last command row's tone and message.
-fn last_command_row(app: &App) -> (crate::turn::ToolStatus, String) {
+/// The last result: a notice (`true`) or an error (`false`), and its words.
+fn last_command_row(app: &App) -> (bool, String) {
     match app.conversation.pending_blocks.last() {
-        Some(crate::turn::TurnBlock::ToolCall { status, result, .. }) => {
-            (status.clone(), result.clone().unwrap_or_default())
-        }
-        other => panic!("expected a command row, got {other:?}"),
+        Some(crate::turn::TurnBlock::System { text }) => (true, text.clone()),
+        Some(crate::turn::TurnBlock::Error { text }) => (false, text.clone()),
+        other => panic!("expected a notice or an error, got {other:?}"),
     }
 }
 
@@ -202,8 +201,8 @@ async fn deleting_the_active_session_mid_turn_is_refused() {
     assert!(memory.load_transcript(&id).await.is_ok());
     assert_eq!(app.session_id.as_deref(), Some(id.as_str()));
     assert!(op_rx.try_recv().is_err(), "a refused delete sends no op");
-    let (status, message) = last_command_row(&app);
-    assert_eq!(status, crate::turn::ToolStatus::Warning);
+    let (notice, message) = last_command_row(&app);
+    assert!(notice, "a refusal is a notice, not a failure");
     assert!(message.contains("is in use"), "{message}");
 }
 
@@ -234,8 +233,8 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
     assert_eq!(app.session_id, None);
     assert!(app.conversation.last_response.is_empty());
     assert!(matches!(op_rx.try_recv(), Ok(agent::AgentOp::NewSession)));
-    let (status, message) = last_command_row(&app);
-    assert_eq!(status, crate::turn::ToolStatus::Done);
+    let (notice, message) = last_command_row(&app);
+    assert!(notice);
     assert!(message.contains(&id), "{message}");
 }
 

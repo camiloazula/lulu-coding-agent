@@ -8,7 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use super::sheet::SheetOwner;
-use super::{BrowserSheet, CapabilitiesSheet, LogsSheet, McpSheet, TelemetrySheet};
+use super::{BrowserSheet, CapabilitiesSheet, LogsSheet, McpSheet};
 use crate::runtime::terminal::Frame;
 use crate::theme::{with_theme, Depth, Mode, Theme, Token};
 
@@ -33,6 +33,13 @@ fn inside(row: &str) -> String {
     row.strip_suffix('│').unwrap_or(row).to_string()
 }
 
+/// Settings › Logs on its telemetry rows, as `/telemetry` opens it.
+fn telemetry_sheet(cfg: &Config) -> LogsSheet {
+    let mut logs = LogsSheet::new(cfg);
+    logs.sheet_mut().set_focus(super::telemetry::ENABLED);
+    logs
+}
+
 fn draw(render: impl FnOnce(&mut Frame, Rect)) -> Vec<String> {
     draw_sized(100, 30, render)
 }
@@ -48,12 +55,9 @@ fn draw_sized(width: u16, height: u16, render: impl FnOnce(&mut Frame, Rect)) ->
 #[test]
 fn the_telemetry_panel_shows_its_switch_endpoint_and_experiment_rows() {
     let cfg = Config::default();
-    let panel = TelemetrySheet::new(&cfg);
+    let panel = telemetry_sheet(&cfg);
     let text = draw(|frame, area| panel.sheet().render(frame, area)).join("\n");
-    assert!(
-        text.contains("Enabled") || text.contains("enabled"),
-        "{text}"
-    );
+    assert!(text.contains("Export spans"), "{text}");
     assert!(text.to_lowercase().contains("endpoint"), "{text}");
     assert!(text.to_lowercase().contains("experiment"), "{text}");
 }
@@ -241,7 +245,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         segments: Vec::new(),
     };
     let screens: [Screen<'_>; 16] = [
-        Box::new(|frame, area| TelemetrySheet::new(&cfg).sheet().render(frame, area)),
+        Box::new(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area)),
         Box::new(|frame, area| {
             CapabilitiesSheet::new(&cfg, std::sync::Arc::default())
@@ -388,8 +392,8 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     let cfg = std::sync::Arc::new(cfg);
     let mut global = std::sync::Arc::clone(&cfg);
     let writer = crate::config_writer::ConfigWriter::test_sink();
-    let mut panel = TelemetrySheet::new(&cfg);
-    let mut press = |panel: &mut TelemetrySheet, code| {
+    let mut panel = telemetry_sheet(&cfg);
+    let mut press = |panel: &mut LogsSheet, code| {
         SheetOwner::handle_key(
             panel,
             KeyEvent::from(code),
@@ -401,7 +405,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     press(&mut panel, KeyCode::Down);
     press(&mut panel, KeyCode::Down);
     let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
-    let endpoint_row = |panel: &TelemetrySheet| {
+    let endpoint_row = |panel: &LogsSheet| {
         let lines = with_theme(theme, || {
             draw(|frame, area| panel.sheet().render(frame, area))
         });
@@ -414,14 +418,17 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     // The label stays whole; the value shows its head and loses its end.
     let selected = endpoint_row(&panel);
     assert!(
-        selected.starts_with("  › Endpoint           https://head.example/xxx"),
+        selected.starts_with("  ›   Endpoint           https://head.example/xxx"),
         "{selected}"
     );
     assert!(selected.ends_with("x…  "), "{selected}");
     assert!(!selected.contains("/tail"), "{selected}");
     press(&mut panel, KeyCode::Enter);
     let editing = endpoint_row(&panel);
-    assert!(editing.starts_with("  › Endpoint          …"), "{editing}");
+    assert!(
+        editing.starts_with("  ›   Endpoint          …"),
+        "{editing}"
+    );
     assert!(editing.trim_end().ends_with("x/tail"), "{editing}");
 }
 
@@ -445,7 +452,7 @@ fn settings_rows_use_the_label_style_and_the_empty_value_words() {
                 |row| row.trim_end().to_string(),
             )
     };
-    let telemetry = draw(|frame, area| TelemetrySheet::new(&cfg).sheet().render(frame, area));
+    let telemetry = draw(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area));
     assert!(value_of(&telemetry, "Endpoint").ends_with(" not set"));
     let browser = draw(|frame, area| {
         BrowserSheet::new(capability_browser::register(), &cfg)
@@ -596,7 +603,7 @@ fn a_panels_hint_row_is_its_keymap() {
     let shared = std::sync::Arc::new(Config::default());
     let mut global = std::sync::Arc::clone(&shared);
     let writer = crate::config_writer::ConfigWriter::test_sink();
-    let mut panel = TelemetrySheet::new(&cfg);
+    let mut panel = telemetry_sheet(&cfg);
     for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
         SheetOwner::handle_key(
             &mut panel,
@@ -747,7 +754,7 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
     type Open = fn(&mut crate::app::App);
     let openings: [(&str, &str, Open); 4] = [
         ("sheet", "esc close", |app| {
-            app.panel = super::ActivePanel::Permissions(super::PermissionsSheet::new(
+            app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
                 capability_permission::Mode::Default,
             ));
         }),
@@ -802,7 +809,7 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
 #[test]
 fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
     let mut app = status_app();
-    app.panel = super::ActivePanel::Permissions(super::PermissionsSheet::new(
+    app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
     let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
@@ -983,7 +990,7 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
 
             // A sheet takes the keyboard: the box goes to `line`, and the
             // sheet carries its own keys row instead of the input's.
-            app.panel = super::ActivePanel::Permissions(super::PermissionsSheet::new(
+            app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
                 capability_permission::Mode::Default,
             ));
             let (buffer, _) = live_area(&mut app, 80);
@@ -1151,3 +1158,5 @@ mod sheet_tests;
 mod list_sheet_tests;
 
 mod form_sheet_tests;
+
+mod settings_tests;

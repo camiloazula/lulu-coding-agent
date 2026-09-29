@@ -1,0 +1,326 @@
+//! `/settings` (§10): one sheet whose tabs are every setting, Model ·
+//! Permissions · Effort · Profile · Capabilities · Integrations · Logs.
+//!
+//! Each tab is a page: the sheet of the command that opens it (`/model`,
+//! `/mode`, `/effort`, …), which builds its rows and answers its keys as it
+//! does alone. The settings sheet only puts it in place: its list takes the
+//! title `Settings` and the tabs, a sub-screen the trail
+//! `Settings › <tab>` before its own title, and `←` `→` (the sheet's
+//! [`SheetEvent::Tab`]) open the next page from any of them.
+
+use std::sync::Arc;
+
+use agent::config::Profile;
+use agent::{Config, Registry};
+use capability_permission::Mode;
+
+use crate::config_writer::ConfigWriter;
+use crate::panels::integrations::IntegrationsSheet;
+use crate::panels::sheet::{Sheet, SheetEvent, SheetOwner};
+use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction};
+
+use super::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
+
+/// The settings sheet's tabs, in order (§10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SettingsTab {
+    #[default]
+    Model,
+    Permissions,
+    Effort,
+    Profile,
+    Capabilities,
+    Integrations,
+    Logs,
+}
+
+impl SettingsTab {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Model,
+        Self::Permissions,
+        Self::Effort,
+        Self::Profile,
+        Self::Capabilities,
+        Self::Integrations,
+        Self::Logs,
+    ];
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Model => "Model",
+            Self::Permissions => "Permissions",
+            Self::Effort => "Effort",
+            Self::Profile => "Profile",
+            Self::Capabilities => "Capabilities",
+            Self::Integrations => "Integrations",
+            Self::Logs => "Logs",
+        }
+    }
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0)
+    }
+}
+
+/// What the pages are built from besides the config: the agent's handles,
+/// and the session's settings. The App hands the sheet a fresh one before
+/// every key and frame ([`SettingsSheet::set_context`]): a model chosen on
+/// the Model tab keeps the sheet open, and changes the Effort tab's levels.
+#[derive(Clone, Debug)]
+pub(crate) struct SettingsContext {
+    pub(crate) registry: Arc<Registry>,
+    pub(crate) mcp: Arc<capability_mcp::McpCapability>,
+    pub(crate) browser: Arc<capability_browser::BrowserCapability>,
+    pub(crate) mode: Mode,
+    pub(crate) profile: Profile,
+    /// The model in use's provider's effort levels (none without a model),
+    /// and the session's.
+    pub(crate) effort_levels: Vec<&'static str>,
+    pub(crate) effort: String,
+}
+
+#[cfg(test)]
+impl SettingsContext {
+    /// A context for tests: an empty registry, fresh MCP and browser
+    /// handles, the default mode and profile, and `OpenAI`'s effort levels.
+    pub(crate) fn for_test() -> Self {
+        Self {
+            registry: Arc::default(),
+            mcp: capability_mcp::register(),
+            browser: capability_browser::register(),
+            mode: Mode::Default,
+            profile: Profile::default(),
+            effort_levels: agent::providers::effort_level_names(agent::Provider::OpenAi),
+            effort: "medium".to_string(),
+        }
+    }
+}
+
+/// A tab's page.
+#[derive(Debug)]
+pub(crate) enum Page {
+    Model(Box<ModelSheet>),
+    Permissions(PermissionsSheet),
+    Effort(EffortSheet),
+    Profile(ProfileSheet),
+    Capabilities(CapabilitiesSheet),
+    Integrations(Box<IntegrationsSheet>),
+    Logs(LogsSheet),
+}
+
+/// Tests build a page themselves and open the settings sheet on it.
+#[cfg(test)]
+macro_rules! page_from {
+    ($($variant:ident($sheet:ty)),* $(,)?) => {$(
+        impl From<$sheet> for Page {
+            fn from(sheet: $sheet) -> Self {
+                Page::$variant(sheet.into())
+            }
+        }
+    )*};
+}
+
+#[cfg(test)]
+page_from!(
+    Model(ModelSheet),
+    Permissions(PermissionsSheet),
+    Effort(EffortSheet),
+    Profile(ProfileSheet),
+    Capabilities(CapabilitiesSheet),
+    Integrations(IntegrationsSheet),
+    Logs(LogsSheet),
+);
+
+impl Page {
+    fn build(
+        tab: SettingsTab,
+        context: &SettingsContext,
+        cfg: &Config,
+        global_cfg: &Config,
+    ) -> Self {
+        match tab {
+            SettingsTab::Model => Page::Model(Box::new(ModelSheet::new(cfg))),
+            SettingsTab::Permissions => Page::Permissions(PermissionsSheet::new(context.mode)),
+            SettingsTab::Effort => {
+                Page::Effort(EffortSheet::new(&context.effort_levels, &context.effort))
+            }
+            SettingsTab::Profile => Page::Profile(ProfileSheet::new(context.profile)),
+            SettingsTab::Capabilities => {
+                Page::Capabilities(CapabilitiesSheet::new(cfg, Arc::clone(&context.registry)))
+            }
+            SettingsTab::Integrations => Page::Integrations(Box::new(IntegrationsSheet::new(
+                Arc::clone(&context.mcp),
+                Arc::clone(&context.browser),
+                Arc::clone(&context.registry),
+                cfg,
+                global_cfg,
+            ))),
+            SettingsTab::Logs => Page::Logs(LogsSheet::new(cfg)),
+        }
+    }
+
+    const fn tab(&self) -> SettingsTab {
+        match self {
+            Page::Model(_) => SettingsTab::Model,
+            Page::Permissions(_) => SettingsTab::Permissions,
+            Page::Effort(_) => SettingsTab::Effort,
+            Page::Profile(_) => SettingsTab::Profile,
+            Page::Capabilities(_) => SettingsTab::Capabilities,
+            Page::Integrations(_) => SettingsTab::Integrations,
+            Page::Logs(_) => SettingsTab::Logs,
+        }
+    }
+
+    fn owner(&self) -> &dyn SheetOwner {
+        match self {
+            Page::Model(page) => &**page,
+            Page::Permissions(page) => page,
+            Page::Effort(page) => page,
+            Page::Profile(page) => page,
+            Page::Capabilities(page) => page,
+            Page::Integrations(page) => &**page,
+            Page::Logs(page) => page,
+        }
+    }
+
+    fn owner_mut(&mut self) -> &mut dyn SheetOwner {
+        match self {
+            Page::Model(page) => &mut **page,
+            Page::Permissions(page) => page,
+            Page::Effort(page) => page,
+            Page::Profile(page) => page,
+            Page::Capabilities(page) => page,
+            Page::Integrations(page) => &mut **page,
+            Page::Logs(page) => page,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct SettingsSheet {
+    context: SettingsContext,
+    page: Page,
+}
+
+impl SettingsSheet {
+    /// Open on `tab`, with row `focus` focused when given (its default row,
+    /// such as the chosen option, otherwise).
+    pub(crate) fn open(
+        context: SettingsContext,
+        tab: SettingsTab,
+        focus: Option<&str>,
+        cfg: &Config,
+        global_cfg: &Config,
+    ) -> Self {
+        let page = Page::build(tab, &context, cfg, global_cfg);
+        Self::on(context, page, focus)
+    }
+
+    /// Open on `page`, already built: for tests that need a page's own
+    /// shape (a model list that came in, a registry of their own).
+    #[cfg(test)]
+    pub(crate) fn with_page(context: SettingsContext, page: Page) -> Self {
+        Self::on(context, page, None)
+    }
+
+    fn on(context: SettingsContext, page: Page, focus: Option<&str>) -> Self {
+        let mut sheet = Self { context, page };
+        if let Some(id) = focus {
+            sheet.page.owner_mut().sheet_mut().set_focus(id);
+        }
+        sheet.place();
+        sheet
+    }
+
+    pub(crate) const fn tab(&self) -> SettingsTab {
+        self.page.tab()
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn page(&self) -> &Page {
+        &self.page
+    }
+
+    /// Take the session's settings as they are now. The next tab opened is
+    /// built from them, and the page shown is built again when what it
+    /// lists changed: the Effort tab after a model swap, for one.
+    pub(crate) fn set_context(
+        &mut self,
+        context: SettingsContext,
+        cfg: &Config,
+        global_cfg: &Config,
+    ) {
+        let old = &self.context;
+        let stale = match self.page {
+            Page::Permissions(_) => old.mode != context.mode,
+            Page::Effort(_) => {
+                old.effort_levels != context.effort_levels || old.effort != context.effort
+            }
+            Page::Profile(_) => old.profile != context.profile,
+            _ => false,
+        };
+        self.context = context;
+        if stale {
+            self.page = Page::build(self.tab(), &self.context, cfg, global_cfg);
+            self.place();
+        }
+    }
+
+    /// Whether the MCP server list or a server's form is open.
+    pub(crate) const fn edits_mcp(&self) -> bool {
+        matches!(&self.page, Page::Integrations(page) if page.edits_mcp())
+    }
+
+    /// Put the page's sheet in place: the tabs, and the title `Settings` on
+    /// its list, or the trail `Settings › <tab>` on a sub-screen.
+    fn place(&mut self) {
+        let tab = self.tab();
+        let names = SettingsTab::ALL.map(SettingsTab::name);
+        let sheet = self.page.owner_mut().sheet_mut();
+        sheet.set_tabs(&names, tab.index());
+        if sheet.goes_back() {
+            sheet.set_trail(&["Settings", tab.name()]);
+        } else {
+            sheet.set_title("Settings");
+        }
+    }
+}
+
+impl SheetOwner for SettingsSheet {
+    fn sheet(&self) -> &Sheet {
+        self.page.owner().sheet()
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        self.page.owner_mut().sheet_mut()
+    }
+
+    fn refresh(&mut self, cfg: &Config, global_cfg: &Config) {
+        self.page.owner_mut().refresh(cfg, global_cfg);
+        self.place();
+    }
+
+    /// `←` `→` open the tab they moved to; every other event is the page's.
+    fn answer(
+        &mut self,
+        event: SheetEvent,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let action = match event {
+            SheetEvent::Tab(at) => {
+                if let Some(tab) = SettingsTab::ALL.get(at) {
+                    self.page = Page::build(*tab, &self.context, cfg, global_cfg);
+                }
+                PanelAction::None
+            }
+            event => self.page.owner_mut().answer(event, cfg, global_cfg, writer),
+        };
+        self.place();
+        action
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -3,8 +3,7 @@ use tokio::sync::mpsc;
 
 use super::pending_reply;
 use crate::app::App;
-use crate::panels::CommandResultTone;
-use crate::slash::command_output;
+use crate::slash::sys_msg;
 
 /// Poll the user-global config file's mtime; on advance, reload from
 /// disk and ship the fresh config to the agent. This is the "external
@@ -56,13 +55,7 @@ pub(super) async fn maybe_reload_config(
         Ok(loaded) => loaded,
         Err(error) => {
             // The error names the offending file (global vs project config).
-            command_output(
-                app,
-                "config",
-                None,
-                CommandResultTone::Warning,
-                format!("Config reload skipped: {error}."),
-            );
+            sys_msg(app, format!("Config reload skipped: {error}."));
             return;
         }
     };
@@ -72,11 +65,8 @@ pub(super) async fn maybe_reload_config(
     // with "no API key". Keep the working in-memory config instead; a restart
     // (or re-adding a provider) accepts the file if the wipe was deliberate.
     if !app.settings.config.providers.is_empty() && loaded.merged.providers.is_empty() {
-        command_output(
+        sys_msg(
             app,
-            "config",
-            None,
-            CommandResultTone::Warning,
             format!(
                 "Config reload skipped: {} would remove every configured provider; \
                  keeping the current config (restart lulu to accept it).",
@@ -93,11 +83,8 @@ pub(super) async fn maybe_reload_config(
     // refuses unrelated settings saves, because the in-memory config it is asked
     // to persist has no model.
     if app.settings.config.model.is_some() && loaded.merged.model.is_none() {
-        command_output(
+        sys_msg(
             app,
-            "config",
-            None,
-            CommandResultTone::Warning,
             format!(
                 "Config reload skipped: {} would clear the selected model; \
                  keeping the current config (restart lulu to accept it).",

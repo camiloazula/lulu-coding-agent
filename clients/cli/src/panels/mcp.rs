@@ -100,6 +100,12 @@ impl McpSheet {
         self.form = Some((id.to_string(), form));
     }
 
+    /// Close the open server form; whether one was open. Nested under the
+    /// integrations page, `esc` on the server list goes back to that page.
+    pub(crate) fn back(&mut self) -> bool {
+        self.form.take().is_some()
+    }
+
     fn rebuild(&mut self, global_cfg: &Config) {
         self.list.set_rows(list_rows(&self.mcp, global_cfg));
         if let Some((id, form)) = &mut self.form {
@@ -305,6 +311,11 @@ impl McpSheet {
         }
         PanelAction::McpReloadWithMessage(format!("Renamed MCP server to `{new_id}`."))
     }
+}
+
+/// How many servers the global config holds.
+pub(crate) fn server_count(global_cfg: &Config) -> usize {
+    server_ids(global_cfg).len()
 }
 
 /// Each server, a link to its form, then the actions.

@@ -7,8 +7,8 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind, PendingReplyResolution};
 use crate::events::agent_reply;
-use crate::panels::{ActivePanel, CommandResultTone, ContextSheet};
-use crate::slash::command_output;
+use crate::panels::{ActivePanel, ContextSheet};
+use crate::slash::{error_msg, sys_msg};
 
 use super::start::send_failed;
 use super::{PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyResult};
@@ -30,78 +30,48 @@ pub(crate) async fn handle_pending_reply(
     };
     let resolution = app.finish_agent_reply(generation, kind);
     if matches!(resolution, PendingReplyResolution::Stale) {
-        command_output(
-            app,
-            kind.command_name(),
-            None,
-            CommandResultTone::Info,
-            format!("Ignored stale {} reply.", kind.label()),
-        );
+        sys_msg(app, format!("Ignored stale {} reply.", kind.label()));
         return;
     }
 
     match payload {
         PendingReplyPayload::ModelChange { result } => {
-            handle_command_result(
-                app,
-                resolution,
-                "model",
-                None,
-                "Model change",
-                result,
-                |app, resolved| {
-                    // The agent echoes back what it actually adopted; a rebuild
-                    // that resolved no model leaves the selection alone.
-                    if let Some(resolved) = &resolved {
-                        app.settings.model = Some(resolved.clone());
-                        app.persist_model(resolved);
-                    }
-                    format!("Model: {}", app.model_label())
-                },
-            );
+            handle_command_result(app, resolution, "Model change", result, |app, resolved| {
+                // The agent echoes back what it actually adopted; a rebuild
+                // that resolved no model leaves the selection alone.
+                if let Some(resolved) = &resolved {
+                    app.settings.model = Some(resolved.clone());
+                    app.persist_model(resolved);
+                }
+                format!("Model: {}", app.model_label())
+            });
         }
         PendingReplyPayload::ConfigReload {
             success_message,
             commit,
             result,
         } => {
-            handle_command_result(
-                app,
-                resolution,
-                "config",
-                None,
-                "Config reload",
-                result,
-                |app, resolved| {
-                    if let Some(commit) = commit {
-                        app.settings.config = Arc::new(commit.runtime);
-                        app.settings.global_config = Arc::new(commit.global);
-                    }
-                    if resolved.is_some() && resolved != app.settings.model {
-                        app.settings.model = resolved;
-                    }
-                    success_message.unwrap_or_default()
-                },
-            );
+            handle_command_result(app, resolution, "Config reload", result, |app, resolved| {
+                if let Some(commit) = commit {
+                    app.settings.config = Arc::new(commit.runtime);
+                    app.settings.global_config = Arc::new(commit.global);
+                }
+                if resolved.is_some() && resolved != app.settings.model {
+                    app.settings.model = resolved;
+                }
+                success_message.unwrap_or_default()
+            });
         }
         PendingReplyPayload::McpApplied {
             server_count,
             result,
         } => {
-            handle_command_result(
-                app,
-                resolution,
-                "mcp",
-                Some("reload"),
-                "MCP reload",
-                result,
-                |app, resolved| {
-                    if resolved.is_some() && resolved != app.settings.model {
-                        app.settings.model = resolved;
-                    }
-                    format!("MCP reloaded: {server_count} server(s).")
-                },
-            );
+            handle_command_result(app, resolution, "MCP reload", result, |app, resolved| {
+                if resolved.is_some() && resolved != app.settings.model {
+                    app.settings.model = resolved;
+                }
+                format!("MCP reloaded: {server_count} server(s).")
+            });
         }
         PendingReplyPayload::SessionLoad {
             session_id,
@@ -109,21 +79,13 @@ pub(crate) async fn handle_pending_reply(
             result,
         } => {
             let had_profile = app.settings.session_profile.is_some();
-            handle_command_result(
-                app,
-                resolution,
-                "session",
-                Some(session_id.as_str()),
-                "Session load",
-                result,
-                |app, ()| {
-                    app.session_id = Some(session_id.clone());
-                    // A loaded session starts at the configured default.
-                    app.reset_session_settings();
-                    app.seed_input_history(prompts);
-                    format!("Session loaded: {session_id}")
-                },
-            );
+            handle_command_result(app, resolution, "Session load", result, |app, ()| {
+                app.session_id = Some(session_id.clone());
+                // A loaded session starts at the configured default.
+                app.reset_session_settings();
+                app.seed_input_history(prompts);
+                format!("Session loaded: {session_id}")
+            });
             let reset = app.settings.session_profile.is_none();
             crate::slash::profile::after_boundary(app, op_tx, had_profile && reset).await;
         }
@@ -131,8 +93,6 @@ pub(crate) async fn handle_pending_reply(
             handle_command_result(
                 app,
                 resolution,
-                "compact",
-                None,
                 "Compact",
                 result,
                 |_app, (before, after)| format!("Compacted: {before} -> {after} messages."),
@@ -144,22 +104,10 @@ pub(crate) async fn handle_pending_reply(
                     app.panel =
                         ActivePanel::Context(ContextSheet::new(app.model_label(), &breakdown));
                 } else {
-                    command_output(
-                        app,
-                        "context",
-                        None,
-                        CommandResultTone::Info,
-                        "Context report arrived after the wait was abandoned.",
-                    );
+                    sys_msg(app, "Context report arrived after the wait was abandoned.");
                 }
             }
-            Err(reason) => command_output(
-                app,
-                "context",
-                None,
-                CommandResultTone::Error,
-                format!("Context report {reason}."),
-            ),
+            Err(reason) => error_msg(app, format!("Context report {reason}.")),
         },
         PendingReplyPayload::McpDiscovery { .. } => {}
     }
@@ -178,13 +126,7 @@ async fn handle_mcp_discovery(
         });
     if !is_current {
         let _ = app.finish_agent_reply(generation, PendingAgentReplyKind::McpReload);
-        command_output(
-            app,
-            "mcp",
-            Some("reload"),
-            CommandResultTone::Info,
-            "Ignored stale MCP reload result.",
-        );
+        sys_msg(app, "Ignored stale MCP reload result.");
         return;
     }
 
@@ -192,13 +134,7 @@ async fn handle_mcp_discovery(
         Ok(server_count) => server_count,
         Err(error) => {
             let _ = app.finish_agent_reply(generation, PendingAgentReplyKind::McpReload);
-            command_output(
-                app,
-                "mcp",
-                Some("reload"),
-                CommandResultTone::Error,
-                format!("MCP reload failed: {error}"),
-            );
+            error_msg(app, format!("MCP reload failed: {error}"));
             return;
         }
     };
@@ -233,15 +169,12 @@ async fn handle_mcp_discovery(
     });
 }
 
-/// Report a settled agent operation as the command row of the command that
-/// started it (`✓ title (value)` + message). Success, failure, and the
-/// abandoned-wait cases all use that one shape, so a `/model x`, a pick in the
-/// model panel, and a late reply read the same in the transcript.
+/// Report a settled agent operation: a notice, or an error when it failed.
+/// A `/model x`, a pick on the model tab and a late reply read the same in
+/// the transcript.
 fn handle_command_result<T, E: std::fmt::Display>(
     app: &mut App,
     resolution: PendingReplyResolution,
-    title: &str,
-    value: Option<&str>,
     label: &str,
     result: ReplyResult<Result<T, E>>,
     on_ok: impl FnOnce(&mut App, T) -> String,
@@ -251,30 +184,15 @@ fn handle_command_result<T, E: std::fmt::Display>(
         Ok(Ok(resolved)) => {
             let message = on_ok(app, resolved);
             if abandoned {
-                command_output(
+                sys_msg(
                     app,
-                    title,
-                    value,
-                    CommandResultTone::Info,
                     format!("{label} completed after the wait was abandoned."),
                 );
             } else if !message.is_empty() {
-                command_output(app, title, value, CommandResultTone::Success, message);
+                sys_msg(app, message);
             }
         }
-        Ok(Err(error)) => command_output(
-            app,
-            title,
-            value,
-            CommandResultTone::Error,
-            format!("{label} failed: {error}"),
-        ),
-        Err(reason) => command_output(
-            app,
-            title,
-            value,
-            CommandResultTone::Error,
-            format!("{label} {reason}."),
-        ),
+        Ok(Err(error)) => error_msg(app, format!("{label} failed: {error}")),
+        Err(reason) => error_msg(app, format!("{label} {reason}.")),
     }
 }

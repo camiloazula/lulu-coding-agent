@@ -1,6 +1,7 @@
-//! The choose-one settings on the [`Sheet`] (§9.12): the permission mode,
-//! the reasoning effort, the profile and the logs. Each builds its rows and
-//! answers the sheet's events; the sheet draws them and takes the keys.
+//! The settings sheet (§10 `/settings`, [`tabs`]) and its simplest pages
+//! (§9.12): the permission mode, the reasoning effort, the profile and the
+//! logs. Each builds its rows and answers the sheet's events; the sheet
+//! draws them and takes the keys.
 //!
 //! The mode, effort and profile apply to the session (`enter`), and
 //! `ctrl+s` also saves the focused one as the default. The App applies
@@ -16,6 +17,12 @@ use capability_permission::Mode;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::config_writer::ConfigWriter;
+
+mod tabs;
+
+#[cfg(test)]
+pub(crate) use tabs::Page;
+pub(crate) use tabs::{SettingsContext, SettingsSheet, SettingsTab};
 
 /// The one-line blurb for a mode (presentation copy only: spelling and order
 /// stay owned by the enum). An exhaustive match, so a new mode without a
@@ -94,13 +101,14 @@ impl EffortSheet {
             .iter()
             .map(|level| Row::choice(level, level, *level == current))
             .collect();
-        Self {
-            sheet: Sheet::new("Effort", Scope::Session, rows)
-                .saving_default()
-                .with_note(
-                    "How much the model reasons before it answers; the levels are its provider's.",
-                ),
-        }
+        let mut sheet = Sheet::new("Effort", Scope::Session, rows)
+            .saving_default()
+            .with_note(
+                "How much the model reasons before it answers; the levels are its provider's.",
+            );
+        // The levels are a provider's: without a model there are none.
+        sheet.set_empty("no model yet: choose one on the Model tab", false);
+        Self { sheet }
     }
 }
 
@@ -194,12 +202,13 @@ const LEVELS: &[(&str, &str)] = &[
     ("trace", "Everything. Very noisy."),
 ];
 
-/// The logging switch's row id.
-const LOGGING: &str = "logging";
+/// The logging switch's row id; `/logger` opens on it.
+pub(crate) const LOGGING: &str = "logging";
 
-/// `/logger`: the daily-rotating file logger. Changes are saved to the
-/// global config and applied live through `agent::telemetry::apply_logger`,
-/// no restart needed.
+/// Settings › Logs (`/logger`, `/telemetry`): the daily-rotating file
+/// logger, then span export ([`super::telemetry`]). Changes are saved to the
+/// global config and applied live (`agent::telemetry::apply_logger`), no
+/// restart needed.
 #[derive(Debug)]
 pub(crate) struct LogsSheet {
     sheet: Sheet,
@@ -225,6 +234,7 @@ impl LogsSheet {
                 .describe(description)
                 .in_group("Level")
         }))
+        .chain(super::telemetry::rows(cfg))
         .collect()
     }
 }
@@ -238,6 +248,10 @@ impl SheetOwner for LogsSheet {
         &mut self.sheet
     }
 
+    fn refresh(&mut self, cfg: &Config, _global_cfg: &Config) {
+        self.sheet.set_rows(Self::rows(cfg));
+    }
+
     fn answer(
         &mut self,
         event: SheetEvent,
@@ -245,6 +259,10 @@ impl SheetOwner for LogsSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
+        if super::telemetry::answer(&event, cfg, global_cfg, writer) {
+            self.sheet.set_rows(Self::rows(cfg));
+            return PanelAction::None;
+        }
         let change: Box<dyn Fn(&mut Config)> = match event {
             SheetEvent::Toggle(id) if id == LOGGING => {
                 Box::new(|c: &mut Config| c.logger.enabled = Some(!c.logger.enabled()))

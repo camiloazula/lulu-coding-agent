@@ -1,12 +1,18 @@
-//! The model sheet (§10 `/model`): the two providers as tabs, each listing
-//! its models as a choose-one list, and two sub-screens: the provider's
-//! details (`ctrl+e`: API key, base URL, strict tool calls) and the sampling
-//! settings of the model in use (the `Model settings` link).
+//! The model page of the settings sheet (§10 `/model`, Settings › Model):
+//! each provider is a group listing its models, one choose-one list across
+//! them, and two sub-screens: a provider's details (`ctrl+e` on any of its
+//! rows: API key, base URL, strict tool calls) and the sampling settings of
+//! the model in use (the `Model settings` link).
+//!
+//! The providers are groups, not tabs: on the settings sheet `←` `→`
+//! switch its tabs (§6.1), and a sheet has one row of them (§9.12).
 //!
 //! `enter` on a model makes it the one in use: it is saved and the agent is
 //! swapped over, and the sheet stays open with the `●` moved. Model lists
-//! are fetched live when the sheet opens (no cache), and again for a
-//! provider whose key or base URL changed.
+//! are fetched live when the page opens (no cache), and again for a
+//! provider whose key or base URL changed. A provider that lists no model
+//! shows one `Provider` row saying why (loading, none, or its error in
+//! `err`), which opens its details.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -19,8 +25,10 @@ use crate::format::{Unset, FACT_SEPARATOR};
 
 mod settings;
 
-/// A model row's id starts with this, then the model's bare id.
+/// A model row's id starts with this, then the model (`openai:gpt-4o`).
 const MODEL: &str = "model:";
+/// The row of a provider that lists no model: this, then the provider.
+const PROVIDER: &str = "provider:";
 /// The link to the settings of the model in use.
 const SETTINGS: &str = "settings";
 /// The provider sub-screen's rows.
@@ -56,8 +64,8 @@ impl Drop for ProviderEntry {
 /// The sub-screen open over the list.
 #[derive(Debug)]
 enum Sub {
-    /// The provider's details (`ctrl+e`).
-    Provider(Sheet),
+    /// A provider's details (`ctrl+e`).
+    Provider(Provider, Sheet),
     /// The sampling settings of this model.
     Settings(ModelRef, Sheet),
 }
@@ -65,8 +73,6 @@ enum Sub {
 #[derive(Debug)]
 pub(crate) struct ModelSheet {
     providers: Vec<ProviderEntry>,
-    /// The provider tab shown.
-    tab: usize,
     list: Sheet,
     sub: Option<Sub>,
 }
@@ -146,88 +152,90 @@ impl ModelSheet {
         self.refresh_list(cfg);
     }
 
-    /// Open on the tab of the provider in use, focused on its model.
+    /// Open focused on the model in use.
     fn with_providers(providers: Vec<ProviderEntry>, cfg: &Config) -> Self {
-        let in_use = cfg.model.as_ref().map(|model| model.provider);
-        let tab = providers
-            .iter()
-            .position(|entry| Some(entry.provider) == in_use)
-            .unwrap_or(0);
-        let names: Vec<&str> = providers
-            .iter()
-            .map(|entry| provider_name(entry.provider))
-            .collect();
-        let list = Sheet::new("Model", Scope::Saved, Vec::new())
-            .with_tabs(&names, tab)
-            .tabs_are_providers()
-            .editing_provider();
+        let list = Sheet::new("Model", Scope::Saved, Vec::new()).editing_provider();
         let mut sheet = Self {
             providers,
-            tab,
             list,
             sub: None,
         };
-        sheet.show_tab(cfg);
+        sheet.refresh_list(cfg);
+        if let Some(model) = &cfg.model {
+            sheet.list.set_focus(&model_id(model));
+        }
         sheet
     }
 
-    fn provider(&self) -> Provider {
-        self.providers
-            .get(self.tab)
-            .map_or(Provider::Anthropic, |entry| entry.provider)
-    }
-
-    /// The list's rows for the provider shown, focused on its model in use.
-    fn show_tab(&mut self, cfg: &Config) {
-        self.refresh_list(cfg);
-        let chosen = cfg
-            .model
-            .as_ref()
-            .filter(|model| model.provider == self.provider())
-            .map(|model| format!("{MODEL}{}", model.id))
-            .unwrap_or_default();
-        self.list.set_focus(&chosen);
-    }
-
-    /// The list as the provider's fetch and `cfg` stand now.
+    /// Every provider's group as its fetch and `cfg` stand now.
     fn refresh_list(&mut self, cfg: &Config) {
-        let provider = self.provider();
-        let Some(entry) = self.providers.get(self.tab) else {
-            return;
-        };
         let mut rows = Vec::new();
-        {
+        for entry in &self.providers {
+            let provider = entry.provider;
+            let group = provider_name(provider);
+            let note = provider_note(provider, cfg);
             let state = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-            match &*state {
-                ModelListState::Loading => self.list.set_empty("loading models…", false),
-                ModelListState::Error(message) => self.list.set_empty(message, true),
-                ModelListState::Loaded(models) => {
-                    self.list.set_empty("no models", false);
+            let (words, failed) = match &*state {
+                ModelListState::Loaded(models) if !models.is_empty() => {
                     for bare in models {
                         let reference = ModelRef::new(provider, bare.clone());
                         let chosen = cfg.is_active_model(&reference);
-                        let mut row = Row::choice(&format!("{MODEL}{bare}"), bare, chosen);
+                        let mut row = Row::choice(&model_id(&reference), bare, chosen)
+                            .in_group(group)
+                            .detail(&note);
                         if chosen {
                             row = row.describe("in use");
                         }
                         rows.push(row);
                     }
+                    // The settings are the model in use's: linked from its
+                    // provider's group.
+                    if let Some(model) = cfg.model.as_ref().filter(|m| m.provider == provider) {
+                        rows.push(
+                            Row::link(SETTINGS, "Model settings", &model.id)
+                                .in_group(group)
+                                .detail(
+                                    "Temperature, max tokens and the rest, for the model in use.",
+                                ),
+                        );
+                    }
+                    continue;
                 }
+                ModelListState::Loaded(_) => ("no models".to_string(), false),
+                ModelListState::Loading => ("loading models…".to_string(), false),
+                ModelListState::Error(message) => (message.clone(), true),
+            };
+            let mut row = Row::link(&provider_id(provider), "Provider", &words)
+                .in_group(group)
+                .detail(&note);
+            if failed {
+                row = row.failing();
             }
-        }
-        // The settings are the model in use's: linked from its own tab.
-        if let Some(model) = cfg
-            .model
-            .as_ref()
-            .filter(|model| model.provider == provider && !rows.is_empty())
-        {
-            rows.push(
-                Row::link(SETTINGS, "Model settings", &model.id)
-                    .detail("Temperature, max tokens and the rest, for the model in use."),
-            );
+            rows.push(row);
         }
         self.list.set_rows(rows);
-        self.list.set_note(&provider_note(provider, cfg));
+    }
+
+    /// The provider row `id` belongs to.
+    fn provider_of(id: &str, cfg: &Config) -> Option<Provider> {
+        if let Some(model) = id.strip_prefix(MODEL) {
+            model.parse::<ModelRef>().ok().map(|model| model.provider)
+        } else if let Some(name) = id.strip_prefix(PROVIDER) {
+            Provider::ALL
+                .into_iter()
+                .find(|provider| provider.as_str() == name)
+        } else if id == SETTINGS {
+            cfg.model.as_ref().map(|model| model.provider)
+        } else {
+            None
+        }
+    }
+
+    /// Open `provider`'s details over the list.
+    fn open_provider(&mut self, provider: Provider, cfg: &Config) {
+        let title = format!("{} provider", provider_name(provider));
+        let sheet = Sheet::new(&title, Scope::Saved, provider_rows(provider, cfg)).going_back();
+        self.sub = Some(Sub::Provider(provider, sheet));
     }
 
     /// Restart one provider's model-list fetch after its details changed: a
@@ -250,13 +258,13 @@ impl ModelSheet {
     /// never cleared by accident); an empty base URL clears the override.
     fn save_provider_field(
         &mut self,
+        provider: Provider,
         row: &str,
         value: &str,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let provider = self.provider();
         let value = value.trim().to_string();
         match row {
             API_KEY if value.is_empty() => return PanelAction::None,
@@ -278,18 +286,27 @@ impl ModelSheet {
     /// Space on `Strict tool calls`: save the other value explicitly; the
     /// agent rebuilds the provider on reload.
     fn toggle_strict_tools(
-        &self,
+        provider: Provider,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let provider = self.provider();
         let on = !strict_tools(provider, cfg);
         super::apply_config_change(cfg, global_cfg, writer, |c| {
             c.providers.entry(provider).or_default().constrain_tools = Some(on);
         });
         PanelAction::ReloadConfig
     }
+}
+
+/// A model row's id.
+fn model_id(model: &ModelRef) -> String {
+    format!("{MODEL}{model}")
+}
+
+/// The id of the row a provider without models shows.
+fn provider_id(provider: Provider) -> String {
+    format!("{PROVIDER}{}", provider.as_str())
 }
 
 fn provider_name(provider: Provider) -> &'static str {
@@ -307,7 +324,7 @@ fn strict_tools(provider: Provider, cfg: &Config) -> bool {
         .unwrap_or_else(|| agent::providers::strict_tools_default(custom_endpoint))
 }
 
-/// The list's detail line: what `ctrl+e` edits, as it stands.
+/// A provider's rows' detail line: what `ctrl+e` edits, as it stands.
 fn provider_note(provider: Provider, cfg: &Config) -> String {
     let base_url = cfg
         .provider_base_url(provider)
@@ -366,23 +383,22 @@ fn provider_rows(provider: Provider, cfg: &Config) -> Vec<Row> {
 impl SheetOwner for ModelSheet {
     fn sheet(&self) -> &Sheet {
         match &self.sub {
-            Some(Sub::Provider(sheet) | Sub::Settings(_, sheet)) => sheet,
+            Some(Sub::Provider(_, sheet) | Sub::Settings(_, sheet)) => sheet,
             None => &self.list,
         }
     }
 
     fn sheet_mut(&mut self) -> &mut Sheet {
         match &mut self.sub {
-            Some(Sub::Provider(sheet) | Sub::Settings(_, sheet)) => sheet,
+            Some(Sub::Provider(_, sheet) | Sub::Settings(_, sheet)) => sheet,
             None => &mut self.list,
         }
     }
 
     fn refresh(&mut self, cfg: &Config, _global_cfg: &Config) {
         self.refresh_list(cfg);
-        let provider = self.provider();
         match &mut self.sub {
-            Some(Sub::Provider(sheet)) => sheet.set_rows(provider_rows(provider, cfg)),
+            Some(Sub::Provider(provider, sheet)) => sheet.set_rows(provider_rows(*provider, cfg)),
             Some(Sub::Settings(model, sheet)) => sheet.set_rows(settings::rows(model, cfg)),
             None => {}
         }
@@ -395,37 +411,31 @@ impl SheetOwner for ModelSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let provider = self.provider();
         let action = match (&self.sub, event) {
             (_, SheetEvent::Close) => return PanelAction::Close,
             (Some(_), SheetEvent::Back) => {
                 self.sub = None;
                 PanelAction::None
             }
-            (Some(Sub::Provider(_)), SheetEvent::Save { row, value }) => {
-                self.save_provider_field(&row, &value, cfg, global_cfg, writer)
+            (Some(Sub::Provider(provider, _)), SheetEvent::Save { row, value }) => {
+                let provider = *provider;
+                self.save_provider_field(provider, &row, &value, cfg, global_cfg, writer)
             }
-            (Some(Sub::Provider(_)), SheetEvent::Toggle(row)) if row == STRICT_TOOLS => {
-                self.toggle_strict_tools(cfg, global_cfg, writer)
+            (Some(Sub::Provider(provider, _)), SheetEvent::Toggle(row)) if row == STRICT_TOOLS => {
+                Self::toggle_strict_tools(*provider, cfg, global_cfg, writer)
             }
             (Some(Sub::Settings(model, _)), SheetEvent::Save { row, value }) => {
                 settings::save(&model.clone(), &row, &value, cfg, global_cfg, writer)
             }
-            (None, SheetEvent::Tab(tab)) => {
-                self.tab = tab;
-                self.show_tab(cfg);
-                PanelAction::None
-            }
-            (None, SheetEvent::Choose(row)) => {
-                row.strip_prefix(MODEL).map_or(PanelAction::None, |bare| {
-                    PanelAction::SwapModel(ModelRef::new(provider, bare))
-                })
-            }
+            (None, SheetEvent::Choose(row)) => row
+                .strip_prefix(MODEL)
+                .and_then(|model| model.parse::<ModelRef>().ok())
+                .map_or(PanelAction::None, PanelAction::SwapModel),
             (None, SheetEvent::Details) => {
-                let title = format!("{} provider", provider_name(provider));
-                let sheet =
-                    Sheet::new(&title, Scope::Saved, provider_rows(provider, cfg)).going_back();
-                self.sub = Some(Sub::Provider(sheet));
+                let focused = self.list.focused().map(|row| row.id.clone());
+                if let Some(provider) = focused.and_then(|id| Self::provider_of(&id, cfg)) {
+                    self.open_provider(provider, cfg);
+                }
                 PanelAction::None
             }
             (None, SheetEvent::Open(row)) if row == SETTINGS => {
@@ -434,6 +444,12 @@ impl SheetOwner for ModelSheet {
                     let sheet =
                         Sheet::new(&title, Scope::Saved, settings::rows(&model, cfg)).going_back();
                     self.sub = Some(Sub::Settings(model, sheet));
+                }
+                PanelAction::None
+            }
+            (None, SheetEvent::Open(row)) => {
+                if let Some(provider) = Self::provider_of(&row, cfg) {
+                    self.open_provider(provider, cfg);
                 }
                 PanelAction::None
             }

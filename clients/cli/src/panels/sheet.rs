@@ -294,10 +294,11 @@ enum Item<'a> {
 pub(crate) struct Sheet {
     title: String,
     scope: Scope,
+    /// The titles of the sheets this one sits under (`Settings`, a tab),
+    /// drawn before its own title as a trail.
+    trail: Vec<String>,
     tabs: Vec<String>,
     tab: usize,
-    /// What `←` `→` say they switch: a section, or a provider.
-    switches: Binding,
     /// `None` for a sheet without a filter.
     filter: Option<String>,
     rows: Vec<Row>,
@@ -339,9 +340,9 @@ impl std::fmt::Debug for Sheet {
             .debug_struct("Sheet")
             .field("title", &self.title)
             .field("scope", &self.scope)
+            .field("trail", &self.trail)
             .field("tabs", &self.tabs)
             .field("tab", &self.tab)
-            .field("switches", &self.switches.action)
             .field("filter", &self.filter)
             .field("rows", &self.rows)
             .field("focus", &self.focus)
@@ -362,7 +363,6 @@ impl std::fmt::Debug for Sheet {
 /// in any step is drawn from these, and the keys sheet lists them.
 const MOVE: Binding = Binding::new(&[Key::UP, Key::DOWN], Action::Move);
 const SECTION: Binding = Binding::new(&[Key::LEFT, Key::RIGHT], Action::Section);
-const PROVIDER: Binding = Binding::new(&[Key::LEFT, Key::RIGHT], Action::Provider);
 const DETAILS: Binding = Binding::new(const { &[Key::ctrl('e')] }, Action::EditProvider);
 const CHOOSE: Binding = Binding::new(&[Key::ENTER], Action::Choose);
 const TOGGLE: Binding = Binding::new(&[Key::SPACE], Action::Toggle);
@@ -384,7 +384,6 @@ const KEEP: Binding = Binding::new(&[Key::ESC], Action::Keep);
 pub(crate) const KEYS: &[Binding] = &[
     MOVE,
     SECTION,
-    PROVIDER,
     CHOOSE,
     TOGGLE,
     EDIT,
@@ -419,9 +418,9 @@ impl Sheet {
         Self {
             title: title.to_string(),
             scope,
+            trail: Vec::new(),
             tabs: Vec::new(),
             tab: 0,
-            switches: SECTION,
             filter: Some(String::new()),
             rows,
             focus,
@@ -444,20 +443,40 @@ impl Sheet {
     }
 
     /// Tabs across the top, `active` selected; `←` `→` switch them.
+    #[cfg(test)]
     pub(crate) fn with_tabs(mut self, tabs: &[&str], active: usize) -> Self {
+        self.set_tabs(tabs, active);
+        self
+    }
+
+    /// New tabs across the top, `active` selected.
+    pub(crate) fn set_tabs(&mut self, tabs: &[&str], active: usize) {
         self.tabs = tabs.iter().map(|tab| (*tab).to_string()).collect();
         self.tab = active.min(self.tabs.len().saturating_sub(1));
-        self
     }
 
-    /// The tabs are providers: `←→ provider`, not `←→ section`.
-    pub(crate) fn tabs_are_providers(mut self) -> Self {
-        self.switches = PROVIDER;
-        self
+    /// A new title (a page of a sheet with tabs takes the sheet's).
+    pub(crate) fn set_title(&mut self, title: &str) {
+        self.title = title.to_string();
     }
 
-    /// Offer `ctrl+e edit provider` on the list, whatever row is focused
-    /// (even none: a provider without models is still edited).
+    /// The sheets this one sits under, drawn before its title:
+    /// `Settings  ›  Integrations  ›  MCP server github`.
+    pub(crate) fn set_trail(&mut self, trail: &[&str]) {
+        self.trail = trail.iter().map(|title| (*title).to_string()).collect();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn trail(&self) -> &[String] {
+        &self.trail
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tabs(&self) -> (&[String], usize) {
+        (&self.tabs, self.tab)
+    }
+
+    /// Offer `ctrl+e edit provider` on the list, whatever row is focused.
     pub(crate) fn editing_provider(mut self) -> Self {
         self.details = true;
         self
@@ -518,8 +537,18 @@ impl Sheet {
 
     /// A sub-screen: `esc` goes back to the list it opened from.
     pub(crate) fn going_back(mut self) -> Self {
-        self.back = true;
+        self.set_going_back();
         self
+    }
+
+    /// Make this sheet a sub-screen: a list opened from another sheet's row.
+    pub(crate) fn set_going_back(&mut self) {
+        self.back = true;
+    }
+
+    /// Whether this sheet is a sub-screen, whose `esc` goes back.
+    pub(crate) const fn goes_back(&self) -> bool {
+        self.back
     }
 
     /// Whether row `id` holds a secret.
@@ -613,7 +642,7 @@ impl Sheet {
                     bindings.push(MOVE);
                 }
                 if self.tabs.len() > 1 {
-                    bindings.push(self.switches);
+                    bindings.push(SECTION);
                 }
                 if let Some(row) = self.focused() {
                     bindings.extend(match row.kind {
@@ -661,7 +690,7 @@ impl Sheet {
         let focused = self.focused().map(|row| row.id.clone());
         match (action, focused) {
             (Action::Move, _) => self.move_focus(key.code == KeyCode::Up),
-            (Action::Section | Action::Provider, _) => {
+            (Action::Section, _) => {
                 return self.switch_tab(key.code == KeyCode::Right);
             }
             (Action::EditProvider, _) => return SheetEvent::Details,

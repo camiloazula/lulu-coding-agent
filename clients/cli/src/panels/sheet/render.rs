@@ -146,26 +146,43 @@ impl Sheet {
     /// room the key goes, then the scope. Also whether the key is on it.
     fn title_line(&self, key: Option<Binding>, width: usize) -> (Line<'static>, bool) {
         let t = theme();
-        let title = Span::styled(
-            self.title.clone(),
-            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
-        );
+        let bold = Style::default().fg(t.text).add_modifier(Modifier::BOLD);
+        // A sub-screen's trail: the first sheet's title in bold, the rest
+        // and the arrows in `hint`, then this sheet's title in bold.
+        let mut title = Vec::new();
+        for (at, above) in self.trail.iter().enumerate() {
+            title.push(if at == 0 {
+                Span::styled(above.clone(), bold)
+            } else {
+                Span::styled(above.clone(), Style::default().fg(t.hint))
+            });
+            // §9.13 and the form mockup separate a trail with the focus
+            // mark's symbol: `Settings  ›  Integrations`.
+            title.push(Span::styled(
+                format!("  {}  ", Glyph::Focus.as_str()),
+                Style::default().fg(t.hint),
+            ));
+        }
+        title.push(Span::styled(self.title.clone(), bold));
         let scope = Span::styled(
             format!("   {}", self.scope.words()),
             Style::default().fg(t.hint),
         );
         let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();
         let carries = !right.is_empty();
+        let own = vec![Span::styled(self.title.clone(), bold)];
+        let with_scope = [title.clone(), vec![scope]].concat();
         for (left, right, carried) in [
-            (vec![title.clone(), scope.clone()], right, carries),
-            (vec![title.clone(), scope], Vec::new(), false),
-            (vec![title.clone()], Vec::new(), false),
+            (with_scope.clone(), right, carries),
+            (with_scope, Vec::new(), false),
+            (title, Vec::new(), false),
         ] {
             if let Some(line) = spread(left, right, width) {
                 return (line, carried);
             }
         }
-        (Line::from(title), false)
+        // Short of room the trail goes too.
+        (Line::from(own), false)
     }
 
     /// The tab names apart; the active one in accent, bold and underlined

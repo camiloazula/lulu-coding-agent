@@ -135,6 +135,88 @@ mod tests {
         assert!(app.pending_reply.pending.is_none());
     }
 
+    /// Choosing a model keeps the settings sheet open, so the Effort tab
+    /// opened after the swap lists the new provider's levels, not the ones
+    /// the sheet opened with; with no model at first, it lists some at all.
+    #[tokio::test]
+    async fn a_model_swap_in_the_settings_sheet_changes_the_effort_tab() {
+        use crate::events::keys::handle_key;
+        use crate::panels::SettingsTab;
+        use agent::providers::effort_level_names;
+        use agent::Provider;
+        use crossterm::event::{KeyCode, KeyEvent};
+
+        for before in [Some("anthropic:claude-test"), None] {
+            let mut app = test_app();
+            app.settings.model = before.map(|model| model.parse().unwrap());
+            crate::slash::info::open(&mut app, SettingsTab::Model, None);
+            let generation = app
+                .begin_agent_reply(PendingAgentReplyKind::ModelChange)
+                .unwrap();
+            deliver(
+                &mut app,
+                PendingReplyEvent::new(
+                    generation,
+                    PendingReplyPayload::ModelChange {
+                        result: Ok(Ok(Some("openai:gpt-test".parse().unwrap()))),
+                    },
+                ),
+            )
+            .await;
+            assert!(app.panel.is_open(), "{before:?}: the sheet stays open");
+
+            handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+            handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+
+            assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Effort));
+            let rows: Vec<&str> = app
+                .panel
+                .sheet()
+                .unwrap()
+                .rows()
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect();
+            assert_eq!(rows, effort_level_names(Provider::OpenAi), "{before:?}");
+        }
+    }
+
+    /// The Effort tab reached before the swap's reply came in is built
+    /// again on the next frame, from the provider the agent adopted.
+    #[tokio::test]
+    async fn an_effort_tab_open_while_the_model_swaps_follows_the_new_provider() {
+        use crate::panels::SettingsTab;
+        use agent::providers::effort_level_names;
+        use agent::Provider;
+
+        let mut app = test_app();
+        app.settings.model = Some("anthropic:claude-test".parse().unwrap());
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
+            .unwrap();
+        crate::slash::info::open(&mut app, SettingsTab::Effort, None);
+        let rows = |app: &App| -> Vec<String> {
+            let sheet = app.panel.sheet().unwrap();
+            sheet.rows().iter().map(|row| row.id.clone()).collect()
+        };
+        assert_eq!(rows(&app), effort_level_names(Provider::Anthropic));
+
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::ModelChange {
+                    result: Ok(Ok(Some("openai:gpt-test".parse().unwrap()))),
+                },
+            ),
+        )
+        .await;
+        app.refresh_panel();
+
+        assert_eq!(rows(&app), effort_level_names(Provider::OpenAi));
+        assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Effort));
+    }
+
     #[test]
     fn second_pending_reply_is_refused_while_first_is_in_flight() {
         let mut app = test_app();
@@ -216,12 +298,8 @@ mod tests {
 
         assert!(matches!(
             app.conversation.pending_blocks.last(),
-            Some(crate::turn::TurnBlock::ToolCall {
-                name,
-                status: crate::turn::ToolStatus::Error,
-                result: Some(result),
-                ..
-            }) if name == "model" && result.contains("Model change failed: invalid model")
+            Some(crate::turn::TurnBlock::Error { text })
+                if text.contains("Model change failed: invalid model")
         ));
     }
 
@@ -314,15 +392,8 @@ mod tests {
         assert!(app.pending_reply.pending.is_none());
         assert!(matches!(
             app.conversation.pending_blocks.last(),
-            Some(crate::turn::TurnBlock::ToolCall {
-                name,
-                args,
-                status: crate::turn::ToolStatus::Done,
-                result: Some(result),
-                ..
-            }) if name == "mcp"
-                && args["value"] == "reload"
-                && result.contains("MCP reloaded: 3 server(s).")
+            Some(crate::turn::TurnBlock::System { text })
+                if text.contains("MCP reloaded: 3 server(s).")
         ));
     }
 }
