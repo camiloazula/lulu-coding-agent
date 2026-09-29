@@ -447,7 +447,9 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
   *As built:* `panels/settings/tabs.rs`: a `SettingsSheet` holds one page,
   the owner the tab's command opened before (built on each tab switch from
-  a `SettingsContext`); `ActivePanel` lost its nine settings variants for
+  a `SettingsContext`, which `App::refresh_panel` renews before every key
+  and frame: a model swap keeps the sheet open, so the Effort tab follows
+  it, and `set_thinking` refuses a level its provider lacks); `ActivePanel` lost its nine settings variants for
   `Settings`. A page's list is titled `Settings` with the tab row; a
   sub-screen keeps the tab row (form mockup) and its title behind the trail
   `Settings  ›  <tab>  ›` (short of room the trail goes). `←→` switch tabs
@@ -460,14 +462,17 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   `err`), which opens its details like `ctrl+e`. Integrations links `MCP
   servers`, `Browser` and the registry's search backends (under `Web
   search`); each opens its sheet as a sub-screen, `esc` back one level; a
-  backend opens PR 7's web-search sub-screen on its first setting.
-  Telemetry joined Logs as a group (`TelemetrySheet` went; `Enabled` is
+  backend opens PR 7's web-search sub-screen on its first setting. Mid-turn
+  the MCP sub-screen is read-only, but `esc` still goes back and `←→`
+  still switch tab. Telemetry joined Logs as a group (`TelemetrySheet` went; `Enabled` is
   `Export spans`). Without a model the Effort tab says so. `/resume <id>`
   loads; `list`, `load`, `delete` still work; `?` runs `/keys`. ACP keeps
   its own `/permissions`, `/thinking`, `/session` (what an editor sees).
   Results are `→` notices (`TurnBlock::System`) or `✗` errors; warnings
   became notices (§5 has no warning notice), and `command_output`,
-  `CommandResultTone` and the tool rows' `i`/`!` went. Wording follows
+  `CommandResultTone` and the tool rows' `i`/`!` went. An automatic
+  compaction (`Compacted`) is the `/compact` notice (TUI only; ACP and
+  one-shot skip the event). Wording follows
   §9.9 (`Permission mode is bypass for this session`, `Saved as default:
   effort high for openai`); a notice keeps System's prose colour until PR
   11. The `!cmd` row stays a tool row: it is the user's command.

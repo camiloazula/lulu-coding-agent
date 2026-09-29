@@ -686,6 +686,15 @@ const NOT_PRESSED: &[(&str, Action)] = &[
     ("sheet: logs, a level", Action::Choose),
 ];
 
+/// The state `setup` builds, as the run loop has drawn it before any key:
+/// the open sheet brought up to date with the session, so a key is judged
+/// only by what it changes.
+fn drawn(setup: fn() -> App) -> App {
+    let mut app = setup();
+    app.refresh_panel();
+    app
+}
+
 /// Every key a hint row shows does something in that context, and every key
 /// that does something is on the row, unless it types into a field or is an
 /// app key (quit, stop, clear the screen), which the spec's rows leave out.
@@ -702,7 +711,7 @@ fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
                 continue;
             }
             let acted = binding.keys.iter().any(|key| {
-                let mut app = setup();
+                let mut app = drawn(setup);
                 let before = snapshot(&app);
                 let action = handle_key(&mut app, key_event(*key));
                 !matches!(action, KeyAction::None) || snapshot(&app) != before
@@ -717,7 +726,7 @@ fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
 
         // Accepted → shown: a key the keymap neither binds nor types does
         // nothing at all.
-        let mut app = setup();
+        let mut app = drawn(setup);
         let before = snapshot(&app);
         for event in &events {
             if keymap.resolve(*event).is_some() || keymap.is_typing(*event) {

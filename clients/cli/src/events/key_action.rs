@@ -504,6 +504,43 @@ mod tests {
         );
     }
 
+    /// A level from an earlier model's list (`max` is Anthropic's, and the
+    /// model in use is `OpenAI`'s) is refused: the session and the config
+    /// keep their effort, as for `/effort max`.
+    #[tokio::test]
+    async fn saving_another_providers_effort_level_writes_nothing() {
+        let names = agent::providers::effort_level_names;
+        assert!(names(agent::Provider::Anthropic).contains(&"max"));
+        assert!(!names(agent::Provider::OpenAi).contains(&"max"));
+        let mut app = app();
+        app.session_id = Some("s-1".to_string());
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        dispatch_panel_action(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            PanelAction::SetThinking {
+                level: "max".to_string(),
+                save: true,
+            },
+        )
+        .await;
+
+        assert!(op_rx.try_recv().is_err(), "nothing sent to the agent");
+        assert_eq!(
+            app.settings.global_config.effort(agent::Provider::OpenAi),
+            agent::config::DEFAULT_EFFORT
+        );
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::Error { text }] if text.starts_with("Unknown effort 'max' for openai")
+        ));
+    }
+
     #[tokio::test]
     async fn panel_guards_render_as_notices() {
         let mut app = app();

@@ -142,8 +142,7 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     // An open sheet reads its rows again first, so the keymap and the key
     // act on what it shows now: a model list that came in since the last
     // frame is chosen from, not a stale `loading models…`.
-    app.panel
-        .refresh(&app.settings.config, &app.settings.global_config);
+    app.refresh_panel();
     let keymap = keymap(app);
     if Key::ESC.matches(key) {
         return escape(app);
@@ -228,6 +227,22 @@ fn interrupt(app: &mut App) -> KeyAction {
     KeyAction::None
 }
 
+/// Whether the open sheet binds `key` to moving about it (the focus, the
+/// tab, back a level, out of an edit), which edits and reloads nothing.
+fn only_moves(app: &App, key: KeyEvent) -> bool {
+    matches!(
+        app.panel.keymap().resolve(key),
+        Some(
+            Action::Move
+                | Action::Section
+                | Action::Back
+                | Action::Close
+                | Action::CancelEdit
+                | Action::Keep
+        )
+    )
+}
+
 /// Route a key to the open panel and translate its [`PanelAction`] reply into
 /// a [`KeyAction`]. Owns the whole panel keypath: the panel state machine
 /// (`Close` handled inline), the post-save mtime re-seed, and the `PanelAction
@@ -237,12 +252,9 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // `/mcp` is normally queued until `TurnIdle`, but the settings sheet
     // reaches the MCP servers mid-turn too. Do not let it edit config or
     // reconcile global MCP clients while an in-flight tool call may still
-    // be using them.
-    if app.turn.is_streaming && app.panel.edits_mcp() {
-        if key.code == KeyCode::Esc {
-            app.panel = ActivePanel::None;
-            return KeyAction::None;
-        }
+    // be using them. Keys that only move about still work: `esc` goes back
+    // one level (§6.2), `←` `→` switch tab.
+    if app.turn.is_streaming && app.panel.edits_mcp() && !only_moves(app, key) {
         return KeyAction::Notice {
             text: "Finish or cancel the current turn before changing MCP connections.".to_string(),
             failed: false,

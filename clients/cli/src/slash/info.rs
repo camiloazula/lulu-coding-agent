@@ -1,11 +1,9 @@
 //! `/settings` and the commands that open one of its tabs (§10), and
 //! `/keys`.
 
-use std::sync::Arc;
-
 use crate::app::App;
 use crate::panels::integrations::{BROWSER, DDG, EXA, MCP, TAVILY};
-use crate::panels::{self, ActivePanel, SettingsContext, SettingsSheet, SettingsTab};
+use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
 
 /// `/keys` (`/help`, `?` on an empty input): every key and command.
 pub(crate) fn keys(app: &mut App) {
@@ -20,23 +18,8 @@ pub(crate) fn settings(app: &mut App) {
 /// Open the settings sheet on `tab`, row `focus` focused when given (the
 /// tab's own default otherwise: its chosen option, or its first row).
 pub(crate) fn open(app: &mut App, tab: SettingsTab, focus: Option<&str>) {
-    let handles = &app.settings.capabilities;
-    let context = SettingsContext {
-        registry: Arc::clone(&handles.registry),
-        mcp: Arc::clone(&handles.mcp),
-        browser: Arc::clone(&handles.browser),
-        mode: app.permission_mode(),
-        profile: app.profile(),
-        effort_levels: app
-            .settings
-            .model
-            .as_ref()
-            .map(|model| agent::providers::effort_level_names(model.provider))
-            .unwrap_or_default(),
-        effort: app.thinking_level(),
-    };
     app.panel = ActivePanel::Settings(Box::new(SettingsSheet::open(
-        context,
+        app.settings_context(),
         tab,
         focus,
         &app.settings.config,

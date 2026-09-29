@@ -310,8 +310,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
 pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
     // The open sheet's rows follow what changed since the last frame: the
     // config, a model list or a server that came in.
-    app.panel
-        .refresh(&app.settings.config, &app.settings.global_config);
+    app.refresh_panel();
     let area = frame.area();
     let width = area.width as usize;
 

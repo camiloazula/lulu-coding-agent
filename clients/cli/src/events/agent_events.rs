@@ -332,6 +332,28 @@ mod tests {
         assert!(!app.turn.turn_output_done);
     }
 
+    /// An automatic compaction reads as the manual `/compact`'s notice
+    /// (§9.9), never as a tool row. Only the TUI shows `Compacted`: ACP and
+    /// one-shot mode have no row for it and skip the event.
+    #[tokio::test]
+    async fn compacted_renders_as_a_notice() {
+        let mut app = test_app();
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Compacted {
+                before: 42,
+                after: 6,
+            },
+        )
+        .await;
+
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::System { text }] if text == "Compacted: 42 -> 6 messages."
+        ));
+    }
+
     #[tokio::test]
     async fn clear_suppression_ignores_old_turn_events_until_session_cleared() {
         let mut app = test_app();

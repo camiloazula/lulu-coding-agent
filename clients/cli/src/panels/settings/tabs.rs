@@ -63,8 +63,9 @@ impl SettingsTab {
 }
 
 /// What the pages are built from besides the config: the agent's handles,
-/// and the session's settings as they stood when the sheet opened (choosing
-/// one closes the sheet, so they never go stale while it is open).
+/// and the session's settings. The App hands the sheet a fresh one before
+/// every key and frame ([`SettingsSheet::set_context`]): a model chosen on
+/// the Model tab keeps the sheet open, and changes the Effort tab's levels.
 #[derive(Clone, Debug)]
 pub(crate) struct SettingsContext {
     pub(crate) registry: Arc<Registry>,
@@ -238,6 +239,31 @@ impl SettingsSheet {
     #[cfg(test)]
     pub(crate) const fn page(&self) -> &Page {
         &self.page
+    }
+
+    /// Take the session's settings as they are now. The next tab opened is
+    /// built from them, and the page shown is built again when what it
+    /// lists changed: the Effort tab after a model swap, for one.
+    pub(crate) fn set_context(
+        &mut self,
+        context: SettingsContext,
+        cfg: &Config,
+        global_cfg: &Config,
+    ) {
+        let old = &self.context;
+        let stale = match self.page {
+            Page::Permissions(_) => old.mode != context.mode,
+            Page::Effort(_) => {
+                old.effort_levels != context.effort_levels || old.effort != context.effort
+            }
+            Page::Profile(_) => old.profile != context.profile,
+            _ => false,
+        };
+        self.context = context;
+        if stale {
+            self.page = Page::build(self.tab(), &self.context, cfg, global_cfg);
+            self.place();
+        }
     }
 
     /// Whether the MCP server list or a server's form is open.

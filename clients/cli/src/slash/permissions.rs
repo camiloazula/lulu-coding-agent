@@ -87,6 +87,20 @@ pub(crate) async fn set_thinking(
     if effort_change_blocked(app) {
         return;
     }
+    // The tab's levels may be an earlier model's: check against the
+    // provider in use, as `/effort <level>` does.
+    let levels = agent::providers::effort_level_names(provider);
+    if !levels.contains(&level) {
+        error_msg(
+            app,
+            format!(
+                "Unknown effort '{level}' for {}. Use one of: {}",
+                provider.as_str(),
+                levels.join(", ")
+            ),
+        );
+        return;
+    }
     if !app.request_effort(op_tx, level).await {
         error_msg(app, "The agent is not running; the effort is unchanged.");
         return;

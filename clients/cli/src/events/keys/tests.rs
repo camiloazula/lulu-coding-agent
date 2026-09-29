@@ -112,4 +112,22 @@ fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
     ));
     assert!(app.pending_reply.pending.is_none());
     assert!(app.panel.edits_mcp());
+
+    // The guard blocks only what edits MCP state: `esc` still goes back one
+    // level to the integrations page (§6.2), not out of the whole sheet.
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+
+    assert!(matches!(action, KeyAction::None));
+    assert!(app.panel.is_open(), "esc closes one level, not the sheet");
+    assert!(!app.panel.edits_mcp());
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Integrations));
+
+    // Back on the server list, `→` still leaves it for the next tab.
+    handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    assert!(app.panel.edits_mcp());
+    let action = handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+
+    assert!(matches!(action, KeyAction::None));
+    assert!(!app.panel.edits_mcp());
+    assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Logs));
 }
