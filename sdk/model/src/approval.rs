@@ -29,6 +29,7 @@ use serde_json::Value;
 
 #[derive(Debug, Clone)]
 pub enum ApprovalDecision {
+    /// Allow this call only.
     Allow,
     /// Allow this call, and every later call the same session allow-rule
     /// covers for the rest of the session (see

@@ -204,6 +204,22 @@ fn a_compound_command_offers_no_session_choice() {
     assert_eq!(choices.len(), 2, "{text:#?}");
 }
 
+/// Skills' trust prompt offers its skill for the session, the one grant an
+/// allow for the session makes, never the `use_skill` tool as a whole.
+#[test]
+fn a_skill_trust_prompt_offers_its_skill_for_the_session() {
+    let prompt = ApprovalPrompt::for_test(
+        1,
+        "use_skill",
+        serde_json::json!({ "skill": "review", "root": "project", "content_hash": "ab12" }),
+    );
+    let text = draw_live_area(&mut asking(prompt), 80).join("\n");
+    assert!(text.contains("⊘ Use a skill?"), "{text}");
+    assert!(text.contains("Allow once"), "{text}");
+    assert!(text.contains("Allow review for this session"), "{text}");
+    assert!(!text.contains("Allow use_skill"), "{text}");
+}
+
 /// An edit shows its diff (§9.7's rows) under the file and its counts,
 /// folded after six rows so the card fits a short terminal; a new file
 /// shows its first three rows.

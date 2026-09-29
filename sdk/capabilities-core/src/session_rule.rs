@@ -4,15 +4,20 @@
 //! offers the rule (the session layer's approval request) and the gate that
 //! keeps and matches it (the permission capability) can never disagree.
 
+use std::path::Path;
+
 use serde_json::Value;
 
 use crate::ToolIdentity;
 
-/// Programs that run another command given as their arguments. A rule for
-/// one would cover any command at all, so none is offered.
+/// Programs that run another command, script or shell given as their
+/// arguments (`find -exec`, `source`). A rule for one would cover any
+/// command at all, so none is offered. Matched by the program's file name,
+/// so `/usr/bin/env` is `env`.
 const COMMAND_RUNNERS: &[&str] = &[
-    "bash", "builtin", "command", "doas", "env", "eval", "exec", "nice", "nohup", "sh", "su",
-    "sudo", "time", "timeout", "watch", "xargs", "zsh",
+    ".", "bash", "builtin", "chroot", "command", "csh", "dash", "doas", "env", "eval", "exec",
+    "find", "fish", "ionice", "ksh", "nice", "nohup", "parallel", "setsid", "sh", "source", "ssh",
+    "stdbuf", "su", "sudo", "tcsh", "time", "timeout", "watch", "xargs", "zsh",
 ];
 
 /// Characters that make a command line more than one simple command: pipes,
@@ -20,6 +25,14 @@ const COMMAND_RUNNERS: &[&str] = &[
 const SHELL_SYNTAX: &[char] = &[
     '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '\n', '\r',
 ];
+
+/// Characters that make a program's name other than what it reads as:
+/// quotes, globs, braces and `~`.
+const NOT_LITERAL: &[char] = &['\'', '"', '*', '?', '[', '{', '~'];
+
+/// Skills' trust prompt, asked through the approval channel: its rule is the
+/// skill, since allowing it trusts that skill only.
+const SKILL_TRUST: &str = "use_skill";
 
 /// A call the user allowed for the rest of a session: a tool, and for `bash`
 /// the program it runs (`cargo test`). Kept in memory for its session only,
@@ -32,22 +45,30 @@ pub struct SessionRule {
 
 impl SessionRule {
     /// The rule that covers `tool_name(args)`, or `None` when no rule can.
-    /// Any tool but `bash` is covered as a whole (`edit`). A `bash` command
-    /// is covered by its program only when it is one simple command whose
+    /// Skills' trust prompt is covered by its skill (`review`), and any
+    /// other tool but `bash` as a whole (`edit`). A `bash` command is
+    /// covered by its program only when it is one simple command whose
     /// program does not run other commands: its first word, with the second
     /// when that is a subcommand (`cargo test`, but `ls` for `ls -la`).
     #[must_use]
     pub fn for_call(tool_name: &str, args: &Value) -> Option<Self> {
-        if ToolIdentity::parse(tool_name) != Some(ToolIdentity::Bash) {
+        let program = if tool_name == SKILL_TRUST {
+            let skill = args.get("skill")?.as_str()?;
+            if skill.is_empty() {
+                return None;
+            }
+            skill.to_string()
+        } else if ToolIdentity::parse(tool_name) == Some(ToolIdentity::Bash) {
+            program(args.get("command")?.as_str()?)?
+        } else {
             return Some(Self {
                 tool: tool_name.to_string(),
                 program: None,
             });
-        }
-        let command = args.get("command")?.as_str()?;
+        };
         Some(Self {
             tool: tool_name.to_string(),
-            program: Some(program(command)?),
+            program: Some(program),
         })
     }
 
@@ -65,7 +86,12 @@ fn program(command: &str) -> Option<String> {
     }
     let mut words = command.split_whitespace();
     let first = words.next()?;
-    if first.contains('=') || first.starts_with('-') || COMMAND_RUNNERS.contains(&first) {
+    let name = Path::new(first).file_name()?.to_str()?;
+    if first.contains('=')
+        || first.contains(NOT_LITERAL)
+        || first.starts_with('-')
+        || COMMAND_RUNNERS.contains(&name)
+    {
         return None;
     }
     let subcommand = words.next().filter(|word| {
@@ -135,6 +161,19 @@ mod tests {
             "env cargo test",
             "xargs rm",
             "sh -c 'rm -rf /'",
+            "/bin/sh -c 'rm -rf ~'",
+            "/usr/bin/env rm x",
+            "\"sudo\" rm x",
+            "'rm' -rf x",
+            "~/bin/tool x",
+            "r* -rf x",
+            "{rm,ls} x",
+            "find . -exec rm {} +",
+            "find . -name foo",
+            "source x.sh",
+            ". x.sh",
+            "dash -c x",
+            "ssh host rm x",
             "-x",
             "",
             "   ",
@@ -164,5 +203,16 @@ mod tests {
             SessionRule::for_call("edit", &json!({})),
             "each tool its own"
         );
+    }
+
+    /// Skills' trust prompt trusts one skill, so its rule is that skill.
+    #[test]
+    fn a_skill_trust_prompt_is_covered_by_its_skill() {
+        let trust = |args| SessionRule::for_call("use_skill", &args);
+        let review = trust(json!({"skill": "review", "content_hash": "a"})).expect("a rule");
+        assert_eq!(review.words(), "review");
+        assert_ne!(trust(json!({"skill": "deploy"})), Some(review));
+        assert_eq!(trust(json!({})), None, "no skill");
+        assert_eq!(trust(json!({"skill": ""})), None, "an empty name");
     }
 }

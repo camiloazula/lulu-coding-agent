@@ -616,12 +616,15 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   session covers: any tool but `bash` whole (`edit`, an MCP tool), and a
   `bash` command by its program and subcommand (`cargo test`; `ls` for `ls
   -la`), only when it is one simple command (no pipe, list, redirection,
-  substitution or escape) whose program runs no other (`sudo`, `env`, `sh`
-  …); a compound command gets no session choice. The session layer names
+  substitution or escape) whose program, a literal word (no quote, glob or
+  `~`) matched by its file name (`/bin/sh` is `sh`), runs no other (`sudo`,
+  `env`, `sh`, `dash`, `find`, `source`, `ssh` …); a compound command gets
+  no session choice. Skills' trust prompt (`use_skill`) is covered by its
+  skill (`Allow review for this session`). The session layer names
   the rule on `ApprovalRequest` (`session_rule`); `ApprovalResponse` carries
   an `ApprovalAnswer` (`AllowOnce`, `AllowForSession`, `Deny`) instead of
-  `allow`, and `ApprovalDecision` gained `AllowForSession` (skills treats it
-  as its session grant). Permission checks the rules after a caller's
+  `allow`, and `ApprovalDecision` gained `AllowForSession` (skills' session
+  grant of that skill; `Allow` trusts the one call). Permission checks the rules after a caller's
   decision and read-only, before the ask and auto mode's classifier. ACP
   adds an `allow_always` option `Allow <rule> for this session`; its other
   options keep their labels. The card (`tui/question.rs`, from
