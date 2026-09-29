@@ -4,7 +4,7 @@
 //! ```text
 //!   ╭──────────────────────────────────────────────────────────────╮
 //!   │ ⊘ Run a command?            default mode asks before commands │
-//!   │   $ cargo test -p lulu status                                 │
+//!   │   $ cargo test --workspace                                    │
 //!   │   in ~/Development/lulu-coding-agent                          │
 //!   │  › Allow once                                               y │
 //!   │    Allow cargo test for this session                        a │

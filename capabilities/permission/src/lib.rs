@@ -323,7 +323,8 @@ mod tests {
 
     /// Allowing `cargo test` for the session lets the next `cargo test` run
     /// without asking, in `default` and in `auto` (no classifier request),
-    /// while `cargo build`, a compound command and another session still ask.
+    /// while `cargo build`, a free argument, a compound command and another
+    /// session still ask.
     #[tokio::test]
     async fn a_rule_for_the_session_covers_its_program_only() {
         let permission = PermissionCapability::default();
@@ -333,23 +334,25 @@ mod tests {
         }));
         in_mode(&ctx, Mode::Default);
 
-        run_bash(&permission, &ctx, "cargo test -p lulu status").await;
+        run_bash(&permission, &ctx, "cargo test --lib").await;
         run_bash(&permission, &ctx, "cargo test").await;
         run_bash(&permission, &ctx, "cargo test --workspace").await;
-        assert_eq!(*asked.lock().unwrap(), ["cargo test -p lulu status"]);
+        assert_eq!(*asked.lock().unwrap(), ["cargo test --lib"]);
 
         run_bash(&permission, &ctx, "cargo build").await;
+        run_bash(&permission, &ctx, "cargo test foo").await;
         run_bash(&permission, &ctx, "cargo test && rm -rf target").await;
         run_bash(&permission, &ctx, "cargo test && rm -rf target").await;
         assert_eq!(
             *asked.lock().unwrap(),
             [
-                "cargo test -p lulu status",
+                "cargo test --lib",
                 "cargo build",
+                "cargo test foo",
                 "cargo test && rm -rf target",
                 "cargo test && rm -rf target",
             ],
-            "another program asks; a compound command asks every time"
+            "another program asks; a free argument or a compound command asks every time"
         );
 
         // Auto mode: the rule answers before the classifier is asked.
@@ -368,7 +371,7 @@ mod tests {
             asked: asked.clone(),
         }));
         run_bash(&permission, &other, "cargo test").await;
-        assert_eq!(asked.lock().unwrap().len(), 5, "the other session asked");
+        assert_eq!(asked.lock().unwrap().len(), 6, "the other session asked");
     }
 
     /// `Allow once` keeps no rule, and a session boundary (its state

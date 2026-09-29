@@ -3,119 +3,140 @@
 //! One function says which rule would cover a call, so the prompt that
 //! offers the rule (the session layer's approval request) and the gate that
 //! keeps and matches it (the permission capability) can never disagree.
-
-use std::path::Path;
+//!
+//! A `bash` rule has a positive shape: a command gets one only when every
+//! word is of a kind that cannot carry a command, a script or a path, so a
+//! rule never covers more than the calls that look exactly like it.
 
 use serde_json::Value;
 
 use crate::ToolIdentity;
 
-/// Programs that run another command, script or shell given as their
-/// arguments (`find -exec`, `source`). A rule for one would cover any
-/// command at all, so none is offered. Matched by the program's file name,
-/// so `/usr/bin/env` is `env`.
-const COMMAND_RUNNERS: &[&str] = &[
-    ".",
+/// Programs that never get a rule: runners, which run a command, script or
+/// shell given as their arguments (`sudo`, `xargs`, `find -exec`, `npx`),
+/// and interpreters or evaluators, any of whose arguments can be code
+/// (`python3`, `node`, `sed`, `jq`). Matched lowercased and without trailing
+/// version digits, so `Python3` is `python`.
+const NEVER_A_RULE: &[&str] = &[
+    // Shells and runners.
+    "ash",
     "bash",
     "builtin",
+    "bunx",
+    "busybox",
+    "caffeinate",
     "chroot",
     "command",
     "csh",
     "dash",
     "doas",
+    "elvish",
+    "entr",
     "env",
     "eval",
     "exec",
-    "find",
     "fish",
+    "find",
+    "flock",
     "ionice",
     "ksh",
+    "mksh",
     "nice",
+    "nix-shell",
     "nohup",
+    "npx",
+    "nu",
     "parallel",
+    "pkexec",
+    "pnpx",
+    "pwsh",
+    "rlwrap",
+    "runuser",
+    "sandbox-exec",
+    "screen",
+    "script",
     "setsid",
     "sh",
     "source",
     "ssh",
-    "nix-shell",
     "stdbuf",
+    "strace",
     "su",
     "sudo",
+    "systemd-run",
+    "taskset",
     "tcsh",
     "time",
     "timeout",
+    "tmux",
+    "toybox",
+    "unbuffer",
+    "unshare",
+    "uvx",
     "watch",
     "xargs",
+    "xcrun",
+    "xonsh",
+    "yash",
     "zsh",
+    // Interpreters and evaluators.
+    "awk",
+    "bun",
+    "deno",
+    "ed",
+    "emacs",
+    "erl",
+    "escript",
+    "ex",
+    "expect",
+    "gawk",
+    "gdb",
+    "groovy",
+    "gsed",
+    "guile",
+    "irb",
+    "jq",
+    "julia",
+    "lldb",
+    "lua",
+    "luajit",
+    "mawk",
+    "nawk",
+    "node",
+    "nodejs",
+    "nvim",
+    "osascript",
+    "perl",
+    "php",
+    "powershell",
+    "pypy",
+    "python",
+    "r",
+    "racket",
+    "rscript",
+    "ruby",
+    "sed",
+    "tclsh",
+    "vi",
+    "vim",
+    "wish",
+    "yq",
 ];
 
-/// Where a runner in [`ARGUMENT_RUNNERS`] finds the command it runs.
-enum Runs {
-    /// The next word: a rule names it too (`uv run pytest`), so allowing
-    /// one command never allows another.
-    Next,
-    /// After other arguments (a container, an environment, a flag): no rule.
-    Later,
-}
-
-/// Programs, or a program's subcommands, that run a command given in their
-/// arguments (`uv run pytest`, `npx prettier`, `docker exec box ls`). A rule
-/// of theirs alone would cover any command. `None` is the program alone.
-const ARGUMENT_RUNNERS: &[(&str, Option<&str>, Runs)] = &[
-    ("bunx", None, Runs::Next),
-    ("npx", None, Runs::Next),
-    ("pnpx", None, Runs::Next),
-    ("uvx", None, Runs::Next),
-    ("bun", Some("run"), Runs::Next),
-    ("bun", Some("x"), Runs::Next),
-    ("bun", Some("exec"), Runs::Later),
-    ("bundle", Some("exec"), Runs::Next),
-    ("bundler", Some("exec"), Runs::Next),
-    ("conda", Some("run"), Runs::Next),
-    ("direnv", Some("exec"), Runs::Later),
-    ("docker", Some("compose"), Runs::Later),
-    ("docker", Some("exec"), Runs::Later),
-    ("docker", Some("run"), Runs::Later),
-    ("docker-compose", Some("exec"), Runs::Later),
-    ("docker-compose", Some("run"), Runs::Later),
-    ("hatch", Some("run"), Runs::Next),
-    ("kubectl", Some("debug"), Runs::Later),
-    ("kubectl", Some("exec"), Runs::Later),
-    ("kubectl", Some("run"), Runs::Later),
-    ("mamba", Some("run"), Runs::Next),
-    ("micromamba", Some("run"), Runs::Next),
-    ("mise", Some("exec"), Runs::Later),
-    ("mise", Some("x"), Runs::Later),
-    ("nix", Some("develop"), Runs::Later),
-    ("nix", Some("run"), Runs::Later),
-    ("nix", Some("shell"), Runs::Later),
-    ("npm", Some("exec"), Runs::Next),
-    ("npm", Some("x"), Runs::Next),
-    ("pdm", Some("run"), Runs::Next),
-    ("pipenv", Some("run"), Runs::Next),
-    ("pipx", Some("run"), Runs::Next),
-    ("pnpm", Some("dlx"), Runs::Next),
-    ("pnpm", Some("exec"), Runs::Next),
-    ("podman", Some("compose"), Runs::Later),
-    ("podman", Some("exec"), Runs::Later),
-    ("podman", Some("run"), Runs::Later),
-    ("poetry", Some("run"), Runs::Next),
-    ("rye", Some("run"), Runs::Next),
-    ("uv", Some("run"), Runs::Next),
-    ("uv", Some("tool"), Runs::Later),
-    ("yarn", Some("dlx"), Runs::Next),
-    ("yarn", Some("exec"), Runs::Next),
+/// Subcommands that run a command given after them (`uv run`, `npm exec`,
+/// `docker compose`): never a rule's subcommand.
+const RUNNER_SUBCOMMANDS: &[&str] = &[
+    "compose",
+    "debug",
+    "develop",
+    "dlx",
+    "exec",
+    "run",
+    "run-script",
+    "shell",
+    "tool",
+    "x",
 ];
-
-/// Characters that make a command line more than one simple command: pipes,
-/// lists, redirections, substitutions, subshells, escapes and line breaks.
-const SHELL_SYNTAX: &[char] = &[
-    '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '\n', '\r',
-];
-
-/// Characters that make a program's name other than what it reads as:
-/// quotes, globs, braces and `~`.
-const NOT_LITERAL: &[char] = &['\'', '"', '*', '?', '[', '{', '~'];
 
 /// Skills' trust prompt, asked through the approval channel: its rule is the
 /// skill, since allowing it trusts that skill only.
@@ -134,11 +155,13 @@ impl SessionRule {
     /// The rule that covers `tool_name(args)`, or `None` when no rule can.
     /// Skills' trust prompt is covered by its skill (`review`), and any
     /// other tool but `bash` as a whole (`edit`). A `bash` command is
-    /// covered by its program only when it is one simple command whose
-    /// program does not run other commands: its first word, with the second
-    /// when that is a subcommand (`cargo test`), alone when every other word
-    /// is a plain flag (`ls -la`, but none for `git --no-pager diff`), and
-    /// with the command a runner runs (`uv run pytest`, `npx prettier`).
+    /// covered only when it has the positive shape: a bare program name
+    /// that is neither a runner nor an interpreter, then, as its first
+    /// word only, a bare subcommand that runs nothing (`cargo test`), then
+    /// plain flags only (`cargo test --lib`, `ls -la`: `ls`). Any other word
+    /// (a path, a script, a pattern, a flag's value, shell syntax) gets no
+    /// rule, and a rule covers a later call only when that call's rule is
+    /// the same.
     #[must_use]
     pub fn for_call(tool_name: &str, args: &Value) -> Option<Self> {
         let program = if tool_name == SKILL_TRUST {
@@ -168,79 +191,52 @@ impl SessionRule {
     }
 }
 
-/// The program a simple command runs, with its subcommand, and with the
-/// command a runner runs (`uv run pytest`).
+/// The rule for a command of the positive shape: `program`, or `program
+/// subcommand`, when only plain flags follow. Words are split on the shell's
+/// blanks (space and tab), so a line break or any other shell syntax stays
+/// inside a word and fails its check.
 fn program(command: &str) -> Option<String> {
-    if command.contains(SHELL_SYNTAX) {
-        return None;
-    }
-    let mut words = command.split_whitespace();
-    let first = words.next()?;
-    let name = command_name(first)?;
-    if COMMAND_RUNNERS.contains(&name) {
-        return None;
-    }
-    if let Some(runs) = runner(name, None) {
-        return ran_by(first, runs, words.next());
-    }
-    let second = words.next();
-    if second.is_some_and(|word| word.starts_with('-')) {
-        // A flag may take a value that runs a command (`git -c alias.x=!rm
-        // x`) or come before a subcommand (`git -C . push`), so only plain
-        // flags (`ls -la`) get the program alone, and never a runner's.
-        let plain = |word: &str| word.starts_with('-') && !word.contains('=');
-        let all_plain = second.into_iter().chain(words).all(plain);
-        return (all_plain && !has_runner(name)).then(|| first.to_string());
-    }
-    let subcommand = second.filter(|word| {
-        word.starts_with(|c: char| c.is_ascii_lowercase())
-            && word
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-    });
-    let Some(subcommand) = subcommand else {
-        return (!has_runner(name)).then(|| first.to_string());
+    let mut words = command.split([' ', '\t']).filter(|word| !word.is_empty());
+    let program = words.next().filter(|word| is_program(word))?;
+    let mut words = words.peekable();
+    let rule = match words.next_if(|word| is_subcommand(word)) {
+        Some(subcommand) => format!("{program} {subcommand}"),
+        None => program.to_string(),
     };
-    let rule = format!("{first} {subcommand}");
-    match runner(name, Some(subcommand)) {
-        Some(runs) => ran_by(&rule, runs, words.next()),
-        None => Some(rule),
-    }
+    words.all(is_plain_flag).then_some(rule)
 }
 
-/// A word's program name, matched by its file name (`/usr/bin/env` is
-/// `env`), when the word is literal: no assignment, flag, quote, glob or `~`.
-fn command_name(word: &str) -> Option<&str> {
-    if word.contains('=') || word.contains(NOT_LITERAL) || word.starts_with('-') {
-        return None;
-    }
-    Path::new(word).file_name()?.to_str()
+/// A bare program name (`cargo`, `g++`, `docker-compose`): no path, quote,
+/// glob, `~`, `=` or `.`, and not one in [`NEVER_A_RULE`].
+fn is_program(word: &str) -> bool {
+    let bare = word.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+'));
+    let name = word.to_ascii_lowercase();
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    bare && !NEVER_A_RULE.contains(&name)
 }
 
-/// Where `program` with `subcommand` (`None`: alone) finds the command it
-/// runs, when it runs one.
-fn runner(program: &str, subcommand: Option<&str>) -> Option<&'static Runs> {
-    ARGUMENT_RUNNERS
-        .iter()
-        .find(|(name, sub, _)| *name == program && *sub == subcommand)
-        .map(|(_, _, runs)| runs)
+/// A bare subcommand (`test`, `status`, `nextest`), matching
+/// `^[a-z][a-z0-9-]*$`, that runs no command given after it.
+fn is_subcommand(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_lowercase())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !RUNNER_SUBCOMMANDS.contains(&word)
 }
 
-/// The rule for runner `prefix` followed by `command`: both, when the runner
-/// runs its next word and that word is a literal program running no other.
-fn ran_by(prefix: &str, runs: &Runs, command: Option<&str>) -> Option<String> {
-    let Runs::Next = runs else {
-        return None;
-    };
-    let command = command?;
-    let name = command_name(command)?;
-    let runs_others = COMMAND_RUNNERS.contains(&name) || has_runner(name);
-    (!runs_others).then(|| format!("{prefix} {command}"))
-}
-
-/// Whether `program`, alone or with a subcommand, runs other commands.
-fn has_runner(program: &str) -> bool {
-    ARGUMENT_RUNNERS.iter().any(|(name, ..)| *name == program)
+/// A plain flag with no value (`-la`, `--lib`), matching
+/// `^--?[A-Za-z0-9][A-Za-z0-9-]*$`.
+fn is_plain_flag(word: &str) -> bool {
+    let name = word
+        .strip_prefix("--")
+        .or_else(|| word.strip_prefix('-'))
+        .unwrap_or_default();
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 #[cfg(test)]
@@ -256,49 +252,102 @@ mod tests {
         bash(command).map(|rule| rule.words().to_string())
     }
 
+    /// The positive shape: a program, maybe a subcommand, then plain flags.
     #[test]
-    fn a_simple_command_is_covered_by_its_program_and_subcommand() {
-        assert_eq!(
-            words("cargo test -p lulu status").as_deref(),
-            Some("cargo test")
-        );
-        assert_eq!(words("  git   status ").as_deref(), Some("git status"));
-        assert_eq!(words("make").as_deref(), Some("make"));
-        assert_eq!(words("ls -la").as_deref(), Some("ls"), "a flag");
-        assert_eq!(words("cargo --version").as_deref(), Some("cargo"));
-        assert_eq!(
-            words("python3 run.py").as_deref(),
-            Some("python3"),
-            "a file"
-        );
-        assert_eq!(words("./check.sh fast").as_deref(), Some("./check.sh fast"));
-        assert_eq!(bash("cargo test -p a"), bash("cargo test"), "one rule");
-        assert_ne!(
-            bash("cargo test"),
-            bash("cargo build"),
-            "another subcommand"
-        );
+    fn a_command_of_the_positive_shape_is_covered_by_its_rule() {
+        for (command, rule) in [
+            ("cargo test", "cargo test"),
+            ("cargo test --lib", "cargo test"),
+            ("cargo test --workspace --all-features", "cargo test"),
+            ("cargo nextest", "cargo nextest"),
+            ("cargo --version", "cargo"),
+            ("cargo -V", "cargo"),
+            ("  git   status ", "git status"),
+            ("git\tstatus", "git status"),
+            ("git status --short", "git status"),
+            ("git diff", "git diff"),
+            ("ls -la", "ls"),
+            ("ls", "ls"),
+            ("make", "make"),
+            ("make build", "make build"),
+            ("rm -rf", "rm"),
+            ("echo hi", "echo hi"),
+            ("ls src", "ls src"),
+            ("npm test", "npm test"),
+            ("npm install", "npm install"),
+            ("docker ps -a", "docker ps"),
+            ("docker --version", "docker"),
+            ("just verify", "just verify"),
+            ("go vet", "go vet"),
+            ("g++ --version", "g++"),
+            ("uv sync", "uv sync"),
+            ("uv --version", "uv"),
+        ] {
+            assert_eq!(words(command).as_deref(), Some(rule), "{command:?}");
+        }
     }
 
+    /// A rule covers a later call only when that call has the same rule.
     #[test]
-    fn a_command_that_is_more_than_one_simple_command_has_no_rule() {
+    fn a_rule_covers_only_calls_of_the_same_shape() {
+        assert_eq!(bash("cargo test --lib"), bash("cargo test"), "a flag");
+        assert_eq!(bash("ls"), bash("ls -la"));
+        for (allowed, other) in [
+            ("cargo test", "cargo build"),
+            ("cargo test", "cargo --version"),
+            ("git status", "git push"),
+            ("npm test", "npm install"),
+        ] {
+            assert_ne!(bash(allowed), bash(other), "{allowed:?} vs {other:?}");
+        }
+        for command in ["cargo test foo", "cargo test -p lulu status"] {
+            assert_eq!(bash(command), None, "a free argument: {command:?}");
+        }
+    }
+
+    /// Any word outside the positive shape means no rule: Allow once only.
+    #[test]
+    fn a_command_outside_the_positive_shape_has_no_rule() {
         for command in [
+            // More than one simple command, or shell syntax in a word.
             "cargo test && rm -rf /",
             "cargo test; rm -rf /",
+            "cargo test;",
             "cargo test || true",
             "cargo test | tail",
             "cargo test > out.txt",
+            "cargo test&",
             "cargo test $(rm -rf /)",
             "cargo test `rm -rf /`",
             "cargo test &",
             "(cargo test)",
             "cargo test \\\n; rm -rf /",
             "cargo test\nrm -rf /",
+            "cargo\ntest",
+            "cargo test #x",
             "RUST_LOG=debug cargo test",
-            "sudo cargo test",
-            "env cargo test",
-            "xargs rm",
-            "sh -c 'rm -rf /'",
+            // A free argument: a path, a script, a pattern, a value.
+            "cargo test foo",
+            "cargo test -p lulu status",
+            "cargo test -- --nocapture",
+            "cargo test --test=foo",
+            "rm -rf x",
+            "ls src/a.rs",
+            "ls src lib",
+            "ls .",
+            "ls --color=always",
+            "git --no-pager diff",
+            "git -c alias.x=!rm x",
+            "git -C /tmp push",
+            "git submodule foreach rm",
+            "git bisect run rm",
+            "cargo --locked install x",
+            "cargo --config x test",
+            "echo hi there",
+            "grep -r foo",
+            // A program that is not a bare literal name.
+            "./check.sh fast",
+            "/bin/ls",
             "/bin/sh -c 'rm -rf ~'",
             "/usr/bin/env rm x",
             "\"sudo\" rm x",
@@ -306,46 +355,100 @@ mod tests {
             "~/bin/tool x",
             "r* -rf x",
             "{rm,ls} x",
+            "python3.12 --version",
+            "-x",
+            "",
+            "   ",
+            // Runners.
+            "sudo cargo test",
+            "env cargo test",
+            "xargs rm",
+            "sh -c 'rm -rf /'",
+            "bash --norc",
+            "dash -c x",
+            "zsh -c x",
+            "fish -c x",
             "find . -exec rm {} +",
             "find . -name foo",
+            "find -H",
             "source x.sh",
             ". x.sh",
-            "dash -c x",
+            "nohup cargo",
+            "timeout --help",
+            "nice cargo",
+            "watch -n",
             "ssh host rm x",
+            "parallel --version",
             "nix-shell -p x --run rm",
-            "docker exec box rm x",
-            "docker run --rm img rm x",
-            "docker compose exec web rm x",
-            "docker -H h exec box rm x",
-            "docker --version",
-            "git --no-pager diff",
-            "git -c alias.x=!rm x",
-            "git -C /tmp push",
-            "cargo --locked install x",
-            "ls --color=always",
-            "kubectl exec pod -- rm x",
-            "nix run nixpkgs#hello",
-            "nix shell nixpkgs#hello -c rm x",
-            "nix develop -c rm x",
-            "mise exec node@20 -- rm x",
-            "direnv exec . rm x",
-            "uv tool run rm x",
-            "uv --quiet run rm x",
+            "busybox sh",
+            "npx prettier",
+            "npx -y rm x",
+            "npx sh -c x",
+            "bunx --bun rm x",
+            "uvx ruff",
+            "uvx --from x rm",
+            // Runner subcommands.
+            "uv run pytest",
             "uv run -- rm x",
+            "uv tool run rm x",
             "uv run sh -c x",
             "uv run sudo rm x",
             "uv run uv run rm x",
             "uv run npx rm",
             "uv run 'rm' x",
+            "uv run ./check.py",
             "poetry run env rm x",
+            "uv --quiet run rm x",
+            "poetry run pytest",
+            "pipenv run pytest",
             "conda run -n env rm x",
-            "npx -y rm x",
-            "npx sh -c x",
-            "bunx --bun rm x",
-            "uvx --from x rm",
-            "-x",
-            "",
-            "   ",
+            "pipx run black",
+            "bundle exec rspec",
+            "npm exec tsc",
+            "npm x tsc",
+            "npm run",
+            "npm run-script",
+            "pnpm dlx tsc",
+            "pnpm exec",
+            "yarn dlx tsc",
+            "bun x tsc",
+            "cargo run",
+            "docker exec box ls",
+            "docker run --rm img rm x",
+            "docker compose exec web rm x",
+            "docker compose",
+            "docker -H h exec box rm x",
+            "kubectl exec pod -- rm x",
+            "kubectl debug",
+            "nix run nixpkgs#hello",
+            "nix shell nixpkgs#hello -c rm x",
+            "nix develop -c rm x",
+            "nix develop",
+            "mise exec node@20 -- rm x",
+            "mise x",
+            "direnv exec . rm x",
+            // Interpreters and evaluators.
+            "python3 run.py",
+            "python3 /tmp/evil.py",
+            "node x.js",
+            "perl x.pl",
+            "python3 --version",
+            "python run.py",
+            "Python3 -V",
+            "pypy3 --version",
+            "node server",
+            "node --version",
+            "deno run x.ts",
+            "bun test",
+            "perl -e",
+            "ruby --version",
+            "php -v",
+            "lua5 -v",
+            "awk --version",
+            "sed s/a/b/ f",
+            "sed --version",
+            "jq --version",
+            "osascript -e",
         ] {
             assert_eq!(bash(command), None, "{command:?}");
         }
@@ -354,44 +457,6 @@ mod tests {
             None,
             "no command"
         );
-    }
-
-    /// A runner's rule names the command it runs, so allowing `uv run
-    /// pytest` never allows `uv run rm`.
-    #[test]
-    fn a_runner_is_covered_with_the_command_it_runs() {
-        for (command, rule) in [
-            ("uv run pytest -q", "uv run pytest"),
-            ("poetry run pytest", "poetry run pytest"),
-            ("pipenv run pytest", "pipenv run pytest"),
-            ("conda run pytest", "conda run pytest"),
-            ("pipx run black .", "pipx run black"),
-            ("bundle exec rspec", "bundle exec rspec"),
-            ("npm exec tsc", "npm exec tsc"),
-            ("pnpm exec tsc", "pnpm exec tsc"),
-            ("pnpm dlx tsc", "pnpm dlx tsc"),
-            ("yarn exec tsc", "yarn exec tsc"),
-            ("yarn dlx tsc", "yarn dlx tsc"),
-            ("bun x tsc", "bun x tsc"),
-            ("npx prettier --check .", "npx prettier"),
-            ("bunx tsc", "bunx tsc"),
-            ("uvx ruff check", "uvx ruff"),
-            ("uv run ./check.py", "uv run ./check.py"),
-            ("npm test", "npm test"),
-            ("docker ps -a", "docker ps"),
-        ] {
-            assert_eq!(words(command).as_deref(), Some(rule), "{command:?}");
-        }
-        for (allowed, other) in [
-            ("uv run pytest", "uv run rm -rf x"),
-            ("poetry run pytest", "poetry run rm -rf x"),
-            ("bundle exec rspec", "bundle exec rm x"),
-            ("npm exec tsc", "npm exec rm x"),
-            ("npx prettier", "npx rm x"),
-        ] {
-            assert_ne!(bash(allowed), bash(other), "{allowed:?} vs {other:?}");
-        }
-        assert_eq!(bash("docker exec box ls"), None, "a container first");
     }
 
     #[test]

@@ -18,12 +18,12 @@ fn asking(prompt: ApprovalPrompt) -> crate::app::App {
     app
 }
 
-/// The approval mockup's question: `cargo test -p lulu status` in a folder.
+/// The approval mockup's question, with no free argument, in a folder.
 fn run_tests() -> ApprovalPrompt {
     ApprovalPrompt::new(
         1,
         "bash".to_string(),
-        serde_json::json!({ "command": "cargo test -p lulu status" }),
+        serde_json::json!({ "command": "cargo test --workspace" }),
         Some("cargo test".to_string()),
         Path::new("/work/lulu-coding-agent"),
     )
@@ -74,7 +74,7 @@ fn an_approval_is_a_card_with_its_preview_and_three_choices() {
             width,
             &[
                 ("⊘ Run a command?", "default mode asks before commands"),
-                ("  $ cargo test -p lulu status", ""),
+                ("  $ cargo test --workspace", ""),
                 ("  in /work/lulu-coding-agent", ""),
                 (" › Allow once", "y "),
                 ("   Allow cargo test for this session", "a "),
@@ -117,7 +117,7 @@ fn the_approval_card_draws_from_its_tokens() {
             assert!(title.add_modifier.contains(Modifier::BOLD));
             assert_eq!(style_of(&buffer, "default mode").fg, Some(theme.hint));
             assert_eq!(style_of(&buffer, "$ cargo").fg, Some(theme.muted));
-            let command = style_of(&buffer, "cargo test -p");
+            let command = style_of(&buffer, "cargo test --workspace");
             assert_eq!(command.fg, Some(theme.text));
             assert!(command.add_modifier.contains(Modifier::BOLD));
             assert_eq!(style_of(&buffer, "in /work").fg, Some(theme.hint));

@@ -614,21 +614,24 @@ All paths are under `clients/cli/src/` unless they say otherwise.
 
   *As built:* `capabilities_core::SessionRule` is what an allow for the
   session covers: any tool but `bash` whole (`edit`, an MCP tool), and a
-  `bash` command by its program and subcommand (`cargo test`), or its
-  program alone when only plain flags follow (`ls -la`, `cargo --version`;
-  no `=`), only when it is one simple command (no pipe, list, redirection,
-  substitution or escape) whose program, a literal word (no quote, glob or
-  `~`) matched by its file name (`/bin/sh` is `sh`), runs no other (`sudo`,
-  `env`, `sh`, `dash`, `find`, `source`, `ssh` …); a compound command gets
-  no session choice. A runner that runs its next word (`uv run`, `poetry
-  run`, `bundle exec`, `npm exec`, `npx` …) is covered with that command
-  (`uv run pytest`), when it is literal and runs no other; one that runs a
-  command after other arguments (`docker exec`, `kubectl exec`, `nix run`,
-  `mise exec`, `direnv exec` …) gets none, and so does any program with a
-  flag before a subcommand or a flag's value (`git --no-pager diff`, `git
-  -c alias.x=!rm x`, `git -C /tmp push`), since a flag's value can run a
-  command or hide the subcommand. Skills' trust prompt (`use_skill`) is covered by its skill (`Allow
-  review for this session`). The session layer names
+  `bash` command only in a positive shape (Camilo, 2026-09-29, after a
+  blocklist of dangerous shapes failed five review rounds): words split on
+  space and tab; the program a bare name (no path, quote, glob, `~`, `=` or
+  `.`) that is neither a runner (shells, `env`, `sudo`, `xargs`, `find`,
+  `source`, `nohup`, `timeout`, `ssh`, `npx` …) nor an interpreter or
+  evaluator (`python3`, `node`, `perl`, `sed`, `awk`, `jq` …; matched
+  lowercased, version digits dropped); then, as the first word only, a
+  bare subcommand (`[a-z][a-z0-9-]*`) that is not a runner's (`run`,
+  `exec`, `x`, `dlx`, `shell`, `develop`, `debug`, `compose` …); then plain
+  flags only (`--?[A-Za-z0-9][A-Za-z0-9-]*`: no value). The rule is
+  `program subcommand` (`cargo test`, covering `cargo test --lib`, not
+  `cargo build`) or `program` (`ls -la`: `ls`). Any other word (a script, a
+  path, a pattern, a flag's value, shell syntax) means no rule, so no
+  session choice, only Allow once: `cargo test foo`, `git --no-pager diff`,
+  `python3 run.py`, `uv run pytest`. The approval mockup's `cargo test -p
+  lulu status` has a free argument, so the render test shows `cargo test
+  --workspace`. Skills' trust prompt (`use_skill`) is covered by its skill
+  (`Allow review for this session`). The session layer names
   the rule on `ApprovalRequest` (`session_rule`); `ApprovalResponse` carries
   an `ApprovalAnswer` (`AllowOnce`, `AllowForSession`, `Deny`) instead of
   `allow`, and `ApprovalDecision` gained `AllowForSession` (skills' session

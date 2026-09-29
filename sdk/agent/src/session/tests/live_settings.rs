@@ -740,7 +740,7 @@ async fn a_running_turn_switched_to_a_new_effort_sends_it_on_its_next_request() 
 async fn an_allow_for_the_session_covers_the_same_program_in_that_session_only() {
     let (op_tx, mut event_rx, task, runs) = start(
         vec![
-            bash_call("c1", "cargo test -p lulu status"),
+            bash_call("c1", "cargo test --lib"),
             bash_call("c2", "cargo test"),
             bash_call("c3", "cargo build"),
             text("done"),

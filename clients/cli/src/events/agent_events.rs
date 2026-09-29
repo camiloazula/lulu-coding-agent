@@ -289,7 +289,7 @@ mod tests {
                 AgentEvent::ApprovalRequest {
                     approval_id: 9,
                     tool_name: "bash".to_string(),
-                    args: serde_json::json!({"command": "cargo test -p lulu"}),
+                    args: serde_json::json!({"command": "cargo test --lib"}),
                     call_id: "c1".to_string(),
                     session_rule: session_rule.clone(),
                 },

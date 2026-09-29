@@ -30,7 +30,8 @@ pub(crate) fn allows(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> 
 }
 
 /// Keep the rule that covers `tool_name(args)` for the rest of the session.
-/// A call no rule can cover (a compound command) is allowed once only.
+/// A call no rule can cover (a free argument, a compound command) is allowed
+/// once only.
 pub(crate) fn keep(ctx: &CapabilityContext, tool_name: &str, args: &Value) {
     if let Some(rule) = SessionRule::for_call(tool_name, args) {
         ctx.session_state
