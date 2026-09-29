@@ -208,12 +208,16 @@ fn edit_diff(path: &str, before: &str, after: &str, width: usize) -> Diff {
     }
 }
 
-/// Cut `plan` to [`FOLD_AFTER`] rows; the code rows cut off.
+/// Cut `plan` to [`FOLD_AFTER`] rows, never ending on a header with none of
+/// its rows under it; the code rows cut off.
 fn hidden_lines(plan: &mut Vec<Item>) -> usize {
     if plan.len() <= FOLD_AFTER {
         return 0;
     }
     let cut = plan.split_off(FOLD_AFTER);
+    while matches!(plan.last(), Some(Item::Header(_))) {
+        plan.pop();
+    }
     cut.iter()
         .filter(|item| matches!(item, Item::Code(_)))
         .count()

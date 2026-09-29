@@ -589,7 +589,8 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   replaces the `… (N unchanged lines)` gap rows; its name is a language-blind
   guess (`diff_render/scope.rs`: the nearest `fn`, `def`, `class`, `impl` …
   line indented less than the hunk), else `⋯ lines 38–43` alone. The fold
-  counts hunk headers among its 12 rows and code rows in `N more lines`.
+  counts hunk headers among its 12 rows and code rows in `N more lines`,
+  and never ends on a header (it drops one whose rows it would cut).
   The fold row has no `ctrl+o` until PR 15 binds the key (nothing binds it
   yet). Words (`diff_render/words.rs`): the n-th removed row of a run pairs
   with the n-th added one; words are identifier runs, space runs and single

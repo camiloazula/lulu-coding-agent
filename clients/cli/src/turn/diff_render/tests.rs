@@ -268,6 +268,25 @@ fn a_long_diff_folds_after_twelve_rows() {
         .all(|span| span.style.fg == Some(theme().hint)));
 }
 
+/// A fold that lands on a hunk header drops the header: no header is drawn
+/// without its rows, and `N more lines` counts that hunk's code rows.
+#[test]
+fn a_fold_never_ends_on_a_hunk_header() {
+    let before = numbered(40);
+    // Lines 1–5 replaced: 5 removed, 5 added, 1 context row (11 rows, no
+    // header); line 30 changed: a header, then 4 rows.
+    let after = (1..=5)
+        .fold(before.clone(), |text, at| {
+            text.replacen(&format!("line {at}\n"), &format!("new {at}\n"), 1)
+        })
+        .replace("line 30\n", "line THIRTY\n");
+    let text = lines_to_strings(&step("edit", &edit_json("fold.txt", &before, &after), 80));
+    // The step row, 11 rows, the fold row.
+    assert_eq!(text.len(), 1 + 11 + 1, "{text:#?}");
+    assert!(!text[11].contains('⋯'), "{text:#?}");
+    assert_eq!(text[12].trim(), "… 4 more lines", "{text:#?}");
+}
+
 /// A new file shows its first 3 rows, then what the fold hides.
 #[test]
 fn a_new_file_shows_its_first_three_rows() {
