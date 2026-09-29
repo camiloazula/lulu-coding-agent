@@ -127,9 +127,12 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         expect("File picker", *binding);
     }
     app_keys.push(("File picker", picker.app_keys().to_vec()));
-    for esc in [Action::Deny, Action::Close] {
-        let question = Keymap::question(esc);
-        for binding in question.bindings() {
+    let questions = [Action::Deny, Action::Close]
+        .into_iter()
+        .flat_map(|esc| [false, true].map(|session| Keymap::approval(esc, session)))
+        .chain([Action::Keep, Action::Close].map(Keymap::confirmation));
+    for question in questions {
+        for binding in question.bindings().iter().chain(question.choices()) {
             expect("Questions", *binding);
         }
         app_keys.push(("Questions", question.app_keys().to_vec()));

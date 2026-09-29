@@ -245,6 +245,24 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         used_tokens: 50_000,
         segments: Vec::new(),
     };
+    // The question card: an edit's approval with its diff, and a
+    // confirmation.
+    let workspace = tempfile::TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("a.rs"), "fn a() {\n    1\n}\n").unwrap();
+    let approving = std::cell::RefCell::new(live_app());
+    approving.borrow_mut().turn.approval_prompt = Some(crate::app::ApprovalPrompt::new(
+        1,
+        "edit".to_string(),
+        serde_json::json!({ "path": "a.rs", "old_str": "    1\n", "new_str": "    2\n" }),
+        Some("edit".to_string()),
+        workspace.path(),
+    ));
+    let confirming = std::cell::RefCell::new(live_app());
+    confirming.borrow_mut().confirmation = Some(crate::app::Confirmation {
+        question: "Delete session 3fa2c1".to_string(),
+        detail: "Turns end early".to_string(),
+        action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
+    });
     // The `/` palette over `/mo`, the `ctrl+k` palette, and the file picker.
     let slash = std::cell::RefCell::new(live_app());
     set_input(&mut slash.borrow_mut(), "/mo");
@@ -264,7 +282,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             })
             .collect();
     }
-    let screens: [Screen<'_>; 20] = [
+    let screens: [Screen<'_>; 22] = [
         Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
         Box::new(|frame, area| everything.panel.render(frame, area)),
         Box::new(|frame, _| crate::tui::render(&mut picking.borrow_mut(), frame)),
@@ -363,6 +381,8 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             crate::tui::status::render_status_bar(&app, frame, row);
         }),
         Box::new(|frame, _| crate::tui::render(&mut typing.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::render(&mut approving.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::render(&mut confirming.borrow_mut(), frame)),
     ];
     with_theme(theme, || {
         screens
@@ -683,15 +703,15 @@ fn the_approval_row_and_the_live_line_show_what_esc_does() {
     for width in [120, 80] {
         let mut app = live_app();
         app.start_stream();
-        app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-            approval_id: 1,
-            tool_name: "bash".to_string(),
-            args: serde_json::json!({ "command": "cargo test" }),
-        });
+        app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+            1,
+            "bash",
+            serde_json::json!({ "command": "cargo test" }),
+        ));
         let rows = draw_live_area(&mut app, width);
         assert!(
             rows.iter()
-                .any(|row| row == "  y allow  ·  n deny  ·  enter allow  ·  esc deny"),
+                .any(|row| row == "  ↑↓ move  ·  enter choose  ·  esc deny"),
             "{width}: {rows:#?}"
         );
         let working = rows.iter().find(|row| row.contains("Working")).unwrap();
@@ -779,7 +799,7 @@ fn the_status_line_draws_each_width_tier() {
 #[test]
 fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
     type Open = fn(&mut crate::app::App);
-    let openings: [(&str, &str, Open); 4] = [
+    let openings: [(&str, &str, Open); 5] = [
         ("sheet", "esc close", |app| {
             app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
                 capability_permission::Mode::Default,
@@ -798,10 +818,17 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
         }),
         ("question", "esc deny", |app| {
             app.start_stream();
-            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-                approval_id: 1,
-                tool_name: "bash".to_string(),
-                args: serde_json::json!({ "command": "cargo test" }),
+            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+                1,
+                "bash",
+                serde_json::json!({ "command": "cargo test" }),
+            ));
+        }),
+        ("confirmation", "esc keep", |app| {
+            app.confirmation = Some(crate::app::Confirmation {
+                question: "Delete session 3fa2c1".to_string(),
+                detail: String::new(),
+                action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
             });
         }),
     ];
@@ -1113,11 +1140,11 @@ fn a_question_disables_the_input() {
         with_theme(theme, || {
             let mut app = status_app();
             app.start_stream();
-            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-                approval_id: 1,
-                tool_name: "bash".to_string(),
-                args: serde_json::json!({ "command": "cargo test" }),
-            });
+            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+                1,
+                "bash",
+                serde_json::json!({ "command": "cargo test" }),
+            ));
             let (buffer, cursor) = live_area(&mut app, 80);
             let (top, rows) = input_box(&buffer);
             assert_eq!(
@@ -1189,5 +1216,7 @@ mod form_sheet_tests;
 mod settings_tests;
 
 mod palette_tests;
+
+mod question_tests;
 
 mod transcript_tests;

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use agent::capabilities_core::SessionRule;
 use agent::model::{Message, Part, Role};
 use agent_client_protocol::schema::v1::{
     EmbeddedResource, EmbeddedResourceResource, InitializeRequest, ListSessionsRequest,
@@ -37,7 +38,7 @@ const NEXT_RESERVED_ID: &str = "20260101-000000-proto-test-0001";
 #[derive(Default, Debug)]
 struct Seen {
     chats: Vec<String>,
-    approvals: Vec<bool>,
+    approvals: Vec<ApprovalAnswer>,
     loaded: Vec<String>,
     /// The sessions the adapter reset (`ResetSession`), in order.
     resets: Vec<String>,
@@ -61,6 +62,9 @@ struct Seen {
 
 /// A prompt the scripted agent answers with some text and then a run error.
 const FAILING_PROMPT: &str = "fail the run";
+
+/// A prompt whose call is a compound command, which no session rule covers.
+const COMPOUND_PROMPT: &str = "run two commands";
 
 /// Prompts the scripted agent answers with some narration and then ends the
 /// turn incomplete, for that reason, and whether it was the second strike.
@@ -205,6 +209,11 @@ fn scripted_agent(
                     session_id, text, ..
                 } => {
                     let fail = text == FAILING_PROMPT;
+                    let command = if text == COMPOUND_PROMPT {
+                        "echo hi && echo there"
+                    } else {
+                        "echo hi"
+                    };
                     let incomplete = INCOMPLETE_PROMPTS
                         .iter()
                         .find(|(prompt, ..)| *prompt == text)
@@ -266,23 +275,26 @@ fn scripted_agent(
                             .await;
                     }
                     let allow = bypass || {
+                        let args = json!({ "command": command });
                         let _ = event_tx
                             .send(AgentEvent::ApprovalRequest {
                                 approval_id: 7,
                                 tool_name: "bash".to_string(),
-                                args: json!({ "command": "echo hi" }),
+                                session_rule: SessionRule::for_call("bash", &args)
+                                    .map(|rule| rule.words().to_string()),
+                                args,
                                 call_id: "call_1".to_string(),
                             })
                             .await;
-                        let allow = loop {
+                        let answer = loop {
                             match op_rx.recv().await {
-                                Some(AgentOp::ApprovalResponse { allow, .. }) => break allow,
-                                Some(AgentOp::Cancel) | None => break false,
+                                Some(AgentOp::ApprovalResponse { answer, .. }) => break answer,
+                                Some(AgentOp::Cancel) | None => break ApprovalAnswer::Deny,
                                 Some(_) => {}
                             }
                         };
-                        record.lock().unwrap().approvals.push(allow);
-                        allow
+                        record.lock().unwrap().approvals.push(answer);
+                        answer != ApprovalAnswer::Deny
                     };
                     let _ = event_tx
                         .send(AgentEvent::ToolStart {
@@ -525,7 +537,15 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
 
 #[tokio::test]
 async fn the_clients_permission_answer_reaches_the_waiting_request() {
-    for (decision, allowed, status) in [("allow", true, "completed"), ("reject", false, "failed")] {
+    for (decision, allowed, status) in [
+        ("allow", ApprovalAnswer::AllowOnce, "completed"),
+        (
+            "allow_session",
+            ApprovalAnswer::AllowForSession,
+            "completed",
+        ),
+        ("reject", ApprovalAnswer::Deny, "failed"),
+    ] {
         let (stop, harness) = run(decision, Some("openai:alpha"), async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
@@ -549,6 +569,32 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
         );
         let client = harness.client.lock().unwrap();
         assert_eq!(client.permission_requests.len(), 1, "{decision}");
+        // The TUI's three choices: once, this session (the rule the request
+        // named), or no.
+        let options: Vec<(String, String, serde_json::Value)> = client.permission_requests[0]
+            .options
+            .iter()
+            .map(|option| {
+                (
+                    option.option_id.0.to_string(),
+                    option.name.clone(),
+                    serde_json::to_value(option.kind).unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            options,
+            [
+                ("allow".into(), "Allow".into(), json!("allow_once")),
+                (
+                    "allow_session".into(),
+                    "Allow echo hi for this session".into(),
+                    json!("allow_always")
+                ),
+                ("reject".into(), "Reject".into(), json!("reject_once")),
+            ],
+            "{decision}"
+        );
         let kinds = update_kinds(&client.updates);
         assert!(
             kinds.contains(&"call") && kinds.contains(&"call_update") && kinds.contains(&"agent"),
@@ -599,6 +645,34 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "{decision}"
         );
     }
+}
+
+/// A call no session rule covers (a compound command) is offered once or
+/// no, never "for this session", as in the TUI.
+#[tokio::test]
+async fn a_call_no_rule_covers_offers_no_session_option() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(COMPOUND_PROMPT))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let ids: Vec<String> = client.permission_requests[0]
+        .options
+        .iter()
+        .map(|option| option.option_id.0.to_string())
+        .collect();
+    assert_eq!(ids, ["allow", "reject"]);
+    assert_eq!(
+        harness.seen.lock().unwrap().approvals,
+        [ApprovalAnswer::AllowOnce]
+    );
 }
 
 #[tokio::test]
@@ -1315,7 +1389,7 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
     assert_eq!(seen.loaded, [saved]);
     assert_eq!(seen.resets, ["lulu-9"]);
     assert_eq!(seen.chat_sessions, [RESERVED_ID, NEXT_RESERVED_ID]);
-    assert_eq!(seen.approvals, [true], "only A asked");
+    assert_eq!(seen.approvals, [ApprovalAnswer::AllowOnce], "only A asked");
     let client = harness.client.lock().unwrap();
     let asked: Vec<&str> = client
         .permission_requests
@@ -1369,5 +1443,8 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
         2,
         "both turns ran at the default and asked"
     );
-    assert_eq!(harness.seen.lock().unwrap().approvals, [true, true]);
+    assert_eq!(
+        harness.seen.lock().unwrap().approvals,
+        [ApprovalAnswer::AllowOnce, ApprovalAnswer::AllowOnce]
+    );
 }

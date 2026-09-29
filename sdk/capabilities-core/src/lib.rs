@@ -15,6 +15,7 @@ pub mod memory;
 pub mod process;
 mod profile;
 mod registry;
+mod session_rule;
 mod session_state;
 mod slash;
 pub mod spill;
@@ -46,6 +47,7 @@ pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
+pub use session_rule::SessionRule;
 pub use session_state::SessionState;
 pub use slash::{SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;

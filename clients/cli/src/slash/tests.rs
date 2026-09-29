@@ -809,11 +809,11 @@ async fn permissions_change_the_session_and_only_save_writes_the_config() {
     );
     app.session_id = Some("s-1".to_string());
     app.start_stream();
-    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-        approval_id: 7,
-        tool_name: "write".to_string(),
-        args: serde_json::json!({}),
-    });
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        7,
+        "write",
+        serde_json::json!({}),
+    ));
     let (op_tx, mut op_rx) = mpsc::channel(4);
 
     permissions::mode(&mut app, &op_tx, "bypass").await;

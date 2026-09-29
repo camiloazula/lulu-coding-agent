@@ -17,11 +17,15 @@ use super::*;
 /// The reasoning effort each request carried, in order.
 type SeenEfforts = Arc<Mutex<Vec<Option<String>>>>;
 
+/// Every request the model was sent, in order.
+type SeenRequests = Arc<Mutex<Vec<model::CompletionRequest>>>;
+
 /// A model that replays one scripted turn per request and records the
-/// effort each request carried.
+/// effort each request carried, and the request.
 struct ScriptedTurns {
     turns: Mutex<VecDeque<Vec<StreamEvent>>>,
     efforts: SeenEfforts,
+    requests: SeenRequests,
 }
 
 #[async_trait::async_trait]
@@ -50,7 +54,11 @@ impl model::Model for ScriptedTurns {
         self.efforts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(req.thinking);
+            .push(req.thinking.clone());
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(req);
         let frames = self
             .turns
             .lock()
@@ -70,6 +78,24 @@ fn write_call(id: &str) -> Vec<StreamEvent> {
         StreamEvent::ToolCallArgsDelta {
             id: id.into(),
             fragment: "{}".into(),
+        },
+        StreamEvent::ToolCallEnd { id: id.into() },
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::ToolUse),
+        },
+    ]
+}
+
+fn bash_call(id: &str, command: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::ToolCallStart {
+            id: id.into(),
+            name: "bash".into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: id.into(),
+            fragment: serde_json::json!({ "command": command }).to_string(),
         },
         StreamEvent::ToolCallEnd { id: id.into() },
         StreamEvent::Done {
@@ -127,10 +153,24 @@ fn start_recording(
     turns: Vec<Vec<StreamEvent>>,
     release: Option<Arc<Notify>>,
 ) -> (Started, SeenEfforts) {
+    let (started, efforts, _) = start_with(default_mode, turns, release, None);
+    (started, efforts)
+}
+
+/// [`start_recording`], also returning every request the model is sent, in
+/// `workspace` with its memory capability when one is given.
+fn start_with(
+    default_mode: &str,
+    turns: Vec<Vec<StreamEvent>>,
+    release: Option<Arc<Notify>>,
+    workspace: Option<&WorkspaceGuard>,
+) -> (Started, SeenEfforts, SeenRequests) {
     let efforts = SeenEfforts::default();
+    let requests = SeenRequests::default();
     let model = ScriptedTurns {
         turns: Mutex::new(turns.into()),
         efforts: efforts.clone(),
+        requests: requests.clone(),
     };
     let save = SaveTool {
         runs: Arc::new(AtomicUsize::new(0)),
@@ -154,14 +194,33 @@ fn start_recording(
             }
         },
     );
+    // `bash`: a writable tool whose runs count with `save`'s.
+    let bash_runs = runs.clone();
+    let bash = model::Tool::from_def(
+        ToolDef::new(
+            "bash",
+            "runs a command",
+            serde_json::json!({"type": "object", "properties": {"command": {"type": "string"}}}),
+        ),
+        move |_ctx: crate::CapabilityContext, _args: serde_json::Value| {
+            bash_runs.fetch_add(1, Ordering::SeqCst);
+            async { Ok::<String, String>(r#"{"code":"ok"}"#.to_string()) }
+        },
+    );
+    let mut capabilities: Vec<Arc<dyn capabilities_core::Capability>> =
+        vec![permission_in(default_mode)];
+    let mut workspace_dirs = test_workspace_dirs();
+    if let Some(workspace) = workspace {
+        capabilities.push(workspace.memory());
+        workspace_dirs = vec![workspace.path().to_path_buf()];
+    }
     let runner = Arc::new(
         crate::Runner::<crate::CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
             .tool(tool)
-            .capabilities(vec![
-                permission_in(default_mode) as Arc<dyn capabilities_core::Capability>
-            ])
+            .tool(bash)
+            .capabilities(capabilities)
             .effort(crate::effort_setting(
                 &config::Config::default(),
                 Provider::OpenAi,
@@ -174,11 +233,11 @@ fn start_recording(
         Arc::new(config::Config::default()),
         Some(ModelRef::new(Provider::OpenAi, "scripted-turns")),
         None,
-        test_workspace_dirs(),
+        workspace_dirs,
     )
     .expect("a valid bundle");
     let (op_tx, event_rx, task) = Agent::new(bundle).start();
-    ((op_tx, event_rx, task, runs), efforts)
+    ((op_tx, event_rx, task, runs), efforts, requests)
 }
 
 /// The real permission capability, configured with `default_mode` as the
@@ -262,9 +321,12 @@ fn approval_id(event: &AgentEvent) -> u64 {
     }
 }
 
-async fn answer(op_tx: &mpsc::Sender<AgentOp>, approval_id: u64, allow: bool) {
+async fn answer(op_tx: &mpsc::Sender<AgentOp>, approval_id: u64, answer: ApprovalAnswer) {
     op_tx
-        .send(AgentOp::ApprovalResponse { approval_id, allow })
+        .send(AgentOp::ApprovalResponse {
+            approval_id,
+            answer,
+        })
         .await
         .unwrap();
 }
@@ -311,7 +373,7 @@ async fn a_running_turn_switched_out_of_bypass_asks_on_its_next_write() {
         &request,
         AgentEvent::ApprovalRequest { call_id, .. } if call_id == "c2"
     ));
-    answer(&op_tx, approval_id(&request), false).await;
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
     until(&mut event_rx, is_idle).await;
     assert_eq!(runs.load(Ordering::SeqCst), 1, "only c1 ran; c2 was denied");
     stop(task).await;
@@ -335,7 +397,7 @@ async fn a_waiting_prompt_survives_a_mode_change() {
     assert!(quiet.is_err(), "the prompt still waits: {quiet:?}");
     assert_eq!(runs.load(Ordering::SeqCst), 0);
 
-    answer(&op_tx, approval_id(&request), false).await;
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
     let (_, during) = until(&mut event_rx, is_idle).await;
     assert!(
         !during.iter().any(is_approval),
@@ -371,7 +433,7 @@ async fn two_sessions_in_one_agent_keep_their_own_mode() {
 
     chat(&op_tx, "session-b").await;
     let (request, _) = until(&mut event_rx, is_approval).await;
-    answer(&op_tx, approval_id(&request), false).await;
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
     until(&mut event_rx, is_idle).await;
     assert_eq!(
         runs.load(Ordering::SeqCst),
@@ -460,7 +522,7 @@ async fn resetting_one_session_keeps_another_sessions_stricter_mode() {
 
     chat(&op_tx, "session-a").await;
     let (request, _) = until(&mut event_rx, is_approval).await;
-    answer(&op_tx, approval_id(&request), false).await;
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
     until(&mut event_rx, is_idle).await;
     assert_eq!(
         runs.load(Ordering::SeqCst),
@@ -666,6 +728,139 @@ async fn a_running_turn_switched_to_a_new_effort_sends_it_on_its_next_request() 
     assert_eq!(
         efforts(&seen),
         vec![Some("low".to_string()), Some("xhigh".to_string())]
+    );
+    stop(task).await;
+}
+
+/// Allowing `cargo test` for the session lets the next `cargo test` run
+/// without asking, while `cargo build` still asks, and another session still
+/// asks for `cargo test`. Each request names the rule an allow for the
+/// session would keep.
+#[tokio::test]
+async fn an_allow_for_the_session_covers_the_same_program_in_that_session_only() {
+    let (op_tx, mut event_rx, task, runs) = start(
+        vec![
+            bash_call("c1", "cargo test --lib"),
+            bash_call("c2", "cargo test"),
+            bash_call("c3", "cargo build"),
+            text("done"),
+            bash_call("c4", "cargo test"),
+            text("done"),
+        ],
+        None,
+    );
+    chat(&op_tx, "s-1").await;
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    assert!(matches!(
+        &request,
+        AgentEvent::ApprovalRequest { call_id, session_rule, .. }
+            if call_id == "c1" && session_rule.as_deref() == Some("cargo test")
+    ));
+    answer(
+        &op_tx,
+        approval_id(&request),
+        ApprovalAnswer::AllowForSession,
+    )
+    .await;
+
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    assert!(
+        matches!(
+            &request,
+            AgentEvent::ApprovalRequest { call_id, session_rule, .. }
+                if call_id == "c3" && session_rule.as_deref() == Some("cargo build")
+        ),
+        "c2 ran unasked; c3 asks: {request:?}"
+    );
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
+    until(&mut event_rx, is_idle).await;
+    assert_eq!(
+        runs.load(Ordering::SeqCst),
+        2,
+        "c1 and c2 ran; c3 was denied"
+    );
+
+    chat(&op_tx, "s-2").await;
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    assert!(
+        matches!(&request, AgentEvent::ApprovalRequest { call_id, .. } if call_id == "c4"),
+        "another session asks"
+    );
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::AllowOnce).await;
+    until(&mut event_rx, is_idle).await;
+    assert_eq!(runs.load(Ordering::SeqCst), 3);
+    stop(task).await;
+}
+
+/// `Deny, and tell Lulu why` (a deny, then a stop, as the TUI sends them)
+/// stops the turn like `esc`, and the deny covers that one call: the user's
+/// next message is a normal unfinished-turn resume (the journal note, the
+/// question, a required tool call), and the same call asks again.
+#[tokio::test]
+async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
+    let workspace = WorkspaceGuard::new("deny-why");
+    let ((op_tx, mut event_rx, task, runs), _, requests) = start_with(
+        "default",
+        // The call; on the resume, the same call; then the answer. The stop
+        // lands before the run sends the first deny back to the model.
+        vec![
+            bash_call("c1", "rm -rf target"),
+            bash_call("c2", "rm -rf target"),
+            text("Understood."),
+        ],
+        None,
+        Some(&workspace),
+    );
+    let say = |text: &str| AgentOp::Chat {
+        session_id: "s-deny".to_string(),
+        text: text.to_string(),
+        images: Vec::new(),
+    };
+    op_tx.send(say("clean up the build")).await.unwrap();
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
+    op_tx.send(AgentOp::Cancel).await.unwrap();
+    until(&mut event_rx, is_idle).await;
+
+    op_tx.send(say("no, that wipes my cache")).await.unwrap();
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    assert!(
+        matches!(&request, AgentEvent::ApprovalRequest { call_id, .. } if call_id == "c2"),
+        "the deny covered one call: the same call asks again: {request:?}"
+    );
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
+    until(&mut event_rx, is_idle).await;
+    assert_eq!(runs.load(Ordering::SeqCst), 0, "the denied calls never ran");
+    let resumed = requests
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(1)
+        .cloned()
+        .expect("the reason reached the model");
+    let asked = resumed
+        .messages
+        .iter()
+        .rev()
+        .find(|message| message.role == model::Role::User)
+        .map(Message::text_content)
+        .unwrap_or_default();
+    assert!(asked.contains("the user cancelled it"), "{asked}");
+    assert!(
+        asked.contains("make the tool call now"),
+        "a normal resume: {asked}"
+    );
+    assert!(
+        asked.contains("clean up the build"),
+        "the question: {asked}"
+    );
+    assert!(
+        asked.contains("The user now says:\n\nno, that wipes my cache"),
+        "{asked}"
+    );
+    assert_eq!(
+        resumed.tool_choice,
+        model::ToolChoice::Required,
+        "a resume owes a call"
     );
     stop(task).await;
 }

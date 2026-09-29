@@ -470,7 +470,7 @@ async fn session_grant_short_circuits_second_approval() {
     let calls = Arc::new(AtomicUsize::new(0));
     let ctx = ctx_with_approval(Arc::new(CountingApproval {
         calls: calls.clone(),
-        decision: ApprovalDecision::Allow,
+        decision: ApprovalDecision::AllowForSession,
     }));
 
     for _ in 0..2 {
@@ -485,6 +485,49 @@ async fn session_grant_short_circuits_second_approval() {
         .unwrap();
     }
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let project = cap.lookup_skill(&ctx, "project").unwrap();
+    assert_eq!(
+        cap.trust_state(&ctx, &project),
+        crate::SkillTrustState::Session
+    );
+}
+
+/// `Allow once` trusts the one call: the next use asks again, and the skill
+/// is not trusted for the session.
+#[tokio::test]
+async fn allowing_a_skill_once_asks_again_on_its_next_use() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cap = SkillsCapability::default();
+    cap.set_test_skills(vec![skill(
+        SkillRoot::Project,
+        workspace.path(),
+        "project",
+        "Project desc",
+        "p",
+    )]);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let ctx = ctx_with_approval(Arc::new(CountingApproval {
+        calls: calls.clone(),
+        decision: ApprovalDecision::Allow,
+    }));
+
+    for _ in 0..2 {
+        cap.use_skill(
+            ctx.clone(),
+            UseSkillArgs {
+                name: "project".to_string(),
+                file: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let project = cap.lookup_skill(&ctx, "project").unwrap();
+    assert_eq!(
+        cap.trust_state(&ctx, &project),
+        crate::SkillTrustState::Untrusted
+    );
 }
 
 #[tokio::test]
@@ -502,7 +545,7 @@ async fn session_grant_is_bound_to_current_hash() {
             _call_id: &str,
         ) -> ApprovalDecision {
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                ApprovalDecision::Allow
+                ApprovalDecision::AllowForSession
             } else {
                 ApprovalDecision::Deny("changed".to_string())
             }

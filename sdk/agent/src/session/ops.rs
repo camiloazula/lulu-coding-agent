@@ -161,7 +161,7 @@ pub enum AgentOp {
     /// approval prompt it surfaces.
     ApprovalResponse {
         approval_id: u64,
-        allow: bool,
+        answer: ApprovalAnswer,
     },
     /// Change `session_id`'s live setting `name` (a
     /// [`capabilities_core::LiveSetting`]: a capability's, such as the
@@ -189,4 +189,18 @@ pub enum AgentOp {
         session_id: String,
     },
     Shutdown,
+}
+
+/// A frontend's answer to an [`super::AgentEvent::ApprovalRequest`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalAnswer {
+    /// Run this call.
+    AllowOnce,
+    /// Run this call, and from now on every call of this session that the
+    /// request's `session_rule` covers, without asking. The rule lives in the
+    /// session's state and is never saved. Offer it only when the request
+    /// names a rule; without one it allows this call once.
+    AllowForSession,
+    /// Do not run this call.
+    Deny,
 }

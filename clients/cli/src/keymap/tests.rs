@@ -34,7 +34,18 @@ fn every_keymap() -> Vec<(String, Keymap)> {
         .collect();
     all.push(("file picker".into(), Keymap::file_picker()));
     for esc in [Action::Deny, Action::Close, Action::CancelEdit] {
-        all.push((format!("question, esc {esc:?}"), Keymap::question(esc)));
+        for session in [false, true] {
+            all.push((
+                format!("approval, esc {esc:?}, session {session}"),
+                Keymap::approval(esc, session),
+            ));
+        }
+    }
+    for esc in [Action::Keep, Action::Close, Action::CancelEdit] {
+        all.push((
+            format!("confirmation, esc {esc:?}"),
+            Keymap::confirmation(esc),
+        ));
     }
     all.push(("field".into(), crate::panels::sheet::field_keymap()));
     all.push(("detail".into(), Keymap::detail()));
@@ -147,9 +158,11 @@ fn every_bound_key_is_shown_or_an_app_key() {
     ];
     for (name, keymap) in every_keymap() {
         for event in universe() {
+            // An approval's letters are shown on their rows.
             let shown = keymap
                 .bindings()
                 .iter()
+                .chain(keymap.choices())
                 .any(|binding| binding.matches(event));
             if let Some(action) = keymap.resolve(event) {
                 assert!(
@@ -172,7 +185,8 @@ fn every_bound_key_is_shown_or_an_app_key() {
         Keymap::input(InputState::default()).resolve(clear),
         Some(Action::ClearScreen)
     );
-    assert_eq!(Keymap::question(Action::Deny).resolve(clear), None);
+    assert_eq!(Keymap::approval(Action::Deny, true).resolve(clear), None);
+    assert_eq!(Keymap::confirmation(Action::Keep).resolve(clear), None);
     assert_eq!(crate::panels::sheet::field_keymap().resolve(clear), None);
     // `ctrl+k` opens the palette wherever the input or the file picker has
     // the keyboard, in every state of the input; a sheet or a question
@@ -204,8 +218,12 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
     assert_eq!(input(true, true), Some(Action::Close), "close before stop");
     assert_eq!(Keymap::file_picker().resolve(esc), Some(Action::Close));
     assert_eq!(
-        Keymap::question(Action::Deny).resolve(esc),
+        Keymap::approval(Action::Deny, true).resolve(esc),
         Some(Action::Deny)
+    );
+    assert_eq!(
+        Keymap::confirmation(Action::Keep).resolve(esc),
+        Some(Action::Keep)
     );
     assert_eq!(
         crate::panels::sheet::field_keymap().resolve(esc),
@@ -272,8 +290,12 @@ fn the_rows_read_as_the_spec_writes_them() {
         "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close"
     );
     assert_eq!(
-        text(&Keymap::question(Action::Deny).hint_line(200)),
-        "y allow  ·  n deny  ·  enter allow  ·  esc deny"
+        text(&Keymap::approval(Action::Deny, true).hint_line(200)),
+        "↑↓ move  ·  enter choose  ·  esc deny"
+    );
+    assert_eq!(
+        text(&Keymap::confirmation(Action::Keep).hint_line(200)),
+        "enter delete  ·  esc keep"
     );
     assert_eq!(
         text(&crate::panels::sheet::field_keymap().hint_line(200)),

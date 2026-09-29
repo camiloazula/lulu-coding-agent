@@ -29,7 +29,7 @@ mod turn;
 mod turn_flow;
 
 pub use events::{AgentErrorSource, AgentEvent};
-pub use ops::AgentOp;
+pub use ops::{AgentOp, ApprovalAnswer};
 
 use support::{build_main_agent_options, CompactOutcome, TurnFlow};
 
@@ -128,7 +128,7 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
 pub struct Agent {
     bundle: Arc<AgentBundle>,
     /// Pending interactive-approval slots. The agent's approval gateway
-    /// inserts a `oneshot::Sender<bool>` under a fresh id, then awaits
+    /// inserts a `oneshot::Sender<ApprovalAnswer>` under a fresh id, then awaits
     /// the receiver. When the CLI responds with an `ApprovalResponse`
     /// op, the agent looks up the sender here and fires it.
     approval_pending: ApprovalSenders,
@@ -634,8 +634,11 @@ impl Agent {
                     let _ = reply.send(result);
                 }
 
-                AgentOp::ApprovalResponse { approval_id, allow } => {
-                    self.route_approval(approval_id, allow);
+                AgentOp::ApprovalResponse {
+                    approval_id,
+                    answer,
+                } => {
+                    self.route_approval(approval_id, answer);
                 }
 
                 AgentOp::SetSessionSetting {

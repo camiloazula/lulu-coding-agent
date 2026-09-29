@@ -13,14 +13,14 @@ impl Agent {
     /// Route an `ApprovalResponse` to whichever in-flight approval is
     /// waiting on this id. If the slot is gone, the response is stale and is
     /// ignored.
-    pub(super) fn route_approval(&self, approval_id: u64, allow: bool) {
+    pub(super) fn route_approval(&self, approval_id: u64, answer: super::ApprovalAnswer) {
         if let Some(sender) = self
             .approval_pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&approval_id)
         {
-            let _ = sender.send(allow);
+            let _ = sender.send(answer);
         }
     }
 
@@ -115,10 +115,13 @@ impl Agent {
         match op {
             AgentOp::Cancel => return BusyDisposition::CancelWork,
             AgentOp::Shutdown => return BusyDisposition::Shutdown,
-            AgentOp::ApprovalResponse { approval_id, allow } => {
+            AgentOp::ApprovalResponse {
+                approval_id,
+                answer,
+            } => {
                 // The in-flight work may be blocked awaiting exactly this
                 // answer — route it through.
-                self.route_approval(approval_id, allow);
+                self.route_approval(approval_id, answer);
             }
             AgentOp::SetSessionSetting {
                 session_id,

@@ -59,6 +59,7 @@ const SIGN_CELLS: usize = 4;
 const MINUS: &str = "−";
 
 /// A step's diff: what the step row says, and the rows under it.
+#[derive(Clone, Debug)]
 pub(crate) struct Diff {
     /// `Create` for a new file, `Edit` for a changed one.
     pub(crate) verb: Verb,
@@ -86,10 +87,27 @@ pub(crate) fn shows_diff(name: &str, status: &ToolStatus, result: Option<&str>) 
 pub(crate) fn diff(name: &str, status: &ToolStatus, result: &str, width: usize) -> Option<Diff> {
     let capture = capture(name, status, result)?;
     let diff = match &capture.before {
-        Some(before) => edit_diff(&capture.path, before, &capture.after, width),
+        Some(before) => edit_diff(&capture.path, before, &capture.after, width, FOLD_AFTER),
         None => new_file(&capture.path, &capture.after, width),
     };
     Some(diff)
+}
+
+/// The diff an edit or write waiting on approval would make (the question
+/// card's preview, §9.11): `before` is the file now (`None`: the call creates
+/// it), `after` the file the call leaves. The same rows as a step's diff,
+/// folded after `fold_after` rows.
+pub(crate) fn preview(
+    path: &str,
+    before: Option<&str>,
+    after: &str,
+    width: usize,
+    fold_after: usize,
+) -> Diff {
+    match before {
+        Some(before) => edit_diff(path, before, after, width, fold_after),
+        None => new_file(path, after, width),
+    }
 }
 
 fn capture(name: &str, status: &ToolStatus, result: &str) -> Option<Capture> {
@@ -130,7 +148,7 @@ enum Item {
     Code(usize),
 }
 
-fn edit_diff(path: &str, before: &str, after: &str, width: usize) -> Diff {
+fn edit_diff(path: &str, before: &str, after: &str, width: usize, fold_after: usize) -> Diff {
     let rows = hunks::rows(before, after);
     let (added, removed) = hunks::counts(&rows);
     let hunks = hunks::hunks(&rows);
@@ -142,7 +160,7 @@ fn edit_diff(path: &str, before: &str, after: &str, width: usize) -> Diff {
         }
         plan.extend(hunk.clone().map(Item::Code));
     }
-    let hidden = hidden_lines(&mut plan);
+    let hidden = hidden_lines(&mut plan, fold_after);
 
     let drawn: std::collections::HashSet<usize> = plan
         .iter()
@@ -208,13 +226,13 @@ fn edit_diff(path: &str, before: &str, after: &str, width: usize) -> Diff {
     }
 }
 
-/// Cut `plan` to [`FOLD_AFTER`] rows, never ending on a header with none of
+/// Cut `plan` to `fold_after` rows, never ending on a header with none of
 /// its rows under it; the code rows cut off.
-fn hidden_lines(plan: &mut Vec<Item>) -> usize {
-    if plan.len() <= FOLD_AFTER {
+fn hidden_lines(plan: &mut Vec<Item>, fold_after: usize) -> usize {
+    if plan.len() <= fold_after {
         return 0;
     }
-    let cut = plan.split_off(FOLD_AFTER);
+    let cut = plan.split_off(fold_after);
     while matches!(plan.last(), Some(Item::Header(_))) {
         plan.pop();
     }

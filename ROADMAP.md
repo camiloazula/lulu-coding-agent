@@ -599,7 +599,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   edit from the new file. `ui.diff_palette` was already read at start-up
   (PR 1); the counts stay `ok`/`err` in the colour-blind palette, as §9.7 says.
 
-- [ ] **PR 13. The question card, and session allow-rules.** (M) SPEC §9.11.
+- [x] **PR 13. The question card, and session allow-rules.** (M) SPEC §9.11.
   - The inline approval card: `Allow once`, `Allow <program> for this
     session`, `Deny, and tell Lulu why`.
   - Confirmations for every destructive action.
@@ -611,6 +611,58 @@ All paths are under `clients/cli/src/` unless they say otherwise.
     without asking, while `cargo build` still asks.
   - Tests in the TUI, ACP and the permission capability.
   - One-shot still denies every approval.
+
+  *As built:* `capabilities_core::SessionRule` is what an allow for the
+  session covers: any tool but `bash` whole (`edit`, an MCP tool), and a
+  `bash` command only in a positive shape (Camilo, 2026-09-29, after a
+  blocklist of dangerous shapes failed five review rounds): words split on
+  space and tab; the program a bare name (no path, quote, glob, `~`, `=` or
+  `.`) that is neither a runner (shells, `env`, `sudo`, `xargs`, `find`,
+  `source`, `nohup`, `timeout`, `ssh`, `npx`, `arch`, `gxargs`, `noglob`, `taskpolicy` …) nor an interpreter or
+  evaluator (`python3`, `node`, `perl`, `sed`, `awk`, `jq` …; matched
+  lowercased, version digits dropped); then, as the first word only, a
+  bare subcommand (`[a-z][a-z0-9-]*`) that is not a runner's (`run`,
+  `exec`, `x`, `dlx`, `shell`, `develop`, `debug`, `compose` …) and is not
+  itself a runner or interpreter, so an unlisted runner still gets no rule
+  for one (`valgrind node`, `which python3`); then plain
+  flags only (`--[A-Za-z0-9][A-Za-z0-9-]*`, or `-` and one or two
+  characters: no value, so an attached one such as `-Osh` or `-fevil` means
+  no rule; a one-character value, `-Ox`, still passes). The rule is
+  `program subcommand` (`cargo test`, covering `cargo test --lib`, not
+  `cargo build`) or `program` (`ls -la`: `ls`). Any other word (a script, a
+  path, a pattern, a flag's value, shell syntax) means no rule, so no
+  session choice, only Allow once: `cargo test foo`, `git --no-pager diff`,
+  `python3 run.py`, `uv run pytest`. The approval mockup's `cargo test -p
+  lulu status` has a free argument, so the render test shows `cargo test
+  --workspace`. Skills' trust prompt (`use_skill`) is covered by its skill
+  (`Allow review for this session`). The session layer names
+  the rule on `ApprovalRequest` (`session_rule`); `ApprovalResponse` carries
+  an `ApprovalAnswer` (`AllowOnce`, `AllowForSession`, `Deny`) instead of
+  `allow`, and `ApprovalDecision` gained `AllowForSession` (skills' session
+  grant of that skill; `Allow` trusts the one call). Permission checks the
+  rules after a caller's decision and read-only, before the ask and auto mode's classifier. ACP
+  adds an `allow_always` option `Allow <rule> for this session`; its other
+  options keep their labels. The card (`tui/question.rs`, from
+  `app/question.rs`): `warn` border in the content column, a title by verb
+  (`Run a command?`, `Edit a file?`, `Create a file?`, `Use <tool>?`) with
+  the mode's reason on the right, the preview (`$ command`, `in <dir>`; an
+  edit or write as §9.7's diff, read from the file once and folded after 6
+  rows so the card fits 80×24; else one summary line), the choices (focused
+  bold on `raised`, letter on the right), no half-row gaps. `↑↓ move · enter
+  choose · esc deny` sits under the card; the letters are `Keymap::choices`,
+  shown on their rows. `Deny, and tell Lulu why` (`n`, and `esc`, its safe
+  choice) denies the call and stops the turn, exactly as `esc` does, so the
+  input is yours: you type the reason as your next message, and the normal
+  unfinished-turn resume takes over (its journal note, the question, a
+  required tool call); a test runs it through the op loop with memory. A
+  deny is never remembered: it covers that one call, and the same call
+  asks again. Only `Allow <program> for this session` is kept (per
+  session, never saved). ACP's `Reject` and one-shot's deny-all are as
+  before. The mockup's `shift+tab switch to auto mode` is not bound (§6.1:
+  input only). Sheets' destructive actions already asked on the detail line
+  (PRs 6–8); `/resume delete <id>`, the one that did not ask, now opens the
+  states mockup's card (`⊘ Delete session 3fa2c1?`, its title in `muted`,
+  `enter delete · esc keep` inside). ACP's `/session delete` is unchanged.
 
 - [ ] **PR 14. Streaming assistant text.** (M) SPEC §9.8.
   - Assistant text streams into the live area as it arrives, and is

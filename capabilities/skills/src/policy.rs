@@ -206,7 +206,10 @@ impl SkillsCapability {
             .approve("use_skill", &args, &ctx.tool_call_id)
             .await
         {
-            ApprovalDecision::Allow => {
+            // `Allow once` trusts this call only; `Allow <skill> for this
+            // session` grants this skill (at this hash) for the session.
+            ApprovalDecision::Allow => Ok(()),
+            ApprovalDecision::AllowForSession => {
                 session_grants(ctx)
                     .write()
                     .unwrap_or_else(PoisonError::into_inner)

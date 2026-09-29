@@ -251,11 +251,7 @@ fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     assert_eq!(hints(&app), 0, "file picker");
     app.composer.fp_entries.clear();
 
-    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-        approval_id: 1,
-        tool_name: "bash".into(),
-        args: Value::Null,
-    });
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(1, "bash", Value::Null));
     assert_eq!(hints(&app), 0, "question");
 }
 
@@ -290,16 +286,14 @@ fn working_has_one_separator_before_input_chrome() {
 fn approval_leading_blank_replaces_working_tail_separator() {
     let mut app = test_app();
     app.turn.is_streaming = true;
-    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-        approval_id: 1,
-        tool_name: "read".into(),
-        args: Value::Null,
-    });
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(1, "read", Value::Null));
 
     let layout = compute_chrome(&app, 1, 0);
 
     assert_eq!(layout.height_of(Section::WorkingTailSep), 0);
-    assert_eq!(layout.height_of(Section::Approval), 4);
+    // Blank, border, title, a one-row preview, three choices, border, the
+    // keys row, blank.
+    assert_eq!(layout.height_of(Section::Question), 10);
     assert_eq!(layout.height_of(Section::InputMargin), 0);
 }
 

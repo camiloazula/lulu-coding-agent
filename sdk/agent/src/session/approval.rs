@@ -4,18 +4,19 @@
 //! The runner runs in a background tokio task and calls
 //! `ApprovalProvider::approve` whenever a tool needs user confirmation.
 //! That call must round-trip to the CLI, which surfaces a TUI prompt and
-//! eventually returns a yes/no.
+//! eventually returns an answer.
 //!
 //! Wire shape:
 //!   1. `InlineApprovalProvider::approve` allocates a fresh `approval_id`,
-//!      registers a `oneshot::Sender<bool>` in `pending` under that id,
-//!      and emits `AgentEvent::ApprovalRequest`.
+//!      registers a `oneshot::Sender<ApprovalAnswer>` in `pending` under that
+//!      id, and emits `AgentEvent::ApprovalRequest`, naming the session rule
+//!      an allow for the session would keep.
 //!   2. The CLI receives the event, prompts the user, sends back
-//!      `AgentOp::ApprovalResponse { approval_id, allow }`.
+//!      `AgentOp::ApprovalResponse { approval_id, answer }`.
 //!   3. The agent's main loop handles the op by looking up the sender
 //!      in `pending` and firing it.
 //!   4. The provider's `.approve` wakes from the oneshot await with the
-//!      bool and returns an `ApprovalDecision`.
+//!      answer and returns an `ApprovalDecision`.
 
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -23,14 +24,16 @@ use std::sync::{
 };
 
 use async_trait::async_trait;
+use capabilities_core::SessionRule;
 use model::{ApprovalDecision, ApprovalProvider};
 use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::{mpsc, oneshot};
 
 use super::events::AgentEvent;
+use super::ops::ApprovalAnswer;
 
-pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<bool>>>>;
+pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
 
 pub(super) struct InlineApprovalProvider {
     event_tx: mpsc::Sender<AgentEvent>,
@@ -56,7 +59,7 @@ impl InlineApprovalProvider {
 impl ApprovalProvider for InlineApprovalProvider {
     async fn approve(&self, tool_name: &str, args: &Value, call_id: &str) -> ApprovalDecision {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (reply_tx, reply_rx) = oneshot::channel::<bool>();
+        let (reply_tx, reply_rx) = oneshot::channel::<ApprovalAnswer>();
 
         // Register the reply slot BEFORE emitting the event — otherwise a
         // very fast CLI response could race and hit an empty pending map.
@@ -72,6 +75,8 @@ impl ApprovalProvider for InlineApprovalProvider {
                 tool_name: tool_name.to_string(),
                 args: args.clone(),
                 call_id: call_id.to_string(),
+                session_rule: SessionRule::for_call(tool_name, args)
+                    .map(|rule| rule.words().to_string()),
             })
             .await;
         if send_result.is_err() {
@@ -84,8 +89,9 @@ impl ApprovalProvider for InlineApprovalProvider {
         }
 
         match reply_rx.await {
-            Ok(true) => ApprovalDecision::Allow,
-            Ok(false) => ApprovalDecision::Deny("user denied".into()),
+            Ok(ApprovalAnswer::AllowOnce) => ApprovalDecision::Allow,
+            Ok(ApprovalAnswer::AllowForSession) => ApprovalDecision::AllowForSession,
+            Ok(ApprovalAnswer::Deny) => ApprovalDecision::Deny("user denied".into()),
             Err(_) => {
                 ApprovalDecision::Deny("approval request dropped before the user answered".into())
             }

@@ -24,7 +24,7 @@ pub(crate) enum Context {
     Input,
     /// An open sheet: today, one of the panels in `panels/`.
     Sheet,
-    /// A question waiting on you: an approval.
+    /// A question waiting on you: an approval or a confirmation.
     Question,
     /// The full-screen detail view of a step (§9.15). Only
     /// [`Keymap::detail`] names it until the view exists; whether that counts
@@ -189,7 +189,9 @@ pub(crate) enum Action {
     Close,
     Back,
     // ── questions ──
+    Answer,
     Allow,
+    AllowForSession,
     Deny,
     // ── sheets (today's panels) ──
     Scroll,
@@ -244,7 +246,9 @@ impl Action {
             Self::InsertAndType => "insert and keep typing",
             Self::Close => "close",
             Self::Back => "back",
-            Self::Allow => "allow",
+            Self::Answer => "choose",
+            Self::Allow => "allow once",
+            Self::AllowForSession => "allow for this session",
             Self::Deny => "deny",
             Self::Scroll => "scroll",
             Self::Section => "section",
@@ -418,6 +422,9 @@ impl Redo {
 pub(crate) struct Keymap {
     context: Context,
     bindings: Vec<Binding>,
+    /// Keys shown next to their row rather than on the hint row: an
+    /// approval's letters (`y`, `a`, `n`, §9.11).
+    choices: Vec<Binding>,
     typing: Typing,
     app_keys: &'static [Binding],
 }
@@ -477,6 +484,7 @@ impl Keymap {
         Self {
             context: Context::Input,
             bindings,
+            choices: Vec::new(),
             typing: Typing::Input,
             app_keys: INPUT_APP_KEYS,
         }
@@ -492,22 +500,49 @@ impl Keymap {
                 Binding::new(&[Key::ENTER], Action::InsertAndType),
                 Binding::new(&[Key::ESC], Action::Close),
             ],
+            choices: Vec::new(),
             typing: Typing::Input,
             app_keys: INPUT_APP_KEYS,
         }
     }
 
-    /// An approval. `esc` answers with the safe choice, deny, unless the esc
+    /// An approval (§9.11): `↑↓` and `enter` choose, and each choice's
+    /// letter, shown on its row, picks it (`a` only when the session choice
+    /// is offered). `esc` answers with the safe choice, deny, unless the esc
     /// ladder has something to close first (`esc` is then that step).
-    pub(crate) fn question(esc: Action) -> Self {
+    pub(crate) fn approval(esc: Action, for_session: bool) -> Self {
+        let mut choices = vec![Binding::new(const { &[Key::char('y')] }, Action::Allow)];
+        if for_session {
+            choices.push(Binding::new(
+                const { &[Key::char('a')] },
+                Action::AllowForSession,
+            ));
+        }
+        choices.push(Binding::new(const { &[Key::char('n')] }, Action::Deny));
         Self {
             context: Context::Question,
             bindings: vec![
-                Binding::new(const { &[Key::char('y')] }, Action::Allow),
-                Binding::new(const { &[Key::char('n')] }, Action::Deny),
-                Binding::new(&[Key::ENTER], Action::Allow),
+                Binding::new(MOVE_KEYS, Action::Move),
+                Binding::new(&[Key::ENTER], Action::Answer),
                 Binding::new(&[Key::ESC], esc),
             ],
+            choices,
+            typing: Typing::Off,
+            app_keys: OVERLAY_APP_KEYS,
+        }
+    }
+
+    /// A confirmation before a destructive action (§9.11): `enter delete ·
+    /// esc keep`, `esc` the safe choice unless the ladder closes something
+    /// first.
+    pub(crate) fn confirmation(esc: Action) -> Self {
+        Self {
+            context: Context::Question,
+            bindings: vec![
+                Binding::new(&[Key::ENTER], Action::Delete),
+                Binding::new(&[Key::ESC], esc),
+            ],
+            choices: Vec::new(),
             typing: Typing::Off,
             app_keys: OVERLAY_APP_KEYS,
         }
@@ -518,6 +553,7 @@ impl Keymap {
         Self {
             context: Context::Sheet,
             bindings,
+            choices: Vec::new(),
             typing: Typing::Off,
             app_keys: OVERLAY_APP_KEYS,
         }
@@ -544,6 +580,7 @@ impl Keymap {
                 Binding::new(const { &[Key::char('y')] }, Action::Copy),
                 Binding::new(&[Key::ESC], Action::BackToConversation),
             ],
+            choices: Vec::new(),
             typing: Typing::Off,
             app_keys: OVERLAY_APP_KEYS,
         }
@@ -563,10 +600,17 @@ impl Keymap {
         &self.bindings
     }
 
-    /// The action `event` asks for: a shown binding first, then an app key.
+    /// The keys shown on their rows, not on the hint row.
+    pub(crate) fn choices(&self) -> &[Binding] {
+        &self.choices
+    }
+
+    /// The action `event` asks for: a shown binding first, then a choice's
+    /// key, then an app key.
     pub(crate) fn resolve(&self, event: KeyEvent) -> Option<Action> {
         self.bindings
             .iter()
+            .chain(&self.choices)
             .chain(self.app_keys)
             .find(|binding| binding.matches(event))
             .map(|binding| binding.action)

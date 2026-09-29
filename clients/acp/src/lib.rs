@@ -67,7 +67,7 @@ use agent_client_protocol::{
 use agent::capabilities_core::SlashOutcome;
 use agent::model::{ModelRef, Provider};
 use agent::Config;
-use agent::{AgentErrorSource, AgentEvent, AgentOp, SlashCommandSpec};
+use agent::{AgentErrorSource, AgentEvent, AgentOp, ApprovalAnswer, SlashCommandSpec};
 use capability_permission::Mode;
 use session_settings::SessionSettings;
 use std::collections::BTreeMap;

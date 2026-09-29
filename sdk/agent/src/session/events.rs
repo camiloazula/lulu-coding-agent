@@ -112,7 +112,7 @@ pub enum AgentEvent {
     /// Interactive approval request emitted by the agent's approval gateway
     /// when the current mode requires user confirmation for a tool call.
     /// The CLI is expected to surface a prompt and send back an
-    /// `AgentOp::ApprovalResponse { approval_id, allow }`. While the
+    /// `AgentOp::ApprovalResponse { approval_id, answer }`. While the
     /// agent is awaiting the response, the chat turn is paused.
     ///
     /// The call's raw `args` are forwarded verbatim; how to summarize them for
@@ -127,6 +127,12 @@ pub enum AgentEvent {
         /// correlate the prompt with the exact `ToolStart`/`tool_call` it
         /// already showed, instead of inferring "the most recent one".
         call_id: String,
+        /// What an allow for this session would cover, in words: the
+        /// program (`cargo test`) or the tool (`edit`), from
+        /// [`capabilities_core::SessionRule`]. `None` when no rule can cover
+        /// the call (a compound command): a frontend then offers no
+        /// [`super::ApprovalAnswer::AllowForSession`].
+        session_rule: Option<String>,
     },
 }
 

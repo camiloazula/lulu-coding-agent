@@ -7,7 +7,6 @@ use std::sync::Arc;
 use crossterm::event::KeyModifiers;
 
 use super::*;
-use crate::app::ApprovalPrompt;
 use crate::file_picker::FileEntry;
 use crate::keymap::test_keys::{press as key_event, universe};
 use crate::keymap::Binding;
@@ -41,10 +40,19 @@ fn type_text(app: &mut App, text: &str) {
 }
 
 fn ask(app: &mut App) {
-    app.turn.approval_prompt = Some(ApprovalPrompt {
-        approval_id: 7,
-        tool_name: "bash".to_string(),
-        args: serde_json::Value::Null,
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        7,
+        "bash",
+        serde_json::json!({"command": "cargo test"}),
+    ));
+}
+
+/// `/resume delete 3fa2c1` asking first.
+fn confirm(app: &mut App) {
+    app.confirmation = Some(crate::app::Confirmation {
+        question: "Delete session 3fa2c1".to_string(),
+        detail: "Turns end early".to_string(),
+        action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
     });
 }
 
@@ -75,7 +83,7 @@ fn row(app: &App) -> String {
 /// Everything a key can change that a user would see.
 fn snapshot(app: &App) -> String {
     format!(
-        "{:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {} | {:?}",
+        "{:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?}",
         app.panel,
         app.composer.input_buf,
         app.composer.cursor_pos,
@@ -87,7 +95,8 @@ fn snapshot(app: &App) -> String {
         app.turn
             .approval_prompt
             .as_ref()
-            .map(|prompt| prompt.approval_id),
+            .map(|prompt| (prompt.approval_id, prompt.focused())),
+        app.confirmation,
         app.turn.is_streaming,
         app.settings.global_config,
     )
@@ -180,7 +189,7 @@ fn esc_walks_the_ladder_in_order() {
         press(&mut app, KeyCode::Esc),
         KeyAction::RespondApproval {
             approval_id: 7,
-            allow: false
+            answer: agent::ApprovalAnswer::Deny,
         }
     ));
     assert!(app.turn.approval_prompt.is_none());
@@ -541,6 +550,26 @@ fn states() -> Vec<Setup> {
             app.start_stream();
             app
         }),
+        ("question, no session rule", || {
+            let mut app = test_app();
+            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+                7,
+                "bash",
+                serde_json::json!({"command": "cargo test && cargo build"}),
+            ));
+            app
+        }),
+        ("confirmation", || {
+            let mut app = test_app();
+            confirm(&mut app);
+            app
+        }),
+        ("confirmation, running", || {
+            let mut app = test_app();
+            confirm(&mut app);
+            app.start_stream();
+            app
+        }),
         ("sheet: permissions", || {
             with_panel(
                 ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default)),
@@ -877,7 +906,7 @@ fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
         assert!(!keymap.bindings().is_empty(), "{name}: an empty hint row");
 
         // Shown → accepted: some key of every binding changes something.
-        for binding in keymap.bindings() {
+        for binding in keymap.bindings().iter().chain(keymap.choices()) {
             if NOT_PRESSED.contains(&(name, binding.action)) {
                 continue;
             }
@@ -917,19 +946,119 @@ fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
     }
 }
 
+/// An approval's choices (§9.11): each letter picks its choice, `↑↓` move
+/// the focus (stopping at the ends) and `enter` picks the focused one; `a`
+/// works only when a session rule is offered.
+#[test]
+fn an_approval_is_answered_by_letter_or_by_focus() {
+    let answer = |keys: &[KeyCode]| {
+        let mut app = test_app();
+        ask(&mut app);
+        let mut last = KeyAction::None;
+        for key in keys {
+            last = press(&mut app, *key);
+        }
+        match last {
+            KeyAction::RespondApproval {
+                approval_id: 7,
+                answer,
+            } => Some(answer),
+            _ => None,
+        }
+    };
+    use agent::ApprovalAnswer::{AllowForSession, AllowOnce, Deny};
+    assert_eq!(answer(&[KeyCode::Char('y')]), Some(AllowOnce));
+    assert_eq!(answer(&[KeyCode::Char('a')]), Some(AllowForSession));
+    assert_eq!(answer(&[KeyCode::Char('n')]), Some(Deny));
+    assert_eq!(
+        answer(&[KeyCode::Char('A')]),
+        Some(AllowForSession),
+        "any case"
+    );
+    assert_eq!(
+        answer(&[KeyCode::Enter]),
+        Some(AllowOnce),
+        "focus starts first"
+    );
+    assert_eq!(
+        answer(&[KeyCode::Down, KeyCode::Enter]),
+        Some(AllowForSession)
+    );
+    assert_eq!(
+        answer(&[KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Enter]),
+        Some(Deny),
+        "stops at the last"
+    );
+    assert_eq!(
+        answer(&[KeyCode::Up, KeyCode::Down, KeyCode::Up, KeyCode::Enter]),
+        Some(AllowOnce),
+        "stops at the first"
+    );
+    assert_eq!(answer(&[KeyCode::Char('x')]), None, "no other letter");
+
+    // No rule can cover a compound command: no `a`, and `n` is second.
+    let mut app = test_app();
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        7,
+        "bash",
+        serde_json::json!({"command": "cargo test && cargo build"}),
+    ));
+    assert!(matches!(
+        press(&mut app, KeyCode::Char('a')),
+        KeyAction::None
+    ));
+    assert!(app.turn.approval_prompt.is_some(), "still asking");
+    press(&mut app, KeyCode::Down);
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::RespondApproval { answer: Deny, .. }
+    ));
+}
+
+/// A confirmation: `enter` confirms, `esc` keeps; nothing else answers.
+#[test]
+fn a_confirmation_is_answered_by_enter_or_esc() {
+    let mut app = test_app();
+    confirm(&mut app);
+    assert!(matches!(
+        press(&mut app, KeyCode::Char('y')),
+        KeyAction::None
+    ));
+    assert!(app.confirmation.is_some());
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(id)) if id == "3fa2c1"
+    ));
+    assert!(app.confirmation.is_none());
+
+    let mut app = test_app();
+    confirm(&mut app);
+    app.start_stream();
+    assert_eq!(escape_step(&app), Escape::Keep, "keep before stop");
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert!(app.confirmation.is_none());
+    assert_eq!(escape_step(&app), Escape::Stop);
+}
+
 /// The approval's hint row and the live line's stop hint come from the
 /// keymap of the moment: `esc` is shown doing what the ladder will do.
 #[test]
 fn the_question_row_and_the_live_line_follow_the_ladder() {
     let mut app = test_app();
     ask(&mut app);
-    assert_eq!(row(&app), "y allow  ·  n deny  ·  enter allow  ·  esc deny");
+    assert_eq!(row(&app), "↑↓ move  ·  enter choose  ·  esc deny");
     app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
     assert_eq!(
         row(&app),
-        "y allow  ·  n deny  ·  enter allow  ·  esc close",
+        "↑↓ move  ·  enter choose  ·  esc close",
         "esc closes the sheet before it answers"
     );
+
+    let mut app = test_app();
+    confirm(&mut app);
+    assert_eq!(row(&app), "enter delete  ·  esc keep");
+    app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
+    assert_eq!(row(&app), "enter delete  ·  esc close");
 
     let mut app = test_app();
     app.start_stream();

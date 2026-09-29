@@ -6,8 +6,8 @@ use agent::IncompleteReason;
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, text_chunk,
     translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
-    AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error, Mode,
-    PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
+    ApprovalAnswer, AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error,
+    Mode, PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
     RequestPermissionRequest, Result, SessionId, SessionNotification, SessionSettings,
     SessionUpdate, SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent,
     ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
@@ -197,19 +197,29 @@ impl AcpState {
                     tool_name,
                     args,
                     call_id,
+                    session_rule,
                 } => {
                     // The text leading up to the call belongs before the
                     // permission prompt, not after the user answers it.
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    let ask = PermissionAsk {
+                        tool_name,
+                        args,
+                        call_id,
+                        session_rule,
+                    };
                     match wait_for_permission_or_terminal(
-                        self.request_permission(cx, sid, &tool_name, args, &call_id),
+                        self.request_permission(cx, sid, ask),
                         &mut rx,
                     )
                     .await
                     {
-                        PermissionResolution::Client(Ok(allow)) => {
+                        PermissionResolution::Client(Ok(answer)) => {
                             self.op_tx
-                                .send(AgentOp::ApprovalResponse { approval_id, allow })
+                                .send(AgentOp::ApprovalResponse {
+                                    approval_id,
+                                    answer,
+                                })
                                 .await
                                 .map_err(|_| Self::agent_gone())?;
                         }
@@ -354,7 +364,7 @@ impl AcpState {
                     .op_tx
                     .send(AgentOp::ApprovalResponse {
                         approval_id,
-                        allow: false,
+                        answer: ApprovalAnswer::Deny,
                     })
                     .await;
             }
@@ -403,33 +413,52 @@ impl AcpState {
         self.chunk(cx, sid, SessionUpdate::ToolCall(call))
     }
 
-    /// Ask the client to authorize a tool call. Offers allow/reject (once); lulu
-    /// approval is a boolean, so "always" options aren't offered (they'd behave
-    /// as once and mislead). Returns whether the tool may run.
+    /// Ask the client to authorize a tool call. Offers allow once, allow for
+    /// this session when the request names a session rule (`session_rule`,
+    /// the TUI's `Allow cargo test for this session`), and reject. Returns
+    /// the answer; anything but an allow is a deny.
     pub(super) async fn request_permission(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        tool_name: &str,
-        args: serde_json::Value,
-        call_id: &str,
-    ) -> Result<bool> {
+        request: PermissionAsk,
+    ) -> Result<ApprovalAnswer> {
         const ALLOW: &str = "allow";
+        const ALLOW_SESSION: &str = "allow_session";
+        let PermissionAsk {
+            tool_name,
+            args,
+            call_id,
+            session_rule,
+        } = request;
         // Reference the EXACT tool call the agent is gating (from the
         // ApprovalRequest event) — the same id we sent in its `tool_call`
         // update — so the editor's permission UI attaches to the right call.
         let tool_call = ToolCallUpdate::new(
-            call_id.to_string(),
+            call_id,
             ToolCallUpdateFields::new()
-                .title(tool_name.to_string())
-                .kind(translate::tool_kind(tool_name))
+                .title(tool_name.clone())
+                .kind(translate::tool_kind(&tool_name))
                 .status(ToolCallStatus::Pending)
                 .raw_input(args),
         );
-        let options = vec![
-            PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
-            PermissionOption::new("reject", "Reject", PermissionOptionKind::RejectOnce),
-        ];
+        let mut options = vec![PermissionOption::new(
+            ALLOW,
+            "Allow",
+            PermissionOptionKind::AllowOnce,
+        )];
+        if let Some(rule) = session_rule {
+            options.push(PermissionOption::new(
+                ALLOW_SESSION,
+                format!("Allow {rule} for this session"),
+                PermissionOptionKind::AllowAlways,
+            ));
+        }
+        options.push(PermissionOption::new(
+            "reject",
+            "Reject",
+            PermissionOptionKind::RejectOnce,
+        ));
         let resp = cx
             .send_request(RequestPermissionRequest::new(
                 sid.clone(),
@@ -439,11 +468,23 @@ impl AcpState {
             .block_task()
             .await?;
         Ok(match resp.outcome {
-            RequestPermissionOutcome::Selected(sel) => sel.option_id.0.as_ref() == ALLOW,
+            RequestPermissionOutcome::Selected(sel) => match sel.option_id.0.as_ref() {
+                ALLOW => ApprovalAnswer::AllowOnce,
+                ALLOW_SESSION => ApprovalAnswer::AllowForSession,
+                _ => ApprovalAnswer::Deny,
+            },
             // Cancelled or any future outcome variant → fail-safe deny.
-            _ => false,
+            _ => ApprovalAnswer::Deny,
         })
     }
+}
+
+/// What an `AgentEvent::ApprovalRequest` asks the editor about.
+pub(super) struct PermissionAsk {
+    pub(super) tool_name: String,
+    pub(super) args: serde_json::Value,
+    pub(super) call_id: String,
+    pub(super) session_rule: Option<String>,
 }
 
 pub(super) fn requested_permission_mode(value: &str, current: Mode) -> Option<Mode> {
@@ -459,7 +500,7 @@ pub(super) fn requested_permission_mode(value: &str, current: Mode) -> Option<Mo
 }
 
 pub(super) enum PermissionResolution {
-    Client(Result<bool>),
+    Client(Result<ApprovalAnswer>),
     Terminal(AgentEvent),
     ChannelClosed,
 }
@@ -469,7 +510,7 @@ pub(super) enum PermissionResolution {
 /// arrives; waiting only on the client request would otherwise wedge the ACP
 /// prompt until the permission dialog eventually answered.
 pub(super) async fn wait_for_permission_or_terminal(
-    permission: impl std::future::Future<Output = Result<bool>>,
+    permission: impl std::future::Future<Output = Result<ApprovalAnswer>>,
     rx: &mut mpsc::Receiver<AgentEvent>,
 ) -> PermissionResolution {
     tokio::pin!(permission);

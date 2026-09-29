@@ -3,8 +3,9 @@
 //!
 //! Before dispatching each tool call, `Runner::run_loop` consults an
 //! `ApprovalProvider` (if one is configured). The provider returns
-//! `Allow`, `Deny(reason)`, or `Defer`. A `Deny` short-circuits dispatch — the
-//! denied tool's "result" becomes a JSON error string that flows back
+//! `Allow`, `AllowForSession`, `Deny(reason)`, or `Defer`. A `Deny`
+//! short-circuits dispatch — the denied tool's "result" becomes a JSON error
+//! string that flows back
 //! through the model, so the model sees the rejection and can adapt
 //! (e.g. switch strategies, ask the user, or stop). A `Defer` ends the run:
 //! the result lists the call as a [`DeferredCall`], and a follow-up run
@@ -28,7 +29,13 @@ use serde_json::Value;
 
 #[derive(Debug, Clone)]
 pub enum ApprovalDecision {
+    /// Allow this call only.
     Allow,
+    /// Allow this call, and every later call the same session allow-rule
+    /// covers for the rest of the session (see
+    /// `capabilities_core::SessionRule`). A gate that keeps no rules treats it
+    /// as `Allow`.
+    AllowForSession,
     Deny(String),
     /// The provider cannot decide inside this run: hand the call to the
     /// caller. Only the run loop's tool gate can act on this (it ends the run

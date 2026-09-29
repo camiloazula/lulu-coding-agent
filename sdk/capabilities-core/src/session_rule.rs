@@ -1,0 +1,586 @@
+//! Per-session allow-rules: what `Allow <program> for this session` covers.
+//!
+//! One function says which rule would cover a call, so the prompt that
+//! offers the rule (the session layer's approval request) and the gate that
+//! keeps and matches it (the permission capability) can never disagree.
+//!
+//! A `bash` rule has a positive shape: a command gets one only when every
+//! word is of a kind that cannot carry a command, a script or a path, so a
+//! rule never covers more than the calls that look exactly like it.
+
+use serde_json::Value;
+
+use crate::ToolIdentity;
+
+/// Programs that never get a rule: runners, which run a command, script or
+/// shell given as their arguments (`sudo`, `xargs`, `find -exec`, `npx`),
+/// and interpreters or evaluators, any of whose arguments can be code
+/// (`python3`, `node`, `sed`, `jq`). Matched lowercased, as it is or without
+/// trailing version digits, so `Python3` is `python` and `m4` is `m4`.
+const NEVER_A_RULE: &[&str] = &[
+    // Shells and runners (with the g-prefixed GNU ones Homebrew installs).
+    "arch",
+    "ash",
+    "bash",
+    "builtin",
+    "bunx",
+    "busybox",
+    "caffeinate",
+    "chroot",
+    "command",
+    "coproc",
+    "csh",
+    "dash",
+    "doas",
+    "elvish",
+    "entr",
+    "env",
+    "eval",
+    "exec",
+    "fish",
+    "find",
+    "flock",
+    "genv",
+    "gfind",
+    "gnice",
+    "gnohup",
+    "gstdbuf",
+    "gtime",
+    "gtimeout",
+    "gxargs",
+    "ionice",
+    "ksh",
+    "mksh",
+    "nice",
+    "nix-shell",
+    "nocorrect",
+    "noglob",
+    "nohup",
+    "npx",
+    "nu",
+    "parallel",
+    "pkexec",
+    "pnpx",
+    "pwsh",
+    "rlwrap",
+    "runuser",
+    "sandbox-exec",
+    "screen",
+    "script",
+    "setsid",
+    "sh",
+    "source",
+    "ssh",
+    "stdbuf",
+    "strace",
+    "su",
+    "sudo",
+    "systemd-run",
+    "taskpolicy",
+    "taskset",
+    "tcsh",
+    "time",
+    "timeout",
+    "tmux",
+    "toybox",
+    "unbuffer",
+    "unshare",
+    "uvx",
+    "watch",
+    "xargs",
+    "xcrun",
+    "xonsh",
+    "yash",
+    "zsh",
+    // Interpreters and evaluators.
+    "awk",
+    "bun",
+    "deno",
+    "ed",
+    "emacs",
+    "erb",
+    "erl",
+    "escript",
+    "ex",
+    "expect",
+    "gawk",
+    "gdb",
+    "gm4",
+    "groovy",
+    "gsed",
+    "guile",
+    "irb",
+    "java",
+    "jjs",
+    "jq",
+    "jrunscript",
+    "jshell",
+    "julia",
+    "lldb",
+    "lua",
+    "luajit",
+    "m4",
+    "mawk",
+    "nawk",
+    "node",
+    "nodejs",
+    "nvim",
+    "osascript",
+    "perl",
+    "php",
+    "powershell",
+    "pydoc",
+    "pypy",
+    "python",
+    "r",
+    "racket",
+    "rscript",
+    "ruby",
+    "sed",
+    "tclsh",
+    "vi",
+    "vim",
+    "wish",
+    "yq",
+];
+
+/// Subcommands that run a command given after them (`uv run`, `npm exec`,
+/// `docker compose`): never a rule's subcommand.
+const RUNNER_SUBCOMMANDS: &[&str] = &[
+    "compose",
+    "debug",
+    "develop",
+    "dlx",
+    "exec",
+    "run",
+    "run-script",
+    "shell",
+    "tool",
+    "x",
+];
+
+/// Skills' trust prompt, asked through the approval channel: its rule is the
+/// skill, since allowing it trusts that skill only.
+const SKILL_TRUST: &str = "use_skill";
+
+/// A call the user allowed for the rest of a session: a tool, and for `bash`
+/// the program it runs (`cargo test`). Kept in memory for its session only,
+/// never saved.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SessionRule {
+    tool: String,
+    program: Option<String>,
+}
+
+impl SessionRule {
+    /// The rule that covers `tool_name(args)`, or `None` when no rule can.
+    /// Skills' trust prompt is covered by its skill (`review`), and any
+    /// other tool but `bash` as a whole (`edit`). A `bash` command is
+    /// covered only when it has the positive shape: a bare program name
+    /// that is neither a runner nor an interpreter, then, as its first
+    /// word only, a bare subcommand that runs nothing (`cargo test`), then
+    /// plain flags only (`cargo test --lib`, `ls -la`: `ls`). Any other word
+    /// (a path, a script, a pattern, a flag's value, shell syntax) gets no
+    /// rule, and a rule covers a later call only when that call's rule is
+    /// the same.
+    #[must_use]
+    pub fn for_call(tool_name: &str, args: &Value) -> Option<Self> {
+        let program = if tool_name == SKILL_TRUST {
+            let skill = args.get("skill")?.as_str()?;
+            if skill.is_empty() {
+                return None;
+            }
+            skill.to_string()
+        } else if ToolIdentity::parse(tool_name) == Some(ToolIdentity::Bash) {
+            program(args.get("command")?.as_str()?)?
+        } else {
+            return Some(Self {
+                tool: tool_name.to_string(),
+                program: None,
+            });
+        };
+        Some(Self {
+            tool: tool_name.to_string(),
+            program: Some(program),
+        })
+    }
+
+    /// What the rule covers, in words: the program, or the tool's name.
+    #[must_use]
+    pub fn words(&self) -> &str {
+        self.program.as_deref().unwrap_or(&self.tool)
+    }
+}
+
+/// The rule for a command of the positive shape: `program`, or `program
+/// subcommand`, when only plain flags follow. Words are split on the shell's
+/// blanks (space and tab), so a line break or any other shell syntax stays
+/// inside a word and fails its check.
+fn program(command: &str) -> Option<String> {
+    let mut words = command.split([' ', '\t']).filter(|word| !word.is_empty());
+    let program = words.next().filter(|word| is_program(word))?;
+    let mut words = words.peekable();
+    let rule = match words.next_if(|word| is_subcommand(word)) {
+        Some(subcommand) => format!("{program} {subcommand}"),
+        None => program.to_string(),
+    };
+    words.all(is_plain_flag).then_some(rule)
+}
+
+/// A bare program name (`cargo`, `g++`, `docker-compose`): no path, quote,
+/// glob, `~`, `=` or `.`, and not one that is never a rule.
+fn is_program(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+'))
+        && !never_a_rule(word)
+}
+
+/// A bare subcommand (`test`, `status`, `nextest`), matching
+/// `^[a-z][a-z0-9-]*$`, that runs no command given after it and is not
+/// itself a runner or interpreter, so a runner missing from
+/// [`NEVER_A_RULE`] still gets no rule for one (`valgrind node`).
+fn is_subcommand(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_lowercase())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !RUNNER_SUBCOMMANDS.contains(&word)
+        && !never_a_rule(word)
+}
+
+/// Whether `word` is in [`NEVER_A_RULE`], matched lowercased, as it is
+/// (`m4`) or without trailing version digits (`Python3` is `python`).
+fn never_a_rule(word: &str) -> bool {
+    let name = word.to_ascii_lowercase();
+    NEVER_A_RULE.contains(&name.as_str())
+        || NEVER_A_RULE.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit()))
+}
+
+/// A plain flag with no value: a long one (`--lib`), matching
+/// `^--[A-Za-z0-9][A-Za-z0-9-]*$`, or one or two short ones (`-V`, `-la`),
+/// matching `^-[A-Za-z0-9]{1,2}$`. A longer short word is an option with
+/// its value attached (`-Osh`, `-xreboot`, `-fevil`), so it is not one.
+fn is_plain_flag(word: &str) -> bool {
+    if let Some(name) = word.strip_prefix("--") {
+        name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    } else {
+        word.strip_prefix('-').is_some_and(|name| {
+            (1..=2).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionRule;
+    use serde_json::json;
+
+    fn bash(command: &str) -> Option<SessionRule> {
+        SessionRule::for_call("bash", &json!({ "command": command }))
+    }
+
+    fn words(command: &str) -> Option<String> {
+        bash(command).map(|rule| rule.words().to_string())
+    }
+
+    /// The positive shape: a program, maybe a subcommand, then plain flags.
+    #[test]
+    fn a_command_of_the_positive_shape_is_covered_by_its_rule() {
+        for (command, rule) in [
+            ("cargo test", "cargo test"),
+            ("cargo test --lib", "cargo test"),
+            ("cargo test --workspace --all-features", "cargo test"),
+            ("cargo nextest", "cargo nextest"),
+            ("cargo --version", "cargo"),
+            ("cargo -V", "cargo"),
+            ("  git   status ", "git status"),
+            ("git\tstatus", "git status"),
+            ("git status --short", "git status"),
+            ("git diff", "git diff"),
+            ("ls -la", "ls"),
+            ("ls", "ls"),
+            ("make", "make"),
+            ("make build", "make build"),
+            ("rm -rf", "rm"),
+            ("echo hi", "echo hi"),
+            ("ls src", "ls src"),
+            ("npm test", "npm test"),
+            ("npm install", "npm install"),
+            ("docker ps -a", "docker ps"),
+            ("docker --version", "docker"),
+            ("just verify", "just verify"),
+            ("go vet", "go vet"),
+            ("g++ --version", "g++"),
+            ("uv sync", "uv sync"),
+            ("uv --version", "uv"),
+            ("git rebase", "git rebase"),
+            ("git grep", "git grep"),
+            ("pip install -U", "pip install"),
+            ("valgrind cargo", "valgrind cargo"),
+            ("ls -l -a", "ls"),
+            ("ls -1", "ls"),
+        ] {
+            assert_eq!(words(command).as_deref(), Some(rule), "{command:?}");
+        }
+    }
+
+    /// A rule covers a later call only when that call has the same rule.
+    #[test]
+    fn a_rule_covers_only_calls_of_the_same_shape() {
+        assert_eq!(bash("cargo test --lib"), bash("cargo test"), "a flag");
+        assert_eq!(bash("ls"), bash("ls -la"));
+        for (allowed, other) in [
+            ("cargo test", "cargo build"),
+            ("cargo test", "cargo --version"),
+            ("git status", "git push"),
+            ("npm test", "npm install"),
+            ("git rebase", "git rebase -xreboot"),
+            ("git grep", "git grep -Osh -eTODO"),
+            ("make", "make -fevil"),
+            ("valgrind cargo", "valgrind node --test"),
+            ("valgrind cargo", "valgrind m4"),
+            ("valgrind cargo", "valgrind gm4"),
+        ] {
+            assert_ne!(bash(allowed), bash(other), "{allowed:?} vs {other:?}");
+        }
+        for command in ["cargo test foo", "cargo test -p lulu status"] {
+            assert_eq!(bash(command), None, "a free argument: {command:?}");
+        }
+        // A name ending in digits is looked up as it is too: `m4` is not `m`.
+        for command in ["m4", "M4 -P", "gm4 --version"] {
+            assert_eq!(bash(command), None, "{command:?}");
+        }
+    }
+
+    /// Any word outside the positive shape means no rule: Allow once only.
+    #[test]
+    fn a_command_outside_the_positive_shape_has_no_rule() {
+        for command in [
+            // More than one simple command, or shell syntax in a word.
+            "cargo test && rm -rf /",
+            "cargo test; rm -rf /",
+            "cargo test;",
+            "cargo test || true",
+            "cargo test | tail",
+            "cargo test > out.txt",
+            "cargo test&",
+            "cargo test $(rm -rf /)",
+            "cargo test `rm -rf /`",
+            "cargo test &",
+            "(cargo test)",
+            "cargo test \\\n; rm -rf /",
+            "cargo test\nrm -rf /",
+            "cargo\ntest",
+            "cargo test #x",
+            "RUST_LOG=debug cargo test",
+            // A free argument: a path, a script, a pattern, a value.
+            "cargo test foo",
+            "cargo test -p lulu status",
+            "cargo test -- --nocapture",
+            "cargo test --test=foo",
+            "rm -rf x",
+            "ls src/a.rs",
+            "ls src lib",
+            "ls .",
+            "ls --color=always",
+            "git --no-pager diff",
+            "git -c alias.x=!rm x",
+            "git -C /tmp push",
+            "git submodule foreach rm",
+            "git bisect run rm",
+            "cargo --locked install x",
+            "cargo --config x test",
+            "echo hi there",
+            "grep -r foo",
+            // A short option with its value attached.
+            "git grep -Osh -eTODO",
+            "git grep -eTODO",
+            "git rebase -xreboot",
+            "make -fevil",
+            "pip install -rreqs",
+            "pip install -eevil",
+            "just verify -fevil",
+            "man ls -Psh",
+            "ls -lah",
+            "-",
+            "ls -",
+            "ls --",
+            "ls ---x",
+            "ls -l-",
+            // A program that is not a bare literal name.
+            "./check.sh fast",
+            "/bin/ls",
+            "/bin/sh -c 'rm -rf ~'",
+            "/usr/bin/env rm x",
+            "\"sudo\" rm x",
+            "'rm' -rf x",
+            "~/bin/tool x",
+            "r* -rf x",
+            "{rm,ls} x",
+            "python3.12 --version",
+            "-x",
+            "",
+            "   ",
+            // Runners.
+            "sudo cargo test",
+            "env cargo test",
+            "xargs rm",
+            "sh -c 'rm -rf /'",
+            "bash --norc",
+            "dash -c x",
+            "zsh -c x",
+            "fish -c x",
+            "find . -exec rm {} +",
+            "find . -name foo",
+            "find -H",
+            "source x.sh",
+            ". x.sh",
+            "nohup cargo",
+            "timeout --help",
+            "nice cargo",
+            "watch -n",
+            "ssh host rm x",
+            "parallel --version",
+            "nix-shell -p x --run rm",
+            "busybox sh",
+            "npx prettier",
+            "npx -y rm x",
+            "npx sh -c x",
+            "bunx --bun rm x",
+            "uvx ruff",
+            "uvx --from x rm",
+            "arch python3 -mevil",
+            "arch -x86_64",
+            "gfind -delete",
+            "gfind",
+            "genv sh",
+            "gxargs rm",
+            "gnohup cargo",
+            "gtimeout --help",
+            "gnice cargo",
+            "gstdbuf --help",
+            "gtime cargo",
+            "taskpolicy node --test",
+            "noglob node --test",
+            "coproc node --test",
+            "nocorrect sh -s",
+            "taskpolicy bash --login",
+            "noglob cargo",
+            // A runner or interpreter as the subcommand, whatever runs it.
+            "valgrind python3",
+            "valgrind node --test",
+            "valgrind sh -s",
+            "which python3",
+            "man bash",
+            // Runner subcommands.
+            "uv run pytest",
+            "uv run -- rm x",
+            "uv tool run rm x",
+            "uv run sh -c x",
+            "uv run sudo rm x",
+            "uv run uv run rm x",
+            "uv run npx rm",
+            "uv run 'rm' x",
+            "uv run ./check.py",
+            "poetry run env rm x",
+            "uv --quiet run rm x",
+            "poetry run pytest",
+            "pipenv run pytest",
+            "conda run -n env rm x",
+            "pipx run black",
+            "bundle exec rspec",
+            "npm exec tsc",
+            "npm x tsc",
+            "npm run",
+            "npm run-script",
+            "pnpm dlx tsc",
+            "pnpm exec",
+            "yarn dlx tsc",
+            "bun x tsc",
+            "cargo run",
+            "docker exec box ls",
+            "docker run --rm img rm x",
+            "docker compose exec web rm x",
+            "docker compose",
+            "docker -H h exec box rm x",
+            "kubectl exec pod -- rm x",
+            "kubectl debug",
+            "nix run nixpkgs#hello",
+            "nix shell nixpkgs#hello -c rm x",
+            "nix develop -c rm x",
+            "nix develop",
+            "mise exec node@20 -- rm x",
+            "mise x",
+            "direnv exec . rm x",
+            // Interpreters and evaluators.
+            "python3 run.py",
+            "python3 /tmp/evil.py",
+            "node x.js",
+            "perl x.pl",
+            "python3 --version",
+            "python run.py",
+            "Python3 -V",
+            "pypy3 --version",
+            "node server",
+            "node --version",
+            "deno run x.ts",
+            "bun test",
+            "perl -e",
+            "ruby --version",
+            "php -v",
+            "lua5 -v",
+            "awk --version",
+            "sed s/a/b/ f",
+            "sed --version",
+            "jq --version",
+            "osascript -e",
+            "erb evil",
+            "m4 mevil",
+            "gm4 mevil",
+            "pydoc3 pevil",
+            "jshell jevil",
+            "java evil",
+            "jrunscript --x",
+            "valgrind erb",
+        ] {
+            assert_eq!(bash(command), None, "{command:?}");
+        }
+        assert_eq!(
+            SessionRule::for_call("bash", &json!({})),
+            None,
+            "no command"
+        );
+    }
+
+    #[test]
+    fn any_other_tool_is_covered_as_a_whole() {
+        let edit = SessionRule::for_call("edit", &json!({"path": "a.rs"})).expect("a rule");
+        assert_eq!(edit.words(), "edit");
+        assert_eq!(
+            SessionRule::for_call("edit", &json!({"path": "b.rs"})),
+            Some(edit),
+            "every edit"
+        );
+        let mcp = SessionRule::for_call("github_create_issue", &json!({})).expect("a rule");
+        assert_eq!(mcp.words(), "github_create_issue");
+        assert_ne!(
+            SessionRule::for_call("write", &json!({})),
+            SessionRule::for_call("edit", &json!({})),
+            "each tool its own"
+        );
+    }
+
+    /// Skills' trust prompt trusts one skill, so its rule is that skill.
+    #[test]
+    fn a_skill_trust_prompt_is_covered_by_its_skill() {
+        let trust = |args| SessionRule::for_call("use_skill", &args);
+        let review = trust(json!({"skill": "review", "content_hash": "a"})).expect("a rule");
+        assert_eq!(review.words(), "review");
+        assert_ne!(trust(json!({"skill": "deploy"})), Some(review));
+        assert_eq!(trust(json!({})), None, "no skill");
+        assert_eq!(trust(json!({"skill": ""})), None, "an empty name");
+    }
+}

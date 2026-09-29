@@ -45,11 +45,11 @@ fn approval_prompt_has_precedence_over_an_open_panel() {
         vec![],
     );
     app.panel = help_panel();
-    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt {
-        approval_id: 42,
-        tool_name: "read".to_string(),
-        args: serde_json::Value::Null,
-    });
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        42,
+        "read",
+        serde_json::Value::Null,
+    ));
 
     let action = handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
 
@@ -57,7 +57,7 @@ fn approval_prompt_has_precedence_over_an_open_panel() {
         action,
         KeyAction::RespondApproval {
             approval_id: 42,
-            allow: true
+            answer: agent::ApprovalAnswer::AllowOnce,
         }
     ));
     assert!(app.turn.approval_prompt.is_none());
