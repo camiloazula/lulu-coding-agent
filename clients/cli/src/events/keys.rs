@@ -246,10 +246,14 @@ fn answer(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         };
         return answer_approval(app, choice);
     }
-    match (action, app.confirmation.take()) {
-        (Action::Delete, Some(confirmation)) => KeyAction::Confirm(confirmation.action),
-        _ => KeyAction::None,
+    if action != Action::Delete {
+        return KeyAction::None;
     }
+    app.confirmation
+        .take()
+        .map_or(KeyAction::None, |confirmation| {
+            KeyAction::Confirm(confirmation.action)
+        })
 }
 
 /// Close the approval card with `choice` as its answer.

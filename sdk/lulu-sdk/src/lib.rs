@@ -65,8 +65,9 @@ pub use tool_macro::tool;
 // Running a turn: on the runner (the caller keeps the conversation), or
 // through the op queue (`Agent`, `AgentOp` in, `AgentEvent` out).
 pub use agent::{
-    AgentError, AgentEvent, AgentOp, AgentResult, CallDecision, Decision, DeferredCall,
-    IncompleteReason, Message, Part, Role, RunEnd, RunEvent, Runner, TurnIncomplete, Usage,
+    AgentError, AgentEvent, AgentOp, AgentResult, ApprovalAnswer, CallDecision, Decision,
+    DeferredCall, IncompleteReason, Message, Part, Role, RunEnd, RunEvent, Runner, TurnIncomplete,
+    Usage,
 };
 
 pub mod capabilities;
