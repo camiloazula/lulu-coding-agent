@@ -792,18 +792,22 @@ async fn an_allow_for_the_session_covers_the_same_program_in_that_session_only()
     stop(task).await;
 }
 
-/// `Deny, and tell Lulu why` (a deny, then a stop, as the TUI sends them):
-/// the user's next message resumes the turn with a note naming the denied
-/// call, and its first request does not force a tool call, so the model can
-/// answer the reason instead of asking for the call again.
+/// `Deny, and tell Lulu why` (a deny, then a stop, as the TUI sends them)
+/// stops the turn like `esc`, and the deny covers that one call: the user's
+/// next message is a normal unfinished-turn resume (the journal note, the
+/// question, a required tool call), and the same call asks again.
 #[tokio::test]
-async fn a_turn_stopped_on_a_denial_resumes_naming_the_denied_call() {
+async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
     let workspace = WorkspaceGuard::new("deny-why");
     let ((op_tx, mut event_rx, task, runs), _, requests) = start_with(
         "default",
-        // The call, then the answer to the user's reason: the stop lands
-        // before the run sends the deny back to the model.
-        vec![bash_call("c1", "rm -rf target"), text("Understood.")],
+        // The call; on the resume, the same call; then the answer. The stop
+        // lands before the run sends the first deny back to the model.
+        vec![
+            bash_call("c1", "rm -rf target"),
+            bash_call("c2", "rm -rf target"),
+            text("Understood."),
+        ],
         None,
         Some(&workspace),
     );
@@ -819,12 +823,18 @@ async fn a_turn_stopped_on_a_denial_resumes_naming_the_denied_call() {
     until(&mut event_rx, is_idle).await;
 
     op_tx.send(say("no, that wipes my cache")).await.unwrap();
+    let (request, _) = until(&mut event_rx, is_approval).await;
+    assert!(
+        matches!(&request, AgentEvent::ApprovalRequest { call_id, .. } if call_id == "c2"),
+        "the deny covered one call: the same call asks again: {request:?}"
+    );
+    answer(&op_tx, approval_id(&request), ApprovalAnswer::Deny).await;
     until(&mut event_rx, is_idle).await;
-    assert_eq!(runs.load(Ordering::SeqCst), 0, "the denied call never ran");
+    assert_eq!(runs.load(Ordering::SeqCst), 0, "the denied calls never ran");
     let resumed = requests
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .last()
+        .get(1)
         .cloned()
         .expect("the reason reached the model");
     let asked = resumed
@@ -834,9 +844,10 @@ async fn a_turn_stopped_on_a_denial_resumes_naming_the_denied_call() {
         .find(|message| message.role == model::Role::User)
         .map(Message::text_content)
         .unwrap_or_default();
+    assert!(asked.contains("the user cancelled it"), "{asked}");
     assert!(
-        asked.contains("the user denied your `bash` call `rm -rf target`"),
-        "{asked}"
+        asked.contains("make the tool call now"),
+        "a normal resume: {asked}"
     );
     assert!(
         asked.contains("clean up the build"),
@@ -848,8 +859,8 @@ async fn a_turn_stopped_on_a_denial_resumes_naming_the_denied_call() {
     );
     assert_eq!(
         resumed.tool_choice,
-        model::ToolChoice::Auto,
-        "the reason owes no call"
+        model::ToolChoice::Required,
+        "a resume owes a call"
     );
     stop(task).await;
 }

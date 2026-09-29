@@ -165,8 +165,7 @@ pub(crate) async fn dispatch_key_action(
 
 /// What an approval's answer sends the agent: the answer, and after a deny
 /// a stop (`Deny, and tell Lulu why`, §9.11): the input is the user's, and
-/// their next message resumes the turn, whose note names the denied call and
-/// asks for no tool call (`conversation/recovery.rs`).
+/// their next message resumes the turn.
 fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp> {
     let mut ops = vec![AgentOp::ApprovalResponse {
         approval_id,

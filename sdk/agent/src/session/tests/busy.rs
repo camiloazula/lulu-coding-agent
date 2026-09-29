@@ -88,7 +88,7 @@ async fn set_session_setting_rejects_an_unknown_name_or_value() {
 async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
     use model::ApprovalDecision;
 
-    let mut agent = test_agent();
+    let agent = test_agent();
     let (event_tx, mut event_rx) = mpsc::channel::<AgentEvent>(16);
 
     let first_provider = agent.approval_channel(&event_tx);

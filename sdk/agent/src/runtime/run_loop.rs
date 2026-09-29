@@ -35,8 +35,7 @@ fn is_truncated(result: &Result<(), AgentError>) -> bool {
 /// conversation layer builds it from the journal; the run puts `preamble`
 /// ahead of the user's message, journals
 /// [`history::HistoryKind::TurnRecovered`], requires a tool call on its first
-/// request when `require_tool_call` says so, and marks an incomplete ending
-/// as the second strike.
+/// request, and marks an incomplete ending as the second strike.
 #[derive(Debug, Clone)]
 pub(crate) struct Recovery {
     /// What the model reads before the user's message: a note on how the
@@ -48,9 +47,6 @@ pub(crate) struct Recovery {
     pub(crate) resumes: String,
     /// The question's images, sent again with it.
     pub(crate) images: Vec<Part>,
-    /// Whether its first request requires a tool call: not when the user
-    /// stopped the turn on a call they denied (their reason comes first).
-    pub(crate) require_tool_call: bool,
 }
 
 /// What a run is asked to do.
@@ -119,17 +115,16 @@ where
             use_structured,
             self.max_repair_attempts,
         );
-        // A resumed turn owes an action: its first request requires a call,
-        // unless the user stopped it on a denied call to say why.
-        if let RunInput::Prompt {
-            recovery: Some(recovery),
-            ..
-        } = &input
-        {
-            state.recovering = true;
-            if recovery.require_tool_call {
-                state.next_tool_choice = model::ToolChoice::Required;
+        // A resumed turn owes an action: its first request requires a call.
+        if matches!(
+            &input,
+            RunInput::Prompt {
+                recovery: Some(_),
+                ..
             }
+        ) {
+            state.recovering = true;
+            state.next_tool_choice = model::ToolChoice::Required;
         }
         let (mut history, mut after_turn_guard) = match self
             .start_turn(&deps, opening, history, &state.run_id, &tx)

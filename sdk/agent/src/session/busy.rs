@@ -12,18 +12,15 @@ use super::{
 impl Agent {
     /// Route an `ApprovalResponse` to whichever in-flight approval is
     /// waiting on this id. If the slot is gone, the response is stale and is
-    /// ignored. The turn's last answer is kept: a deny names the call a stop
-    /// right after it journals.
-    pub(super) fn route_approval(&mut self, approval_id: u64, answer: super::ApprovalAnswer) {
-        let pending = self
+    /// ignored.
+    pub(super) fn route_approval(&self, approval_id: u64, answer: super::ApprovalAnswer) {
+        if let Some(sender) = self
             .approval_pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(&approval_id);
-        if let Some(pending) = pending {
-            self.denied_call = (answer == super::ApprovalAnswer::Deny)
-                .then(|| (pending.tool_name.clone(), pending.args.clone()));
-            let _ = pending.reply.send(answer);
+            .remove(&approval_id)
+        {
+            let _ = sender.send(answer);
         }
     }
 

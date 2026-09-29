@@ -135,10 +135,6 @@ pub struct Agent {
     /// Agent-lifetime approval id source shared by every per-turn approval
     /// provider, so stale prompt responses cannot collide with a later turn.
     approval_next_id: Arc<AtomicU64>,
-    /// The call the user denied in the running turn, when that was the
-    /// turn's last approval answer. A stop after it (the TUI's `Deny, and
-    /// tell Lulu why` sends one) journals it, so the resume names it.
-    denied_call: Option<(String, serde_json::Value)>,
     /// Ops that arrived mid-turn (or mid-compaction) and can't run while
     /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
     /// (`NewSession`) typed during a streaming turn. The outer loop
@@ -180,7 +176,6 @@ impl Agent {
             bundle: Arc::new(bundle),
             approval_pending: Arc::new(Mutex::new(HashMap::new())),
             approval_next_id: Arc::new(AtomicU64::new(1)),
-            denied_call: None,
             deferred: VecDeque::new(),
             metadata_generation: 0,
             metadata_task: None,

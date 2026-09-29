@@ -89,8 +89,7 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
             | HistoryKind::TurnResumed
             | HistoryKind::FinishRejected
             | HistoryKind::StallNudged
-            | HistoryKind::TurnIncomplete
-            | HistoryKind::ApprovalDenied => {}
+            | HistoryKind::TurnIncomplete => {}
             HistoryKind::TurnErrored => {
                 if let Some(summary) = &event.summary {
                     errors.push(summary.clone());
@@ -148,8 +147,7 @@ pub fn lookup(events: &[HistoryEvent], query: &str) -> String {
             .iter()
             .rev()
             .find(|e| {
-                e.kind == HistoryKind::ToolCompleted
-                    && e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
+                e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
                     && (e.status.as_deref() == Some("error")
                         || e.exit_code.is_some_and(|code| code != 0))
             })
@@ -163,8 +161,7 @@ pub fn lookup(events: &[HistoryEvent], query: &str) -> String {
             .iter()
             .rev()
             .find(|e| {
-                e.kind == HistoryKind::ToolCompleted
-                    && e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
+                e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
                     && e.status.as_deref() != Some("error")
                     && e.exit_code.is_none_or(|code| code == 0)
             })
@@ -234,7 +231,6 @@ fn render_event(event: &HistoryEvent) -> Option<String> {
                 .unwrap_or_default()
         )),
         HistoryKind::TurnCancelled => Some("turn cancelled".to_string()),
-        HistoryKind::ApprovalDenied => Some(format!("user denied the {}", event.call_in_words())),
         HistoryKind::TurnDeferred => Some(format!(
             "turn deferred{}",
             event

@@ -53,14 +53,9 @@ pub enum HistoryKind {
     TurnIncomplete,
     /// The run resumed the session's unfinished last turn: its first request
     /// carried a note on what that turn did, restated its question, and
-    /// required a tool call (not after an [`HistoryKind::ApprovalDenied`]).
-    /// The summary is the question; `target` is the run it resumed.
+    /// required a tool call. The summary is the question; `target` is the
+    /// run it resumed.
     TurnRecovered,
-    /// The user denied a call and stopped the turn on it (the TUI's `Deny,
-    /// and tell Lulu why`), journaled when the turn is cancelled: `tool`,
-    /// with `target` (the command or path) when the call has one. A resume
-    /// names it to the model. A reader older than this kind skips the line.
-    ApprovalDenied,
 }
 
 /// One observed event. Most fields are optional because tool families differ;
@@ -118,19 +113,6 @@ impl HistoryEvent {
             command: None,
             exit_code: None,
             provenance: None,
-        }
-    }
-}
-
-impl HistoryEvent {
-    /// The call this event names, in words: `` `bash` call `cargo test` ``,
-    /// or `` `edit` call `` when it has no target.
-    #[must_use]
-    pub fn call_in_words(&self) -> String {
-        let tool = self.tool.as_deref().unwrap_or("tool");
-        match &self.target {
-            Some(target) => format!("`{tool}` call `{target}`"),
-            None => format!("`{tool}` call"),
         }
     }
 }
@@ -204,15 +186,6 @@ pub fn deliverable_evidence(events: &[HistoryEvent]) -> (spill::FreshnessBasis, 
         }
     };
     (basis, lineage)
-}
-
-/// The journal event for a call the user denied before stopping the turn.
-#[must_use]
-pub fn denied_call_event(session_id: &str, run_id: &str, tool: &str, args: &Value) -> HistoryEvent {
-    let mut event = HistoryEvent::new(session_id, run_id, 0, HistoryKind::ApprovalDenied);
-    event.tool = Some(tool.to_string());
-    event.target = target_from_args(tool, args);
-    event
 }
 
 /// Extract the model-useful facts from a tool envelope into a journal event.

@@ -33,15 +33,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::events::AgentEvent;
 use super::ops::ApprovalAnswer;
 
-/// An approval waiting for its answer: where the answer goes, and the call it
-/// is about (the session layer journals a denied call when the turn stops).
-pub(super) struct PendingApproval {
-    pub(super) reply: oneshot::Sender<ApprovalAnswer>,
-    pub(super) tool_name: String,
-    pub(super) args: Value,
-}
-
-pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, PendingApproval>>>;
+pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
 
 pub(super) struct InlineApprovalProvider {
     event_tx: mpsc::Sender<AgentEvent>,
@@ -73,14 +65,7 @@ impl ApprovalProvider for InlineApprovalProvider {
         // very fast CLI response could race and hit an empty pending map.
         {
             let mut guard = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-            guard.insert(
-                id,
-                PendingApproval {
-                    reply: reply_tx,
-                    tool_name: tool_name.to_string(),
-                    args: args.clone(),
-                },
-            );
+            guard.insert(id, reply_tx);
         }
 
         let send_result = self

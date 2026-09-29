@@ -623,13 +623,14 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   run`, `bundle exec`, `npm exec`, `npx` …) is covered with that command
   (`uv run pytest`), when it is literal and runs no other; one that runs a
   command after other arguments (`docker exec`, `kubectl exec`, `nix run`,
-  `mise exec`, `direnv exec` …), or a flag before its subcommand, gets none. Skills' trust prompt (`use_skill`) is covered by its
-  skill (`Allow review for this session`). The session layer names
+  `mise exec`, `direnv exec` …), or a flag before its subcommand, gets
+  none. Skills' trust prompt (`use_skill`) is covered by its skill (`Allow
+  review for this session`). The session layer names
   the rule on `ApprovalRequest` (`session_rule`); `ApprovalResponse` carries
   an `ApprovalAnswer` (`AllowOnce`, `AllowForSession`, `Deny`) instead of
   `allow`, and `ApprovalDecision` gained `AllowForSession` (skills' session
-  grant of that skill; `Allow` trusts the one call). Permission checks the rules after a caller's
-  decision and read-only, before the ask and auto mode's classifier. ACP
+  grant of that skill; `Allow` trusts the one call). Permission checks the
+  rules after a caller's decision and read-only, before the ask and auto mode's classifier. ACP
   adds an `allow_always` option `Allow <rule> for this session`; its other
   options keep their labels. The card (`tui/question.rs`, from
   `app/question.rs`): `warn` border in the content column, a title by verb
@@ -639,13 +640,15 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   rows so the card fits 80×24; else one summary line), the choices (focused
   bold on `raised`, letter on the right), no half-row gaps. `↑↓ move · enter
   choose · esc deny` sits under the card; the letters are `Keymap::choices`,
-  shown on their rows. `Deny, and tell Lulu why` (and `esc`, its safe
-  choice) denies and stops the turn, so the input is yours and your next
-  message resumes it: the only reading of the label without a new text
-  field. The session layer journals the denied call when the turn stops on
-  it (`HistoryKind::ApprovalDenied`, `LastTurn::denied`), so the resume's
-  note says the user denied it and stopped the turn to say why, and asks
-  for no tool call (a test runs it through the op loop with memory). The mockup's `shift+tab switch to auto mode` is not bound (§6.1:
+  shown on their rows. `Deny, and tell Lulu why` (`n`, and `esc`, its safe
+  choice) denies the call and stops the turn, exactly as `esc` does, so the
+  input is yours: you type the reason as your next message, and the normal
+  unfinished-turn resume takes over (its journal note, the question, a
+  required tool call); a test runs it through the op loop with memory. A
+  deny is never remembered: it covers that one call, and the same call
+  asks again. Only `Allow <program> for this session` is kept (per
+  session, never saved). ACP's `Reject` and one-shot's deny-all are as
+  before. The mockup's `shift+tab switch to auto mode` is not bound (§6.1:
   input only). Sheets' destructive actions already asked on the detail line
   (PRs 6–8); `/resume delete <id>`, the one that did not ask, now opens the
   states mockup's card (`⊘ Delete session 3fa2c1?`, its title in `muted`,
