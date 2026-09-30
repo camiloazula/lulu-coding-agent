@@ -76,12 +76,23 @@ impl Sheet {
     /// into (the `/` palette, the file picker).
     pub(crate) fn render_with(&self, frame: &mut Frame, area: Rect, keymap: &Keymap) {
         let t = theme();
+        // `surface` fills only the cells inside the border: a box-drawing
+        // line sits mid-cell, so painting the border cells too would push a
+        // square of `surface` half a cell past the rounded corners and edges.
         frame.render_widget(
             Block::bordered()
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(t.line))
-                .style(Style::default().bg(t.surface)),
+                .border_style(Style::default().fg(t.line)),
             area,
+        );
+        frame.render_widget(
+            Block::new().style(Style::default().bg(t.surface)),
+            Rect::new(
+                area.x.saturating_add(1),
+                area.y.saturating_add(1),
+                area.width.saturating_sub(2),
+                area.height.saturating_sub(2),
+            ),
         );
         let content = Rect::new(
             area.x.saturating_add(SIDE),
