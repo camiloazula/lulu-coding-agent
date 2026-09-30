@@ -745,7 +745,7 @@ fn states() -> Vec<Setup> {
         }),
         ("sheet: capabilities, web search", || {
             let mut sheet = capabilities();
-            crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:Web search");
+            crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:web-search");
             with_panel(ActivePanel::settings(sheet), &[])
         }),
         ("sheet: keys", || {

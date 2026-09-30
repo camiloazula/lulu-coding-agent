@@ -38,31 +38,95 @@ fn registry() -> Arc<agent::Registry> {
     ))
 }
 
-/// The settings mockup: `Settings` and the tab's scope on the title row with
-/// `esc close`, a blank row, the seven tabs with Capabilities underlined in
-/// `accent`, the filter, the capabilities (web search one toggle), the
-/// detail line and the keys, `←→ section` among them. Dark and light
+/// The settings mockup, on a 120×40 terminal (the sheet takes its 60%, 24
+/// rows), row for row in its rhythm: `Settings` and the tab's scope on the
+/// title row with `esc close`; a blank row; the seven tabs with
+/// Capabilities underlined in `accent`; a blank row; the filter and the
+/// rule under it, in `line`; a blank row; the capabilities under their
+/// groups, one blank row between groups (web search one toggle, focused as
+/// in the mockup); a blank row; the detail line; a blank row; the keys,
+/// `←→ section` and `enter turn on or off` among them. Dark and light
 /// alike.
 #[test]
 fn the_settings_mockup_is_the_capabilities_tab() {
+    const WIDE: u16 = 120;
     for mode in [Mode::Dark, Mode::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
             let cfg = Config::default();
             let mut page = CapabilitiesSheet::new(&cfg, registry());
-            page.sheet_mut().set_focus("slot:Web search");
+            page.sheet_mut().set_focus("slot:web-search");
             let panel = ActivePanel::settings(page);
-            let (buffer, rows) = drawn(&panel);
-            assert!(
-                rows[1].starts_with(" Settings   saved to ~/.lulu/config.yaml"),
-                "{rows:#?}"
-            );
-            assert!(rows[1].ends_with("esc close"), "{rows:#?}");
-            assert_eq!(rows[2], "", "{rows:#?}");
-            assert_eq!(
-                rows[3],
+            let height = panel.height(Some(40));
+            assert_eq!(height, 24, "60% of 40 rows");
+            let area = Rect::new(0, 0, WIDE, height);
+            let mut buffer = Buffer::empty(area);
+            panel.render(&mut Frame::for_test(&mut buffer), area, true);
+            let rows: Vec<String> = (0..height)
+                .map(|y| inside(&row_at(&buffer, y)).trim_end().to_string())
+                .collect();
+            // Content is 116 cells: a value ends a cell before its edge, a
+            // title's key at it.
+            let content = usize::from(WIDE) - 4;
+            let spread = |left: &str, right: &str, end: usize| {
+                let used = left.chars().count() + right.chars().count();
+                format!("{left}{}{right}", " ".repeat(end - used))
+            };
+            let row = |focused: bool, label: &str, description: &str, value: &str| {
+                let lead = if focused { " › " } else { "   " };
+                spread(&format!(" {lead}{label:<19}{description}"), value, content)
+            };
+            let expected = [
+                spread(
+                    " Settings   saved to ~/.lulu/config.yaml",
+                    "esc close",
+                    content + 1,
+                ),
+                String::new(),
                 " Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
-            );
+                    .to_string(),
+                String::new(),
+                " filter   type to narrow the list".to_string(),
+                format!(" {}", "─".repeat(content)),
+                String::new(),
+                " Tools".to_string(),
+                row(false, "code", "Structural code search", "on"),
+                row(
+                    false,
+                    "tool search",
+                    "Loads tools when the model needs them",
+                    "on",
+                ),
+                row(
+                    false,
+                    "skills",
+                    "Agent skills from your skill folders",
+                    "on",
+                ),
+                row(false, "mcp", "Tools from MCP servers", "on"),
+                row(
+                    false,
+                    "vision",
+                    "Reads images through a vision model",
+                    "locked",
+                ),
+                String::new(),
+                " Search and web".to_string(),
+                row(
+                    true,
+                    "web search",
+                    "One backend at a time, chosen in Integrations",
+                    "on",
+                ),
+                row(false, "web fetch", "Reads pages the model links to", "on"),
+                row(false, "browser", "Drives a real browser", "on"),
+                String::new(),
+                " Changes apply from the next turn.".to_string(),
+                String::new(),
+                " ↑↓ move  ·  ←→ section  ·  enter turn on or off  ·  esc close".to_string(),
+            ];
+            assert_eq!(rows[1..rows.len() - 1], expected, "{mode:?}: {rows:#?}");
+
             let tab = style_at(
                 &buffer,
                 1 + 2 + rows[3].find("Capabilities").unwrap() as u16,
@@ -74,17 +138,11 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 .contains(Modifier::BOLD | Modifier::UNDERLINED));
             let other = style_at(&buffer, 3, 3);
             assert_eq!(other.fg, Some(theme.muted), "{mode:?}");
-            assert_eq!(rows[4], " filter   type to narrow the list");
-            let web = rows
-                .iter()
-                .find(|row| row.contains("Web search"))
-                .expect("the web-search slot");
-            assert!(web.starts_with("  › Web search"), "{rows:#?}");
-            assert!(web.ends_with(" on"), "{rows:#?}");
-            assert_eq!(
-                rows[rows.len() - 2],
-                " ↑↓ move  ·  ←→ section  ·  enter turn on or off  ·  esc close"
-            );
+            // The rule in `line`, the group headings in `hint`.
+            for x in 2..WIDE - 2 {
+                assert_eq!(style_at(&buffer, x, 6).fg, Some(theme.line), "({x}, 6)");
+            }
+            assert_eq!(style_at(&buffer, 2, 8).fg, Some(theme.hint), "{mode:?}");
             // The sheet on the terminal's own background.
             assert_eq!(style_at(&buffer, 2, 2).bg, Some(Color::Reset));
         });

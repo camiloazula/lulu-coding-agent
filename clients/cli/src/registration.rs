@@ -144,6 +144,41 @@ mod tests {
         assert_eq!(names, REGISTRATION_ORDER);
     }
 
+    /// Every capability says how frontends show it (design spec §9.12, the
+    /// settings mockup): a short name in words, lower case unless it is a
+    /// provider's own (`DuckDuckGo`), never its crate id (`io-local`); a
+    /// one-line description in sentence case with no full stop; and a group.
+    /// Every group but `Tools`, the default, is chosen by some capability.
+    #[test]
+    fn every_capability_names_itself_for_frontends() {
+        let caps = registered();
+        for cap in &caps {
+            let name = cap.display_name();
+            assert!(!name.is_empty() && !name.contains(['-', '_']), "{name}");
+            let provider = matches!(cap.kind(), CapabilityKind::Slot("web-search"));
+            assert!(
+                provider || name == name.to_lowercase(),
+                "{}: `{name}`",
+                cap.name()
+            );
+            let description = cap.description();
+            assert!(
+                description.chars().next().is_some_and(char::is_uppercase)
+                    && !description.ends_with('.')
+                    && description.len() <= 50,
+                "{}: `{description}`",
+                cap.name()
+            );
+        }
+        for group in agent::capabilities_core::CapabilityGroup::ALL {
+            assert!(
+                caps.iter().any(|cap| cap.group() == group),
+                "{}",
+                group.as_str()
+            );
+        }
+    }
+
     /// Redaction masks secrets in a tool result in `after_tool`; grounding
     /// records the result as evidence in the same pipeline. Registered after
     /// redaction, grounding only ever holds the masked copy.

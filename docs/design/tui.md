@@ -58,7 +58,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `bg` | Never painted: the terminal's own background (`Color::Reset`). Kept for contrast and the README visuals. |
 | `surface` | Not painted: a sheet, the palette and the file picker draw only their rounded border on the terminal's background, like the input box (a cell grid cannot fill a rounded box cleanly). The token stays in the theme. |
 | `raised` | The focused row in any list, a question's focused choice |
-| `line` | The border of every box that does not have the keyboard (input box, sheet, palette, file picker), the empty meter cells |
+| `line` | The border of every box that does not have the keyboard (input box, sheet, palette, file picker), the rule under a sheet's filter, the empty meter cells |
 | `text` | Labels, typed text, keys in hint rows |
 | `muted` | Secondary text: paths, descriptions, notices, inactive tabs |
 | `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings; the border of the one box that has the keyboard |
@@ -188,7 +188,8 @@ The live area, top to bottom, each part only when present:
 Spacing, in cells: content starts at column 2 and ends 2 columns before the
 right edge, right-aligned meta too. One blank row between blocks, none
 inside one. Borders are `BorderType::Rounded`; a sheet has one column of
-inner padding.
+inner padding. A mockup's half-row gap is one blank row here; a sheet's
+rhythm is §9.12's.
 
 Widths (`tui::WidthTier`): 100 columns and up full; 60–99 compact (the
 status line drops the profile, a step's path is its folder and name,
@@ -203,9 +204,14 @@ status line. Short of rows the live area gives up, in order
 (`tui::ChromeLayout::shrink_order`): the live block, a list above its least
 height, the hint row, blank rows, queued messages, the live line, the
 input down to one row (it scrolls to its caret), the list, then a question
-card down to its title and choices. In a sheet the filter (the cursor's
-row) goes last. While text streams, the viewport stops two rows short of
-the screen (`ROOM_ABOVE_LIVE_TEXT`).
+card down to its title and choices. A sheet short of rows gives up its
+spacing before any row of its list, filter, detail or hints: first the
+blank rows between its groups, then the blank rows above the detail line,
+above the hint row, above the filter, under the rule and under the title,
+then the rule; it keeps them all while its list shows five of its rows
+(or all of them). Then its list shrinks, then the detail line, tabs and
+title go; the filter (the cursor's row) goes last. While text streams, the
+viewport stops two rows short of the screen (`ROOM_ABOVE_LIVE_TEXT`).
 
 ## 8. Formats and wording
 
@@ -350,17 +356,35 @@ question has it. Closing it gives the input `hint` back.
 
 ```
 ╭──────────────────────────────────────────────────────────────╮
-│ Title   scope                                  right action  │  title row
+│ Title   scope                                     esc close  │  title row
 │                                                              │
 │ Tab   Tab   Active tab   Tab                                 │  optional
-│ filter   type to narrow the list                             │
+│                                                              │
+│ filter   type to narrow the list                             │  optional
+│ ──────────────────────────────────────────────────────────── │  rule, line
+│                                                              │
 │ Group                                                        │  optional
-│  › focused row                                    value      │  raised bg
-│    row                                            value      │
+│  › focused row      description                   value      │  raised bg
+│    row              description                   value      │
+│                                                              │
+│ Group                                                        │
+│    row              description                   value      │
+│                                                              │
 │ Detail line for the focused row                              │  hint
-│ ↑↓ move  ·  enter use  ·  ←→ section  ·  esc close           │  hint row
+│                                                              │
+│ ↑↓ move  ·  ←→ section  ·  enter use  ·  esc close           │  hint row
 ╰──────────────────────────────────────────────────────────────╯
 ```
+
+The rhythm (the settings, model and form mockups): the title row; a blank
+row; the tabs; a blank row; the filter with a rule of `─` in `line` across
+the content right under it; a blank row; the list, one blank row between
+groups (and above a destructive action that follows other rows, the form's
+`Delete this server`); a blank row; the detail line; a blank row; the hint
+row. A sheet without a part keeps the rhythm for the parts it has: the
+palette starts at its list (or its filter), and a sheet with nothing for
+its detail line (the file picker) has its list, a blank row and its hint
+row. A scrolled list never starts on a blank row. Short of rows, §7.
 
 | Kind | Value column | Keys |
 |---|---|---|
@@ -373,7 +397,13 @@ question has it. Closing it gives the input `hint` back.
 
 - The filter matches label, description or group, any case; space is
   filter text like a letter (`space` toggles nothing). Labels stop at 32
-  cells.
+  cells. The placeholder follows the caret's cell, as the input's does.
+- Capabilities (Settings › Capabilities) are listed under their groups
+  (`Core`, `Context`, `Tools`, `Search and web`), in registration order,
+  each by its short name (`io`, `web fetch`) and one-line description. A
+  capability states all three itself (`Capability::display_name`,
+  `description`, `group`); no frontend maps an id to a name. A slot with
+  alternatives is one toggle named after the slot (`web search`).
 - Editing a value: the field follows its label, underlined, the caret the
   terminal cursor; the hint row becomes `enter save the field · esc cancel
   the edit · ctrl+u clear the field`. Secrets are masked as typed.
@@ -459,7 +489,9 @@ its own `/permissions`, `/thinking` and `/session` (what an editor sees).
 
 The golden screens (`panels/render_tests/screens_tests.rs`, goldens in
 `panels/render_tests/screens/`): each drawn whole, as the terminal shows it,
-at 120 × 32 (the narrow one at 80 × 24), in dark and light, 24-bit and
+at 120 × 32 (the narrow one at 80 × 24; `model`, `settings` and `form` at
+120 × 40, since their mockups' half-row gaps are whole rows here), in dark
+and light, 24-bit and
 256-colour, and `NO_COLOR`. The text must equal its golden; the colours
 must be the theme's tokens and give every cell the same role in dark and
 light. `just screenshots` draws the README's tour and stills through the
@@ -478,7 +510,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `approval` | A question card |
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups |
-| `settings` | Settings › Capabilities: tabs, toggles, locked rows, web search one toggle |
+| `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle |
 | `form` | An MCP server's form, a field being edited |
 | `files` | The `@` file picker |
 | `detail` | The `ctrl+o` detail view |

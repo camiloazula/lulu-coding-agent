@@ -21,7 +21,11 @@ impl Capability for GroundingCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Tool-observation grounding."
+        "Checks answers against what the tools saw"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Core
     }
 
     fn locked(&self) -> bool {

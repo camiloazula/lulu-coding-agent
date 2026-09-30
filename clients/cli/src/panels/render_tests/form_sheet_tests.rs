@@ -168,12 +168,19 @@ fn the_model_tab_groups_the_models_by_provider() {
         .add_modifier
         .contains(Modifier::BOLD | Modifier::UNDERLINED));
     assert_eq!(style_on(&buffer, y, "Logs").fg, Some(theme.muted));
-    assert_eq!(rows[y as usize + 1], " filter   type to narrow the list");
-    assert_eq!(rows[y as usize + 2], " Anthropic");
-    assert_eq!(rows[y as usize + 3], "    ○ claude-sonnet-4-5");
-    assert_eq!(rows[y as usize + 4], " OpenAI");
+    // §9.12's rhythm: a blank row, the filter and its rule, a blank row,
+    // then each provider's group, a blank row between them.
+    let below = |at: u16| rows[usize::from(y + at)].as_str();
+    assert_eq!(below(1), "");
+    assert_eq!(below(2), " filter   type to narrow the list");
+    assert!(below(3).trim_start().starts_with('─'), "{rows:#?}");
+    assert_eq!(below(4), "");
+    assert_eq!(below(5), " Anthropic");
+    assert_eq!(below(6), "    ○ claude-sonnet-4-5");
+    assert_eq!(below(7), "");
+    assert_eq!(below(8), " OpenAI");
     assert_eq!(
-        style_on(&buffer, y + 4, "OpenAI").fg,
+        style_on(&buffer, y + 8, "OpenAI").fg,
         Some(theme.hint),
         "a group heading"
     );
@@ -193,7 +200,7 @@ fn the_model_tab_groups_the_models_by_provider() {
         "native"
     };
     assert_eq!(
-        rows[rows.len() - 3],
+        rows[rows.len() - 4],
         format!(" Provider  base URL http://localhost:8000/v1 · no API key · {strict} tool calls")
     );
     assert_eq!(
@@ -309,7 +316,7 @@ fn an_mcp_servers_form_edits_a_field_in_place() {
         Some(theme.err)
     );
     assert_eq!(
-        rows[rows.len() - 3],
+        rows[rows.len() - 4],
         " Seconds to wait for the server to start. Leave it empty to use the default, 10."
     );
     assert_eq!(
@@ -329,7 +336,7 @@ fn deleting_a_server_asks_first() {
     assert!(matches!(action, PanelAction::None), "{action:?}");
     let (_, rows, _) = inner(&sheet);
     assert_eq!(
-        rows[rows.len() - 3],
+        rows[rows.len() - 4],
         " ⊘ Delete MCP server github?  Delete this server"
     );
     assert_eq!(rows[rows.len() - 2], " enter delete  ·  esc keep");

@@ -28,7 +28,7 @@ impl Capability for SkillsCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Agent skill loader."
+        "Agent skills from your skill folders"
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {

@@ -21,7 +21,15 @@ impl Capability for WorkspaceContextCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Workspace context injection."
+        "Date, folder, branch and guides in each request"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "workspace context"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Context
     }
 
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {

@@ -31,6 +31,39 @@ pub enum CapabilityKind {
     Open,
 }
 
+/// The group a frontend lists a capability under (the TUI's Capabilities
+/// tab, ACP's capability table), in [`Self::ALL`]'s order. A capability
+/// names its own ([`Capability::group`]); no frontend keeps a table of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CapabilityGroup {
+    /// What every turn rests on: files and shell, the approval gate, and
+    /// the checks on what goes to and comes from the model.
+    Core,
+    /// What the model is told: the workspace, the session's memory, and
+    /// compaction.
+    Context,
+    /// Tools beyond files and shell.
+    Tools,
+    /// The web: search, fetch and the browser.
+    Web,
+}
+
+impl CapabilityGroup {
+    /// Every group, in the order frontends list them.
+    pub const ALL: [Self; 4] = [Self::Core, Self::Context, Self::Tools, Self::Web];
+
+    /// The group's heading.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Core => "Core",
+            Self::Context => "Context",
+            Self::Tools => "Tools",
+            Self::Web => "Search and web",
+        }
+    }
+}
+
 /// The editor shape and validation rule for a capability-owned setting.
 ///
 /// Settings remain serialized as JSON in [`Config`], but frontends consume
@@ -266,8 +299,25 @@ pub trait Capability: Send + Sync + 'static {
         CapabilityKind::Open
     }
 
+    /// What the capability does, in one short line frontends show beside its
+    /// [`display_name`](Self::display_name) (`Files and shell`): sentence
+    /// case, no full stop.
     fn description(&self) -> &'static str {
         ""
+    }
+
+    /// The short name frontends show for it (`io`, `web fetch`): lower
+    /// case, words apart, a provider's own name as it spells it
+    /// (`DuckDuckGo`). Its [`name`](Self::name) by default. Frontends take
+    /// it from here and never map a capability's id to a name themselves.
+    fn display_name(&self) -> &str {
+        self.name()
+    }
+
+    /// The group frontends list it under; [`CapabilityGroup::Tools`] by
+    /// default.
+    fn group(&self) -> CapabilityGroup {
+        CapabilityGroup::Tools
     }
 
     /// Locked capabilities are always loaded and are shown as non-actionable in

@@ -9,12 +9,12 @@
 │ Commands                                                                                                             │
 │  › /mode   This session's permission mode (Permissions tab) · alias: /permissions                                    │
 │    /model  Switch model · per-model sampling · provider keys (Model tab)                                             │
+│                                                                                                                      │
 │ /mode [default | auto | bypass | cycle [--save]]                                                                     │
+│                                                                                                                      │
 │ ↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+u clear  ·  esc close                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
-
-
 
 
 

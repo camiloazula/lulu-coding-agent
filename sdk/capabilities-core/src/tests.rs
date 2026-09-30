@@ -110,6 +110,26 @@ fn mandatory_capability_survives_master_and_per_capability_disable() {
     );
 }
 
+/// A capability that says nothing of itself is shown under its id, in the
+/// `Tools` group; the groups are listed in one order, each with a heading.
+#[test]
+fn a_capability_is_shown_under_its_id_in_tools_by_default() {
+    struct Plain;
+    impl Capability for Plain {
+        fn name(&self) -> &'static str {
+            "plain-cap"
+        }
+    }
+    assert_eq!(Plain.display_name(), "plain-cap");
+    assert_eq!(Plain.group(), CapabilityGroup::Tools);
+    assert_eq!(Plain.description(), "");
+    let headings: Vec<&str> = CapabilityGroup::ALL
+        .iter()
+        .map(|group| group.as_str())
+        .collect();
+    assert_eq!(headings, ["Core", "Context", "Tools", "Search and web"]);
+}
+
 #[test]
 fn duplicate_capability_names_are_deduped_first_wins() {
     struct DupCap(&'static str);

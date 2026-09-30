@@ -53,7 +53,7 @@ impl Capability for VisionCapability {
         "vision"
     }
     fn description(&self) -> &'static str {
-        "Image analysis."
+        "Reads images through a vision model"
     }
 
     fn locked(&self) -> bool {

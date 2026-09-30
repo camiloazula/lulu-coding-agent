@@ -34,7 +34,8 @@ const SCREEN_SHARE_PERCENT: u32 = 60;
 
 /// The list rows a sheet keeps on a short screen: when its share of the
 /// screen cannot hold them beside its other parts, it takes the whole live
-/// area instead (§9.12).
+/// area instead (§9.12); and while its list cannot show them, it gives up
+/// its blank rows and its rule first (§7).
 const SHORT_LIST_ROWS: usize = 5;
 
 /// A sheet's share of a screen of `screen` rows: [`SCREEN_SHARE_PERCENT`].
@@ -391,11 +392,15 @@ enum Step {
     },
 }
 
-/// A group heading or a row, as the list draws them.
+/// A group heading, a row, or the blank row between groups, as the list
+/// draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item<'a> {
     Group(&'a str),
     Row(&'a Row),
+    /// One blank row: between groups, and above a destructive action that
+    /// follows other rows (§9.12's rhythm).
+    Gap,
 }
 
 pub(crate) struct Sheet {
@@ -736,20 +741,43 @@ impl Sheet {
         self.rows.iter().filter(|row| row.matches(&query)).collect()
     }
 
-    /// `rows` with a heading before each change of group.
-    fn items<'a>(rows: impl IntoIterator<Item = &'a Row>) -> Vec<Item<'a>> {
+    /// `rows` with a heading before each change of group and, with `gaps`,
+    /// one blank row before each change of group and before a destructive
+    /// action that follows other rows (the form mockup sets `Delete this
+    /// server` apart). A short sheet draws them without `gaps` (§7).
+    fn items<'a>(rows: impl IntoIterator<Item = &'a Row>, gaps: bool) -> Vec<Item<'a>> {
+        let destructive = |row: &Row| row.kind == RowKind::Action { destructive: true };
         let mut items = Vec::new();
         let mut group: Option<&str> = None;
+        let mut previous: Option<&Row> = None;
         for row in rows {
-            if row.group.as_deref() != group {
+            let regroups = row.group.as_deref() != group;
+            let set_apart = destructive(row) && previous.is_some_and(|before| !destructive(before));
+            if gaps && previous.is_some() && (regroups || set_apart) {
+                items.push(Item::Gap);
+            }
+            if regroups {
                 group = row.group.as_deref();
                 if let Some(name) = group {
                     items.push(Item::Group(name));
                 }
             }
             items.push(Item::Row(row));
+            previous = Some(row);
         }
         items
+    }
+
+    /// Whether the sheet has a detail line: a note, a row with a detail, or
+    /// a question it may ask there. Without one (the file picker) the list
+    /// is followed by the hint row alone.
+    fn has_detail(&self) -> bool {
+        !self.note.is_empty()
+            || self.deletes
+            || matches!(self.step, Step::Confirming { .. })
+            || self.rows.iter().any(|row| {
+                !row.detail.is_empty() || row.kind == RowKind::Action { destructive: true }
+            })
     }
 
     /// Pin the focus to the row it resolves to. With nothing shown it stays
@@ -781,10 +809,26 @@ impl Sheet {
     }
 
     /// Whether a screen of `screen_rows` is short for this sheet (§7): its
-    /// share cannot hold every part of the sheet and [`SHORT_LIST_ROWS`] of
-    /// its list. `None`: no screen is known, so it is not.
+    /// share cannot hold [`short_height`](Self::short_height). `None`: no
+    /// screen is known, so it is not.
     fn is_short_on(&self, screen_rows: Option<u16>) -> bool {
-        screen_rows.is_some_and(|screen| share_of(screen) < self.height_with_list(SHORT_LIST_ROWS))
+        screen_rows.is_some_and(|screen| share_of(screen) < self.short_height())
+    }
+
+    /// The rows a sheet needs beside its share before the screen is short
+    /// for it: its borders, its title and the blank row under it (unless
+    /// [untitled](Self::untitled)), tabs, filter, [`SHORT_LIST_ROWS`] of its
+    /// list, the detail line and the hint row. Its other blank rows and the
+    /// rule are the first things it gives up (§7), so they count for none.
+    fn short_height(&self) -> u16 {
+        let list = Self::items(&self.rows, false)
+            .len()
+            .clamp(1, SHORT_LIST_ROWS);
+        let title = if self.untitled { 0 } else { 2 };
+        let optional = usize::from(!self.tabs.is_empty())
+            + usize::from(self.filter.is_some())
+            + usize::from(self.has_detail());
+        u16::try_from(2 + title + optional + list + 1).unwrap_or(u16::MAX)
     }
 
     /// The rows this sheet keeps on a screen of `screen_rows` before the
@@ -808,15 +852,15 @@ impl Sheet {
         u16::try_from(rows).unwrap_or(u16::MAX)
     }
 
-    /// The sheet's rows with its list at most `list_rows` long: its borders,
-    /// title and gap (unless [untitled](Self::untitled)), tabs and filter
-    /// when present, the list (at least one row), the detail line and the
-    /// hint row.
+    /// The sheet's rows with its list at most `list_rows` long, in §9.12's
+    /// rhythm: its borders and every part of it
+    /// ([`parts`](Self::parts), blank rows and the rule included), the list
+    /// (its blank rows between groups counted, at least one row) in its
+    /// place.
     fn height_with_list(&self, list_rows: usize) -> u16 {
-        let list = Self::items(&self.rows).len().clamp(1, list_rows);
-        let title = if self.untitled { 0 } else { 2 };
-        let optional = usize::from(!self.tabs.is_empty()) + usize::from(self.filter.is_some());
-        u16::try_from(2 + title + optional + list + 2).unwrap_or(u16::MAX)
+        let list = Self::items(&self.rows, true).len().clamp(1, list_rows);
+        let others = self.parts().len() - 1;
+        u16::try_from(2 + others + list).unwrap_or(u16::MAX)
     }
 
     /// What the sheet answers to now: the focused row's key, `ctrl+s` where

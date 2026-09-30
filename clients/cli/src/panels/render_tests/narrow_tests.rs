@@ -278,10 +278,13 @@ fn a_sheet_takes_its_share_or_the_whole_live_area_of_a_short_terminal() {
             "{width}×{height}: {:#?}",
             live.rows
         );
-        let tabs = &sheet[3];
+        let tabs = sheet
+            .iter()
+            .find(|row| row.contains("Permissions") || row.contains('…'))
+            .unwrap_or_else(|| panic!("{width}: no tab row: {sheet:#?}"));
         assert!(tabs.contains("   Capabilities   "), "{width}: {tabs}");
         assert!(
-            sheet.iter().any(|row| row.starts_with("│  › Browser")),
+            sheet.iter().any(|row| row.starts_with("│  › sanitizer")),
             "{width}: {sheet:#?}"
         );
         let hints = inside(&sheet[sheet.len() - 2]);
@@ -296,9 +299,50 @@ fn a_sheet_takes_its_share_or_the_whole_live_area_of_a_short_terminal() {
         );
         // The list scrolls: the registry has more capabilities than rows.
         assert!(
-            !sheet.iter().any(|row| row.contains("Tool search")),
+            !sheet.iter().any(|row| row.contains("tool search")),
             "{width}: {sheet:#?}"
         );
+    }
+}
+
+/// Short of rows, a sheet gives up its blank rows, then the rule under
+/// its filter, before any row of its list (§7): the list keeps five rows
+/// at each size while the spacing goes, the blank rows between the list's
+/// groups first, the one under the title last, then the rule.
+#[test]
+fn a_short_terminal_gives_up_the_blank_rows_and_the_rule_first() {
+    // (size, blank rows, the rule): 80×24 keeps the blank row under the
+    // title and the rule; 60×20, taking the whole live area, the blank rows
+    // around the tabs and the filter too; 50×16 none of them.
+    for (width, height, blanks, rule) in [(80, 24, 1, true), (60, 20, 3, true), (50, 16, 0, false)]
+    {
+        let mut app = capabilities_app();
+        let live = on_terminal(&mut app, width, height);
+        assert_whole(&live, width, height, "sheet");
+        let inner: Vec<String> = live
+            .sheet()
+            .iter()
+            .map(|row| inside(row).trim().to_string())
+            .collect();
+        let inner = &inner[1..inner.len() - 1];
+        let at = |text: &str| {
+            inner
+                .iter()
+                .position(|row| row.starts_with(text))
+                .unwrap_or_else(|| panic!("{width}: no `{text}`: {inner:#?}"))
+        };
+        let size = format!("{width}×{height}: {inner:#?}");
+        assert_eq!(
+            inner.iter().filter(|row| row.is_empty()).count(),
+            blanks,
+            "{size}"
+        );
+        assert_eq!(inner.iter().any(|row| row.starts_with('─')), rule, "{size}");
+        // Every row between the filter (and its rule) and the detail line is
+        // the list's: five rows, none of them blank.
+        let list = &inner[at("filter") + 1 + usize::from(rule)..at("Changes apply")];
+        let list: Vec<&String> = list.iter().filter(|row| !row.is_empty()).collect();
+        assert_eq!(list.len(), 5, "{size}");
     }
 }
 
@@ -325,7 +369,12 @@ fn a_narrow_tab_row_keeps_the_active_tab() {
         app.panel = ActivePanel::settings(page);
         let live = on_terminal(&mut app, 50, 16);
         assert_whole(&live, 50, 16, tab);
-        let tabs = inside(&live.sheet()[3]);
+        let sheet = live.sheet();
+        let tabs = sheet
+            .iter()
+            .map(|line| inside(line))
+            .find(|line| line.contains('…'))
+            .unwrap_or_else(|| panic!("{tab}: no tab row: {sheet:#?}"));
         assert_eq!(tabs.trim(), row, "{tab}");
     }
 }
@@ -446,7 +495,7 @@ fn a_crowded_short_terminal_keeps_the_sheet_usable() {
             );
             let sheet = live.sheet();
             assert!(
-                sheet.iter().any(|row| row.starts_with("│  › Browser")),
+                sheet.iter().any(|row| row.starts_with("│  › sanitizer")),
                 "{at}: {sheet:#?}"
             );
             assert!(

@@ -28,7 +28,11 @@ impl Capability for RedactionCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Secret redaction."
+        "Scrubs secrets from tool output"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Core
     }
 
     fn configure(&self, cfg: &config::Config) {

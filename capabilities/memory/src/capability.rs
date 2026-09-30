@@ -125,7 +125,11 @@ impl Capability for MemoryCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Session identity, transcripts, and recall of spills and task state."
+        "Sessions, transcripts and recall"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Context
     }
 
     fn settings(&self) -> &'static [CapabilitySetting] {

@@ -46,7 +46,7 @@ impl Capability for CodeCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Structural code search."
+        "Structural code search"
     }
 
     fn bind_resources(&self, resources: &CapabilityResources) {

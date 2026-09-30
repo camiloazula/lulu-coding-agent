@@ -44,7 +44,15 @@ impl Capability for WebFetchCapability {
     }
 
     fn description(&self) -> &'static str {
-        "URL fetch."
+        "Reads pages the model links to"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "web fetch"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Web
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {

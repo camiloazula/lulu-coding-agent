@@ -149,20 +149,134 @@ fn the_capabilities_panel_shows_web_search_as_one_toggle() {
     };
     let web = rows
         .iter()
-        .find(|row| row.contains("Web search"))
+        .find(|row| row.contains("web search"))
         .unwrap_or_else(|| panic!("{rows:#?}"));
     assert!(web.ends_with(" on  │"), "{web}");
     assert!(
-        web.contains("One of 3 providers, chosen in Integrations"),
+        web.contains("One backend at a time, chosen in Integrations"),
         "{web}"
     );
     assert_eq!(
-        column(&rows, "Web search"),
-        column(&rows, "Browser"),
+        column(&rows, "web search"),
+        column(&rows, "browser"),
         "{rows:#?}"
     );
     for provider in ["DuckDuckGo", "Exa", "Tavily", "●", "○"] {
         assert!(!rows.iter().any(|row| row.contains(provider)), "{rows:#?}");
+    }
+}
+
+/// The Capabilities tab as the settings mockup groups it: `Core`,
+/// `Context`, `Tools`, `Search and web`, one blank row between them, each
+/// capability under its own short name and one-line description
+/// (`Capability::display_name`, `description`, `group`), never a name made
+/// from its crate id (`Io local`, `Mcp`); web search one toggle, and the
+/// `locked` rows as they were.
+#[test]
+fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
+    let registry = crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
+    );
+    let panel = CapabilitiesSheet::new(&Config::default(), std::sync::Arc::new(registry));
+    let rows = draw_sized(110, 40, |frame, area| {
+        panel.sheet().render(frame, area, true);
+    });
+    let inner: Vec<String> = rows
+        .iter()
+        .map(|row| inside(row).trim_end().to_string())
+        .collect();
+    // The label column is the widest label (`workspace context`) and two
+    // cells; the value ends a cell before the content's edge (106 cells).
+    let row = |focused: bool, label: &str, description: &str, value: &str| {
+        let lead = if focused { " › " } else { "   " };
+        let left = format!(" {lead}{label:<19}{description}");
+        let used = left.chars().count() + value.chars().count();
+        format!("{left}{}{value}", " ".repeat(106 - used))
+    };
+    let heading = |name: &str| format!(" {name}");
+    let expected = [
+        heading("Core"),
+        row(false, "io", "Files and shell", "locked"),
+        row(false, "permission", "Approval gate", "locked"),
+        row(true, "sanitizer", "Cleans tool output and answers", "on"),
+        row(
+            false,
+            "redaction",
+            "Scrubs secrets from tool output",
+            "locked",
+        ),
+        row(
+            false,
+            "grounding",
+            "Checks answers against what the tools saw",
+            "locked",
+        ),
+        String::new(),
+        heading("Context"),
+        row(
+            false,
+            "compaction",
+            "Summarises older turns near the context limit",
+            "on",
+        ),
+        row(
+            false,
+            "workspace context",
+            "Date, folder, branch and guides in each request",
+            "on",
+        ),
+        row(
+            false,
+            "memory",
+            "Sessions, transcripts and recall",
+            "locked",
+        ),
+        String::new(),
+        heading("Tools"),
+        row(false, "code", "Structural code search", "on"),
+        row(
+            false,
+            "tool search",
+            "Loads tools when the model needs them",
+            "on",
+        ),
+        row(
+            false,
+            "skills",
+            "Agent skills from your skill folders",
+            "on",
+        ),
+        row(false, "mcp", "Tools from MCP servers", "on"),
+        row(
+            false,
+            "vision",
+            "Reads images through a vision model",
+            "locked",
+        ),
+        String::new(),
+        heading("Search and web"),
+        row(
+            false,
+            "web search",
+            "One backend at a time, chosen in Integrations",
+            "on",
+        ),
+        row(false, "web fetch", "Reads pages the model links to", "on"),
+        row(false, "browser", "Drives a real browser", "on"),
+    ];
+    // The title, a blank row, the filter and its rule, a blank row.
+    assert_eq!(inner[3], " filter   type to narrow the list", "{inner:#?}");
+    assert_eq!(inner[5], "", "{inner:#?}");
+    assert_eq!(inner[6..6 + expected.len()], expected, "{inner:#?}");
+    for id_name in ["Io local", "Io", "Mcp", "Web fetch direct", "Tool-search"] {
+        assert!(
+            !inner
+                .iter()
+                .any(|row| row.contains(&format!(" {id_name} "))),
+            "{id_name}: {inner:#?}"
+        );
     }
 }
 
