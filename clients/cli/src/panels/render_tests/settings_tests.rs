@@ -85,8 +85,8 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 rows[rows.len() - 2],
                 " ↑↓ move  ·  ←→ section  ·  enter open  ·  esc close"
             );
-            // The sheet on `surface`, the focused row on `raised`.
-            assert_eq!(style_at(&buffer, 2, 2).bg, Some(theme.surface));
+            // The sheet on the terminal's own background.
+            assert_eq!(style_at(&buffer, 2, 2).bg, Some(Color::Reset));
         });
     }
 }

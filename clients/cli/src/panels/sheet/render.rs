@@ -1,6 +1,7 @@
-//! Drawing a [`Sheet`] (§9.12): a rounded box in `line` on `surface`, one
-//! column of padding, then top to bottom the title row, a blank row, the
-//! tabs, the filter, the list, the detail line and the hint row.
+//! Drawing a [`Sheet`] (§9.12): a rounded box in `line` on the terminal's
+//! own background, one column of padding, then top to bottom the title row,
+//! a blank row, the tabs, the filter, the list, the detail line and the hint
+//! row.
 
 use ratatui::{
     layout::Rect,
@@ -76,23 +77,15 @@ impl Sheet {
     /// into (the `/` palette, the file picker).
     pub(crate) fn render_with(&self, frame: &mut Frame, area: Rect, keymap: &Keymap) {
         let t = theme();
-        // `surface` fills only the cells inside the border: a box-drawing
-        // line sits mid-cell, so painting the border cells too would push a
-        // square of `surface` half a cell past the rounded corners and edges.
+        // No fill, like the input box: a box-drawing line sits mid-cell, so a
+        // background either shows as a square past the rounded corners (on
+        // the border cells) or leaves an unfilled band inside the line (off
+        // them). The border alone frames the sheet; the focused row is `raised`.
         frame.render_widget(
             Block::bordered()
                 .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(t.line)),
             area,
-        );
-        frame.render_widget(
-            Block::new().style(Style::default().bg(t.surface)),
-            Rect::new(
-                area.x.saturating_add(1),
-                area.y.saturating_add(1),
-                area.width.saturating_sub(2),
-                area.height.saturating_sub(2),
-            ),
         );
         let content = Rect::new(
             area.x.saturating_add(SIDE),

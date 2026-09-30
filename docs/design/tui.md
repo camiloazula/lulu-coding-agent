@@ -56,7 +56,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | Token | Role |
 |---|---|
 | `bg` | Never painted: the terminal's own background (`Color::Reset`). Kept for contrast and the README visuals. |
-| `surface` | Background of a sheet, the palette, the file picker |
+| `surface` | Not painted: a sheet, the palette and the file picker draw only their rounded border on the terminal's background, like the input box (a cell grid cannot fill a rounded box cleanly). The token stays in the theme. |
 | `raised` | The focused row in any list, a question's focused choice |
 | `line` | Borders (input box, sheets, cards), the empty meter cells |
 | `text` | Labels, typed text, keys in hint rows |
