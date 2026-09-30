@@ -14,6 +14,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
 use ratatui::style::{Color, Modifier};
 
+use crate::theme::Token;
+
 /// Font size in pixels (`PxScale` is the font's height, ascent to descent).
 /// At 20px `JetBrains Mono` gives a 9×20 cell, so a 100×32 screen lands at
 /// 900×640 before padding.
@@ -21,13 +23,14 @@ const FONT_PX: f32 = 20.0;
 /// Bare margin around the screen, in pixels.
 const PADDING: u32 = 12;
 
-/// The default background: a shade darker than the theme's `raised` token
-/// (#20232B), which the user bar is painted in, so that bar still reads as a bar.
-const BG: Rgb<u8> = Rgb([24, 25, 31]);
-/// The default foreground, what a terminal renders `Color::Reset` text in.
-const FG: Rgb<u8> = Rgb([208, 212, 222]);
-/// The caret, drawn as a two-pixel beam where the frame parked the cursor.
-const CURSOR: Rgb<u8> = Rgb([255, 158, 94]);
+/// The terminal's own colours, which the design never paints (design spec
+/// §4): `Token::Bg` behind every unpainted cell, `Token::Text` for text in
+/// `Color::Reset`, and `Token::Accent` for the caret, drawn as a two-pixel
+/// beam where the frame parked the cursor. Read from the theme the shots
+/// were drawn with.
+fn terminal(token: Token) -> Rgb<u8> {
+    to_rgb(crate::theme::theme().get(token), Rgb([0, 0, 0]))
+}
 
 /// The 16 ANSI colours on a dark palette. The TUI paints almost everything
 /// in `Color::Rgb`; these only cover what falls through (syntax colours in
@@ -117,7 +120,7 @@ impl Rasterizer {
         let area = shot.buffer.area;
         let width = u32::from(area.width) * self.cell_w + 2 * PADDING;
         let height = u32::from(area.height) * self.cell_h + 2 * PADDING;
-        let mut img = RgbImage::from_pixel(width, height, BG);
+        let mut img = RgbImage::from_pixel(width, height, terminal(Token::Bg));
 
         // Backgrounds first, then glyphs: a glyph that overhangs its cell
         // (ticks, arrows) must not be clipped by the neighbour's fill.
@@ -125,7 +128,7 @@ impl Rasterizer {
             for x in 0..area.width {
                 let cell = &shot.buffer[(x, y)];
                 let (_, bg) = cell_colors(cell.fg, cell.bg, cell.modifier);
-                if bg != BG {
+                if bg != terminal(Token::Bg) {
                     let (px, py) = self.origin(x, y);
                     fill_rect(&mut img, px, py, self.cell_w, self.cell_h, bg);
                 }
@@ -154,7 +157,7 @@ impl Rasterizer {
                 py + 2,
                 2,
                 self.cell_h.saturating_sub(4),
-                CURSOR,
+                terminal(Token::Accent),
             );
         }
         img
@@ -284,8 +287,8 @@ fn has_fallback(ch: char) -> bool {
 /// `Reset`, the dark palette for indexed colours, `Rgb` straight through;
 /// then `DIM` darkens the foreground and `REVERSED` swaps the pair.
 fn cell_colors(fg: Color, bg: Color, modifier: Modifier) -> (Rgb<u8>, Rgb<u8>) {
-    let mut fg = to_rgb(fg, FG);
-    let mut bg = to_rgb(bg, BG);
+    let mut fg = to_rgb(fg, terminal(Token::Text));
+    let mut bg = to_rgb(bg, terminal(Token::Bg));
     if modifier.contains(Modifier::DIM) {
         fg = Rgb(fg.0.map(|c| (u16::from(c) * 7 / 10) as u8));
     }

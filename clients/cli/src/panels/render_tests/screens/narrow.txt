@@ -1,0 +1,24 @@
+  ▌ Add a --json flag to the status command. Keep the table as the default
+  ▌ output, and cover it with a test.
+
+  ◇ Thought for 3s  ▸
+
+  ✓ Read    …/slash/status.rs                                 112 lines · 12ms
+  ✓ Search  "print_table" in clients/                          4 matches · 8ms
+
+  ✓ Edit    …/slash/status.rs                                     +1 −1 · 40ms
+             ⋯ fn run · lines 39–41
+       39        let report = collect(args.all)?;
+       40 −      print_table(&report);
+       40 +      print_report(&report, args.json)?;
+       41        Ok(())
+
+  ⠋ Run     cargo test -p lulu status                               running 4s
+
+  ⠋ Working  14s · 3.1k tokens · esc stop
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ❯  Ask Lulu anything                                                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  esc stop
+  ● default  ·  nemotron-3.5-lightning  ·  effort low          ▰▰▰▰▰▰▰▰▰▰  42%

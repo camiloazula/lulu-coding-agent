@@ -11,7 +11,7 @@ use crate::app::question::Confirmed;
 use crate::app::{ApprovalPrompt, Confirmation};
 
 /// A running turn waiting on `prompt`.
-fn asking(prompt: ApprovalPrompt) -> crate::app::App {
+pub(super) fn asking(prompt: ApprovalPrompt) -> crate::app::App {
     let mut app = status_app();
     app.start_stream();
     app.turn.approval_prompt = Some(prompt);
@@ -19,7 +19,7 @@ fn asking(prompt: ApprovalPrompt) -> crate::app::App {
 }
 
 /// The approval mockup's question, with no free argument, in a folder.
-fn run_tests() -> ApprovalPrompt {
+pub(super) fn run_tests() -> ApprovalPrompt {
     ApprovalPrompt::new(
         1,
         "bash".to_string(),

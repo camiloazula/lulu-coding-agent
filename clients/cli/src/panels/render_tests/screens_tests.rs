@@ -1,0 +1,754 @@
+//! The golden screens (roadmap PR 17, design spec §11): every screen of the
+//! design drawn whole, at its size, in dark and light, and compared row for
+//! row with its golden text in `screens/<name>.txt`.
+//!
+//! A screen is what the terminal shows: the rows printed into scrollback with
+//! the live area under them (or, for the detail view, the alternate screen).
+//! Each is checked in dark and light, 24-bit and 256-colour, and `NO_COLOR`:
+//! the text is the golden's every time, the colours are the theme's tokens,
+//! and dark and light give every cell the same role, so a theme changes the
+//! colours and nothing else.
+//!
+//! When a change to what the TUI draws is intended, rewrite the goldens with
+//!
+//! ```text
+//! cargo test -p lulu --all-features -- --ignored bless_the_golden_screens
+//! ```
+//!
+//! and read the diff before committing it.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::layout::{Position, Size};
+use ratatui::style::Modifier;
+use ratatui::text::Line;
+
+use super::form_sheet_tests::{integrations, model_cfg, model_sheet};
+use super::transcript_tests::{diffs_blocks, message, read, states_blocks, step};
+use super::*;
+use crate::app::App;
+use crate::turn::{ToolStatus, TurnBlock};
+
+/// The mockups' terminal: 1040 × 700 px of 14 px monospace.
+const FULL: Size = Size::new(120, 32);
+/// The narrow mockup's.
+const NARROW: Size = Size::new(80, 24);
+
+/// A screen of the design, named as its mockup was (design spec §11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Screen {
+    Welcome,
+    Working,
+    Done,
+    Diffs,
+    Approval,
+    Palette,
+    Model,
+    Settings,
+    Form,
+    Files,
+    Detail,
+    States,
+    Narrow,
+}
+
+/// Where a mark looks: a cell's foreground or its background.
+#[derive(Clone, Copy, Debug)]
+enum Paint {
+    Fg(Token),
+    Bg(Token),
+    /// The foreground, bold.
+    Bold(Token),
+}
+
+impl Screen {
+    const ALL: [Screen; 13] = [
+        Screen::Welcome,
+        Screen::Working,
+        Screen::Done,
+        Screen::Diffs,
+        Screen::Approval,
+        Screen::Palette,
+        Screen::Model,
+        Screen::Settings,
+        Screen::Form,
+        Screen::Files,
+        Screen::Detail,
+        Screen::States,
+        Screen::Narrow,
+    ];
+
+    const fn as_str(self) -> &'static str {
+        match self {
+            Screen::Welcome => "welcome",
+            Screen::Working => "working",
+            Screen::Done => "done",
+            Screen::Diffs => "diffs",
+            Screen::Approval => "approval",
+            Screen::Palette => "palette",
+            Screen::Model => "model",
+            Screen::Settings => "settings",
+            Screen::Form => "form",
+            Screen::Files => "files",
+            Screen::Detail => "detail",
+            Screen::States => "states",
+            Screen::Narrow => "narrow",
+        }
+    }
+
+    const fn size(self) -> Size {
+        match self {
+            Screen::Narrow => NARROW,
+            _ => FULL,
+        }
+    }
+
+    /// The golden text's file.
+    fn golden(self) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("src/panels/render_tests/screens")
+            .join(format!("{}.txt", self.as_str()))
+    }
+
+    /// The cells whose colours say what the mockup's classes say: the first
+    /// cell showing each text, and the token it is painted in.
+    fn marks(self) -> &'static [(&'static str, Paint)] {
+        use Paint::{Bg, Bold, Fg};
+        use Token::{
+            Accent, AccentSoft, DiffAdd, DiffAddWord, DiffDel, DiffDelWord, Err, Hint,
+            Line as Rule, Muted, Ok, Raised, SignAdd, SignDel, Surface, Text, Warn,
+        };
+        match self {
+            Screen::Welcome => &[
+                ("lulu", Bold(Accent)),
+                ("0.1.0", Fg(Hint)),
+                ("~/Development", Fg(Muted)),
+                ("Model", Fg(Hint)),
+                ("Recent", Fg(Hint)),
+                ("2h ago", Fg(Hint)),
+                ("/resume", Bold(Text)),
+                ("❯", Fg(Accent)),
+                ("Ask Lulu anything", Fg(Hint)),
+                ("╭", Fg(Hint)),
+                ("ctrl+k", Bold(Text)),
+                ("●", Fg(Ok)),
+                ("▰", Fg(Rule)),
+            ],
+            Screen::Working => &[
+                ("▌", Fg(Accent)),
+                ("◇", Fg(Hint)),
+                ("✓", Fg(Ok)),
+                ("Read", Bold(Text)),
+                ("clients/cli/src/slash/status.rs", Fg(Muted)),
+                ("112 lines", Fg(Hint)),
+                ("+5", Fg(Ok)),
+                ("−1", Fg(Err)),
+                ("fn run", Fg(Hint)),
+                ("⠋ Run", Fg(Accent)),
+                ("Working", Fg(Accent)),
+                ("also mention", Fg(Text)),
+                ("enter", Bold(Text)),
+                ("▰", Fg(Accent)),
+            ],
+            Screen::Done => &[
+                ("✓", Fg(Ok)),
+                ("lulu status --json", Bg(AccentSoft)),
+                ("•", Fg(Hint)),
+                ("5.4s", Fg(Hint)),
+                ("▌", Fg(Accent)),
+                ("+2", Fg(Ok)),
+                ("+    ", Bg(DiffAdd)),
+                ("Ask Lulu anything", Fg(Hint)),
+            ],
+            Screen::Diffs => &[
+                ("+2", Fg(Ok)),
+                ("−1", Fg(Err)),
+                ("⋯ fn client", Fg(Hint)),
+                ("−      let", Bold(SignDel)),
+                ("−    ", Bg(DiffDel)),
+                ("30", Bg(DiffDelWord)),
+                ("cfg.timeout_secs", Bg(DiffAddWord)),
+                ("+    ", Bg(DiffAdd)),
+                ("+      let", Bold(SignAdd)),
+                ("Create", Bold(Text)),
+                ("+24", Fg(Ok)),
+                ("21 more lines", Fg(Hint)),
+            ],
+            Screen::Approval => &[
+                ("╭", Fg(Warn)),
+                ("Run a command?", Bold(Warn)),
+                ("default mode asks", Fg(Hint)),
+                ("cargo test --workspace", Bold(Text)),
+                ("in /work", Fg(Hint)),
+                ("›", Fg(Accent)),
+                ("Allow once", Bg(Raised)),
+                ("Answer the question", Fg(Hint)),
+            ],
+            Screen::Palette => &[
+                ("/mo", Fg(Text)),
+                ("Commands", Fg(Hint)),
+                ("›", Fg(Accent)),
+                ("/mode", Bg(Raised)),
+                ("Commands", Bg(Surface)),
+                ("esc", Bold(Text)),
+            ],
+            Screen::Model => &[
+                ("Settings", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("Model", Fg(Accent)),
+                ("Permissions", Fg(Muted)),
+                ("OpenAI", Fg(Hint)),
+                ("●", Fg(Accent)),
+                ("○", Fg(Hint)),
+                ("›", Fg(Accent)),
+                ("in use", Fg(Muted)),
+            ],
+            Screen::Settings => &[
+                ("Capabilities", Bold(Accent)),
+                ("Integrations", Fg(Muted)),
+                ("›", Fg(Accent)),
+                ("Web search", Bg(Raised)),
+                ("filter", Fg(Hint)),
+                ("Settings", Bg(Surface)),
+            ],
+            Screen::Form => &[
+                ("MCP server github", Bold(Text)),
+                ("45", Fg(Text)),
+                ("seconds", Fg(Hint)),
+                ("Delete this server", Fg(Err)),
+                ("enter", Bold(Text)),
+            ],
+            Screen::Files => &[
+                ("@clients/cli/src/tu", Fg(Accent)),
+                ("Files", Bold(Text)),
+                ("folder", Fg(Hint)),
+                ("›", Fg(Accent)),
+                ("clients/cli/src/setup.rs", Fg(Muted)),
+            ],
+            Screen::Detail => &[
+                ("✓", Fg(Ok)),
+                ("step 3 of 7", Fg(Hint)),
+                ("──", Fg(Hint)),
+                ("30", Bg(DiffDelWord)),
+                ("↑↓", Bold(Text)),
+                ("●", Fg(Ok)),
+            ],
+            Screen::States => &[
+                ("↻", Fg(Hint)),
+                ("Stopped before finishing", Bold(Warn)),
+                ("The turn failed", Bold(Err)),
+                ("⊘ Stopped by you", Fg(Hint)),
+                ("→ Permission", Fg(Muted)),
+                ("Delete session 3fa2c1?", Bold(Warn)),
+                ("● bypass", Fg(Warn)),
+                ("bypass  ·", Fg(Warn)),
+            ],
+            Screen::Narrow => &[
+                ("▌", Fg(Accent)),
+                ("…/slash/status.rs", Fg(Muted)),
+                ("−    ", Bg(DiffDel)),
+                ("⠋ Run", Fg(Accent)),
+                ("Working", Fg(Accent)),
+                ("●", Fg(Ok)),
+            ],
+        }
+    }
+
+    /// The screen as the terminal shows it, and where it leaves the cursor.
+    fn draw(self) -> (Buffer, Option<Position>) {
+        let size = self.size();
+        match self {
+            Screen::Welcome => {
+                let mut app = on_model(0);
+                let welcome = crate::runtime::welcome::Welcome::sample();
+                terminal(&mut app, welcome.lines(usize::from(size.width)), size)
+            }
+            Screen::Working => terminal(&mut working(FULL), Vec::new(), size),
+            Screen::Done => terminal(&mut done(), Vec::new(), size),
+            Screen::Diffs => {
+                let mut app = on_model(28);
+                app.conversation.pending_blocks = diffs_blocks();
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Approval => terminal(&mut approval(), Vec::new(), size),
+            Screen::Palette => {
+                let mut app = after_a_turn(model_cfg());
+                set_input(&mut app, "/mo");
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Model => {
+                let mut app = after_a_turn(model_cfg());
+                app.panel = crate::panels::ActivePanel::settings(model_sheet());
+                // The mockup's focus: the model after the one in use.
+                press(&mut app, KeyCode::Down);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Settings => {
+                let mut app = after_a_turn(Config::default());
+                let registry = std::sync::Arc::new(crate::registration::capability_registry(
+                    capability_memory::register(),
+                    capability_mcp::register(),
+                    capability_browser::register(),
+                ));
+                let mut page = CapabilitiesSheet::new(&Config::default(), registry);
+                page.sheet_mut().set_focus("slot:Web search");
+                app.panel = crate::panels::ActivePanel::settings(page);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Form => terminal(&mut form(), Vec::new(), size),
+            Screen::Files => {
+                let mut app = palette_tests::picker_app();
+                app.conversation.pending_blocks = the_last_answer();
+                app.turn.context_used_tokens = 47_000;
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Detail => {
+                let mut app = detail_tests::detail_app();
+                let mut buffer = Buffer::empty(Rect::new(0, 0, size.width, size.height));
+                let cursor = {
+                    let mut frame = Frame::for_test(&mut buffer);
+                    crate::tui::detail::render(&mut app, &mut frame);
+                    frame.cursor_position()
+                };
+                (buffer, cursor)
+            }
+            Screen::States => terminal(&mut states(), Vec::new(), size),
+            Screen::Narrow => terminal(&mut working(NARROW), Vec::new(), size),
+        }
+    }
+}
+
+/// A session on the mockups' model with `percent` of its context used.
+fn on_model(percent: usize) -> App {
+    let mut app = status_app();
+    app.turn.context_used_tokens = percent * 1_000;
+    app
+}
+
+/// Press `code` as the run loop would.
+fn press(app: &mut App, code: KeyCode) {
+    crate::events::keys::handle_key(app, KeyEvent::from(code));
+}
+
+/// The answer and footer the sheet mockups show above the input.
+fn the_last_answer() -> Vec<TurnBlock> {
+    vec![
+        TurnBlock::Text {
+            text: "Added a line for `--json` to `lulu status --help`.".to_string(),
+        },
+        TurnBlock::Stats {
+            in_tok: 2_000,
+            out_tok: 64,
+            elapsed_ms: 1_100,
+        },
+    ]
+}
+
+/// An idle session on `cfg` after a turn, 47% of its context used.
+fn after_a_turn(cfg: Config) -> App {
+    let cfg = std::sync::Arc::new(cfg);
+    let mut app = App::new(
+        Some("openai:nemotron-3.5-lightning".parse().unwrap()),
+        std::sync::Arc::clone(&cfg),
+        cfg,
+        None,
+        Vec::new(),
+    );
+    app.turn.context_window_tokens = 100_000;
+    app.turn.context_used_tokens = 47_000;
+    app.conversation.pending_blocks = the_last_answer();
+    app
+}
+
+/// `status.rs` from line 38, before and after its `print_table` line became
+/// `new`.
+fn status_rs(new: &str) -> (String, String) {
+    let mut before = (1..=37)
+        .map(|at| format!("// line {at}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    before.push_str(
+        "pub fn run(args: &StatusArgs) -> anyhow::Result<()> {\n\
+         \x20   let report = collect(args.all)?;\n\
+         \x20   print_table(&report);\n\
+         \x20   Ok(())\n\
+         }\n",
+    );
+    let after = before.replace("    print_table(&report);\n", new);
+    (before, after)
+}
+
+/// A finished edit of `path` from `before` to `after`, in `ms`.
+fn edit(path: &str, (before, after): (String, String), ms: u64) -> TurnBlock {
+    let result = serde_json::json!({
+        "code": "ok",
+        "data": { "path": path, "before": before, "after": after },
+    });
+    step(
+        "edit",
+        serde_json::json!({ "path": path }),
+        Some(&result.to_string()),
+        ms,
+    )
+}
+
+/// The working mockup on a terminal of `size`: your message, the thought,
+/// the steps (at the full size three more reads, folded, and the answer so
+/// far), the edit, then the run going for 4s over the live line, 14s into
+/// the turn, and at the full size your next message typed. The narrow
+/// screen's edit is one line, so its 24 rows keep your message on screen.
+fn working(size: Size) -> App {
+    let status = "clients/cli/src/slash/status.rs";
+    let new = if size == FULL {
+        "    if args.json {\n\
+         \x20       println!(\"{}\", serde_json::to_string_pretty(&report)?);\n\
+         \x20   } else {\n\
+         \x20       print_table(&report);\n\
+         \x20   }\n"
+    } else {
+        "    print_report(&report, args.json)?;\n"
+    };
+    let mut app = on_model(42);
+    app.start_stream();
+    let search = r#"{"code":"ok","summary":"","data":{"count":4,"truncated":false}}"#;
+    app.conversation.pending_blocks = vec![
+        message(
+            "Add a --json flag to the status command. Keep the table as the default \
+             output, and cover it with a test.",
+        ),
+        TurnBlock::Thinking {
+            text: "The table printer is called unconditionally.".to_string(),
+            elapsed_ms: Some(3_000),
+        },
+        read(status, 112, 12),
+        step(
+            "text_search",
+            serde_json::json!({ "pattern": "print_table", "path": "clients/" }),
+            Some(search),
+            8,
+        ),
+    ];
+    if size == FULL {
+        app.conversation.pending_blocks.extend([
+            read("clients/cli/src/slash/mod.rs", 40, 10),
+            read("clients/cli/src/main.rs", 900, 11),
+            read("clients/cli/src/app/mod.rs", 380, 10),
+            TurnBlock::Text {
+                text: "`run` always calls `print_table`, so I'll branch on a new `json` flag."
+                    .to_string(),
+            },
+        ]);
+    }
+    app.conversation
+        .pending_blocks
+        .push(edit(status, status_rs(new), 40));
+    app.conversation.active_block = Some(TurnBlock::ToolCall {
+        call_id: "run".to_string(),
+        name: "bash".to_string(),
+        args: serde_json::json!({ "command": "cargo test -p lulu status" }),
+        status: ToolStatus::Running,
+        result: None,
+        elapsed_ms: None,
+    });
+    app.turn.stream_out_tokens = 3_100;
+    if size == FULL {
+        set_input(&mut app, "also mention it in --help");
+    }
+    app
+}
+
+/// The done mockup: the run, the answer with its list and footer, your
+/// follow-up, its edit, the answer and footer; the input empty.
+fn done() -> App {
+    let mut app = on_model(47);
+    app.start_stream();
+    let main = |lines: &str| {
+        let head = (1..=87)
+            .map(|at| format!("// line {at}\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        format!("{head}{lines}    json: bool,\n")
+    };
+    app.conversation.pending_blocks = vec![
+        step(
+            "bash",
+            serde_json::json!({ "command": "cargo test -p lulu status" }),
+            Some(r#"{"code":"ok","summary":"exit=0","data":{"exit":0,"output":"ok"}}"#),
+            6_200,
+        ),
+        TurnBlock::Text {
+            text: "**Done.** `lulu status --json` prints the report as JSON; the table stays \
+                   the default.\n\n\
+                   - Added a `json` flag to `StatusArgs`\n\
+                   - New test `status_json_prints_valid_json`, and the suite passes"
+                .to_string(),
+        },
+        TurnBlock::Stats {
+            in_tok: 1_800,
+            out_tok: 312,
+            elapsed_ms: 5_400,
+        },
+        message("also mention it in --help"),
+        edit(
+            "clients/cli/src/main.rs",
+            (
+                main(""),
+                main("    /// Print the report as JSON instead of a table.\n    #[arg(long)]\n"),
+            ),
+            18,
+        ),
+    ];
+    app.conversation.pending_blocks.extend(the_last_answer());
+    app.finish_stream();
+    app
+}
+
+/// The approval mockup: the turn so far, then the card asking to run the
+/// tests.
+fn approval() -> App {
+    let mut app = question_tests::asking(question_tests::run_tests());
+    app.turn.context_used_tokens = 31_000;
+    app.conversation.pending_blocks = vec![
+        message("Run the status tests and fix anything that fails."),
+        read("clients/cli/src/slash/status.rs", 112, 12),
+        step(
+            "text_search",
+            serde_json::json!({ "pattern": "status", "path": "clients/cli/tests/" }),
+            Some(r#"{"code":"ok","summary":"","data":{"count":2,"truncated":false}}"#),
+            6,
+        ),
+        TurnBlock::Text {
+            text: "The status tests live in `slash/tests.rs`. I'll run them first.".to_string(),
+        },
+    ];
+    app
+}
+
+/// The form mockup: Settings › Integrations › MCP server github, its
+/// startup timeout being edited.
+fn form() -> App {
+    let mut app = after_a_turn(model_cfg());
+    app.panel = integrations(&app.settings.config, "mcp");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    app.panel
+        .sheet_mut()
+        .expect("the server's form")
+        .set_focus("startup");
+    press(&mut app, KeyCode::Enter);
+    app
+}
+
+/// The states mockup: the problem states and notices, then the delete
+/// confirmation card, with your next message typed; bypass and effort high
+/// for this session.
+fn states() -> App {
+    let mut app = on_model(18);
+    app.session_id = Some("s-1".to_string());
+    app.session_setting_changed("s-1", "mode", "bypass");
+    app.session_setting_changed("s-1", agent::EFFORT_SETTING, "high");
+    app.conversation.pending_blocks = states_blocks();
+    app.confirmation = Some(crate::app::Confirmation {
+        question: "Delete session 3fa2c1".to_string(),
+        detail: "Turns end early: the model announces a tool call".to_string(),
+        action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
+    });
+    set_input(&mut app, "and what would it cost to add tavily");
+    app
+}
+
+/// `app` on a terminal of `size`: `history` and then the app's pending
+/// blocks printed into scrollback, the live area sized as the run loop sizes
+/// it and drawn under them (see [`compose`]). The clocks the live area reads
+/// are set just before it is drawn: the run 4s in, the turn 14s.
+fn terminal(app: &mut App, history: Vec<Line<'static>>, size: Size) -> (Buffer, Option<Position>) {
+    let mut lines = history;
+    lines.extend(crate::scrollback::pending_lines(
+        app,
+        usize::from(size.width),
+    ));
+    let printed = crate::scrollback::wrap_rows(lines, size.width);
+    let rows = crate::events::viewport::viewport_height(app, size);
+    let now = Instant::now();
+    app.app_start = now;
+    if app.turn.is_streaming {
+        app.turn.stream_start = now.checked_sub(Duration::from_millis(14_400));
+    }
+    if app.conversation.active_block.is_some() {
+        app.turn.tool_started_at = now.checked_sub(Duration::from_millis(4_400));
+    }
+    let mut live = Buffer::empty(Rect::new(0, 0, size.width, rows));
+    let cursor = {
+        let mut frame = Frame::for_test(&mut live);
+        crate::tui::render(app, &mut frame);
+        frame.cursor_position()
+    };
+    compose(&printed, &live, cursor, size)
+}
+
+/// Every row of `buffer`, blanks kept, trailing spaces dropped; a spinner
+/// shows its first frame (its phase follows the wall clock).
+fn text(buffer: &Buffer) -> String {
+    let rows: Vec<String> = (0..buffer.area.height)
+        .map(|y| {
+            let row = row_at(buffer, y);
+            crate::glyph::SPINNER.iter().fold(row, |row, frame| {
+                row.replace(frame, crate::glyph::SPINNER[0])
+            })
+        })
+        .collect();
+    rows.join("\n") + "\n"
+}
+
+/// The first cell showing `text`.
+fn cell_of(buffer: &Buffer, text: &str) -> ratatui::buffer::Cell {
+    let want: Vec<String> = text.chars().map(String::from).collect();
+    for y in 0..buffer.area.height {
+        let row: Vec<String> = (0..buffer.area.width)
+            .map(|x| buffer[(x, y)].symbol().to_string())
+            .collect();
+        if let Some(x) = (0..row.len()).find(|x| row[*x..].starts_with(&want)) {
+            return buffer[(u16::try_from(x).unwrap(), y)].clone();
+        }
+    }
+    panic!("no {text:?}:\n{}", self::text(buffer));
+}
+
+/// The tokens `theme` paints `colour` with (`Reset`: none).
+fn roles(theme: &Theme, colour: Color) -> Vec<Token> {
+    Token::ALL
+        .into_iter()
+        .filter(|token| colour != Color::Reset && theme.get(*token) == colour)
+        .collect()
+}
+
+/// Each screen at its size, in dark and light, 24-bit and 256-colour, and
+/// with `NO_COLOR`: its text is its golden's, it paints only its theme's
+/// tokens (nothing under `NO_COLOR`), and the cursor is where dark left it.
+#[test]
+fn every_screen_matches_its_golden_in_every_theme() {
+    for screen in Screen::ALL {
+        let golden = std::fs::read_to_string(screen.golden())
+            .unwrap_or_else(|e| panic!("{}: {e}; bless the goldens", screen.as_str()));
+        let (_, cursor) = with_theme(Theme::default(), || screen.draw());
+        for (mode, depth) in [
+            (Mode::Dark, Depth::TrueColor),
+            (Mode::Light, Depth::TrueColor),
+            (Mode::Dark, Depth::Ansi256),
+            (Mode::Light, Depth::Ansi256),
+            (Mode::Dark, Depth::None),
+        ] {
+            let case = format!("{} {mode:?} {depth:?}", screen.as_str());
+            let theme = Theme::new(mode, depth, DiffPalette::Standard);
+            let (buffer, at) = with_theme(theme, || screen.draw());
+            let size = screen.size();
+            assert_eq!(buffer.area, Rect::new(0, 0, size.width, size.height));
+            assert_eq!(text(&buffer), golden, "{case}");
+            assert_eq!(at, cursor, "{case}");
+            for colour in painted(&buffer) {
+                assert!(
+                    depth != Depth::None && !roles(&theme, colour).is_empty(),
+                    "{case}: {colour:?} is not a token"
+                );
+            }
+        }
+    }
+}
+
+/// Dark and light draw each screen with the same roles: every cell's
+/// foreground and background are the same token (or both unpainted) and
+/// carry the same modifiers, and the mockup's marked cells are in their
+/// tokens.
+#[test]
+fn every_screen_draws_the_same_roles_in_dark_and_light() {
+    let dark = Theme::default();
+    let light = Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard);
+    let mut wrong = Vec::new();
+    for screen in Screen::ALL {
+        let (dark_buffer, _) = with_theme(dark, || screen.draw());
+        let (light_buffer, _) = with_theme(light, || screen.draw());
+        for (at, (d, l)) in dark_buffer
+            .content()
+            .iter()
+            .zip(light_buffer.content())
+            .enumerate()
+        {
+            let case = format!("{} cell {at} {:?}", screen.as_str(), dark_buffer.pos_of(at));
+            assert_eq!(d.modifier, l.modifier, "{case}");
+            for (dark_colour, light_colour) in [(d.fg, l.fg), (d.bg, l.bg)] {
+                let (dark_roles, light_roles) =
+                    (roles(&dark, dark_colour), roles(&light, light_colour));
+                let same = if dark_roles.is_empty() {
+                    light_roles.is_empty()
+                } else {
+                    dark_roles.iter().any(|token| light_roles.contains(token))
+                };
+                assert!(
+                    same,
+                    "{case}: {dark_roles:?} in dark, {light_roles:?} in light"
+                );
+            }
+        }
+        for theme in [dark, light] {
+            let (buffer, _) = with_theme(theme, || screen.draw());
+            for (text, paint) in screen.marks() {
+                let cell = cell_of(&buffer, text);
+                let painted = match *paint {
+                    Paint::Fg(token) => cell.fg == theme.get(token),
+                    Paint::Bg(token) => cell.bg == theme.get(token),
+                    Paint::Bold(token) => {
+                        cell.fg == theme.get(token) && cell.modifier.contains(Modifier::BOLD)
+                    }
+                };
+                if !painted {
+                    wrong.push(format!(
+                        "{} {text:?}: {paint:?}, drawn {:?} on {:?} {:?}",
+                        screen.as_str(),
+                        roles(&theme, cell.fg),
+                        roles(&theme, cell.bg),
+                        cell.modifier
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Every screen's last row drawn is the status line (with a sheet, the
+/// palette, the file picker, a question or the detail view open too), and
+/// the cursor, when shown, is on screen.
+#[test]
+fn every_screen_ends_with_the_status_line() {
+    for screen in Screen::ALL {
+        let (buffer, cursor) = screen.draw();
+        let last = (0..buffer.area.height)
+            .rev()
+            .map(|y| row_at(&buffer, y))
+            .find(|row| !row.is_empty())
+            .unwrap_or_default();
+        assert!(last.starts_with("  ● "), "{}: {last}", screen.as_str());
+        assert!(last.contains('%'), "{}: {last}", screen.as_str());
+        if let Some(cursor) = cursor {
+            assert!(
+                buffer.area.contains(cursor),
+                "{}: {cursor:?}",
+                screen.as_str()
+            );
+        }
+    }
+}
+
+/// Rewrite the goldens from what the screens draw now (dark, 24-bit).
+#[test]
+#[ignore = "writes the golden screens; run it when a change to them is intended"]
+fn bless_the_golden_screens() {
+    for screen in Screen::ALL {
+        let (buffer, _) = with_theme(Theme::default(), || screen.draw());
+        let path = screen.golden();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text(&buffer)).unwrap();
+    }
+}

@@ -1,0 +1,32 @@
+  ✓ Run     cargo test -p lulu status                                                                             6.2s
+
+  Done. lulu status --json prints the report as JSON; the table stays the default.
+
+    • Added a json flag to StatusArgs
+    • New test status_json_prints_valid_json, and the suite passes
+
+  5.4s · 1.8k in · 312 out
+
+  ▌ also mention it in --help
+
+  ✓ Edit    clients/cli/src/main.rs                                                                       +2 −0 · 18ms
+             ⋯ lines 87–90
+       87    // line 87
+       88 +      /// Print the report as JSON instead of a table.
+       89 +      #[arg(long)]
+       90        json: bool,
+
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯  Ask Lulu anything                                                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+

@@ -1,0 +1,32 @@
+  ▌ Add a --json flag to the status command. Keep the table as the default output, and cover it with a test.
+
+  ◇ Thought for 3s  ▸
+
+  ✓ Read    clients/cli/src/slash/status.rs                                                           112 lines · 12ms
+  ✓ Search  "print_table" in clients/                                                                  4 matches · 8ms
+  ✓ Read    3 files  ▸                                                                                            31ms
+
+  run always calls print_table, so I'll branch on a new json flag.
+
+  ✓ Edit    clients/cli/src/slash/status.rs                                                               +5 −1 · 40ms
+             ⋯ fn run · lines 39–45
+       39        let report = collect(args.all)?;
+       40 −      print_table(&report);
+       40 +      if args.json {
+       41 +          println!("{}", serde_json::to_string_pretty(&report)?);
+       42 +      } else {
+       43 +          print_table(&report);
+       44 +      }
+       45        Ok(())
+
+  ⠋ Run     cargo test -p lulu status                                                                       running 4s
+
+  ⠋ Working  14s · 3.1k tokens · esc stop
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯ also mention it in --help                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter queue for after this turn  ·  shift+enter new line  ·  shift+tab mode  ·  ctrl+u clear  ·  esc stop
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  42%
+
+

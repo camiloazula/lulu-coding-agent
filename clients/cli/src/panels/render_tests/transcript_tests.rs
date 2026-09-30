@@ -25,7 +25,12 @@ fn printed(app: &mut crate::app::App) -> Vec<String> {
         .collect()
 }
 
-fn step(name: &str, args: serde_json::Value, result: Option<&str>, ms: u64) -> TurnBlock {
+pub(super) fn step(
+    name: &str,
+    args: serde_json::Value,
+    result: Option<&str>,
+    ms: u64,
+) -> TurnBlock {
     TurnBlock::ToolCall {
         call_id: String::new(),
         name: name.to_string(),
@@ -36,7 +41,7 @@ fn step(name: &str, args: serde_json::Value, result: Option<&str>, ms: u64) -> T
     }
 }
 
-fn read(path: &str, lines: u64, ms: u64) -> TurnBlock {
+pub(super) fn read(path: &str, lines: u64, ms: u64) -> TurnBlock {
     let result = serde_json::json!({ "code": "ok", "summary": "", "data": { "lines": lines } });
     step(
         "read",
@@ -52,7 +57,7 @@ fn step_row(start: &str, meta: &str) -> String {
     format!("{start}{}{meta}", " ".repeat(pad))
 }
 
-fn message(text: &str) -> TurnBlock {
+pub(super) fn message(text: &str) -> TurnBlock {
     TurnBlock::UserBar {
         text: text.to_string(),
     }
@@ -211,36 +216,7 @@ fn the_transcript_matches_the_done_mockup() {
 #[test]
 fn the_transcript_matches_the_states_mockup() {
     let mut app = status_app();
-    app.conversation.pending_blocks = vec![
-        message("What if acp needs to search the web?"),
-        read("clients/acp/Cargo.toml", 31, 9),
-        TurnBlock::RejectedDraft {
-            text: "It needs three crates.".to_string(),
-            capability: "grounding".to_string(),
-            reason: "\"three crates\" was never counted".to_string(),
-        },
-        TurnBlock::Incomplete {
-            ending: TurnIncomplete {
-                reason: IncompleteReason::Stalled,
-                promised: "Let me read the remaining crates:".to_string(),
-                recovery_spent: false,
-            },
-        },
-        TurnBlock::Failed {
-            source: AgentErrorSource::Run,
-            message: "model: request: localhost:8000 refused the connection".to_string(),
-        },
-        TurnBlock::Cancelled { elapsed_ms: 12_000 },
-        TurnBlock::System {
-            text: "Permission mode is bypass for this session".to_string(),
-        },
-        TurnBlock::System {
-            text: "Compacted 42 messages → 6".to_string(),
-        },
-        TurnBlock::System {
-            text: "Saved as default: effort high".to_string(),
-        },
-    ];
+    app.conversation.pending_blocks = states_blocks();
     let lines = crate::scrollback::pending_lines(&mut app, WIDTH as usize);
     let rows: Vec<String> = crate::scrollback::wrap_rows(lines.clone(), WIDTH)
         .iter()
@@ -298,6 +274,41 @@ fn the_transcript_matches_the_states_mockup() {
         .filter(|span| !span.content.trim().is_empty())
         .all(|span| span.style.fg == Some(theme().muted)));
     assert_eq!(row("It said").spans[1].style.fg, Some(theme().muted));
+}
+
+/// The states mockup's blocks: a rejected draft beside the step before it,
+/// the three problem shapes, the stop and three notices.
+pub(super) fn states_blocks() -> Vec<TurnBlock> {
+    vec![
+        message("What if acp needs to search the web?"),
+        read("clients/acp/Cargo.toml", 31, 9),
+        TurnBlock::RejectedDraft {
+            text: "It needs three crates.".to_string(),
+            capability: "grounding".to_string(),
+            reason: "\"three crates\" was never counted".to_string(),
+        },
+        TurnBlock::Incomplete {
+            ending: TurnIncomplete {
+                reason: IncompleteReason::Stalled,
+                promised: "Let me read the remaining crates:".to_string(),
+                recovery_spent: false,
+            },
+        },
+        TurnBlock::Failed {
+            source: AgentErrorSource::Run,
+            message: "model: request: localhost:8000 refused the connection".to_string(),
+        },
+        TurnBlock::Cancelled { elapsed_ms: 12_000 },
+        TurnBlock::System {
+            text: "Permission mode is bypass for this session".to_string(),
+        },
+        TurnBlock::System {
+            text: "Compacted 42 messages → 6".to_string(),
+        },
+        TurnBlock::System {
+            text: "Saved as default: effort high".to_string(),
+        },
+    ]
 }
 
 /// After a turn stopped before finishing, the empty input's hint row leads
@@ -400,6 +411,19 @@ fn http_rs() -> (String, String) {
 
 /// The diffs mockup as scrollback gets it, and the lines behind the rows.
 fn diffs_mockup() -> (Vec<String>, Vec<Line<'static>>) {
+    let mut app = status_app();
+    app.conversation.pending_blocks = diffs_blocks();
+    let lines = crate::scrollback::pending_lines(&mut app, WIDTH as usize);
+    let rows = crate::scrollback::wrap_rows(lines.clone(), WIDTH)
+        .iter()
+        .map(|line| line_text(line).trim_end().to_string())
+        .collect();
+    (rows, lines)
+}
+
+/// The diffs mockup's blocks: your message, the edit of `http.rs` and the
+/// new `timeouts.rs`.
+pub(super) fn diffs_blocks() -> Vec<TurnBlock> {
     let (before, after) = http_rs();
     let edit = serde_json::json!({
         "code": "ok",
@@ -415,8 +439,7 @@ fn diffs_mockup() -> (Vec<String>, Vec<Line<'static>>) {
         "code": "ok",
         "data": { "path": "sdk/config/src/timeouts.rs", "after": timeouts, "created": true }
     });
-    let mut app = status_app();
-    app.conversation.pending_blocks = vec![
+    vec![
         message("Make the request timeout configurable, with a separate connect timeout."),
         step(
             "edit",
@@ -430,13 +453,7 @@ fn diffs_mockup() -> (Vec<String>, Vec<Line<'static>>) {
             Some(&create.to_string()),
             4,
         ),
-    ];
-    let lines = crate::scrollback::pending_lines(&mut app, WIDTH as usize);
-    let rows = crate::scrollback::wrap_rows(lines.clone(), WIDTH)
-        .iter()
-        .map(|line| line_text(line).trim_end().to_string())
-        .collect();
-    (rows, lines)
+    ]
 }
 
 /// The background of the cells holding `text` in the row holding `row`.

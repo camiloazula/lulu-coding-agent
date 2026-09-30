@@ -1,0 +1,32 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯ why is the status bar hidden when @clients/cli/src/tu                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Files   in ~/Development/lulu-coding-agent                                                                 esc close │
+│                                                                                                                      │
+│  › clients/cli/src/tui/                                                                                      folder  │
+│    clients/cli/src/turn/                                                                                     folder  │
+│    clients/cli/src/setup.rs                                                                                          │
+│                                                                                                                      │
+│ ↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

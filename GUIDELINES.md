@@ -17,9 +17,7 @@ just verify     # = format-check + lint + test  (this is the CI gate)
 ```
 
 Individually:
-- `just format` (`cargo fmt --all`) and `just format-check`.
-- `just lint` - the clippy gate (`cargo lint`).
-- `just test` - `cargo test --workspace --all-features --locked`.
+- `just format`, `format-check`, `lint` (the clippy gate, `cargo lint`) and `test` (`cargo test --workspace --all-features --locked`).
 - `rust-toolchain.toml` pins CI's toolchain (so clippy agrees);
   bump it with `RUSTUP_TOOLCHAIN` in `.github/workflows/{ci,coverage}.yml`.
 
@@ -74,16 +72,16 @@ understand first is **agent -> capabilities**:
 - **Context-budget thresholds come from `capabilities_core::BudgetLadder`.** Never introduce a free-standing fraction constant.
 - **Capabilities own their config defaults** (`Capability::default_config`); boot materializes the **global** doc only - never write project-scoped keys back.
 - **The structured-output path (`Runner<D, O>`, `_return_output`, the repair ladder) is intentional foundation, not dead code** (only tests use it today); do not delete it.
-- **Decompose by responsibility, not line count.** The smell is a giant *method*; ~500 *production* lines (tests excluded) is a soft review trigger.
+- **Decompose by responsibility, not line count.** The smell is a giant *method*; ~500 production lines is a soft review trigger.
 
 ## Boundaries
 
 - **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide.
-- **Only `anthropic` and `openai` providers.** Do not reintroduce other vendor names or local-engine shortcut tables (removed on purpose). Add a provider only for a genuinely different transport. Anything that speaks the OpenAI or Anthropic protocol goes through those two with a `base_url`.
+- **Only `anthropic` and `openai` providers.** Do not reintroduce other vendor names or local-engine shortcut tables. Add a provider only for a genuinely different transport. Anything that speaks the OpenAI or Anthropic protocol goes through those two with a `base_url`.
 - **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with a reason.
-- **Coverage has a floor, and the seams have wire-level tests.** `just coverage` must stay at or above the floor in `.github/workflows/coverage.yml`; raise the floor as coverage lands, never lower it to pass. The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real handlers, an in-memory duplex transport in front) and end to end (`clients/cli/tests/acp_stdio.rs`: `lulu acp` on stdio against a loopback fake OpenAI server), the fetch path against a loopback fixture server (the SSRF gate has a test-only loopback allowance, nothing else is relaxed), and the TUI by drawing into a buffer (`panels/render_tests.rs`, `Frame::for_test`). Extend those harnesses before mocking the piece next to them. TUI colours come only from `cli/src/theme`, status glyphs from `glyph` (tests forbid their literals elsewhere), value formats from `format`, keys and hint rows from `keymap`; panels are `panels/sheet` sheets and never read keys, edit, scroll or set the cursor.
+- **Coverage has a floor, and the seams have wire-level tests.** `just coverage` must stay at or above the floor in `.github/workflows/coverage.yml`; raise the floor as coverage lands, never lower it to pass. The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real handlers, over an in-memory duplex) and end to end (`clients/cli/tests/acp_stdio.rs`: `lulu acp` on stdio against a loopback fake OpenAI server), the fetch path against a loopback fixture server (the SSRF gate has a test-only loopback allowance, nothing else is relaxed), and the TUI by drawing into a buffer (`panels/render_tests.rs`, `Frame::for_test`). Extend those harnesses before mocking the piece next to them. The TUI follows `docs/design/tui.md`: colours only from `cli/src/theme`, status glyphs from `glyph` (tests forbid their literals elsewhere), formats from `format`, keys and hint rows from `keymap`; panels are `panels/sheet` sheets that never read keys, edit, scroll or set the cursor. Changing what it draws updates that file and its goldens (`render_tests/screens_tests.rs`).
 - **`dbg!` / `unimplemented!` / `mem::forget` are `deny`.** `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests). Prefer `Result` + `?`; gate a deliberate panic behind `#[allow(clippy::expect_used, reason = "...")]`.
-- **tokio features are enumerated, not `full`.** Need a new module? Add its feature to `[workspace.dependencies].tokio`; do not switch to `full`.
+- **tokio features are enumerated, not `full`.** Add a new module's feature to `[workspace.dependencies].tokio`.
 - **Permission is fail-safe, never fail-open.** With no approval channel installed a writable call defers (it does not run); a gate outcome other than allowed never reaches tool execution. A tool's empty/zero result is never proof of "absence." The CLI's `!cmd` bang-shell is the user's own action - it runs without an approval gate; do not add one.
 - **Redaction is mandatory and final.** `sdk/redaction` scrubs each assembled request at the serialization boundary, not in a `before_request` hook; `agent` -> `redaction` is deliberate. `capability-redaction` is only config and `after_tool`.
 - **All workspace file traversal goes through `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.

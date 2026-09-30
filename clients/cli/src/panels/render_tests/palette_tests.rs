@@ -177,7 +177,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
     }
 }
 
-fn picker_app() -> crate::app::App {
+pub(super) fn picker_app() -> crate::app::App {
     let mut app = status_app();
     let home = std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/home/me"));
     app.composer.fp_root = home.join("Development/lulu-coding-agent");
