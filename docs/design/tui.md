@@ -360,7 +360,7 @@ question has it. Closing it gives the input `hint` back.
 │                                                              │
 │ Tab   Tab   Active tab   Tab                                 │  optional
 │                                                              │
-│ filter   type to narrow the list                             │  optional
+│ filter  type to narrow the list                              │  optional
 │ ──────────────────────────────────────────────────────────── │  rule, line
 │                                                              │
 │ Group                                                        │  optional
@@ -397,7 +397,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 
 - The filter matches label, description or group, any case; space is
   filter text like a letter (`space` toggles nothing). Labels stop at 32
-  cells. The placeholder follows the caret's cell, as the input's does.
+  cells. The filter row is `filter`, a space, the caret's cell, then the
+  placeholder (`filter  type to narrow the list`), as the input is `❯ `,
+  the caret's cell, its placeholder; typed text starts on the caret's cell.
 - Capabilities (Settings › Capabilities) are listed under their groups
   (`Core`, `Context`, `Tools`, `Search and web`), in registration order,
   each by its short name (`io`, `web fetch`) and one-line description. A

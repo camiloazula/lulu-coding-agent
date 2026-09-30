@@ -10,7 +10,7 @@
 │                                                                                                                      │
 │ Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs                                          │
 │                                                                                                                      │
-│ filter   type to narrow the list                                                                                     │
+│ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │                                                                                                                      │
 │ Tools                                                                                                                │

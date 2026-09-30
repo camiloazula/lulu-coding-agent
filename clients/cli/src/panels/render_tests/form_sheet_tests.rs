@@ -172,7 +172,7 @@ fn the_model_tab_groups_the_models_by_provider() {
     // then each provider's group, a blank row between them.
     let below = |at: u16| rows[usize::from(y + at)].as_str();
     assert_eq!(below(1), "");
-    assert_eq!(below(2), " filter   type to narrow the list");
+    assert_eq!(below(2), " filter  type to narrow the list");
     assert!(below(3).trim_start().starts_with('─'), "{rows:#?}");
     assert_eq!(below(4), "");
     assert_eq!(below(5), " Anthropic");

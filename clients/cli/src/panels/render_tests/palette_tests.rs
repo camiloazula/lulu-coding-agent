@@ -134,7 +134,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
             .map(|row| inside(row).trim_end().to_string())
             .collect();
         assert!(
-            inner[1].starts_with(" filter   type to narrow the list"),
+            inner[1].starts_with(" filter  type to narrow the list"),
             "{inner:#?}"
         );
         // The filter's rule, then a blank row (§9.12's rhythm).
@@ -157,7 +157,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
             .iter()
             .map(|row| inside(row).trim_end().to_string())
             .collect();
-        assert!(inner[1].starts_with(" filter  8000"), "{inner:#?}");
+        assert!(inner[1].starts_with(" filter 8000"), "{inner:#?}");
         assert_eq!(inner[4], " Settings", "{width}: {inner:#?}");
         let found = &inner[5];
         assert!(

@@ -130,7 +130,7 @@ fn every_row_kind_draws_its_one_rendering() {
     let expected = [
         spread_to(" Server   saved to ~/.lulu/config.yaml", "esc close", 77),
         String::new(),
-        " filter   type to narrow the list".to_string(),
+        " filter  type to narrow the list".to_string(),
         format!(" {}", "─".repeat(usize::from(WIDTH) - 4)),
         String::new(),
         " Transport".to_string(),
@@ -160,7 +160,7 @@ fn every_row_kind_draws_its_one_rendering() {
         .unwrap_or_else(|| panic!("no rule: {inner:#?}"));
     assert_eq!(
         inner[usize::from(y) - 1 - 1],
-        " filter   type to narrow the list"
+        " filter  type to narrow the list"
     );
     for x in 0..WIDTH {
         let cell = &buffer[(x, y)];
@@ -338,7 +338,7 @@ fn tabs_and_the_filter() {
     let (y, _) = find(&buffer, "filter");
     assert_eq!(
         cursor,
-        Some(position(10, y)),
+        Some(position(9, y)),
         "the cell before the placeholder"
     );
     assert!(find(&buffer, "↑↓ move")
@@ -350,9 +350,9 @@ fn tabs_and_the_filter() {
     }
     let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
     let (y, filter) = find(&buffer, "filter");
-    assert_eq!(inside(&filter).trim_end(), " filter  tok");
+    assert_eq!(inside(&filter).trim_end(), " filter tok");
     assert_eq!(style_of(&buffer, "tok").fg, Some(theme.text));
-    assert_eq!(cursor, Some(position(13, y)));
+    assert_eq!(cursor, Some(position(12, y)));
     let text = rows(&buffer).join("\n");
     assert!(
         text.contains("  ›   Token") && !text.contains("Stdio"),
@@ -585,7 +585,7 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
     ));
     let (buffer, cursor) = live_area(&mut app, WIDTH);
     let (y, _) = find(&buffer, "filter");
-    assert_eq!(cursor, Some(position(10, y)));
+    assert_eq!(cursor, Some(position(9, y)));
     let text = rows(&buffer);
     let top = text
         .iter()

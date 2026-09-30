@@ -86,7 +86,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 " Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
                     .to_string(),
                 String::new(),
-                " filter   type to narrow the list".to_string(),
+                " filter  type to narrow the list".to_string(),
                 format!(" {}", "─".repeat(content)),
                 String::new(),
                 " Tools".to_string(),

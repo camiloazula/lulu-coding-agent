@@ -267,7 +267,7 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
         row(false, "browser", "Drives a real browser", "on"),
     ];
     // The title, a blank row, the filter and its rule, a blank row.
-    assert_eq!(inner[3], " filter   type to narrow the list", "{inner:#?}");
+    assert_eq!(inner[3], " filter  type to narrow the list", "{inner:#?}");
     assert_eq!(inner[5], "", "{inner:#?}");
     assert_eq!(inner[6..6 + expected.len()], expected, "{inner:#?}");
     for id_name in ["Io local", "Io", "Mcp", "Web fetch direct", "Tool-search"] {

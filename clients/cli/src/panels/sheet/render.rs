@@ -29,8 +29,9 @@ const LEAD: usize = 3;
 const TAB_GAP: &str = "   ";
 /// Between the label column and a row's description.
 const LABEL_GAP: usize = 2;
-/// What the filter row starts with.
-const FILTER: &str = "filter  ";
+/// What the filter row starts with: the label and one space, as the
+/// input starts with `❯ `. The caret's cell follows it.
+const FILTER: &str = "filter ";
 /// One cell of the rule under the filter.
 const RULE: &str = "─";
 /// One typed character of a secret, in its field.
@@ -367,16 +368,17 @@ impl Sheet {
         }
     }
 
-    /// `filter  ` then the typed text, or the placeholder after the caret's
-    /// cell. The terminal's cursor sits in the filter while the list has
-    /// the keyboard, as it sits in the input box.
+    /// `filter ` then the typed text, or the caret's cell and the
+    /// placeholder (`filter  type to narrow the list`, as the mockups).
+    /// The terminal's cursor sits in the filter while the list has the
+    /// keyboard, as it sits in the input box.
     fn draw_filter(&self, frame: &mut Frame, rect: Rect) {
         let t = theme();
         let hint = Style::default().fg(t.hint);
         let text = self.filter.clone().unwrap_or_default();
         let mut spans = vec![Span::styled(FILTER, hint)];
         // The caret's column comes from the text before the line is fitted:
-        // too narrow for `filter  `, the fitted line keeps only `…`.
+        // too narrow for `filter `, the fitted line keeps only `…`.
         let mut caret = FILTER.len();
         if text.is_empty() {
             spans.push(Span::styled(" type to narrow the list", hint));
