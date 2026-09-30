@@ -56,7 +56,7 @@ fn draw_sheet_at(
     let mut buffer = Buffer::empty(area);
     let cursor = with_theme(theme, || {
         let mut frame = Frame::for_test(&mut buffer);
-        sheet.render(&mut frame, area);
+        sheet.render(&mut frame, area, true);
         frame.cursor_position()
     });
     (buffer, cursor)
@@ -147,7 +147,14 @@ fn every_row_kind_draws_its_one_rendering() {
 
     let fg = |text: &str| style_of(&buffer, text).fg;
     let value = |label: &str, value: &str| value_style(&buffer, label, value);
-    assert_eq!(style_at(&buffer, 0, 0).fg, Some(theme.line), "the border");
+    // Drawn with the keyboard, the border is `hint`; without it, `line`.
+    assert_eq!(style_at(&buffer, 0, 0).fg, Some(theme.hint), "the border");
+    let mut behind = Buffer::empty(buffer.area);
+    with_theme(theme, || {
+        let area = behind.area;
+        sheet.render(&mut Frame::for_test(&mut behind), area, false);
+    });
+    assert_eq!(style_at(&behind, 0, 0).fg, Some(theme.line), "the border");
     // No fill: every cell but the focused row keeps the terminal's own
     // background, border and padding included, so nothing shows as a square
     // past the rounded corners or as a band inside the line.

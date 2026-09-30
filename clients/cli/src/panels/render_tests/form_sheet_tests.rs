@@ -110,7 +110,7 @@ fn inner(owner: &impl SheetOwner) -> (Buffer, Vec<String>, Option<Position>) {
     let mut buffer = Buffer::empty(area);
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
-        sheet.render(&mut frame, area);
+        sheet.render(&mut frame, area, true);
         frame.cursor_position()
     };
     let rows = rows(&buffer)

@@ -16,7 +16,7 @@ fn inner(owner: &impl SheetOwner) -> (Buffer, Vec<String>) {
     let sheet = owner.sheet();
     let area = Rect::new(0, 0, WIDTH, sheet.height());
     let mut buffer = Buffer::empty(area);
-    sheet.render(&mut Frame::for_test(&mut buffer), area);
+    sheet.render(&mut Frame::for_test(&mut buffer), area, true);
     let rows = rows(&buffer)
         .iter()
         .map(|row| inside(row).trim_end().to_string())

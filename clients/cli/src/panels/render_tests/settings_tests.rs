@@ -21,7 +21,7 @@ fn drawn(panel: &ActivePanel) -> (Buffer, Vec<String>) {
     let mut buffer = Buffer::empty(area);
     {
         let mut frame = Frame::for_test(&mut buffer);
-        panel.render(&mut frame, area);
+        panel.render(&mut frame, area, true);
     }
     let rows = rows(&buffer)
         .iter()
@@ -255,7 +255,7 @@ fn a_narrow_title_row_drops_the_trail() {
     let mut buffer = Buffer::empty(area);
     {
         let mut frame = Frame::for_test(&mut buffer);
-        panel.render(&mut frame, area);
+        panel.render(&mut frame, area, true);
     }
     let title = inside(&row_at(&buffer, 1)).trim_end().to_string();
     assert_eq!(title, " Browser");

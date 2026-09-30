@@ -16,6 +16,7 @@ use crate::theme::theme;
 pub(crate) mod active;
 pub(crate) mod detail;
 pub(crate) mod file_picker_overlay;
+pub(crate) mod focus;
 pub(crate) mod input;
 pub(crate) mod palette;
 pub(crate) mod question;
@@ -478,6 +479,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     }
 
     // ── the input box (§9.1): a rounded border around the text rows ─────────
+    // The one box that has the keyboard borders itself in `hint`; the input,
+    // the palette, the file picker and the open sheet each ask `focus`.
+    let focus = focus::Focus::of(app);
     let look = input::InputLook::of(app);
     let box_area = Rect::new(
         area.x,
@@ -505,10 +509,11 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         let visible = text_area.height.max(1);
         let scroll = cur_row.saturating_sub(visible - 1);
         frame.render_widget(Paragraph::new(input_lines).scroll((scroll, 0)), text_area);
-        // Place the real terminal cursor only while the input has the
-        // keyboard. An open panel parks the cursor in its own field (or hides
-        // it), and a question leaves the disabled input without one.
-        if look == input::InputLook::Focused {
+        // Place the real terminal cursor only while typing lands in the
+        // input (a list under it may have the moves). An open panel parks the
+        // cursor in its own field (or hides it), and a question leaves the
+        // disabled input without one.
+        if look.takes_typing() {
             let cur_y = cur_row.saturating_sub(scroll);
             frame.set_cursor_position((text_area.x + cur_x, text_area.y + cur_y));
         }
@@ -523,17 +528,17 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     // ── slash command palette (dropdown below input) ──────────────────────────
     if let Some(a) = palette_area {
-        render_palette(app, frame, a);
+        render_palette(app, frame, a, focus == focus::Focus::List);
     }
 
     // ── panel dropdown (below input, in place of palette when open) ──────────
     if let Some(a) = panel_area {
-        app.panel.render(frame, a);
+        app.panel.render(frame, a, focus == focus::Focus::Sheet);
     }
 
     // ── file picker (under input/palette/panel) ──────────────────────────────
     if let Some(a) = fp_area {
-        render_file_picker(app, frame, a);
+        render_file_picker(app, frame, a, focus == focus::Focus::List);
     }
 
     if let Some(a) = status_area {

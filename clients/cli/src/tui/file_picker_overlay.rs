@@ -78,12 +78,20 @@ pub(crate) fn file_picker_least_height(app: &App) -> u16 {
     picker_sheet(app).map_or(0, |sheet| sheet.least_height_on(app.screen_rows))
 }
 
+/// Draw the picker into `area`; its border is `hint` while it
+/// `has_keyboard` (the moves act on it), else `line`.
 pub(crate) fn render_file_picker(
     app: &App,
     frame: &mut crate::runtime::terminal::Frame,
     area: Rect,
+    has_keyboard: bool,
 ) {
     if let Some(sheet) = picker_sheet(app) {
-        sheet.render_with(frame, area, &crate::keymap::Keymap::file_picker());
+        sheet.render_with(
+            frame,
+            area,
+            &crate::keymap::Keymap::file_picker(),
+            has_keyboard,
+        );
     }
 }
