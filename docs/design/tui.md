@@ -121,7 +121,7 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `space` | Turn on or off (toggle rows only) |
 | `←` `→` | Switch tab or section |
 | `esc` | Back one level (§6.2) |
-| letters | Filter the list, in every sheet |
+| letters | Filter the list, in any sheet with a filter |
 | `ctrl+s` | Save as default (sheets whose changes are session-only) |
 | `ctrl+e` | Edit the focused item's details (a provider) |
 | `ctrl+d` | Delete the focused item, always after a question |
