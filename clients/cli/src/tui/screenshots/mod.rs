@@ -115,6 +115,9 @@ impl Screen {
     fn frame(&mut self, app: &mut App) -> Shot {
         let pending = scrollback::pending_lines(app, COLS as usize);
         self.history.extend(scrollback::wrap_rows(pending, COLS));
+        // The run loop's sizing records the screen's rows: a sheet takes its
+        // share of them (§9.12).
+        app.screen_rows = Some(ROWS);
 
         let active_rows =
             u16::try_from(tui::active::active_lines(app, COLS as usize).len()).unwrap_or(u16::MAX);

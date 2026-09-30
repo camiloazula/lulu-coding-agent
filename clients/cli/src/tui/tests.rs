@@ -217,6 +217,108 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     }
 }
 
+/// Short of rows, an open sheet that is not on a short screen (here, no
+/// screen is known) gives up rows down to what it needs to be used (its
+/// filter, one list row, its keys); then the blank rows, the queued message,
+/// the live line and the input's extra rows give up theirs before it gives
+/// up any more. The input keeps one row and the status line its row.
+#[test]
+fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
+    let mut app = test_app();
+    app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
+        capability_permission::Mode::Default,
+    ));
+    app.start_stream();
+    app.turn
+        .pending_user_msgs
+        .push_back(crate::app::PendingMsg {
+            text: "and the docs".to_string(),
+            images: Vec::new(),
+        });
+    let layout = compute_chrome(&app, 8, 0);
+    let panel = layout.height_of(Section::Panel);
+    let least = app.panel.least_height(app.screen_rows);
+    assert_eq!(least, 2 + 1 + 1 + 1, "borders, filter, a row, keys");
+    let layout = &layout;
+    let within = |rows: u16| {
+        let heights = layout.heights_within(rows);
+        move |section: Section| {
+            layout
+                .sections
+                .iter()
+                .position(|(s, _)| *s == section)
+                .map_or(0, |at| heights[at])
+        }
+    };
+
+    let short = within(layout.total - (panel - least));
+    assert_eq!(short(Section::Panel), least);
+    for (section, rows) in [
+        (Section::WorkingTailSep, 1),
+        (Section::Working, 1),
+        (Section::Queue, 1),
+        (Section::InputMargin, 1),
+        (Section::Input, 8),
+    ] {
+        assert_eq!(short(section), rows, "{section:?} keeps its rows");
+    }
+
+    // Two blank rows, the queue, the live line and seven input rows go next.
+    let rest = 2 + 1 + 1 + 7;
+    let shorter = within(layout.total - (panel - least) - rest);
+    assert_eq!(shorter(Section::Panel), least);
+    for section in [
+        Section::WorkingTailSep,
+        Section::Working,
+        Section::Queue,
+        Section::InputMargin,
+    ] {
+        assert_eq!(shorter(section), 0, "{section:?}");
+    }
+    assert_eq!(shorter(Section::Input), 1);
+
+    // Only then does the sheet give up more; the input box and the status
+    // line never do.
+    let shortest = within(layout.total - (panel - least) - rest - 1);
+    assert_eq!(shortest(Section::Panel), least - 1);
+    for section in [
+        Section::SepTop,
+        Section::Input,
+        Section::SepBot,
+        Section::Status,
+    ] {
+        assert_eq!(shortest(section), 1, "{section:?}");
+    }
+}
+
+/// Short of rows, a question card keeps its title and its choices in its
+/// borders: the input's extra rows and the rest of the live area go first.
+#[test]
+fn a_short_screen_keeps_a_questions_title_and_choices() {
+    let mut app = test_app();
+    app.start_stream();
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        1,
+        "bash",
+        serde_json::json!({ "command": "cargo test" }),
+    ));
+    let layout = compute_chrome(&app, 4, 0);
+    let least = question::least_height(&app);
+    assert_eq!(least, 2 + 1 + 3, "borders, title, three choices");
+    let heights = layout.heights_within(3 + 1 + least);
+    let at = |section: Section| {
+        layout
+            .sections
+            .iter()
+            .position(|(s, _)| *s == section)
+            .map_or(0, |at| heights[at])
+    };
+    assert_eq!(at(Section::Question), least);
+    assert_eq!(at(Section::Input), 1);
+    assert_eq!(at(Section::Status), 1);
+    assert_eq!(at(Section::Working), 0);
+}
+
 /// The input's hint row sits under the input box while the input has the
 /// keyboard, and gives way to a sheet, the palette, the file picker or a
 /// question, which show their own keys.

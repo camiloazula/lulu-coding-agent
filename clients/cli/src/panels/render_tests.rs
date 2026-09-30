@@ -1234,3 +1234,5 @@ mod question_tests;
 mod transcript_tests;
 
 mod detail_tests;
+
+mod narrow_tests;

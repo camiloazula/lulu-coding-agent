@@ -46,13 +46,23 @@ enum Part {
 
 impl Part {
     /// The parts a short sheet gives up, in order, before its list goes
-    /// (the hint row never does).
+    /// (the hint row never does). The filter, which holds the cursor while
+    /// the list has the keyboard, goes last.
     const SHED: [Part; 5] = [
         Part::Gap,
         Part::Detail,
         Part::Tabs,
-        Part::Filter,
         Part::Title,
+        Part::Filter,
+    ];
+    /// The same while a destructive action asks: its question is on the
+    /// detail line, so the detail line goes last.
+    const SHED_ASKING: [Part; 5] = [
+        Part::Gap,
+        Part::Tabs,
+        Part::Title,
+        Part::Filter,
+        Part::Detail,
     ];
 }
 
@@ -106,7 +116,7 @@ impl Sheet {
             match part {
                 Part::Title => self.draw_line(frame, rect, title.clone()),
                 Part::Gap => {}
-                Part::Tabs => self.draw_line(frame, rect, self.tabs_line()),
+                Part::Tabs => self.draw_line(frame, rect, self.tabs_line(width)),
                 Part::Filter => self.draw_filter(frame, rect),
                 Part::List => self.draw_list(frame, rect),
                 Part::Detail => self.draw_line(frame, rect, self.detail_line()),
@@ -116,7 +126,8 @@ impl Sheet {
     }
 
     /// Each part's rows within `rows`: the list takes what the rest leave;
-    /// short of rows, the parts in [`Part::SHED`] go first, then the list.
+    /// short of rows, the parts in [`Part::SHED`] (or [`Part::SHED_ASKING`])
+    /// go first, then the list.
     fn layout(&self, rows: u16) -> Vec<(Part, u16)> {
         let mut parts = if self.untitled {
             Vec::new()
@@ -130,7 +141,12 @@ impl Sheet {
             parts.push((Part::Filter, 1));
         }
         parts.extend([(Part::List, 1), (Part::Detail, 1), (Part::Hints, 1)]);
-        for shed in Part::SHED {
+        let shed_order = if matches!(self.step, Step::Confirming { .. }) {
+            Part::SHED_ASKING
+        } else {
+            Part::SHED
+        };
+        for shed in shed_order {
             if parts.len() as u16 <= rows {
                 break;
             }
@@ -196,12 +212,21 @@ impl Sheet {
     }
 
     /// The tab names apart; the active one in accent, bold and underlined
-    /// (the one underline §4 allows).
-    fn tabs_line(&self) -> Line<'static> {
+    /// (the one underline §4 allows). Too narrow for every tab (§7), the row
+    /// shows the tabs around the active one, and `…` where others are left
+    /// out.
+    fn tabs_line(&self, width: usize) -> Line<'static> {
         let t = theme();
+        let (first, last) = self.shown_tabs(width);
         let mut spans = Vec::new();
-        for (at, tab) in self.tabs.iter().enumerate() {
-            if at > 0 {
+        if first > 0 {
+            spans.push(Span::styled(
+                format!("…{TAB_GAP}"),
+                Style::default().fg(t.hint),
+            ));
+        }
+        for (at, tab) in self.tabs.iter().enumerate().take(last + 1).skip(first) {
+            if at > first {
                 spans.push(Span::raw(TAB_GAP));
             }
             let style = if at == self.tab {
@@ -213,7 +238,48 @@ impl Sheet {
             };
             spans.push(Span::styled(tab.clone(), style));
         }
+        if last + 1 < self.tabs.len() {
+            spans.push(Span::styled(
+                format!("{TAB_GAP}…"),
+                Style::default().fg(t.hint),
+            ));
+        }
         Line::from(spans)
+    }
+
+    /// The first and last tab the tab row shows in `width` cells: every tab
+    /// when they fit, else the active one and as many of its neighbours as
+    /// fit beside the `…` marks, one to the right, then one to the left.
+    fn shown_tabs(&self, width: usize) -> (usize, usize) {
+        let count = self.tabs.len();
+        let active = self.tab.min(count.saturating_sub(1));
+        let gap = display_width(TAB_GAP);
+        let cells = |first: usize, last: usize| {
+            let names: usize = self.tabs[first..=last]
+                .iter()
+                .map(|tab| display_width(tab))
+                .sum();
+            let marks = usize::from(first > 0) + usize::from(last + 1 < count);
+            names + (last - first) * gap + marks * (1 + gap)
+        };
+        if count == 0 || cells(0, count - 1) <= width {
+            return (0, count.saturating_sub(1));
+        }
+        let (mut first, mut last) = (active, active);
+        loop {
+            let mut grew = false;
+            if last + 1 < count && cells(first, last + 1) <= width {
+                last += 1;
+                grew = true;
+            }
+            if first > 0 && cells(first - 1, last) <= width {
+                first -= 1;
+                grew = true;
+            }
+            if !grew {
+                return (first, last);
+            }
+        }
     }
 
     /// `filter  ` then the typed text, or the placeholder after the caret's

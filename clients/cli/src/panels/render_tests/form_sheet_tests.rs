@@ -405,7 +405,7 @@ fn models_arrive(app: &crate::app::App) {
 fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
     // Drawn: the frame reads the rows it draws.
     let mut app = loading_app();
-    let before = app.panel.height();
+    let before = app.panel.height(None);
     let loading = |screen: &[String]| {
         screen
             .iter()
@@ -423,7 +423,7 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
         );
     }
     assert_eq!(loading(&screen), 1, "Anthropic's list is still loading");
-    assert!(app.panel.height() > before, "the sheet grew");
+    assert!(app.panel.height(None) > before, "the sheet grew");
 
     // Sized: the viewport the run loop sizes grows before any frame.
     let mut app = loading_app();
@@ -432,7 +432,7 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
     let loaded = live_area_height(&mut app, WIDTH);
     assert_eq!(
         loaded - loading,
-        app.panel.height() - before,
+        app.panel.height(None) - before,
         "grew by the rows"
     );
     assert!(loaded > loading);

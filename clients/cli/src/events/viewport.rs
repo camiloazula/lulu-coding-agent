@@ -94,8 +94,10 @@ const ROOM_ABOVE_LIVE_TEXT: u16 = 2;
 
 /// The inline viewport's height on `screen`: what the chrome wants, at most
 /// the screen, and while assistant text streams, short of the screen by
-/// [`ROOM_ABOVE_LIVE_TEXT`].
-fn viewport_height(app: &mut App, screen: ratatui::layout::Size) -> u16 {
+/// [`ROOM_ABOVE_LIVE_TEXT`]. The screen's rows are kept on the app first:
+/// an open sheet takes its share of them (§9.12), here and when drawn.
+pub(crate) fn viewport_height(app: &mut App, screen: ratatui::layout::Size) -> u16 {
+    app.screen_rows = Some(screen.height);
     let wanted = desired_chrome_height(app, screen.width);
     let room = if matches!(
         app.conversation.active_block,

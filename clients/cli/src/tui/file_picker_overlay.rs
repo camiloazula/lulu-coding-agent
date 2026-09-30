@@ -66,9 +66,16 @@ fn hits(entry: &FileEntry, query: &str, lead: usize) -> Vec<usize> {
         .unwrap_or_default()
 }
 
-/// The rows the picker asks for under the input; 0 while it is closed.
+/// The rows the picker asks for under the input, its share of the screen
+/// at most (§9.12); 0 while it is closed.
 pub(crate) fn file_picker_height(app: &App) -> u16 {
-    picker_sheet(app).map_or(0, |sheet| sheet.height())
+    picker_sheet(app).map_or(0, |sheet| sheet.height_on(app.screen_rows))
+}
+
+/// The rows the picker keeps before the rest of the live area gives up its
+/// own (§7): all of them on a short screen; 0 while it is closed.
+pub(crate) fn file_picker_least_height(app: &App) -> u16 {
+    picker_sheet(app).map_or(0, |sheet| sheet.least_height_on(app.screen_rows))
 }
 
 pub(crate) fn render_file_picker(

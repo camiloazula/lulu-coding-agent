@@ -95,9 +95,19 @@ impl ActivePanel {
     /// the input; 0 when none is open. The viewport sizer in
     /// `events::resize_viewport` adds this to the rest of the chrome, so an
     /// N-row sheet grows the inline viewport by N rows when opened and
-    /// shrinks it back when closed.
-    pub(crate) fn height(&self) -> u16 {
-        self.owner().map_or(0, |owner| owner.sheet().height())
+    /// shrinks it back when closed. On a screen of `screen_rows` the sheet
+    /// takes its share of it ([`super::sheet::Sheet::height_on`]).
+    pub(crate) fn height(&self, screen_rows: Option<u16>) -> u16 {
+        self.owner()
+            .map_or(0, |owner| owner.sheet().height_on(screen_rows))
+    }
+
+    /// The rows the open sheet keeps on a screen of `screen_rows` before the
+    /// rest of the live area gives up its own
+    /// ([`super::sheet::Sheet::least_height_on`]); 0 when none is open.
+    pub(crate) fn least_height(&self, screen_rows: Option<u16>) -> u16 {
+        self.owner()
+            .map_or(0, |owner| owner.sheet().least_height_on(screen_rows))
     }
 
     pub(crate) fn render(&self, frame: &mut Frame, area: Rect) {

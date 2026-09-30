@@ -17,7 +17,7 @@ const WIDTH: u16 = 100;
 /// The settings sheet's rows inside its box, drawn at the height it asks
 /// for, and the buffer.
 fn drawn(panel: &ActivePanel) -> (Buffer, Vec<String>) {
-    let area = Rect::new(0, 0, WIDTH, panel.height());
+    let area = Rect::new(0, 0, WIDTH, panel.height(None));
     let mut buffer = Buffer::empty(area);
     {
         let mut frame = Frame::for_test(&mut buffer);
@@ -155,7 +155,7 @@ fn a_narrow_title_row_drops_the_trail() {
         &mut global,
         &writer,
     );
-    let area = Rect::new(0, 0, 30, panel.height());
+    let area = Rect::new(0, 0, 30, panel.height(None));
     let mut buffer = Buffer::empty(area);
     {
         let mut frame = Frame::for_test(&mut buffer);

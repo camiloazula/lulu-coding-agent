@@ -66,12 +66,7 @@ pub(crate) fn tokens(n: u64) -> String {
 /// components behind `…/` (`…/slash/status.rs`). A last component too long
 /// for the budget keeps its tail behind `…`.
 pub(crate) fn path(path: &str, workspace: Option<&Path>, max_width: usize) -> String {
-    let relative = workspace
-        .and_then(|root| Path::new(path).strip_prefix(root).ok())
-        .map(|rest| rest.to_string_lossy().into_owned())
-        .filter(|rest| !rest.is_empty())
-        .unwrap_or_else(|| path.to_string());
-    let relative = relative.strip_prefix("./").unwrap_or(&relative).to_string();
+    let relative = relative(path, workspace);
     if crate::ui_text::display_width(&relative) <= max_width {
         return relative;
     }
@@ -92,6 +87,34 @@ pub(crate) fn path(path: &str, workspace: Option<&Path>, max_width: usize) -> St
         return crate::ui_text::truncate_start_to_width(&relative, max_width);
     }
     format!("…/{kept}")
+}
+
+/// A path as a row of a narrower tier shows it (§7: 60–99 columns and
+/// under): at most its folder and name behind `…/` (`…/slash/status.rs`),
+/// shorter still, as [`path`] shortens it, when `max_width` asks.
+pub(crate) fn short_path(path: &str, workspace: Option<&Path>, max_width: usize) -> String {
+    let relative = relative(path, workspace);
+    let parts: Vec<&str> = relative.split('/').collect();
+    let budget = match parts.as_slice() {
+        [.., folder, name] if parts.len() > 2 => max_width.min(
+            crate::ui_text::display_width("…/")
+                + crate::ui_text::display_width(folder)
+                + 1
+                + crate::ui_text::display_width(name),
+        ),
+        _ => max_width,
+    };
+    self::path(&relative, None, budget)
+}
+
+/// `path` relative to `workspace` when inside it, without a leading `./`.
+fn relative(path: &str, workspace: Option<&Path>) -> String {
+    let relative = workspace
+        .and_then(|root| Path::new(path).strip_prefix(root).ok())
+        .map(|rest| rest.to_string_lossy().into_owned())
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or_else(|| path.to_string());
+    relative.strip_prefix("./").unwrap_or(&relative).to_string()
 }
 
 /// A folder as a title row names it: under `home` it starts with `~`
