@@ -118,7 +118,7 @@ impl Screen {
         use Paint::{Bg, Bold, Fg};
         use Token::{
             Accent, AccentSoft, DiffAdd, DiffAddWord, DiffDel, DiffDelWord, Err, Hint,
-            Line as Rule, Muted, Ok, Raised, SignAdd, SignDel, Surface, Text, Warn,
+            Line as Rule, Muted, Ok, Raised, SignAdd, SignDel, Text, Warn,
         };
         match self {
             Screen::Welcome => &[
@@ -191,7 +191,6 @@ impl Screen {
                 ("Commands", Fg(Hint)),
                 ("›", Fg(Accent)),
                 ("/mode", Bg(Raised)),
-                ("Commands", Bg(Surface)),
                 ("esc", Bold(Text)),
             ],
             Screen::Model => &[
@@ -211,7 +210,6 @@ impl Screen {
                 ("›", Fg(Accent)),
                 ("Web search", Bg(Raised)),
                 ("filter", Fg(Hint)),
-                ("Settings", Bg(Surface)),
             ],
             Screen::Form => &[
                 ("MCP server github", Bold(Text)),

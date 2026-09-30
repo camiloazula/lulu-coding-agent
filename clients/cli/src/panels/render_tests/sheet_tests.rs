@@ -148,7 +148,15 @@ fn every_row_kind_draws_its_one_rendering() {
     let fg = |text: &str| style_of(&buffer, text).fg;
     let value = |label: &str, value: &str| value_style(&buffer, label, value);
     assert_eq!(style_at(&buffer, 0, 0).fg, Some(theme.line), "the border");
-    assert_eq!(style_at(&buffer, 5, 2).bg, Some(theme.surface), "the sheet");
+    // No fill: every cell but the focused row keeps the terminal's own
+    // background, border and padding included, so nothing shows as a square
+    // past the rounded corners or as a band inside the line.
+    let (focused, _) = find(&buffer, "Stdio");
+    for y in (0..buffer.area.height).filter(|y| *y != focused) {
+        for x in 0..buffer.area.width {
+            assert_eq!(style_at(&buffer, x, y).bg, Some(Color::Reset), "({x}, {y})");
+        }
+    }
     assert_eq!(fg("Server"), Some(theme.text));
     assert!(style_of(&buffer, "Server")
         .add_modifier
@@ -181,7 +189,7 @@ fn every_row_kind_draws_its_one_rendering() {
         assert_eq!(style_at(&buffer, x, y).bg, Some(theme.raised), "x {x}");
     }
     let (y, _) = find(&buffer, "Http");
-    assert_eq!(style_at(&buffer, 10, y).bg, Some(theme.surface));
+    assert_eq!(style_at(&buffer, 10, y).bg, Some(Color::Reset));
     assert!(!style_of(&buffer, "Http")
         .add_modifier
         .contains(Modifier::BOLD));
