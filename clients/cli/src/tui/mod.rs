@@ -22,9 +22,9 @@ pub(crate) mod question;
 pub(crate) mod status;
 
 use active::{active_lines, render_active};
-use file_picker_overlay::{file_picker_height, render_file_picker};
+use file_picker_overlay::{file_picker_height, file_picker_least_height, render_file_picker};
 use input::build_input_lines;
-use palette::{palette_height, render_palette};
+use palette::{palette_height, palette_least_height, render_palette};
 use status::render_status_bar;
 
 /// Max rows the multi-line input may grow to. Dynamic viewport (via our
@@ -111,15 +111,15 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    /// The sections that give up rows, in order, once the live block has
-    /// given up all of its own and the chrome is still taller than the
-    /// screen. The input and the status line never do.
-    const SHRINKS: [Section; 4] = [
-        Section::Panel,
-        Section::Palette,
-        Section::FilePicker,
-        Section::Hints,
+    /// The blank rows between blocks.
+    const BLANKS: [Section; 4] = [
+        Section::ActiveSep,
+        Section::WorkingSep,
+        Section::WorkingTailSep,
+        Section::InputMargin,
     ];
+    /// The lists under the input: a sheet, the palette, the file picker.
+    const LISTS: [Section; 3] = [Section::Panel, Section::Palette, Section::FilePicker];
 }
 
 /// Computed chrome layout for one frame. `events::resize_viewport` calls this
@@ -132,6 +132,10 @@ pub(crate) struct ChromeLayout {
     /// [`Section::Active`] carries the current live block's rendered row count;
     /// it is absent when that block intentionally renders no live rows.
     sections: Vec<(Section, u16)>,
+    /// The rows an open list keeps before the live area's other parts give
+    /// up theirs, and the rows the question card keeps however short the
+    /// screen: `(section, rows)`, for the lists and the question only.
+    least: Vec<(Section, u16)>,
     /// Desired viewport height = the sum of every section's recorded height.
     pub total: u16,
 }
@@ -147,11 +151,45 @@ impl ChromeLayout {
             .map_or(0, |(_, h)| *h)
     }
 
+    /// The rows `section` keeps (its [`least`](Self::least) entry); 0 for a
+    /// section without one.
+    fn least_of(&self, section: Section) -> u16 {
+        self.least
+            .iter()
+            .find(|(s, _)| *s == section)
+            .map_or(0, |(_, rows)| *rows)
+    }
+
+    /// The sections that give up rows once the live block has given up all
+    /// of its own, in order, each with the rows it keeps (§7). An open
+    /// sheet, palette or file picker gives up rows first, down to what it
+    /// needs to be used (its filter, a row of its list, its keys); then the
+    /// hint row, the blank rows, the queued messages and the live line, and
+    /// the input's rows down to one (it scrolls to its caret), so on a short
+    /// terminal the list takes the whole live area; then the list the rest.
+    /// Last, the question card keeps its title and choices; the input keeps
+    /// one row and the status line its row.
+    fn shrink_order(&self) -> Vec<(Section, u16)> {
+        let mut order: Vec<(Section, u16)> = Section::LISTS
+            .map(|list| (list, self.least_of(list)))
+            .to_vec();
+        order.push((Section::Hints, 0));
+        order.extend(Section::BLANKS.map(|blank| (blank, 0)));
+        order.extend([
+            (Section::Queue, 0),
+            (Section::Working, 0),
+            (Section::Input, 1),
+        ]);
+        order.extend(Section::LISTS.map(|list| (list, 0)));
+        order.push((Section::Question, self.least_of(Section::Question)));
+        order
+    }
+
     /// Each present section's height within `rows` of screen, in order. The
     /// live block takes what the rest leaves, so it gives up rows first;
-    /// when that is not enough, the open panel, palette and file picker,
-    /// then the hint row ([`Section::SHRINKS`]) give up theirs, so the input
-    /// and the status line stay on screen.
+    /// when that is not enough, the sections of
+    /// [`shrink_order`](Self::shrink_order) give up theirs, so the input and
+    /// the status line stay on screen.
     fn heights_within(&self, rows: u16) -> Vec<u16> {
         let rest: u16 = self
             .sections
@@ -171,9 +209,9 @@ impl ChromeLayout {
             })
             .collect();
         let mut over = rest.saturating_sub(rows);
-        for shrink in Section::SHRINKS {
+        for (shrink, keeps) in self.shrink_order() {
             if let Some(i) = self.sections.iter().position(|(s, _)| *s == shrink) {
-                let cut = over.min(heights[i]);
+                let cut = over.min(heights[i].saturating_sub(keeps));
                 heights[i] -= cut;
                 over -= cut;
             }
@@ -269,7 +307,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
         palette_h == 0
             && crate::events::keys::keymap(app).context() == crate::keymap::Context::Input,
     );
-    let panel_h = app.panel.height();
+    let panel_h = app.panel.height(app.screen_rows);
     // The status line is always the bottom row (§7): an open palette, panel
     // or file picker stacks above it, never in its place.
     let status_h: u16 = 1;
@@ -303,7 +341,17 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     ];
     let sections: Vec<(Section, u16)> = candidates.into_iter().filter(|(_, h)| *h > 0).collect();
     let total = sections.iter().map(|(_, h)| *h).sum();
-    ChromeLayout { sections, total }
+    let least = vec![
+        (Section::Panel, app.panel.least_height()),
+        (Section::Palette, palette_least_height(app)),
+        (Section::FilePicker, file_picker_least_height(app)),
+        (Section::Question, question::least_height(app)),
+    ];
+    ChromeLayout {
+        sections,
+        least,
+        total,
+    }
 }
 
 pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame) {
@@ -339,8 +387,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ordered `layout.sections` list, so a section can never be reserved a
     // row in the layout but missed when fetching its area (or vice-versa).
     // If the complete chrome is taller than the screen, `Active` gives up
-    // rows first, then the dropdowns, then the hint row
-    // (`ChromeLayout::heights_within`).
+    // rows first, then the rest in `ChromeLayout::shrink_order`.
     let constraints: Vec<Constraint> = layout
         .heights_within(area.height)
         .into_iter()

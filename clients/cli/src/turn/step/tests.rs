@@ -85,16 +85,36 @@ fn the_size_reads_the_results_data() {
 #[test]
 fn each_target_says_what_the_step_acted_on() {
     let args = serde_json::json!({ "command": "cargo test\n--nocapture" });
-    assert_eq!(target("bash", &args, 40), "cargo test");
+    assert_eq!(target("bash", &args, 40, WidthTier::Full), "cargo test");
     let args = serde_json::json!({ "query": "ratatui inline viewport" });
     assert_eq!(
-        target("web_search", &args, 40),
+        target("web_search", &args, 40, WidthTier::Full),
         "\"ratatui inline viewport\""
     );
     let args = serde_json::json!({ "depth": 2, "focus": "clients" });
-    assert_eq!(target("repo_map", &args, 40), "clients");
+    assert_eq!(target("repo_map", &args, 40, WidthTier::Full), "clients");
     let args = serde_json::json!({ "command": "a very long command that goes on" });
-    let cut = target("bash", &args, 12);
+    let cut = target("bash", &args, 12, WidthTier::Full);
     assert_eq!(crate::ui_text::display_width(&cut), 12);
     assert!(cut.ends_with('…'), "{cut}");
+}
+
+/// §7's tiers: a full-width row shows a path whole where it fits; a compact
+/// or minimal one shortens it from the left to its folder and name (the
+/// narrow mockup's `…/slash/status.rs`), and further when the room asks.
+#[test]
+fn a_narrower_tier_shortens_a_steps_path_to_its_folder_and_name() {
+    let args = serde_json::json!({ "path": "clients/cli/src/slash/status.rs" });
+    for (tier, shown) in [
+        (WidthTier::Full, "clients/cli/src/slash/status.rs"),
+        (WidthTier::Compact, "…/slash/status.rs"),
+        (WidthTier::Minimal, "…/slash/status.rs"),
+    ] {
+        assert_eq!(target("read", &args, 60, tier), shown, "{tier:?}");
+        assert_eq!(target("edit", &args, 60, tier), shown, "{tier:?}");
+    }
+    assert_eq!(target("read", &args, 12, WidthTier::Compact), "…/status.rs");
+    // Two components or fewer stay whole.
+    let args = serde_json::json!({ "path": "src/main.rs" });
+    assert_eq!(target("read", &args, 60, WidthTier::Minimal), "src/main.rs");
 }

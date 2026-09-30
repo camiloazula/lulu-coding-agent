@@ -208,6 +208,10 @@ pub(crate) struct App {
     pub(crate) settings_tab: crate::panels::SettingsTab,
     /// The welcome block printed at start-up, printed again by a reflow.
     pub(crate) welcome: crate::runtime::welcome::Welcome,
+    /// The terminal's rows, as the run loop last sized the live area on
+    /// them: a sheet takes at most its share of them (§9.12). `None` until
+    /// then, and in tests that draw no terminal: no share applies.
+    pub(crate) screen_rows: Option<u16>,
     pub(crate) app_start: Instant,
 }
 
@@ -375,6 +379,7 @@ impl App {
             detail: None,
             settings_tab: crate::panels::SettingsTab::default(),
             welcome: crate::runtime::welcome::Welcome::default(),
+            screen_rows: None,
             app_start: Instant::now(),
         }
     }

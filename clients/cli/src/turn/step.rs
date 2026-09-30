@@ -6,6 +6,7 @@ use agent::capabilities_core::ToolIdentity;
 use serde_json::Value;
 
 use crate::format;
+use crate::tui::WidthTier;
 use crate::turn::{ToolStatus, TurnBlock};
 
 /// The name of the user's own `!cmd` row (`events::submit`): a `Run` step
@@ -86,13 +87,13 @@ pub(crate) fn label(name: &str, args: &Value) -> String {
 }
 
 /// What the step acted on, cut to `width` cells: a path shortened from the
-/// left (§8), a quoted pattern, a command's first line, a URL.
-pub(crate) fn target(name: &str, args: &Value, width: usize) -> String {
+/// left (§8; below the full tier, to its folder and name at most, §7), a
+/// quoted pattern, a command's first line, a URL.
+pub(crate) fn target(name: &str, args: &Value, width: usize, tier: WidthTier) -> String {
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     let target = match Verb::of(name) {
         Some(Verb::Read | Verb::Edit | Verb::Create) => {
-            let workspace = std::env::current_dir().ok();
-            return format::path(text("path").unwrap_or(""), workspace.as_deref(), width);
+            return step_path(text("path").unwrap_or(""), width, tier);
         }
         Some(Verb::Search) => {
             let pattern = text("pattern").or_else(|| text("query")).unwrap_or("");
@@ -113,6 +114,17 @@ pub(crate) fn target(name: &str, args: &Value, width: usize) -> String {
         None => first_value(args),
     };
     crate::ui_text::truncate_to_width(&target, width)
+}
+
+/// A step's path in `width` cells, relative to the workspace: whole on a
+/// full-width row, at most its folder and name on a narrower one (§7).
+pub(crate) fn step_path(path: &str, width: usize, tier: WidthTier) -> String {
+    let workspace = std::env::current_dir().ok();
+    if tier == WidthTier::Full {
+        format::path(path, workspace.as_deref(), width)
+    } else {
+        format::short_path(path, workspace.as_deref(), width)
+    }
 }
 
 /// A value to name an unknown tool's target by: `value`, `path`, then the

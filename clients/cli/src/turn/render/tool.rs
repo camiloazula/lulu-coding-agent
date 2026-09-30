@@ -13,6 +13,7 @@ use super::RIGHT_MARGIN;
 use crate::format;
 use crate::glyph::Glyph;
 use crate::theme::theme;
+use crate::tui::WidthTier;
 use crate::turn::step;
 use crate::turn::{ToolStatus, TurnBlock};
 use crate::ui_text::display_width;
@@ -113,7 +114,7 @@ pub(super) fn render_tool_call_block(
         &step::label(name, args),
         |budget| {
             vec![Span::styled(
-                step::target(name, args, budget),
+                step::target(name, args, budget, WidthTier::of(width)),
                 Style::default().fg(theme().muted),
             )]
         },
@@ -192,13 +193,12 @@ fn render_diff_step(
             format::duration(ms)
         )));
     }
-    let workspace = std::env::current_dir().ok();
     let mut out = vec![step_line(
         Glyph::Done.span(),
         diff.verb.word(),
         |budget| {
             vec![Span::styled(
-                format::path(&diff.path, workspace.as_deref(), budget),
+                step::step_path(&diff.path, budget, WidthTier::of(width)),
                 Style::default().fg(theme().muted),
             )]
         },

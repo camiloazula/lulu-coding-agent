@@ -51,18 +51,69 @@ pub(crate) fn height(app: &App) -> u16 {
     u16::try_from(rows + 2).unwrap_or(u16::MAX)
 }
 
+/// The rows the question keeps on a short screen (§7): the card's borders,
+/// its title and its choices (an approval), or its question and keys (a
+/// confirmation). Zero with no question open.
+pub(crate) fn least_height(app: &App) -> u16 {
+    let rows = if let Some(prompt) = &app.turn.approval_prompt {
+        2 + 1 + prompt.choices().len()
+    } else if app.confirmation.is_some() {
+        2 + 1 + 1
+    } else {
+        0
+    };
+    u16::try_from(rows).unwrap_or(u16::MAX)
+}
+
+/// What a question drawn in fewer rows than it asks for keeps: short of
+/// rows, the blank rows go first, then an approval's keys row under the card
+/// (each choice still shows its letter), then its preview from the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Kept {
+    above: u16,
+    below: u16,
+    keys: u16,
+    preview: usize,
+}
+
+impl Kept {
+    fn within(app: &App, rows: u16) -> Self {
+        let mut short = height(app).saturating_sub(rows);
+        let mut keep = |wanted: u16| {
+            let cut = short.min(wanted);
+            short -= cut;
+            wanted - cut
+        };
+        let above = keep(1);
+        let below = keep(1);
+        let (keys, preview) = match &app.turn.approval_prompt {
+            Some(prompt) => {
+                let keys = keep(1);
+                let preview = u16::try_from(prompt.preview_rows()).unwrap_or(u16::MAX);
+                (keys, usize::from(keep(preview)))
+            }
+            None => (0, 0),
+        };
+        Self {
+            above,
+            below,
+            keys,
+            preview,
+        }
+    }
+}
+
 /// Draw the open question into `area` (its section).
 pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     let keymap = crate::events::keys::keymap(app);
-    let card_rows = area.height.saturating_sub(2);
-    let (card_rows, keys_below) = if app.turn.approval_prompt.is_some() {
-        (card_rows.saturating_sub(1), true)
-    } else {
-        (card_rows, false)
-    };
+    let kept = Kept::within(app, area.height);
+    let keys_below = kept.keys > 0;
+    let card_rows = area
+        .height
+        .saturating_sub(kept.above + kept.below + kept.keys);
     let card = Rect::new(
         area.x + MARGIN,
-        area.y + 1,
+        area.y + kept.above,
         area.width.saturating_sub(2 * MARGIN),
         card_rows,
     );
@@ -80,7 +131,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     );
     let width = inner.width as usize;
     let lines = match (&app.turn.approval_prompt, &app.confirmation) {
-        (Some(prompt), _) => approval_lines(app, prompt, &keymap, width),
+        (Some(prompt), _) => approval_lines(app, prompt, &keymap, width, kept.preview),
         (None, Some(confirmation)) => {
             confirmation_lines(confirmation, keymap.hint_line(width), width)
         }
@@ -105,12 +156,14 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     }
 }
 
-/// An approval's rows inside the card: the title, the preview, the choices.
+/// An approval's rows inside the card: the title, the first `preview` rows
+/// of the preview, the choices.
 fn approval_lines(
     app: &App,
     prompt: &ApprovalPrompt,
     keymap: &crate::keymap::Keymap,
     width: usize,
+    preview: usize,
 ) -> Vec<Line<'static>> {
     let t = theme();
     let reason = prompt.reason(app.permission_mode());
@@ -121,7 +174,7 @@ fn approval_lines(
             .unwrap_or_default(),
         width,
     )];
-    lines.extend(preview_lines(app, prompt, width));
+    lines.extend(preview_lines(app, prompt, width).into_iter().take(preview));
     let focused = prompt.focused();
     for choice in prompt.choices() {
         let letter = keymap
@@ -192,8 +245,10 @@ fn preview_lines(app: &App, prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'
                     Style::default().fg(t.hint),
                 )]));
             }
+            // The folder is shortened from the left, as every path is (§8).
+            let budget = width.saturating_sub(display_width(INDENT) + display_width("in "));
             rows.push(indented(vec![Span::styled(
-                format!("in {dir}"),
+                format!("in {}", crate::format::path(dir, None, budget)),
                 Style::default().fg(t.hint),
             )]));
             rows

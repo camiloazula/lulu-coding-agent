@@ -28,6 +28,15 @@ mod tests;
 /// The most list rows a sheet asks for; longer lists scroll.
 const MAX_LIST_ROWS: usize = 12;
 
+/// The share of the screen's rows a sheet takes at most, in percent
+/// (§9.12's layout rule; not a context-budget threshold).
+const SCREEN_SHARE_PERCENT: u32 = 60;
+
+/// The list rows a sheet keeps on a short screen: when its share of the
+/// screen cannot hold them beside its other parts, it takes the whole live
+/// area instead (§9.12).
+const SHORT_LIST_ROWS: usize = 5;
+
 /// Where a sheet's changes go, stated on its title row (§8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
@@ -723,12 +732,48 @@ impl Sheet {
         }
     }
 
-    /// The rows this sheet asks for below the input: its borders, title
-    /// and gap (unless [untitled](Self::untitled)), tabs and filter when
-    /// present, the list (at most [`MAX_LIST_ROWS`], at least one), the
-    /// detail line and the hint row.
+    /// All the rows this sheet asks for below the input, whatever the
+    /// screen: its list at most [`MAX_LIST_ROWS`] long.
     pub(crate) fn height(&self) -> u16 {
-        let list = Self::items(&self.rows).len().clamp(1, MAX_LIST_ROWS);
+        self.height_with_list(MAX_LIST_ROWS)
+    }
+
+    /// The rows this sheet asks for on a screen of `screen_rows` (§9.12): at
+    /// most [`SCREEN_SHARE_PERCENT`] of it. On a short screen, where that
+    /// share cannot hold every part of the sheet and [`SHORT_LIST_ROWS`] of
+    /// its list, it asks for all of its rows instead, and the live area gives
+    /// it what it has (`tui::ChromeLayout::heights_within`). `None`: no
+    /// screen is known, so no share applies.
+    pub(crate) fn height_on(&self, screen_rows: Option<u16>) -> u16 {
+        let whole = self.height();
+        let Some(screen) = screen_rows else {
+            return whole;
+        };
+        let share =
+            u16::try_from(u32::from(screen) * SCREEN_SHARE_PERCENT / 100).unwrap_or(u16::MAX);
+        if share < self.height_with_list(SHORT_LIST_ROWS) {
+            whole
+        } else {
+            whole.min(share)
+        }
+    }
+
+    /// The rows this sheet keeps however short the screen, before the live
+    /// area's other parts give up theirs (§7): its borders, the filter
+    /// (which holds the cursor), one row of its list, its question while it
+    /// asks, and the hint row.
+    pub(crate) fn least_height(&self) -> u16 {
+        let asking = matches!(self.step, Step::Confirming { .. });
+        let rows = 2 + usize::from(self.filter.is_some()) + 1 + usize::from(asking) + 1;
+        u16::try_from(rows).unwrap_or(u16::MAX)
+    }
+
+    /// The sheet's rows with its list at most `list_rows` long: its borders,
+    /// title and gap (unless [untitled](Self::untitled)), tabs and filter
+    /// when present, the list (at least one row), the detail line and the
+    /// hint row.
+    fn height_with_list(&self, list_rows: usize) -> u16 {
+        let list = Self::items(&self.rows).len().clamp(1, list_rows);
         let title = if self.untitled { 0 } else { 2 };
         let optional = usize::from(!self.tabs.is_empty()) + usize::from(self.filter.is_some());
         u16::try_from(2 + title + optional + list + 2).unwrap_or(u16::MAX)

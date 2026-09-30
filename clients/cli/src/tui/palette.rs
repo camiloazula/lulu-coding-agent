@@ -26,9 +26,16 @@ fn commands_sheet(app: &App) -> Option<Sheet> {
     Some(sheet)
 }
 
-/// The rows the palette asks for under the input; 0 while it is closed.
+/// The rows the palette asks for under the input, its share of the screen
+/// at most (§9.12); 0 while it is closed.
 pub(crate) fn palette_height(app: &App) -> u16 {
-    commands_sheet(app).map_or(0, |sheet| sheet.height())
+    commands_sheet(app).map_or(0, |sheet| sheet.height_on(app.screen_rows))
+}
+
+/// The rows the palette keeps however short the screen (§7); 0 while it is
+/// closed.
+pub(crate) fn palette_least_height(app: &App) -> u16 {
+    commands_sheet(app).map_or(0, |sheet| sheet.least_height())
 }
 
 pub(crate) fn render_palette(app: &App, frame: &mut crate::runtime::terminal::Frame, area: Rect) {

@@ -445,6 +445,42 @@ fn a_sheet_asks_for_its_rows() {
     );
 }
 
+/// On a screen, a sheet takes at most 60% of its rows (§9.12); on a short
+/// one, where 60% cannot hold its parts and five rows of its list, it asks
+/// for all of its rows (the live area gives it what it has). A sheet that
+/// fits its share, and a sheet on no known screen, ask for all of theirs.
+#[test]
+fn a_sheet_takes_its_share_of_the_screen_or_all_of_a_short_one() {
+    let many = (0..40)
+        .map(|at| Row::choice(&at.to_string(), &at.to_string(), false))
+        .collect();
+    let sheet = Sheet::new("T", Scope::Session, many);
+    let whole = 2 + 2 + 1 + 12 + 2;
+    assert_eq!(sheet.height(), whole);
+    assert_eq!(sheet.height_on(None), whole);
+    assert_eq!(sheet.height_on(Some(50)), whole, "60% is 30 rows");
+    assert_eq!(sheet.height_on(Some(24)), 14, "60% of 24");
+    assert_eq!(sheet.height_on(Some(20)), 12, "holds five list rows");
+    assert_eq!(sheet.height_on(Some(19)), whole, "short: 60% is 11");
+    assert_eq!(sheet.height_on(Some(16)), whole, "short");
+    let few = every_kind().without_filter();
+    assert_eq!(few.height_on(Some(16)), few.height(), "fits its share");
+}
+
+/// However short the screen, a sheet keeps its borders, its filter (the
+/// cursor's row), a row of its list and its keys, and its question while
+/// it asks.
+#[test]
+fn a_sheet_keeps_what_it_needs_to_be_used() {
+    let mut sheet = every_kind();
+    assert_eq!(sheet.least_height(), 2 + 1 + 1 + 1);
+    assert_eq!(every_kind().without_filter().least_height(), 2 + 1 + 1);
+    sheet.set_focus("delete");
+    press(&mut sheet, KeyCode::Enter);
+    assert!(matches!(sheet.step, Step::Confirming { .. }));
+    assert_eq!(sheet.least_height(), 2 + 1 + 1 + 1 + 1);
+}
+
 /// In every step and at every focus, each key the keymap shows does
 /// something, and a key it neither binds nor types does nothing.
 #[test]
