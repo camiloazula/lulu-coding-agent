@@ -131,7 +131,7 @@ commands below open their tab. Old names (`/permissions`, `/thinking`,
 | `/settings`, `/model`, `/mode`, `/effort`, `/profile` | Configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
-| `/ddg`, `/exa`, `/tavily` | Configure the web-search backends. |
+| `/websearch` | Choose the web search provider (DuckDuckGo, Exa or Tavily) and set its API key; `/capabilities` turns web search on or off. |
 | `/resume`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking) or leave. |
 
 A line starting with `!` runs as your own shell command, without the

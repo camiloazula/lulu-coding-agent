@@ -48,13 +48,72 @@ fn dispatcher_aliases_are_known() {
     assert!(is_builtin_verb("quit"));
     assert!(is_builtin_verb("/quit"));
     assert!(is_builtin_verb("/exit"));
-    assert!(is_builtin_verb("tavily"));
-    assert!(is_builtin_verb("/tavily"));
-    assert!(!is_builtin_verb("tabily"));
-    assert!(is_builtin_verb("duckduckgo"));
-    assert!(is_builtin_verb("/duckduckgo"));
+    assert!(is_builtin_verb("websearch"));
+    assert!(is_builtin_verb("/websearch"));
+    assert!(!is_builtin_verb("websarch"));
     assert!(is_builtin_verb("/status"));
     assert!(!is_builtin_verb("/doctor"));
+}
+
+/// A command is a place or an action, never a provider (§10): no name or
+/// alias in the TUI's catalog or ACP's names one member of a slot with
+/// alternatives, by its id (`web-search-exa`), its id after the slot
+/// (`exa`, `ddg`) or its label (`DuckDuckGo`). The members come from the
+/// registry, so a provider added later is checked with no change here.
+#[test]
+fn no_command_names_one_provider_of_a_slot() {
+    use agent::capabilities_core::{capability_statuses, CapabilityKind};
+    let cfg = agent::Config::default();
+    let registry = crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
+    );
+    let mut slots = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    let statuses = capability_statuses(&cfg, &registry);
+    for status in &statuses {
+        if let CapabilityKind::Slot(slot) = status.capability().kind() {
+            slots
+                .entry(slot)
+                .or_default()
+                .push(status.capability().name());
+        }
+    }
+    let mut members = Vec::new();
+    for (slot, names) in slots.iter().filter(|(_, names)| names.len() > 1) {
+        let (listed, _) = panels::capabilities::slot_members(&cfg, &registry, slot);
+        for name in names {
+            members.push((*name).to_string());
+            members.push(name.trim_start_matches(slot).trim_matches('-').to_string());
+        }
+        members.extend(
+            listed
+                .iter()
+                .map(|member| member.name.to_lowercase().replace(' ', "")),
+        );
+    }
+    // The check has teeth: the web search providers are among them.
+    for provider in ["ddg", "duckduckgo", "exa", "tavily"] {
+        assert!(
+            members.iter().any(|member| member == provider),
+            "{members:?}"
+        );
+    }
+    let names = COMMANDS
+        .iter()
+        .flat_map(|command| std::iter::once(command.name).chain(command.aliases.iter().copied()))
+        .map(str::to_string)
+        .chain(acp::local_command_names());
+    for name in names {
+        for member in &members {
+            assert!(
+                !name.to_lowercase().contains(member.as_str()),
+                "/{name} names the provider {member}: a slot has one command"
+            );
+        }
+    }
+    assert!(is_builtin_verb("websearch"));
+    assert!(acp::local_command_names().contains(&"websearch".to_string()));
 }
 
 #[test]
@@ -934,8 +993,11 @@ async fn retry_starts_a_turn_over_the_last_question() {
     assert!(!app.turn.is_streaming);
 }
 
+/// `/websearch` opens Settings › Integrations on the provider web search
+/// uses (§10); `ctrl+e` there opens that provider's settings on the first,
+/// and `esc` comes back to the section. The old provider commands are gone.
 #[tokio::test]
-async fn web_search_provider_slash_dispatch_opens_settings_panel() {
+async fn websearch_opens_the_web_search_section_on_the_provider_chosen() {
     let mut app = App::new(
         Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
         Arc::new(agent::Config::default()),
@@ -951,42 +1013,53 @@ async fn web_search_provider_slash_dispatch_opens_settings_panel() {
         capability_mcp::register(),
         capability_browser::register(),
     ));
-
-    // Each opens Settings › Integrations on its backend's row (§10); `enter`
-    // opens the web-search sub-screen on the backend's first setting.
-    for (command, row, setting) in [
-        ("/ddg", "web-search-ddg", "set:web-search-ddg/max_results"),
-        (
-            "/duckduckgo",
-            "web-search-ddg",
-            "set:web-search-ddg/max_results",
-        ),
-        ("/exa", "web-search-exa", "set:web-search-exa/api_key"),
-        (
-            "/tavily",
-            "web-search-tavily",
-            "set:web-search-tavily/api_key",
-        ),
-    ] {
-        handle_slash(&mut app, &op_tx, &pending_tx, command).await;
-        assert_eq!(
-            app.panel.settings_tab(),
-            Some(panels::SettingsTab::Integrations),
-            "{command}"
-        );
-        let focused = |app: &App| {
-            app.panel
-                .sheet()
-                .and_then(|sheet| sheet.focused().map(|row| row.id.clone()))
-        };
-        assert_eq!(focused(&app).as_deref(), Some(row), "{command}");
+    let focused = |app: &App| {
+        app.panel
+            .sheet()
+            .and_then(|sheet| sheet.focused().map(|row| row.id.clone()))
+    };
+    let press = |app: &mut App, key: crossterm::event::KeyEvent| {
         let _ = app.panel.handle_key(
-            crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter),
+            key,
             &mut app.settings.config,
             &mut app.settings.global_config,
             &app.settings.config_writer,
         );
-        assert_eq!(focused(&app).as_deref(), Some(setting), "{command}");
+    };
+
+    for (pick, row, setting) in [
+        (None, "web-search-ddg", "set:web-search-ddg/max_results"),
+        (
+            Some("web-search-tavily"),
+            "web-search-tavily",
+            "set:web-search-tavily/api_key",
+        ),
+    ] {
+        if let Some(pick) = pick {
+            Arc::make_mut(&mut app.settings.config).set_capability_slot("web-search", pick);
+        }
+        handle_slash(&mut app, &op_tx, &pending_tx, "/websearch").await;
+        assert_eq!(
+            app.panel.settings_tab(),
+            Some(panels::SettingsTab::Integrations)
+        );
+        assert_eq!(focused(&app).as_deref(), Some(row));
+        press(
+            &mut app,
+            crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char('e'),
+                crossterm::event::KeyModifiers::CONTROL,
+            ),
+        );
+        assert_eq!(focused(&app).as_deref(), Some(setting));
+        press(
+            &mut app,
+            crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
+        );
+        assert_eq!(focused(&app).as_deref(), Some(row), "back to the section");
+    }
+    for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily"] {
+        assert!(!is_builtin_verb(provider), "{provider}");
     }
 }
 

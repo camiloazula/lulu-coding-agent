@@ -15,8 +15,6 @@ const ACP_LOCAL_COMMANDS: &[LocalCommand] = &[
     LocalCommand::new("browser", "Show browser capability settings"),
     LocalCommand::new("capabilities", "Show loaded capability state"),
     LocalCommand::new("copy", "Explain editor-side copy behavior"),
-    LocalCommand::new("ddg", "Show DuckDuckGo web-search settings").aliases(&["duckduckgo"]),
-    LocalCommand::new("exa", "Show Exa web-search settings"),
     LocalCommand::new("exit", "Explain how to close the ACP session").aliases(&["quit"]),
     LocalCommand::new("logger", "Show file logger settings"),
     LocalCommand::new("mcp", "Show MCP configuration guidance"),
@@ -27,9 +25,12 @@ const ACP_LOCAL_COMMANDS: &[LocalCommand] = &[
     LocalCommand::new("retry", "Run the last question again from scratch"),
     LocalCommand::new("session", "List, load, or delete saved sessions")
         .input("list | load <id> | delete <id>"),
-    LocalCommand::new("tavily", "Show Tavily web-search settings"),
     LocalCommand::new("telemetry", "Show telemetry settings"),
     LocalCommand::new("thinking", "Show or set reasoning effort").input("reasoning level"),
+    LocalCommand::new(
+        "websearch",
+        "Show web search: on or off, the provider in use, each provider's settings",
+    ),
 ];
 
 struct LocalCommand {
@@ -388,7 +389,7 @@ impl CommandHelpSection {
                 Self::Configure
             }
             "browser" | "capabilities" | "mcp" | "skills" => Self::Capabilities,
-            "ddg" | "exa" | "tavily" => Self::Web,
+            "websearch" => Self::Web,
             "exit" | "session" => Self::Sessions,
             _ => Self::Skills,
         }

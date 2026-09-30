@@ -19,10 +19,10 @@
 │    Tool search        On-demand tool loading.                                                                    on  │
 │    Vision             Image analysis.                                                                        locked  │
 │    Web fetch          URL fetch.                                                                                 on  │
-│  › Web search         3 backends                                                                       DuckDuckGo ▸  │
+│  › Web search         One of 3 providers, chosen in Integrations                                                 on  │
 │    Workspace context  Workspace context injection.                                                               on  │
-│ One web-search backend is used at a time; changes apply from the next turn.                                          │
-│ ↑↓ move  ·  ←→ section  ·  enter open  ·  esc close                                                                  │
+│ Changes apply from the next turn.                                                                                    │
+│ ↑↓ move  ·  ←→ section  ·  space turn on or off  ·  esc close                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
 

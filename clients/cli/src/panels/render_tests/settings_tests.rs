@@ -40,9 +40,9 @@ fn registry() -> Arc<agent::Registry> {
 
 /// The settings mockup: `Settings` and the tab's scope on the title row with
 /// `esc close`, a blank row, the seven tabs with Capabilities underlined in
-/// `accent`, the filter, the capabilities (the web-search slot a link
-/// showing its backend), the detail line and the keys, `←→ section` among
-/// them. Dark and light alike.
+/// `accent`, the filter, the capabilities (web search one toggle), the
+/// detail line and the keys, `←→ section` among them. Dark and light
+/// alike.
 #[test]
 fn the_settings_mockup_is_the_capabilities_tab() {
     for mode in [Mode::Dark, Mode::Light] {
@@ -80,10 +80,10 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 .find(|row| row.contains("Web search"))
                 .expect("the web-search slot");
             assert!(web.starts_with("  › Web search"), "{rows:#?}");
-            assert!(web.ends_with("DuckDuckGo ▸"), "{rows:#?}");
+            assert!(web.ends_with(" on"), "{rows:#?}");
             assert_eq!(
                 rows[rows.len() - 2],
-                " ↑↓ move  ·  ←→ section  ·  enter open  ·  esc close"
+                " ↑↓ move  ·  ←→ section  ·  space turn on or off  ·  esc close"
             );
             // The sheet on the terminal's own background.
             assert_eq!(style_at(&buffer, 2, 2).bg, Some(Color::Reset));
@@ -129,6 +129,102 @@ fn the_form_mockup_states_its_trail() {
             let tab = style_at(&buffer, 2 + rows[3].find("Integrations").unwrap() as u16, 3);
             assert!(tab.add_modifier.contains(Modifier::UNDERLINED));
             assert!(rows.iter().any(|row| row.contains("GITHUB_TOKEN=••••••••")));
+        });
+    }
+}
+
+/// `/websearch`: Settings › Integrations with the web search section
+/// focused on the provider in use. One choose-one row per provider, `●`
+/// before the chosen one and `○` before the others in the mark column the
+/// links line up with; the key's state on the right in `hint`; the hint
+/// row offers `enter use` and `ctrl+e edit provider`. Dark and light alike.
+#[test]
+fn the_web_search_section_lists_each_provider_with_its_key() {
+    for mode in [Mode::Dark, Mode::Light] {
+        let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
+        with_theme(theme, || {
+            let mut cfg = Config::default();
+            cfg.set_capability_config_str("web-search-exa", "api_key", "exa-key");
+            let panel = integrations(&cfg, crate::panels::integrations::WEB_SEARCH);
+            let (buffer, rows) = drawn(&panel);
+            assert!(
+                rows[1].starts_with(" Settings   saved to ~/.lulu/config.yaml"),
+                "{rows:#?}"
+            );
+            let at = |text: &str| {
+                rows.iter()
+                    .position(|row| row.contains(text))
+                    .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
+            };
+            assert_eq!(rows[at("Web search")].trim(), "Web search", "a heading");
+            let ddg = &rows[at("DuckDuckGo")];
+            assert!(ddg.starts_with("  › ● DuckDuckGo"), "{rows:#?}");
+            assert!(ddg.ends_with("no key needed"), "{rows:#?}");
+            let exa = &rows[at("○ Exa")];
+            assert!(exa.starts_with("    ○ Exa"), "{rows:#?}");
+            assert!(exa.ends_with("••••••••  set"), "{rows:#?}");
+            assert!(rows[at("○ Tavily")].ends_with("not set"), "{rows:#?}");
+            // The links' labels line up with the providers' after the mark.
+            let column = |text: &str| {
+                let row = &rows[at(text)];
+                row[..row.find(text).unwrap()].chars().count()
+            };
+            assert_eq!(column("MCP servers"), column("DuckDuckGo"), "{rows:#?}");
+            assert_eq!(column("Browser"), column("Exa"), "{rows:#?}");
+            let hints = &rows[rows.len() - 2];
+            assert!(hints.contains("enter use"), "{hints}");
+            assert!(hints.contains("ctrl+e edit provider"), "{hints}");
+            assert!(hints.ends_with("esc close"), "{hints}");
+            // The key's state in `hint`, the chosen mark and label in their
+            // tokens.
+            let y = u16::try_from(at("○ Tavily")).unwrap();
+            let x = 2 + u16::try_from(column("not set")).unwrap();
+            assert_eq!(style_at(&buffer, x, y).fg, Some(theme.hint), "{mode:?}");
+            let y = u16::try_from(at("DuckDuckGo")).unwrap();
+            let x = 2 + u16::try_from(column("DuckDuckGo")).unwrap();
+            assert_eq!(style_at(&buffer, x, y).fg, Some(theme.text), "{mode:?}");
+            assert_eq!(style_at(&buffer, x, y).bg, Some(theme.raised), "{mode:?}");
+        });
+    }
+}
+
+/// `ctrl+e` on a provider: its settings as a sub-screen, the trail
+/// `Settings › Integrations › Exa`, the key first, `esc back`. Dark and
+/// light alike.
+#[test]
+fn ctrl_e_opens_a_providers_settings_under_its_trail() {
+    for mode in [Mode::Dark, Mode::Light] {
+        let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
+        with_theme(theme, || {
+            let cfg = Arc::new(Config::default());
+            let mut app =
+                crate::app::App::new(None, Arc::clone(&cfg), Arc::clone(&cfg), None, Vec::new());
+            app.panel = integrations(&cfg, "web-search-exa");
+            let ctrl_e = KeyEvent::new(KeyCode::Char('e'), crossterm::event::KeyModifiers::CONTROL);
+            crate::events::keys::handle_key(&mut app, ctrl_e);
+            let (buffer, rows) = drawn(&app.panel);
+            assert!(
+                rows[1].starts_with(
+                    " Settings  ›  Integrations  ›  Exa   saved to ~/.lulu/config.yaml"
+                ),
+                "{rows:#?}"
+            );
+            assert!(rows[1].ends_with("esc back"), "{rows:#?}");
+            let key = rows
+                .iter()
+                .find(|row| row.contains("API key"))
+                .unwrap_or_else(|| panic!("{rows:#?}"));
+            assert!(key.starts_with("  › API key"), "{rows:#?}");
+            assert!(key.ends_with("not set"), "{rows:#?}");
+            assert!(rows
+                .iter()
+                .any(|row| row.contains("Max results per search")));
+            assert!(
+                !rows.iter().any(|row| row.contains("DuckDuckGo")),
+                "{rows:#?}"
+            );
+            let arrow = 2 + rows[1].find('›').unwrap() as u16;
+            assert_eq!(style_at(&buffer, arrow, 1).fg, Some(theme.hint), "{mode:?}");
         });
     }
 }

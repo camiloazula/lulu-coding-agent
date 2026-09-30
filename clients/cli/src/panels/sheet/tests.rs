@@ -373,6 +373,33 @@ fn ctrl_e_edits_the_details_from_any_row() {
     );
 }
 
+/// A row that edits its details (a web search provider) offers `ctrl+e`
+/// while it has the focus, and no other row does; a choice's aside is its
+/// value's words after `in use`.
+#[test]
+fn ctrl_e_edits_a_rows_details_only_on_that_row() {
+    let rows = vec![
+        Row::choice("exa", "Exa", true)
+            .aside("not set")
+            .editing_details(),
+        Row::choice("plain", "Plain", false),
+    ];
+    let mut sheet = Sheet::new("Providers", Scope::Saved, rows);
+    assert_eq!(
+        sheet
+            .keymap()
+            .binding(Action::EditProvider)
+            .map(Binding::label),
+        Some("ctrl+e".to_string())
+    );
+    assert_eq!(ctrl(&mut sheet, 'e'), SheetEvent::Details);
+    assert_eq!(sheet.rows()[0].value_words(), "in use · not set");
+    sheet.set_focus("plain");
+    assert_eq!(sheet.keymap().binding(Action::EditProvider), None);
+    assert_eq!(ctrl(&mut sheet, 'e'), SheetEvent::None);
+    assert_eq!(sheet.rows()[1].value_words(), "");
+}
+
 #[test]
 fn new_rows_keep_the_focus_on_its_row() {
     let mut sheet = every_kind();

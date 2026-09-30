@@ -83,7 +83,7 @@ pub(super) fn integrations(cfg: &Config, id: &str) -> ActivePanel {
         cfg,
         cfg,
     );
-    page.sheet_mut().set_focus(id);
+    page.focus(id, cfg);
     ActivePanel::settings(page)
 }
 

@@ -16,7 +16,6 @@ pub(super) struct CapabilityNode {
     pub(super) selected: bool,
     pub(super) enabled: bool,
     pub(super) locked: bool,
-    pub(super) multi_slot: bool,
     /// What the capability lets you set (`Capability::settings`).
     pub(super) settings: &'static [CapabilitySetting],
     /// Each setting's stored value, `None` when unset. A secret is never
@@ -67,7 +66,7 @@ pub(super) fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
             .filter_map(|cap| {
                 status_by_name
                     .get(cap.name())
-                    .map(|status| build_node(cfg, cap.as_ref(), multi_kind, status))
+                    .map(|status| build_node(cfg, cap.as_ref(), status))
             })
             .collect();
         if multi_kind {
@@ -126,12 +125,7 @@ fn group_sort_label(group: &CapabilityGroup<'_>) -> String {
     }
 }
 
-fn build_node(
-    cfg: &Config,
-    cap: &dyn Capability,
-    multi_kind: bool,
-    status: &CapabilityStatus,
-) -> CapabilityNode {
+fn build_node(cfg: &Config, cap: &dyn Capability, status: &CapabilityStatus) -> CapabilityNode {
     let slot = match cap.kind() {
         CapabilityKind::Slot(slot) => Some(slot),
         CapabilityKind::Mandatory | CapabilityKind::Open => None,
@@ -144,7 +138,6 @@ fn build_node(
         selected: status.selected(),
         enabled: status.enabled(),
         locked: cap.locked(),
-        multi_slot: multi_kind && slot.is_some(),
         settings: cap.settings(),
         values: cap
             .settings()

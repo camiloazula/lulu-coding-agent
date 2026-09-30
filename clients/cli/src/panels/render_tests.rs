@@ -127,75 +127,41 @@ fn the_capabilities_panel_says_when_the_registry_is_empty() {
     );
 }
 
-/// The real registry: the web-search backends are one link showing the one
-/// in use, and on its sub-screen choose-one rows (`●`/`○`) share the mark
-/// column with the slot's switch, so labels and descriptions line up.
+/// The real registry: web search is one toggle on the Capabilities tab,
+/// lined up with the other capabilities; no provider has a row there (they
+/// are Integrations' rows, `settings_tests.rs`).
 #[test]
-fn the_capabilities_panel_lines_up_options_and_toggles() {
-    use crossterm::event::{KeyCode, KeyEvent};
+fn the_capabilities_panel_shows_web_search_as_one_toggle() {
     let cfg = Config::default();
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
         capability_browser::register(),
     );
-    let mut panel = CapabilitiesSheet::new(&cfg, std::sync::Arc::new(registry));
+    let panel = CapabilitiesSheet::new(&cfg, std::sync::Arc::new(registry));
     let rows = draw_sized(110, 40, |frame, area| panel.sheet().render(frame, area));
     let column = |rows: &[String], text: &str| {
         rows.iter()
             .find_map(|row| row.find(text).map(|at| row[..at].chars().count()))
             .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
     };
-    let link = rows
+    let web = rows
         .iter()
         .find(|row| row.contains("Web search"))
         .unwrap_or_else(|| panic!("{rows:#?}"));
-    assert!(link.ends_with("DuckDuckGo ▸  │"), "{link}");
+    assert!(web.ends_with(" on  │"), "{web}");
+    assert!(
+        web.contains("One of 3 providers, chosen in Integrations"),
+        "{web}"
+    );
     assert_eq!(
         column(&rows, "Web search"),
         column(&rows, "Browser"),
         "{rows:#?}"
     );
-    assert!(!rows.iter().any(|row| row.contains("Tavily")), "{rows:#?}");
-
-    panel.sheet_mut().set_focus("slot:Web search");
-    let cfg = std::sync::Arc::new(cfg);
-    let mut global = std::sync::Arc::clone(&cfg);
-    let writer = crate::config_writer::ConfigWriter::test_sink();
-    SheetOwner::handle_key(
-        &mut panel,
-        KeyEvent::from(KeyCode::Enter),
-        &mut std::sync::Arc::clone(&cfg),
-        &mut global,
-        &writer,
-    );
-    let rows = draw_sized(110, 40, |frame, area| panel.sheet().render(frame, area));
-    let row = |text: &str| {
-        rows.iter()
-            .map(|row| inside(row))
-            .find(|row| row.contains(text))
-            .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
-    };
-    let title = row("saved to");
-    assert!(
-        title.starts_with(" Web search   saved to ~/.lulu/config.yaml"),
-        "{rows:#?}"
-    );
-    assert!(title.ends_with("esc back "), "{rows:#?}");
-    // The backend in use is chosen, and focused on opening.
-    assert!(
-        row("● DuckDuckGo").starts_with("  › ● DuckDuckGo"),
-        "{rows:#?}"
-    );
-    assert!(row("○ Exa").starts_with("    ○ Exa"), "{rows:#?}");
-    assert_eq!(column(&rows, "●"), column(&rows, "○"), "{rows:#?}");
-    assert_eq!(
-        column(&rows, "DuckDuckGo web search."),
-        column(&rows, "Exa web search."),
-        "{rows:#?}"
-    );
-    assert_eq!(row("Tavily settings").trim(), "Tavily settings");
-    assert!(row("API key").ends_with("not set  "), "{rows:#?}");
+    for provider in ["DuckDuckGo", "Exa", "Tavily", "●", "○"] {
+        assert!(!rows.iter().any(|row| row.contains(provider)), "{rows:#?}");
+    }
 }
 
 #[test]
@@ -340,7 +306,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }),
         // The list sheets, and a sub-screen editing a secret.
         Box::new(|frame, area| {
-            let mut sheet = CapabilitiesSheet::opened_on(
+            let mut sheet = CapabilitiesSheet::settings_of(
                 &cfg,
                 std::sync::Arc::clone(&registry),
                 "web-search-exa",

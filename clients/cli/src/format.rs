@@ -181,16 +181,20 @@ pub(crate) enum Unset<'a> {
     NotSet,
     /// A secret that is set: its mask, then `set`.
     Secret,
+    /// A key a provider does without (a web search provider's).
+    NoKeyNeeded,
 }
 
 impl Unset<'_> {
-    /// `default` or `60 seconds  default`, `not set`, `••••••••  set`.
+    /// `default` or `60 seconds  default`, `not set`, `••••••••  set`, `no
+    /// key needed`.
     pub(crate) fn render(self) -> String {
         match self {
             Unset::Default(None) => "default".to_string(),
             Unset::Default(Some(value)) => format!("{value}  default"),
             Unset::NotSet => "not set".to_string(),
             Unset::Secret => format!("{SECRET_MASK}  set"),
+            Unset::NoKeyNeeded => "no key needed".to_string(),
         }
     }
 }

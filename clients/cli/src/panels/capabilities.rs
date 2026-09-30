@@ -4,9 +4,10 @@
 //! - A capability that cannot be turned off is `locked`.
 //! - Any other is a toggle, unless it has settings: then it is a link, and
 //!   its sub-screen holds its toggle and its settings.
-//! - Capabilities that share a slot (the web-search backends) are one link,
-//!   showing the one in use. Its sub-screen turns the slot on or off,
-//!   chooses the backend, and holds each backend's settings.
+//! - Capabilities that share a slot (the web search providers) are one
+//!   toggle that turns the slot on or off. Which one it uses, and each
+//!   one's settings, live in one section of the integrations page
+//!   ([`slot_members`], [`CapabilitiesSheet::settings_of`]).
 //!
 //! A change rebuilds the agent (`ReloadConfig`) so it applies from the next
 //! turn, never in the middle of one.
@@ -30,16 +31,14 @@ use agent::capabilities_core::{capability_statuses_from, Capability, CapabilityK
 use view_model::group_capabilities;
 use view_model::{build_rows, CapabilityNode, GroupState, Row as Node};
 
-/// A sub-screen's row that turns its whole slot on or off.
-const SLOT: &str = "slot";
-
 /// What a sub-screen is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Opened {
-    /// The capabilities sharing the slot labelled so.
-    Slot(String),
-    /// One capability with settings, by id.
+    /// One capability with settings, by id: its switch and its settings.
     Capability(String),
+    /// A slot member's settings alone, by id (a web search provider's,
+    /// opened from the integrations page).
+    Settings(String),
 }
 
 #[derive(Debug)]
@@ -56,9 +55,8 @@ pub(crate) struct CapabilitiesSheet {
 impl CapabilitiesSheet {
     pub(crate) fn new(cfg: &Config, registry: Arc<Registry>) -> Self {
         let nodes = build_rows(cfg, &registry);
-        let list = Sheet::new("Capabilities", Scope::Saved, list_rows(&nodes)).with_note(
-            "One web-search backend is used at a time; changes apply from the next turn.",
-        );
+        let list = Sheet::new("Capabilities", Scope::Saved, list_rows(&nodes))
+            .with_note("Changes apply from the next turn.");
         Self {
             registry,
             nodes,
@@ -67,32 +65,12 @@ impl CapabilitiesSheet {
         }
     }
 
-    /// Opened on the sub-screen of capability `id`, its first setting
-    /// focused: how `/ddg`, `/exa` and `/tavily` open.
-    pub(crate) fn opened_on(cfg: &Config, registry: Arc<Registry>, id: &str) -> Self {
+    /// Only the settings of slot member `id` (a web search provider), its
+    /// first setting focused: what `ctrl+e` on a provider of the
+    /// integrations page opens.
+    pub(crate) fn settings_of(cfg: &Config, registry: Arc<Registry>, id: &str) -> Self {
         let mut sheet = Self::new(cfg, registry);
-        let opened = sheet.nodes.iter().find_map(|node| match node {
-            Node::Group {
-                label, children, ..
-            } if children.iter().any(|cap| cap.id == id) => Some(Opened::Slot(label.clone())),
-            Node::Capability { level: 0, cap, .. }
-                if cap.id == id && !cap.locked && !cap.settings.is_empty() =>
-            {
-                Some(Opened::Capability(id.to_string()))
-            }
-            _ => None,
-        });
-        if let Some(opened) = opened {
-            sheet.list.set_focus(&link_id(&opened));
-            sheet.open(opened);
-            let first = sheet
-                .find(id)
-                .and_then(|cap| cap.settings.first())
-                .map_or_else(|| cap_id(id), |setting| setting_id(id, setting.key()));
-            if let Some((_, sub)) = sheet.sub.as_deref_mut() {
-                sub.set_focus(&first);
-            }
-        }
+        sheet.open(Opened::Settings(id.to_string()));
         sheet
     }
 
@@ -112,34 +90,16 @@ impl CapabilitiesSheet {
     /// A sub-screen's title and rows.
     fn sub_screen(&self, opened: &Opened) -> (String, Vec<Row>) {
         match opened {
-            Opened::Slot(label) => {
-                let Some(Node::Group {
-                    children, state, ..
-                }) = self
-                    .nodes
-                    .iter()
-                    .find(|node| matches!(node, Node::Group { label: l, .. } if l == label))
-                else {
-                    return (label.clone(), Vec::new());
-                };
-                let mut rows = vec![slot_row(label, *state)];
-                let parent_disabled = *state == GroupState::Disabled;
-                rows.extend(
-                    children
-                        .iter()
-                        .map(|cap| member_row(cap, parent_disabled).in_group("Backend")),
-                );
-                for cap in children {
-                    rows.extend(settings_rows(cap));
-                }
-                (label.clone(), rows)
-            }
             Opened::Capability(id) => match self.find(id) {
                 Some(cap) => {
                     let mut rows = vec![toggle_row(cap)];
                     rows.extend(settings_rows(cap));
                     (cap.name.clone(), rows)
                 }
+                None => (id.clone(), Vec::new()),
+            },
+            Opened::Settings(id) => match self.find(id) {
+                Some(cap) => (cap.name.clone(), provider_settings_rows(cap)),
                 None => (id.clone(), Vec::new()),
             },
         }
@@ -193,36 +153,16 @@ impl CapabilitiesSheet {
         })
     }
 
-    /// `enter` on a slot's backend: use it.
-    fn choose(
-        &mut self,
-        id: &str,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let Some(cap) = self.find(id).filter(|cap| !cap.locked).cloned() else {
-            return PanelAction::None;
-        };
-        let Some(slot) = cap.slot else {
-            return PanelAction::None;
-        };
-        self.change(cfg, global_cfg, writer, |c| {
-            c.set_capability_slot(slot.to_string(), cap.id.clone());
-        })
-    }
-
-    /// `space` on a slot: turn every backend in it on, or all off when all
-    /// are on.
+    /// `space` on a slot: while one of its members holds it, turn every
+    /// member off; otherwise turn every member on, and the one chosen
+    /// takes it again.
     fn toggle_slot(
         &mut self,
+        label: &str,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let Some((Opened::Slot(label), _)) = self.sub.as_deref() else {
-            return PanelAction::None;
-        };
         let Some((children, state)) = self.nodes.iter().find_map(|node| match node {
             Node::Group {
                 label: l,
@@ -236,7 +176,7 @@ impl CapabilitiesSheet {
         if state == GroupState::Locked {
             return PanelAction::None;
         }
-        let enable = state != GroupState::Enabled;
+        let enable = !slot_on(&children);
         self.change(cfg, global_cfg, writer, |c| {
             for cap in children.iter().filter(|cap| !cap.locked) {
                 c.capabilities.entry(cap.id.clone()).or_default().enabled = enable;
@@ -254,10 +194,7 @@ impl CapabilitiesSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let Some((id, key)) = row
-            .strip_prefix(SETTING)
-            .and_then(|rest| rest.split_once('/'))
-        else {
+        let Some((id, key)) = setting_of(row) else {
             return PanelAction::None;
         };
         let Some(setting) = self
@@ -280,36 +217,140 @@ impl CapabilitiesSheet {
     }
 }
 
-/// A capability as another page lists it (the integrations page's search
-/// backends).
+/// Whether a slot is on: one of its members holds it.
+fn slot_on(members: &[CapabilityNode]) -> bool {
+    members.iter().any(|cap| cap.selected)
+}
+
+/// Whether a provider needs an API key, and whether it has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyState {
+    NotNeeded,
+    Set,
+    NotSet,
+}
+
+impl KeyState {
+    /// The §8 words for it: `no key needed`, `••••••••  set`, `not set`.
+    pub(crate) fn words(self) -> String {
+        match self {
+            KeyState::NotNeeded => Unset::NoKeyNeeded,
+            KeyState::Set => Unset::Secret,
+            KeyState::NotSet => Unset::NotSet,
+        }
+        .render()
+    }
+}
+
+/// A member of a slot, as the integrations page lists it (a web search
+/// provider).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Listed {
+pub(crate) struct Member {
+    pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) description: String,
-    /// On, and holding its slot.
-    pub(crate) in_use: bool,
+    /// The one the slot uses: the member holding it, or, while the slot is
+    /// off, the one that holds it when it is turned on.
+    pub(crate) chosen: bool,
+    /// Its secret setting (the API key), if it has one.
+    pub(crate) key: KeyState,
+    /// Whether it has settings for `ctrl+e` to open.
+    pub(crate) has_settings: bool,
 }
 
-/// Capability `id` as the registry holds it, if it does.
-pub(crate) fn listed(cfg: &Config, registry: &Registry, id: &str) -> Option<Listed> {
-    build_rows(cfg, registry)
+/// The members of `slot` the registry holds, as the Capabilities tab sorts
+/// them, and whether the slot is on. A provider the registry gains is
+/// listed with no change here.
+pub(crate) fn slot_members(cfg: &Config, registry: &Registry, slot: &str) -> (Vec<Member>, bool) {
+    let caps = members_of(&build_rows(cfg, registry), slot);
+    let on = slot_on(&caps);
+    let chosen = if on {
+        caps.iter()
+            .find(|cap| cap.selected)
+            .map(|cap| cap.id.clone())
+    } else {
+        // Off, the slot holds none: the one it would hold with every
+        // member on is the one turning it on brings back.
+        let mut every_on = cfg.clone();
+        for cap in &caps {
+            every_on
+                .capabilities
+                .entry(cap.id.clone())
+                .or_default()
+                .enabled = true;
+        }
+        members_of(&build_rows(&every_on, registry), slot)
+            .into_iter()
+            .find(|cap| cap.selected)
+            .map(|cap| cap.id)
+    };
+    let members = caps
         .into_iter()
-        .find_map(|node| match node {
-            Node::Capability { cap, .. } if cap.id == id => Some(cap),
-            Node::Group { children, .. } => children.into_iter().find(|cap| cap.id == id),
-            Node::Capability { .. } => None,
+        .map(|cap| {
+            let key = cap
+                .settings
+                .iter()
+                .zip(&cap.values)
+                .find(|(setting, _)| setting.sensitive())
+                .map_or(KeyState::NotNeeded, |(_, stored)| {
+                    if stored.is_some() {
+                        KeyState::Set
+                    } else {
+                        KeyState::NotSet
+                    }
+                });
+            Member {
+                chosen: chosen.as_deref() == Some(cap.id.as_str()),
+                has_settings: !cap.settings.is_empty(),
+                id: cap.id,
+                name: cap.name,
+                description: cap.description,
+                key,
+            }
         })
-        .map(|cap| Listed {
-            name: cap.name,
-            description: cap.description,
-            in_use: cap.enabled && cap.selected,
-        })
+        .collect();
+    (members, on)
 }
 
-/// Row ids: a capability, a setting, a slot's link.
+/// The capabilities of `slot` among `nodes`: a group's members, or the one
+/// capability of a slot without alternatives.
+fn members_of(nodes: &[Node], slot: &str) -> Vec<CapabilityNode> {
+    nodes
+        .iter()
+        .flat_map(|node| match node {
+            Node::Group { children, .. } => children.clone(),
+            Node::Capability { level: 0, cap } => vec![cap.clone()],
+            Node::Capability { .. } => Vec::new(),
+        })
+        .filter(|cap| cap.slot == Some(slot))
+        .collect()
+}
+
+/// The settings of every member of `slot`, as the palette lists them
+/// (§9.13): each under its member's name (`Exa › API key`), so the name
+/// finds them, its id the one [`CapabilitiesSheet::settings_of`] focuses.
+pub(crate) fn slot_settings_rows(cfg: &Config, registry: &Registry, slot: &str) -> Vec<Row> {
+    let trail = crate::glyph::Glyph::Focus.as_str();
+    members_of(&build_rows(cfg, registry), slot)
+        .iter()
+        .flat_map(|cap| {
+            provider_settings_rows(cap).into_iter().map(|row| Row {
+                label: format!("{} {trail} {}", cap.name, row.label),
+                ..row
+            })
+        })
+        .collect()
+}
+
+/// The capability a setting row's id names, and the setting's key.
+pub(crate) fn setting_of(row: &str) -> Option<(&str, &str)> {
+    row.strip_prefix(SETTING)?.split_once('/')
+}
+
+/// Row ids: a capability, a setting, a slot's switch.
 const CAPABILITY: &str = "cap:";
 const SETTING: &str = "set:";
-const SLOT_LINK: &str = "slot:";
+const SLOT: &str = "slot:";
 
 fn cap_id(id: &str) -> String {
     format!("{CAPABILITY}{id}")
@@ -319,14 +360,11 @@ fn setting_id(id: &str, key: &str) -> String {
     format!("{SETTING}{id}/{key}")
 }
 
-fn link_id(opened: &Opened) -> String {
-    match opened {
-        Opened::Slot(label) => format!("{SLOT_LINK}{label}"),
-        Opened::Capability(id) => cap_id(id),
-    }
+fn slot_id(label: &str) -> String {
+    format!("{SLOT}{label}")
 }
 
-/// The list: a slot is a link showing its backend in use (or `off`); a
+/// The list: a slot is a toggle, `on` while one of its members holds it; a
 /// capability with settings a link showing `on` or `off`; any other a
 /// toggle, or `locked`.
 fn list_rows(nodes: &[Node]) -> Vec<Row> {
@@ -337,20 +375,17 @@ fn list_rows(nodes: &[Node]) -> Vec<Row> {
                 label,
                 children,
                 state,
-            } => {
-                let value = match state {
-                    GroupState::Disabled => "off".to_string(),
-                    GroupState::Locked => "locked".to_string(),
-                    GroupState::Enabled | GroupState::Mixed => children
-                        .iter()
-                        .find(|cap| cap.selected)
-                        .map_or_else(|| "off".to_string(), |cap| cap.name.clone()),
-                };
-                Some(
-                    Row::link(&link_id(&Opened::Slot(label.clone())), label, &value)
-                        .describe(&format!("{} backends", children.len())),
-                )
-            }
+            } => Some(
+                if *state == GroupState::Locked {
+                    Row::locked(&slot_id(label), label)
+                } else {
+                    Row::toggle(&slot_id(label), label, slot_on(children))
+                }
+                .describe(&format!(
+                    "One of {} providers, chosen in Integrations",
+                    children.len()
+                )),
+            ),
             Node::Capability { level: 0, cap, .. } => Some(
                 if !cap.locked && !cap.settings.is_empty() {
                     Row::link(&cap_id(&cap.id), &cap.name, on_off(cap.enabled))
@@ -361,7 +396,7 @@ fn list_rows(nodes: &[Node]) -> Vec<Row> {
                 }
                 .describe(&cap.description),
             ),
-            // A slot's backends are on its sub-screen.
+            // A slot's members are on the integrations page.
             Node::Capability { .. } => None,
         })
         .collect()
@@ -373,33 +408,6 @@ const fn on_off(on: bool) -> &'static str {
     } else {
         "off"
     }
-}
-
-/// A slot's switch: `on` while every backend in it is on.
-fn slot_row(label: &str, state: GroupState) -> Row {
-    match state {
-        GroupState::Locked => Row::locked(SLOT, label),
-        GroupState::Mixed => {
-            Row::toggle(SLOT, label, false).detail("Some backends are off; space turns them all on")
-        }
-        state => Row::toggle(SLOT, label, state == GroupState::Enabled),
-    }
-}
-
-/// A slot's backend: chosen while it holds the slot and the slot is on.
-fn member_row(cap: &CapabilityNode, parent_disabled: bool) -> Row {
-    let row = if cap.locked {
-        Row::locked(&cap_id(&cap.id), &cap.name)
-    } else if cap.multi_slot {
-        Row::choice(
-            &cap_id(&cap.id),
-            &cap.name,
-            cap.selected && !parent_disabled,
-        )
-    } else {
-        Row::toggle(&cap_id(&cap.id), &cap.name, cap.enabled && !parent_disabled)
-    };
-    row.describe(&cap.description)
 }
 
 /// A capability's own switch on its sub-screen.
@@ -448,6 +456,15 @@ fn settings_rows(cap: &CapabilityNode) -> Vec<Row> {
         .collect()
 }
 
+/// A slot member's settings on its own sub-screen, under its title: no
+/// group heading.
+fn provider_settings_rows(cap: &CapabilityNode) -> Vec<Row> {
+    settings_rows(cap)
+        .into_iter()
+        .map(|row| Row { group: None, ..row })
+        .collect()
+}
+
 /// The boolean setting's value now, its default when unset.
 fn boolean_value(
     cfg: &Config,
@@ -488,28 +505,23 @@ impl SheetOwner for CapabilitiesSheet {
                 PanelAction::None
             }
             SheetEvent::Open(row) => {
-                let opened = if let Some(label) = row.strip_prefix(SLOT_LINK) {
-                    Opened::Slot(label.to_string())
-                } else if let Some(id) = row.strip_prefix(CAPABILITY) {
-                    Opened::Capability(id.to_string())
-                } else {
-                    return PanelAction::None;
-                };
-                self.open(opened);
+                if let Some(id) = row.strip_prefix(CAPABILITY) {
+                    self.open(Opened::Capability(id.to_string()));
+                }
                 PanelAction::None
             }
-            SheetEvent::Toggle(row) if row == SLOT => self.toggle_slot(cfg, global_cfg, writer),
             SheetEvent::Toggle(row) if row.starts_with(SETTING) => {
                 self.set(&row, None, cfg, global_cfg, writer)
             }
-            SheetEvent::Toggle(row) => match row.strip_prefix(CAPABILITY) {
-                Some(id) => self.toggle(id, cfg, global_cfg, writer),
-                None => PanelAction::None,
-            },
-            SheetEvent::Choose(row) => match row.strip_prefix(CAPABILITY) {
-                Some(id) => self.choose(id, cfg, global_cfg, writer),
-                None => PanelAction::None,
-            },
+            SheetEvent::Toggle(row) => {
+                if let Some(label) = row.strip_prefix(SLOT) {
+                    self.toggle_slot(label, cfg, global_cfg, writer)
+                } else if let Some(id) = row.strip_prefix(CAPABILITY) {
+                    self.toggle(id, cfg, global_cfg, writer)
+                } else {
+                    PanelAction::None
+                }
+            }
             SheetEvent::Save { row, value } => {
                 self.set(&row, Some(&value), cfg, global_cfg, writer)
             }

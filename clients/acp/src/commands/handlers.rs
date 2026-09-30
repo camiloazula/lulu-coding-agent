@@ -185,8 +185,6 @@ impl AcpState {
                 "Copy is handled by the editor in ACP. Select response text and use the editor copy command."
                     .to_string(),
             ),
-            "ddg" => Some(self.format_web_search("DuckDuckGo", "web-search-ddg")),
-            "exa" => Some(self.format_web_search("Exa", "web-search-exa")),
             "exit" => Some(
                 "ACP sessions are owned by the editor. Close the chat/session from the editor UI, or stop the lulu ACP process."
                     .to_string(),
@@ -197,8 +195,8 @@ impl AcpState {
                     .to_string(),
             ),
             "model" => Some(self.model_command(arg).await),
-            "tavily" => Some(self.format_web_search("Tavily", "web-search-tavily")),
             "telemetry" => Some(self.format_telemetry()),
+            "websearch" => Some(self.format_web_search()),
             _ => None,
         }
     }

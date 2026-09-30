@@ -183,11 +183,13 @@ impl Page {
         }
     }
 
-    /// Focus row `id`: on the Model tab it may name a row of a sub-screen
-    /// (a provider's details, the model's settings), which then opens.
+    /// Focus row `id`: on the Model and Integrations tabs it may name a row
+    /// of a sub-screen (a provider's details or settings, the model's
+    /// settings), which then opens.
     fn focus(&mut self, id: &str, cfg: &Config) {
         match self {
             Page::Model(page) => page.focus(id, cfg),
+            Page::Integrations(page) => page.focus(id, cfg),
             page => page.owner_mut().sheet_mut().set_focus(id),
         }
     }
@@ -206,9 +208,10 @@ impl Page {
 }
 
 /// Every settings row, tab by tab, as the palette lists them (§9.13): each
-/// page's rows as it opens, and for the Model tab the rows that need no
-/// model list (every provider's details and the model in use's settings),
-/// since its list is fetched live. Building them opens nothing.
+/// page's rows as it opens, for the Model tab the rows that need no model
+/// list (every provider's details and the model in use's settings), since
+/// its list is fetched live, and on the Integrations tab each web search
+/// provider's settings too. Building them opens nothing.
 pub(crate) fn every_row(
     context: &SettingsContext,
     cfg: &Config,
@@ -218,11 +221,10 @@ pub(crate) fn every_row(
     for tab in SettingsTab::ALL {
         let page_rows = match tab {
             SettingsTab::Model => ModelSheet::palette_rows(cfg),
-            tab => Page::build(tab, context, cfg, global_cfg)
-                .owner()
-                .sheet()
-                .rows()
-                .to_vec(),
+            tab => match Page::build(tab, context, cfg, global_cfg) {
+                Page::Integrations(page) => page.palette_rows(cfg),
+                page => page.owner().sheet().rows().to_vec(),
+            },
         };
         rows.extend(page_rows.into_iter().map(|row| (tab, row)));
     }

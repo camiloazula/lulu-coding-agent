@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::panels::sheet::RowKind;
@@ -23,9 +23,33 @@ fn page(cfg: &Config) -> IntegrationsSheet {
 
 /// `code` pressed on the page, as the settings sheet hands keys over.
 fn press(page: &mut IntegrationsSheet, cfg: &mut Arc<Config>, code: KeyCode) -> PanelAction {
+    press_key(page, cfg, KeyEvent::from(code))
+}
+
+fn press_key(page: &mut IntegrationsSheet, cfg: &mut Arc<Config>, key: KeyEvent) -> PanelAction {
     let mut global = Arc::clone(cfg);
     let writer = ConfigWriter::test_sink();
-    SheetOwner::handle_key(page, KeyEvent::from(code), cfg, &mut global, &writer)
+    SheetOwner::handle_key(page, key, cfg, &mut global, &writer)
+}
+
+fn ctrl_e() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)
+}
+
+/// The provider rows by id.
+const DDG: &str = "web-search-ddg";
+const EXA: &str = "web-search-exa";
+const TAVILY: &str = "web-search-tavily";
+
+fn kind_of(page: &IntegrationsSheet, id: &str) -> RowKind {
+    page.sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == id)
+        .map_or_else(
+            || panic!("no {id}: {:#?}", page.sheet().rows()),
+            |row| row.kind.clone(),
+        )
 }
 
 fn ids(page: &IntegrationsSheet) -> Vec<String> {
@@ -36,10 +60,11 @@ fn ids(page: &IntegrationsSheet) -> Vec<String> {
         .collect()
 }
 
-/// One link per integration (§10's `/mcp`, `/browser`, `/ddg`, `/exa`,
-/// `/tavily`), the backends under `Web search`, the one in use saying so.
+/// One link per integration (§10's `/mcp`, `/browser`), then the web
+/// search section (`/websearch`): one choose-one row per provider the
+/// registry holds, the one in use chosen, each key's state on the right.
 #[test]
-fn the_page_links_every_integration() {
+fn the_page_links_every_integration_and_lists_the_providers() {
     let cfg = Config::default();
     let page = page(&cfg);
     assert_eq!(ids(&page), [MCP, BROWSER, DDG, EXA, TAVILY]);
@@ -58,22 +83,18 @@ fn the_page_links_every_integration() {
     );
     assert!(rows[2..]
         .iter()
-        .all(|row| row.group.as_deref() == Some("Web search")));
+        .all(|row| row.group.as_deref() == Some("Web search") && row.edits_details));
     assert_eq!(rows[2].label, "DuckDuckGo");
     assert_eq!(
         rows[2].kind,
-        RowKind::Link {
-            value: "in use".to_string()
-        },
-        "the default backend"
+        RowKind::Choice { chosen: true },
+        "the default"
     );
-    assert_eq!(
-        rows[3].kind,
-        RowKind::Link {
-            value: String::new()
-        }
-    );
-    // A registry without the backends lists none of them.
+    assert_eq!(rows[2].aside, "no key needed");
+    assert_eq!(rows[3].kind, RowKind::Choice { chosen: false });
+    assert_eq!(rows[3].aside, "not set");
+    assert_eq!(rows[2].value_words(), "in use · no key needed");
+    // A registry without the providers lists none of them.
     let bare = IntegrationsSheet::new(
         capability_mcp::register(),
         capability_browser::register(),
@@ -82,6 +103,41 @@ fn the_page_links_every_integration() {
         &cfg,
     );
     assert_eq!(ids(&bare), [MCP, BROWSER]);
+}
+
+/// The providers come from the registry's members of the slot: one it
+/// gains is a row with no change to the page.
+#[test]
+fn a_provider_the_registry_gains_is_a_row() {
+    struct Brave;
+    impl agent::capabilities_core::Capability for Brave {
+        fn name(&self) -> &'static str {
+            "web-search-brave"
+        }
+        fn kind(&self) -> agent::capabilities_core::CapabilityKind {
+            agent::capabilities_core::CapabilityKind::Slot(WEB_SEARCH)
+        }
+    }
+    let registry = registry();
+    registry.register(|_| Arc::new(Brave));
+    let cfg = Config::default();
+    let page = IntegrationsSheet::new(
+        capability_mcp::register(),
+        capability_browser::register(),
+        registry,
+        &cfg,
+        &cfg,
+    );
+    let brave = page
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == "web-search-brave")
+        .cloned()
+        .expect("the new provider is listed");
+    assert_eq!(brave.group.as_deref(), Some("Web search"));
+    assert_eq!(brave.aside, "no key needed");
+    assert!(!brave.edits_details, "nothing to edit");
 }
 
 /// `enter` opens an integration's sheet as a sub-screen of the page; `esc`
@@ -131,35 +187,124 @@ fn an_integration_opens_as_a_sub_screen_and_esc_comes_back() {
     );
 }
 
-/// A backend's row opens the web-search sub-screen on its first setting,
-/// as `/exa` did; `esc` there comes straight back to the page.
+/// `enter` on a provider chooses it: saved as the slot's pick, the page
+/// shows it chosen, and the agent reloads from the next turn. `/websearch`
+/// then opens on it.
 #[test]
-fn a_backend_opens_its_settings_and_esc_comes_back_to_the_page() {
+fn enter_chooses_the_provider_and_saves_it() {
     let mut cfg = Arc::new(Config::default());
     let mut page = page(&cfg);
     page.sheet_mut().set_focus(EXA);
-    press(&mut page, &mut cfg, KeyCode::Enter);
-    assert_eq!(page.sheet().title(), "Web search");
-    assert_eq!(
-        page.sheet().focused().map(|row| row.id.as_str()),
-        Some("set:web-search-exa/api_key")
-    );
-    // A choice there is the capabilities page's: it uses Exa.
-    page.sheet_mut().set_focus("cap:web-search-exa");
+    let keys = page.sheet().keymap();
+    assert!(keys.binding(crate::keymap::Action::Choose).is_some());
+    assert!(keys.binding(crate::keymap::Action::EditProvider).is_some());
     let action = press(&mut page, &mut cfg, KeyCode::Enter);
     assert!(matches!(action, PanelAction::ReloadConfig));
-    press(&mut page, &mut cfg, KeyCode::Esc);
-    assert_eq!(page.sheet().title(), "Integrations");
-    let exa = page
-        .sheet()
-        .rows()
-        .iter()
-        .find(|row| row.id == EXA)
-        .map(|row| row.kind.clone());
     assert_eq!(
-        exa,
-        Some(RowKind::Link {
-            value: "in use".to_string()
-        })
+        cfg.capability_slots().get(WEB_SEARCH).map(String::as_str),
+        Some(EXA)
+    );
+    assert_eq!(kind_of(&page, EXA), RowKind::Choice { chosen: true });
+    assert_eq!(kind_of(&page, DDG), RowKind::Choice { chosen: false });
+    assert_eq!(page.sheet().title(), "Integrations", "the page stays");
+
+    let mut again = self::page(&cfg);
+    again.focus(WEB_SEARCH, &cfg);
+    assert_eq!(
+        again.sheet().focused().map(|row| row.id.as_str()),
+        Some(EXA)
+    );
+}
+
+/// While web search is off, `enter` chooses the provider it uses when it
+/// is turned on, and leaves it off; turned on, that provider holds it.
+#[test]
+fn choosing_while_off_keeps_web_search_off() {
+    let mut off = Config::default();
+    for id in [DDG, EXA, TAVILY] {
+        off.capabilities.entry(id.into()).or_default().enabled = false;
+    }
+    let mut cfg = Arc::new(off);
+    let mut page = page(&cfg);
+    page.sheet_mut().set_focus(TAVILY);
+    assert!(page
+        .sheet()
+        .focused()
+        .is_some_and(|row| row.detail.contains("Capabilities tab")));
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    assert!(!cfg.capability_enabled(TAVILY), "still off");
+    assert_eq!(kind_of(&page, TAVILY), RowKind::Choice { chosen: true });
+
+    let mut on = (*cfg).clone();
+    for id in [DDG, EXA, TAVILY] {
+        on.capabilities.entry(id.into()).or_default().enabled = true;
+    }
+    let (members, is_on) = slot_members(&on, &registry(), WEB_SEARCH);
+    assert!(is_on);
+    assert!(members
+        .iter()
+        .any(|member| member.id == TAVILY && member.chosen));
+}
+
+/// `ctrl+e` on a provider opens its settings (the key, the result limit)
+/// on the first; a key saved there shows on the page; `esc` comes back
+/// to the page with the provider still focused.
+#[test]
+fn ctrl_e_opens_a_providers_settings_and_esc_comes_back() {
+    let mut cfg = Arc::new(Config::default());
+    let mut page = page(&cfg);
+    page.sheet_mut().set_focus(TAVILY);
+    press_key(&mut page, &mut cfg, ctrl_e());
+    assert_eq!(page.sheet().title(), "Tavily");
+    assert!(page.sheet().goes_back());
+    assert_eq!(
+        page.sheet().focused().map(|row| row.id.as_str()),
+        Some("set:web-search-tavily/api_key")
+    );
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    for ch in "tvly-key".chars() {
+        press(&mut page, &mut cfg, KeyCode::Char(ch));
+    }
+    let action = press(&mut page, &mut cfg, KeyCode::Enter);
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    assert_eq!(
+        cfg.capability_config_value(TAVILY, "api_key"),
+        Some(&serde_json::json!("tvly-key"))
+    );
+    let action = press(&mut page, &mut cfg, KeyCode::Esc);
+    assert!(matches!(action, PanelAction::None));
+    assert_eq!(page.sheet().title(), "Integrations");
+    assert_eq!(
+        page.sheet().focused().map(|row| row.id.as_str()),
+        Some(TAVILY)
+    );
+    let tavily = page.sheet().rows().iter().find(|row| row.id == TAVILY);
+    assert_eq!(tavily.map(|row| row.aside.as_str()), Some("••••••••  set"));
+
+    // Nothing to edit on the other integrations: `ctrl+e` is not offered.
+    page.sheet_mut().set_focus(BROWSER);
+    assert!(page
+        .sheet()
+        .keymap()
+        .binding(crate::keymap::Action::EditProvider)
+        .is_none());
+    press_key(&mut page, &mut cfg, ctrl_e());
+    assert_eq!(page.sheet().title(), "Integrations");
+}
+
+/// A provider's setting named by the palette opens its settings on it.
+#[test]
+fn a_providers_setting_opens_its_settings_focused() {
+    let cfg = Config::default();
+    let mut page = page(&cfg);
+    let rows = page.palette_rows(&cfg);
+    let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+    assert!(labels.contains(&"Tavily"), "{labels:?}");
+    assert!(labels.contains(&"Tavily › API key"), "{labels:?}");
+    page.focus("set:web-search-exa/max_results", &cfg);
+    assert_eq!(page.sheet().title(), "Exa");
+    assert_eq!(
+        page.sheet().focused().map(|row| row.id.as_str()),
+        Some("set:web-search-exa/max_results")
     );
 }

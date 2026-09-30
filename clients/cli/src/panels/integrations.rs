@@ -1,13 +1,15 @@
-//! The integrations page of the settings sheet (§10: `/mcp`, `/browser`,
-//! `/ddg`, `/exa`, `/tavily` open it with their row focused): one link per
-//! integration, each opening its own sheet as a sub-screen.
+//! The integrations page of the settings sheet (§10: `/mcp`, `/browser`
+//! and `/websearch` open it with their row focused): one link per
+//! integration, each opening its own sheet as a sub-screen, and one section
+//! for web search.
 //!
 //! - `MCP servers`: the MCP sheet, whose server forms are one level deeper.
 //! - `Browser`: the browser sheet.
-//! - The web-search backends the registry holds, under `Web search`: the
-//!   capabilities sheet's web-search sub-screen, the backend's first
-//!   setting focused (the slot's switch, the backend in use and every
-//!   backend's settings live there, as on the capabilities page).
+//! - `Web search`: one choose-one row per provider of `Slot("web-search")`
+//!   the registry holds, the value column saying whether it has its key.
+//!   `enter` chooses the provider the slot uses (saved to the config);
+//!   `ctrl+e` opens that provider's settings (its API key, its result
+//!   limit). Turning web search on or off is the Capabilities tab's.
 //!
 //! `esc` in an integration's sheet goes back one level: from a server form
 //! to the server list, from any list to this page.
@@ -16,27 +18,28 @@ use std::sync::Arc;
 
 use agent::{Config, Registry};
 
-use super::capabilities::listed;
+use super::capabilities::{setting_of, slot_members, slot_settings_rows, Member};
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::{BrowserSheet, CapabilitiesSheet, McpSheet, PanelAction};
 use crate::config_writer::ConfigWriter;
 
-/// The rows' ids: `/mcp` and `/browser` open on theirs, `/ddg`, `/exa` and
-/// `/tavily` on their backend's (the capability's id).
+/// The rows' ids: `/mcp` and `/browser` open on theirs. A provider's row is
+/// its capability's id.
 pub(crate) const MCP: &str = "mcp";
 pub(crate) const BROWSER: &str = "browser";
-pub(crate) const DDG: &str = "web-search-ddg";
-pub(crate) const EXA: &str = "web-search-exa";
-pub(crate) const TAVILY: &str = "web-search-tavily";
-const BACKENDS: [&str; 3] = [DDG, EXA, TAVILY];
+/// The slot whose providers the web search section lists, and what
+/// `/websearch` asks to focus: the provider chosen.
+pub(crate) const WEB_SEARCH: &str = "web-search";
+/// The web search section's heading.
+const WEB_SEARCH_GROUP: &str = "Web search";
 
 /// The integration whose sheet is open over the page.
 #[derive(Debug)]
 enum Open {
     Mcp(Box<McpSheet>),
     Browser(BrowserSheet),
-    /// The capabilities sheet, on its web-search sub-screen.
-    Search(CapabilitiesSheet),
+    /// A web search provider's settings.
+    Provider(CapabilitiesSheet),
 }
 
 impl Open {
@@ -44,7 +47,7 @@ impl Open {
         match self {
             Open::Mcp(sheet) => &**sheet,
             Open::Browser(sheet) => sheet,
-            Open::Search(sheet) => sheet,
+            Open::Provider(sheet) => sheet,
         }
     }
 
@@ -52,7 +55,7 @@ impl Open {
         match self {
             Open::Mcp(sheet) => &mut **sheet,
             Open::Browser(sheet) => sheet,
-            Open::Search(sheet) => sheet,
+            Open::Provider(sheet) => sheet,
         }
     }
 }
@@ -74,12 +77,14 @@ impl IntegrationsSheet {
         cfg: &Config,
         global_cfg: &Config,
     ) -> Self {
-        let list = Sheet::new(
+        let mut list = Sheet::new(
             "Integrations",
             Scope::Saved,
             rows(&browser, &registry, cfg, global_cfg),
         )
         .with_note("Each opens its own settings; changes are saved at once.");
+        // Open on the first integration, not on the provider chosen.
+        list.set_focus(MCP);
         Self {
             mcp,
             browser,
@@ -95,25 +100,88 @@ impl IntegrationsSheet {
         matches!(self.open, Some(Open::Mcp(_)))
     }
 
+    /// The rows the palette lists for this tab (§9.13): the page's, then
+    /// every web search provider's settings, whose ids name the provider
+    /// ([`Self::focus`] opens its settings on them).
+    pub(crate) fn palette_rows(&self, cfg: &Config) -> Vec<Row> {
+        let mut rows = self.list.rows().to_vec();
+        rows.extend(slot_settings_rows(cfg, &self.registry, WEB_SEARCH));
+        rows
+    }
+
+    /// Focus row `id`: [`WEB_SEARCH`] focuses the provider chosen, and a
+    /// provider's setting opens that provider's settings on it.
+    pub(crate) fn focus(&mut self, id: &str, cfg: &Config) {
+        if let Some((provider, _)) = setting_of(id) {
+            let provider = provider.to_string();
+            self.open_provider(&provider, cfg);
+            self.sheet_mut().set_focus(id);
+        } else if id == WEB_SEARCH {
+            let (members, _) = slot_members(cfg, &self.registry, WEB_SEARCH);
+            if let Some(member) = members.iter().find(|member| member.chosen) {
+                self.list.set_focus(&member.id);
+            }
+        } else {
+            self.list.set_focus(id);
+        }
+    }
+
     /// Open the integration of row `id`.
     fn open(&mut self, id: &str, cfg: &Config, global_cfg: &Config) {
-        let mut open =
-            match id {
-                MCP => Open::Mcp(Box::new(McpSheet::new(Arc::clone(&self.mcp), global_cfg))),
-                BROWSER => Open::Browser(BrowserSheet::new(Arc::clone(&self.browser), cfg)),
-                backend if BACKENDS.contains(&backend) => Open::Search(
-                    CapabilitiesSheet::opened_on(cfg, Arc::clone(&self.registry), backend),
-                ),
-                _ => return,
-            };
-        // Its list is a sub-screen of this page: `esc` comes back here.
+        let open = match id {
+            MCP => Open::Mcp(Box::new(McpSheet::new(Arc::clone(&self.mcp), global_cfg))),
+            BROWSER => Open::Browser(BrowserSheet::new(Arc::clone(&self.browser), cfg)),
+            _ => return,
+        };
+        self.show(open);
+    }
+
+    /// Open the settings of the web search provider `id`, if it has any.
+    fn open_provider(&mut self, id: &str, cfg: &Config) {
+        let (members, _) = slot_members(cfg, &self.registry, WEB_SEARCH);
+        if members
+            .iter()
+            .any(|member| member.id == id && member.has_settings)
+        {
+            let sheet = CapabilitiesSheet::settings_of(cfg, Arc::clone(&self.registry), id);
+            self.show(Open::Provider(sheet));
+        }
+    }
+
+    /// Show `open` over the page: its list is a sub-screen of this page, so
+    /// `esc` comes back here.
+    fn show(&mut self, mut open: Open) {
         open.owner_mut().sheet_mut().set_going_back();
         self.open = Some(open);
     }
 
+    /// `enter` on a web search provider: the slot uses it from the next
+    /// turn. While web search is on, the provider is turned on too, so it
+    /// takes the slot; while it is off, it stays off, and the provider is
+    /// the one turning it on brings.
+    fn choose(
+        &mut self,
+        id: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let (members, on) = slot_members(cfg, &self.registry, WEB_SEARCH);
+        if !members.iter().any(|member| member.id == id) {
+            return PanelAction::None;
+        }
+        super::apply_config_change(cfg, global_cfg, writer, |c| {
+            c.set_capability_slot(WEB_SEARCH, id);
+            if on {
+                c.capabilities.entry(id.to_string()).or_default().enabled = true;
+            }
+        });
+        PanelAction::ReloadConfig
+    }
+
     /// `esc` in the open integration: back one level inside it, or to this
-    /// page from its list. The web-search sub-screen was opened directly,
-    /// so it comes straight back.
+    /// page from its list. A provider's settings were opened directly, so
+    /// they come straight back.
     fn back(&mut self) {
         let inside = match &mut self.open {
             Some(Open::Mcp(sheet)) => sheet.back(),
@@ -125,8 +193,8 @@ impl IntegrationsSheet {
     }
 }
 
-/// One link per integration; the backends only when the registry holds
-/// them.
+/// One link per integration, then the web search providers the registry
+/// holds, one choose-one row each.
 fn rows(
     browser: &capability_browser::BrowserCapability,
     registry: &Registry,
@@ -148,16 +216,28 @@ fn rows(
             .describe("Tools from Model Context Protocol servers"),
         Row::link(BROWSER, "Browser", running).describe("Chrome, for the browser tools"),
     ];
-    rows.extend(BACKENDS.iter().filter_map(|id| {
-        let backend = listed(cfg, registry, id)?;
-        let value = if backend.in_use { "in use" } else { "" };
-        Some(
-            Row::link(id, &backend.name, value)
-                .describe(&backend.description)
-                .in_group("Web search"),
-        )
-    }));
+    let (members, on) = slot_members(cfg, registry, WEB_SEARCH);
+    rows.extend(members.iter().map(|member| provider_row(member, on)));
     rows
+}
+
+/// A web search provider: chosen or not, its key's state on the right, and
+/// `ctrl+e` for its settings when it has any.
+fn provider_row(member: &Member, on: bool) -> Row {
+    let row = Row::choice(&member.id, &member.name, member.chosen)
+        .describe(&member.description)
+        .aside(&member.key.words())
+        .in_group(WEB_SEARCH_GROUP);
+    let row = if member.has_settings {
+        row.editing_details()
+    } else {
+        row
+    };
+    row.detail(if on {
+        "Web search uses one provider at a time, from the next turn."
+    } else {
+        "Web search is off: the Capabilities tab turns it on."
+    })
 }
 
 impl SheetOwner for IntegrationsSheet {
@@ -198,6 +278,13 @@ impl SheetOwner for IntegrationsSheet {
             (Some(open), event) => open.owner_mut().answer(event, cfg, global_cfg, writer),
             (None, SheetEvent::Open(row)) => {
                 self.open(&row, cfg, global_cfg);
+                PanelAction::None
+            }
+            (None, SheetEvent::Choose(row)) => self.choose(&row, cfg, global_cfg, writer),
+            (None, SheetEvent::Details) => {
+                if let Some(id) = self.list.focused().map(|row| row.id.clone()) {
+                    self.open_provider(&id, cfg);
+                }
                 PanelAction::None
             }
             (None, _) => PanelAction::None,
