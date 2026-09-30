@@ -37,6 +37,11 @@ const SCREEN_SHARE_PERCENT: u32 = 60;
 /// area instead (§9.12).
 const SHORT_LIST_ROWS: usize = 5;
 
+/// A sheet's share of a screen of `screen` rows: [`SCREEN_SHARE_PERCENT`].
+fn share_of(screen: u16) -> u16 {
+    u16::try_from(u32::from(screen) * SCREEN_SHARE_PERCENT / 100).unwrap_or(u16::MAX)
+}
+
 /// Where a sheet's changes go, stated on its title row (§8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
@@ -746,22 +751,34 @@ impl Sheet {
     /// screen is known, so no share applies.
     pub(crate) fn height_on(&self, screen_rows: Option<u16>) -> u16 {
         let whole = self.height();
-        let Some(screen) = screen_rows else {
-            return whole;
-        };
-        let share =
-            u16::try_from(u32::from(screen) * SCREEN_SHARE_PERCENT / 100).unwrap_or(u16::MAX);
-        if share < self.height_with_list(SHORT_LIST_ROWS) {
-            whole
-        } else {
-            whole.min(share)
+        match screen_rows {
+            Some(screen) if !self.is_short_on(screen_rows) => whole.min(share_of(screen)),
+            _ => whole,
         }
     }
 
-    /// The rows this sheet keeps however short the screen, before the live
-    /// area's other parts give up theirs (§7): its borders, the filter
-    /// (which holds the cursor), one row of its list, its question while it
-    /// asks, and the hint row.
+    /// Whether a screen of `screen_rows` is short for this sheet (§7): its
+    /// share cannot hold every part of the sheet and [`SHORT_LIST_ROWS`] of
+    /// its list. `None`: no screen is known, so it is not.
+    fn is_short_on(&self, screen_rows: Option<u16>) -> bool {
+        screen_rows.is_some_and(|screen| share_of(screen) < self.height_with_list(SHORT_LIST_ROWS))
+    }
+
+    /// The rows this sheet keeps on a screen of `screen_rows` before the
+    /// live area's other parts give up theirs (§7): on a short screen all it
+    /// asks for, so it takes the whole live area; otherwise, capped at its
+    /// share, what it needs to be used ([`least_height`](Self::least_height)).
+    pub(crate) fn least_height_on(&self, screen_rows: Option<u16>) -> u16 {
+        if self.is_short_on(screen_rows) {
+            self.height()
+        } else {
+            self.least_height()
+        }
+    }
+
+    /// The rows this sheet needs to be used: its borders, the filter (which
+    /// holds the cursor), one row of its list, its question while it asks,
+    /// and the hint row.
     pub(crate) fn least_height(&self) -> u16 {
         let asking = matches!(self.step, Step::Confirming { .. });
         let rows = 2 + usize::from(self.filter.is_some()) + 1 + usize::from(asking) + 1;

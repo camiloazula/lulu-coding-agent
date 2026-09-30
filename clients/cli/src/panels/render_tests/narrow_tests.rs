@@ -408,40 +408,73 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
     }
 }
 
-/// On a short terminal crowded by a turn (the live line, a queued message,
-/// an eight-line draft) an open sheet still shows its filter with the
-/// cursor, its focused row and its keys: the rest of the live area gives way.
+/// On a terminal crowded by a turn (the live line, a queued message, a
+/// draft of several lines) an open sheet still shows its filter with the
+/// cursor, its focused row and its keys: the rest of the live area gives
+/// way. On the short 60×20 and 50×16 it takes the whole live area, all but
+/// the input box (one row, scrolled to its caret) and the status line, as
+/// it does on an idle screen.
 #[test]
 fn a_crowded_short_terminal_keeps_the_sheet_usable() {
-    for (width, height) in SIZES {
-        let mut app = capabilities_app();
-        app.start_stream();
+    let queued = |app: &mut crate::app::App| {
         app.turn
             .pending_user_msgs
             .push_back(crate::app::PendingMsg {
                 text: "and the docs".to_string(),
                 images: Vec::new(),
             });
-        set_input(&mut app, "1\n2\n3\n4\n5\n6\n7\n8");
-        let live = on_terminal(&mut app, width, height);
-        assert_whole(&live, width, height, "crowded");
-        assert!(
-            live.cursor_row().starts_with("│ filter"),
-            "{width}×{height}: {:#?}",
-            live.rows
-        );
-        let sheet = live.sheet();
-        assert!(
-            sheet.iter().any(|row| row.starts_with("│  › Browser")),
-            "{sheet:#?}"
-        );
-        assert!(
-            inside(&sheet[sheet.len() - 2])
-                .trim()
-                .ends_with("esc close"),
-            "{sheet:#?}"
-        );
-        assert!(live.rows.iter().any(|row| row.starts_with("│ ❯")));
+    };
+    for (what, queue, draft) in [
+        ("a queue and eight lines", true, "1\n2\n3\n4\n5\n6\n7\n8"),
+        ("three lines", false, "1\n2\n3"),
+        ("an empty draft", false, ""),
+    ] {
+        for (width, height) in SIZES {
+            let mut app = capabilities_app();
+            app.start_stream();
+            if queue {
+                queued(&mut app);
+            }
+            set_input(&mut app, draft);
+            let live = on_terminal(&mut app, width, height);
+            let at = format!("{what}, {width}×{height}");
+            assert_whole(&live, width, height, &at);
+            assert!(
+                live.cursor_row().starts_with("│ filter"),
+                "{at}: {:#?}",
+                live.rows
+            );
+            let sheet = live.sheet();
+            assert!(
+                sheet.iter().any(|row| row.starts_with("│  › Browser")),
+                "{at}: {sheet:#?}"
+            );
+            assert!(
+                inside(&sheet[sheet.len() - 2])
+                    .trim()
+                    .ends_with("esc close"),
+                "{at}: {sheet:#?}"
+            );
+            if height < 24 {
+                assert_eq!(
+                    sheet.len(),
+                    usize::from(height) - 3 - 1,
+                    "{at}: {:#?}",
+                    live.rows
+                );
+                assert!(!live.rows.iter().any(|row| row.contains("Working")));
+                let input = live.rows.len() - 1 - sheet.len() - 3;
+                assert!(live.rows[input].starts_with('╭'), "{at}: {:#?}", live.rows);
+                let last = draft.lines().last().unwrap_or_default();
+                assert!(
+                    live.rows[input + 1]
+                        .trim_end_matches([' ', '│'])
+                        .ends_with(last),
+                    "{at}: {:#?}",
+                    live.rows
+                );
+            }
+        }
     }
 }
 

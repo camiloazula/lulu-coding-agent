@@ -464,7 +464,18 @@ fn a_sheet_takes_its_share_of_the_screen_or_all_of_a_short_one() {
     assert_eq!(sheet.height_on(Some(19)), whole, "short: 60% is 11");
     assert_eq!(sheet.height_on(Some(16)), whole, "short");
     let few = every_kind().without_filter();
-    assert_eq!(few.height_on(Some(16)), few.height(), "fits its share");
+    assert_eq!(few.height_on(Some(40)), few.height(), "fits its share");
+    assert_eq!(few.height_on(Some(16)), few.height(), "short");
+
+    // Before the rest of the live area gives way it keeps what it needs to
+    // be used, or, on a short screen, all it asks for.
+    let least = sheet.least_height();
+    assert_eq!(sheet.least_height_on(None), least);
+    assert_eq!(sheet.least_height_on(Some(24)), least, "capped");
+    assert_eq!(sheet.least_height_on(Some(50)), least, "fits its share");
+    assert_eq!(sheet.least_height_on(Some(19)), whole, "short");
+    assert_eq!(sheet.least_height_on(Some(16)), whole, "short");
+    assert_eq!(few.least_height_on(Some(40)), few.least_height(), "fits");
 }
 
 /// However short the screen, a sheet keeps its borders, its filter (the

@@ -743,11 +743,13 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   for all its rows, so a sheet that fits its share is never stretched (the
   settings sheet: 14 rows at 80×24, the whole live area at 60×20 and
   50×16). Short of rows (`ChromeLayout::shrink_order`), after the live
-  block: a list down to what it needs (`Sheet::least_height`: borders,
-  filter, a row, keys, its question while asking), the hint row, blank
-  rows, queued messages, the live line, the input down to one row (it
-  scrolls to its caret), then the list; a question card keeps its title
-  and choices (its blanks, keys row, then preview go first). *Decision:*
+  block: a list capped at its share down to what it needs
+  (`Sheet::least_height`: borders, filter, a row, keys, its question while
+  asking; on a short screen it gives up none here, `least_height_on`), the
+  hint row, blank rows, queued messages, the live line, the input down to
+  one row (it scrolls to its caret), then the list, so on a short screen a
+  sheet takes the whole live area however busy the turn; a question card
+  keeps its title and choices (its blanks, keys row, then preview go first). *Decision:*
   PR 4's "the input never gives up rows" now means its box and one row.
   In a sheet the filter (the cursor's row) goes last, the detail line
   while it asks. A tab row too narrow keeps the active tab and its

@@ -217,11 +217,11 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     }
 }
 
-/// On a short terminal an open sheet grows to the whole live area (§7): it
-/// gives up rows down to what it needs to be used (its filter, one list row,
-/// its keys); then the blank rows, the queued message, the live line and the
-/// input's extra rows give up theirs before it gives up any more. The input
-/// keeps one row and the status line its row.
+/// Short of rows, an open sheet that is not on a short screen (here, no
+/// screen is known) gives up rows down to what it needs to be used (its
+/// filter, one list row, its keys); then the blank rows, the queued message,
+/// the live line and the input's extra rows give up theirs before it gives
+/// up any more. The input keeps one row and the status line its row.
 #[test]
 fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
     let mut app = test_app();
@@ -237,7 +237,7 @@ fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
         });
     let layout = compute_chrome(&app, 8, 0);
     let panel = layout.height_of(Section::Panel);
-    let least = app.panel.least_height();
+    let least = app.panel.least_height(app.screen_rows);
     assert_eq!(least, 2 + 1 + 1 + 1, "borders, filter, a row, keys");
     let layout = &layout;
     let within = |rows: u16| {

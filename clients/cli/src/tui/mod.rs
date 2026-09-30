@@ -133,7 +133,7 @@ pub(crate) struct ChromeLayout {
     /// it is absent when that block intentionally renders no live rows.
     sections: Vec<(Section, u16)>,
     /// The rows an open list keeps before the live area's other parts give
-    /// up theirs, and the rows the question card keeps however short the
+    /// up theirs (all of them on a short screen), and the rows the question card keeps however short the
     /// screen: `(section, rows)`, for the lists and the question only.
     least: Vec<(Section, u16)>,
     /// Desired viewport height = the sum of every section's recorded height.
@@ -162,11 +162,13 @@ impl ChromeLayout {
 
     /// The sections that give up rows once the live block has given up all
     /// of its own, in order, each with the rows it keeps (§7). An open
-    /// sheet, palette or file picker gives up rows first, down to what it
-    /// needs to be used (its filter, a row of its list, its keys); then the
-    /// hint row, the blank rows, the queued messages and the live line, and
-    /// the input's rows down to one (it scrolls to its caret), so on a short
-    /// terminal the list takes the whole live area; then the list the rest.
+    /// sheet, palette or file picker capped at its share of the screen gives
+    /// up rows first, down to what it needs to be used (its filter, a row of
+    /// its list, its keys); on a short screen it keeps all of them
+    /// (`Sheet::least_height_on`). Then the hint row, the blank rows, the
+    /// queued messages and the live line, and the input's rows down to one
+    /// (it scrolls to its caret), so on a short terminal the list takes the
+    /// whole live area; then the list the rest.
     /// Last, the question card keeps its title and choices; the input keeps
     /// one row and the status line its row.
     fn shrink_order(&self) -> Vec<(Section, u16)> {
@@ -342,7 +344,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     let sections: Vec<(Section, u16)> = candidates.into_iter().filter(|(_, h)| *h > 0).collect();
     let total = sections.iter().map(|(_, h)| *h).sum();
     let least = vec![
-        (Section::Panel, app.panel.least_height()),
+        (Section::Panel, app.panel.least_height(app.screen_rows)),
         (Section::Palette, palette_least_height(app)),
         (Section::FilePicker, file_picker_least_height(app)),
         (Section::Question, question::least_height(app)),
