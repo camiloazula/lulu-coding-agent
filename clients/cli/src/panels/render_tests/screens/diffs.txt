@@ -1,0 +1,32 @@
+  ▌ Make the request timeout configurable, with a separate connect timeout.
+
+  ✓ Edit    sdk/providers/src/http.rs                                                                     +2 −1 · 22ms
+             ⋯ fn client · lines 38–43
+       38    pub(crate) fn client(cfg: &Config) -> Result<Client> {
+       39 −      let timeout = Duration::from_secs(30);
+       39 +      let timeout = Duration::from_secs(cfg.timeout_secs);
+       40        Client::builder()
+       41            .timeout(timeout)
+       42 +          .connect_timeout(Duration::from_secs(5))
+       43            .build()
+
+  ✓ Create  sdk/config/src/timeouts.rs                                                                       +24 · 4ms
+        1 +  //! Request timeouts, in seconds.
+        2 +  pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
+        3 +  pub const CONNECT_TIMEOUT_SECS: u64 = 5;
+             … 21 more lines  ctrl+o
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯  Ask Lulu anything                                                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  28%
+
+
+
+
+
+
+
+
+

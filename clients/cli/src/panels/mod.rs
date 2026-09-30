@@ -21,7 +21,7 @@ pub(crate) mod mcp;
 pub(crate) mod model;
 pub(crate) mod palette;
 #[cfg(test)]
-mod render_tests;
+pub(crate) mod render_tests;
 pub(crate) mod session;
 pub(crate) mod settings;
 pub(crate) mod sheet;

@@ -1,0 +1,32 @@
+  ✓ Edit    sdk/providers/src/http.rs                                                        +2 −1 · 22ms  step 3 of 7
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+             ⋯ lines 36–45
+       36
+       37    /// The HTTP client every provider request goes through.
+       38    pub(crate) fn client(cfg: &Config) -> Result<Client> {
+       39 −      let timeout = Duration::from_secs(30);
+       39 +      let timeout = Duration::from_secs(cfg.timeout_secs);
+       40        Client::builder()
+       41            .timeout(timeout)
+       42 +          .connect_timeout(Duration::from_secs(5))
+       43            .build()
+       44            .map_err(ProviderError::client)
+       45    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ↑↓ scroll  ·  ←→ previous or next step  ·  / search  ·  y copy  ·  esc back to the conversation
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  42%

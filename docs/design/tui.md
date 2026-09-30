@@ -1,0 +1,481 @@
+# The TUI design ("calm terminal")
+
+Status: implemented (the TUI redesign, `ROADMAP.md` PRs 1–17, 2026-09).
+
+This is the design the `lulu` terminal UI follows: the rules every screen
+keeps. Code comments cite it by section ("design spec §9.12"). Where the
+code is the authority it is named: colours in `clients/cli/src/theme/`,
+glyphs in `glyph.rs`, value formats in `format.rs`, keys and hint rows in
+`keymap.rs`, the one list component in `panels/sheet.rs`. Every screen of
+§11 has a golden render test (`panels/render_tests/screens_tests.rs`); a
+change to what the TUI draws changes this file, the code and those goldens
+together. Paths below are under `clients/cli/src/`.
+
+## 1. Goals
+
+1. Stand next to Zed, Claude Code and Codex without looking dated.
+2. The next action is always on screen.
+3. Every screen follows the same few rules.
+
+## 2. Model: inline, not fullscreen
+
+- Finished content (your messages, finished steps, diffs, answers, notices)
+  is printed into the terminal's own scrollback with `insert_before`, and
+  never redrawn except by the reflow on resize.
+- The **live area** at the bottom is the inline viewport, redrawn every
+  frame: the running step, streaming text, the live line, the input, one
+  sheet, palette or file picker, the hint row and the status line. It holds
+  only what is not printed yet, so no row is in both.
+- **One temporary full-screen view**: `ctrl+o` opens the detail view on the
+  alternate screen (§9.15); `esc` returns to the inline area intact.
+
+Native scrolling, selection, copy and search keep working, the conversation
+stays on screen after exit, and tmux and SSH behave. Nothing printed takes a
+focus, so folding in place is the detail view's job.
+
+## 3. Principles
+
+1. **One column.** Chrome stays at the edges: one input and one status line.
+2. **Detail on demand.** Each step is one row; output, long diffs and
+   reasoning open with `ctrl+o`.
+3. **One sheet.** Every setting, picker and list is a `Sheet`, with the same
+   title row, filter, rows and keys.
+4. **One key grammar** (§6), everywhere.
+5. **One glyph, one meaning** (§5). Colour always comes with a glyph or a
+   word, so `NO_COLOR` loses nothing.
+6. **State stays visible.** Mode, model, effort and context never leave the
+   status line; every change says where it goes (this session, or saved).
+
+## 4. Tokens
+
+Every colour is a token of `theme/`; nothing else constructs a
+`Color::Rgb` or `Color::Indexed` (a test enforces it; the screenshot
+rasteriser is the one exception). `theme/palette.rs` holds each token's
+value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
+
+| Token | Role |
+|---|---|
+| `bg` | Never painted: the terminal's own background (`Color::Reset`). Kept for contrast and the README visuals. |
+| `surface` | Background of a sheet, the palette, the file picker |
+| `raised` | The focused row in any list, a question's focused choice |
+| `line` | Borders (input box, sheets, cards), the empty meter cells |
+| `text` | Labels, typed text, keys in hint rows |
+| `muted` | Secondary text: paths, descriptions, notices, inactive tabs |
+| `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings |
+| `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, the active tab, the meter |
+| `accent_soft` | Background of inline code and search matches |
+| `ok` / `warn` / `err` / `info` | Done, needs attention, failed, informational |
+| `diff_*`, `sign_*` | Row and word tints and the sign cell, derived from `ok` and `err` (§9.7) |
+| `syn_*` | Syntax colours for code and diffs |
+
+Assistant prose is drawn in the terminal's own foreground.
+
+- **Theme**: `ui.theme: auto | dark | light` (default `auto`). `auto` asks
+  the terminal for its background (OSC 11, 100 ms; skipped when stdout is
+  not a terminal) and picks light above 0.5 luminance; no reply is dark.
+  `ui.*` is read at start-up only.
+- **Depth**: `COLORTERM` of `truecolor` or `24bit` uses the 24-bit values,
+  anything else the 256-colour ones, `NO_COLOR` none. In 256-colour dark
+  mode diff rows are not tinted; only changed words are.
+- **Diff palette**: `ui.diff_palette: standard | colour-blind-safe` swaps
+  the diff pair for blue (added) and orange (removed); the `+N −M` counts
+  stay `ok` and `err`.
+- **Modifiers**: bold for verbs, titles, the focused choice or label and
+  keys; italic for comments and `locked`; underline for the active tab and
+  a field being edited. Never `DIM`, blink or reverse video.
+
+## 5. Glyphs
+
+One meaning each (`glyph::Glyph`); a test fails if a status glyph is
+written as a literal elsewhere.
+
+| Glyph | Colour | Meaning |
+|---|---|---|
+| `❯` | accent | The input prompt |
+| `▌` | accent | Your message (every line of it) |
+| `◇` | hint | The model's reasoning, folded (`▸`) |
+| `✓` | ok | Step done |
+| `⠋` (braille spinner) | accent | Step or turn running |
+| `✗` | err | Failed, followed by a cause and the next step |
+| `⊘` | warn / hint | A question waiting on you (warn), or stopped by you (hint) |
+| `▲` | warn | Turn stopped before finishing |
+| `↻` | hint | Draft rejected and retried |
+| `→` | muted | A notice from Lulu |
+| `›` | accent | The focused row in any list |
+| `●` / `○` | accent / hint | Choose-one lists: the chosen option / the others; the status line's mode dot |
+| `▸` / `▾` | hint | Folded / unfolded |
+| `└` | hint | A step's output |
+| `▰` | accent / line | Context meter cells, filled / empty |
+
+Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `◐`,
+`☑`. Toggles say `on`, `off`, `mixed` or `locked` in words.
+
+## 6. Keys
+
+### 6.1 The grammar
+
+| Key | Meaning everywhere |
+|---|---|
+| `↑` `↓` | Move |
+| `enter` | Choose, confirm, send |
+| `space` | Turn on or off (toggle rows only) |
+| `←` `→` | Switch tab or section |
+| `esc` | Back one level (§6.2) |
+| letters | Filter the list, in every sheet |
+| `ctrl+s` | Save as default (sheets whose changes are session-only) |
+| `ctrl+e` | Edit the focused item's details (a provider) |
+| `ctrl+d` | Delete the focused item, always after a question |
+| `ctrl+u` | Clear the input, or the field being edited |
+| `ctrl+k` | The palette: commands, settings, skills, recent sessions |
+| `ctrl+o` | The detail view of the last step |
+| `ctrl+c` | Stop the running turn; on an idle, empty input, twice to quit |
+| `ctrl+l` | Clear the screen (input and file picker) |
+| `ctrl+q` | Quit |
+
+In the input only: `/` at the start (commands, the palette filtered to
+them), `@` (file picker), `!` at the start (your own shell command), `?` on
+an empty input (the keys sheet, `/keys`), `shift+tab` (cycle the permission
+mode), `↑` `↓` (prompt history), `shift+enter` (new line), `tab` (complete a
+command or path). After a problem, `enter` on the empty idle input resumes
+or tries again (§9.10) until a turn starts.
+
+In a question card: `↑↓` and `enter`, or the letter on each choice (`y`,
+`a`, `n`); `esc` is the safe choice (deny, keep). Questions have no filter,
+so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
+`←→` step, `/` search, `y` copy, `esc` back.
+
+### 6.2 The esc ladder
+
+`esc` does the first of these that applies (`events::keys::escape_step`):
+
+1. Cancel the field being edited.
+2. Close the detail view, the file picker, the palette or the sheet (one
+   level: a sub-screen goes back to its list).
+3. Answer an open question with its safe choice.
+4. Stop the running turn. Your typed text stays.
+5. Nothing. `esc` never clears the input (`ctrl+u` does).
+
+### 6.3 Rules
+
+- Letters filter; sheet actions use `ctrl+`. No bare-letter action in any
+  list that can be filtered.
+- Every key a context accepts is on its hint row, and every key shown is
+  accepted (a test walks each context). The app keys (`ctrl+q`, `ctrl+c`,
+  `ctrl+l`, `ctrl+k`, `ctrl+o`) are listed on the keys sheet.
+- Hint rows come from the keymap (`keymap::hint_line`), never by hand.
+
+## 7. Layout
+
+The live area, top to bottom, each part only when present:
+
+1. The running step (`⠋ Run …`) and held reads or searches (§9.6).
+2. Assistant text being written (§9.8).
+3. The live line: `⠋ Working  14s · 3.1k tokens · esc stop` (`esc stop`
+   only while `esc` would stop).
+4. A question card (§9.11) and its keys.
+5. Queued messages: `↳ queued: …`.
+6. The input box (rounded border, 1–8 text rows).
+7. The hint row for the input. A sheet, the palette and the file picker
+   carry their own keys row instead.
+8. One sheet, palette or file picker, below the input.
+9. The status line. Always, with anything open.
+
+Spacing, in cells: content starts at column 2 and ends 2 columns before the
+right edge, right-aligned meta too. One blank row between blocks, none
+inside one. Borders are `BorderType::Rounded`; a sheet has one column of
+inner padding.
+
+Widths (`tui::WidthTier`): 100 columns and up full; 60–99 compact (the
+status line drops the profile, a step's path is its folder and name,
+`…/slash/status.rs`); under 60 minimal (the status line is mode · the
+model's first word · meter). A hint row too narrow keeps its last key, then
+its first.
+
+Heights: a sheet takes at most 60% of the screen. When 60% cannot hold its
+parts and five list rows the terminal is short for it, and it asks for all
+its rows; the live area then gives it everything but the input box and the
+status line. Short of rows the live area gives up, in order
+(`tui::ChromeLayout::shrink_order`): the live block, a list above its least
+height, the hint row, blank rows, queued messages, the live line, the
+input down to one row (it scrolls to its caret), the list, then a question
+card down to its title and choices. In a sheet the filter (the cursor's
+row) goes last. While text streams, the viewport stops two rows short of
+the screen (`ROOM_ABOVE_LIVE_TEXT`).
+
+## 8. Formats and wording
+
+One formatter each (`format.rs`):
+
+- **Durations**: `12ms` under 1 s, `1.2s` under 60 s (`14s` when whole),
+  `2m 05s` after; rounded down.
+- **Tokens**: `312`, `1.8k`, `38k`, `1.2M`. Turn footer: `5.4s · 1.8k in ·
+  312 out`.
+- **Separators**: ` · ` between facts, `  ·  ` between key hints.
+- **Paths**: relative to the working directory, shortened from the left
+  (`…/slash/status.rs`).
+- **Empty values**: exactly one of `default` (with the value when known:
+  `60 seconds  default`), `not set`, or `••••••••  set` (a secret).
+- **Labels**: sentence case, no trailing colons, no snake_case.
+- **Problems**: glyph and title, one line of cause, then the keys.
+- **Scope** on every sheet's title row: `applies to this session`, `saved
+  to ~/.lulu/config.yaml`, `saved in ~/.lulu/sessions`, `read-only`, or a
+  folder (`in ~/…`).
+
+## 9. Components
+
+### 9.1 Input
+
+Rounded box, full width with one column of padding: border `hint` when it
+has the keyboard, `line` under a sheet. `❯ ` in accent, continuation rows
+indented 2; placeholder `Ask Lulu anything` in hint. A known `/command` at
+the start is accent bold; an `@path` (an `@` starting a word) accent. While
+a turn runs, `enter` queues. A question disables it: placeholder `Answer
+the question above to continue`, all `hint`, no caret, typed text kept.
+
+### 9.2 Hint row
+
+`key action` pairs, key in `text` bold, action in `hint`, separated by
+`  ·  `, generated from the context's keymap.
+
+### 9.3 Status line
+
+`● mode  ·  model  ·  effort level  ·  profile name` on the left (the model
+without its provider), the meter `▰▰▰▰▰▰▰▰▰▰  42%` on the right: 10 cells,
+the used share in accent, the rest in `line`. The dot is `ok` for default,
+`info` for auto, `warn` for bypass (the word too). The meter and its figure
+turn `warn` at `BudgetLadder`'s proactive threshold (80%). An armed
+`ctrl+c` borrows the left half.
+
+### 9.4 Your message
+
+In full, each wrapped row behind `▌ ` in accent. Over 6 rows: the first 5,
+then `… N more lines` in hint.
+
+### 9.5 Reasoning
+
+Folded: `◇ Thought for 3s  ▸` in hint; `ctrl+o` shows it. Live: `◇
+Thinking…`.
+
+### 9.6 Step
+
+One row (`turn/step.rs`, `turn/render/tool.rs`): glyph, verb (bold, padded
+to 8), target (muted), meta on the right (hint). Verbs: `Read`; `Search`
+(text, AST and web search); `Edit`; `Create`; `Run` (`bash` and `!cmd`);
+`Fetch`; `Browse`; an MCP tool and any other its own name. Meta is the
+result's size and time (`112 lines · 12ms`, `4 matches · 8ms`, a failed
+run's `exit 101`); running, `running 4s`. Short of room the meta goes.
+
+- Three or more reads (or searches) in a row fold into one row, `✓ Read
+  3 files  ▸   31ms`; they wait in the live area while the run may add to
+  them (`scrollback/fold.rs`).
+- `└` rows only under a failure: a run's last 3 lines, else the error.
+  `!cmd` keeps its whole output.
+- Slash-command results are notices (§9.9), never steps.
+
+### 9.7 Edit and diff
+
+The step row (`Edit`, or `Create` for a new file) with `+N −M` in ok and
+err, then the diff (`turn/diff_render.rs`), a block of its own:
+
+- A row is the number (hint, right-aligned), a sign cell (`+`/`−` bold in
+  `sign_add`/`sign_del`, blank for context), the code in syntax colours
+  (`text` for a language without them). One row of context each side.
+- Added rows on `diff_add`, removed on `diff_del`, from the cell after the
+  number to the right margin. In a changed line pair (the n-th removed with
+  the n-th added) the changed words get `diff_add_word`/`diff_del_word`; a
+  pair sharing no word is a replaced line.
+- A hunk not starting at line 1 has a header in hint: `⋯ fn name · lines
+  38–43` (the nearest enclosing `fn`, `def`, `class`, `impl` … line), or
+  `⋯ lines 38–43`.
+- Folded after 12 rows (headers counted): `… N more lines  ctrl+o`. A new
+  file shows its first 3 rows. The detail view shows the whole diff with 3
+  rows of context.
+
+### 9.8 Assistant text
+
+Markdown, streamed: a closed block is printed, the block being written is
+drawn in the live area with the same render. Inline code in accent on
+`accent_soft`; list bullets `•` in hint; fenced code in syntax colours.
+After the answer, the turn footer in hint. A rejected draft never prints: it
+becomes a `↻` row.
+
+### 9.9 Notice
+
+`→ ` and one line in muted: `→ Permission mode is bypass for this session`,
+`→ Compacted 42 messages → 6`, `→ Saved as default: effort high for
+openai`. Errors from a command take the problem shape without keys.
+
+### 9.10 Problem states
+
+Each a block of its own (`turn/render/problem.rs`):
+
+| State | Shape |
+|---|---|
+| Incomplete turn | `▲ Stopped before finishing` (warn, bold) · cause · `enter resume · /retry start over · /model try another model` (a second stall: `Stopped again…`, no `enter resume`) |
+| Error | `✗ The turn failed` (err, bold; `Lulu could not run the turn` from the session layer) · cause · `enter try again · /model change provider` |
+| Stopped by you | `⊘ Stopped by you after 12s` (hint) |
+| Draft rejected | `↻ Draft rejected by grounding: <reason>  ▸` (hint), beside the step before it |
+
+### 9.11 Question card
+
+Approvals and confirmations (`tui/question.rs`), in the content column.
+Rounded border in `warn`; title by verb (`⊘ Run a command?`, `Edit a
+file?`, `Create a file?`, `Use <tool>?`, warn bold) with the mode's reason
+on the right in hint; a preview (`$ command` bold and `in <dir>` in hint;
+an edit or a new file as §9.7's diff, folded after 6 rows; else one
+summary line); then the choices, the focused one bold on `raised`, each
+with its letter on the right. Approval choices: `Allow once` (y), `Allow
+<rule> for this session` (a; only when the call has a session rule), `Deny,
+and tell Lulu why` (n, and `esc`: denies and stops the turn, so you type
+the reason next). Keys under it: `↑↓ move · enter choose · esc deny`.
+Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
+`enter delete · esc keep` inside. Every destructive action asks.
+
+### 9.12 Sheet
+
+The one component for every setting, picker and list (`panels/sheet.rs`,
+drawn by `panels/sheet/render.rs`). A panel builds the rows and answers
+`SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
+and questions.
+
+```
+╭──────────────────────────────────────────────────────────────╮
+│ Title   scope                                  right action  │  title row
+│                                                              │
+│ Tab   Tab   Active tab   Tab                                 │  optional
+│ filter   type to narrow the list                             │
+│ Group                                                        │  optional
+│  › focused row                                    value      │  raised bg
+│    row                                            value      │
+│ Detail line for the focused row                              │  hint
+│ ↑↓ move  ·  enter use  ·  ←→ section  ·  esc close           │  hint row
+╰──────────────────────────────────────────────────────────────╯
+```
+
+| Kind | Value column | Keys |
+|---|---|---|
+| Choice (one of) | `●` chosen / `○` other, before the label | enter chooses |
+| Toggle | `on` (ok) / `off` (hint) | space toggles |
+| Value | the value (and its unit), or a §8 empty word | enter edits inline |
+| Link | current value + `▸` | enter opens a sub-screen |
+| Action | label only; destructive ones in err | enter runs (destructive: asks) |
+| Locked | `locked` (hint, italic) | none; skipped by the cursor |
+
+- The filter matches label, description or group, any case; space is
+  never filter text. Labels stop at 32 cells.
+- Editing a value: the field follows its label, underlined, the caret the
+  terminal cursor; the hint row becomes `enter save the field · esc cancel
+  the edit · ctrl+u clear the field`. Secrets are masked as typed.
+- A destructive action or `ctrl+d` asks on the detail line (`⊘ …?`, `enter
+  delete · esc keep`).
+- A sub-screen keeps the tab row and states its trail on the title row
+  (`Settings  ›  Integrations  ›  MCP server github`), with `esc back`.
+- The list asks for at most 12 rows and scrolls with the focused row on
+  screen; heights follow §7.
+
+### 9.13 Palette
+
+A sheet without a title (`panels/palette.rs`), opened by `ctrl+k` with its
+own filter row, or by `/` at the start of the input, where it keeps the
+input's keyboard and shows Commands then Skills. Groups: Commands, Settings
+(every settings row as `Tab › Row` with its value; the model in use's
+settings and each provider's details stand for the live model list),
+Skills, Recent sessions (five). Fuzzy match within each group (starts
+with, holds, letters apart, then an alias or a value); the typed letters
+bold; a name typed whole takes the focus. `enter` runs, opens or loads;
+`tab` completes a command into an empty input.
+
+### 9.14 File picker
+
+A sheet titled `Files`, scoped `in ~/…` (the workspace), opened by `@`.
+Folders end in `/` with `folder` on the right; a path's folder in muted,
+the typed part bold. Keys: `↑↓ move · tab insert · enter insert and keep
+typing · esc close`.
+
+### 9.15 Detail view
+
+The alternate screen (`tui/detail.rs`, state in `app/detail.rs`), on the
+last step. Title row: the step row (a thought or a draft with `▾`) and
+`step 3 of 7` on the right; a rule; the whole content (a diff, a run's
+command then its output, a read's excerpt, a thought or a draft as
+markdown); a rule; the hint row
+`↑↓ scroll · ←→ previous or next step · / search · y copy · esc back to the
+conversation`; the status line. `/` opens a search field on the lower rule
+(`/ query`, `2 of 5`; matches on `accent_soft`, the current bold); `y`
+copies the content as plain text and says so there. Nothing prints and no
+reflow runs while it is open; an approval closes it so the card is seen.
+
+### 9.16 Welcome
+
+Printed once at start (`runtime/welcome.rs`): `lulu` (accent bold) and the
+version; workspace · branch · languages; Model / Mode (with its blurb) /
+Effort / Guide rows; up to 3 recent sessions with age and turn count on the
+right; the hint `/resume open a recent session`.
+
+## 10. Commands
+
+Canonical names; old names stay as aliases (`slash/catalog.rs`, which the
+keys sheet and the palette read).
+
+| Command | Opens or does |
+|---|---|
+| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice) |
+| `/mode [default\|auto\|bypass] [--save]` | Settings › Permissions; alias `/permissions` |
+| `/effort [level] [--save]` | Settings › Effort; alias `/thinking` |
+| `/profile [name] [--save]` | Settings › Profile |
+| `/settings` | Settings, on the tab last shown (Model at first) |
+| `/capabilities` | Settings › Capabilities |
+| `/mcp`, `/browser`, `/ddg`, `/exa`, `/tavily` | Settings › Integrations, that row's sheet |
+| `/logger`, `/telemetry` | Settings › Logs |
+| `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions` |
+| `/skills` | Skills sheet (trust a project skill, reload) |
+| `/context`, `/status` | Read-only sheets |
+| `/keys` | Keys sheet, by context, then every command and skill; aliases `/help`, `?` on an empty input |
+| `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
+
+Settings tabs: Model · Permissions · Effort · Profile · Capabilities ·
+Integrations · Logs; `←→` switch them from any level but a field. ACP keeps
+its own `/permissions`, `/thinking` and `/session` (what an editor sees).
+
+## 11. Screens
+
+The golden screens (`panels/render_tests/screens_tests.rs`, goldens in
+`panels/render_tests/screens/`): each drawn whole, as the terminal shows it,
+at 120 × 32 (the narrow one at 80 × 24), in dark and light, 24-bit and
+256-colour, and `NO_COLOR`. The text must equal its golden; the colours
+must be the theme's tokens and give every cell the same role in dark and
+light. `just screenshots` draws the README's tour and stills through the
+same compositor.
+
+They carry the names of the design's browser mockups, which were deleted
+when the redesign landed (they, the spec they illustrated and its
+`tokens.json` are in git history, before roadmap PR 17).
+
+| Screen | Shows |
+|---|---|
+| `welcome` | The first screen |
+| `working` | A turn in progress: steps with reads folded, a diff, a run, the live line, the next message typed |
+| `done` | A finished turn: the answer, its footer, a follow-up |
+| `diffs` | Word emphasis, a hunk header, a new file folded |
+| `approval` | A question card |
+| `palette` | The palette over `/mo` |
+| `model` | Settings › Model, providers as groups |
+| `settings` | Settings › Capabilities: tabs, toggles, locked rows, a link |
+| `form` | An MCP server's form, a field being edited |
+| `files` | The `@` file picker |
+| `detail` | The `ctrl+o` detail view |
+| `states` | Problem states, notices, a delete confirmation, bypass |
+| `narrow` | 80 × 24 |
+
+To update them after an intended change, run `cargo test -p lulu
+--all-features -- --ignored bless_the_golden_screens` and read the diff.
+
+## 12. What it replaced
+
+The redesign replaced: colour constants spread over the renderers (now
+`theme/`); 15 hand-drawn panels, `panels/chrome/`, five edit buffers,
+three scrollers and four hint-row renderers (now the `Sheet`); the
+palette and file picker overlays; the inline approval prompt (the question
+card); slash results as tool rows (notices); a status bar hidden by panels;
+`esc` clearing the input; the block-art banner (the welcome); and `ctrl+r`
+expanding reasoning in scrollback (the detail view).

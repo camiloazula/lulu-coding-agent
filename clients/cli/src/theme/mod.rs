@@ -30,7 +30,7 @@ macro_rules! tokens {
             pub(crate) const ALL: [Token; [$(stringify!($variant)),*].len()] =
                 [$(Token::$variant),*];
 
-            /// The token's name in `tokens.json` and the design spec.
+            /// The token's name in the design spec (`docs/design/tui.md` §4).
             #[cfg(test)]
             pub(crate) const fn as_str(self) -> &'static str {
                 match self {

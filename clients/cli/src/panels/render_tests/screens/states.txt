@@ -1,0 +1,32 @@
+  ▌ What if acp needs to search the web?
+
+  ✓ Read    clients/acp/Cargo.toml                                                                      31 lines · 9ms
+  ↻ Draft rejected by grounding: "three crates" was never counted  ▸
+
+  ▲ Stopped before finishing
+    It said "Let me read the remaining crates:" but made no tool call.
+    enter resume  ·  /retry start over  ·  /model try another model
+
+  ✗ The turn failed
+    Model: request: localhost:8000 refused the connection.
+    enter try again  ·  /model change provider
+
+  ⊘ Stopped by you after 12s
+
+  → Permission mode is bypass for this session
+  → Compacted 42 messages → 6
+  → Saved as default: effort high
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ⊘ Delete session 3fa2c1?  Turns end early: the model announces a tool call                                       │
+  │ enter delete  ·  esc keep                                                                                        │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯ and what would it cost to add tavily                                                                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● bypass  ·  nemotron-3.5-lightning  ·  effort high  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  18%
+
+
+
+

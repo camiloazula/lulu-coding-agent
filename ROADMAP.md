@@ -15,6 +15,9 @@ text is in git history.
 | `design/tui/tokens.json` | Every colour, dark and light, 24-bit and 256-colour |
 | `design/tui/mockups/index.html` | What each screen looks like, dark and light (open in a browser) |
 
+PR 17 moved what became true into `docs/design/tui.md` and deleted
+`design/tui/`; the spec, the tokens and the mockups are in git history.
+
 Read `SPEC.md` in full before the first PR. Each PR below names the spec
 sections it builds. When the spec and a mockup disagree, the spec wins; when
 the spec and the code's constraints disagree, stop and ask.
@@ -764,7 +767,7 @@ All paths are under `clients/cli/src/` unless they say otherwise.
   size as the run loop sizes it (`viewport_height`); `just screenshots`
   records its rows too.
 
-- [ ] **PR 17. Golden screens, visuals and handover.** (M)
+- [x] **PR 17. Golden screens, visuals and handover.** (M)
   - A render test for every mockup screen, in dark and light, at the
     mockup's size.
   - `just screenshots` regenerates the README visuals.
@@ -772,6 +775,34 @@ All paths are under `clients/cli/src/` unless they say otherwise.
     and `docs/`.
   - Delete `design/tui/` and PR 1's token test.
   *Accept:* goal checks 1 to 7 hold; the README shows the new design.
+
+  *As built:* `render_tests/screens_tests.rs` draws the 13 screens (the
+  mockups but `system`, the reference page) whole, as the terminal shows
+  them: the printed rows with the live area under them
+  (`render_tests::compose`, which `just screenshots` now uses too), or the
+  alternate screen for `detail`; 120 × 32, `narrow` 80 × 24. Each is
+  compared with a golden text file (`render_tests/screens/<name>.txt`,
+  rewritten by the ignored `bless_the_golden_screens`) in dark and light,
+  24-bit and 256-colour, and `NO_COLOR`; its colours must be tokens, every
+  cell must play the same role (token and modifiers) in dark and light,
+  and a few cells per screen carry the mockup's class. The fixtures reuse
+  the existing tests' (`states_blocks`, `diffs_blocks`, `detail_app`,
+  `picker_app`, `asking`). The rules moved to `docs/design/tui.md`, which
+  keeps the spec's section numbers (the code cites "design spec §N") and
+  says what was built; `GUIDELINES.md` points at it and the goldens, paid
+  for by tightening five lines (18,084 bytes, was 18,095). PR 1's
+  `tokens.json` test went with the folder; `the_accent_is_lulu_orange`
+  pins the one value the doc names. The README visuals were regenerated;
+  the rasteriser now paints the terminal's own colours from the theme
+  (`bg`, `text`, the caret `accent`) instead of its own, and the tour's
+  model sheet focuses the model after the one in use. *Decision:* the
+  live area floats under the printed rows, as a terminal does (and the
+  tour did), rather than sitting at the bottom as in the mockups, so a
+  short screen ends in blank rows. *Decision:* the narrow screen's edit is
+  one line so its 24 rows keep the message on screen; the full-size ones
+  keep the mockups' content where the code draws it (differences are the
+  earlier PRs' notes: whole messages, no running `└` row, providers as
+  groups, the approval card's keys under it).
 
 ## Not in this roadmap
 

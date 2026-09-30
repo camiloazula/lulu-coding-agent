@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use agent::config::DiffPalette;
 
-use super::palette::{swatch, Swatch};
+use super::palette::swatch;
 use super::{theme, with_theme, Depth, Mode, Theme, Token};
 
 fn repository() -> PathBuf {
@@ -12,60 +12,15 @@ fn repository() -> PathBuf {
         .unwrap()
 }
 
-/// A token's entry in `tokens.json`: `{ "rgb": "#RRGGBB", "ansi256": n | null }`.
-fn swatch_from_json(entry: &serde_json::Value, name: &str) -> Swatch {
-    let hex = entry["rgb"]
-        .as_str()
-        .and_then(|rgb| rgb.strip_prefix('#'))
-        .unwrap_or_else(|| panic!("{name}: no rgb"));
-    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
-    let ansi256 = match &entry["ansi256"] {
-        serde_json::Value::Null => None,
-        index => Some(u8::try_from(index.as_u64().unwrap()).unwrap()),
-    };
-    Swatch {
-        rgb: [byte(0), byte(2), byte(4)],
-        ansi256,
-    }
-}
-
-fn token_named(name: &str) -> Token {
-    Token::ALL
-        .into_iter()
-        .find(|token| token.as_str() == name)
-        .unwrap_or_else(|| panic!("tokens.json has `{name}`, the theme has no such token"))
-}
-
-/// The module's values are exactly the design file's. This test goes with
-/// `design/tui/` when the redesign is finished (roadmap PR 17).
+/// Lulu orange stays the accent (design spec §4), whatever the diff palette.
 #[test]
-fn every_token_matches_the_design_file() {
-    let path = repository().join("design/tui/tokens.json");
-    let json: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    for (key, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
-        let set = json[key].as_object().unwrap();
-        assert_eq!(set.len(), Token::ALL.len(), "{key}: token count");
-        for (name, entry) in set {
-            let token = token_named(name);
-            assert_eq!(
-                swatch(mode, DiffPalette::Standard, token),
-                swatch_from_json(entry, name),
-                "{key}.{name}"
-            );
-        }
-        let safe = json["colour_blind_safe"][key].as_object().unwrap();
-        for token in Token::ALL {
-            let expected = safe.get(token.as_str()).map_or_else(
-                || swatch(mode, DiffPalette::Standard, token),
-                |entry| swatch_from_json(entry, token.as_str()),
-            );
-            assert_eq!(
-                swatch(mode, DiffPalette::ColourBlindSafe, token),
-                expected,
-                "colour_blind_safe.{key}.{}",
-                token.as_str()
-            );
+fn the_accent_is_lulu_orange() {
+    for (mode, rgb) in [
+        (Mode::Dark, [0xFF, 0x70, 0x33]),
+        (Mode::Light, [0xB6, 0x3C, 0x0A]),
+    ] {
+        for diffs in [DiffPalette::Standard, DiffPalette::ColourBlindSafe] {
+            assert_eq!(swatch(mode, diffs, Token::Accent).rgb, rgb, "{mode:?}");
         }
     }
 }

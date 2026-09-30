@@ -41,6 +41,35 @@ fn telemetry_sheet(cfg: &Config) -> LogsSheet {
     logs
 }
 
+/// The terminal's screen (`size`) after the run loop's tail: the rows
+/// `printed` into scrollback, oldest first, with the live area (`live`, and
+/// the cursor it leaves) right under them. The live area floats under the
+/// last printed row until the rows fill the screen; then it sits at the
+/// bottom and the oldest rows scroll off the top, as a terminal's own
+/// scrollback does. The golden screens and `just screenshots` both draw this.
+pub(crate) fn compose(
+    printed: &[ratatui::text::Line<'static>],
+    live: &Buffer,
+    cursor: Option<ratatui::layout::Position>,
+    size: ratatui::layout::Size,
+) -> (Buffer, Option<ratatui::layout::Position>) {
+    let rows = live.area.height.min(size.height);
+    let room = size.height - rows;
+    let top = u16::try_from(printed.len()).unwrap_or(u16::MAX).min(room);
+    let first = printed.len() - usize::from(top);
+    let mut screen = Buffer::empty(Rect::new(0, 0, size.width, size.height));
+    for (y, row) in (0..).zip(&printed[first..]) {
+        screen.set_line(0, y, row, size.width);
+    }
+    for y in 0..rows {
+        for x in 0..size.width.min(live.area.width) {
+            screen[(x, top + y)] = live[(x, y)].clone();
+        }
+    }
+    let cursor = cursor.map(|at| ratatui::layout::Position::new(at.x, at.y + top));
+    (screen, cursor)
+}
+
 fn draw(render: impl FnOnce(&mut Frame, Rect)) -> Vec<String> {
     draw_sized(100, 30, render)
 }
@@ -1236,3 +1265,5 @@ mod transcript_tests;
 mod detail_tests;
 
 mod narrow_tests;
+
+mod screens_tests;

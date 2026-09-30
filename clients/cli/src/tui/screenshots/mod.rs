@@ -36,7 +36,7 @@ use agent::config::{Config, ModelRef, Provider};
 use agent::{AgentEvent, AgentOp};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::{Position, Rect, Size};
 use ratatui::text::Line;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -130,27 +130,13 @@ impl Screen {
             tui::render(app, &mut frame);
             frame.cursor_position()
         };
-
-        // The chrome floats right under the transcript until the transcript
-        // is taller than the room above it; then it pins to the bottom and
-        // the oldest rows scroll off the top, as native scrollback would.
-        let room = ROWS - chrome;
-        let history_rows = u16::try_from(self.history.len()).unwrap_or(u16::MAX);
-        let top = history_rows.min(room);
-        let first = self.history.len() - usize::from(top);
-        let mut screen = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
-        for (y, row) in self.history[first..].iter().enumerate() {
-            screen.set_line(0, y as u16, row, COLS);
-        }
-        for y in 0..chrome {
-            for x in 0..COLS {
-                screen[(x, top + y)] = viewport[(x, y)].clone();
-            }
-        }
-        Shot {
-            buffer: screen,
-            cursor: cursor.map(|p| Position::new(p.x, p.y + top)),
-        }
+        let (buffer, cursor) = crate::panels::render_tests::compose(
+            &self.history,
+            &viewport,
+            cursor,
+            Size::new(COLS, ROWS),
+        );
+        Shot { buffer, cursor }
     }
 }
 
@@ -412,9 +398,10 @@ async fn record_tour() -> Vec<Shot> {
     s.type_text("/mo");
     s.shoot(0);
 
-    // 11. `/model` opens the configuration panel. The real path spawns no
-    // fetch without an API key; swap in the loaded lists a local server
-    // would have answered with, and step down to the active model.
+    // 11. `/model` opens the settings sheet on its Model tab. The real path
+    // spawns no fetch without an API key; swap in the loaded lists a local
+    // server would have answered with, and move to the model after the one
+    // in use, as the golden `model` screen does.
     s.type_text("del");
     s.submit().await;
     s.app.panel = ActivePanel::settings(ModelSheet::with_loaded_models(
@@ -438,9 +425,7 @@ async fn record_tour() -> Vec<Shot> {
             ),
         ],
     ));
-    for _ in 0..4 {
-        s.key(KeyCode::Down);
-    }
+    s.key(KeyCode::Down);
     s.shoot(0);
 
     s.shots

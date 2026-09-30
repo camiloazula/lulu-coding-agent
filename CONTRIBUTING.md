@@ -20,7 +20,11 @@ gates in `deny.toml` (`just deny`: permissive licences only, crates.io
 only, no RustSec advisories). `just coverage` measures line coverage with
 the floor `.github/workflows/coverage.yml` enforces on `main`; raise the
 floor as coverage lands, never lower it to pass. `just screenshots`
-regenerates the README's tour and stills from the headless UI tests.
+regenerates the README's tour and stills from the headless UI tests. A
+change to what the terminal UI draws follows
+[docs/design/tui.md](docs/design/tui.md) and updates its golden screens:
+run `cargo test -p lulu --all-features -- --ignored
+bless_the_golden_screens` and read the diff before committing it.
 
 Two of those recipes need tools that `just verify` does not. Install them
 once:
