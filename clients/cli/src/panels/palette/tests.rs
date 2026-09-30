@@ -17,11 +17,11 @@ fn command(name: &str, aliases: &[&str]) -> Cmd {
     }
 }
 
-/// Three built-in commands and a skill, as `slash::palette` lists them.
+/// Four built-in commands and a skill, as `slash::palette` lists them.
 fn commands() -> Vec<Cmd> {
     vec![
         command("compact", &[]),
-        command("ddg", &["duckduckgo"]),
+        command("exit", &["quit"]),
         command("mode", &["permissions"]),
         command("model", &[]),
         command("your-skill", &[]),
@@ -90,7 +90,7 @@ fn commands_come_first_then_skills_and_what_starts_with_the_query_leads() {
     let rows = matching(&command_entries(&commands(), true), "");
     assert_eq!(
         labels(&rows),
-        ["/compact", "/ddg", "/mode", "/model", "/your-skill"]
+        ["/compact", "/exit", "/mode", "/model", "/your-skill"]
     );
     assert_eq!(rows[4].group.as_deref(), Some("Skills"));
 }
@@ -136,14 +136,14 @@ fn a_fuzzy_match_finds_letters_apart_after_the_closer_matches() {
 /// A command found by another name shows it, the typed part bold.
 #[test]
 fn an_alias_match_is_visible_and_highlighted() {
-    let rows = matching(&command_entries(&commands(), true), "duck");
-    assert_eq!(labels(&rows), ["/ddg · /duckduckgo"]);
+    let rows = matching(&command_entries(&commands(), true), "qui");
+    assert_eq!(labels(&rows), ["/exit · /quit"]);
     let bold: String = rows[0]
         .hits
         .iter()
         .map(|at| rows[0].label.chars().nth(*at).unwrap())
         .collect();
-    assert_eq!(bold, "duck");
+    assert_eq!(bold, "qui");
 }
 
 /// The row's accept criterion: a settings row is found by its value.
@@ -366,4 +366,52 @@ fn a_model_setting_opens_its_sub_screen_focused() {
         Some("Temperature")
     );
     assert_eq!(settings.sheet().title(), "nemotron settings");
+}
+
+/// The Settings group finds each web search provider's rows by its name:
+/// its row in the Integrations tab's web search section, with its key's
+/// state, and its settings. `enter` on a setting opens the provider's
+/// settings with it focused.
+#[test]
+fn the_palette_finds_each_web_search_providers_rows() {
+    let cfg = Config::default();
+    let context = SettingsContext {
+        registry: Arc::new(crate::registration::capability_registry(
+            capability_memory::register(),
+            capability_mcp::register(),
+            capability_browser::register(),
+        )),
+        ..SettingsContext::for_test()
+    };
+    let entries = setting_entries(crate::panels::every_row(&context, &cfg, &cfg));
+    let rows = matching(&entries, "tavily");
+    assert_eq!(
+        labels(&rows),
+        [
+            "Integrations › Tavily",
+            "Integrations › Tavily › API key",
+            "Integrations › Tavily › Max results per search"
+        ]
+    );
+    assert_eq!(rows[0].value_words(), "not set");
+    let rows = matching(&entries, "exa");
+    assert_eq!(labels(&rows)[0], "Integrations › Exa");
+    let rows = matching(&entries, "duckduckgo");
+    assert_eq!(rows[0].value_words(), "in use · no key needed");
+
+    let mut palette = PaletteSheet::new(entries);
+    type_text(&mut palette, "tavily");
+    press(&mut palette, KeyCode::Down);
+    assert_eq!(focused(&palette), "Integrations › Tavily › API key");
+    let action = press(&mut palette, KeyCode::Enter);
+    let PanelAction::OpenSettings { tab, row } = action else {
+        panic!("{action:?}");
+    };
+    assert_eq!(tab, SettingsTab::Integrations);
+    let settings = crate::panels::SettingsSheet::open(context, tab, Some(&row), &cfg, &cfg);
+    assert_eq!(settings.sheet().title(), "Tavily");
+    assert_eq!(
+        settings.sheet().focused().map(|row| row.id.as_str()),
+        Some("set:web-search-tavily/api_key")
+    );
 }

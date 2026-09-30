@@ -28,9 +28,7 @@ pub(crate) enum BuiltinHandler {
     Compact,
     Context,
     Copy,
-    Ddg,
     Effort,
-    Exa,
     Exit,
     Keys,
     Logger,
@@ -43,7 +41,7 @@ pub(crate) enum BuiltinHandler {
     Settings,
     Status,
     Telemetry,
-    Tavily,
+    Websearch,
 }
 
 impl BuiltinCommand {
@@ -84,10 +82,11 @@ impl Cmd {
     }
 }
 
-/// Sorted alphabetically so the palette renders in stable order.
 /// The builtin commands under their canonical names (§10), each with the
 /// old names it keeps as aliases. Sorted alphabetically so the palette
-/// renders in stable order.
+/// renders in stable order. A command is a place or an action, never a
+/// provider: a slot with alternatives (web search) has one command.
+/// `slash/tests.rs` fails on a command that names one of them.
 pub(crate) const COMMANDS: &[BuiltinCommand] = &[
     BuiltinCommand {
         name: "browser",
@@ -132,25 +131,11 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
         handler: BuiltinHandler::Copy,
     },
     BuiltinCommand {
-        name: "ddg",
-        desc: "DuckDuckGo web search (Integrations tab)",
-        usage: "",
-        aliases: &["duckduckgo"],
-        handler: BuiltinHandler::Ddg,
-    },
-    BuiltinCommand {
         name: "effort",
         desc: "This session's reasoning effort (Effort tab)",
         usage: "level [--save]",
         aliases: &["thinking"],
         handler: BuiltinHandler::Effort,
-    },
-    BuiltinCommand {
-        name: "exa",
-        desc: "Exa web search (Integrations tab)",
-        usage: "",
-        aliases: &[],
-        handler: BuiltinHandler::Exa,
     },
     BuiltinCommand {
         name: "exit",
@@ -230,18 +215,18 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
         handler: BuiltinHandler::Status,
     },
     BuiltinCommand {
-        name: "tavily",
-        desc: "Tavily web search (Integrations tab)",
-        usage: "",
-        aliases: &[],
-        handler: BuiltinHandler::Tavily,
-    },
-    BuiltinCommand {
         name: "telemetry",
         desc: "OpenTelemetry span export (Logs tab)",
         usage: "",
         aliases: &[],
         handler: BuiltinHandler::Telemetry,
+    },
+    BuiltinCommand {
+        name: "websearch",
+        desc: "Web search: the provider it uses and each one's key (Integrations tab)",
+        usage: "",
+        aliases: &[],
+        handler: BuiltinHandler::Websearch,
     },
 ];
 

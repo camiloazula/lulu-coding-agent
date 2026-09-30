@@ -2,7 +2,7 @@
 //! `/keys`.
 
 use crate::app::App;
-use crate::panels::integrations::{BROWSER, DDG, EXA, MCP, TAVILY};
+use crate::panels::integrations::{BROWSER, MCP, WEB_SEARCH};
 use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
 
 /// `/keys` (`/help`, `?` on an empty input): every key and command.
@@ -48,14 +48,7 @@ pub(crate) fn browser(app: &mut App) {
     open(app, SettingsTab::Integrations, Some(BROWSER));
 }
 
-pub(crate) fn ddg(app: &mut App) {
-    open(app, SettingsTab::Integrations, Some(DDG));
-}
-
-pub(crate) fn exa(app: &mut App) {
-    open(app, SettingsTab::Integrations, Some(EXA));
-}
-
-pub(crate) fn tavily(app: &mut App) {
-    open(app, SettingsTab::Integrations, Some(TAVILY));
+/// `/websearch`: the web search section, on the provider chosen.
+pub(crate) fn websearch(app: &mut App) {
+    open(app, SettingsTab::Integrations, Some(WEB_SEARCH));
 }

@@ -1,4 +1,4 @@
-use agent::capabilities_core::{Capability, CapabilityStatus};
+use agent::capabilities_core::{Capability, CapabilityKind, CapabilityStatus};
 
 use super::{AcpState, Config};
 
@@ -57,37 +57,43 @@ impl AcpState {
         )
     }
 
-    pub(super) fn format_web_search(&self, label: &str, capability: &str) -> String {
+    /// `/websearch`: whether web search is on, the provider it uses, and
+    /// the settings of every provider of the slot the registry holds (one
+    /// command for the slot, never one per provider).
+    pub(super) fn format_web_search(&self) -> String {
         let cfg = self.current_config();
         let statuses = agent::capabilities_core::capability_statuses(&cfg, &self.registry);
-        let status = statuses
+        let providers: Vec<&CapabilityStatus> = statuses
             .iter()
-            .find(|status| status.capability().name() == capability);
+            .filter(|status| status.capability().kind() == CapabilityKind::Slot(WEB_SEARCH))
+            .collect();
+        let in_use = providers.iter().find(|status| status.selected());
         let mut rows = vec![
             vec![
-                "enabled".to_string(),
-                if status.is_some_and(CapabilityStatus::enabled) {
-                    "on"
-                } else {
-                    "off"
-                }
-                .to_string(),
+                "web search".to_string(),
+                if in_use.is_some() { "on" } else { "off" }.to_string(),
             ],
             vec![
-                "selected".to_string(),
-                if status.is_some_and(CapabilityStatus::selected) {
-                    "yes"
-                } else {
-                    "no"
-                }
-                .to_string(),
+                "provider".to_string(),
+                in_use.map_or_else(
+                    || "none".to_string(),
+                    |status| display_capability_label(status.capability().name()),
+                ),
             ],
         ];
-        if let Some(status) = status {
-            rows.extend(capability_setting_rows(&cfg, status.capability().as_ref()));
+        for status in providers {
+            let provider = display_capability_label(status.capability().name());
+            rows.extend(
+                capability_setting_rows(&cfg, status.capability().as_ref())
+                    .into_iter()
+                    .map(|mut row| {
+                        row[0] = format!("{provider} {}", row[0]);
+                        row
+                    }),
+            );
         }
         format!(
-            "{}\n\nConfigure {label} settings in the TUI capability settings panel.",
+            "{}\n\nChoose the provider and set its key in the TUI with /websearch.",
             markdown_table(&["Setting", "Value"], &rows)
         )
     }
@@ -207,6 +213,9 @@ pub(super) fn format_profile_status_markdown(profile: agent::config::Profile) ->
         profile.description()
     )
 }
+
+/// The slot whose providers `/websearch` shows.
+const WEB_SEARCH: &str = "web-search";
 
 pub(super) fn capability_state_label(status: &CapabilityStatus) -> &'static str {
     if !status.active() {

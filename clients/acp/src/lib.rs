@@ -36,6 +36,17 @@ use turn::{requested_permission_mode, route_agent_events};
 
 pub use server::serve;
 
+/// Every name and alias of the commands ACP advertises before any skill's:
+/// its own verbs. The `lulu` catalog test checks them as it checks the
+/// TUI's (a command never names one web search provider).
+#[must_use]
+pub fn local_command_names() -> Vec<String> {
+    merge_command_lists(Vec::new())
+        .into_iter()
+        .flat_map(|command| std::iter::once(command.name).chain(command.aliases))
+        .collect()
+}
+
 #[cfg(test)]
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicU64};

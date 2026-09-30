@@ -67,6 +67,67 @@ fn capability_setting_rows_use_descriptor_keys_and_hide_secrets() {
     assert!(rows.iter().flatten().all(|cell| cell != "99"));
 }
 
+/// A web search provider: a member of `Slot("web-search")`.
+struct SearchProvider(&'static str, &'static [CapabilitySetting]);
+
+impl Capability for SearchProvider {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn kind(&self) -> agent::capabilities_core::CapabilityKind {
+        agent::capabilities_core::CapabilityKind::Slot("web-search")
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        self.1
+    }
+}
+
+/// `/websearch` is one command for the slot: on or off, the provider in
+/// use, and every provider's settings, listed from the registry.
+#[tokio::test]
+async fn websearch_shows_every_provider_of_the_slot() {
+    let registry = agent::Registry::new();
+    registry.register(|_| Arc::new(SearchProvider("web-search-ddg", &SEARCH_SETTINGS[1..])));
+    registry.register(|_| Arc::new(SearchProvider("web-search-exa", SEARCH_SETTINGS)));
+    let registry = Arc::new(registry);
+    let state = |cfg: Config| {
+        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (_event_tx, event_rx) = mpsc::channel(1);
+        AcpState::new(
+            op_tx,
+            event_rx,
+            None,
+            Arc::new(cfg.clone()),
+            Arc::new(cfg),
+            test_memory(),
+            Arc::clone(&registry),
+        )
+    };
+
+    let shown = state(Config::default()).format_web_search();
+    assert!(shown.contains("| web search | on |"), "{shown}");
+    assert!(shown.contains("| provider | Duckduckgo |"), "{shown}");
+    assert!(shown.contains("| Exa API key | not set |"), "{shown}");
+    assert!(shown.contains("/websearch"), "{shown}");
+
+    let mut cfg = Config::default();
+    cfg.set_capability_slot("web-search", "web-search-exa");
+    cfg.set_capability_config_str("web-search-exa", "api_key", "secret");
+    let shown = state(cfg.clone()).format_web_search();
+    assert!(shown.contains("| provider | Exa |"), "{shown}");
+    assert!(shown.contains("| Exa API key | set |"), "{shown}");
+    assert!(!shown.contains("secret |"), "{shown}");
+
+    for id in ["web-search-ddg", "web-search-exa"] {
+        cfg.capabilities.entry(id.into()).or_default().enabled = false;
+    }
+    let shown = state(cfg).format_web_search();
+    assert!(shown.contains("| web search | off |"), "{shown}");
+    assert!(shown.contains("| provider | none |"), "{shown}");
+}
+
 #[test]
 fn bang_shell_with_images_stays_in_the_model_path() {
     assert_eq!(
@@ -143,7 +204,7 @@ fn command_help_is_sectioned_not_a_table() {
         SlashCommandSpec::new("status", "Status"),
         SlashCommandSpec::new("model", "Model").input_hint("provider:model"),
         SlashCommandSpec::new("browser", "Browser"),
-        SlashCommandSpec::new("exa", "Exa"),
+        SlashCommandSpec::new("websearch", "Web search"),
         SlashCommandSpec::new("custom", "Custom"),
     ]);
 
@@ -200,9 +261,13 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
         Some(("exit".to_string(), String::new()))
     );
     assert_eq!(
-        state.parse_command("/duckduckgo"),
-        Some(("ddg".to_string(), String::new()))
+        state.parse_command("/websearch"),
+        Some(("websearch".to_string(), String::new()))
     );
+    // One command for web search: no provider has one of its own.
+    for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily"] {
+        assert_eq!(state.parse_command(provider), None, "{provider}");
+    }
     assert_eq!(state.parse_command("/tmp/report.pdf"), None);
     assert_eq!(state.parse_command("/not-a-command explain this"), None);
     tokio::task::yield_now().await;

@@ -108,9 +108,10 @@ fn snapshot(app: &App) -> String {
 /// close the sheet. The typed text stays throughout.
 #[test]
 fn esc_leaves_a_sub_screen_one_level_at_a_time() {
-    let mut sheet = capabilities();
-    crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:Web search");
-    let mut app = with_panel(ActivePanel::settings(sheet), &[KeyCode::Enter]);
+    let mut page = integrations();
+    page.focus("web-search-exa", &agent::Config::default());
+    let mut app = with_panel(ActivePanel::settings(page), &[]);
+    handle_key(&mut app, ctrl('e'));
     app.composer.input_buf = "draft".to_string();
     let title = |app: &App| match app.panel.sheet() {
         Some(sheet) => {
@@ -119,11 +120,9 @@ fn esc_leaves_a_sub_screen_one_level_at_a_time() {
         }
         None => "closed".to_string(),
     };
-    assert_eq!(title(&app), "slot", "the web-search sub-screen");
-    // Down to a setting, and edit it.
-    for _ in 0..4 {
-        press(&mut app, KeyCode::Down);
-    }
+    let key = "set:web-search-exa/api_key";
+    assert_eq!(title(&app), key, "the provider's settings");
+    // Edit its key.
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.panel
@@ -132,19 +131,18 @@ fn esc_leaves_a_sub_screen_one_level_at_a_time() {
             .map(Binding::label),
         Some("esc".to_string())
     );
-
     assert_eq!(escape_step(&app), Escape::Sheet);
     press(&mut app, KeyCode::Esc);
     assert_eq!(
         title(&app),
-        "slot",
+        key,
         "the edit is cancelled, the sub-screen stays"
     );
     press(&mut app, KeyCode::Esc);
-    assert_ne!(title(&app), "slot", "back to the list");
+    assert_eq!(title(&app), "mcp", "back to the list");
     assert!(matches!(
         app.panel.settings_tab(),
-        Some(SettingsTab::Capabilities)
+        Some(SettingsTab::Integrations)
     ));
     press(&mut app, KeyCode::Esc);
     assert!(matches!(app.panel, ActivePanel::None));
@@ -480,6 +478,22 @@ fn capabilities() -> CapabilitiesSheet {
     CapabilitiesSheet::new(&agent::Config::default(), Arc::new(registry))
 }
 
+/// Settings › Integrations on the real registry: the web search providers
+/// are there.
+fn integrations() -> crate::panels::integrations::IntegrationsSheet {
+    crate::panels::integrations::IntegrationsSheet::new(
+        capability_mcp::register(),
+        capability_browser::register(),
+        Arc::new(crate::registration::capability_registry(
+            capability_memory::register(),
+            capability_mcp::register(),
+            capability_browser::register(),
+        )),
+        &agent::Config::default(),
+        &agent::Config::default(),
+    )
+}
+
 /// `app` after `ctrl+d` on its open sheet.
 fn after_ctrl_d(mut app: App) -> App {
     handle_key(&mut app, ctrl('d'));
@@ -732,7 +746,7 @@ fn states() -> Vec<Setup> {
         ("sheet: capabilities, web search", || {
             let mut sheet = capabilities();
             crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:Web search");
-            with_panel(ActivePanel::settings(sheet), &[KeyCode::Enter])
+            with_panel(ActivePanel::settings(sheet), &[])
         }),
         ("sheet: keys", || {
             with_panel(ActivePanel::Keys(two_commands()), &[])
@@ -742,20 +756,19 @@ fn states() -> Vec<Setup> {
             with_panel(ActivePanel::Keys(two_commands()), &keys)
         }),
         ("sheet: integrations", || {
-            with_panel(
-                ActivePanel::settings(crate::panels::integrations::IntegrationsSheet::new(
-                    capability_mcp::register(),
-                    capability_browser::register(),
-                    Arc::new(crate::registration::capability_registry(
-                        capability_memory::register(),
-                        capability_mcp::register(),
-                        capability_browser::register(),
-                    )),
-                    &agent::Config::default(),
-                    &agent::Config::default(),
-                )),
-                &[],
-            )
+            with_panel(ActivePanel::settings(integrations()), &[])
+        }),
+        ("sheet: integrations, web search", || {
+            let mut page = integrations();
+            page.focus("web-search", &agent::Config::default());
+            with_panel(ActivePanel::settings(page), &[])
+        }),
+        ("sheet: integrations, a provider's settings", || {
+            let mut page = integrations();
+            page.focus("web-search-tavily", &agent::Config::default());
+            let mut app = with_panel(ActivePanel::settings(page), &[]);
+            handle_key(&mut app, ctrl('e'));
+            app
         }),
         ("sheet: browser", || {
             integration_app(crate::panels::integrations::BROWSER, &[KeyCode::Down])
@@ -895,8 +908,8 @@ fn the_palette_closes_the_command_list_under_it() {
 
 /// A command whose name starts with the typed letter leads, over those
 /// that only hold it (`/browser`, `/capabilities`): `/e` + `tab` completes
-/// `/effort`, `/s` + `enter` runs `/settings`, and `t` in `ctrl+k` runs
-/// `/tavily`.
+/// `/effort`, `/s` + `enter` runs `/settings`, and `w` in `ctrl+k` runs
+/// `/websearch`.
 #[test]
 fn one_typed_letter_leads_with_the_command_it_starts() {
     let mut app = test_app();
@@ -911,10 +924,10 @@ fn one_typed_letter_leads_with_the_command_it_starts() {
         KeyAction::Submit(command) if command == "/settings"
     ));
 
-    let mut app = palette_app("", &['t']);
+    let mut app = palette_app("", &['w']);
     assert!(matches!(
         press(&mut app, KeyCode::Enter),
-        KeyAction::Submit(command) if command == "/tavily"
+        KeyAction::Submit(command) if command == "/websearch"
     ));
 }
 

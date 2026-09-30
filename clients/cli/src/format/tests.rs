@@ -104,6 +104,7 @@ fn an_empty_value_is_default_not_set_or_a_set_secret() {
     );
     assert_eq!(Unset::NotSet.render(), "not set");
     assert_eq!(Unset::Secret.render(), "••••••••  set");
+    assert_eq!(Unset::NoKeyNeeded.render(), "no key needed");
     assert_eq!(SECRET_MASK.chars().count(), 8);
 }
 

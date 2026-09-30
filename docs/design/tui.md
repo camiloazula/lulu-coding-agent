@@ -214,7 +214,8 @@ One formatter each (`format.rs`):
 - **Paths**: relative to the working directory, shortened from the left
   (`…/slash/status.rs`).
 - **Empty values**: exactly one of `default` (with the value when known:
-  `60 seconds  default`), `not set`, or `••••••••  set` (a secret).
+  `60 seconds  default`), `not set`, or `••••••••  set` (a secret); a
+  provider that needs no key says `no key needed`.
 - **Labels**: sentence case, no trailing colons, no snake_case.
 - **Problems**: glyph and title, one line of cause, then the keys.
 - **Scope** on every sheet's title row: `applies to this session`, `saved
@@ -354,7 +355,7 @@ and questions.
 
 | Kind | Value column | Keys |
 |---|---|---|
-| Choice (one of) | `●` chosen / `○` other, before the label | enter chooses |
+| Choice (one of) | `●` chosen / `○` other, before the label; a fact about the option on the right in hint (a provider's key) | enter chooses |
 | Toggle | `on` (ok) / `off` (hint) | space toggles |
 | Value | the value (and its unit), or a §8 empty word | enter edits inline |
 | Link | current value + `▸` | enter opens a sub-screen |
@@ -415,7 +416,10 @@ right; the hint `/resume open a recent session`.
 ## 10. Commands
 
 Canonical names; old names stay as aliases (`slash/catalog.rs`, which the
-keys sheet and the palette read).
+keys sheet and the palette read). A command is a place or an action, never
+a provider: a slot with alternatives (web search) has one command and one
+section, its providers rows listed from the registry (`slash/tests.rs`
+fails on a command naming one).
 
 | Command | Opens or does |
 |---|---|
@@ -424,8 +428,9 @@ keys sheet and the palette read).
 | `/effort [level] [--save]` | Settings › Effort; alias `/thinking` |
 | `/profile [name] [--save]` | Settings › Profile |
 | `/settings` | Settings, on the tab last shown (Model at first) |
-| `/capabilities` | Settings › Capabilities |
-| `/mcp`, `/browser`, `/ddg`, `/exa`, `/tavily` | Settings › Integrations, that row's sheet |
+| `/capabilities` | Settings › Capabilities (web search one toggle) |
+| `/mcp`, `/browser` | Settings › Integrations, that row's sheet |
+| `/websearch` | Settings › Integrations, the Web search section on the provider in use: `enter` chooses one, `ctrl+e` opens its settings |
 | `/logger`, `/telemetry` | Settings › Logs |
 | `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions` |
 | `/skills` | Skills sheet (trust a project skill, reload) |
@@ -460,7 +465,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `approval` | A question card |
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups |
-| `settings` | Settings › Capabilities: tabs, toggles, locked rows, a link |
+| `settings` | Settings › Capabilities: tabs, toggles, locked rows, web search one toggle |
 | `form` | An MCP server's form, a field being edited |
 | `files` | The `@` file picker |
 | `detail` | The `ctrl+o` detail view |

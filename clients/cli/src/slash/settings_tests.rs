@@ -48,7 +48,6 @@ fn every_alias_names_its_canonical_command() {
         ("sessions", "resume"),
         ("help", "keys"),
         ("quit", "exit"),
-        ("duckduckgo", "ddg"),
     ] {
         let command = builtin_for_verb(alias).unwrap_or_else(|| panic!("/{alias}"));
         assert_eq!(command.name, name, "/{alias}");
@@ -70,7 +69,7 @@ fn every_alias_names_its_canonical_command() {
 /// tab and row (§10), and says nothing in the transcript.
 #[tokio::test]
 async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
-    let cases: [(&[&str], Option<SettingsTab>, Option<&str>); 11] = [
+    let cases: [(&[&str], Option<SettingsTab>, Option<&str>); 12] = [
         (
             &["/mode", "/permissions"],
             Some(SettingsTab::Permissions),
@@ -86,6 +85,9 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
             Some(SettingsTab::Integrations),
             Some("browser"),
         ),
+        // Its row is the provider chosen (`slash/tests.rs`); this registry
+        // holds none.
+        (&["/websearch"], Some(SettingsTab::Integrations), None),
         (&["/logger"], Some(SettingsTab::Logs), Some("logging")),
         (&["/telemetry"], Some(SettingsTab::Logs), Some("telemetry")),
         (&["/keys", "/help"], None, None),

@@ -131,9 +131,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Compact => compact::compact(app, op_tx, pending_tx).await,
         BuiltinHandler::Context => context::context(app, op_tx, pending_tx).await,
         BuiltinHandler::Copy => session::copy(app),
-        BuiltinHandler::Ddg => info::ddg(app),
         BuiltinHandler::Effort => permissions::effort(app, op_tx, arg).await,
-        BuiltinHandler::Exa => info::exa(app),
         BuiltinHandler::Exit => return SlashAction::Quit,
         BuiltinHandler::Keys => info::keys(app),
         BuiltinHandler::Logger => info::logger(app),
@@ -157,8 +155,8 @@ async fn dispatch_builtin(
         BuiltinHandler::Resume => session::resume(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Settings => info::settings(app),
         BuiltinHandler::Status => status::status(app, op_tx).await,
-        BuiltinHandler::Tavily => info::tavily(app),
         BuiltinHandler::Telemetry => info::telemetry(app),
+        BuiltinHandler::Websearch => info::websearch(app),
     }
     SlashAction::Continue
 }

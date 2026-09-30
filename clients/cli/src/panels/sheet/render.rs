@@ -440,7 +440,7 @@ impl Sheet {
                     Style::default().fg(t.muted),
                 ));
             }
-            let mut right = value_spans(&row.kind);
+            let mut right = value_spans(row);
             if let (RowKind::Value { value: Some(_), .. }, false) = (&row.kind, row.unit.is_empty())
             {
                 right.push(Span::styled(
@@ -558,13 +558,15 @@ fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
     spans
 }
 
-/// A row kind's value column (§9.12).
-fn value_spans(kind: &RowKind) -> Vec<Span<'static>> {
+/// A row's value column (§9.12).
+fn value_spans(row: &Row) -> Vec<Span<'static>> {
     let t = theme();
     let text = Style::default().fg(t.text);
     let hint = Style::default().fg(t.hint);
-    match kind {
-        RowKind::Choice { .. } | RowKind::Action { .. } => Vec::new(),
+    match &row.kind {
+        RowKind::Choice { .. } if row.aside.is_empty() => Vec::new(),
+        RowKind::Choice { .. } => vec![Span::styled(row.aside.clone(), hint)],
+        RowKind::Action { .. } => Vec::new(),
         RowKind::Toggle { on: true } => vec![Span::styled("on", Style::default().fg(t.ok))],
         RowKind::Toggle { on: false } => vec![Span::styled("off", hint)],
         RowKind::Value {

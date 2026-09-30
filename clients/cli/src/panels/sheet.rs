@@ -124,6 +124,11 @@ pub(crate) struct Row {
     pub(crate) completes: bool,
     /// An action row whose `enter` loads (a session) rather than runs.
     pub(crate) loads: bool,
+    /// What a choice row's value column says about its option (a web
+    /// search provider's key state), in `hint`.
+    pub(crate) aside: String,
+    /// `ctrl+e` edits this row's details ([`SheetEvent::Details`]).
+    pub(crate) edits_details: bool,
 }
 
 impl Row {
@@ -143,6 +148,8 @@ impl Row {
             lead: 0,
             completes: false,
             loads: false,
+            aside: String::new(),
+            edits_details: false,
         }
     }
 
@@ -183,13 +190,28 @@ impl Row {
         self
     }
 
+    /// What this choice row's value column says about its option.
+    pub(crate) fn aside(mut self, words: &str) -> Self {
+        self.aside = words.to_string();
+        self
+    }
+
+    /// `ctrl+e` on this row edits its details (a provider's settings).
+    pub(crate) fn editing_details(mut self) -> Self {
+        self.edits_details = true;
+        self
+    }
+
     /// The row's value as words, as the palette lists a setting with it: a
     /// toggle's `on`/`off`, a value or its empty word, a link's value, the
-    /// chosen option's `in use`, `locked`; nothing for an action.
+    /// chosen option's `in use` and a choice's [aside](Self::aside),
+    /// `locked`; nothing for an action.
     pub(crate) fn value_words(&self) -> String {
         match &self.kind {
-            RowKind::Choice { chosen: true } => "in use".to_string(),
-            RowKind::Choice { chosen: false } | RowKind::Action { .. } => String::new(),
+            RowKind::Choice { chosen: true } if self.aside.is_empty() => "in use".to_string(),
+            RowKind::Choice { chosen: true } => format!("in use · {}", self.aside),
+            RowKind::Choice { chosen: false } => self.aside.clone(),
+            RowKind::Action { .. } => String::new(),
             RowKind::Toggle { on } => if *on { "on" } else { "off" }.to_string(),
             RowKind::Value { value, unset } => value.clone().unwrap_or_else(|| unset.clone()),
             RowKind::Link { value } => value.clone(),
@@ -346,7 +368,7 @@ pub(crate) enum SheetEvent {
     /// `←` `→` moved to the tab at this index.
     Tab(usize),
     /// `ctrl+e`: edit the details of what the sheet lists (the model
-    /// sheet's provider).
+    /// sheet's provider), or of the focused row (a web search provider).
     Details,
     /// `tab` on a [completing](Row::completing) row.
     Complete(String),
@@ -394,7 +416,8 @@ pub(crate) struct Sheet {
     /// What the list says when it has no rows at all, and whether that is a
     /// failure (drawn in `err`).
     empty: (String, bool),
-    /// Offers `ctrl+e` ([`SheetEvent::Details`]) whatever row is focused.
+    /// Offers `ctrl+e` ([`SheetEvent::Details`]) whatever row is focused;
+    /// without it, only on a row [editing its details](Row::editing_details).
     details: bool,
     /// Offers `ctrl+s` on choices (a session-scoped sheet).
     saves_default: bool,
@@ -834,7 +857,7 @@ impl Sheet {
                         bindings.push(SAVE_DEFAULT);
                     }
                 }
-                if self.details {
+                if self.details || self.focused().is_some_and(|row| row.edits_details) {
                     bindings.push(DETAILS);
                 }
                 bindings.push(if self.back { BACK } else { CLOSE });
