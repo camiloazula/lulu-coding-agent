@@ -180,7 +180,7 @@ fn the_browser_panel_shows_its_settings_rows_and_hints() {
     assert!(text.contains("start browser"), "{text}");
     assert_eq!(
         inside(&lines[lines.len() - 2]).trim(),
-        "↑↓ move  ·  space turn on or off  ·  esc close"
+        "↑↓ move  ·  enter turn on or off  ·  esc close"
     );
 }
 

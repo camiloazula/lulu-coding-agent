@@ -214,9 +214,9 @@ fn the_list_shows_a_slot_as_one_toggle() {
             && !matches!(row.kind, RowKind::Choice { .. })));
 }
 
-/// `space` on the slot turns every provider off, then every one on again,
+/// `enter` on the slot turns every provider off, then every one on again,
 /// the provider chosen keeping the slot: off, and on with that provider,
-/// as the config said before. `enter` opens nothing.
+/// as the config said before. It opens nothing; `space` toggles nothing.
 #[test]
 fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
     let mut chosen = Config::default();
@@ -224,7 +224,7 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
     let mut cfg = Arc::new(chosen);
     let mut sheet = CapabilitiesSheet::new(&cfg, registry());
     sheet.sheet_mut().set_focus("slot:Web search");
-    let space = key(KeyCode::Char(' '));
+    let enter = key(KeyCode::Enter);
     let in_use = |cfg: &Config| {
         let (members, on) = slot_members(cfg, &registry(), "web-search");
         let chosen = members
@@ -236,7 +236,7 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
     assert_eq!(in_use(&cfg), (true, Some("web-search-exa".to_string())));
 
     assert!(matches!(
-        drive(&mut sheet, &mut cfg, &[space]),
+        drive(&mut sheet, &mut cfg, &[enter]),
         PanelAction::ReloadConfig
     ));
     assert_eq!(
@@ -247,13 +247,23 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
     assert!(!cfg.capabilities["web-search-ddg"].enabled);
     assert_eq!(in_use(&cfg), (false, Some("web-search-exa".to_string())));
 
+    assert!(sheet.sub.is_none(), "no sub-screen");
+    assert_eq!(
+        sheet.sheet().focused().map(|row| row.id.as_str()),
+        Some("slot:Web search"),
+        "the focus stays on the toggle"
+    );
+
+    // `space` toggles nothing: it is filter text.
     assert!(matches!(
-        drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]),
+        drive(&mut sheet, &mut cfg, &[key(KeyCode::Char(' '))]),
         PanelAction::None
     ));
-    assert!(sheet.sub.is_none(), "no sub-screen");
+    assert_eq!(sheet.sheet().filter_text(), " ");
+    assert_eq!(in_use(&cfg), (false, Some("web-search-exa".to_string())));
+    drive(&mut sheet, &mut cfg, &[key(KeyCode::Backspace)]);
 
-    drive(&mut sheet, &mut cfg, &[space]);
+    drive(&mut sheet, &mut cfg, &[enter]);
     assert_eq!(
         kind_of(&sheet, "slot:Web search"),
         &RowKind::Toggle { on: true }

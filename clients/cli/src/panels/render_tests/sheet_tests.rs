@@ -223,7 +223,7 @@ fn the_detail_line_and_the_hint_row_follow_the_focused_row() {
     assert_eq!(inner[inner.len() - 3].trim_end(), " A server Lulu starts");
     assert_eq!(
         inner[inner.len() - 2].trim_end(),
-        " ↑↓ move  ·  space turn on or off  ·  esc close"
+        " ↑↓ move  ·  enter turn on or off  ·  esc close"
     );
 }
 

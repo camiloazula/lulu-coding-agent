@@ -198,6 +198,24 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
     }
 }
 
+/// `enter` is the one key that acts on a sheet's row (§9.12): a toggle is
+/// turned on or off with it, and no key the sheet lists is `space`.
+#[test]
+fn the_keys_sheet_lists_enter_as_the_toggles_key_and_no_space() {
+    let listed = listed(&KeysSheet::new(&[]));
+    assert!(listed.contains(&(
+        "Sheets".to_string(),
+        "enter".to_string(),
+        Action::Toggle.words().to_string()
+    )));
+    for (group, keys, words) in &listed {
+        assert!(
+            !keys.split('/').any(|key| key == "space"),
+            "{group}: `{keys} {words}`"
+        );
+    }
+}
+
 /// Every command of the catalog is a row that runs it, with its syntax on
 /// the detail line; the agent's own commands (skills) have their group.
 #[test]

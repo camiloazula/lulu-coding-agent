@@ -267,10 +267,10 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     assert!(matches!(action, PanelAction::Close));
 }
 
-/// On the `OpenAI` tab the provider has a strict tool calls switch; space
+/// On the `OpenAI` tab the provider has a strict tool calls switch; enter
 /// saves the other value explicitly.
 #[test]
-fn space_switches_strict_tool_calls_for_openai() {
+fn enter_switches_strict_tool_calls_for_openai() {
     let mut cfg = Arc::new(in_use("openai:gpt-test"));
     let mut global = Arc::clone(&cfg);
     let writer = ConfigWriter::test_sink();
@@ -287,13 +287,7 @@ fn space_switches_strict_tool_calls_for_openai() {
     assert_eq!(sheet.sheet().title(), "OpenAI provider");
     sheet.sheet_mut().set_focus(STRICT_TOOLS);
     assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: true });
-    let action = press(
-        &mut sheet,
-        KeyCode::Char(' '),
-        &mut cfg,
-        &mut global,
-        &writer,
-    );
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::ReloadConfig));
     assert_eq!(cfg.constrain_tools(Provider::OpenAi), Some(false));
     assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: false });

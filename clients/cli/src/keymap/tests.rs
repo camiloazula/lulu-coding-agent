@@ -72,7 +72,7 @@ fn keys_read_in_the_grammar_words() {
         (Key::ESC, "esc"),
         (Key::TAB, "tab"),
         (Key::SHIFT_TAB, "shift+tab"),
-        (Key::SPACE, "space"),
+        (Key::char(' '), "space"),
         (Key::plain(KeyCode::Delete), "delete"),
         (Key::plain(KeyCode::PageUp), "page up"),
         (Key::ctrl('u'), "ctrl+u"),
@@ -84,7 +84,7 @@ fn keys_read_in_the_grammar_words() {
         (&[Key::UP, Key::DOWN][..], "↑↓"),
         (&[Key::LEFT, Key::RIGHT][..], "←→"),
         (&[Key::ESC, Key::LEFT][..], "esc/←"),
-        (&[Key::ENTER, Key::SPACE][..], "enter/space"),
+        (const { &[Key::ENTER, Key::char(' ')] }, "enter/space"),
         (
             const {
                 &[

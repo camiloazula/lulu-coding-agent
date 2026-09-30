@@ -130,7 +130,7 @@ impl CapabilitiesSheet {
         PanelAction::ReloadConfig
     }
 
-    /// `space` on a capability: turn it on or off. A capability that holds
+    /// `enter` on a capability: turn it on or off. A capability that holds
     /// a slot, or is turned on, takes the slot.
     fn toggle(
         &mut self,
@@ -153,7 +153,7 @@ impl CapabilitiesSheet {
         })
     }
 
-    /// `space` on a slot: while one of its members holds it, turn every
+    /// `enter` on a slot: while one of its members holds it, turn every
     /// member off; otherwise turn every member on, and the one chosen
     /// takes it again.
     fn toggle_slot(

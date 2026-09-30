@@ -71,7 +71,6 @@ impl Key {
     pub(crate) const ESC: Self = Self::plain(KeyCode::Esc);
     pub(crate) const TAB: Self = Self::plain(KeyCode::Tab);
     pub(crate) const SHIFT_TAB: Self = Self::plain(KeyCode::BackTab);
-    pub(crate) const SPACE: Self = Self::char(' ');
 
     pub(crate) const fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
         Self { code, modifiers }
@@ -157,7 +156,7 @@ impl Key {
 }
 
 /// What a key does, in the words its hint shows. One variant per meaning;
-/// several keys may share one (`enter` and `space` both use a row today).
+/// several keys may share one (`↑` and `↓` both move).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     // ── the input ──
@@ -292,7 +291,7 @@ impl Binding {
     }
 
     /// The keys as the hint shows them: arrows side by side (`↑↓`, `←→`),
-    /// anything else after a `/` (`enter/space`, `esc/←`).
+    /// anything else after a `/` (`esc/←`).
     pub(crate) fn label(self) -> String {
         let mut label = String::new();
         let mut previous_arrow = false;
@@ -313,11 +312,9 @@ impl Binding {
 pub(crate) enum Typing {
     /// No text field has the keyboard.
     Off,
-    /// A sheet's one-line field: characters and backspace.
+    /// A sheet's filter (§6.1: letters filter) or one-line field: characters,
+    /// space among them, and backspace.
     Field,
-    /// A sheet's filter (§6.1: letters filter): characters but space, which
-    /// toggles, and backspace.
-    Filter,
     /// The input box: characters, backspace and delete, `←` `→` to move the
     /// caret, `ctrl+a` / `ctrl+e` for the start and end of the line.
     Input,
@@ -330,10 +327,6 @@ impl Typing {
         match self {
             Self::Off => false,
             Self::Field => character || (event.code == KeyCode::Backspace && plain),
-            Self::Filter => {
-                (character && event.code != KeyCode::Char(' '))
-                    || (event.code == KeyCode::Backspace && plain)
-            }
             Self::Input => {
                 character
                     || (plain
