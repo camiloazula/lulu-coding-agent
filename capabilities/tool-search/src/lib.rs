@@ -83,7 +83,11 @@ impl Capability for ToolSearchCapability {
     }
 
     fn description(&self) -> &'static str {
-        "On-demand tool loading."
+        "Loads tools when the model needs them"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "tool search"
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {

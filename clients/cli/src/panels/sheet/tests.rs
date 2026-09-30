@@ -164,12 +164,12 @@ fn a_sheet_without_a_filter_ignores_letters_and_space() {
 #[test]
 fn groups_get_a_heading_and_lose_it_when_filtered_out() {
     let sheet = every_kind();
-    let items = Sheet::items(sheet.shown());
+    let items = Sheet::items(sheet.shown(), false);
     let headings: Vec<&str> = items
         .iter()
         .filter_map(|item| match item {
             Item::Group(name) => Some(*name),
-            Item::Row(_) => None,
+            Item::Row(_) | Item::Gap => None,
         })
         .collect();
     assert_eq!(headings, ["Transport", "Settings"]);
@@ -177,7 +177,37 @@ fn groups_get_a_heading_and_lose_it_when_filtered_out() {
 
     let mut sheet = every_kind();
     type_text(&mut sheet, "reload");
-    assert_eq!(Sheet::items(sheet.shown()), [Item::Row(&sheet.rows[7])]);
+    assert_eq!(
+        Sheet::items(sheet.shown(), true),
+        [Item::Row(&sheet.rows[7])]
+    );
+}
+
+/// §9.12's rhythm: one blank row between groups (the ungrouped rows after
+/// a group too) and above a destructive action that follows other rows;
+/// none before the first row, and none without `gaps` (a short sheet).
+#[test]
+fn groups_and_a_destructive_action_are_set_apart_by_one_blank_row() {
+    let sheet = every_kind();
+    let at = |items: &[Item<'_>]| -> Vec<usize> {
+        items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| **item == Item::Gap)
+            .map(|(at, _)| at)
+            .collect()
+    };
+    let items = Sheet::items(sheet.shown(), true);
+    // Transport, Stdio, Http, gap, Settings, 5 rows, gap, Reload, gap,
+    // Delete this server.
+    assert_eq!(at(&items), [3, 10, 12], "{items:#?}");
+    assert_eq!(items[4], Item::Group("Settings"));
+    assert!(at(&Sheet::items(sheet.shown(), false)).is_empty());
+    let actions = [Row::action("a", "A", true), Row::action("b", "B", true)];
+    assert!(
+        at(&Sheet::items(&actions, true)).is_empty(),
+        "no rows before"
+    );
 }
 
 /// Each kind answers to its one key (§9.12).
@@ -465,28 +495,54 @@ fn a_paste_on_a_secret_row_is_dropped() {
     assert_eq!(sheet.filter.as_deref(), Some("Na"));
 }
 
-/// The sheet asks for its borders, title, gap, filter, tabs, a list of at
-/// most twelve rows (group headings count), the detail and the hint row.
+/// The sheet asks for its rows in §9.12's rhythm: its borders; the title
+/// and a blank row; the tabs and a blank row; the filter, its rule and a
+/// blank row; a list of at most twelve rows (group headings and the blank
+/// rows between groups count); a blank row and the detail line, when it
+/// has one; a blank row and the hint row.
 #[test]
 fn a_sheet_asks_for_its_rows() {
-    assert_eq!(every_kind().height(), 2 + 2 + 1 + 11 + 2);
+    // Two groups and two actions: 11 items and 3 blank rows, 12 shown.
+    assert_eq!(every_kind().height(), 2 + 2 + 3 + 12 + 2 + 2);
     assert_eq!(
         every_kind()
             .with_tabs(&["A", "B"], 0)
             .without_filter()
             .height(),
-        2 + 2 + 1 + 11 + 2
+        2 + 2 + 2 + 12 + 2 + 2
     );
+    let rows = || -> Vec<Row> {
+        vec![
+            Row::toggle("a", "A", true).in_group("One"),
+            Row::toggle("b", "B", true).in_group("Two"),
+        ]
+    };
+    // Group, row, blank row, group, row.
+    assert_eq!(
+        Sheet::new("T", Scope::Session, rows()).height(),
+        2 + 2 + 3 + 5 + 2
+    );
+    // Nothing for the detail line to say: no blank row and detail line.
     let many = (0..40)
         .map(|at| Row::choice(&at.to_string(), &at.to_string(), false))
         .collect();
     assert_eq!(
         Sheet::new("T", Scope::Session, many).height(),
-        2 + 2 + 1 + 12 + 2
+        2 + 2 + 3 + 12 + 2
     );
     assert_eq!(
-        Sheet::new("T", Scope::Session, Vec::new()).height(),
-        2 + 2 + 1 + 1 + 2
+        Sheet::new("T", Scope::Session, Vec::new())
+            .with_note("A note")
+            .height(),
+        2 + 2 + 3 + 1 + 2 + 2
+    );
+    // The palette: no title, no filter.
+    assert_eq!(
+        Sheet::new("T", Scope::Session, rows())
+            .untitled()
+            .without_filter()
+            .height(),
+        2 + 5 + 2
     );
 }
 
@@ -499,8 +555,8 @@ fn a_sheet_takes_its_share_of_the_screen_or_all_of_a_short_one() {
     let many = (0..40)
         .map(|at| Row::choice(&at.to_string(), &at.to_string(), false))
         .collect();
-    let sheet = Sheet::new("T", Scope::Session, many);
-    let whole = 2 + 2 + 1 + 12 + 2;
+    let sheet = Sheet::new("T", Scope::Session, many).with_note("A note");
+    let whole = 2 + 2 + 3 + 12 + 2 + 2;
     assert_eq!(sheet.height(), whole);
     assert_eq!(sheet.height_on(None), whole);
     assert_eq!(sheet.height_on(Some(50)), whole, "60% is 30 rows");

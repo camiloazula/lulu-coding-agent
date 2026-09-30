@@ -55,8 +55,11 @@ impl Capability for SanitizerCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Cleans noisy tool output (colour codes, progress bars, repeated lines) \
-         and the final answer's prose (blank runs, trailing spaces, invisible characters)."
+        "Cleans tool output and answers"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Core
     }
 
     async fn after_tool(

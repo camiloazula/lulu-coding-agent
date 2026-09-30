@@ -152,7 +152,15 @@ impl Capability for WebSearchExaCapability {
         CapabilityKind::Slot("web-search")
     }
     fn description(&self) -> &'static str {
-        "Exa web search."
+        "Exa web search"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Exa"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Web
     }
 
     fn configure(&self, cfg: &config::Config) {

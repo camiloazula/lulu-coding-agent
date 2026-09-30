@@ -123,7 +123,15 @@ impl Capability for LocalIo {
     }
 
     fn description(&self) -> &'static str {
-        "Local files and shell."
+        "Files and shell"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "io"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Core
     }
 
     fn locked(&self) -> bool {

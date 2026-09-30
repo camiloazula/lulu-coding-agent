@@ -100,7 +100,11 @@ impl Capability for PermissionCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Tool approval gate."
+        "Approval gate"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Core
     }
 
     fn locked(&self) -> bool {

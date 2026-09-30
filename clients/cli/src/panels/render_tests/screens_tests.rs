@@ -35,6 +35,10 @@ use crate::turn::{ToolStatus, TurnBlock};
 const FULL: Size = Size::new(120, 32);
 /// The narrow mockup's.
 const NARROW: Size = Size::new(80, 24);
+/// The sheet mockups' (model, settings, form) in a terminal's rhythm: each
+/// half-row gap of a mockup is a whole row here (§9.12), so their screens
+/// are 8 rows taller for a sheet's 60% to hold what the mockup shows.
+const TALL: Size = Size::new(120, 40);
 
 /// A screen of the design, named as its mockup was (design spec §11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +105,7 @@ impl Screen {
     const fn size(self) -> Size {
         match self {
             Screen::Narrow => NARROW,
+            Screen::Model | Screen::Settings | Screen::Form => TALL,
             _ => FULL,
         }
     }
@@ -213,7 +218,7 @@ impl Screen {
                 ("Capabilities", Bold(Accent)),
                 ("Integrations", Fg(Muted)),
                 ("›", Fg(Accent)),
-                ("Web search", Bg(Raised)),
+                ("web search", Bg(Raised)),
                 ("filter", Fg(Hint)),
             ],
             Screen::Form => &[
@@ -298,7 +303,7 @@ impl Screen {
                     capability_browser::register(),
                 ));
                 let mut page = CapabilitiesSheet::new(&Config::default(), registry);
-                page.sheet_mut().set_focus("slot:Web search");
+                page.sheet_mut().set_focus("slot:web-search");
                 app.panel = crate::panels::ActivePanel::settings(page);
                 terminal(&mut app, Vec::new(), size)
             }

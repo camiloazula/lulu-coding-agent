@@ -79,6 +79,14 @@ impl Capability for SearchProvider {
         agent::capabilities_core::CapabilityKind::Slot("web-search")
     }
 
+    fn display_name(&self) -> &'static str {
+        match self.0 {
+            "web-search-ddg" => "DuckDuckGo",
+            "web-search-exa" => "Exa",
+            other => other,
+        }
+    }
+
     fn settings(&self) -> &'static [CapabilitySetting] {
         self.1
     }
@@ -108,7 +116,7 @@ async fn websearch_shows_every_provider_of_the_slot() {
 
     let shown = state(Config::default()).format_web_search();
     assert!(shown.contains("| web search | on |"), "{shown}");
-    assert!(shown.contains("| provider | Duckduckgo |"), "{shown}");
+    assert!(shown.contains("| provider | DuckDuckGo |"), "{shown}");
     assert!(shown.contains("| Exa API key | not set |"), "{shown}");
     assert!(shown.contains("/websearch"), "{shown}");
 

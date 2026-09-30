@@ -82,7 +82,7 @@ impl Capability for McpCapability {
     }
 
     fn description(&self) -> &'static str {
-        "MCP server tools."
+        "Tools from MCP servers"
     }
 
     fn bind_resources(&self, resources: &CapabilityResources) {

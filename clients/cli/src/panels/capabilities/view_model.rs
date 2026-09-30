@@ -1,9 +1,13 @@
 //! Capability registry projection into renderable panel rows.
-
-use std::{collections::HashMap, sync::Arc};
+//!
+//! Every name, description and group comes from the capability itself
+//! (`Capability::display_name`, `description`, `group`); this module only
+//! orders them: by group (`CapabilityGroup::ALL`), then in registration
+//! order, a slot with alternatives as one node where its first member is.
 
 use agent::capabilities_core::{
-    capability_statuses, Capability, CapabilityKind, CapabilitySetting, CapabilityStatus, Registry,
+    capability_statuses, Capability, CapabilityGroup, CapabilityKind, CapabilitySetting,
+    CapabilityStatus, Registry,
 };
 use agent::Config;
 
@@ -13,6 +17,7 @@ pub(super) struct CapabilityNode {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) description: String,
+    pub(super) group: CapabilityGroup,
     pub(super) selected: bool,
     pub(super) enabled: bool,
     pub(super) locked: bool,
@@ -34,8 +39,12 @@ pub(super) enum GroupState {
 /// One renderable row in the capability tree.
 #[derive(Debug, Clone)]
 pub(super) enum Row {
+    /// A slot with alternatives (web search): one switch for its members.
     Group {
+        /// The slot's id (`web-search`).
+        slot: &'static str,
         label: String,
+        group: CapabilityGroup,
         children: Vec<CapabilityNode>,
         state: GroupState,
     },
@@ -45,84 +54,68 @@ pub(super) enum Row {
     },
 }
 
-/// Build the row list from the agent's registry + config state.
+/// Build the row list from the agent's registry + config state: by group,
+/// then in registration order; a slot with more than one member is a
+/// [`Row::Group`] followed by its members one level down.
 pub(super) fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
     let statuses = capability_statuses(cfg, registry);
-    let all = statuses
+    let nodes: Vec<CapabilityNode> = statuses
         .iter()
-        .map(|status| Arc::clone(status.capability()))
-        .collect::<Vec<_>>();
-    let status_by_name = statuses
-        .iter()
-        .map(|status| (status.capability().name(), status))
-        .collect::<HashMap<_, _>>();
-    let groups = group_capabilities(&all);
-    let mut rows = Vec::new();
-    for group in groups {
-        let multi_kind = group.caps.len() > 1;
-        let nodes: Vec<CapabilityNode> = group
-            .caps
+        .map(|status| build_node(cfg, status.capability().as_ref(), status))
+        .collect();
+    let members = |slot: &str| {
+        nodes
             .iter()
-            .filter_map(|cap| {
-                status_by_name
-                    .get(cap.name())
-                    .map(|status| build_node(cfg, cap.as_ref(), status))
-            })
-            .collect();
-        if multi_kind {
-            let state = group_state(&nodes);
-            rows.push(Row::Group {
-                label: group.label.clone(),
-                state,
-                children: nodes.clone(),
-            });
-            rows.extend(
-                nodes
-                    .into_iter()
-                    .map(|cap| Row::Capability { level: 1, cap }),
-            );
-        } else if let Some(cap) = nodes.into_iter().next() {
-            rows.push(Row::Capability { level: 0, cap });
+            .filter(|node| node.slot == Some(slot))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let mut entries: Vec<(CapabilityGroup, Vec<Row>)> = Vec::new();
+    let mut slots_seen: Vec<&'static str> = Vec::new();
+    for node in &nodes {
+        match node.slot {
+            Some(slot) if members(slot).len() > 1 => {
+                if slots_seen.contains(&slot) {
+                    continue;
+                }
+                slots_seen.push(slot);
+                let children = members(slot);
+                let mut rows = vec![Row::Group {
+                    slot,
+                    label: slot_label(slot),
+                    group: node.group,
+                    state: group_state(&children),
+                    children: children.clone(),
+                }];
+                rows.extend(
+                    children
+                        .into_iter()
+                        .map(|cap| Row::Capability { level: 1, cap }),
+                );
+                entries.push((node.group, rows));
+            }
+            _ => entries.push((
+                node.group,
+                vec![Row::Capability {
+                    level: 0,
+                    cap: node.clone(),
+                }],
+            )),
         }
     }
-    rows
-}
-
-pub(super) struct CapabilityGroup<'a> {
-    pub(super) label: String,
-    pub(super) caps: Vec<&'a Arc<dyn Capability>>,
-}
-
-pub(super) fn group_capabilities(caps: &[Arc<dyn Capability>]) -> Vec<CapabilityGroup<'_>> {
-    let mut groups: Vec<CapabilityGroup<'_>> = Vec::new();
-    for cap in caps {
-        let label = group_label(cap.as_ref());
-        if let Some(group) = groups.iter_mut().find(|group| group.label == label) {
-            group.caps.push(cap);
-        } else {
-            groups.push(CapabilityGroup {
-                label,
-                caps: vec![cap],
-            });
-        }
-    }
-    for group in &mut groups {
-        group.caps.sort_by_key(|cap| display_label(cap.name()));
-    }
-    groups.sort_by(|a, b| {
-        group_sort_label(a)
-            .cmp(&group_sort_label(b))
-            .then_with(|| a.label.cmp(&b.label))
+    // A stable sort: registration order within each group.
+    entries.sort_by_key(|(group, _)| {
+        CapabilityGroup::ALL
+            .iter()
+            .position(|candidate| candidate == group)
     });
-    groups
+    entries.into_iter().flat_map(|(_, rows)| rows).collect()
 }
 
-fn group_sort_label(group: &CapabilityGroup<'_>) -> String {
-    if group.caps.len() == 1 {
-        display_label(group.caps[0].name())
-    } else {
-        title_case_label(&group.label)
-    }
+/// A slot's name as its row says it: its id, words apart (`web search`),
+/// lower case like every capability's name.
+pub(super) fn slot_label(slot: &str) -> String {
+    slot.replace(['-', '_'], " ")
 }
 
 fn build_node(cfg: &Config, cap: &dyn Capability, status: &CapabilityStatus) -> CapabilityNode {
@@ -133,8 +126,9 @@ fn build_node(cfg: &Config, cap: &dyn Capability, status: &CapabilityStatus) -> 
     CapabilityNode {
         slot,
         id: cap.name().to_string(),
-        name: display_label(cap.name()),
+        name: cap.display_name().to_string(),
         description: cap.description().to_string(),
+        group: cap.group(),
         selected: status.selected(),
         enabled: status.enabled(),
         locked: cap.locked(),
@@ -184,47 +178,4 @@ fn group_state(caps: &[CapabilityNode]) -> GroupState {
         (false, true) => GroupState::Disabled,
         (false, false) => GroupState::Locked,
     }
-}
-
-fn group_label(cap: &dyn Capability) -> String {
-    match cap.kind() {
-        CapabilityKind::Mandatory => display_label(cap.name()),
-        CapabilityKind::Open => display_label(cap.name()),
-        other => title_case_label(kind_label(other)),
-    }
-}
-
-fn kind_label(kind: CapabilityKind) -> &'static str {
-    match kind {
-        CapabilityKind::Mandatory => {
-            unreachable!("mandatory capabilities are grouped by capability name")
-        }
-        CapabilityKind::Open => unreachable!("open capabilities are grouped by capability name"),
-        CapabilityKind::Slot(slot) => slot,
-    }
-}
-
-fn display_capability_name(name: &str) -> &str {
-    match name {
-        "web-fetch-direct" => "web-fetch",
-        "web-search-ddg" => "DuckDuckGo",
-        "web-search-exa" => "exa",
-        "web-search-tavily" => "tavily",
-        other => other,
-    }
-}
-
-fn display_label(name: &str) -> String {
-    title_case_label(display_capability_name(name))
-}
-
-/// A label in the §8 style: sentence case, words apart (`web-search` is
-/// `Web search`).
-fn title_case_label(label: &str) -> String {
-    let label = label.replace(['-', '_'], " ");
-    let mut chars = label.chars();
-    let Some(first) = chars.next() else {
-        return String::new();
-    };
-    first.to_uppercase().chain(chars).collect()
 }

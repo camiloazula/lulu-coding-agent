@@ -107,13 +107,16 @@ fn press(sheet: &mut Sheet, code: KeyCode) {
     sheet.handle_key(KeyEvent::from(code));
 }
 
-/// The box, the title row with its scope and way out, the filter, the
-/// group headings and one rendering per row kind (§9.12).
+/// The box, the title row with its scope and way out, the filter and its
+/// rule, the group headings and one rendering per row kind, in §9.12's
+/// rhythm: a blank row between the parts and between the groups, and
+/// above the destructive action. Drawn tall enough for its whole list.
 #[test]
 fn every_row_kind_draws_its_one_rendering() {
     let theme = Theme::default();
     let sheet = every_kind();
-    let (buffer, _) = draw_sheet(&sheet, sheet.height(), theme);
+    // The list's 12 items and 3 blank rows; the sheet asks for 12 of them.
+    let (buffer, _) = draw_sheet(&sheet, sheet.height() + 3, theme);
     let text: Vec<String> = rows(&buffer);
     assert_eq!(text[0], border(WIDTH, '╭', '╮'));
     assert_eq!(text[text.len() - 1], border(WIDTH, '╰', '╯'));
@@ -127,10 +130,13 @@ fn every_row_kind_draws_its_one_rendering() {
     let expected = [
         spread_to(" Server   saved to ~/.lulu/config.yaml", "esc close", 77),
         String::new(),
-        " filter   type to narrow the list".to_string(),
+        " filter  type to narrow the list".to_string(),
+        format!(" {}", "─".repeat(usize::from(WIDTH) - 4)),
+        String::new(),
         " Transport".to_string(),
         row(true, "● ", "Stdio", "A local program", ""),
         row(false, "○ ", "Http", "", ""),
+        String::new(),
         " Settings".to_string(),
         row(false, "  ", "Enabled", "", "on"),
         row(false, "  ", "Verbose", "", "off"),
@@ -138,12 +144,33 @@ fn every_row_kind_draws_its_one_rendering() {
         row(false, "  ", "Token", "", "not set"),
         row(false, "  ", "Tools", "", "12 ▸"),
         row(false, "  ", "Name", "", "locked"),
+        String::new(),
         row(false, "  ", "Reload", "", ""),
+        String::new(),
         row(false, "  ", "Delete this server", "", ""),
+        String::new(),
         " A server Lulu starts".to_string(),
+        String::new(),
         " ↑↓ move  ·  enter use  ·  esc close".to_string(),
     ];
     assert_eq!(inner, expected, "{inner:#?}");
+    // The rule is `line`, across the content and no further.
+    let y = (1..buffer.area.height - 1)
+        .find(|y| inside(&row_at(&buffer, *y)).starts_with(" ─"))
+        .unwrap_or_else(|| panic!("no rule: {inner:#?}"));
+    assert_eq!(
+        inner[usize::from(y) - 1 - 1],
+        " filter  type to narrow the list"
+    );
+    for x in 0..WIDTH {
+        let cell = &buffer[(x, y)];
+        if (2..WIDTH - 2).contains(&x) {
+            assert_eq!(cell.symbol(), "─", "({x}, {y})");
+            assert_eq!(cell.fg, theme.line, "({x}, {y})");
+        } else {
+            assert_ne!(cell.symbol(), "─", "({x}, {y})");
+        }
+    }
 
     let fg = |text: &str| style_of(&buffer, text).fg;
     let value = |label: &str, value: &str| value_style(&buffer, label, value);
@@ -210,9 +237,11 @@ fn the_detail_line_and_the_hint_row_follow_the_focused_row() {
     let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
     let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
     assert_eq!(
-        inner[inner.len() - 3].trim_end(),
+        inner[inner.len() - 4].trim_end(),
         " Seconds to wait for the server to start"
     );
+    assert_eq!(inner[inner.len() - 5].trim(), "", "a blank row above it");
+    assert_eq!(inner[inner.len() - 3].trim(), "", "and under it");
     assert_eq!(
         inner[inner.len() - 2].trim_end(),
         " ↑↓ move  ·  enter edit  ·  esc close"
@@ -220,7 +249,7 @@ fn the_detail_line_and_the_hint_row_follow_the_focused_row() {
     sheet.set_focus("enabled");
     let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
     let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
-    assert_eq!(inner[inner.len() - 3].trim_end(), " A server Lulu starts");
+    assert_eq!(inner[inner.len() - 4].trim_end(), " A server Lulu starts");
     assert_eq!(
         inner[inner.len() - 2].trim_end(),
         " ↑↓ move  ·  enter turn on or off  ·  esc close"
@@ -274,7 +303,7 @@ fn a_destructive_action_asks_on_the_detail_line() {
     press(&mut sheet, KeyCode::Enter);
     let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
     let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
-    assert_eq!(inner[inner.len() - 3].trim_end(), " ⊘ Delete this server?");
+    assert_eq!(inner[inner.len() - 4].trim_end(), " ⊘ Delete this server?");
     assert_eq!(
         inner[inner.len() - 2].trim_end(),
         " enter delete  ·  esc keep"
@@ -309,7 +338,7 @@ fn tabs_and_the_filter() {
     let (y, _) = find(&buffer, "filter");
     assert_eq!(
         cursor,
-        Some(position(10, y)),
+        Some(position(9, y)),
         "the cell before the placeholder"
     );
     assert!(find(&buffer, "↑↓ move")
@@ -321,9 +350,9 @@ fn tabs_and_the_filter() {
     }
     let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
     let (y, filter) = find(&buffer, "filter");
-    assert_eq!(inside(&filter).trim_end(), " filter  tok");
+    assert_eq!(inside(&filter).trim_end(), " filter tok");
     assert_eq!(style_of(&buffer, "tok").fg, Some(theme.text));
-    assert_eq!(cursor, Some(position(13, y)));
+    assert_eq!(cursor, Some(position(12, y)));
     let text = rows(&buffer).join("\n");
     assert!(
         text.contains("  ›   Token") && !text.contains("Stdio"),
@@ -341,6 +370,60 @@ fn tabs_and_the_filter() {
     );
 }
 
+/// Drawn shorter and shorter, a sheet gives up its spacing before any row
+/// of its list (§7): while a blank row or the rule is left, the list shows
+/// five rows; the rule outlasts every blank row; and a list that scrolls
+/// never starts on a blank row.
+#[test]
+fn a_short_sheet_gives_up_its_blank_rows_and_rule_before_its_list() {
+    let sheet = every_kind().with_tabs(&["Model", "Logs"], 0);
+    let full = sheet.height() + 3;
+    let mut shed = Vec::new();
+    for height in (3..=full).rev() {
+        let (buffer, _) = draw_sheet(&sheet, height, Theme::default());
+        let inner: Vec<String> = rows(&buffer)[1..usize::from(height) - 1]
+            .iter()
+            .map(|row| inside(row).trim().to_string())
+            .collect();
+        let blanks = inner.iter().filter(|row| row.is_empty()).count();
+        let rule = inner.iter().any(|row| row.starts_with('─'));
+        let list = inner
+            .iter()
+            .filter(|row| {
+                !row.is_empty()
+                    && !row.starts_with('─')
+                    && !row.starts_with("Server")
+                    && !row.starts_with("Model")
+                    && !row.starts_with("filter")
+                    && !row.starts_with("A server")
+                    && !row.starts_with("↑↓")
+            })
+            .count();
+        if blanks > 0 || rule {
+            assert!(list >= 5, "{height}: {inner:#?}");
+        }
+        if !rule {
+            assert_eq!(blanks, 0, "{height}: the rule goes last: {inner:#?}");
+        }
+        // The list, under the filter, its rule and their blank row, starts
+        // on a heading or a row.
+        let under = inner
+            .iter()
+            .rposition(|row| row.starts_with('─') || row.starts_with("filter"))
+            .map(|at| at + 1 + usize::from(inner.get(at + 1).is_some_and(String::is_empty)));
+        if let Some(first) = under.filter(|first| *first < inner.len()) {
+            assert!(!inner[first].is_empty(), "{height}: {inner:#?}");
+        }
+        shed.push((height, blanks, rule, list));
+    }
+    // The whole sheet: its five blank rows, the list's three, and the rule.
+    assert_eq!(shed[0], (full, 8, true, 12), "{shed:?}");
+    // Nothing is left of the spacing once the list is down to five rows.
+    assert!(shed
+        .iter()
+        .any(|(_, blanks, rule, list)| *blanks == 0 && !rule && *list == 5));
+}
+
 /// A list longer than the sheet scrolls, and the focused row stays on
 /// screen as it moves to the end and back.
 #[test]
@@ -350,7 +433,7 @@ fn a_long_list_scrolls_with_the_focused_row_on_screen() {
         .collect();
     let mut sheet = Sheet::new("Many", Scope::Session, rows_in);
     let height = sheet.height();
-    assert_eq!(height, 2 + 2 + 1 + 12 + 2, "at most twelve list rows");
+    assert_eq!(height, 2 + 2 + 3 + 12 + 2, "at most twelve list rows");
     let focused = |sheet: &Sheet| {
         let (buffer, _) = draw_sheet(sheet, height, Theme::default());
         find(&buffer, "›").1
@@ -502,7 +585,7 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
     ));
     let (buffer, cursor) = live_area(&mut app, WIDTH);
     let (y, _) = find(&buffer, "filter");
-    assert_eq!(cursor, Some(position(10, y)));
+    assert_eq!(cursor, Some(position(9, y)));
     let text = rows(&buffer);
     let top = text
         .iter()

@@ -1,4 +1,4 @@
-use agent::capabilities_core::{Capability, CapabilityKind, CapabilityStatus};
+use agent::capabilities_core::{Capability, CapabilityGroup, CapabilityKind, CapabilityStatus};
 
 use super::{AcpState, Config};
 
@@ -11,19 +11,28 @@ impl AcpState {
     pub(super) fn format_capabilities(&self) -> String {
         let cfg = self.current_config();
         let statuses = agent::capabilities_core::capability_statuses(&cfg, &self.registry);
-        let mut rows = statuses
-            .iter()
+        // Each capability's own name, group and description, as the TUI's
+        // Capabilities tab lists them: by group, then in registration order.
+        let mut listed: Vec<&CapabilityStatus> = statuses.iter().collect();
+        listed.sort_by_key(|status| {
+            let group = status.capability().group();
+            CapabilityGroup::ALL
+                .iter()
+                .position(|candidate| *candidate == group)
+        });
+        let rows = listed
+            .into_iter()
             .map(|status| {
                 let cap = status.capability();
                 vec![
-                    display_capability_label(cap.name()),
+                    cap.display_name().to_string(),
+                    cap.group().as_str().to_string(),
                     capability_state_label(status).to_string(),
                     cap.description().to_string(),
                 ]
             })
             .collect::<Vec<_>>();
-        rows.sort_by(|left, right| left[0].cmp(&right[0]));
-        markdown_table(&["Capability", "State", "Description"], &rows)
+        markdown_table(&["Capability", "Group", "State", "Description"], &rows)
     }
 
     pub(super) fn format_browser(&self) -> String {
@@ -77,12 +86,12 @@ impl AcpState {
                 "provider".to_string(),
                 in_use.map_or_else(
                     || "none".to_string(),
-                    |status| display_capability_label(status.capability().name()),
+                    |status| status.capability().display_name().to_string(),
                 ),
             ],
         ];
         for status in providers {
-            let provider = display_capability_label(status.capability().name());
+            let provider = status.capability().display_name().to_string();
             rows.extend(
                 capability_setting_rows(&cfg, status.capability().as_ref())
                     .into_iter()
@@ -250,24 +259,6 @@ pub(super) fn capability_setting_rows(cfg: &Config, cap: &dyn Capability) -> Vec
             vec![setting.label().to_string(), value]
         })
         .collect()
-}
-
-pub(super) fn display_capability_label(name: &str) -> String {
-    title_case_label(match name {
-        "web-fetch-direct" => "web-fetch",
-        "web-search-ddg" => "duckduckgo",
-        "web-search-exa" => "exa",
-        "web-search-tavily" => "tavily",
-        other => other,
-    })
-}
-
-pub(super) fn title_case_label(label: &str) -> String {
-    let mut chars = label.chars();
-    let Some(first) = chars.next() else {
-        return String::new();
-    };
-    first.to_uppercase().chain(chars).collect()
 }
 
 pub(super) fn empty_label<'a>(value: &'a str, fallback: &'a str) -> &'a str {

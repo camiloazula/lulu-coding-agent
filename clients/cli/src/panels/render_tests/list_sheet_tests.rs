@@ -89,7 +89,7 @@ fn the_sessions_sheet_loads_and_asks_before_deleting() {
         format!("    {:<17}1 turn · 2026-09-28 14:03", "9b0e77")
     );
     assert_eq!(
-        rows[rows.len() - 3],
+        rows[rows.len() - 4],
         " 3fa2c1 · openai:gpt · /work/lulu",
         "the detail line"
     );
@@ -110,7 +110,7 @@ fn the_sessions_sheet_loads_and_asks_before_deleting() {
     ));
     let (buffer, rows) = inner(&sheet);
     assert_eq!(
-        rows[rows.len() - 3],
+        rows[rows.len() - 4],
         " ⊘ Delete session 3fa2c1?  Turns end early"
     );
     assert_eq!(rows[rows.len() - 2], " enter delete  ·  esc keep");
@@ -170,7 +170,7 @@ fn the_skills_panel_says_trust_in_words() {
     assert!(row.ends_with("off"), "{row}");
     assert!(!row.contains(['☑', '☐', '◐', '●']), "{row}");
     assert_eq!(line(&rows, "Reload").1, "    Reload  Look for skills again");
-    assert_eq!(rows[rows.len() - 3], " Untrusted: asks before it loads");
+    assert_eq!(rows[rows.len() - 4], " Untrusted: asks before it loads");
     assert_eq!(
         rows[rows.len() - 2],
         " ↑↓ move  ·  enter turn on or off  ·  esc close"
@@ -206,7 +206,7 @@ fn the_context_sheet_shows_the_window_and_its_parts() {
     );
     assert!(line(&rows, "Free space").1.contains('%'), "{rows:#?}");
     assert_eq!(
-        rows[rows.len() - 3],
+        rows[rows.len() - 4],
         " Set the context window in the model's settings (/model)"
     );
     assert_eq!(rows[rows.len() - 2], " ↑↓ move  ·  esc close");
@@ -244,7 +244,7 @@ fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
     let (_, rows) = inner(&sheet);
     assert_eq!(line(&rows, "nothing").1.trim(), "nothing to show");
     assert_eq!(
-        rows[rows.len() - 3],
+        rows[rows.len() - 4],
         " Status is unavailable because the agent stopped."
     );
 }
@@ -360,7 +360,7 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
         "{row}"
     );
     assert_eq!(line(&rows, "Commands").1, " Commands");
-    assert_eq!(rows[rows.len() - 3], " /status", "the syntax");
+    assert_eq!(rows[rows.len() - 4], " /status", "the syntax");
     assert_eq!(rows[rows.len() - 2], " enter run  ·  esc close");
     assert!(matches!(
         press(&mut sheet, KeyEvent::from(KeyCode::Enter)),

@@ -52,7 +52,19 @@ impl Capability for Backend {
     }
 
     fn description(&self) -> &'static str {
-        "A search backend."
+        "A search backend"
+    }
+
+    fn display_name(&self) -> &'static str {
+        match self.0 {
+            "web-search-ddg" => "DuckDuckGo",
+            "web-search-exa" => "Exa",
+            other => other,
+        }
+    }
+
+    fn group(&self) -> CapabilityGroup {
+        CapabilityGroup::Web
     }
 
     fn settings(&self) -> &'static [CapabilitySetting] {
@@ -86,6 +98,7 @@ fn node(id: &str) -> CapabilityNode {
         id: id.into(),
         name: id.into(),
         description: String::new(),
+        group: CapabilityGroup::Tools,
         selected: false,
         enabled: true,
         locked: false,
@@ -171,23 +184,57 @@ fn disabled_configured_slot_is_not_effectively_selected() {
 
 #[test]
 fn mandatory_capabilities_render_as_locked_capabilities_not_group() {
-    let caps: Vec<Arc<dyn Capability>> = vec![
-        Arc::new(MandatoryCap("profile")),
-        Arc::new(MandatoryCap("redaction")),
-    ];
+    let registry = Registry::new();
+    registry.register(|_| Arc::new(MandatoryCap("profile")));
+    registry.register(|_| Arc::new(MandatoryCap("redaction")));
 
-    let groups = group_capabilities(&caps);
+    let nodes = build_rows(&Config::default(), &registry);
 
-    assert_eq!(groups.len(), 2);
-    assert_eq!(groups[0].label, "Profile");
-    assert_eq!(groups[1].label, "Redaction");
-    assert!(
-        groups.iter().all(|group| group.caps.len() == 1),
-        "mandatory capabilities should not be nested under a parent group"
+    let names: Vec<(usize, &str, bool)> = nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Capability { level, cap } => Some((*level, cap.name.as_str(), cap.locked)),
+            Node::Group { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [(0, "profile", true), (0, "redaction", true)],
+        "mandatory capabilities are not nested under a parent group: {nodes:#?}"
     );
-    assert!(
-        groups.iter().all(|group| group.label != "Mandatory"),
-        "locked mandatory capabilities should not need a Mandatory section"
+    assert_eq!(nodes.len(), 2, "no Mandatory section: {nodes:#?}");
+}
+
+/// The list is grouped as the settings mockup groups it: each capability
+/// under its own group, the groups in `CapabilityGroup::ALL`'s order, the
+/// capabilities in registration order, each with its own display name and
+/// description; a slot's switch sits in its members' group.
+#[test]
+fn the_list_groups_capabilities_by_their_own_group() {
+    let sheet = CapabilitiesSheet::new(&Config::default(), registry());
+    let rows: Vec<(&str, Option<&str>, &str)> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| {
+            (
+                row.label.as_str(),
+                row.group.as_deref(),
+                row.description.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("memory", Some("Tools"), ""),
+            ("browser", Some("Tools"), ""),
+            (
+                "web search",
+                Some("Search and web"),
+                "One backend at a time, chosen in Integrations"
+            ),
+        ]
     );
 }
 
@@ -198,7 +245,7 @@ fn mandatory_capabilities_render_as_locked_capabilities_not_group() {
 fn the_list_shows_a_slot_as_one_toggle() {
     let sheet = CapabilitiesSheet::new(&Config::default(), registry());
     assert_eq!(
-        kind_of(&sheet, "slot:Web search"),
+        kind_of(&sheet, "slot:web-search"),
         &RowKind::Toggle { on: true }
     );
     assert_eq!(kind_of(&sheet, "cap:memory"), &RowKind::Locked);
@@ -223,7 +270,7 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
     chosen.set_capability_slot("web-search", "web-search-exa");
     let mut cfg = Arc::new(chosen);
     let mut sheet = CapabilitiesSheet::new(&cfg, registry());
-    sheet.sheet_mut().set_focus("slot:Web search");
+    sheet.sheet_mut().set_focus("slot:web-search");
     let enter = key(KeyCode::Enter);
     let in_use = |cfg: &Config| {
         let (members, on) = slot_members(cfg, &registry(), "web-search");
@@ -240,7 +287,7 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
         PanelAction::ReloadConfig
     ));
     assert_eq!(
-        kind_of(&sheet, "slot:Web search"),
+        kind_of(&sheet, "slot:web-search"),
         &RowKind::Toggle { on: false }
     );
     assert!(!cfg.capabilities["web-search-exa"].enabled);
@@ -250,7 +297,7 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
     assert!(sheet.sub.is_none(), "no sub-screen");
     assert_eq!(
         sheet.sheet().focused().map(|row| row.id.as_str()),
-        Some("slot:Web search"),
+        Some("slot:web-search"),
         "the focus stays on the toggle"
     );
 
@@ -265,7 +312,7 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
 
     drive(&mut sheet, &mut cfg, &[enter]);
     assert_eq!(
-        kind_of(&sheet, "slot:Web search"),
+        kind_of(&sheet, "slot:web-search"),
         &RowKind::Toggle { on: true }
     );
     assert_eq!(in_use(&cfg), (true, Some("web-search-exa".to_string())));

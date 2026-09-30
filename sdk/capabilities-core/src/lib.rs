@@ -25,8 +25,8 @@ mod tool_response;
 pub mod workspace_fs;
 
 pub use capability::{
-    check_tool_metadata, Capability, CapabilityKind, CapabilitySetting, CapabilitySettingDefault,
-    CapabilitySettingKind,
+    check_tool_metadata, Capability, CapabilityGroup, CapabilityKind, CapabilitySetting,
+    CapabilitySettingDefault, CapabilitySettingKind,
 };
 pub use code_intelligence::{
     AstSearchRequest, CapabilityResources, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,

@@ -37,7 +37,11 @@ impl Capability for CompactionCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Conversation compaction."
+        "Summarises older turns near the context limit"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Context
     }
 
     /// Contribute the history-maintenance strategy. Bundle assembly validates

@@ -134,11 +134,14 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
             .map(|row| inside(row).trim_end().to_string())
             .collect();
         assert!(
-            inner[1].starts_with(" filter   type to narrow the list"),
+            inner[1].starts_with(" filter  type to narrow the list"),
             "{inner:#?}"
         );
-        assert_eq!(inner[2], " Commands", "{width}: {inner:#?}");
-        assert!(inner[3].starts_with("  › /browser"), "{width}: {inner:#?}");
+        // The filter's rule, then a blank row (§9.12's rhythm).
+        assert!(inner[2].starts_with(" ─"), "{width}: {inner:#?}");
+        assert_eq!(inner[3], "", "{width}: {inner:#?}");
+        assert_eq!(inner[4], " Commands", "{width}: {inner:#?}");
+        assert!(inner[5].starts_with("  › /browser"), "{width}: {inner:#?}");
         assert!(last_row(&buffer).ends_with("42%"), "{width}");
 
         for ch in "8000".chars() {
@@ -154,9 +157,9 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
             .iter()
             .map(|row| inside(row).trim_end().to_string())
             .collect();
-        assert!(inner[1].starts_with(" filter  8000"), "{inner:#?}");
-        assert_eq!(inner[2], " Settings", "{width}: {inner:#?}");
-        let found = &inner[3];
+        assert!(inner[1].starts_with(" filter 8000"), "{inner:#?}");
+        assert_eq!(inner[4], " Settings", "{width}: {inner:#?}");
+        let found = &inner[5];
         assert!(
             found.starts_with("  › Model › Base URL"),
             "{width}: {found}"
@@ -229,6 +232,10 @@ fn the_file_picker_is_a_sheet_titled_files() {
             "{inner:#?}"
         );
         assert_eq!(inner[5], "    clients/cli/src/setup.rs");
+        // The files mockup: nothing for a detail line, so one blank row and
+        // the keys.
+        assert_eq!(inner[6], "", "{width}: {inner:#?}");
+        assert_eq!(inner.len(), 9, "{width}: {inner:#?}");
         assert!(inner[inner.len() - 2].trim().ends_with("esc close"));
         let t = crate::theme::theme();
         let (x, y) = cell_of(&buffer, "clients/cli/src/setup.rs");

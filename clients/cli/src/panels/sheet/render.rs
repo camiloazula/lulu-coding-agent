@@ -1,8 +1,10 @@
 //! Drawing a [`Sheet`] (§9.12): a rounded box on the terminal's own
 //! background, its border `hint` while it has the keyboard and `line`
 //! otherwise ([`crate::theme::Theme::border`]), one column of padding, then
-//! top to bottom the title row, a blank row, the tabs, the filter, the list,
-//! the detail line and the hint row.
+//! top to bottom the title row, the tabs, the filter with a rule under it,
+//! the list (a blank row between its groups), the detail line and the hint
+//! row, one blank row between each part and the next. A short sheet gives
+//! up its blank rows and the rule before any row of its list (§7).
 
 use ratatui::{
     layout::Rect,
@@ -27,18 +29,37 @@ const LEAD: usize = 3;
 const TAB_GAP: &str = "   ";
 /// Between the label column and a row's description.
 const LABEL_GAP: usize = 2;
-/// What the filter row starts with.
-const FILTER: &str = "filter  ";
+/// What the filter row starts with: the label and one space, as the
+/// input starts with `❯ `. The caret's cell follows it.
+const FILTER: &str = "filter ";
+/// One cell of the rule under the filter.
+const RULE: &str = "─";
 /// One typed character of a secret, in its field.
 const MASK: &str = "•";
 /// The widest the label column grows; a longer label overflows it.
 pub(crate) const MAX_LABEL: usize = 32;
 
-/// The parts of a sheet, top to bottom.
+/// The parts of a sheet, top to bottom (§9.12's rhythm): the title row, the
+/// tabs, the filter with its rule right under it, the list, the detail line
+/// and the hint row, one blank row between each and the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
+pub(super) enum Part {
     Title,
-    Gap,
+    Tabs,
+    Filter,
+    /// The rule under the filter, across the content, in `line`.
+    Rule,
+    List,
+    Detail,
+    Hints,
+    /// The blank row above a part.
+    Gap(Above),
+}
+
+/// The part a blank row sits above (every part but the first has one; the
+/// rule sits right under the filter).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Above {
     Tabs,
     Filter,
     List,
@@ -47,25 +68,24 @@ enum Part {
 }
 
 impl Part {
-    /// The parts a short sheet gives up, in order, before its list goes
-    /// (the hint row never does). The filter, which holds the cursor while
-    /// the list has the keyboard, goes last.
-    const SHED: [Part; 5] = [
-        Part::Gap,
-        Part::Detail,
-        Part::Tabs,
-        Part::Title,
-        Part::Filter,
+    /// What a short sheet gives up first, in order, before any row of its
+    /// list (§7): the blank rows, then the rule. (The blank rows between
+    /// the list's groups go before all of these.)
+    const SPACING: [Part; 6] = [
+        Part::Gap(Above::Detail),
+        Part::Gap(Above::Hints),
+        Part::Gap(Above::Filter),
+        Part::Gap(Above::List),
+        Part::Gap(Above::Tabs),
+        Part::Rule,
     ];
+    /// The parts a short sheet gives up, in order, once its spacing is gone
+    /// and before its list goes (the hint row never does). The filter,
+    /// which holds the cursor while the list has the keyboard, goes last.
+    const SHED: [Part; 4] = [Part::Detail, Part::Tabs, Part::Title, Part::Filter];
     /// The same while a destructive action asks: its question is on the
     /// detail line, so the detail line goes last.
-    const SHED_ASKING: [Part; 5] = [
-        Part::Gap,
-        Part::Tabs,
-        Part::Title,
-        Part::Filter,
-        Part::Detail,
-    ];
+    const SHED_ASKING: [Part; 4] = [Part::Tabs, Part::Title, Part::Filter, Part::Detail];
 }
 
 impl Sheet {
@@ -105,7 +125,7 @@ impl Sheet {
         if content.width == 0 || content.height == 0 {
             return;
         }
-        let parts = self.layout(content.height);
+        let (parts, list_gaps) = self.layout(content.height);
         // The title row carries `ctrl+s` where the sheet saves defaults, else
         // the way out; the hint row shows every other key, and `ctrl+s` too
         // when the title row has no room for it.
@@ -128,32 +148,78 @@ impl Sheet {
             let width = rect.width as usize;
             match part {
                 Part::Title => self.draw_line(frame, rect, title.clone()),
-                Part::Gap => {}
+                Part::Gap(_) => {}
                 Part::Tabs => self.draw_line(frame, rect, self.tabs_line(width)),
                 Part::Filter => self.draw_filter(frame, rect),
-                Part::List => self.draw_list(frame, rect),
+                Part::Rule => self.draw_line(
+                    frame,
+                    rect,
+                    Line::from(Span::styled(
+                        RULE.repeat(width),
+                        Style::default().fg(t.line),
+                    )),
+                ),
+                Part::List => self.draw_list(frame, rect, list_gaps),
                 Part::Detail => self.draw_line(frame, rect, self.detail_line()),
                 Part::Hints => self.draw_line(frame, rect, hint_line(&hints, width)),
             }
         }
     }
 
-    /// Each part's rows within `rows`: the list takes what the rest leave;
-    /// short of rows, the parts in [`Part::SHED`] (or [`Part::SHED_ASKING`])
-    /// go first, then the list.
-    fn layout(&self, rows: u16) -> Vec<(Part, u16)> {
+    /// Every part the sheet has, top to bottom, one row each (the list's
+    /// is its place): §9.12's rhythm, with a blank row between each block
+    /// and the next, the rule right under the filter.
+    pub(super) fn parts(&self) -> Vec<Part> {
         let mut parts = if self.untitled {
             Vec::new()
         } else {
-            vec![(Part::Title, 1), (Part::Gap, 1)]
+            vec![Part::Title]
+        };
+        let mut block = |above: Above, block: &[Part]| {
+            if !parts.is_empty() {
+                parts.push(Part::Gap(above));
+            }
+            parts.extend_from_slice(block);
         };
         if !self.tabs.is_empty() {
-            parts.push((Part::Tabs, 1));
+            block(Above::Tabs, &[Part::Tabs]);
         }
         if self.filter.is_some() {
-            parts.push((Part::Filter, 1));
+            block(Above::Filter, &[Part::Filter, Part::Rule]);
         }
-        parts.extend([(Part::List, 1), (Part::Detail, 1), (Part::Hints, 1)]);
+        block(Above::List, &[Part::List]);
+        if self.has_detail() {
+            block(Above::Detail, &[Part::Detail]);
+        }
+        block(Above::Hints, &[Part::Hints]);
+        parts
+    }
+
+    /// Each part's rows within `rows`, and whether the list keeps the blank
+    /// rows between its groups. The list takes what the rest leave. While
+    /// that cannot show [`SHORT_LIST_ROWS`](super::SHORT_LIST_ROWS) of its
+    /// headings and rows (or all of them), the sheet gives up its spacing
+    /// first: the list's blank rows, then [`Part::SPACING`]. Still short of
+    /// rows, the parts in [`Part::SHED`] (or [`Part::SHED_ASKING`]) go, then
+    /// the list.
+    fn layout(&self, rows: u16) -> (Vec<(Part, u16)>, bool) {
+        let mut parts = self.parts();
+        let shown = self.shown();
+        // Five of the list's headings and rows, and room for every blank row
+        // between its groups while it keeps them.
+        let wanted = |gaps: bool| {
+            let items = Self::items(shown.iter().copied(), gaps);
+            let blanks = items.iter().filter(|item| **item == Item::Gap).count();
+            u16::try_from(items.len().clamp(1, super::SHORT_LIST_ROWS + blanks)).unwrap_or(u16::MAX)
+        };
+        let fits = |parts: &[Part], gaps: bool| parts.len() as u16 - 1 + wanted(gaps) <= rows;
+        let list_gaps = fits(&parts, true);
+        for spacing in Part::SPACING {
+            if fits(&parts, list_gaps) {
+                break;
+            }
+            parts.retain(|part| *part != spacing);
+        }
         let shed_order = if matches!(self.step, Step::Confirming { .. }) {
             Part::SHED_ASKING
         } else {
@@ -163,17 +229,24 @@ impl Sheet {
             if parts.len() as u16 <= rows {
                 break;
             }
-            parts.retain(|(part, _)| *part != shed);
+            // The rule goes with its filter.
+            parts.retain(|part| *part != shed && !(shed == Part::Filter && *part == Part::Rule));
         }
         let rest = parts.len() as u16 - 1;
-        for (part, height) in &mut parts {
-            if *part == Part::List {
-                *height = rows.saturating_sub(rest);
-            }
-        }
+        let mut parts: Vec<(Part, u16)> = parts
+            .into_iter()
+            .map(|part| {
+                let height = if part == Part::List {
+                    rows.saturating_sub(rest)
+                } else {
+                    1
+                };
+                (part, height)
+            })
+            .collect();
         parts.retain(|(_, height)| *height > 0);
         parts.truncate(rows as usize);
-        parts
+        (parts, list_gaps)
     }
 
     fn draw_line(&self, frame: &mut Frame, rect: Rect, line: Line<'static>) {
@@ -295,16 +368,17 @@ impl Sheet {
         }
     }
 
-    /// `filter  ` then the typed text, or the placeholder after the caret's
-    /// cell. The terminal's cursor sits in the filter while the list has
-    /// the keyboard, as it sits in the input box.
+    /// `filter ` then the typed text, or the caret's cell and the
+    /// placeholder (`filter  type to narrow the list`, as the mockups).
+    /// The terminal's cursor sits in the filter while the list has the
+    /// keyboard, as it sits in the input box.
     fn draw_filter(&self, frame: &mut Frame, rect: Rect) {
         let t = theme();
         let hint = Style::default().fg(t.hint);
         let text = self.filter.clone().unwrap_or_default();
         let mut spans = vec![Span::styled(FILTER, hint)];
         // The caret's column comes from the text before the line is fitted:
-        // too narrow for `filter  `, the fitted line keeps only `…`.
+        // too narrow for `filter `, the fitted line keeps only `…`.
         let mut caret = FILTER.len();
         if text.is_empty() {
             spans.push(Span::styled(" type to narrow the list", hint));
@@ -325,12 +399,13 @@ impl Sheet {
         frame.render_widget(Paragraph::new(line), rect);
     }
 
-    /// The rows the filter keeps, under their group headings, scrolled so
-    /// the focused row is on screen.
-    fn draw_list(&self, frame: &mut Frame, rect: Rect) {
+    /// The rows the filter keeps, under their group headings (a blank row
+    /// between groups while it has `gaps`), scrolled so the focused row is
+    /// on screen.
+    fn draw_list(&self, frame: &mut Frame, rect: Rect, gaps: bool) {
         let t = theme();
         let shown = self.shown();
-        let items = Self::items(shown.iter().copied());
+        let items = Self::items(shown.iter().copied(), gaps);
         if items.is_empty() {
             let (words, colour) = if self.filter.as_deref().is_some_and(|text| !text.is_empty()) {
                 ("nothing matches the filter", t.hint)
@@ -351,7 +426,13 @@ impl Sheet {
             .position(|item| matches!(item, Item::Row(row) if Some(&row.id) == focused.as_ref()))
             .unwrap_or(0);
         let page = rect.height as usize;
-        let offset = crate::panels::scroll_offset(items.len(), page, at);
+        let mut offset = crate::panels::scroll_offset(items.len(), page, at);
+        // A scrolled list never starts on a blank row, which would stand
+        // under the rhythm's own; it starts on the heading after it. The
+        // focused row, below that blank row, stays on screen.
+        if items.get(offset) == Some(&Item::Gap) && offset > 0 {
+            offset += 1;
+        }
         let columns = Columns::of(&self.rows);
         for (line_at, item) in items.iter().skip(offset).take(page).enumerate() {
             let row_rect = Rect::new(rect.x, rect.y + line_at as u16, rect.width, 1);
@@ -368,6 +449,7 @@ impl Sheet {
                     let is_focused = Some(&row.id) == focused.as_ref();
                     self.draw_row(frame, row_rect, row, is_focused, columns);
                 }
+                Item::Gap => {}
             }
         }
     }

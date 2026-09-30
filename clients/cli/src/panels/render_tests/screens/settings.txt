@@ -9,22 +9,30 @@
 │ Settings   saved to ~/.lulu/config.yaml                                                                    esc close │
 │                                                                                                                      │
 │ Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs                                          │
-│ filter   type to narrow the list                                                                                     │
-│    Mcp                MCP server tools.                                                                          on  │
-│    Memory             Session identity, transcripts, and recall of spills and task state.                    locked  │
-│    Permission         Tool approval gate.                                                                    locked  │
-│    Redaction          Secret redaction.                                                                      locked  │
-│    Sanitizer          Cleans noisy tool output (colour codes, progress bars, repeated lines) and the final answ… on  │
-│    Skills             Agent skill loader.                                                                        on  │
-│    Tool search        On-demand tool loading.                                                                    on  │
-│    Vision             Image analysis.                                                                        locked  │
-│    Web fetch          URL fetch.                                                                                 on  │
-│  › Web search         One of 3 providers, chosen in Integrations                                                 on  │
-│    Workspace context  Workspace context injection.                                                               on  │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│ Tools                                                                                                                │
+│    code               Structural code search                                                                     on  │
+│    tool search        Loads tools when the model needs them                                                      on  │
+│    skills             Agent skills from your skill folders                                                       on  │
+│    mcp                Tools from MCP servers                                                                     on  │
+│    vision             Reads images through a vision model                                                    locked  │
+│                                                                                                                      │
+│ Search and web                                                                                                       │
+│  › web search         One backend at a time, chosen in Integrations                                              on  │
+│    web fetch          Reads pages the model links to                                                             on  │
+│    browser            Drives a real browser                                                                      on  │
+│                                                                                                                      │
 │ Changes apply from the next turn.                                                                                    │
+│                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  enter turn on or off  ·  esc close                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
 
 
 

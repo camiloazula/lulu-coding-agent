@@ -122,7 +122,15 @@ impl Capability for WebSearchTavilyCapability {
         CapabilityKind::Slot("web-search")
     }
     fn description(&self) -> &'static str {
-        "Tavily web search."
+        "Tavily web search"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Tavily"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Web
     }
 
     fn configure(&self, cfg: &config::Config) {

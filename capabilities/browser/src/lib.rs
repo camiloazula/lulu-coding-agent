@@ -544,7 +544,11 @@ impl Capability for BrowserCapability {
     }
 
     fn description(&self) -> &'static str {
-        "Browser automation."
+        "Drives a real browser"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Web
     }
 
     fn configure(&self, cfg: &config::Config) {

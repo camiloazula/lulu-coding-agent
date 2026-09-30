@@ -32,7 +32,15 @@ impl Capability for WebSearchDdgCapability {
         capabilities_core::CapabilityKind::Slot("web-search")
     }
     fn description(&self) -> &'static str {
-        "DuckDuckGo web search."
+        "DuckDuckGo web search"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "DuckDuckGo"
+    }
+
+    fn group(&self) -> capabilities_core::CapabilityGroup {
+        capabilities_core::CapabilityGroup::Web
     }
 
     fn configure(&self, cfg: &config::Config) {

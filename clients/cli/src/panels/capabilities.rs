@@ -26,9 +26,9 @@ use crate::format::Unset;
 mod view_model;
 
 #[cfg(test)]
-use agent::capabilities_core::{capability_statuses_from, Capability, CapabilityKind};
-#[cfg(test)]
-use view_model::group_capabilities;
+use agent::capabilities_core::{
+    capability_statuses_from, Capability, CapabilityGroup, CapabilityKind,
+};
 use view_model::{build_rows, CapabilityNode, GroupState, Row as Node};
 
 /// What a sub-screen is about.
@@ -158,17 +158,18 @@ impl CapabilitiesSheet {
     /// takes it again.
     fn toggle_slot(
         &mut self,
-        label: &str,
+        slot: &str,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
         let Some((children, state)) = self.nodes.iter().find_map(|node| match node {
             Node::Group {
-                label: l,
+                slot: id,
                 children,
                 state,
-            } if l == label => Some((children.clone(), *state)),
+                ..
+            } if *id == slot => Some((children.clone(), *state)),
             _ => None,
         }) else {
             return PanelAction::None;
@@ -360,31 +361,36 @@ fn setting_id(id: &str, key: &str) -> String {
     format!("{SETTING}{id}/{key}")
 }
 
-fn slot_id(label: &str) -> String {
-    format!("{SLOT}{label}")
+fn slot_id(slot: &str) -> String {
+    format!("{SLOT}{slot}")
 }
 
-/// The list: a slot is a toggle, `on` while one of its members holds it; a
-/// capability with settings a link showing `on` or `off`; any other a
-/// toggle, or `locked`.
+/// What a slot's one switch says it is: its members are its backends, one
+/// at a time, chosen on the integrations page.
+const SLOT_DESCRIPTION: &str = "One backend at a time, chosen in Integrations";
+
+/// The list, under each capability's group (§9.12, the settings mockup): a
+/// slot is a toggle, `on` while one of its members holds it; a capability
+/// with settings a link showing `on` or `off`; any other a toggle, or
+/// `locked`.
 fn list_rows(nodes: &[Node]) -> Vec<Row> {
     nodes
         .iter()
         .filter_map(|node| match node {
             Node::Group {
+                slot,
                 label,
+                group,
                 children,
                 state,
             } => Some(
                 if *state == GroupState::Locked {
-                    Row::locked(&slot_id(label), label)
+                    Row::locked(&slot_id(slot), label)
                 } else {
-                    Row::toggle(&slot_id(label), label, slot_on(children))
+                    Row::toggle(&slot_id(slot), label, slot_on(children))
                 }
-                .describe(&format!(
-                    "One of {} providers, chosen in Integrations",
-                    children.len()
-                )),
+                .describe(SLOT_DESCRIPTION)
+                .in_group(group.as_str()),
             ),
             Node::Capability { level: 0, cap, .. } => Some(
                 if !cap.locked && !cap.settings.is_empty() {
@@ -394,7 +400,8 @@ fn list_rows(nodes: &[Node]) -> Vec<Row> {
                 } else {
                     Row::toggle(&cap_id(&cap.id), &cap.name, cap.enabled)
                 }
-                .describe(&cap.description),
+                .describe(&cap.description)
+                .in_group(cap.group.as_str()),
             ),
             // A slot's members are on the integrations page.
             Node::Capability { .. } => None,
@@ -514,8 +521,8 @@ impl SheetOwner for CapabilitiesSheet {
                 self.set(&row, None, cfg, global_cfg, writer)
             }
             SheetEvent::Toggle(row) => {
-                if let Some(label) = row.strip_prefix(SLOT) {
-                    self.toggle_slot(label, cfg, global_cfg, writer)
+                if let Some(slot) = row.strip_prefix(SLOT) {
+                    self.toggle_slot(slot, cfg, global_cfg, writer)
                 } else if let Some(id) = row.strip_prefix(CAPABILITY) {
                     self.toggle(id, cfg, global_cfg, writer)
                 } else {
