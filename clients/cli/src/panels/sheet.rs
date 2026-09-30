@@ -75,7 +75,7 @@ impl Scope {
 pub(crate) enum RowKind {
     /// One of a choose-one list: `●` chosen, `○` the others; enter chooses.
     Choice { chosen: bool },
-    /// `on` / `off`; space turns it on or off.
+    /// `on` / `off`; enter turns it on or off.
     Toggle { on: bool },
     /// A value, or its §8 empty word (`unset`); enter edits it inline,
     /// except in a [read-only](Sheet::read_only) sheet.
@@ -350,7 +350,7 @@ pub(crate) enum SheetEvent {
     Choose(String),
     /// `ctrl+s` on a choice: use it, and save it as the default.
     SaveDefault(String),
-    /// Space on a toggle.
+    /// Enter on a toggle.
     Toggle(String),
     /// Enter on a link.
     Open(String),
@@ -480,7 +480,7 @@ const MOVE: Binding = Binding::new(&[Key::UP, Key::DOWN], Action::Move);
 const SECTION: Binding = Binding::new(&[Key::LEFT, Key::RIGHT], Action::Section);
 const DETAILS: Binding = Binding::new(const { &[Key::ctrl('e')] }, Action::EditProvider);
 const CHOOSE: Binding = Binding::new(&[Key::ENTER], Action::Choose);
-const TOGGLE: Binding = Binding::new(&[Key::SPACE], Action::Toggle);
+const TOGGLE: Binding = Binding::new(&[Key::ENTER], Action::Toggle);
 const EDIT: Binding = Binding::new(&[Key::ENTER], Action::Edit);
 const OPEN: Binding = Binding::new(&[Key::ENTER], Action::Open);
 const RUN: Binding = Binding::new(&[Key::ENTER], Action::Run);
@@ -862,7 +862,7 @@ impl Sheet {
                 }
                 bindings.push(if self.back { BACK } else { CLOSE });
                 let typing = if self.filter.is_some() {
-                    Typing::Filter
+                    Typing::Field
                 } else {
                     Typing::Off
                 };

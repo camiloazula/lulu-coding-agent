@@ -123,11 +123,10 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | Key | Meaning everywhere |
 |---|---|
 | `↑` `↓` | Move |
-| `enter` | Choose, confirm, send |
-| `space` | Turn on or off (toggle rows only) |
+| `enter` | Choose, confirm, send, toggle (turn on or off): the one key that acts on the focused row, whatever its kind |
 | `←` `→` | Switch tab or section |
 | `esc` | Back one level (§6.2) |
-| letters | Filter the list, in any sheet with a filter |
+| letters | Filter the list, in any sheet with a filter (`space` too) |
 | `ctrl+s` | Save as default (sheets whose changes are session-only) |
 | `ctrl+e` | Edit the focused item's details (a provider) |
 | `ctrl+d` | Delete the focused item, always after a question |
@@ -366,14 +365,15 @@ question has it. Closing it gives the input `hint` back.
 | Kind | Value column | Keys |
 |---|---|---|
 | Choice (one of) | `●` chosen / `○` other, before the label; a fact about the option on the right in hint (a provider's key) | enter chooses |
-| Toggle | `on` (ok) / `off` (hint) | space toggles |
+| Toggle | `on` (ok) / `off` (hint) | enter toggles, in place |
 | Value | the value (and its unit), or a §8 empty word | enter edits inline |
 | Link | current value + `▸` | enter opens a sub-screen |
 | Action | label only; destructive ones in err | enter runs (destructive: asks) |
 | Locked | `locked` (hint, italic) | none; skipped by the cursor |
 
 - The filter matches label, description or group, any case; space is
-  never filter text. Labels stop at 32 cells.
+  filter text like a letter (`space` toggles nothing). Labels stop at 32
+  cells.
 - Editing a value: the field follows its label, underlined, the caret the
   terminal cursor; the hint row becomes `enter save the field · esc cancel
   the edit · ctrl+u clear the field`. Secrets are masked as typed.

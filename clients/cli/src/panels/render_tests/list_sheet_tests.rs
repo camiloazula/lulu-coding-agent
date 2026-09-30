@@ -173,7 +173,7 @@ fn the_skills_panel_says_trust_in_words() {
     assert_eq!(rows[rows.len() - 3], " Untrusted: asks before it loads");
     assert_eq!(
         rows[rows.len() - 2],
-        " ↑↓ move  ·  space turn on or off  ·  esc close"
+        " ↑↓ move  ·  enter turn on or off  ·  esc close"
     );
 }
 

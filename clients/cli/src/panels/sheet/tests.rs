@@ -93,8 +93,13 @@ fn letters_filter_the_list_and_a_bare_letter_is_never_an_action() {
     assert_eq!(focus(&sheet), "timeout", "the focus follows the match");
     assert_eq!(sheet.filter.as_deref(), Some("Tim"));
     type_text(&mut sheet, "eout ser");
-    assert!(labels(&sheet).is_empty(), "space is not filter text");
-    for _ in 0.."Timeoutser".len() {
+    assert_eq!(
+        sheet.filter.as_deref(),
+        Some("Timeout ser"),
+        "space is text"
+    );
+    assert!(labels(&sheet).is_empty());
+    for _ in 0.."Timeout ser".len() {
         press(&mut sheet, KeyCode::Backspace);
     }
     assert_eq!(labels(&sheet).len(), 9);
@@ -104,11 +109,12 @@ fn letters_filter_the_list_and_a_bare_letter_is_never_an_action() {
     assert_eq!(sheet.focused(), None);
     assert_eq!(sheet.keymap().bindings(), [CLOSE], "nothing to move or use");
 
-    // In every row's list state, every letter types, none resolves.
+    // In every row's list state, every letter and space types, none
+    // resolves.
     let mut sheet = every_kind();
     for _ in 0..9 {
         let keymap = sheet.keymap();
-        for ch in ('a'..='z').chain('A'..='Z') {
+        for ch in ('a'..='z').chain('A'..='Z').chain([' ']) {
             for modifiers in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
                 let event = KeyEvent::new(KeyCode::Char(ch), modifiers);
                 assert_eq!(keymap.resolve(event), None, "{ch} on {}", focus(&sheet));
@@ -119,30 +125,39 @@ fn letters_filter_the_list_and_a_bare_letter_is_never_an_action() {
     }
 }
 
+/// §9.12: `enter` turns a toggle on or off in place, like it acts on every
+/// other row; `space` toggles nothing, it is filter text like a letter.
 #[test]
-fn space_toggles_and_is_never_filter_text() {
+fn enter_toggles_in_place_and_space_is_filter_text() {
     let mut sheet = every_kind();
     type_text(&mut sheet, "en");
     assert_eq!(focus(&sheet), "enabled");
     assert_eq!(
-        press(&mut sheet, KeyCode::Char(' ')),
+        press(&mut sheet, KeyCode::Enter),
         SheetEvent::Toggle("enabled".to_string())
     );
+    assert_eq!(focus(&sheet), "enabled", "the focus stays on the toggle");
+    assert_eq!(sheet.step, Step::List);
     assert_eq!(sheet.filter.as_deref(), Some("en"));
-    press(&mut sheet, KeyCode::Down);
-    assert_eq!(focus(&sheet), "token");
-    let event = KeyEvent::from(KeyCode::Char(' '));
-    assert!(!sheet.keymap().is_typing(event), "space on a value");
-    assert_eq!(sheet.handle_key(event), SheetEvent::None);
-    assert_eq!(sheet.filter.as_deref(), Some("en"));
+    let space = KeyEvent::from(KeyCode::Char(' '));
+    assert_eq!(sheet.keymap().resolve(space), None, "space on a toggle");
+    assert_eq!(sheet.handle_key(space), SheetEvent::None);
+    assert_eq!(sheet.filter.as_deref(), Some("en "));
+    // The filter is matched trimmed: a space between words narrows, one at
+    // the end does not yet.
+    assert_eq!(labels(&sheet), ["Enabled", "Token"]);
+    assert_eq!(focus(&sheet), "enabled");
 }
 
 #[test]
-fn a_sheet_without_a_filter_ignores_letters() {
+fn a_sheet_without_a_filter_ignores_letters_and_space() {
     let mut sheet = every_kind().without_filter();
-    let event = KeyEvent::from(KeyCode::Char('h'));
-    assert!(!sheet.keymap().is_typing(event));
-    assert_eq!(sheet.handle_key(event), SheetEvent::None);
+    sheet.set_focus("enabled");
+    for ch in ['h', ' '] {
+        let event = KeyEvent::from(KeyCode::Char(ch));
+        assert!(!sheet.keymap().is_typing(event), "{ch:?}");
+        assert_eq!(sheet.handle_key(event), SheetEvent::None, "{ch:?}");
+    }
     assert_eq!(labels(&sheet).len(), 9);
 }
 
@@ -201,9 +216,12 @@ fn each_row_kind_answers_to_its_key() {
     on(&mut sheet, "enabled");
     assert_eq!(
         words(&sheet),
-        ["↑↓ move", "space turn on or off", "esc close"]
+        ["↑↓ move", "enter turn on or off", "esc close"]
     );
-    assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Toggle("enabled".into())
+    );
     assert_eq!(ctrl(&mut sheet, 's'), SheetEvent::None, "choices only");
 
     on(&mut sheet, "tools");

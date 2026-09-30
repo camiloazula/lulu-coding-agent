@@ -338,7 +338,7 @@ impl ModelSheet {
         PanelAction::ReloadConfig
     }
 
-    /// Space on `Strict tool calls`: save the other value explicitly; the
+    /// Enter on `Strict tool calls`: save the other value explicitly; the
     /// agent rebuilds the provider on reload.
     fn toggle_strict_tools(
         provider: Provider,

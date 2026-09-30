@@ -161,7 +161,7 @@ fn the_profile_sheet_uses_or_saves_the_focused_profile() {
     ));
 }
 
-/// The logs are saved at once: space turns logging on or off, enter picks
+/// The logs are saved at once: enter turns logging on or off, enter picks
 /// the level, and the rows follow the new config (no `ctrl+s`: nothing
 /// here is session-only).
 #[test]
@@ -174,7 +174,7 @@ fn the_logs_sheet_saves_the_switch_and_the_level() {
         Some(LOGGING)
     );
     assert!(matches!(
-        drive(&mut sheet, &mut cfg, &[key(KeyCode::Char(' '))]),
+        drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]),
         PanelAction::None
     ));
     assert_eq!(cfg.logger.enabled(), !was_on);

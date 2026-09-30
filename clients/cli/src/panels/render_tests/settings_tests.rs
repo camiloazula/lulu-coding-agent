@@ -83,7 +83,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
             assert!(web.ends_with(" on"), "{rows:#?}");
             assert_eq!(
                 rows[rows.len() - 2],
-                " ↑↓ move  ·  ←→ section  ·  space turn on or off  ·  esc close"
+                " ↑↓ move  ·  ←→ section  ·  enter turn on or off  ·  esc close"
             );
             // The sheet on the terminal's own background.
             assert_eq!(style_at(&buffer, 2, 2).bg, Some(Color::Reset));

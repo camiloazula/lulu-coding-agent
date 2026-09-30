@@ -138,7 +138,7 @@ fn every_page_answers_its_own_keys() {
 
     let mut settings = open(SettingsTab::Logs, Some(crate::panels::telemetry::ENABLED));
     let was = cfg.telemetry.enabled();
-    press(&mut settings, &mut cfg, key(KeyCode::Char(' ')));
+    press(&mut settings, &mut cfg, key(KeyCode::Enter));
     assert_eq!(cfg.telemetry.enabled(), !was);
     assert_eq!(
         settings.sheet().focused().map(|row| row.kind.clone()),

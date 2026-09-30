@@ -22,7 +22,7 @@
 │  › Web search         One of 3 providers, chosen in Integrations                                                 on  │
 │    Workspace context  Workspace context injection.                                                               on  │
 │ Changes apply from the next turn.                                                                                    │
-│ ↑↓ move  ·  ←→ section  ·  space turn on or off  ·  esc close                                                        │
+│ ↑↓ move  ·  ←→ section  ·  enter turn on or off  ·  esc close                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
 

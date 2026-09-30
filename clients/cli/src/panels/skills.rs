@@ -1,5 +1,5 @@
 //! The skills sheet (§10 `/skills`): the Agent Skills the session's
-//! profile finds, by folder. A project skill is a toggle, its trust: `space`
+//! profile finds, by folder. A project skill is a toggle, its trust: `enter`
 //! pins it trusted in the config or removes the pin. A global skill is
 //! always trusted, so it is locked. The last row reloads the folders.
 
@@ -127,7 +127,7 @@ fn rows(found: &[Found]) -> Vec<Row> {
                 match found.trust {
                     SkillTrustState::Trusted => row.detail("Trusted: loads without asking"),
                     SkillTrustState::Session => {
-                        row.detail("Trusted for this session only; space trusts it for good")
+                        row.detail("Trusted for this session only; enter trusts it for good")
                     }
                     SkillTrustState::Untrusted => row.detail("Untrusted: asks before it loads"),
                 }
@@ -208,8 +208,8 @@ mod tests {
         .unwrap();
     }
 
-    fn space_key() -> KeyEvent {
-        KeyEvent::from(KeyCode::Char(' '))
+    fn enter_key() -> KeyEvent {
+        KeyEvent::from(KeyCode::Enter)
     }
 
     #[test]
@@ -230,10 +230,11 @@ mod tests {
         let writer = ConfigWriter::new(path.clone());
         let mut panel = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
 
-        // `enter` is not the toggle's key (§9.12: space toggles).
+        // `space` is not the toggle's key (§9.12: enter toggles): it is
+        // filter text.
         assert!(matches!(
             panel.handle_key(
-                KeyEvent::from(KeyCode::Enter),
+                KeyEvent::from(KeyCode::Char(' ')),
                 &mut cfg,
                 &mut global_cfg,
                 &writer
@@ -241,9 +242,11 @@ mod tests {
             PanelAction::None
         ));
         assert!(cfg.skills_trusted_pins().is_empty());
+        assert_eq!(panel.sheet.filter_text(), " ");
+        panel.sheet.handle_key(KeyEvent::from(KeyCode::Backspace));
 
         assert!(matches!(
-            panel.handle_key(space_key(), &mut cfg, &mut global_cfg, &writer),
+            panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
             PanelAction::SkillsRefresh
         ));
         assert!(cfg
@@ -257,7 +260,7 @@ mod tests {
         );
 
         assert!(matches!(
-            panel.handle_key(space_key(), &mut cfg, &mut global_cfg, &writer),
+            panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
             PanelAction::SkillsRefresh
         ));
         assert!(!cfg

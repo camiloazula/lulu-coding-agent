@@ -187,6 +187,60 @@ fn an_integration_opens_as_a_sub_screen_and_esc_comes_back() {
     );
 }
 
+/// `enter` on a form's toggle (§9.12) turns it on or off and saves it, in
+/// place: the browser's headless switch, an MCP server's trusted flag.
+/// `space` toggles nothing; it is filter text.
+#[test]
+fn enter_toggles_a_forms_switch_and_space_does_not() {
+    let mut cfg = Arc::new(Config::default());
+    let mut page = page(&cfg);
+    page.sheet_mut().set_focus(BROWSER);
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    assert_eq!(page.sheet().title(), "Browser");
+    page.sheet_mut().set_focus("headless");
+    assert_eq!(kind_of(&page, "headless"), RowKind::Toggle { on: true });
+
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    assert_eq!(
+        cfg.capability_config_str("browser", "headless", "true"),
+        "false",
+        "saved"
+    );
+    assert_eq!(kind_of(&page, "headless"), RowKind::Toggle { on: false });
+    assert_eq!(page.sheet().title(), "Browser", "the form stays");
+    assert_eq!(
+        page.sheet().focused().map(|row| row.id.as_str()),
+        Some("headless"),
+        "the focus stays"
+    );
+
+    press(&mut page, &mut cfg, KeyCode::Char(' '));
+    assert_eq!(page.sheet().filter_text(), " ");
+    assert_eq!(
+        cfg.capability_config_str("browser", "headless", "true"),
+        "false",
+        "space toggles nothing"
+    );
+    press(&mut page, &mut cfg, KeyCode::Backspace);
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    assert_eq!(
+        cfg.capability_config_str("browser", "headless", "true"),
+        "true"
+    );
+    press(&mut page, &mut cfg, KeyCode::Esc);
+
+    page.sheet_mut().set_focus(MCP);
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    page.sheet_mut().set_focus("add-stdio");
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    page.sheet_mut().set_focus("trusted");
+    assert_eq!(kind_of(&page, "trusted"), RowKind::Toggle { on: false });
+    let action = press(&mut page, &mut cfg, KeyCode::Enter);
+    assert!(matches!(action, PanelAction::McpReloadWithMessage(_)));
+    assert_eq!(kind_of(&page, "trusted"), RowKind::Toggle { on: true });
+    assert!(page.sheet().title().starts_with("MCP server "), "stays");
+}
+
 /// `enter` on a provider chooses it: saved as the slot's pick, the page
 /// shows it chosen, and the agent reloads from the next turn. `/websearch`
 /// then opens on it.
