@@ -1,7 +1,8 @@
-//! Drawing a [`Sheet`] (§9.12): a rounded box in `line` on the terminal's
-//! own background, one column of padding, then top to bottom the title row,
-//! a blank row, the tabs, the filter, the list, the detail line and the hint
-//! row.
+//! Drawing a [`Sheet`] (§9.12): a rounded box on the terminal's own
+//! background, its border `hint` while it has the keyboard and `line`
+//! otherwise ([`crate::theme::Theme::border`]), one column of padding, then
+//! top to bottom the title row, a blank row, the tabs, the filter, the list,
+//! the detail line and the hint row.
 
 use ratatui::{
     layout::Rect,
@@ -68,14 +69,22 @@ impl Part {
 }
 
 impl Sheet {
-    pub(crate) fn render(&self, frame: &mut Frame, area: Rect) {
-        self.render_with(frame, area, &self.keymap());
+    /// Draw into `area`; the border is `hint` while the sheet
+    /// `has_keyboard`, else `line`.
+    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, has_keyboard: bool) {
+        self.render_with(frame, area, &self.keymap(), has_keyboard);
     }
 
     /// Draw with the hint row of `keymap`: the keys of the context that has
     /// the keyboard, for a sheet that shows a list the input still types
     /// into (the `/` palette, the file picker).
-    pub(crate) fn render_with(&self, frame: &mut Frame, area: Rect, keymap: &Keymap) {
+    pub(crate) fn render_with(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        keymap: &Keymap,
+        has_keyboard: bool,
+    ) {
         let t = theme();
         // No fill, like the input box: a box-drawing line sits mid-cell, so a
         // background either shows as a square past the rounded corners (on
@@ -84,7 +93,7 @@ impl Sheet {
         frame.render_widget(
             Block::bordered()
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(t.line)),
+                .border_style(Style::default().fg(t.border(has_keyboard))),
             area,
         );
         let content = Rect::new(

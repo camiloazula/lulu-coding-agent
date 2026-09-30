@@ -1,6 +1,7 @@
 //! The input box (design spec §9.1): a rounded border in `line` (`hint` while
-//! the input has the keyboard), the `❯ ` prompt on the first row and a
-//! two-column indent on continuation rows, the placeholder when it is empty,
+//! the input has the keyboard; `line` again while a list under it takes the
+//! moves, though typing still lands here), the `❯ ` prompt on the first row
+//! and a two-column indent on continuation rows, the placeholder when empty,
 //! a known `/command` in accent bold and an `@path` in accent. While a
 //! question is open the box is disabled: its own placeholder, all in `hint`.
 //!
@@ -15,9 +16,9 @@ use ratatui::{
 use unicode_width::UnicodeWidthChar;
 
 use crate::app::App;
-use crate::keymap::Context;
 use crate::slash;
 use crate::theme::theme;
+use crate::tui::focus::Focus;
 
 /// Width of the row prefix (`❯ ` or `  `). The cursor's x offset
 /// includes this — `cursor_x = PREFIX_WIDTH + cursor_col`.
@@ -36,9 +37,13 @@ const DISABLED_PLACEHOLDER: &str = "Answer the question above to continue";
 /// Who has the keyboard, as the input box shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InputLook {
-    /// The input has the keyboard (the command list or the file picker may
-    /// be open under it): border in `hint`, the text in its colours.
+    /// The input has the keyboard: border in `hint`, the text in its
+    /// colours, the caret shown.
     Focused,
+    /// The command list or the file picker is open under it: typing still
+    /// lands here (the text in its colours, the caret shown), but the list
+    /// has the keyboard, so the border is `line`.
+    Typing,
     /// A sheet has the keyboard: border in `line`, the text in `hint`.
     Unfocused,
     /// A question is open: border in `line`, the disabled placeholder, all
@@ -47,22 +52,26 @@ pub(crate) enum InputLook {
 }
 
 impl InputLook {
-    /// The look for the context holding the keyboard.
+    /// The look for the box holding the keyboard.
     pub(crate) fn of(app: &App) -> Self {
-        match crate::events::keys::keymap(app).context() {
-            Context::Input | Context::FilePicker => Self::Focused,
-            Context::Question => Self::Disabled,
-            Context::Sheet | Context::Detail => Self::Unfocused,
+        match Focus::of(app) {
+            Focus::Input => Self::Focused,
+            Focus::List => Self::Typing,
+            Focus::Question => Self::Disabled,
+            Focus::Sheet | Focus::Detail => Self::Unfocused,
         }
     }
 
-    /// The style of the box's border.
+    /// Whether typing lands in the box: its text in its colours and the
+    /// terminal's caret in it.
+    pub(crate) const fn takes_typing(self) -> bool {
+        matches!(self, Self::Focused | Self::Typing)
+    }
+
+    /// The style of the box's border: `hint` only while the box has the
+    /// keyboard.
     pub(crate) fn border(self) -> Style {
-        let colour = match self {
-            Self::Focused => theme().hint,
-            Self::Unfocused | Self::Disabled => theme().line,
-        };
-        Style::default().fg(colour)
+        Style::default().fg(theme().border(self == Self::Focused))
     }
 }
 
@@ -182,15 +191,16 @@ pub(crate) fn build_input_lines(app: &App, width: u16) -> (Vec<Line<'static>>, (
     } = wrap_rows(&app.composer.input_buf, app.composer.cursor_pos, text_width);
     let look = InputLook::of(app);
     let hint = Style::default().fg(theme().hint);
-    let prompt_style = match look {
-        InputLook::Focused => Style::default().fg(theme().accent),
-        InputLook::Unfocused | InputLook::Disabled => hint,
+    let prompt_style = if look.takes_typing() {
+        Style::default().fg(theme().accent)
+    } else {
+        hint
     };
 
     if app.composer.input_buf.is_empty() {
         // The focused placeholder leaves the caret's cell free before it.
         let placeholder = match look {
-            InputLook::Focused => format!(" {PLACEHOLDER}"),
+            InputLook::Focused | InputLook::Typing => format!(" {PLACEHOLDER}"),
             InputLook::Unfocused => String::new(),
             InputLook::Disabled => DISABLED_PLACEHOLDER.to_string(),
         };
@@ -204,15 +214,14 @@ pub(crate) fn build_input_lines(app: &App, width: u16) -> (Vec<Line<'static>>, (
         return (vec![line], (PREFIX_WIDTH, 0));
     }
 
-    let styles = match look {
-        InputLook::Focused => char_styles(
+    let styles = if look.takes_typing() {
+        char_styles(
             &app.composer.input_buf,
             slash_token_match(app),
             Style::default().fg(theme().text),
-        ),
-        InputLook::Unfocused | InputLook::Disabled => {
-            vec![hint; app.composer.input_buf.chars().count()]
-        }
+        )
+    } else {
+        vec![hint; app.composer.input_buf.chars().count()]
     };
     let lines: Vec<Line<'static>> = rows
         .into_iter()

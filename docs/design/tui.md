@@ -58,10 +58,10 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `bg` | Never painted: the terminal's own background (`Color::Reset`). Kept for contrast and the README visuals. |
 | `surface` | Not painted: a sheet, the palette and the file picker draw only their rounded border on the terminal's background, like the input box (a cell grid cannot fill a rounded box cleanly). The token stays in the theme. |
 | `raised` | The focused row in any list, a question's focused choice |
-| `line` | Borders (input box, sheets, cards), the empty meter cells |
+| `line` | The border of every box that does not have the keyboard (input box, sheet, palette, file picker), the empty meter cells |
 | `text` | Labels, typed text, keys in hint rows |
 | `muted` | Secondary text: paths, descriptions, notices, inactive tabs |
-| `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings |
+| `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings; the border of the one box that has the keyboard |
 | `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, the active tab, the meter |
 | `accent_soft` | Background of inline code and search matches |
 | `ok` / `warn` / `err` / `info` | Done, needs attention, failed, informational |
@@ -69,6 +69,12 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `syn_*` | Syntax colours for code and diffs |
 
 Assistant prose is drawn in the terminal's own foreground.
+
+**Focus**: the one box in the live area that has the keyboard draws its
+border in `hint`; every other box draws `line` (`tui/focus.rs` decides,
+`Theme::border` colours). Accent never borders a box: it stays on the
+markers (`›`, the active tab, `❯`, the meter). The question card's `warn`
+border asks for attention and is not focus.
 
 - **Theme**: `ui.theme: auto | dark | light` (default `auto`). `auto` asks
   the terminal for its background (OSC 11, 100 ms; skipped when stdout is
@@ -227,7 +233,9 @@ One formatter each (`format.rs`):
 ### 9.1 Input
 
 Rounded box, full width with one column of padding: border `hint` when it
-has the keyboard, `line` under a sheet. `❯ ` in accent, continuation rows
+has the keyboard, `line` under a sheet, a question, or the `/` palette and
+the `@` file picker (they take the moves; typing still lands here, so the
+caret and the text's colours stay). `❯ ` in accent, continuation rows
 indented 2; placeholder `Ask Lulu anything` in hint. A known `/command` at
 the start is accent bold; an `@path` (an `@` starting a word) accent. While
 a turn runs, `enter` queues. A question disables it: placeholder `Answer
@@ -337,7 +345,9 @@ Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
 The one component for every setting, picker and list (`panels/sheet.rs`,
 drawn by `panels/sheet/render.rs`). A panel builds the rows and answers
 `SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
-and questions.
+and questions. An open sheet, a sub-screen included, has the keyboard: its
+border is `hint` and the input's `line` (§4 Focus); `line` while a
+question has it. Closing it gives the input `hint` back.
 
 ```
 ╭──────────────────────────────────────────────────────────────╮
@@ -384,14 +394,17 @@ settings and each provider's details stand for the live model list),
 Skills, Recent sessions (five). Fuzzy match within each group (starts
 with, holds, letters apart, then an alias or a value); the typed letters
 bold; a name typed whole takes the focus. `enter` runs, opens or loads;
-`tab` completes a command into an empty input.
+`tab` completes a command into an empty input. Under the input, the moves
+act on it, so its border is `hint` and the input's `line` (§4 Focus);
+`esc` or a choice closes it and the input is `hint` again.
 
 ### 9.14 File picker
 
 A sheet titled `Files`, scoped `in ~/…` (the workspace), opened by `@`.
 Folders end in `/` with `folder` on the right; a path's folder in muted,
 the typed part bold. Keys: `↑↓ move · tab insert · enter insert and keep
-typing · esc close`.
+typing · esc close`. Like the `/` palette, its border is `hint` and the
+input's `line` while it is open (§4 Focus).
 
 ### 9.15 Detail view
 

@@ -86,7 +86,7 @@ fn draw_sized(width: u16, height: u16, render: impl FnOnce(&mut Frame, Rect)) ->
 fn the_telemetry_panel_shows_its_switch_endpoint_and_experiment_rows() {
     let cfg = Config::default();
     let panel = telemetry_sheet(&cfg);
-    let text = draw(|frame, area| panel.sheet().render(frame, area)).join("\n");
+    let text = draw(|frame, area| panel.sheet().render(frame, area, true)).join("\n");
     assert!(text.contains("Export spans"), "{text}");
     assert!(text.to_lowercase().contains("endpoint"), "{text}");
     assert!(text.to_lowercase().contains("experiment"), "{text}");
@@ -95,7 +95,7 @@ fn the_telemetry_panel_shows_its_switch_endpoint_and_experiment_rows() {
 #[test]
 fn the_logs_sheet_lists_the_switch_and_every_level() {
     let panel = LogsSheet::new(&Config::default());
-    let text = draw(|frame, area| panel.sheet().render(frame, area))
+    let text = draw(|frame, area| panel.sheet().render(frame, area, true))
         .join("\n")
         .to_lowercase();
     for level in ["error", "warn", "info", "debug", "trace"] {
@@ -114,7 +114,7 @@ fn the_capabilities_panel_says_when_the_registry_is_empty() {
     // and the panel must say so rather than draw an empty list.
     let cfg = Config::default();
     let panel = CapabilitiesSheet::new(&cfg, std::sync::Arc::default());
-    let lines = draw(|frame, area| panel.sheet().render(frame, area));
+    let lines = draw(|frame, area| panel.sheet().render(frame, area, true));
     assert!(
         lines
             .iter()
@@ -139,7 +139,9 @@ fn the_capabilities_panel_shows_web_search_as_one_toggle() {
         capability_browser::register(),
     );
     let panel = CapabilitiesSheet::new(&cfg, std::sync::Arc::new(registry));
-    let rows = draw_sized(110, 40, |frame, area| panel.sheet().render(frame, area));
+    let rows = draw_sized(110, 40, |frame, area| {
+        panel.sheet().render(frame, area, true);
+    });
     let column = |rows: &[String], text: &str| {
         rows.iter()
             .find_map(|row| row.find(text).map(|at| row[..at].chars().count()))
@@ -168,7 +170,7 @@ fn the_capabilities_panel_shows_web_search_as_one_toggle() {
 fn the_browser_panel_shows_its_settings_rows_and_hints() {
     let cfg = Config::default();
     let panel = BrowserSheet::new(capability_browser::register(), &cfg);
-    let lines = draw(|frame, area| panel.sheet().render(frame, area));
+    let lines = draw(|frame, area| panel.sheet().render(frame, area, true));
     let text = lines.join("\n").to_lowercase();
     assert!(text.contains("headless"), "{text}");
     assert!(
@@ -291,18 +293,18 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         Box::new(|frame, _| crate::tui::detail::render(&mut detail.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::detail::render(&mut searching.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
-        Box::new(|frame, area| everything.panel.render(frame, area)),
+        Box::new(|frame, area| everything.panel.render(frame, area, true)),
         Box::new(|frame, _| crate::tui::render(&mut picking.borrow_mut(), frame)),
         Box::new(|frame, area| {
             let lines = crate::runtime::welcome::Welcome::sample().lines(usize::from(area.width));
             frame.render_widget(ratatui::widgets::Paragraph::new(lines), area);
         }),
-        Box::new(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area)),
-        Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area)),
+        Box::new(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area, true)),
+        Box::new(|frame, area| LogsSheet::new(&cfg).sheet().render(frame, area, true)),
         Box::new(|frame, area| {
             CapabilitiesSheet::new(&cfg, std::sync::Arc::default())
                 .sheet()
-                .render(frame, area);
+                .render(frame, area, true);
         }),
         // The list sheets, and a sub-screen editing a secret.
         Box::new(|frame, area| {
@@ -316,7 +318,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
                 .handle_key(crossterm::event::KeyEvent::from(
                     crossterm::event::KeyCode::Enter,
                 ));
-            sheet.sheet().render(frame, area);
+            sheet.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
             let mut sheet = super::SessionsSheet::new(vec![session.clone()]);
@@ -326,20 +328,20 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
                     crossterm::event::KeyCode::Char('d'),
                     crossterm::event::KeyModifiers::CONTROL,
                 ));
-            sheet.sheet().render(frame, area);
+            sheet.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
             super::StatusSheet::new(report.clone())
                 .sheet()
-                .render(frame, area);
+                .render(frame, area, true);
         }),
         Box::new(|frame, area| {
             super::ContextSheet::new("openai:gpt".to_string(), &breakdown)
                 .sheet()
-                .render(frame, area);
+                .render(frame, area, true);
         }),
         Box::new(|frame, area| {
-            super::KeysSheet::new(&[]).sheet().render(frame, area);
+            super::KeysSheet::new(&[]).sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
             let workspace = std::env::temp_dir();
@@ -349,17 +351,17 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
                 std::sync::Arc::from(vec![workspace]),
             )
             .sheet()
-            .render(frame, area);
+            .render(frame, area, true);
         }),
         Box::new(|frame, area| {
             BrowserSheet::new(capability_browser::register(), &cfg)
                 .sheet()
-                .render(frame, area);
+                .render(frame, area, true);
         }),
         Box::new(|frame, area| {
             McpSheet::new(capability_mcp::register(), &cfg)
                 .sheet()
-                .render(frame, area);
+                .render(frame, area, true);
         }),
         // The form sheets: an MCP server's form editing a field, the model
         // list (a failed provider's list in `err`) and its provider details.
@@ -369,10 +371,12 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             mcp.sheet_mut().handle_key(crossterm::event::KeyEvent::from(
                 crossterm::event::KeyCode::Enter,
             ));
-            mcp.sheet().render(frame, area);
+            mcp.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
-            form_sheet_tests::model_sheet().sheet().render(frame, area);
+            form_sheet_tests::model_sheet()
+                .sheet()
+                .render(frame, area, true);
         }),
         Box::new(|frame, area| {
             let mut model = form_sheet_tests::model_sheet();
@@ -381,7 +385,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
                 "No API key: ctrl+e to add one.",
                 &form_sheet_tests::model_cfg(),
             );
-            model.sheet().render(frame, area);
+            model.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
             let row = Rect::new(area.x, area.y, area.width, 1);
@@ -461,7 +465,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
     let endpoint_row = |panel: &LogsSheet| {
         let lines = with_theme(theme, || {
-            draw(|frame, area| panel.sheet().render(frame, area))
+            draw(|frame, area| panel.sheet().render(frame, area, true))
         });
         lines
             .into_iter()
@@ -506,12 +510,12 @@ fn settings_rows_use_the_label_style_and_the_empty_value_words() {
                 |row| row.trim_end().to_string(),
             )
     };
-    let telemetry = draw(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area));
+    let telemetry = draw(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area, true));
     assert!(value_of(&telemetry, "Endpoint").ends_with(" not set"));
     let browser = draw(|frame, area| {
         BrowserSheet::new(capability_browser::register(), &cfg)
             .sheet()
-            .render(frame, area);
+            .render(frame, area, true);
     });
     assert!(value_of(&browser, "Window size").ends_with(" default"));
     assert!(value_of(&browser, "Chrome path").ends_with(" auto-detect  default"));
@@ -527,7 +531,7 @@ fn settings_rows_use_the_label_style_and_the_empty_value_words() {
 #[test]
 fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
     let panel = super::PermissionsSheet::new(capability_permission::Mode::Auto);
-    let rows = draw(|frame, area| panel.sheet().render(frame, area));
+    let rows = draw(|frame, area| panel.sheet().render(frame, area, true));
     let row = |mode: &str| {
         rows.iter()
             .map(|row| inside(row))
@@ -550,7 +554,9 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     let cfg = Config::default();
     let panel = McpSheet::new(capability_mcp::register(), &cfg);
     let height = panel.sheet().height();
-    let lines = draw_sized(100, height, |frame, area| panel.sheet().render(frame, area));
+    let lines = draw_sized(100, height, |frame, area| {
+        panel.sheet().render(frame, area, true);
+    });
     let rows: Vec<String> = lines
         .iter()
         .map(|line| inside(line).trim().to_string())
@@ -633,7 +639,7 @@ fn line_text(line: &ratatui::text::Line<'_>) -> String {
 fn a_panels_hint_row_is_its_keymap() {
     let cfg = Config::default();
     let panel = super::PermissionsSheet::new(capability_permission::Mode::Default);
-    let lines = draw(|frame, area| panel.sheet().render(frame, area));
+    let lines = draw(|frame, area| panel.sheet().render(frame, area, true));
     let keymap = panel.sheet().keymap();
     let (title_keys, row_keys): (Vec<_>, Vec<_>) = keymap
         .bindings()
@@ -667,7 +673,7 @@ fn a_panels_hint_row_is_its_keymap() {
             &writer,
         );
     }
-    let lines = draw(|frame, area| panel.sheet().render(frame, area));
+    let lines = draw(|frame, area| panel.sheet().render(frame, area, true));
     assert_eq!(
         inside(&lines[lines.len() - 2]).trim(),
         "enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field"
@@ -691,7 +697,7 @@ fn the_file_pickers_hint_row_is_its_keymap() {
     let draw_picker = |width| {
         let height = crate::tui::file_picker_overlay::file_picker_height(&app);
         let lines = draw_sized(width, height, |frame, area| {
-            crate::tui::file_picker_overlay::render_file_picker(&app, frame, area);
+            crate::tui::file_picker_overlay::render_file_picker(&app, frame, area, true);
         });
         inside(&lines[lines.len() - 2]).trim().to_string()
     };
@@ -1233,3 +1239,5 @@ mod detail_tests;
 mod narrow_tests;
 
 mod screens_tests;
+
+mod focus_tests;

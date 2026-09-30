@@ -116,6 +116,19 @@ impl Theme {
     }
 }
 
+impl Theme {
+    /// A box's border in the live area (§4): `hint` for the one box that
+    /// has the keyboard, `line` for every other. Accent never borders a box;
+    /// the question card's `warn` asks for attention and is not focus.
+    pub(crate) const fn border(&self, has_keyboard: bool) -> Color {
+        if has_keyboard {
+            self.hint
+        } else {
+            self.line
+        }
+    }
+}
+
 impl Default for Theme {
     /// Dark, 24-bit, standard diffs: what a render draws before (or without)
     /// detection, and what the tests draw unless they pick another theme.

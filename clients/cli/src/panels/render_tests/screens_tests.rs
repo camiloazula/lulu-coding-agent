@@ -187,6 +187,8 @@ impl Screen {
                 ("Answer the question", Fg(Hint)),
             ],
             Screen::Palette => &[
+                // The palette has the moves: the input's border is `line`.
+                ("╭", Fg(Rule)),
                 ("/mo", Fg(Text)),
                 ("Commands", Fg(Hint)),
                 ("›", Fg(Accent)),
@@ -194,6 +196,8 @@ impl Screen {
                 ("esc", Bold(Text)),
             ],
             Screen::Model => &[
+                // The sheet has the keyboard: the input's border is `line`.
+                ("╭", Fg(Rule)),
                 ("Settings", Bold(Text)),
                 ("saved to", Fg(Hint)),
                 ("Model", Fg(Accent)),
@@ -205,6 +209,7 @@ impl Screen {
                 ("in use", Fg(Muted)),
             ],
             Screen::Settings => &[
+                ("╭", Fg(Rule)),
                 ("Capabilities", Bold(Accent)),
                 ("Integrations", Fg(Muted)),
                 ("›", Fg(Accent)),
@@ -212,6 +217,7 @@ impl Screen {
                 ("filter", Fg(Hint)),
             ],
             Screen::Form => &[
+                ("╭", Fg(Rule)),
                 ("MCP server github", Bold(Text)),
                 ("45", Fg(Text)),
                 ("seconds", Fg(Hint)),
@@ -219,6 +225,7 @@ impl Screen {
                 ("enter", Bold(Text)),
             ],
             Screen::Files => &[
+                ("╭", Fg(Rule)),
                 ("@clients/cli/src/tu", Fg(Accent)),
                 ("Files", Bold(Text)),
                 ("folder", Fg(Hint)),

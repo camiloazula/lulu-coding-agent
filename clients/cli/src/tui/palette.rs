@@ -38,8 +38,20 @@ pub(crate) fn palette_least_height(app: &App) -> u16 {
     commands_sheet(app).map_or(0, |sheet| sheet.least_height_on(app.screen_rows))
 }
 
-pub(crate) fn render_palette(app: &App, frame: &mut crate::runtime::terminal::Frame, area: Rect) {
+/// Draw the palette into `area`; its border is `hint` while it
+/// `has_keyboard` (the moves act on it), else `line`.
+pub(crate) fn render_palette(
+    app: &App,
+    frame: &mut crate::runtime::terminal::Frame,
+    area: Rect,
+    has_keyboard: bool,
+) {
     if let Some(sheet) = commands_sheet(app) {
-        sheet.render_with(frame, area, &crate::events::keys::input_keymap(app));
+        sheet.render_with(
+            frame,
+            area,
+            &crate::events::keys::input_keymap(app),
+            has_keyboard,
+        );
     }
 }

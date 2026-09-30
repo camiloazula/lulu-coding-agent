@@ -101,7 +101,8 @@ pub(crate) fn escape_step(app: &App) -> Escape {
     }
 }
 
-fn commands_open(app: &App) -> bool {
+/// Whether the `/` palette is open under the input.
+pub(crate) fn commands_open(app: &App) -> bool {
     !cmd_matches(app).is_empty()
 }
 

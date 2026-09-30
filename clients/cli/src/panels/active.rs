@@ -110,9 +110,11 @@ impl ActivePanel {
             .map_or(0, |owner| owner.sheet().least_height_on(screen_rows))
     }
 
-    pub(crate) fn render(&self, frame: &mut Frame, area: Rect) {
+    /// Draw the open sheet into `area`; its border is `hint` while it
+    /// `has_keyboard`, else `line` (a question above has it).
+    pub(crate) fn render(&self, frame: &mut Frame, area: Rect, has_keyboard: bool) {
         if let Some(owner) = self.owner() {
-            owner.sheet().render(frame, area);
+            owner.sheet().render(frame, area, has_keyboard);
         }
     }
 
