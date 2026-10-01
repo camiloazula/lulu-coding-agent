@@ -1,6 +1,7 @@
 # The TUI design ("calm terminal")
 
-Status: implemented (the TUI redesign, `ROADMAP.md` PRs 1–17, 2026-09).
+Status: implemented (the TUI redesign, PRs #84–#113, 2026-09/10; this
+roadmap's fixes follow).
 
 This is the design the `lulu` terminal UI follows: the rules every screen
 keeps. Code comments cite it by section ("design spec §9.12"). Where the
@@ -21,7 +22,8 @@ together. Paths below are under `clients/cli/src/`.
 
 - Finished content (your messages, finished steps, diffs, answers, notices)
   is printed into the terminal's own scrollback with `insert_before`, and
-  never redrawn except by the reflow on resize.
+  never redrawn except by the reflow on resize, or to take back a rejected
+  draft (§9.8).
 - The **live area** at the bottom is the inline viewport, redrawn every
   frame: the running step, streaming text, the live line, the input, one
   sheet, palette or file picker, the hint row and the status line. It holds
@@ -147,16 +149,16 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `ctrl+e` | Edit the focused item's details (a provider) |
 | `ctrl+d` | Delete the focused item, always after a question |
 | `ctrl+u` | Clear the input, or the field being edited |
-| `ctrl+k` | The palette: commands, settings, skills, recent sessions |
 | `ctrl+o` | The detail view of the last step (`/expand`); offered on the input's hint row as `ctrl+o expand` when there is a step, unbound there when there is none |
 | `ctrl+c` | Stop the running turn; on an idle, empty input, twice to quit |
 | `ctrl+l` | Clear the screen (input and file picker) |
 | `ctrl+q` | Quit |
 
 In the input only: `/` at the start (commands, the palette filtered to
-them), `@` (file picker), `!` at the start (your own shell command), `?` on
-an empty input (the keys sheet, `/keys`), `shift+tab` (cycle the permission
-mode), `↑` `↓` (prompt history), `shift+enter` (new line), `tab` (complete a
+them), `ctrl+k` (the palette: commands, settings, skills, recent sessions),
+`@` (file picker), `!` at the start (your own shell command), `?` on an empty
+input (the keys sheet, `/keys`), `shift+tab` (cycle the permission mode),
+`↑` `↓` (prompt history), `shift+enter` (new line), `tab` (complete a
 command or path). After a problem, `enter` on the empty idle input resumes
 or tries again (§9.10) until a turn starts.
 
@@ -224,16 +226,17 @@ parts and five list rows the terminal is short for it, and it asks for all
 its rows; the live area then gives it everything but the input box and the
 status line. Short of rows the live area gives up, in order
 (`tui::ChromeLayout::shrink_order`): the live block, a list above its least
-height, the hint row, blank rows, queued messages, the live line, the
-input down to one row (it scrolls to its caret), the list, then a question
-card down to its title and choices. A sheet short of rows gives up its
-spacing before any row of its list, filter, detail or hints: first the
-blank rows between its groups, then the blank rows above the detail line,
-above the hint row, above the filter, under the rule and under the title,
-then the rule; it keeps them all while its list shows five of its rows
-(or all of them). Then its list shrinks, then the detail line, tabs and
-title go; the filter (the cursor's row) goes last. While text streams, the
-viewport stops two rows short of the screen (`ROOM_ABOVE_LIVE_TEXT`).
+height, the hint row, blank rows, queued messages, the aside card's answer
+rows, the live line, the input down to one row (it scrolls to its caret),
+the list, then a question card down to its title and choices. A sheet
+short of rows gives up its spacing before any row of its list, filter,
+detail or hints: first the blank rows between its groups, then the blank
+rows above the detail line, above the hint row, above the filter, under the
+rule and under the title, then the rule; it keeps them all while its list
+shows five of its rows (or all of them). Then its list shrinks, then the
+detail line, tabs and title go; the filter (the cursor's row) goes last.
+While text streams, the viewport stops two rows short of the screen
+(`ROOM_ABOVE_LIVE_TEXT`).
 
 ## 8. Formats and wording
 
@@ -243,7 +246,9 @@ One formatter each (`format.rs`):
   `2m 05s` after; rounded down.
 - **Tokens**: `312`, `1.8k`, `38k`, `1.2M`. Turn footer: `5.4s · 1.8k in ·
   312 out`.
-- **Separators**: ` · ` between facts, `  ·  ` between key hints.
+- **Separators**: ` · ` between facts inside a row (meta, footer, notices);
+  `  ·  ` between the status line's facts, the welcome's header facts and key
+  hints.
 - **Paths**: relative to the working directory, shortened from the left
   (`…/slash/status.rs`).
 - **Empty values**: exactly one of `default` (with the value when known:
@@ -268,6 +273,7 @@ indented 2; placeholder `Ask Lulu anything` in hint. A known `/command` at
 the start is accent bold; an `@path` (an `@` starting a word) accent. While
 a turn runs, `enter` queues. A question disables it: placeholder `Answer
 the question above to continue`, all `hint`, no caret, typed text kept.
+Under a sheet the empty input shows no placeholder: typing goes to the sheet.
 
 ### 9.2 Hint row
 
@@ -350,8 +356,8 @@ err, then the diff (`turn/diff_render.rs`), a block of its own:
   the n-th added) the changed words get `diff_add_word`/`diff_del_word`; a
   pair sharing no word is a replaced line.
 - A hunk not starting at line 1 has a header in hint: `⋯ fn name · lines
-  38–43` (the nearest enclosing `fn`, `def`, `class`, `impl` … line), or
-  `⋯ lines 38–43`.
+  38–43` (`line 38` for one row; the nearest enclosing `fn`, `def`,
+  `class`, `impl` … line), or `⋯ lines 38–43`.
 - Folded after 12 rows (headers counted): `… N more lines  ctrl+o expand`
   (the hint's style). A new file shows its first 3 rows. The detail view
   shows the whole diff with 3 rows of context.
@@ -361,8 +367,9 @@ err, then the diff (`turn/diff_render.rs`), a block of its own:
 Markdown, streamed: a closed block is printed, the block being written is
 drawn in the live area with the same render. Inline code in accent on
 `accent_soft`; list bullets `•` in hint; fenced code in syntax colours.
-After the answer, the turn footer in hint. A rejected draft never prints: it
-becomes a `↻` row.
+After the answer, the turn footer in hint. A rejected draft is never left
+on screen: what it printed is taken back by a reflow and it becomes a `↻`
+row.
 
 ### 9.9 Notice
 
@@ -380,6 +387,7 @@ Each a block of its own (`turn/render/problem.rs`):
 | Error | `✗ The turn failed` (err, bold; `Lulu could not run the turn` from the session layer) · cause · `enter try again · /model change provider` |
 | Stopped by you | `⊘ Stopped by you after 12s` (hint) |
 | Draft rejected | `↻ Draft rejected by grounding: <reason>  ▸` (hint), beside the step before it |
+| Agent stopped | `✗ The agent stopped unexpectedly` (err, bold) · cause · `/exit` |
 
 ### 9.11 Question card
 
@@ -621,7 +629,7 @@ same (`shortcut`, the keymap's binding) and its scope: a terminal-only one
 | Command | Opens or does |
 |---|---|
 | `/model [provider:id]` | Settings › Model; with an argument, sets it (notice) |
-| `/mode [default\|auto\|bypass] [--save]` | Settings › Permissions; alias `/permissions` |
+| `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
 | `/effort [level] [--save]` | Settings › Effort; alias `/thinking` |
 | `/profile [name] [--save]` | Settings › Profile |
 | `/settings` | Settings, on the tab last shown (Model at first) |
@@ -638,8 +646,9 @@ same (`shortcut`, the keymap's binding) and its scope: a terminal-only one
 | `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
 
 Settings tabs: Model · Permissions · Effort · Profile · Capabilities ·
-Integrations · Logs; `←→` switch them from any level but a field. ACP keeps
-its own `/permissions`, `/thinking` and `/session` (what an editor sees).
+Integrations · Logs; `←→` switch them from any level but a field or a
+confirmation. ACP keeps its own `/permissions`, `/thinking` and `/session`
+(what an editor sees).
 
 ## 11. Screens
 
@@ -655,7 +664,7 @@ same compositor.
 
 They carry the names of the design's browser mockups, which were deleted
 when the redesign landed (they, the spec they illustrated and its
-`tokens.json` are in git history, before roadmap PR 17).
+`tokens.json` are in git history, before #100).
 
 | Screen | Shows |
 |---|---|
