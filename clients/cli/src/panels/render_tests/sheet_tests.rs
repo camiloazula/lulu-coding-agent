@@ -468,6 +468,125 @@ fn a_long_list_scrolls_with_the_focused_row_on_screen() {
     }
 }
 
+/// A scrolled list says so (§9.12): `… N above` on its first row and
+/// `… N more` on its last, in `hint`, each counting rows; a twelve-row page
+/// holds ten rows between both cues, eleven beside the one an end of the
+/// list needs. Short of rows the cues go first: a three-row list shows
+/// three rows and no cue.
+#[test]
+fn a_scrolled_list_says_what_it_hides() {
+    let theme = Theme::default();
+    let rows_in = |count: usize| {
+        (1..=count)
+            .map(|at| Row::choice(&at.to_string(), &format!("Option {at}"), false))
+            .collect::<Vec<Row>>()
+    };
+    let mut sheet = Sheet::new("Many", Scope::Session, rows_in(31));
+    let height = sheet.height();
+    // The list's rows: under the filter's rule, above the hint row.
+    let list = |sheet: &Sheet, height: u16| {
+        let (buffer, _) = draw_sheet(sheet, height, theme);
+        let text: Vec<String> = rows(&buffer)
+            .iter()
+            .map(|row| inside(row).trim().to_string())
+            .collect();
+        let hints = text.iter().rposition(|row| row.starts_with("↑↓")).unwrap();
+        let rule = text.iter().position(|row| row.starts_with('─'));
+        let first = rule.map_or(1, |rule| rule + 1);
+        let list: Vec<String> = text[first..hints]
+            .iter()
+            .filter(|row| !row.is_empty())
+            .cloned()
+            .collect();
+        (buffer, list)
+    };
+    let options = |from: usize, to: usize| {
+        (from..=to)
+            .map(|at| format!("○ Option {at}"))
+            .collect::<Vec<_>>()
+    };
+    let around = |above: &str, from: usize, to: usize, more: &str| {
+        [
+            vec![above.to_string()],
+            options(from, to),
+            vec![more.to_string()],
+        ]
+        .concat()
+        .into_iter()
+        .filter(|row| !row.is_empty())
+        .collect::<Vec<_>>()
+    };
+
+    sheet.set_focus("20");
+    let (buffer, shown) = list(&sheet, height);
+    assert_eq!(shown.len(), 12, "{shown:#?}");
+    assert_eq!(
+        shown
+            .iter()
+            .map(|row| row.trim_start_matches("› "))
+            .collect::<Vec<_>>(),
+        around("… 14 above", 15, 24, "… 7 more"),
+    );
+    assert!(shown[6].starts_with("› ○ Option 20"), "{shown:#?}");
+    assert_eq!(style_of(&buffer, "… 14 above").fg, Some(theme.hint));
+    assert_eq!(style_of(&buffer, "… 7 more").fg, Some(theme.hint));
+    assert_eq!(
+        find(&buffer, "… 14 above").0 + 11,
+        find(&buffer, "… 7 more").0
+    );
+
+    sheet.set_focus("1");
+    let (_, shown) = list(&sheet, height);
+    assert_eq!(
+        shown
+            .iter()
+            .map(|row| row.trim_start_matches("› "))
+            .collect::<Vec<_>>(),
+        around("", 1, 11, "… 20 more"),
+    );
+    assert!(!shown.iter().any(|row| row.contains("above")), "{shown:#?}");
+
+    sheet.set_focus("31");
+    let (_, shown) = list(&sheet, height);
+    assert_eq!(
+        shown
+            .iter()
+            .map(|row| row.trim_start_matches("› "))
+            .collect::<Vec<_>>(),
+        around("… 20 above", 21, 31, ""),
+    );
+
+    // A list that fits has no cues.
+    let fits = Sheet::new("Few", Scope::Session, rows_in(12));
+    let (_, shown) = list(&fits, fits.height());
+    assert_eq!(shown.len(), 12);
+    assert!(!shown.iter().any(|row| row.starts_with('…')), "{shown:#?}");
+
+    // A short sheet: untitled and without a filter, its box of six rows
+    // leaves the list three (all a short terminal leaves it): three rows,
+    // no cue. Two rows more, the list has five: three between its cues.
+    let mut short = Sheet::new("Many", Scope::Session, rows_in(31))
+        .untitled()
+        .without_filter();
+    short.set_focus("20");
+    let (_, shown) = list(&short, 6);
+    assert_eq!(
+        shown
+            .iter()
+            .map(|row| row.trim_start_matches("› "))
+            .collect::<Vec<_>>(),
+        options(19, 21),
+    );
+    let (_, shown) = list(&short, 8);
+    assert_eq!(
+        shown
+            .iter()
+            .map(|row| row.trim_start_matches("› "))
+            .collect::<Vec<_>>(),
+        around("… 18 above", 19, 21, "… 10 more"),
+    );
+}
+
 /// However narrow the terminal, a sheet draws without a panic: with filter
 /// text, mid-edit and mid-question, and in the live area with a sheet open;
 /// the cursor stays inside the box.

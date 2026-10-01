@@ -686,7 +686,7 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
         let overflow = total - visible;
         lines.push(Line::from(vec![
             Span::raw(GUTTER),
-            Span::styled(format!("… {overflow} more"), style),
+            Span::styled(crate::format::more(overflow), style),
         ]));
     }
     frame.render_widget(Paragraph::new(lines), area);

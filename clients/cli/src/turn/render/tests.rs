@@ -378,7 +378,7 @@ fn tool_result_body_preserves_newlines() {
 
 #[test]
 fn system_rows_share_turn_gutter() {
-    let lines = render_system_block("Profile: claude\n\nInstruction files: CLAUDE.md", 80);
+    let lines = render_system_block("Profile: claude\n\nInstruction files: CLAUDE.md");
 
     assert_eq!(lines.len(), 3);
     for line in &lines {
@@ -505,23 +505,6 @@ fn user_bar_uses_terminal_cells_for_wide_text() {
     for line in &lines {
         assert!(crate::ui_text::line_width(line) <= 12, "{rows:?}");
     }
-}
-
-#[test]
-fn markdown_system_blocks_render_commonmark() {
-    let lines = render_system_block(
-        "## Workspace\n\n| Field | Value |\n| --- | --- |\n| cwd | lulu-coding-agent |",
-        80,
-    );
-    let rendered = lines.iter().map(line_text).collect::<Vec<_>>().join("\n");
-
-    assert!(rendered.contains("Workspace"), "{rendered}");
-    assert!(
-        rendered.contains('┌') && rendered.contains('│'),
-        "{rendered}"
-    );
-    assert!(!rendered.contains("| Field | Value |"), "{rendered}");
-    assert!(!rendered.contains("→"), "{rendered}");
 }
 
 fn incomplete(recovery_spent: bool) -> TurnBlock {

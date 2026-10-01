@@ -11,7 +11,9 @@
 //! | `capabilities/` | `sdk/` except `agent`, `providers` and `lulu-sdk`; other capabilities | `agent`, `providers`, `lulu-sdk`, `clients/` |
 //!
 //! `examples/` hosts follow the `clients/` rules. The one client-to-client
-//! edge is pinned in [`CLIENT_EDGES`]. `lulu-sdk` is the umbrella an agent
+//! edge is pinned in [`CLIENT_EDGES`]; `sessions`, the transcript file
+//! backend, is a dependency of [`SESSIONS_OWNER`] alone, whatever the
+//! folder. `lulu-sdk` is the umbrella an agent
 //! is built on: the one `sdk/` crate that may depend on `capabilities/`
 //! (it turns them on with feature flags), used only by clients, and a client
 //! that uses it uses no other crate of this repository.
@@ -41,6 +43,11 @@ const CLIENT_EDGES: &[(&str, &str)] = &[("lulu", "acp")];
 /// `sdk/` crates a capability must not depend on: capabilities plug into the
 /// loop through `capabilities-core`; they don't drive it or pick a model.
 const LOOP_CRATES: &[&str] = &["agent", "providers"];
+
+/// The transcript file backend, and the one crate that may depend on it:
+/// a session has one owner, the memory capability (`GUIDELINES.md`).
+const SESSIONS: &str = "sessions";
+const SESSIONS_OWNER: &str = "capability-memory";
 
 /// The `sdk/` crates a client may depend on. `agent` re-exports what a full
 /// frontend needs, the crates beneath it included, so a client never names
@@ -303,6 +310,11 @@ fn broken_rule(
 ) -> Option<&'static str> {
     if to.is_client() && !client_edges.contains(&(name, dep)) {
         return Some("nothing may depend on a client");
+    }
+    if dep == SESSIONS && name != SESSIONS_OWNER {
+        return Some(
+            "`sessions` is `capability-memory`'s transcript backend: nothing else may use it",
+        );
     }
     match (from, to) {
         (Folder::Sdk | Folder::Capabilities, Folder::Sdk) if dep == UMBRELLA => {
@@ -764,10 +776,11 @@ fn packages_with(extra: Package) -> Vec<Package> {
         package("sdk-agent", "examples/sdk-agent", &["lulu-sdk"]),
         package("sessions", "capabilities/sessions", &["capabilities-core"]),
         package(
-            "capability-io",
-            "capabilities/io",
+            "capability-memory",
+            "capabilities/memory",
             &["capabilities-core", "sessions"],
         ),
+        package("capability-io", "capabilities/io", &["capabilities-core"]),
         extra,
     ]
 }
@@ -849,6 +862,18 @@ fn breaking_a_folder_rule_names_the_crate_and_the_rule() {
         (
             package("xtask", "tools/xtask", &[]),
             "`xtask` (tools/xtask) is outside clients/, sdk/, capabilities/ and examples/: every package belongs to one of those folders",
+        ),
+        (
+            package(
+                "capability-web",
+                "capabilities/web",
+                &["capabilities-core", "sessions"],
+            ),
+            "`capability-web` (capabilities/) depends on `sessions` (capabilities/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
+        ),
+        (
+            package("zed", "clients/zed", &["agent", "sessions"]),
+            "`zed` (clients/) depends on `sessions` (capabilities/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
         ),
     ];
     for (extra, expected) in cases {

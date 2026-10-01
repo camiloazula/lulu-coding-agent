@@ -12,20 +12,30 @@ use std::sync::Arc;
 
 use agent::Config;
 
-use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
+use super::sheet::{Row, RowId, Scope, Sheet, SheetEvent, SheetOwner};
 use super::{apply_config_change_with, PanelAction};
 use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 
-/// The rows' ids.
-const HEADLESS: &str = "headless";
-const WINDOW: &str = "window";
-const CHROME: &str = "chrome";
+/// The setting rows, each its id and label.
+const HEADLESS: RowId = RowId {
+    id: "headless",
+    label: "Headless",
+};
+const WINDOW: RowId = RowId {
+    id: "window",
+    label: "Window size",
+};
+const CHROME: RowId = RowId {
+    id: "chrome",
+    label: "Chrome path",
+};
+/// Every setting row, in row order, for the label-style test.
+#[cfg(test)]
+pub(super) const ROWS: [RowId; 3] = [HEADLESS, WINDOW, CHROME];
+/// The action rows' ids; their labels follow whether Chrome runs.
 const RESTART: &str = "restart";
 const STOP: &str = "stop";
-
-/// The setting rows' labels, in row order.
-pub(super) const LABELS: [&str; 3] = ["Headless", "Window size", "Chrome path"];
 
 #[derive(Debug)]
 pub(crate) struct BrowserSheet {
@@ -55,20 +65,20 @@ fn rows(cfg: &Config, running: bool) -> Vec<Row> {
     let stored = |key: &str| {
         Some(cfg.capability_config_str("browser", key, "")).filter(|value| !value.is_empty())
     };
-    let headless = cfg.capability_config_str("browser", HEADLESS, "true") != "false";
+    let headless = cfg.capability_config_str("browser", HEADLESS.id, "true") != "false";
     vec![
-        Row::toggle(HEADLESS, LABELS[0], headless).describe("Chrome without a window"),
+        Row::toggle(HEADLESS.id, HEADLESS.label, headless).describe("Chrome without a window"),
         Row::value(
-            WINDOW,
-            LABELS[1],
-            stored(WINDOW).as_deref(),
+            WINDOW.id,
+            WINDOW.label,
+            stored(WINDOW.id).as_deref(),
             Unset::Default(None),
         )
         .detail("Width x height, such as 1280x800; anything else is the default."),
         Row::value(
-            CHROME,
-            LABELS[2],
-            stored(CHROME).as_deref(),
+            CHROME.id,
+            CHROME.label,
+            stored(CHROME.id).as_deref(),
             Unset::Default(Some("auto-detect")),
         ),
         Row::action(
@@ -125,12 +135,16 @@ impl SheetOwner for BrowserSheet {
             // its detail line follows Chrome.
             SheetEvent::Run(row) if row == RESTART => return PanelAction::BrowserRestart,
             SheetEvent::Run(row) if row == STOP => return PanelAction::BrowserStop,
-            SheetEvent::Toggle(row) if row == HEADLESS => {
-                let on = cfg.capability_config_str("browser", HEADLESS, "true") != "false";
-                (HEADLESS, (!on).to_string())
+            SheetEvent::Toggle(row) if row == HEADLESS.id => {
+                let on = cfg.capability_config_str("browser", HEADLESS.id, "true") != "false";
+                (HEADLESS.id, (!on).to_string())
             }
-            SheetEvent::Save { row, value } if row == WINDOW => (WINDOW, normalize_window(&value)),
-            SheetEvent::Save { row, value } if row == CHROME => (CHROME, value.trim().to_string()),
+            SheetEvent::Save { row, value } if row == WINDOW.id => {
+                (WINDOW.id, normalize_window(&value))
+            }
+            SheetEvent::Save { row, value } if row == CHROME.id => {
+                (CHROME.id, value.trim().to_string())
+            }
             _ => return PanelAction::None,
         };
         let browser = Arc::clone(&self.browser);

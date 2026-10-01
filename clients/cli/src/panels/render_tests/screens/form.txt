@@ -13,7 +13,7 @@
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │                                                                                                                      │
-│    ● stdio               A local program                                                                             │
+│    … 2 above                                                                                                         │
 │    ○ HTTP                A URL                                                                                       │
 │      Command                                                             npx -y @modelcontextprotocol/server-github  │
 │      Args                                                                                                   not set  │

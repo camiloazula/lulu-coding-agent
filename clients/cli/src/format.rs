@@ -132,6 +132,19 @@ pub(crate) fn home(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// What a list has past its last shown row: `… 6 more` (the queue's
+/// overflow row, §7; a scrolled sheet list's last row, §9.12). Drawn in
+/// `hint`, as `… N more lines` is (§9.4).
+pub(crate) fn more(hidden: usize) -> String {
+    format!("… {hidden} more")
+}
+
+/// What a scrolled list has above its first shown row: `… 15 above`
+/// (§9.12). Drawn in `hint`.
+pub(crate) fn above(hidden: usize) -> String {
+    format!("… {hidden} above")
+}
+
 /// How long ago something happened, `secs` seconds back: `just now`, `5m
 /// ago`, `2h ago`, `yesterday`, `3 days ago`. Rounds down.
 pub(crate) fn ago(secs: u64) -> String {

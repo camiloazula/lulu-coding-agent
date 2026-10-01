@@ -462,8 +462,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 | Locked | `locked` (hint, italic) | none; skipped by the cursor |
 
 - The filter matches label, description or group, any case; space is
-  filter text like a letter (`space` toggles nothing). Labels stop at 32
-  cells. The filter row is `filter`, a space, the caret's cell, then the
+  filter text like a letter (`space` toggles nothing). The label column is
+  at most 32 cells; a longer label overflows it. The filter row is
+  `filter`, a space, the caret's cell, then the
   placeholder (`filter  type to narrow the list`), as the input is `❯ `,
   the caret's cell, its placeholder; typed text starts on the caret's cell.
 - Capabilities (Settings › Capabilities) are listed under their groups
@@ -480,7 +481,10 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 - A sub-screen keeps the tab row and states its trail on the title row
   (`Settings  ›  Integrations  ›  MCP server github`), with `esc back`.
 - The list asks for at most 12 rows and scrolls with the focused row on
-  screen; heights follow §7.
+  screen. A scrolled list says so: `… N above` as its first row and `… N
+  more` as its last, in hint, each counting rows (not headings or blank
+  rows) and taking a row of the page; the cues go before the rows when
+  they would leave fewer than three. Heights follow §7.
 
 ### 9.13 Palette
 
@@ -682,7 +686,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `aside` | An aside card answered above the input while a turn runs |
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups |
-| `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle |
+| `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited |
 | `files` | The `@` file picker |
 | `detail` | The `ctrl+o` detail view |

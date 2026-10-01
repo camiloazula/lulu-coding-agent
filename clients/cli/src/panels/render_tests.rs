@@ -37,7 +37,7 @@ fn inside(row: &str) -> String {
 /// Settings › Logs on its telemetry rows, as `/telemetry` opens it.
 fn telemetry_sheet(cfg: &Config) -> LogsSheet {
     let mut logs = LogsSheet::new(cfg);
-    logs.sheet_mut().set_focus(super::telemetry::ENABLED);
+    logs.sheet_mut().set_focus(super::telemetry::ENABLED.id);
     logs
 }
 
@@ -608,11 +608,11 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
 /// snake case; an unset value says `not set` or `default`, never `(unset)`.
 #[test]
 fn settings_rows_use_the_label_style_and_the_empty_value_words() {
-    for label in super::telemetry::LABELS
+    for row in super::telemetry::ROWS
         .iter()
-        .chain(super::browser::LABELS.iter())
+        .chain(super::browser::ROWS.iter())
     {
-        assert!(crate::format::is_label(label), "{label}");
+        assert!(crate::format::is_label(row.label), "{}", row.label);
     }
     let cfg = Config::default();
     let value_of = |rows: &[String], label: &str| {
