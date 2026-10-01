@@ -400,3 +400,58 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     assert!(!terminal.in_alternate_screen());
     assert_eq!(terminal.viewport_area().bottom(), 30);
 }
+
+/// Idle at the prompt the loop still redraws on every tick (the config
+/// watcher, §4 Cursor): those frames write nothing at all, so the blinking
+/// cursor is left alone and keeps blinking. A key typed puts it back.
+#[test]
+fn an_idle_prompt_writes_nothing_between_ticks() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::layout::Rect;
+
+    use super::keys::handle_key;
+    use crate::runtime::terminal::{
+        tests::{CaptureBackend, CursorCall},
+        Terminal,
+    };
+
+    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    let idle = |terminal: &mut Terminal<CaptureBackend>, app: &mut App| {
+        super::flush_and_draw(terminal, app).unwrap();
+        let written = terminal.backend().written().len();
+        let calls = terminal.backend().cursor_calls().len();
+        for _ in 0..3 {
+            super::flush_and_draw(terminal, app).unwrap();
+        }
+        assert_eq!(terminal.backend().written().len(), written);
+        assert_eq!(terminal.backend().cursor_calls().len(), calls);
+        terminal.backend().cursor_calls().to_vec()
+    };
+    let calls = idle(&mut terminal, &mut app);
+    assert!(
+        matches!(
+            calls.as_slice(),
+            [.., CursorCall::Show, CursorCall::MoveTo(..)]
+        ),
+        "{calls:?}"
+    );
+
+    handle_key(&mut app, KeyEvent::from(KeyCode::Char('h')));
+    let before = calls.len();
+    let calls = idle(&mut terminal, &mut app);
+    assert!(
+        matches!(
+            calls[before..],
+            [.., CursorCall::Show, CursorCall::MoveTo(..)]
+        ),
+        "{calls:?}"
+    );
+}

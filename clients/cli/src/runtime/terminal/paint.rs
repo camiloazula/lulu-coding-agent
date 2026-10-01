@@ -5,7 +5,7 @@
 //!   1. [`diff_buffers`] compares the previous frame's buffer against
 //!      the next frame's buffer and emits the minimum set of
 //!      [`DrawCommand`]s (per-cell `Put`s + one trailing `ClearToEnd`
-//!      per row of trailing spaces).
+//!      per changed row of trailing spaces; an unchanged frame is none).
 //!   2. [`draw`] streams those commands to the writer, batching cursor
 //!      moves (skipping `MoveTo` when the next cell is just to the right
 //!      of the last write) and emitting SGR colour/modifier changes
@@ -81,7 +81,11 @@ pub(super) fn diff_buffers(a: &Buffer, b: &Buffer) -> Vec<DrawCommand> {
             column += width;
         }
 
-        if last_nonblank_column + 1 < row.len() {
+        // Only a row that changed is cleared: an unchanged one is already
+        // on screen, and a frame that changes nothing must write nothing
+        // (the clear moves the cursor, which restarts its blink).
+        let changed = a.content[row_start..row_end] != *row;
+        if changed && last_nonblank_column + 1 < row.len() {
             let (x, y) = a.pos_of(row_start + last_nonblank_column + 1);
             updates.push(DrawCommand::ClearToEnd { x, y, bg });
         }
@@ -206,6 +210,26 @@ mod tests {
                 .iter()
                 .any(|command| matches!(command, DrawCommand::ClearToEnd { x: 2, y: 0, .. })),
             "clear optimization should start after the skip cell"
+        );
+    }
+
+    /// An unchanged frame writes nothing, not even the rows' trailing
+    /// clears: each moves the cursor, which restarts its blink. A row that
+    /// changed is still cleared past its last cell.
+    #[test]
+    fn an_unchanged_frame_is_no_command() {
+        let lines = ["> hi  ", "      ", "esc   "];
+        let prev = Buffer::with_lines(lines);
+        assert!(diff_buffers(&prev, &Buffer::with_lines(lines)).is_empty());
+
+        let next = Buffer::with_lines(["> h   ", "      ", "esc   "]);
+        let updates = diff_buffers(&prev, &next);
+        assert!(
+            matches!(
+                updates.as_slice(),
+                [DrawCommand::ClearToEnd { x: 3, y: 0, .. }]
+            ),
+            "{updates:?}"
         );
     }
 

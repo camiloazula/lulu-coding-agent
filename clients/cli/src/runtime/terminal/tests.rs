@@ -9,6 +9,16 @@ pub(crate) struct CaptureBackend {
     output: Vec<u8>,
     size: Size,
     cursor: Position,
+    /// The cursor commands sent, in order: they write nothing to `output`.
+    cursor_calls: Vec<CursorCall>,
+}
+
+/// One cursor command a [`CaptureBackend`] was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CursorCall {
+    Hide,
+    Show,
+    MoveTo(u16, u16),
 }
 
 impl CaptureBackend {
@@ -17,7 +27,18 @@ impl CaptureBackend {
             output: Vec::new(),
             size: Size { width, height },
             cursor: Position { x: 0, y: 0 },
+            cursor_calls: Vec::new(),
         }
+    }
+
+    /// The cursor commands sent since the last call.
+    pub(crate) fn take_cursor_calls(&mut self) -> Vec<CursorCall> {
+        std::mem::take(&mut self.cursor_calls)
+    }
+
+    /// The cursor commands sent so far (or since the last take).
+    pub(crate) fn cursor_calls(&self) -> &[CursorCall] {
+        &self.cursor_calls
     }
 
     /// Everything written so far, escapes included.
@@ -197,9 +218,11 @@ impl Backend for CaptureBackend {
         Ok(())
     }
     fn hide_cursor(&mut self) -> io::Result<()> {
+        self.cursor_calls.push(CursorCall::Hide);
         Ok(())
     }
     fn show_cursor(&mut self) -> io::Result<()> {
+        self.cursor_calls.push(CursorCall::Show);
         Ok(())
     }
     fn get_cursor_position(&mut self) -> io::Result<Position> {
@@ -207,6 +230,8 @@ impl Backend for CaptureBackend {
     }
     fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
         self.cursor = position.into();
+        self.cursor_calls
+            .push(CursorCall::MoveTo(self.cursor.x, self.cursor.y));
         Ok(())
     }
     fn clear(&mut self) -> io::Result<()> {
@@ -325,4 +350,116 @@ fn insert_before_strips_controls_from_lines_that_skipped_the_block_renderer() {
     assert!(!written.contains('\u{202e}'), "{written:?}");
     assert!(!written.contains('\u{200b}'), "{written:?}");
     assert!(written.contains("a[2Jbcd"), "{written:?}");
+}
+
+/// Draw `text` on the viewport's first row with the cursor at `cursor`
+/// (hidden for `None`): the cursor commands that frame sent. Read off the
+/// backend itself: `backend_mut` counts as a write and would send it again.
+fn draw_with(
+    term: &mut Terminal<CaptureBackend>,
+    text: &str,
+    cursor: Option<(u16, u16)>,
+) -> Vec<CursorCall> {
+    term.backend.take_cursor_calls();
+    term.draw(|frame| {
+        let area = frame.area();
+        frame.render_widget(Line::from(text.to_string()), area);
+        if let Some(position) = cursor {
+            frame.set_cursor_position(position);
+        }
+    })
+    .unwrap();
+    term.backend.take_cursor_calls()
+}
+
+/// A prompt at the bottom of the screen, as lulu sits idle.
+fn idle_terminal() -> Terminal<CaptureBackend> {
+    let mut term = Terminal::with_options(CaptureBackend::new(40, 10)).unwrap();
+    term.set_viewport_area(Rect::new(0, 7, 40, 3));
+    term
+}
+
+fn placed(x: u16, y: u16) -> [CursorCall; 2] {
+    [CursorCall::Show, CursorCall::MoveTo(x, y)]
+}
+
+/// The cursor keeps blinking at an idle prompt (§4 Cursor): a terminal
+/// restarts the blink whenever the cursor is shown or moved, and the idle
+/// loop redraws about once a blink period. A frame that changes nothing
+/// sends nothing for the cursor; a frame that writes cells puts it back, as
+/// writing moved it; a new place or a change of visibility is sent.
+#[test]
+fn an_unchanged_frame_sends_nothing_for_the_cursor() {
+    let mut term = idle_terminal();
+    assert_eq!(draw_with(&mut term, "> hi", Some((4, 7))), placed(4, 7));
+    let mark = term.backend().written().len();
+    for _ in 0..3 {
+        assert_eq!(draw_with(&mut term, "> hi", Some((4, 7))), []);
+    }
+    assert_eq!(term.backend().written().len(), mark, "nothing written");
+
+    // A cell changes: the cursor is put back where it was.
+    assert_eq!(draw_with(&mut term, "> ho", Some((4, 7))), placed(4, 7));
+    assert_eq!(draw_with(&mut term, "> ho", Some((4, 7))), []);
+
+    // The cursor moves.
+    assert_eq!(draw_with(&mut term, "> ho", Some((2, 7))), placed(2, 7));
+    assert_eq!(draw_with(&mut term, "> ho", Some((2, 7))), []);
+
+    // Hidden, once; shown again, placed.
+    assert_eq!(draw_with(&mut term, "> ho", None), [CursorCall::Hide]);
+    assert_eq!(draw_with(&mut term, "> ho", None), []);
+    assert_eq!(draw_with(&mut term, "> ho", Some((2, 7))), placed(2, 7));
+}
+
+/// Whatever else writes to the terminal moves its cursor or may reset it
+/// (scrollback printed above the prompt, a clear, the cursor's style, a
+/// resize, the detail view's screen): the next frame sends the cursor
+/// again, even with nothing else changed, and hides a hidden one again.
+#[test]
+fn a_write_outside_the_frame_sends_the_cursor_again() {
+    type Writes = fn(&mut Terminal<CaptureBackend>);
+    let writes: [(&str, Writes); 7] = [
+        ("insert_before", |term| {
+            insert_before(term, vec![Line::from("printed")]).unwrap();
+        }),
+        ("clear", |term| term.clear().unwrap()),
+        ("set_cursor_style", |term| {
+            term.set_cursor_style(dark_cursor()).unwrap();
+        }),
+        ("clear_and_anchor_top", |term| {
+            term.clear_and_anchor_top().unwrap();
+        }),
+        ("clear_scrollback_and_anchor_top", |term| {
+            term.clear_scrollback_and_anchor_top().unwrap();
+        }),
+        ("reanchor_for_resize", |term| {
+            let area = term.viewport_area();
+            term.reanchor_for_resize(area).unwrap();
+        }),
+        ("the detail view's screen", |term| {
+            term.show_alternate_screen().unwrap();
+            term.leave_alternate_screen().unwrap();
+        }),
+    ];
+    let prompt = |term: &Terminal<CaptureBackend>| {
+        let area = term.viewport_area();
+        (area.x + 4, area.y)
+    };
+    for (name, write) in writes {
+        let mut term = idle_terminal();
+        let (x, y) = prompt(&term);
+        draw_with(&mut term, "> hi", Some((x, y)));
+        assert_eq!(draw_with(&mut term, "> hi", Some((x, y))), [], "{name}");
+        write(&mut term);
+        let (x, y) = prompt(&term);
+        let calls = draw_with(&mut term, "> hi", Some((x, y)));
+        assert_eq!(calls.last(), Some(&CursorCall::MoveTo(x, y)), "{name}");
+        assert_eq!(draw_with(&mut term, "> hi", Some((x, y))), [], "{name}");
+
+        draw_with(&mut term, "> hi", None);
+        write(&mut term);
+        let calls = draw_with(&mut term, "> hi", None);
+        assert_eq!(calls, [CursorCall::Hide], "{name}");
+    }
 }

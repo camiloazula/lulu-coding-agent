@@ -82,6 +82,13 @@ where
     current: usize,
     /// Whether the cursor is currently hidden.
     hidden_cursor: bool,
+    /// Whether the terminal's cursor is as the last draw left it: at
+    /// `last_known_cursor_pos`, shown unless `hidden_cursor`. Whatever
+    /// else writes to the terminal clears it, so the next draw sends the
+    /// cursor again. While it holds, a draw that writes no cell sends
+    /// nothing for the cursor: showing or moving it restarts its blink, and
+    /// an idle prompt redraws about once a blink period.
+    cursor_synced: bool,
     /// Area of the viewport. Resized per-frame via `set_viewport_area`.
     viewport_area: Rect,
     /// Last known screen size — used to detect resizes between draws.
@@ -143,6 +150,7 @@ where
             buffers: [Buffer::empty(Rect::ZERO), Buffer::empty(Rect::ZERO)],
             current: 0,
             hidden_cursor: false,
+            cursor_synced: false,
             // Viewport starts empty at the current cursor row; the caller
             // is expected to call `set_viewport_area` before the first draw.
             viewport_area: Rect::new(0, cursor_pos.y, 0, 0),
@@ -169,6 +177,7 @@ where
         } else if self.viewport_area == full {
             return Ok(());
         }
+        self.cursor_synced = false;
         queue!(self.backend, Clear(ClearType::All))?;
         <B as Write>::flush(&mut self.backend)?;
         self.current_buffer_mut().reset();
@@ -189,6 +198,7 @@ where
         let Some(inline) = self.inline_area.take() else {
             return Ok(());
         };
+        self.cursor_synced = false;
         queue!(self.backend, LeaveAlternateScreen)?;
         self.backend.write_all(self.cursor_style.as_bytes())?;
         <B as Write>::flush(&mut self.backend)?;
@@ -255,6 +265,7 @@ where
         if area == old_area {
             return;
         }
+        self.cursor_synced = false;
         let old_top = old_area.top();
         let old_bottom = old_area.bottom();
         let new_top = area.top();
@@ -288,6 +299,7 @@ where
         if delta == 0 || region_bottom == 0 {
             return Ok(());
         }
+        self.cursor_synced = false;
         // SetScrollRegion uses 1-based inclusive top..exclusive bottom
         // (matches our `insert_before` usage). Region top at 1 is what
         // makes content scroll into native scrollback rather than
@@ -303,6 +315,9 @@ where
     /// the line. Used by `set_viewport_area` on shrink to wipe abandoned
     /// rows.
     fn clear_rows(&mut self, start: u16, end: u16) -> io::Result<()> {
+        if start < end {
+            self.cursor_synced = false;
+        }
         for y in start..end {
             queue!(self.backend, MoveTo(0, y), Clear(ClearType::CurrentLine))?;
         }
@@ -340,8 +355,10 @@ where
         &self.backend
     }
     /// Mutable backend access — needed by `insert_before` to write
-    /// scroll-region escapes directly through the backend writer.
+    /// scroll-region escapes directly through the backend writer. What is
+    /// written through it moves the cursor: the next draw sends it again.
     pub(crate) fn backend_mut(&mut self) -> &mut B {
+        self.cursor_synced = false;
         &mut self.backend
     }
 
@@ -388,6 +405,8 @@ where
     /// (terminal-rewrapped scrollback). Reset the previous buffer so the
     /// next draw repaints every cell.
     pub(crate) fn reanchor_for_resize(&mut self, area: Rect) -> io::Result<()> {
+        // The screen changed under the cursor: the next draw places it.
+        self.cursor_synced = false;
         let old_top = self.viewport_area.top();
         let new_top = area.top();
         // Use the FRESH screen size. The cached one is only refreshed by
@@ -424,30 +443,54 @@ where
         let cursor_position = frame.cursor_position;
 
         // Write diff to the backend.
-        self.flush()?;
-
-        match cursor_position {
-            None => self.hide_cursor()?,
-            Some(position) => {
-                self.show_cursor()?;
-                self.set_cursor_position(position)?;
-            }
-        }
+        let wrote = self.flush()?;
+        self.place_cursor(cursor_position, wrote)?;
 
         self.swap_buffers();
         Backend::flush(&mut self.backend)?;
         Ok(())
     }
 
-    /// Diff the previous buffer against the current and write changes.
-    pub(crate) fn flush(&mut self) -> io::Result<()> {
+    /// Diff the previous buffer against the current and write changes;
+    /// whether anything was written (and so the terminal's cursor moved).
+    pub(crate) fn flush(&mut self) -> io::Result<bool> {
         let updates = diff_buffers(self.previous_buffer(), self.current_buffer());
+        if updates.is_empty() {
+            // Not even the closing style reset: an idle frame writes nothing.
+            return Ok(false);
+        }
         // Track the last put position so external operations (insert_before)
         // can restore the cursor sensibly.
         if let Some(&DrawCommand::Put { x, y, .. }) = updates.iter().rfind(|c| c.is_put()) {
             self.last_known_cursor_pos = Position { x, y };
         }
-        draw(&mut self.backend, updates.into_iter())
+        draw(&mut self.backend, updates.into_iter())?;
+        Ok(true)
+    }
+
+    /// Show the cursor at `position`, or hide it, sending only what the
+    /// terminal does not have yet: a terminal restarts the cursor's blink
+    /// each time it is shown or moved, so an idle redraw that sent it every
+    /// frame would hold it solid. Sent again when the frame `wrote` cells
+    /// (writing moves the terminal's cursor), when the position or the
+    /// visibility changes, or after anything else wrote to the terminal.
+    fn place_cursor(&mut self, position: Option<Position>, wrote: bool) -> io::Result<()> {
+        let synced = self.cursor_synced;
+        match position {
+            None if synced && self.hidden_cursor => {}
+            None => self.hide_cursor()?,
+            Some(position)
+                if synced
+                    && !wrote
+                    && !self.hidden_cursor
+                    && position == self.last_known_cursor_pos => {}
+            Some(position) => {
+                self.show_cursor()?;
+                self.set_cursor_position(position)?;
+            }
+        }
+        self.cursor_synced = true;
+        Ok(())
     }
 
     /// Clear the inactive buffer and swap front/back.
@@ -474,6 +517,7 @@ where
     /// again on every switch of screen, as some terminals keep a cursor
     /// per screen.
     pub(crate) fn set_cursor_style(&mut self, sequence: String) -> io::Result<()> {
+        self.cursor_synced = false;
         self.cursor_style = sequence;
         self.backend.write_all(self.cursor_style.as_bytes())?;
         <B as Write>::flush(&mut self.backend)
@@ -481,6 +525,7 @@ where
 
     /// The user's cursor shape and colour back ([`cursor::restore_sequence`]).
     pub(crate) fn reset_cursor_style(&mut self) -> io::Result<()> {
+        self.cursor_synced = false;
         self.backend
             .write_all(cursor::restore_sequence().as_bytes())?;
         <B as Write>::flush(&mut self.backend)
@@ -498,6 +543,7 @@ where
         if self.viewport_area.is_empty() {
             return Ok(());
         }
+        self.cursor_synced = false;
         self.backend
             .set_cursor_position(self.viewport_area.as_position())?;
         self.backend.clear_region(RClearType::AfterCursor)?;
@@ -517,6 +563,7 @@ where
         // What is cleared is the conversation's screen, never the detail
         // view's (a queued `/clear` can run while it is open).
         self.leave_alternate_screen()?;
+        self.cursor_synced = false;
         queue!(self.backend, Clear(ClearType::All), MoveTo(0, 0))?;
         <B as Write>::flush(&mut self.backend)?;
         let screen = self.backend.size()?;
@@ -562,6 +609,7 @@ where
         // for "erase saved lines"; crossterm exposes this as Purge. The
         // scrollback rebuilt is the main screen's, never the detail view's.
         self.leave_alternate_screen()?;
+        self.cursor_synced = false;
         queue!(
             self.backend,
             MoveTo(0, 0),
