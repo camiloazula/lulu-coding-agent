@@ -6,13 +6,13 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use agent::capabilities_core::ToolIdentity;
-use agent::ApprovalAnswer;
+use agent::{ApprovalAnswer, ToolLabel};
 use capability_permission::Mode;
 use serde_json::Value;
 
 use crate::keymap::Action;
 use crate::turn::diff_render::{self, Diff};
-use crate::turn::step::{self, Verb};
+use crate::turn::step::Verb;
 
 /// The largest file a preview reads to show an edit's diff.
 const PREVIEW_MAX_BYTES: u64 = 1024 * 1024;
@@ -82,12 +82,13 @@ pub(crate) enum Preview {
 pub(crate) struct ApprovalPrompt {
     pub(crate) approval_id: u64,
     pub(crate) tool_name: String,
-    /// The call's raw arguments, forwarded verbatim from the agent; the CLI
-    /// owns turning them into a preview.
-    pub(crate) args: Value,
     /// What `Allow … for this session` covers (`cargo test`); `None`: that
     /// choice is not offered.
     pub(crate) session_rule: Option<String>,
+    /// The call as its step row says it (§9.6): the label the tool declared
+    /// on `ToolStart` when the TUI has it ([`Self::with_label`]), else a
+    /// canonical tool's own or the name made readable.
+    pub(crate) label: ToolLabel,
     pub(crate) preview: Preview,
     preview_rows: usize,
     /// The focused choice's index in [`Self::choices`].
@@ -98,7 +99,9 @@ pub(crate) struct ApprovalPrompt {
 
 impl ApprovalPrompt {
     /// The approval for `tool_name(args)`, its preview read against
-    /// `workspace` (an edit's file is read once, here).
+    /// `workspace` (an edit's file is read once, here). The call's raw
+    /// arguments, forwarded verbatim from the agent, become the preview and
+    /// the label; the CLI owns that.
     pub(crate) fn new(
         approval_id: u64,
         tool_name: String,
@@ -109,14 +112,21 @@ impl ApprovalPrompt {
         let preview = preview(&tool_name, &args, workspace);
         Self {
             approval_id,
+            label: agent::capabilities_core::tool_label(&tool_name, &args),
             tool_name,
-            args,
             session_rule,
             preview_rows: rows_of(&preview),
             preview,
             focus: 0,
             diff: RefCell::new(None),
         }
+    }
+
+    /// The same approval, its call named by the label its step row shows.
+    #[must_use]
+    pub(crate) fn with_label(mut self, label: ToolLabel) -> Self {
+        self.label = label;
+        self
     }
 
     /// The approval the agent would send for `tool_name(args)`: the session
@@ -161,7 +171,8 @@ impl ApprovalPrompt {
         };
     }
 
-    /// The card's title: `Run a command?`, `Edit a file?`.
+    /// The card's title: `Run a command?`, `Edit a file?`, else the step's
+    /// words as a question.
     pub(crate) fn title(&self) -> String {
         let writes_over = matches!(
             self.preview,
@@ -178,7 +189,9 @@ impl ApprovalPrompt {
             Some(Verb::Fetch) => "Fetch a page?".to_string(),
             Some(Verb::Browse) => "Use the browser?".to_string(),
             _ if self.tool_name == SKILL_TOOL => "Use a skill?".to_string(),
-            _ => format!("Use {}?", step::label(&self.tool_name, &self.args)),
+            // Any other tool asks in its step's own words: `Describe
+            // shot.png?`, `Search issues github: lulu?`.
+            _ => format!("{}?", self.label.text()),
         }
     }
 

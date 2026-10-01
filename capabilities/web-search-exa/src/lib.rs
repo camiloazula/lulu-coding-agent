@@ -191,6 +191,7 @@ struct FindSimilarArgs {
 impl WebSearchExaCapability {
     #[tool(
         name = "web_search",
+        canonical,
         description = "Search the web for information using Exa",
         read_only,
         deferred
@@ -244,6 +245,8 @@ impl WebSearchExaCapability {
 
     #[tool(
         name = "find_similar",
+        verb = "Find",
+        target = "pages like {url}",
         description = "Find web pages semantically similar to a given URL (Exa). Use this to discover competitors, related articles, or alternative sources when you already have one good page.",
         read_only,
         deferred
@@ -303,6 +306,7 @@ mod tests {
     #[test]
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&WebSearchExaCapability::default().tools()).unwrap();
+        capabilities_core::check_tool_display(&WebSearchExaCapability::default().tools()).unwrap();
     }
 
     #[test]

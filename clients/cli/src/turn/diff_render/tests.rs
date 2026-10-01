@@ -19,6 +19,7 @@ fn lines_to_strings(lines: &[Line<'static>]) -> Vec<String> {
 fn step(name: &str, result_json: &str, width: usize) -> Vec<Line<'static>> {
     block_to_lines(
         &TurnBlock::ToolCall {
+            label: crate::registration::label_of(name, &serde_json::json!({})),
             call_id: String::new(),
             name: name.to_string(),
             args: serde_json::json!({}),

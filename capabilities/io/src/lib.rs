@@ -319,6 +319,7 @@ struct TextSearchArgs {
 impl LocalIo {
     #[tool(
         name = "read",
+        canonical,
         description = "Read a file. Returns its lines, each prefixed with its line number; a range can be \
                        requested with start_line and end_line. For a directory, lists its entries.",
         read_only
@@ -330,6 +331,7 @@ impl LocalIo {
 
     #[tool(
         name = "write",
+        canonical,
         description = "Create a file, or replace an existing file entirely, with `content`. Not for \
                        changing part of a file: use `edit` for that."
     )]
@@ -340,6 +342,7 @@ impl LocalIo {
 
     #[tool(
         name = "edit",
+        canonical,
         description = "Change part of a file: replace `old_str` with `new_str`. Copy old_str from the \
                        lines `read` returned; it must occur once in the file (whitespace and line \
                        breaks need not match exactly)."
@@ -351,6 +354,7 @@ impl LocalIo {
 
     #[tool(
         name = "bash",
+        canonical,
         description = "Run a command in the workspace, such as a build, test, or script (for example \
                        `cargo test`). Returns the exit code, the output (clamped to its head and tail \
                        when long), and the key error lines. Not for reading or searching: use `read` \
@@ -368,6 +372,7 @@ impl LocalIo {
 
     #[tool(
         name = "text_search",
+        canonical,
         description = "Find text in the workspace's files. Returns file:line:text for each match. \
                        Give a plain string, or set regex to true for a regular expression.",
         read_only
@@ -415,6 +420,7 @@ mod cap_metadata_tests {
     #[test]
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&LocalIo::new().tools()).unwrap();
+        capabilities_core::check_tool_display(&LocalIo::new().tools()).unwrap();
     }
 
     /// The welcome names the workspace's languages, most files first.

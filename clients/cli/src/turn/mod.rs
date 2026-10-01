@@ -5,6 +5,7 @@
 //! boundary closes. The currently-streaming block lives in `App::active_block`
 //! until a boundary (new content kind, tool start, turn done) finalizes it.
 
+use agent::ToolLabel;
 use ratatui::text::Line;
 use serde_json::json;
 use serde_json::Value;
@@ -82,6 +83,9 @@ pub(crate) enum TurnBlock {
     ToolCall {
         call_id: String,
         name: String,
+        /// What the row says (§9.6): the verb and target the tool declares,
+        /// from `ToolStart`. Never `name`.
+        label: ToolLabel,
         args: Value,
         status: ToolStatus,
         result: Option<String>,
@@ -166,9 +170,15 @@ pub(crate) fn local_tool_block(
         }),
     }
     .to_string();
+    let command = args
+        .get("command")
+        .or_else(|| args.get("value"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
     TurnBlock::ToolCall {
         call_id: "local-command".to_string(),
         name: name.into(),
+        label: step::local_run_label(command),
         args,
         status,
         result: Some(result),

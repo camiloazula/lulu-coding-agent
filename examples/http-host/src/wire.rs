@@ -64,6 +64,9 @@ pub enum Frame {
     },
     ToolStart {
         name: String,
+        /// The call as a person reads it (`Read src/main.rs`): its tool's
+        /// verb and target, never the raw tool name.
+        title: String,
         args: serde_json::Value,
         call_id: String,
     },
@@ -120,10 +123,12 @@ impl Frame {
             RunEvent::ThinkingDelta(text) => Some(Self::ThinkingDelta { text }),
             RunEvent::ToolStart {
                 name,
+                label,
                 args,
                 call_id,
             } => Some(Self::ToolStart {
                 name,
+                title: label.text(),
                 args,
                 call_id,
             }),

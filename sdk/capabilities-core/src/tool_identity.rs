@@ -5,6 +5,10 @@
 //! keeps run-loop filters, grounding guards, and history rendering from growing
 //! independent string taxonomies.
 
+use std::borrow::Cow;
+
+use model::{ToolDisplay, ToolLabel, ToolTarget};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ToolIdentity {
     Read,
@@ -88,6 +92,29 @@ impl ToolIdentity {
         }
     }
 
+    /// How a call of this tool reads to a person (design spec §9.6): its
+    /// verb and target. The one source of a canonical tool's label: its
+    /// `#[tool(canonical)]` definition takes it from here, and so does a
+    /// frontend replaying a call it never saw start.
+    #[must_use]
+    pub const fn display(self) -> ToolDisplay {
+        let (verb, target) = match self {
+            Self::Read => ("Read", ToolTarget::Path("path")),
+            Self::Write => ("Create", ToolTarget::Path("path")),
+            Self::Edit => ("Edit", ToolTarget::Path("path")),
+            Self::Bash => ("Run", ToolTarget::Text("{command}")),
+            Self::TextSearch | Self::AstSearch => ("Search", ToolTarget::Pattern),
+            Self::RepoMap => ("Map", ToolTarget::Folder("path")),
+            Self::DetectLanguages => ("Detect", ToolTarget::Text("languages")),
+            Self::WebSearch => ("Search", ToolTarget::Text("web: {query}")),
+            Self::WebFetch => ("Fetch", ToolTarget::Text("{url}")),
+        };
+        ToolDisplay {
+            verb: Cow::Borrowed(verb),
+            target,
+        }
+    }
+
     #[must_use]
     pub const fn is_gathering(self) -> bool {
         matches!(
@@ -152,6 +179,17 @@ impl ToolIdentity {
     }
 }
 
+/// What a step shows for a call of `name` when only its name is known (a
+/// call replayed from history): a canonical tool's own label, else its name
+/// made readable. A live call carries the label its definition declares.
+#[must_use]
+pub fn tool_label(name: &str, args: &serde_json::Value) -> ToolLabel {
+    ToolIdentity::parse(name).map_or_else(
+        || ToolLabel::fallback(name, args),
+        |identity| identity.display().label(args),
+    )
+}
+
 /// Shell commands that only inspect the tree or file contents (`ls`, `cat`,
 /// `grep`, …). A `bash` call whose command starts with one of these is the
 /// model reaching for the shell to *read*, which the structured tools do
@@ -201,13 +239,67 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{first_shell_command, is_shell_inspection_command, ToolIdentity};
+    use super::{first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity};
 
     #[test]
     fn parses_every_canonical_name_round_trip() {
         for tool in ToolIdentity::ALL {
             assert_eq!(ToolIdentity::parse(tool.as_str()), Some(*tool));
         }
+    }
+
+    /// The canonical labels (design spec §9.6): one-word verbs, and the
+    /// workspace root in words.
+    #[test]
+    fn each_canonical_tool_reads_as_a_verb_and_its_target() {
+        use serde_json::json;
+        for (name, args, shown) in [
+            ("read", json!({ "path": "src/main.rs" }), "Read src/main.rs"),
+            ("read", json!({ "path": "." }), "Read workspace"),
+            ("write", json!({ "path": "new.rs" }), "Create new.rs"),
+            ("edit", json!({ "path": "lib.rs" }), "Edit lib.rs"),
+            (
+                "bash",
+                json!({ "command": "cargo test\nmore" }),
+                "Run cargo test",
+            ),
+            (
+                "text_search",
+                json!({ "pattern": "todo", "path": "src" }),
+                "Search \"todo\" in src",
+            ),
+            (
+                "ast_search",
+                json!({ "pattern": "fn $N", "language": "rust" }),
+                "Search \"fn $N\"",
+            ),
+            ("repo_map", json!({}), "Map workspace"),
+            ("repo_map", json!({ "path": "sdk" }), "Map sdk"),
+            ("detect_languages", json!({}), "Detect languages"),
+            (
+                "web_search",
+                json!({ "query": "ratatui" }),
+                "Search web: ratatui",
+            ),
+            (
+                "web_fetch",
+                json!({ "url": "https://example.com/a" }),
+                "Fetch example.com/a",
+            ),
+        ] {
+            assert_eq!(tool_label(name, &args).text(), shown, "{name}");
+        }
+        for tool in ToolIdentity::ALL {
+            assert!(
+                model::tool_display::is_one_word_verb(&tool.display().verb),
+                "{tool:?}"
+            );
+        }
+        assert_eq!(
+            tool_label("search_issues", &json!({})).text(),
+            "Search issues",
+            "an unknown tool's name made readable"
+        );
     }
 
     #[test]

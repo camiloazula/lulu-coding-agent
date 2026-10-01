@@ -57,7 +57,8 @@ these forms:
 
 The response is `text/event-stream`, one JSON object per `data:` line.
 
-- **Progress frames:** `text_delta`, `thinking_delta`, `tool_start`,
+- **Progress frames:** `text_delta`, `thinking_delta`, `tool_start` (its
+  `title` is the call as a person reads it: `Read src/main.rs`),
   `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
   text streamed since the last tool call was a rejected draft, and the model
   is trying again. It also comes with `capability` = `lulu` when the stream

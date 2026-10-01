@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use capabilities_core::{history, CapabilityContext, SessionMemory, ToolResponse};
-use model::{Tool, ToolDef};
+use model::{Tool, ToolDef, ToolDisplay, ToolTarget};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,8 @@ pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityCon
         "Look up exact prior session facts from lulu's execution journal: failed commands, files touched, or literal event text. This is for recovery, not broad semantic search.",
         serde_json::to_value(schemars::schema_for!(HistoryLookupArgs))
             .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
-    );
+    )
+    .with_display(ToolDisplay::new("Recall", ToolTarget::Text("{query}")));
     Tool::typed(
         def,
         move |ctx: CapabilityContext, args: HistoryLookupArgs| {

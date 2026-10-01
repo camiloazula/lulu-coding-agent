@@ -3,6 +3,8 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::tool_display::{ToolDisplay, ToolLabel};
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ToolDef {
     pub name: String,
@@ -18,6 +20,12 @@ pub struct ToolDef {
     /// `false` (always advertised); set via [`ToolDef::deferred`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub deferred: bool,
+    /// How a person sees a call of this tool (a verb and its target), set
+    /// with [`ToolDef::with_display`]; `None` for a tool that declared none
+    /// ([`ToolDef::label`] then makes its name readable). Display only: it is
+    /// never serialized, so it never reaches the model or a request's size.
+    #[serde(skip)]
+    pub display: Option<ToolDisplay>,
 }
 
 /// `skip_serializing_if` predicate: omit `deferred` from serialized `ToolDef`s
@@ -41,7 +49,27 @@ impl ToolDef {
             description: description.into(),
             parameters,
             deferred: false,
+            display: None,
         }
+    }
+
+    /// Declare how a call of this tool reads to a person. Chainable on
+    /// [`ToolDef::new`]; the `#[tool]` macro emits it from `verb` and
+    /// `target` (or `canonical`).
+    #[must_use]
+    pub fn with_display(mut self, display: ToolDisplay) -> Self {
+        self.display = Some(display);
+        self
+    }
+
+    /// What a step shows for a call with `args`: the declared display's
+    /// label, else the tool's name made readable. Every frontend shows this.
+    #[must_use]
+    pub fn label(&self, args: &serde_json::Value) -> ToolLabel {
+        self.display.as_ref().map_or_else(
+            || ToolLabel::fallback(&self.name, args),
+            |display| display.label(args),
+        )
     }
 
     /// Mark this tool as deferred — withheld from the advertised set until

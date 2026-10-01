@@ -75,6 +75,8 @@ impl VisionCapability {
     // gateway, not the agent, decides whether it runs.)
     #[tool(
         name = "describe_image",
+        verb = "Describe",
+        target = model::ToolTarget::Path("path"),
         description = "Look at an image file (png, jpg, jpeg, gif, webp) and answer a question about it, or describe it. Sends the image to the current model, so it works only when that model accepts image input. Use it to read a browser_screenshot, a diagram, or a pasted error screenshot.",
         deferred
     )]
@@ -216,6 +218,7 @@ mod tests {
     #[test]
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&VisionCapability.tools()).unwrap();
+        capabilities_core::check_tool_display(&VisionCapability.tools()).unwrap();
     }
 
     /// The tool's supported formats and the shared loader's must not drift

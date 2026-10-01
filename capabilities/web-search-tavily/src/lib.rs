@@ -152,6 +152,7 @@ impl Capability for WebSearchTavilyCapability {
 impl WebSearchTavilyCapability {
     #[tool(
         name = "web_search",
+        canonical,
         description = "Search the web for information using Tavily",
         read_only,
         deferred
@@ -214,6 +215,8 @@ mod tests {
     #[test]
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&WebSearchTavilyCapability::default().tools())
+            .unwrap();
+        capabilities_core::check_tool_display(&WebSearchTavilyCapability::default().tools())
             .unwrap();
     }
 

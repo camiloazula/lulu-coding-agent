@@ -12,6 +12,7 @@ fn def(name: &str, deferred: bool) -> ToolDef {
 #[test]
 fn tool_metadata_is_complete() {
     capabilities_core::check_tool_metadata(&ToolSearchCapability.tools()).unwrap();
+    capabilities_core::check_tool_display(&ToolSearchCapability.tools()).unwrap();
 }
 
 #[test]

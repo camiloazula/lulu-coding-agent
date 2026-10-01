@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -95,6 +96,9 @@ impl AcpState {
         // Editors see each segment whole instead of token by token.
         let mut pending = String::new();
         let mut stop_reason = StopReason::EndTurn;
+        // Each call's title, by call id: its permission request shows the
+        // same words as the `tool_call` the editor already has.
+        let mut titles: HashMap<String, String> = HashMap::new();
         loop {
             let Some(event) = rx.recv().await else {
                 return Err(Self::agent_gone());
@@ -159,11 +163,16 @@ impl AcpState {
                 }
                 AgentEvent::ToolStart {
                     name,
+                    label,
                     args,
                     call_id,
                 } => {
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    let call = ToolCall::new(call_id, name.clone())
+                    // The title is the step as a person reads it (`Read
+                    // src/main.rs`), as the TUI shows it; never the tool id.
+                    let title = label.text();
+                    titles.insert(call_id.clone(), title.clone());
+                    let call = ToolCall::new(call_id, title)
                         .kind(translate::tool_kind(&name))
                         .status(ToolCallStatus::InProgress)
                         .raw_input(args);
@@ -202,8 +211,12 @@ impl AcpState {
                     // The text leading up to the call belongs before the
                     // permission prompt, not after the user answers it.
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    let title = titles.get(&call_id).cloned().unwrap_or_else(|| {
+                        agent::capabilities_core::tool_label(&tool_name, &args).text()
+                    });
                     let ask = PermissionAsk {
                         tool_name,
+                        title,
                         args,
                         call_id,
                         session_rule,
@@ -427,6 +440,7 @@ impl AcpState {
         const ALLOW_SESSION: &str = "allow_session";
         let PermissionAsk {
             tool_name,
+            title,
             args,
             call_id,
             session_rule,
@@ -437,7 +451,7 @@ impl AcpState {
         let tool_call = ToolCallUpdate::new(
             call_id,
             ToolCallUpdateFields::new()
-                .title(tool_name.clone())
+                .title(title)
                 .kind(translate::tool_kind(&tool_name))
                 .status(ToolCallStatus::Pending)
                 .raw_input(args),
@@ -482,6 +496,8 @@ impl AcpState {
 /// What an `AgentEvent::ApprovalRequest` asks the editor about.
 pub(super) struct PermissionAsk {
     pub(super) tool_name: String,
+    /// The call as a person reads it: the title of its `tool_call`.
+    pub(super) title: String,
     pub(super) args: serde_json::Value,
     pub(super) call_id: String,
     pub(super) session_rule: Option<String>,

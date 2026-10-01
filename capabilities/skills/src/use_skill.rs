@@ -73,6 +73,8 @@ pub(crate) struct UseSkillData {
 impl SkillsCapability {
     #[tool(
         name = "use_skill",
+        verb = "Use",
+        target = "{name} skill",
         description = "Load a skill — a reusable procedural guide. Pass the skill name from the Skills list; optionally pass `file` to fetch a support file the skill references.",
         read_only
     )]

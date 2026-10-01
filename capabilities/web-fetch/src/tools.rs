@@ -74,6 +74,7 @@ struct WebFetchArgs {
 impl WebFetchCapability {
     #[tool(
         name = "web_fetch",
+        canonical,
         description = "Fetch a URL and return its content as markdown (HTML), a fenced code block (JSON), or text (plain/markdown source). Use this to read articles, documentation, or any web page the user references. Output is capped at 50000 characters.",
         read_only,
         deferred

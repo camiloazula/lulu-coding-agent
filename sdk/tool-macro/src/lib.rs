@@ -19,7 +19,15 @@
 //! `name` and `description` are REQUIRED and must be non-empty string literals
 //! — a missing or empty one is a compile error, so a tool can never silently
 //! ship without a name or description (and the explicit name decouples the
-//! model-facing tool name from the Rust method name). `read_only` and
+//! model-facing tool name from the Rust method name).
+//!
+//! So is how a person sees a call (design spec §9.6): `verb = "Map"`, one
+//! word in sentence case (checked here: `repo_map` or `Look up` will not
+//! compile), with an optional `target`: a string is a `model::ToolTarget::Text`
+//! template (`"web: {query}"`), anything else a `model::ToolTarget`
+//! expression (`model::ToolTarget::Path("path")`); no `target`, no target.
+//! A tool with a canonical identity says `canonical` instead and takes
+//! `capabilities_core::ToolIdentity::display`. `read_only` and
 //! `deferred` are optional flags — `read_only` runs the tool without an
 //! approval prompt; `deferred` withholds it from the advertised tool list until
 //! the `search_tools` meta-tool loads it (it stays registered either way). The
@@ -33,8 +41,9 @@ use syn::punctuated::Punctuated;
 use syn::{parse_macro_input, Expr, ExprLit, FnArg, ImplItemFn, Lit, Meta, Pat, Token};
 
 /// Attribute macro for capability tool methods. Requires
-/// `name = "..."` and `description = "..."`; accepts an optional `read_only`
-/// flag.
+/// `name = "..."`, `description = "..."` and either `verb = "..."` (with an
+/// optional `target`) or `canonical`; accepts optional `read_only` and
+/// `deferred` flags.
 #[proc_macro_attribute]
 pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let method = parse_macro_input!(item as ImplItemFn);
@@ -44,10 +53,31 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut description: Option<String> = None;
     let mut read_only = false;
     let mut deferred = false;
+    let mut canonical = false;
+    let mut verb: Option<String> = None;
+    let mut target = None;
     for meta in &args {
         match meta {
             Meta::Path(p) if p.is_ident("read_only") => read_only = true,
             Meta::Path(p) if p.is_ident("deferred") => deferred = true,
+            Meta::Path(p) if p.is_ident("canonical") => canonical = true,
+            Meta::NameValue(nv) if nv.path.is_ident("verb") => match lit_str(&nv.value) {
+                Some(s) if is_one_word_verb(&s) => verb = Some(s),
+                _ => {
+                    return compile_err(
+                        &nv.value,
+                        "#[tool] `verb` must be one word in sentence case, like \"Read\" or \"Map\"",
+                    )
+                }
+            },
+            Meta::NameValue(nv) if nv.path.is_ident("target") => {
+                let value = &nv.value;
+                // A string is a template; anything else a `ToolTarget`.
+                target = Some(lit_str(value).map_or_else(
+                    || quote!(#value),
+                    |template| quote!(model::ToolTarget::Text(#template)),
+                ));
+            }
             Meta::NameValue(nv) if nv.path.is_ident("name") => match lit_str(&nv.value) {
                 Some(s) => name = Some(s),
                 None => return compile_err(&nv.value, "#[tool] `name` must be a string literal"),
@@ -61,7 +91,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             other => {
                 return compile_err(
                     other,
-                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `read_only`, or `deferred`)",
+                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, or `deferred`)",
                 )
             }
         }
@@ -76,6 +106,36 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     };
     let Some(description) = description.filter(|s| !s.trim().is_empty()) else {
         return compile_err(sig, "#[tool] requires a non-empty `description = \"...\"`");
+    };
+    // How a person sees a call: a declared verb, or the canonical identity's.
+    let display_call = match (verb, canonical) {
+        (Some(verb), false) => {
+            let target = target.unwrap_or_else(|| quote!(model::ToolTarget::None));
+            quote!(.with_display(model::ToolDisplay::new(#verb, #target)))
+        }
+        (None, true) if target.is_none() => quote!(),
+        (None, false) => {
+            return compile_err(
+                sig,
+                "#[tool] requires `verb = \"...\"` (one word, like \"Read\") or `canonical`",
+            )
+        }
+        _ => {
+            return compile_err(
+                sig,
+                "#[tool] takes `canonical` or `verb`/`target`, not both",
+            )
+        }
+    };
+    let canonical_display = if canonical {
+        quote! {
+            let def = match capabilities_core::ToolIdentity::parse(#name) {
+                Some(identity) => def.with_display(identity.display()),
+                None => def,
+            };
+        }
+    } else {
+        quote!()
     };
 
     // The method must be either `fn name(&self, args: ArgTy) -> ...` or
@@ -144,7 +204,8 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #description,
                 serde_json::to_value(schemars::schema_for!(#arg_ty))
                     .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
-            )#deferred_call;
+            )#deferred_call #display_call;
+            #canonical_display
             model::Tool::typed(
                 def,
                 move |ctx: capabilities_core::CapabilityContext, #arg_name: #arg_ty| {
@@ -156,6 +217,16 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     }
     .into()
+}
+
+/// Whether `verb` is one word in sentence case (`Read`, `Map`). Mirrors
+/// `model::tool_display::is_one_word_verb`, which a proc-macro crate cannot
+/// depend on; `capabilities_core::check_tool_display` checks the same at
+/// test time.
+fn is_one_word_verb(verb: &str) -> bool {
+    let mut chars = verb.chars();
+    chars.next().is_some_and(|first| first.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_lowercase())
 }
 
 /// Extract a `String` from a string-literal expression, else `None`.

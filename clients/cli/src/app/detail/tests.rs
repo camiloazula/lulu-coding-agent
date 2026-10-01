@@ -21,6 +21,7 @@ pub(crate) fn run(command: &str, lines: usize) -> TurnBlock {
         .collect::<Vec<_>>()
         .join("\n");
     TurnBlock::ToolCall {
+        label: crate::registration::label_of("bash", &serde_json::json!({ "command": command })),
         call_id: command.to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": command }),

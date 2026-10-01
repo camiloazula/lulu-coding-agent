@@ -25,8 +25,8 @@ mod tool_response;
 pub mod workspace_fs;
 
 pub use capability::{
-    check_tool_metadata, Capability, CapabilityGroup, CapabilityKind, CapabilitySetting,
-    CapabilitySettingDefault, CapabilitySettingKind,
+    check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
+    CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind,
 };
 pub use code_intelligence::{
     AstSearchRequest, CapabilityResources, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,
@@ -52,7 +52,8 @@ pub use session_state::SessionState;
 pub use slash::{SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_identity::{
-    first_shell_command, is_shell_inspection_command, ToolIdentity, SHELL_INSPECTION_COMMANDS,
+    first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,
+    SHELL_INSPECTION_COMMANDS,
 };
 pub use tool_response::{is_error_result, ToolCode, ToolResponse};
 

@@ -35,7 +35,7 @@ struct Shout {
 struct Megaphone;
 
 impl Megaphone {
-    #[tool(name = "shout", description = "Upper-case some text.", read_only)]
+    #[tool(name = "shout", description = "Upper-case some text.", verb = "Shout", target = "{text}", read_only)]
     async fn shout(&self, args: Shout) -> Result<String, String> {
         Ok(args.text.to_uppercase())
     }

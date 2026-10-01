@@ -32,6 +32,7 @@ pub(super) fn step(
     ms: u64,
 ) -> TurnBlock {
     TurnBlock::ToolCall {
+        label: crate::registration::label_of(name, &args),
         call_id: String::new(),
         name: name.to_string(),
         args,
@@ -115,6 +116,10 @@ fn the_transcript_matches_the_working_mockup() {
 
     // The step running now, over the live line.
     app.conversation.active_block = Some(TurnBlock::ToolCall {
+        label: crate::registration::label_of(
+            "bash",
+            &serde_json::json!({ "command": "cargo test -p lulu status" }),
+        ),
         call_id: "run".to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": "cargo test -p lulu status" }),

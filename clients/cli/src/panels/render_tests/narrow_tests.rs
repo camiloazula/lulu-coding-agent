@@ -130,6 +130,10 @@ fn working() -> crate::app::App {
     let mut app = status_app();
     app.start_stream();
     app.conversation.active_block = Some(TurnBlock::ToolCall {
+        label: crate::registration::label_of(
+            "bash",
+            &serde_json::json!({ "command": "cargo test -p lulu status" }),
+        ),
         call_id: "run".to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": "cargo test -p lulu status" }),
@@ -146,6 +150,7 @@ fn working() -> crate::app::App {
 fn step(name: &str, args: serde_json::Value, data: serde_json::Value, ms: u64) -> TurnBlock {
     let result = serde_json::json!({ "code": "ok", "summary": "", "data": data });
     TurnBlock::ToolCall {
+        label: crate::registration::label_of(name, &args),
         call_id: String::new(),
         name: name.to_string(),
         args,

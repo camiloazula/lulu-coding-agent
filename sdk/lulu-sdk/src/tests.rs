@@ -159,7 +159,13 @@ struct Parrot;
 impl Parrot {
     // `model` and `capabilities_core` are not dependencies of this crate:
     // they resolve through the prelude, as they do in an agent's crate.
-    #[tool(name = "echo", description = "Send the text back.", read_only)]
+    #[tool(
+        name = "echo",
+        description = "Send the text back.",
+        verb = "Echo",
+        target = "{text}",
+        read_only
+    )]
     #[allow(
         clippy::unused_async,
         reason = "`#[tool]` takes an async method; this one has nothing to wait for"
@@ -174,6 +180,11 @@ async fn a_tool_declared_through_the_prelude_joins_the_default_capabilities() {
     let tool = Parrot.echo_tool();
     assert!(tool.read_only);
     assert_eq!(tool.def.parameters["properties"]["text"]["type"], "string");
+    // Its declared verb and target are what a frontend shows of a call.
+    assert_eq!(
+        tool.def.label(&serde_json::json!({"text": "hi"})).text(),
+        "Echo hi"
+    );
     let reply = (tool.handler)(
         CapabilityContext::detached(),
         serde_json::json!({"text": "hi"}),

@@ -744,6 +744,7 @@ fn client_roots_are_scoped_to_the_owning_manager() {
 #[test]
 fn static_tool_metadata_is_complete() {
     capabilities_core::check_tool_metadata(&McpCapability::default().tools()).unwrap();
+    capabilities_core::check_tool_display(&McpCapability::default().tools()).unwrap();
     for tool in McpCapability::default().tools() {
         assert!(
             is_valid_tool_name(&tool.def.name),
@@ -828,6 +829,39 @@ fn discovered_tool_backfills_missing_param_descriptions() {
     // The resulting dynamic tool satisfies the agent-assembly metadata check.
     let dynamic = McpCapability::default().dynamic_tool(discovered);
     capabilities_core::check_tool_metadata(&[dynamic]).unwrap();
+}
+
+/// A person sees an MCP tool's own name made readable, on its server, with
+/// its main argument; never the exposed `mcp__server__tool` id. So does a
+/// call through `mcp_call_tool`.
+#[test]
+fn an_mcp_tool_reads_as_its_name_in_words() {
+    let schema: JsonObject = serde_json::from_value(json!({
+        "type": "object",
+        "properties": { "query": {"type": "string", "description": "What to find"} }
+    }))
+    .unwrap();
+    let discovered = discovered_tool(
+        "github",
+        false,
+        McpTool::new("search_issues", "Search issues", schema),
+    );
+    let dynamic = McpCapability::default().dynamic_tool(discovered);
+    assert_eq!(dynamic.def.name, "mcp__github__search_issues");
+    let label = dynamic.def.label(&json!({ "query": "is:open" }));
+    assert_eq!(label.text(), "Search issues github: is:open");
+
+    let tools = McpCapability::default().tools();
+    let call = tools
+        .iter()
+        .find(|tool| tool.def.name == "mcp_call_tool")
+        .expect("mcp_call_tool");
+    let label = call.def.label(&json!({
+        "server": "github",
+        "tool": "list-pull-requests",
+        "arguments": { "repo": "lulu" },
+    }));
+    assert_eq!(label.text(), "List pull requests github: lulu");
 }
 
 #[test]

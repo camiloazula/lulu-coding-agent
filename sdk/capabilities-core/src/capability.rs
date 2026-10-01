@@ -646,3 +646,41 @@ pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), Stri
     }
     Ok(())
 }
+
+/// Validate that every tool declares how a person sees its calls (design
+/// spec §9.6): a display whose verb is one word in sentence case (`Read`,
+/// `Map`; never an id like `repo_map`), and whose target reads only
+/// arguments the tool's schema has. Each capability's metadata test runs
+/// it over its tools, and the `lulu` binary over every tool it registers;
+/// agent assembly does not, so a tool built by hand without a display still
+/// loads (its name made readable stands in). Returns the first problem.
+pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), String> {
+    for t in tools {
+        let name = &t.def.name;
+        let Some(display) = &t.def.display else {
+            return Err(format!("tool '{name}' declares no display verb"));
+        };
+        if !model::tool_display::is_one_word_verb(&display.verb) {
+            return Err(format!(
+                "tool '{name}' has the verb '{}': one word in sentence case, with no `_` or `-`",
+                display.verb
+            ));
+        }
+        let properties = t
+            .def
+            .parameters
+            .get("properties")
+            .and_then(Value::as_object);
+        for key in display
+            .argument_keys()
+            .map_err(|problem| format!("tool '{name}': {problem}"))?
+        {
+            if !properties.is_some_and(|props| props.contains_key(key)) {
+                return Err(format!(
+                    "tool '{name}' shows the argument '{key}', which its schema lacks"
+                ));
+            }
+        }
+    }
+    Ok(())
+}

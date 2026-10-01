@@ -16,6 +16,7 @@ pub mod provider;
 pub mod settings;
 pub mod stream;
 pub mod tool;
+pub mod tool_display;
 
 pub use approval::{ApprovalDecision, ApprovalProvider, CallDecision, Decision, DeferredCall};
 pub use error::{ModelError, StreamErrorKind};
@@ -28,3 +29,4 @@ pub use provider::{ModelRef, ModelRefParseError, Provider, ProviderParseError};
 pub use settings::ModelSettings;
 pub use stream::{StreamEvent, Usage};
 pub use tool::{coerce_loose_args, Tool, ToolDef};
+pub use tool_display::{humanize, LabelTarget, ToolDisplay, ToolLabel, ToolTarget};

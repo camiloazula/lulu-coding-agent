@@ -113,6 +113,7 @@ impl CodeCapability {
 
     #[tool(
         name = "repo_map",
+        canonical,
         description = "Quick structural overview of the workspace: public functions, structs, classes, traits, interfaces, etc. grouped by file. Use this first for any 'explain this project' or 'where is X defined' question — it's faster and cheaper than bash grep. Optionally narrow to a path or specific languages.",
         read_only
     )]
@@ -129,6 +130,7 @@ impl CodeCapability {
 
     #[tool(
         name = "detect_languages",
+        canonical,
         description = "Identify what a repository actually IS: the programming languages it contains (ranked by file count) and its build/package ecosystems (Cargo, npm, Go, Python, …). gitignore-aware and skips tooling/config dirs, so a `.claude/` or `.idea/` folder never defines the project. Monorepo-aware: reports every language and one entry per ecosystem with where it lives. Call this FIRST for any 'what is this project / explain this repo' question — it grounds the project's identity in code, not config.",
         read_only
     )]
@@ -144,6 +146,7 @@ impl CodeCapability {
 
     #[tool(
         name = "ast_search",
+        canonical,
         description = "Structural code search with an ast-grep pattern. Patterns look like real code in the chosen language, with $NAME for single-node captures and $$$ for zero-or-more wildcards. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TS named exports). Returns matched nodes with file:line context.",
         read_only,
         deferred
@@ -173,6 +176,7 @@ mod tests {
     #[test]
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&CodeCapability::default().tools()).unwrap();
+        capabilities_core::check_tool_display(&CodeCapability::default().tools()).unwrap();
     }
 
     #[test]

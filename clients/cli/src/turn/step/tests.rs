@@ -1,7 +1,7 @@
 use super::*;
 
-/// Every tool the agent ships reads as one of §9.6's verbs, or as its own
-/// name when none fits.
+/// The kinds the step rules key on, by canonical tool; and every tool's
+/// row starts with the verb its tool declares, never its id.
 #[test]
 fn each_tool_has_its_verb() {
     for (name, verb) in [
@@ -21,16 +21,20 @@ fn each_tool_has_its_verb() {
     ] {
         assert_eq!(Verb::of(name), verb, "{name}");
     }
+    let verb = |name, args| crate::registration::label_of(name, &args).verb;
     let args = serde_json::json!({ "server": "github", "tool": "list_issues" });
-    assert_eq!(label("mcp_call_tool", &args), "list_issues");
-    assert_eq!(label("repo_map", &Value::Null), "repo_map");
-    assert_eq!(label("bash", &Value::Null), "Run");
+    assert_eq!(verb("mcp_call_tool", args), "List issues");
+    assert_eq!(verb("repo_map", Value::Null), "Map");
+    assert_eq!(verb("detect_languages", Value::Null), "Detect");
+    assert_eq!(verb("bash", Value::Null), "Run");
+    assert_eq!(verb(LOCAL_RUN, Value::Null), "Run");
 }
 
 /// Only reads and searches fold, and only once they succeeded.
 #[test]
 fn only_settled_reads_and_searches_fold() {
     let call = |name: &str, status| TurnBlock::ToolCall {
+        label: crate::registration::label_of(name, &Value::Null),
         call_id: String::new(),
         name: name.to_string(),
         args: Value::Null,
@@ -80,21 +84,40 @@ fn the_size_reads_the_results_data() {
     assert_eq!(size("read", &done, None), None);
 }
 
+/// A call's target, labelled as the agent labels it.
+fn target_of(name: &str, args: &Value, width: usize, tier: WidthTier) -> String {
+    target(&crate::registration::label_of(name, args), width, tier)
+}
+
 /// Targets: a search names its pattern and where; a command its first line;
-/// an unknown tool its first string argument; all cut to the room given.
+/// a web search its query; the workspace root reads `workspace`; all cut to
+/// the room given.
 #[test]
 fn each_target_says_what_the_step_acted_on() {
     let args = serde_json::json!({ "command": "cargo test\n--nocapture" });
-    assert_eq!(target("bash", &args, 40, WidthTier::Full), "cargo test");
+    assert_eq!(target_of("bash", &args, 40, WidthTier::Full), "cargo test");
     let args = serde_json::json!({ "query": "ratatui inline viewport" });
     assert_eq!(
-        target("web_search", &args, 40, WidthTier::Full),
-        "\"ratatui inline viewport\""
+        target_of("web_search", &args, 40, WidthTier::Full),
+        "web: ratatui inline viewport"
     );
-    let args = serde_json::json!({ "depth": 2, "focus": "clients" });
-    assert_eq!(target("repo_map", &args, 40, WidthTier::Full), "clients");
+    let args = serde_json::json!({ "path": "." });
+    assert_eq!(target_of("read", &args, 40, WidthTier::Full), "workspace");
+    assert_eq!(
+        target_of("repo_map", &Value::Null, 40, WidthTier::Full),
+        "workspace"
+    );
+    let cwd = std::env::current_dir().unwrap();
+    let args = serde_json::json!({ "path": cwd.to_string_lossy() });
+    assert_eq!(
+        target_of("read", &args, 40, WidthTier::Full),
+        "workspace",
+        "the workspace by its absolute path too"
+    );
+    let args = serde_json::json!({ "depth": 2, "path": "clients" });
+    assert_eq!(target_of("repo_map", &args, 40, WidthTier::Full), "clients");
     let args = serde_json::json!({ "command": "a very long command that goes on" });
-    let cut = target("bash", &args, 12, WidthTier::Full);
+    let cut = target_of("bash", &args, 12, WidthTier::Full);
     assert_eq!(crate::ui_text::display_width(&cut), 12);
     assert!(cut.ends_with('…'), "{cut}");
 }
@@ -110,11 +133,17 @@ fn a_narrower_tier_shortens_a_steps_path_to_its_folder_and_name() {
         (WidthTier::Compact, "…/slash/status.rs"),
         (WidthTier::Minimal, "…/slash/status.rs"),
     ] {
-        assert_eq!(target("read", &args, 60, tier), shown, "{tier:?}");
-        assert_eq!(target("edit", &args, 60, tier), shown, "{tier:?}");
+        assert_eq!(target_of("read", &args, 60, tier), shown, "{tier:?}");
+        assert_eq!(target_of("edit", &args, 60, tier), shown, "{tier:?}");
     }
-    assert_eq!(target("read", &args, 12, WidthTier::Compact), "…/status.rs");
+    assert_eq!(
+        target_of("read", &args, 12, WidthTier::Compact),
+        "…/status.rs"
+    );
     // Two components or fewer stay whole.
     let args = serde_json::json!({ "path": "src/main.rs" });
-    assert_eq!(target("read", &args, 60, WidthTier::Minimal), "src/main.rs");
+    assert_eq!(
+        target_of("read", &args, 60, WidthTier::Minimal),
+        "src/main.rs"
+    );
 }

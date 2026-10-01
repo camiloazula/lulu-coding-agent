@@ -258,6 +258,30 @@ fn a_rejected_draft_is_a_progress_frame() {
     );
 }
 
+/// A tool call's frame carries its title as a person reads it, beside the
+/// tool's name and arguments.
+#[test]
+fn a_tool_start_frame_carries_the_calls_title() {
+    let args = json!({ "path": "." });
+    let frame = Frame::progress(agent::RunEvent::ToolStart {
+        name: "repo_map".to_string(),
+        label: agent::capabilities_core::tool_label("repo_map", &args),
+        args: args.clone(),
+        call_id: "c1".to_string(),
+    })
+    .expect("a progress frame");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({
+            "type": "tool_start",
+            "name": "repo_map",
+            "title": "Map workspace",
+            "args": args,
+            "call_id": "c1",
+        })
+    );
+}
+
 #[test]
 fn an_incomplete_run_ends_in_an_incomplete_frame() {
     let ending = agent::TurnIncomplete {

@@ -316,6 +316,7 @@ fn insert_before_never_prints_terminal_controls_from_a_tool_result() {
     let summary = "listing\x1b]0;x\x07 done\x1b[2J ok";
     let result = serde_json::json!({ "code": "error", "error": summary }).to_string();
     let block = TurnBlock::ToolCall {
+        label: crate::registration::label_of("bash", &serde_json::json!({ "command": "ls" })),
         call_id: "call-1".to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": "ls" }),

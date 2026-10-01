@@ -471,6 +471,10 @@ fn working(size: Size) -> App {
         .pending_blocks
         .push(edit(status, status_rs(new), 40));
     app.conversation.active_block = Some(TurnBlock::ToolCall {
+        label: crate::registration::label_of(
+            "bash",
+            &serde_json::json!({ "command": "cargo test -p lulu status" }),
+        ),
         call_id: "run".to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": "cargo test -p lulu status" }),

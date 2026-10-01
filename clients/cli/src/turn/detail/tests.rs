@@ -16,6 +16,7 @@ fn texts(lines: &[Line<'_>]) -> Vec<String> {
 
 fn tool(name: &str, args: Value, status: ToolStatus, result: Value) -> TurnBlock {
     TurnBlock::ToolCall {
+        label: crate::registration::label_of(name, &args),
         call_id: "c".to_string(),
         name: name.to_string(),
         args,
@@ -99,6 +100,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         ["  {", "    \"count\": 1", "  }"]
     );
     let running = TurnBlock::ToolCall {
+        label: crate::registration::label_of("bash", &serde_json::json!({ "command": "sleep 9" })),
         call_id: "c".to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": "sleep 9" }),

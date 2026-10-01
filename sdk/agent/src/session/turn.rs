@@ -92,12 +92,14 @@ async fn forward_agent_events(
             }
             RunEvent::ToolStart {
                 name,
+                label,
                 args,
                 call_id,
             } => {
                 let _ = tx
                     .send(AgentEvent::ToolStart {
                         name,
+                        label,
                         args,
                         call_id,
                     })

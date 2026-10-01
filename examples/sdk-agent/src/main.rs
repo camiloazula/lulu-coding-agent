@@ -22,6 +22,8 @@ struct Tally(Arc<Mutex<f64>>);
 impl Tally {
     #[tool(
         name = "add_to_tally",
+        verb = "Add",
+        target = "{amount} to the tally",
         description = "Add an amount to the running tally and return the new total.",
         read_only
     )]
