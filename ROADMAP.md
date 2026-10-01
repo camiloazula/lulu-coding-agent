@@ -156,6 +156,14 @@ One agent, one PR at a time, in a fresh worktree per PR.
 | 4 | Review: read the whole diff once more against the row, the spec sections and `GUIDELINES.md`, as a reviewer would (correctness, the key grammar, tokens only, tests that really check the behaviour, no bar lowered, every frontend the same). Fix what the review finds; rerun step 3. At most two rounds, then record what is still open in the PR body and go on. |
 | 5 | `just coverage`. Push, open the PR with the gate results (`gh pr create`), merge it (`gh pr merge --squash --delete-branch`), `git fetch origin main:main`, remove the worktree, tick the row (in the next PR). |
 
+Models: the session runs on whatever model it was started with and never
+changes it. Step 4 (the review) runs in a subagent on `fable`, given the
+diff, the row, the spec sections and `GUIDELINES.md`, and returns findings
+the session applies; PR 6's implementation (step 2) also runs in a subagent
+on `fable`, in the row's worktree, with the session running the gates. If
+that model is not available, do the step in the session and say so in the
+PR body.
+
 Context rules: state between PRs lives only in `main`, this file and the
 PRs. Each row says everything it needs; nothing refers to the review.
 
