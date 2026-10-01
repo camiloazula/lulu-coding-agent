@@ -129,7 +129,7 @@ pub fn capture_tool_basis(workspace_dirs: &[PathBuf], tool: &str, args: &Value) 
         ) => dependency_basis(workspace_dirs, args, false),
         Some(ToolIdentity::WebSearch | ToolIdentity::WebFetch) => FreshnessBasis::External,
         Some(ToolIdentity::Write | ToolIdentity::Edit) => FreshnessBasis::Historical,
-        Some(ToolIdentity::Bash) | None => FreshnessBasis::Unknown,
+        Some(ToolIdentity::Bash | ToolIdentity::UseSkill) | None => FreshnessBasis::Unknown,
     }
 }
 

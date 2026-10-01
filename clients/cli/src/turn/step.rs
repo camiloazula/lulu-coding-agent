@@ -4,6 +4,9 @@
 //! the renderer in `render/tool.rs` lays them out; the scrollback joiner
 //! folds runs of reads or searches by [`Verb`].
 
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
 use agent::capabilities_core::ToolIdentity;
 use agent::model::tool_display::WORKSPACE;
 use agent::{LabelTarget, ToolLabel};
@@ -30,27 +33,11 @@ pub(crate) enum Verb {
     Edit,
     Create,
     Run,
-    Fetch,
-    Browse,
 }
 
 impl Verb {
-    /// The word a row says when no tool label is at hand: a diff's step row
-    /// (§9.7: `Edit` for a changed file, `Create` for a new one, as `edit`
-    /// and `write` declare them) and the user's own `!cmd` (`Run`).
-    pub(crate) const fn word(self) -> &'static str {
-        match self {
-            Self::Read => "Read",
-            Self::Search => "Search",
-            Self::Edit => "Edit",
-            Self::Create => "Create",
-            Self::Run => "Run",
-            Self::Fetch => "Fetch",
-            Self::Browse => "Browse",
-        }
-    }
-
-    /// The kind of the tool `name`, if it is one of these.
+    /// The kind of the tool `name`, if it is one of these: only a canonical
+    /// tool (`ToolIdentity`) or the user's own `!cmd` ([`LOCAL_RUN`]) has one.
     pub(crate) fn of(name: &str) -> Option<Self> {
         match ToolIdentity::parse(name) {
             Some(ToolIdentity::Read) => Some(Self::Read),
@@ -60,10 +47,13 @@ impl Verb {
             Some(ToolIdentity::Edit) => Some(Self::Edit),
             Some(ToolIdentity::Write) => Some(Self::Create),
             Some(ToolIdentity::Bash) => Some(Self::Run),
-            Some(ToolIdentity::WebFetch) => Some(Self::Fetch),
-            Some(ToolIdentity::RepoMap | ToolIdentity::DetectLanguages) => None,
+            Some(
+                ToolIdentity::WebFetch
+                | ToolIdentity::RepoMap
+                | ToolIdentity::DetectLanguages
+                | ToolIdentity::UseSkill,
+            ) => None,
             None if name == LOCAL_RUN => Some(Self::Run),
-            None if name.starts_with("browser_") => Some(Self::Browse),
             None => None,
         }
     }
@@ -90,28 +80,41 @@ pub(crate) fn target(label: &ToolLabel, width: usize, tier: WidthTier) -> String
     }
 }
 
+/// The root every step row and the question card shorten paths against: the
+/// workspace the TUI scans (`app.composer.fp_root`), installed once at start
+/// by [`set_workspace_root`]; else the working directory, read once.
+static WORKSPACE_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Install the workspace root, once, before the first frame. A later call
+/// changes nothing.
+pub(crate) fn set_workspace_root(root: &Path) {
+    let _ = WORKSPACE_ROOT.set(root.to_path_buf());
+}
+
+/// See [`WORKSPACE_ROOT`]: read once, never per render.
+pub(crate) fn workspace_root() -> &'static Path {
+    WORKSPACE_ROOT.get_or_init(|| std::env::current_dir().unwrap_or_default())
+}
+
 /// A step's path in `width` cells, relative to the workspace: whole on a
 /// full-width row, at most its folder and name on a narrower one (§7). The
 /// workspace itself reads `workspace`.
 pub(crate) fn step_path(path: &str, width: usize, tier: WidthTier) -> String {
-    let workspace = std::env::current_dir().ok();
-    if workspace
-        .as_deref()
-        .is_some_and(|root| std::path::Path::new(path) == root)
-    {
+    let root = workspace_root();
+    if Path::new(path) == root {
         return crate::ui_text::truncate_to_width(WORKSPACE, width);
     }
     if tier == WidthTier::Full {
-        format::path(path, workspace.as_deref(), width)
+        format::path(path, Some(root), width)
     } else {
-        format::short_path(path, workspace.as_deref(), width)
+        format::short_path(path, Some(root), width)
     }
 }
 
 /// The label of the user's own `!command` row: `Run` and the command.
 pub(crate) fn local_run_label(command: &str) -> ToolLabel {
     ToolLabel {
-        verb: Verb::Run.word().to_string(),
+        verb: ToolIdentity::Bash.display().verb.into_owned(),
         target: command
             .lines()
             .next()

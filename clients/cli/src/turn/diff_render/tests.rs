@@ -15,14 +15,18 @@ fn lines_to_strings(lines: &[Line<'static>]) -> Vec<String> {
     lines.iter().map(line_to_string).collect()
 }
 
-/// A settled step as the transcript draws it: its row, then its diff.
+/// A settled step as the transcript draws it: its row, then its diff. The
+/// call named the path its result reports, and is labelled as the agent
+/// labels it.
 fn step(name: &str, result_json: &str, width: usize) -> Vec<Line<'static>> {
+    let result: serde_json::Value = serde_json::from_str(result_json).unwrap_or_default();
+    let args = serde_json::json!({ "path": result.pointer("/data/path") });
     block_to_lines(
         &TurnBlock::ToolCall {
-            label: crate::registration::label_of(name, &serde_json::json!({})),
+            label: crate::registration::label_of(name, &args),
             call_id: String::new(),
             name: name.to_string(),
-            args: serde_json::json!({}),
+            args,
             status: ToolStatus::Done,
             result: Some(result_json.to_string()),
             elapsed_ms: Some(22),
@@ -146,8 +150,8 @@ fn returns_none_for_truncated_capture() {
     let text = lines_to_strings(&step("edit", result, 80));
     assert_eq!(
         text,
-        [step_row("  ✓ Edit    ", "22ms", 80)],
-        "no path in the args"
+        [step_row("  ✓ Edit    x", "22ms", 80)],
+        "the ordinary row, in its label's words"
     );
 }
 

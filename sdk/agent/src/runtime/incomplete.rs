@@ -5,6 +5,11 @@
 
 use serde::Serialize;
 
+/// The title of an incomplete turn, the words its notice starts with.
+const TITLE: &str = "Stopped before finishing";
+/// The title once recovery is spent (the second strike).
+const TITLE_AGAIN: &str = "Stopped again before finishing";
+
 /// Why a turn ended incomplete. Each cause had one retry inside the turn
 /// before the run gave up on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -48,7 +53,7 @@ impl IncompleteReason {
     #[must_use]
     pub fn notice(self, promised: &str) -> String {
         format!(
-            "Stopped before finishing: {}. Send a message to try again.",
+            "{TITLE}: {}. Send a message to try again.",
             self.detail(promised)
         )
     }
@@ -59,7 +64,7 @@ impl IncompleteReason {
     #[must_use]
     pub fn give_up_notice(self, promised: &str) -> String {
         format!(
-            "Stopped again before finishing: {}. Lulu will not resume this on its own: \
+            "{TITLE_AGAIN}: {}. Lulu will not resume this on its own: \
              /retry to run the question again from scratch, rephrase it, or switch to a \
              stronger model.",
             self.detail(promised)
@@ -101,6 +106,18 @@ pub struct TurnIncomplete {
 }
 
 impl TurnIncomplete {
+    /// The problem's title every frontend shows (design spec §9.10):
+    /// `Stopped before finishing`, or `Stopped again before finishing` once
+    /// recovery is spent. [`Self::notice`] starts with it.
+    #[must_use]
+    pub fn title(&self) -> &'static str {
+        if self.recovery_spent {
+            TITLE_AGAIN
+        } else {
+            TITLE
+        }
+    }
+
     /// What every frontend shows: [`IncompleteReason::notice`], or
     /// [`IncompleteReason::give_up_notice`] once recovery is spent.
     #[must_use]
@@ -151,6 +168,33 @@ const PROMISE_MAX_CHARS: usize = 160;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The title is the one home of the problem's words: every notice starts
+    /// with it, and the second strike has its own.
+    #[test]
+    fn every_notice_starts_with_its_title() {
+        for reason in IncompleteReason::ALL {
+            for recovery_spent in [false, true] {
+                let ending = TurnIncomplete {
+                    reason,
+                    promised: "Let me look:".to_string(),
+                    recovery_spent,
+                };
+                let notice = ending.notice();
+                assert!(
+                    notice.starts_with(&format!("{}: ", ending.title())),
+                    "{notice}"
+                );
+            }
+        }
+        let ending = |recovery_spent| TurnIncomplete {
+            reason: IncompleteReason::Stalled,
+            promised: String::new(),
+            recovery_spent,
+        };
+        assert_eq!(ending(false).title(), "Stopped before finishing");
+        assert_eq!(ending(true).title(), "Stopped again before finishing");
+    }
 
     #[test]
     fn every_reason_has_its_own_spelling() {

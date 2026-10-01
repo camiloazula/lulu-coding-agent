@@ -144,7 +144,9 @@ pub use model::{CallDecision, Decision, DeferredCall};
 // The conversation data a host holds and sends back on every run, and the
 // model selection a frontend names, so a frontend needs no `model` import.
 pub use model::{Message, ModelRef, Part, Role, Usage};
-pub use session::{Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer};
+pub use session::{
+    first_line, Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer,
+};
 pub use session_states::SessionStates;
 
 // Re-export the core capability types for ergonomic call sites in the

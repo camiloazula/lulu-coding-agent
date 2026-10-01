@@ -171,8 +171,9 @@ impl ApprovalPrompt {
         };
     }
 
-    /// The card's title: `Run a command?`, `Edit a file?`, else the step's
-    /// words as a question.
+    /// The card's title (design spec §9.11): `Run a command?`, `Edit a file?`,
+    /// `Create a file?`, `Use a skill?`, else the step's own words as a
+    /// question (`Fetch docs.rs/ratatui?`, `Describe shot.png?`).
     pub(crate) fn title(&self) -> String {
         let writes_over = matches!(
             self.preview,
@@ -181,23 +182,29 @@ impl ApprovalPrompt {
                 ..
             }
         );
+        if self.is_skill() {
+            return "Use a skill?".to_string();
+        }
         match Verb::of(&self.tool_name) {
             Some(Verb::Run) => "Run a command?".to_string(),
             Some(Verb::Edit) => "Edit a file?".to_string(),
             Some(Verb::Create) if writes_over => "Edit a file?".to_string(),
             Some(Verb::Create) => "Create a file?".to_string(),
-            Some(Verb::Fetch) => "Fetch a page?".to_string(),
-            Some(Verb::Browse) => "Use the browser?".to_string(),
-            _ if self.tool_name == SKILL_TOOL => "Use a skill?".to_string(),
             // Any other tool asks in its step's own words: `Describe
             // shot.png?`, `Search issues github: lulu?`.
             _ => format!("{}?", self.label.text()),
         }
     }
 
+    /// The skills capability's trust prompt, asked through the approval
+    /// channel as a `use_skill` call.
+    fn is_skill(&self) -> bool {
+        ToolIdentity::parse(&self.tool_name) == Some(ToolIdentity::UseSkill)
+    }
+
     /// Why Lulu asks, for the title row's right side: the mode that asks.
     pub(crate) fn reason(&self, mode: Mode) -> Option<String> {
-        if self.tool_name == SKILL_TOOL {
+        if self.is_skill() {
             return Some("project skills ask before they run".to_string());
         }
         let what = match Verb::of(&self.tool_name) {
@@ -259,9 +266,6 @@ fn rows_of(preview: &Preview) -> usize {
         Preview::Summary(_) => 1,
     }
 }
-
-/// The skills capability's trust prompt, asked through the approval channel.
-const SKILL_TOOL: &str = "use_skill";
 
 /// What the card previews of `tool_name(args)`.
 fn preview(tool_name: &str, args: &Value, workspace: &Path) -> Preview {

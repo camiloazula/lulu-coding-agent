@@ -54,8 +54,17 @@ fn a_title_and_a_reason_per_kind_of_call() {
             json!({"path": "x.rs", "content": "a"}),
             "Create a file?",
         ),
-        ("web_fetch", json!({"url": "https://a"}), "Fetch a page?"),
-        ("browser_click", json!({}), "Use the browser?"),
+        // A fetch and a browser call ask in their step's own words.
+        (
+            "web_fetch",
+            json!({"url": "https://docs.rs/ratatui"}),
+            "Fetch docs.rs/ratatui?",
+        ),
+        (
+            "browser_navigate",
+            json!({"url": "https://docs.rs/ratatui"}),
+            "Browse docs.rs/ratatui?",
+        ),
         ("use_skill", json!({"skill": "s"}), "Use a skill?"),
         (
             "mcp_call_tool",

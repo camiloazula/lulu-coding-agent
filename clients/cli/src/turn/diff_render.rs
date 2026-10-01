@@ -65,7 +65,6 @@ const MINUS: &str = "−";
 pub(crate) struct Diff {
     /// `Create` for a new file, `Edit` for a changed one.
     pub(crate) verb: Verb,
-    pub(crate) path: String,
     pub(crate) added: usize,
     pub(crate) removed: usize,
     pub(crate) rows: Vec<Line<'static>>,
@@ -275,7 +274,6 @@ fn edit_diff(path: &str, before: &str, after: &str, width: usize, extent: Extent
     }
     Diff {
         verb: Verb::Edit,
-        path: path.to_string(),
         added,
         removed,
         rows: lines,
@@ -357,7 +355,6 @@ fn new_file(path: &str, after: &str, width: usize, extent: Extent) -> Diff {
     }
     Diff {
         verb: Verb::Create,
-        path: path.to_string(),
         added: total,
         removed: 0,
         rows,

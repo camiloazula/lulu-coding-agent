@@ -13,9 +13,10 @@ fn each_tool_has_its_verb() {
         ("write", Some(Verb::Create)),
         ("bash", Some(Verb::Run)),
         (LOCAL_RUN, Some(Verb::Run)),
-        ("web_fetch", Some(Verb::Fetch)),
-        ("browser_navigate", Some(Verb::Browse)),
-        ("browser_click", Some(Verb::Browse)),
+        // Every other tool is its label and nothing more.
+        ("web_fetch", None),
+        ("use_skill", None),
+        ("browser_navigate", None),
         ("repo_map", None),
         ("mcp_list_tools", None),
     ] {
@@ -146,4 +147,79 @@ fn a_narrower_tier_shortens_a_steps_path_to_its_folder_and_name() {
         target_of("read", &args, 60, WidthTier::Minimal),
         "src/main.rs"
     );
+}
+
+/// The string literals in a line of code (no escapes needed: a tool name
+/// has none).
+fn string_literals(code: &str) -> Vec<&str> {
+    code.split('"').skip(1).step_by(2).collect()
+}
+
+/// Labels come from the SDK (design spec §9.6): no production code in this
+/// client keys a word on a tool's name. A canonical tool is parsed into its
+/// `ToolIdentity`; any other tool is its `ToolStart` label. So no tool name
+/// is written as a literal here, and nothing tests a `browser_` prefix.
+#[test]
+fn no_tool_name_is_a_literal_outside_tool_identity() {
+    use crate::glyph::tests::{production_lines, rust_files, source_root};
+    use std::path::Path;
+
+    let mut names: Vec<&str> = ToolIdentity::ALL.iter().map(|tool| tool.as_str()).collect();
+    names.push(LOCAL_RUN);
+    let flags = |literal: &str| names.contains(&literal) || literal.starts_with("browser_");
+    // The same words in another sense: the keymap's `edit` and `run` actions
+    // (`ctrl+e edit`, `enter run`) and the highlighter's `bash` fence
+    // language, never a tool.
+    let other_senses = [
+        ("keymap.rs", "edit"),
+        ("keymap.rs", "run"),
+        ("markdown/highlighter.rs", "bash"),
+    ];
+    let root = source_root();
+    let exempt = |path: &Path| {
+        // The screenshot module is test-only.
+        path.starts_with(root.join("tui/screenshots"))
+            || path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+    };
+    let mut files = Vec::new();
+    rust_files(&root, &mut files);
+    assert!(files.iter().any(|path| path.ends_with("app/question.rs")));
+    let mut offenders = Vec::new();
+    for path in files.iter().filter(|path| !exempt(path)) {
+        let source = std::fs::read_to_string(path).unwrap();
+        let file = path
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        for (at, code) in production_lines(&source) {
+            for literal in string_literals(code).into_iter().filter(|l| flags(l)) {
+                let defines_local_run = file == "turn/step.rs" && code.contains("LOCAL_RUN: &str");
+                if !defines_local_run && !other_senses.contains(&(file.as_str(), literal)) {
+                    offenders.push(format!("{file}:{at}: \"{literal}\" in {}", code.trim()));
+                }
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "parse the name into a ToolIdentity or use the ToolStart label:\n{}",
+        offenders.join("\n")
+    );
+}
+
+/// The scan catches the shapes the review found: a name compared, a prefix
+/// tested, a name kept in a constant.
+#[test]
+fn the_tool_name_scan_sees_each_shape() {
+    for (code, literal) in [
+        ("None if name == \"use_skill\" => {", "use_skill"),
+        ("None if name.starts_with(\"browser_\") => x,", "browser_"),
+        ("const SKILL_TOOL: &str = \"use_skill\";", "use_skill"),
+    ] {
+        assert_eq!(string_literals(code), [literal], "{code}");
+    }
 }

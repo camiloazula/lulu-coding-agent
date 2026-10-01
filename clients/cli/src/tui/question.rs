@@ -174,7 +174,7 @@ fn approval_lines(
             .unwrap_or_default(),
         width,
     )];
-    lines.extend(preview_lines(app, prompt, width).into_iter().take(preview));
+    lines.extend(preview_lines(prompt, width).into_iter().take(preview));
     let focused = prompt.focused();
     for choice in prompt.choices() {
         let letter = keymap
@@ -209,7 +209,7 @@ fn title(text: &str) -> Vec<Span<'static>> {
 
 /// What the call would do: the command and its folder, the diff of an edit,
 /// or one line summing it up.
-fn preview_lines(app: &App, prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
+fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
     let t = theme();
     let indented = |spans: Vec<Span<'static>>| {
         let mut line = vec![Span::raw(INDENT)];
@@ -261,7 +261,8 @@ fn preview_lines(app: &App, prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'
             let budget = width.saturating_sub(
                 display_width(INDENT) + 1 + line_width(&Line::from(counts.clone())),
             );
-            let shown = crate::format::path(path, Some(&app.composer.fp_root), budget);
+            let shown =
+                crate::format::path(path, Some(crate::turn::step::workspace_root()), budget);
             let mut rows = vec![spread(
                 vec![
                     Span::raw(INDENT),

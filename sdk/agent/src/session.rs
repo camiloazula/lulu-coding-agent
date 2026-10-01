@@ -28,7 +28,7 @@ pub(crate) mod support;
 mod turn;
 mod turn_flow;
 
-pub use events::{AgentErrorSource, AgentEvent};
+pub use events::{first_line, AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
 
 use support::{build_main_agent_options, CompactOutcome, TurnFlow};

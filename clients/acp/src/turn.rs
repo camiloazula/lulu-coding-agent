@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use agent::IncompleteReason;
+use agent::{first_line, IncompleteReason};
 
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, text_chunk,
@@ -633,15 +633,6 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
             | AgentEvent::TurnIdle
             | AgentEvent::Error { .. }
     )
-}
-
-/// The first non-blank line of a capability's feedback, which may run to
-/// several lines.
-fn first_line(text: &str) -> &str {
-    text.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("")
 }
 
 pub(super) fn is_terminal_event(event: &AgentEvent) -> bool {
