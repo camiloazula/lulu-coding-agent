@@ -131,7 +131,7 @@ pub use conversation::{
 pub use effort::{effort_key, effort_setting, EFFORT_SETTING};
 pub use model::{LabelTarget, Model, Provider, Tool, ToolDef, ToolDisplay, ToolLabel, ToolTarget};
 pub use runtime::{
-    AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
+    first_line, AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
     RunnerBuildError, TurnIncomplete,
 };
 pub use status_report::{StatusReport, StatusRow};

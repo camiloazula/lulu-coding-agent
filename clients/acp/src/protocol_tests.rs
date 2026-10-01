@@ -789,6 +789,17 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
             recovery_spent,
             "{text}: only the second strike gives up: {messages:?}"
         );
+        // The title is the SDK's, the one every frontend shows.
+        let title = agent::TurnIncomplete {
+            reason,
+            promised: String::new(),
+            recovery_spent,
+        }
+        .title();
+        assert!(
+            messages[0].starts_with(&format!("⚠ {title}: ")),
+            "{text}: {messages:?}"
+        );
         let thoughts: Vec<String> = client
             .updates
             .iter()

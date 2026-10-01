@@ -849,7 +849,7 @@ async fn run_one_shot_to(
                     sanitize::sanitize_text(&format!(
                         "{}{capability} rejected this draft: {}",
                         glyph::Glyph::Retried.marker(),
-                        ui_text::first_line(&reason)
+                        agent::first_line(&reason)
                     ))
                 );
             }
@@ -1533,6 +1533,14 @@ mod cli_tests {
             error.to_string(),
             agent::IncompleteReason::MaxTokens.give_up_notice("")
         );
+        // Its words start with the SDK's title, the one every frontend shows.
+        let title = agent::TurnIncomplete {
+            reason: agent::IncompleteReason::MaxTokens,
+            promised: String::new(),
+            recovery_spent: true,
+        }
+        .title();
+        assert!(error.to_string().starts_with(&format!("{title}: ")));
     }
 
     /// A setting change mid-turn is not answer text: stdout carries only the

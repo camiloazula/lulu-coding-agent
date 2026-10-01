@@ -159,10 +159,6 @@ const RUNNER_SUBCOMMANDS: &[&str] = &[
     "x",
 ];
 
-/// Skills' trust prompt, asked through the approval channel: its rule is the
-/// skill, since allowing it trusts that skill only.
-const SKILL_TRUST: &str = "use_skill";
-
 /// A call the user allowed for the rest of a session: a tool, and for `bash`
 /// the program it runs (`cargo test`). Kept in memory for its session only,
 /// never saved.
@@ -185,19 +181,23 @@ impl SessionRule {
     /// the same.
     #[must_use]
     pub fn for_call(tool_name: &str, args: &Value) -> Option<Self> {
-        let program = if tool_name == SKILL_TRUST {
-            let skill = args.get("skill")?.as_str()?;
-            if skill.is_empty() {
-                return None;
+        let program = match ToolIdentity::parse(tool_name) {
+            // Skills' trust prompt, asked through the approval channel: its
+            // rule is the skill, since allowing it trusts that skill only.
+            Some(ToolIdentity::UseSkill) => {
+                let skill = args.get("skill")?.as_str()?;
+                if skill.is_empty() {
+                    return None;
+                }
+                skill.to_string()
             }
-            skill.to_string()
-        } else if ToolIdentity::parse(tool_name) == Some(ToolIdentity::Bash) {
-            program(args.get("command")?.as_str()?)?
-        } else {
-            return Some(Self {
-                tool: tool_name.to_string(),
-                program: None,
-            });
+            Some(ToolIdentity::Bash) => program(args.get("command")?.as_str()?)?,
+            _ => {
+                return Some(Self {
+                    tool: tool_name.to_string(),
+                    program: None,
+                })
+            }
         };
         Some(Self {
             tool: tool_name.to_string(),

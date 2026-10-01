@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::PoisonError;
 
-use capabilities_core::CapabilityContext;
+use capabilities_core::{CapabilityContext, ToolIdentity};
 use config::Profile;
 use model::{ApprovalDecision, Decision};
 
@@ -195,7 +195,10 @@ impl SkillsCapability {
             None => {}
         }
 
+        // `name` labels the call as `use_skill` declares it (`Use review
+        // skill`); `skill` is what an allow for the session covers.
         let args = serde_json::json!({
+            "name": skill.name,
             "skill": skill.name,
             "root": skill.root.as_str(),
             "directory": skill.dir.display().to_string(),
@@ -203,7 +206,7 @@ impl SkillsCapability {
         });
         match ctx
             .approval
-            .approve("use_skill", &args, &ctx.tool_call_id)
+            .approve(ToolIdentity::UseSkill.as_str(), &args, &ctx.tool_call_id)
             .await
         {
             // `Allow once` trusts this call only; `Allow <skill> for this

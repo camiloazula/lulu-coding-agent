@@ -179,7 +179,7 @@ pub(crate) fn rejected_draft_row(
     let label = truncate_with_ellipsis(
         &format!(
             "Draft rejected by {capability}: {}",
-            crate::ui_text::first_line(reason)
+            agent::first_line(reason)
         ),
         budget,
     );

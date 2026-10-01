@@ -31,15 +31,6 @@ pub(crate) fn truncate_to_width(text: &str, max_width: usize) -> String {
     out
 }
 
-/// The first non-blank line of `text`, trimmed: the one-line summary of a
-/// message that may run to several lines.
-pub(crate) fn first_line(text: &str) -> &str {
-    text.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("")
-}
-
 /// Keep the tail of text within a terminal-cell budget, marking a clipped
 /// prefix with `…`. This is used by single-line editors so the characters next
 /// to the caret remain visible while a long value is being entered.

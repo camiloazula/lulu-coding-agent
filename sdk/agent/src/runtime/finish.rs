@@ -6,7 +6,7 @@ use capabilities_core::history;
 use model::{Message, StopReason, ToolChoice, Usage};
 
 use super::capability_set::FinishVeto;
-use super::incomplete::{promised_action, IncompleteReason, TurnIncomplete};
+use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::run_state::{RetryBudgets, RunState};
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
@@ -565,14 +565,4 @@ fn warn_finish_budget_spent(run_id: &str, step: u32, path: &'static str) {
         path,
         "before_finish retry budget spent; accepting the final answer unchecked"
     );
-}
-
-/// The first non-blank line of a capability's feedback, trimmed: the one-line
-/// reason the log and the journal show. Feedback can run to many lines.
-fn first_line(feedback: &str) -> &str {
-    feedback
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("")
 }

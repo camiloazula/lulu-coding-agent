@@ -33,11 +33,6 @@ struct Keys {
 /// and the keys: `enter resume` unless the turn had already resumed one
 /// (the second strike: nothing resumes it on its own any more).
 pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Line<'static>> {
-    let title = if ending.recovery_spent {
-        "Stopped again before finishing"
-    } else {
-        "Stopped before finishing"
-    };
     let keys = Keys {
         redo: (!ending.recovery_spent).then_some(Redo::Resume),
         commands: &[("/retry", "start over"), ("/model", "try another model")],
@@ -45,7 +40,7 @@ pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Li
     problem(
         Glyph::Incomplete,
         theme().warn,
-        title,
+        ending.title(),
         &sentence(&ending.detail()),
         &keys,
         width,
@@ -81,7 +76,7 @@ pub(super) fn render_failed(
 /// A command that failed: `✗` and its first line as the title, any other
 /// lines as the cause. No keys: the command is still in the input history.
 pub(super) fn render_error(text: &str, width: usize) -> Vec<Line<'static>> {
-    let title = crate::ui_text::first_line(text);
+    let title = agent::first_line(text);
     let cause: Vec<&str> = text.lines().skip(1).collect();
     let keys = Keys {
         redo: None,

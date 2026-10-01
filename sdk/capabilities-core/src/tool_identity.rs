@@ -21,6 +21,8 @@ pub enum ToolIdentity {
     DetectLanguages,
     WebSearch,
     WebFetch,
+    /// The skills capability's `use_skill`: loads a skill's guide.
+    UseSkill,
 }
 
 impl ToolIdentity {
@@ -35,6 +37,7 @@ impl ToolIdentity {
         Self::DetectLanguages,
         Self::WebSearch,
         Self::WebFetch,
+        Self::UseSkill,
     ];
 
     pub const IO_CODE_ALL: &'static [Self] = &[
@@ -72,6 +75,7 @@ impl ToolIdentity {
             Self::DetectLanguages => "detect_languages",
             Self::WebSearch => "web_search",
             Self::WebFetch => "web_fetch",
+            Self::UseSkill => "use_skill",
         }
     }
 
@@ -88,6 +92,7 @@ impl ToolIdentity {
             "detect_languages" => Some(Self::DetectLanguages),
             "web_search" => Some(Self::WebSearch),
             "web_fetch" => Some(Self::WebFetch),
+            "use_skill" => Some(Self::UseSkill),
             _ => None,
         }
     }
@@ -108,6 +113,7 @@ impl ToolIdentity {
             Self::DetectLanguages => ("Detect", ToolTarget::Text("languages")),
             Self::WebSearch => ("Search", ToolTarget::Text("web: {query}")),
             Self::WebFetch => ("Fetch", ToolTarget::Text("{url}")),
+            Self::UseSkill => ("Use", ToolTarget::Text("{name} skill")),
         };
         ToolDisplay {
             verb: Cow::Borrowed(verb),
@@ -286,6 +292,7 @@ mod tests {
                 json!({ "url": "https://example.com/a" }),
                 "Fetch example.com/a",
             ),
+            ("use_skill", json!({ "name": "review" }), "Use review skill"),
         ] {
             assert_eq!(tool_label(name, &args).text(), shown, "{name}");
         }

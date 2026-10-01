@@ -60,12 +60,12 @@ const SIGN_CELLS: usize = 4;
 /// The removed sign: a minus, as wide as `+`.
 const MINUS: &str = "−";
 
-/// A step's diff: what the step row says, and the rows under it.
+/// A step's diff: its counts for the step row's meta (§9.7) and the rows
+/// under it.
 #[derive(Clone, Debug)]
 pub(crate) struct Diff {
     /// `Create` for a new file, `Edit` for a changed one.
     pub(crate) verb: Verb,
-    pub(crate) path: String,
     pub(crate) added: usize,
     pub(crate) removed: usize,
     pub(crate) rows: Vec<Line<'static>>,
@@ -275,7 +275,6 @@ fn edit_diff(path: &str, before: &str, after: &str, width: usize, extent: Extent
     }
     Diff {
         verb: Verb::Edit,
-        path: path.to_string(),
         added,
         removed,
         rows: lines,
@@ -357,7 +356,6 @@ fn new_file(path: &str, after: &str, width: usize, extent: Extent) -> Diff {
     }
     Diff {
         verb: Verb::Create,
-        path: path.to_string(),
         added: total,
         removed: 0,
         rows,

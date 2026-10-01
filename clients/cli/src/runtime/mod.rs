@@ -62,6 +62,9 @@ pub(crate) async fn run(
         config.workspace_dirs,
         config.capabilities,
     );
+    // Every step row and the question card shorten paths against the one
+    // workspace root the TUI scans.
+    crate::turn::step::set_workspace_root(&app.composer.fp_root);
     // Push the welcome block into ratatui-managed scrollback above the
     // viewport. Doing this AFTER setup (via insert_before) instead of
     // writing to stdout before TUI init means the block participates in

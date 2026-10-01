@@ -345,8 +345,10 @@ run's `exit 101`); running, `running 4s`. Short of room the meta goes.
 
 ### 9.7 Edit and diff
 
-The step row (`Edit`, or `Create` for a new file) with `+N −M` in ok and
-err, then the diff (`turn/diff_render.rs`), a block of its own:
+The step row in the call's own words (§9.6: `Edit`, or `Create` for a new
+file; a `write` that replaced a file reads `Edit`, as its card asked) with
+`+N −M` in ok and err, then the diff (`turn/diff_render.rs`), a block of its
+own:
 
 - A row is the number (hint, right-aligned), a sign cell (`+`/`−` bold in
   `sign_add`/`sign_del`, blank for context), the code in syntax colours

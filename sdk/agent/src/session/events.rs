@@ -31,7 +31,7 @@ pub enum AgentEvent {
     /// pass. That text was a draft: a frontend should set it apart from the
     /// final answer. Every `TextDelta` of the draft arrives before this event.
     /// `reason` is the feedback the model receives and may run to several
-    /// lines; show its first line.
+    /// lines; show its [`crate::first_line`].
     DraftRejected {
         capability: String,
         reason: String,

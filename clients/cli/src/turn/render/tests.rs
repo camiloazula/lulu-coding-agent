@@ -828,3 +828,33 @@ fn the_detail_view_shows_a_rejected_draft_under_its_row() {
     );
     assert_eq!(body[0].spans[1].style.fg, Some(theme().muted));
 }
+
+/// A diff's step row is its `ToolStart` label's words (design spec §9.7),
+/// never a word the client picks: change the label and the row follows. A
+/// `write` that replaced a file reads `Edit`, as the card asked.
+#[test]
+fn a_diff_step_row_reads_its_label() {
+    let result = r#"{"code":"ok","data":{"path":"src/lib.rs","before":"a\n","after":"b\n"}}"#;
+    let row = |name: &str, label: &agent::ToolLabel| {
+        let rows = render_tool_call_block(name, label, &ToolStatus::Done, Some(result), None, 80);
+        rows[0]
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>()
+    };
+    let args = serde_json::json!({ "path": "src/lib.rs" });
+    let edit = row("edit", &crate::registration::label_of("edit", &args));
+    assert!(edit.starts_with("  ✓ Edit    src/lib.rs"), "{edit}");
+
+    let declared = agent::ToolLabel {
+        verb: "Patch".to_string(),
+        target: agent::LabelTarget::Text("the parser".to_string()),
+    };
+    let patched = row("edit", &declared);
+    assert!(patched.starts_with("  ✓ Patch   the parser"), "{patched}");
+    assert!(!patched.contains("lib.rs"), "{patched}");
+
+    let replaced = row("write", &crate::registration::label_of("write", &args));
+    assert!(replaced.starts_with("  ✓ Edit    src/lib.rs"), "{replaced}");
+}

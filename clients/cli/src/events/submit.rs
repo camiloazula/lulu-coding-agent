@@ -77,7 +77,7 @@ async fn run_local_shell(
     };
     // Receiver gone only if the loop is shutting down — nothing to do.
     let _ = local_tx.send(local_tool_block(
-        "run",
+        crate::turn::step::LOCAL_RUN,
         json!({ "value": cmd }),
         status,
         summary,

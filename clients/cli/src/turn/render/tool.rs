@@ -24,25 +24,20 @@ const VERB_CELLS: usize = 8;
 /// A target narrower than this gives up the meta instead.
 const MIN_TARGET: usize = 12;
 
-/// Short, human-readable summary of a tool call's arguments for the
-/// interactive approval prompt (`Allow bash("rm -rf …")?`). This is the CLI's
-/// own presentation of a call — the agent forwards raw `args` and knows no
-/// capability's argument schema, so the schema knowledge (which key names carry
-/// the human-meaningful value) lives here, in the frontend. Quotes values so
-/// the prompt reads as a distinct thing being authorized, and special-cases
-/// `use_skill` so the user sees the skill being trusted rather than its hash.
+/// The one summary line of the question card's preview (design spec §9.11)
+/// for a call that is neither a command nor a file change it can preview
+/// (those preview as `$ command` and a diff). The agent forwards raw `args` and knows no
+/// capability's argument schema, so which key carries the meaningful value
+/// is the frontend's knowledge. Values are quoted so the line reads as the
+/// thing being allowed; a skill's trust prompt names the skill rather than
+/// its hash.
 pub(crate) fn approval_summary(name: &str, args: &Value) -> String {
     match ToolIdentity::parse(name) {
-        Some(ToolIdentity::Bash) => {
-            let cmd = args.get("command").and_then(Value::as_str).unwrap_or("");
-            let one_line: String = cmd.lines().next().unwrap_or("").chars().take(120).collect();
-            format!("\"{one_line}\"")
-        }
         Some(identity) if identity.uses_path_arg() => {
             let path = args.get("path").and_then(Value::as_str).unwrap_or("");
             format!("\"{path}\"")
         }
-        None if name == "use_skill" => {
+        Some(ToolIdentity::UseSkill) => {
             // Name the skill being trusted, not its hash — the generic
             // object summary below would render the alphabetically-first key
             // (`content_hash`), leaving the user approving blind.
@@ -94,7 +89,7 @@ pub(super) fn render_tool_call_block(
     if let Some(diff) =
         result.and_then(|result| crate::turn::diff_render::diff(name, status, result, width))
     {
-        return render_diff_step(diff, elapsed_ms, width);
+        return render_diff_step(name, label, diff, elapsed_ms, width);
     }
     let glyph = match status {
         ToolStatus::Done => Glyph::Done.span(),
@@ -182,9 +177,14 @@ pub(super) fn render_folded_steps(steps: &[TurnBlock], width: usize) -> Vec<Line
     )]
 }
 
-/// An edit or write drawn as its diff (§9.7): the step row with the `+N −M`
-/// counts in `ok` and `err` before the time, then the diff's rows.
+/// An edit or write drawn as its diff (§9.7): the step row in the tool's own
+/// words (its `ToolStart` label) with the `+N −M` counts in `ok` and `err`
+/// before the time, then the diff's rows. A `write` that replaced a file
+/// reads `Edit`, as `edit` declares it, so the row says what the card asked
+/// (`Edit a file?`).
 fn render_diff_step(
+    name: &str,
+    label: &ToolLabel,
     diff: crate::turn::diff_render::Diff,
     elapsed_ms: Option<u64>,
     width: usize,
@@ -197,12 +197,19 @@ fn render_diff_step(
             format::duration(ms)
         )));
     }
+    let replaced =
+        step::Verb::of(name) == Some(step::Verb::Create) && diff.verb == step::Verb::Edit;
+    let verb = if replaced {
+        ToolIdentity::Edit.display().verb.into_owned()
+    } else {
+        label.verb.clone()
+    };
     let mut out = vec![step_line(
         Glyph::Done.span(),
-        diff.verb.word(),
+        &verb,
         |budget| {
             vec![Span::styled(
-                step::step_path(&diff.path, budget, WidthTier::of(width)),
+                step::target(label, budget, WidthTier::of(width)),
                 Style::default().fg(theme().muted),
             )]
         },

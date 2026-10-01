@@ -913,6 +913,8 @@ mod tests {
             .starts_with("Stopped again before finishing"));
         let rows = rendered(block);
         assert_eq!(rows[0], "  ▲ Stopped again before finishing");
+        // The title is the SDK's, the one every frontend shows.
+        assert_eq!(rows[0], format!("  ▲ {}", ending.title()));
         assert_eq!(
             rows.last().unwrap(),
             "    /retry start over  ·  /model try another model"
