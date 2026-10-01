@@ -37,7 +37,9 @@
 //!   * [`paint`] — cell-level diff renderer (hot path)
 //!   * [`scroll`] — `insert_before` + scroll-region escapes
 //!   * [`style`] — modifier-diff helper shared by `paint` + `scroll`
+//!   * [`cursor`] — the cursor's shape and colour, set and restored
 
+mod cursor;
 mod frame;
 mod paint;
 mod prompt_marks;
@@ -47,7 +49,7 @@ mod style;
 use std::io::{self, Write};
 
 use crossterm::{
-    cursor::{MoveTo, SetCursorStyle},
+    cursor::MoveTo,
     queue,
     terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -90,6 +92,9 @@ where
     /// The inline viewport's area while the alternate screen is shown (the
     /// detail view, §9.15): where the live area goes back to.
     inline_area: Option<Rect>,
+    /// What sets lulu's cursor ([`cursor::set_sequence`]); empty until
+    /// [`Self::set_cursor_style`]. Sent again on every switch of screen.
+    cursor_style: String,
 }
 
 /// Whether some terminal shows the alternate screen: the panic hook and the
@@ -110,7 +115,7 @@ where
         // The shell gets its main screen back, whatever was open.
         let _ = self.leave_alternate_screen();
         // Reset the cursor style so the shell prompt isn't left with our
-        // overridden block/bar shape.
+        // blinking accent block.
         let _ = self.reset_cursor_style();
         if self.hidden_cursor {
             let _ = self.show_cursor();
@@ -144,6 +149,7 @@ where
             last_known_screen_size: screen_size,
             last_known_cursor_pos: cursor_pos,
             inline_area: None,
+            cursor_style: String::new(),
         })
     }
 
@@ -157,6 +163,7 @@ where
         let full = Rect::new(0, 0, screen.width, screen.height);
         if self.inline_area.is_none() {
             queue!(self.backend, EnterAlternateScreen)?;
+            self.backend.write_all(self.cursor_style.as_bytes())?;
             ALTERNATE_SCREEN.store(true, std::sync::atomic::Ordering::Relaxed);
             self.inline_area = Some(self.viewport_area);
         } else if self.viewport_area == full {
@@ -183,6 +190,7 @@ where
             return Ok(());
         };
         queue!(self.backend, LeaveAlternateScreen)?;
+        self.backend.write_all(self.cursor_style.as_bytes())?;
         <B as Write>::flush(&mut self.backend)?;
         ALTERNATE_SCREEN.store(false, std::sync::atomic::Ordering::Relaxed);
         let screen = self.backend.size()?;
@@ -462,8 +470,20 @@ where
         Ok(())
     }
 
+    /// Draw with lulu's cursor ([`cursor::set_sequence`]): sent now, and
+    /// again on every switch of screen, as some terminals keep a cursor
+    /// per screen.
+    pub(crate) fn set_cursor_style(&mut self, sequence: String) -> io::Result<()> {
+        self.cursor_style = sequence;
+        self.backend.write_all(self.cursor_style.as_bytes())?;
+        <B as Write>::flush(&mut self.backend)
+    }
+
+    /// The user's cursor shape and colour back ([`cursor::restore_sequence`]).
     pub(crate) fn reset_cursor_style(&mut self) -> io::Result<()> {
-        queue!(self.backend, SetCursorStyle::DefaultUserShape)
+        self.backend
+            .write_all(cursor::restore_sequence().as_bytes())?;
+        <B as Write>::flush(&mut self.backend)
     }
 
     pub(crate) fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {

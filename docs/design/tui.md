@@ -89,6 +89,12 @@ border asks for attention and is not focus.
 - **Modifiers**: bold for verbs, titles, the focused choice or label and
   keys; italic for comments and `locked`; underline for the active tab and
   a field being edited. Never `DIM`, blink or reverse video.
+- **Cursor**: the one thing that blinks. Lulu draws with the terminal's
+  own cursor, set at start-up to a blinking block in `accent` (DECSCUSR 1,
+  and OSC 12 with the accent's 24-bit value at either depth; under
+  `NO_COLOR` the shape only), sent again on entering and leaving the
+  detail view, and given back (DECSCUSR 0, OSC 112) on every way out:
+  quit, a signal, a panic. Only on a terminal; a pipe keeps its own.
 
 ## 5. Glyphs
 
@@ -240,7 +246,8 @@ One formatter each (`format.rs`):
 Rounded box, full width with one column of padding: border `hint` when it
 has the keyboard, `line` under a sheet, a question, or the `/` palette and
 the `@` file picker (they take the moves; typing still lands here, so the
-caret and the text's colours stay). `❯ ` in accent, continuation rows
+caret and the text's colours stay). The caret is the terminal cursor, a
+blinking `accent` block (§4 Cursor). `❯ ` in accent, continuation rows
 indented 2; placeholder `Ask Lulu anything` in hint. A known `/command` at
 the start is accent bold; an `@path` (an `@` starting a word) accent. While
 a turn runs, `enter` queues. A question disables it: placeholder `Answer
