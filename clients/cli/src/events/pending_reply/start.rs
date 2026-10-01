@@ -1,5 +1,7 @@
 //! Start reply-bearing agent operations without blocking the event loop.
 
+use std::sync::Arc;
+
 use agent::AgentOp;
 use tokio::sync::mpsc;
 
@@ -231,6 +233,28 @@ pub(crate) async fn start_context_report(
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::ContextReport { result },
+        ));
+    });
+}
+
+/// Ask a side question (§9.17). The card opens at once; a side agent
+/// (`crate::aside`) answers on its own task, and the answer comes back as a
+/// [`PendingReplyPayload::Aside`] carrying the card's id. It takes no pending
+/// slot and sends the session's agent nothing: it changes nothing, so it
+/// waits for no other operation and none waits for it.
+pub(crate) fn start_aside(app: &mut App, pending_tx: &PendingReplySender, question: &str) {
+    let id = app.open_aside(question);
+    let cfg = Arc::clone(&app.settings.config);
+    let model = app.settings.model.clone();
+    let memory = Arc::clone(&app.settings.capabilities.memory);
+    let session_id = app.conversation_id();
+    let question = question.to_string();
+    let pending_tx = pending_tx.clone();
+    tokio::spawn(async move {
+        let result = crate::aside::ask(cfg, model, memory, session_id, question).await;
+        let _ = pending_tx.send(PendingReplyEvent::new(
+            id,
+            PendingReplyPayload::Aside { result },
         ));
     });
 }

@@ -9,16 +9,18 @@ fn text(line: &Line<'_>) -> String {
         .collect()
 }
 
-/// Every input state: each combination of the five facts, with each redo.
+/// Every input state: each combination of the seven facts, with each redo.
 fn input_states() -> Vec<InputState> {
     let mut states = Vec::new();
-    for bits in 0..32_u8 {
+    for bits in 0..128_u8 {
         for redo in [None, Some(Redo::Resume), Some(Redo::TryAgain)] {
             states.push(InputState {
                 running: bits & 1 != 0,
                 empty: bits & 2 != 0,
                 commands_open: bits & 4 != 0,
                 history: bits & 8 != 0,
+                aside: bits & 32 != 0,
+                answered: bits & 64 != 0,
                 redo,
                 step: bits & 16 != 0,
             });
@@ -221,6 +223,8 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
             empty: false,
             commands_open,
             history: false,
+            aside: false,
+            answered: false,
             redo: None,
             step: false,
         })
@@ -443,6 +447,8 @@ fn the_rows_read_as_the_spec_writes_them() {
         empty: false,
         commands_open: false,
         history: true,
+        aside: false,
+        answered: false,
         redo: None,
         step: false,
     });

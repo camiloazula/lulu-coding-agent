@@ -5,7 +5,6 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use super::*;
 use crate::format::Unset;
-use crate::keymap::Redo;
 use crate::panels::sheet::{Row, RowKind};
 
 /// Every `key action` pair the sheet lists, by group.
@@ -102,29 +101,13 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
 
     // Each context's app keys, by the group that lists them.
     let mut app_keys: Vec<(&str, Vec<Binding>)> = Vec::new();
-    for running in [false, true] {
-        for empty in [false, true] {
-            for commands_open in [false, true] {
-                for history in [false, true] {
-                    for redo in [None, Some(Redo::Resume), Some(Redo::TryAgain)] {
-                        for step in [false, true] {
-                            let keymap = Keymap::input(InputState {
-                                running,
-                                empty,
-                                commands_open,
-                                history,
-                                redo,
-                                step,
-                            });
-                            for binding in keymap.bindings() {
-                                expect("Input", *binding);
-                            }
-                            app_keys.push(("Input", keymap.app_keys().to_vec()));
-                        }
-                    }
-                }
-            }
+    // Every state of the input, as the sheet itself walks them.
+    for state in InputState::every() {
+        let keymap = Keymap::input(state);
+        for binding in keymap.bindings() {
+            expect("Input", *binding);
         }
+        app_keys.push(("Input", keymap.app_keys().to_vec()));
     }
     let picker = Keymap::file_picker();
     for binding in picker.bindings() {

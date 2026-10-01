@@ -8,8 +8,8 @@ mod start;
 
 pub(crate) use complete::handle_pending_reply;
 pub(crate) use start::{
-    start_compact, start_config_reload, start_context_report, start_mcp_reload, start_model_change,
-    start_session_load,
+    start_aside, start_compact, start_config_reload, start_context_report, start_mcp_reload,
+    start_model_change, start_session_load,
 };
 
 pub(crate) type PendingReplySender = mpsc::UnboundedSender<PendingReplyEvent>;
@@ -48,6 +48,11 @@ pub(super) enum PendingReplyPayload {
     ContextReport {
         result: ReplyResult<ContextBreakdown>,
     },
+    /// The answer to an aside (§9.17). It takes no pending slot, so the event
+    /// carries the aside's id where the others carry a generation.
+    Aside {
+        result: Result<String, String>,
+    },
 }
 
 type ReplyResult<T> = Result<T, &'static str>;
@@ -76,8 +81,9 @@ impl PendingReplyEvent {
         self.generation
     }
 
-    fn kind(&self) -> PendingAgentReplyKind {
-        match &self.payload {
+    /// The operation this answers, or `None` for an aside, which is not one.
+    fn kind(&self) -> Option<PendingAgentReplyKind> {
+        Some(match &self.payload {
             PendingReplyPayload::ModelChange { .. } => PendingAgentReplyKind::ModelChange,
             PendingReplyPayload::ConfigReload { .. } => PendingAgentReplyKind::ConfigReload,
             PendingReplyPayload::McpDiscovery { .. } | PendingReplyPayload::McpApplied { .. } => {
@@ -86,7 +92,8 @@ impl PendingReplyEvent {
             PendingReplyPayload::SessionLoad { .. } => PendingAgentReplyKind::SessionLoad,
             PendingReplyPayload::Compact { .. } => PendingAgentReplyKind::Compact,
             PendingReplyPayload::ContextReport { .. } => PendingAgentReplyKind::ContextReport,
-        }
+            PendingReplyPayload::Aside { .. } => return None,
+        })
     }
 }
 
@@ -111,6 +118,78 @@ mod tests {
         let (op_tx, _op_rx) = mpsc::channel(8);
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         handle_pending_reply(app, event, &op_tx, &pending_tx).await;
+    }
+
+    /// An aside's answer lands on its card by id, with no pending slot
+    /// involved: one held by a model change neither blocks it nor is
+    /// touched by it, and the stale-reply check never sees it.
+    #[tokio::test]
+    async fn an_aside_answer_settles_its_card_beside_a_pending_operation() {
+        use crate::app::aside::AsideStatus;
+
+        let mut app = test_app();
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
+            .unwrap();
+        let id = app.open_aside("why?");
+        // Both counters are at 1: the number alone cannot tell the two
+        // apart, so the payload has to.
+        assert_eq!(id, generation);
+
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                id,
+                PendingReplyPayload::Aside {
+                    result: Ok("Because.".to_string()),
+                },
+            ),
+        )
+        .await;
+
+        assert_eq!(
+            app.aside.as_ref().map(|aside| aside.status.clone()),
+            Some(AsideStatus::Answered("Because.".to_string()))
+        );
+        assert_eq!(
+            app.pending_reply.pending.map(|pending| pending.generation),
+            Some(generation),
+            "the model change is still pending"
+        );
+        assert!(
+            !app.conversation.pending_blocks.iter().any(|block| matches!(
+                block,
+                crate::turn::TurnBlock::System { .. } | crate::turn::TurnBlock::Error { .. }
+            )),
+            "no stale-reply notice"
+        );
+    }
+
+    /// A loaded session closes the aside card: it was about the conversation
+    /// the TUI is leaving (§9.17).
+    #[tokio::test]
+    async fn a_loaded_session_closes_the_aside() {
+        let mut app = test_app();
+        app.open_aside("about the old one?");
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "3fa2c1".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(Ok(())),
+                },
+            ),
+        )
+        .await;
+
+        assert_eq!(app.session_id.as_deref(), Some("3fa2c1"));
+        assert!(app.aside.is_none());
     }
 
     #[tokio::test]

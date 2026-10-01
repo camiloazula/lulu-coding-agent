@@ -172,6 +172,11 @@ pub(crate) enum Action {
     CycleMode,
     ClearInput,
     Stop,
+    /// `esc` closes the aside card (§9.17).
+    Dismiss,
+    /// `enter` on an empty input keeps the aside's answer in the terminal
+    /// (§9.17).
+    KeepAnswer,
     Resume,
     TryAgain,
     // ── lists: the slash-command list, the file picker, sheets ──
@@ -233,6 +238,8 @@ impl Action {
             Self::CycleMode => "mode",
             Self::ClearInput => "clear",
             Self::Stop => "stop",
+            Self::Dismiss => "dismiss",
+            Self::KeepAnswer => "keep",
             Self::Resume => "resume",
             Self::TryAgain => "try again",
             Self::Move => "move",
@@ -383,6 +390,10 @@ pub(crate) struct InputState {
     pub(crate) commands_open: bool,
     /// There is prompt history to walk.
     pub(crate) history: bool,
+    /// An aside card is on screen (§9.17).
+    pub(crate) aside: bool,
+    /// The aside card shows an answer, which `enter` can keep (§9.17).
+    pub(crate) answered: bool,
     /// The last turn ended on a problem `enter` answers (§9.10).
     pub(crate) redo: Option<Redo>,
     /// The conversation has a step `ctrl+o` opens in the detail view
@@ -394,7 +405,7 @@ impl InputState {
     /// Every state the input can be in: each combination of its facts, with
     /// each redo.
     pub(crate) fn every() -> Vec<Self> {
-        (0..32_u8)
+        (0..128_u8)
             .flat_map(|bits| {
                 std::iter::once(None)
                     .chain(Redo::ALL.map(Some))
@@ -403,6 +414,8 @@ impl InputState {
                         empty: bits & 2 != 0,
                         commands_open: bits & 4 != 0,
                         history: bits & 8 != 0,
+                        aside: bits & 32 != 0,
+                        answered: bits & 64 != 0,
                         redo,
                         step: bits & 16 != 0,
                     })
@@ -467,7 +480,11 @@ impl Keymap {
             Some(Action::Close)
         } else {
             if state.empty {
-                if let Some(redo) = state.redo.filter(|_| !state.running) {
+                // One meaning for `enter` on an empty input: the answer on
+                // screen is kept before a problem state is answered.
+                if state.answered {
+                    bindings.push(Binding::new(&[Key::ENTER], Action::KeepAnswer));
+                } else if let Some(redo) = state.redo.filter(|_| !state.running) {
                     bindings.push(redo.binding());
                 }
                 bindings.extend([
@@ -494,7 +511,13 @@ impl Keymap {
             if state.history {
                 bindings.push(Binding::new(MOVE_KEYS, Action::History));
             }
-            state.running.then_some(Action::Stop)
+            // The ladder's order (§6.2): the aside card closes before the
+            // turn stops.
+            if state.aside {
+                Some(Action::Dismiss)
+            } else {
+                state.running.then_some(Action::Stop)
+            }
         };
         bindings.push(Binding::new(&[Key::SHIFT_TAB], Action::CycleMode));
         if !state.empty {

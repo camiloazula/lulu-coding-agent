@@ -173,8 +173,9 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 2. Close the detail view, the file picker, the palette or the sheet (one
    level: a sub-screen goes back to its list).
 3. Answer an open question with its safe choice.
-4. Stop the running turn. Your typed text stays.
-5. Nothing. `esc` never clears the input (`ctrl+u` does).
+4. Close the aside card (§9.17). The turn goes on.
+5. Stop the running turn. Your typed text stays.
+6. Nothing. `esc` never clears the input (`ctrl+u` does).
 
 ### 6.3 Rules
 
@@ -197,12 +198,14 @@ The live area, top to bottom, each part only when present:
 3. The live line: `⠋ Working  14s · 3.1k tokens · esc stop` (`esc stop`
    only while `esc` would stop).
 4. A question card (§9.11) and its keys.
-5. Queued messages: `↳ queued: …`.
-6. The input box (rounded border, 1–8 text rows).
-7. The hint row for the input. A sheet, the palette and the file picker
+5. The aside card (§9.17) and its keys row, under a question when both are
+   open.
+6. Queued messages: `↳ queued: …`.
+7. The input box (rounded border, 1–8 text rows).
+8. The hint row for the input. A sheet, the palette and the file picker
    carry their own keys row instead.
-8. One sheet, palette or file picker, below the input.
-9. The status line. Always, with anything open.
+9. One sheet, palette or file picker, below the input.
+10. The status line. Always, with anything open.
 
 Spacing, in cells: content starts at column 2 and ends 2 columns before the
 right edge, right-aligned meta too. One blank row between blocks, none
@@ -544,6 +547,67 @@ recent sessions (they are in `/resume` and `ctrl+k`).
   where no background shows, it is a `█`. A row too long is cut with `…`
   two columns before the edge.
 
+### 9.17 Aside
+
+`/aside <question>`: a side question, answered once without touching the
+conversation (`tui/aside.rs`, state in `app/aside.rs`). It is for "what does
+this flag do?" while a turn runs. The card is live-area only: it is never
+printed into scrollback, so it leaves nothing behind when it closes.
+
+```
+  ╭ Aside ───────────────────────────────────────────── not saved ╮
+  │ what does --no-verify do?                                     │
+  │                                                               │
+  │ It skips the pre-commit and commit-msg hooks, so a commit     │
+  │ goes through even when a check would have failed.             │
+  ╰───────────────────────────────────────────────────────────────╯
+  esc dismiss
+```
+
+- **Place**: between the question card and the queue (§7), in the content
+  column, with the keys row under it and a blank row between it and the
+  input. It owns no blank above it: the live line's tail separator, a
+  question's trailing blank or scrollback's own supplies it, and
+  `Section::AsideSep` adds one only when none does.
+- **Border and focus**: `line`. The input keeps the keyboard, so you can go
+  on typing or queue a message with the card open (§4 Focus); accent never
+  borders a box.
+- **Title**: `Aside` bold on the left, `not saved` in `hint` on the right,
+  so the card says what it is not.
+- **Body**: the question in `muted`, one line, then a blank row, then
+  `⠋ Thinking` (`accent` spinner, `muted` word), or the answer as assistant
+  prose (§9.8, markdown, in the terminal's own foreground), or
+  `✗ <reason>` for a failure. An answer is cut at 10 rows with `…`. The
+  question and the answer are sanitised like any model text.
+- **Keys**: `enter keep · esc dismiss`. `esc` is rung 4 of the esc ladder
+  (§6.2): it closes before the turn stops, so one `esc` never cancels a turn
+  by accident; an approval or a confirmation answers `esc` first. `enter`,
+  on an empty input once the answer is in, prints the card into the
+  terminal, a `→ Aside · <question>` notice (§9.9) and the answer as
+  assistant text (§9.8), and closes it; the transcript is still untouched.
+  It comes before `enter resume` or `enter try again` (§9.10) while the card
+  is open. With text typed, `enter` sends the text as ever. The card's keys
+  row comes from the keymap of the moment, never by hand (§6.3): with a
+  sheet, a list or a question over the card it names the step `esc` takes
+  first (`esc close`, `esc deny`). While the card is open the live line
+  drops `esc stop` and the input's hint row shows the same keys.
+- **One at a time**: a new `/aside` replaces the card; an answer to a card
+  that is gone is dropped. `/clear` and `/resume` close it: it was about the
+  conversation that is gone.
+- **Short screens**: the card gives up its answer's rows after the hint row
+  and the blank rows and before the live line and the input (§7), and keeps
+  its borders, its keys row and its question.
+- **A side agent, not the session's**: the answer comes from a second,
+  tool-less agent built for the one question (`cli/src/aside.rs`, on the
+  SDK's stateless path): the same provider and model as the session's, its
+  own one-paragraph prompt in place of the agent's tool instructions, and
+  the sanitizer on the answer. It runs the request cycle like a turn (the
+  context budget and its floor, redaction, the model's settings) over the
+  settled turns saved under the session, so the turn still running is not
+  in what it reads, and it records nothing. It never enters the session
+  agent's op queue, so it can hold up neither an approval nor a stop.
+  Frontends other than the TUI do not offer it yet.
+
 ## 10. Commands
 
 Canonical names; old names stay as aliases (`slash/catalog.rs`, which the
@@ -568,6 +632,7 @@ same (`shortcut`, the keymap's binding) and its scope: a terminal-only one
 | `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions` |
 | `/skills` | Skills sheet (trust a project skill, reload) |
 | `/context`, `/status` | Read-only sheets |
+| `/aside <question>` | A side question on a card (§9.17); not saved |
 | `/keys` | Keys sheet, by context, then every command and skill; aliases `/help`, `?` on an empty input |
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
 | `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
@@ -599,6 +664,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `done` | A finished turn: the answer, its footer, a follow-up |
 | `diffs` | Word emphasis, a hunk header, a new file folded |
 | `approval` | A question card |
+| `aside` | An aside card answered above the input while a turn runs |
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle |

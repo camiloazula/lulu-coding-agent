@@ -1,0 +1,32 @@
+  ▌ Add a --json flag to the status command. Keep the table as the default output, and cover it with a test.
+
+  ✓ Read    clients/cli/src/slash/status.rs                                                           112 lines · 12ms
+  ✓ Search  "print_table" in clients/                                                                  4 matches · 8ms
+
+  run always calls print_table, so I'll branch on a new json flag.
+
+  ⠋ Run     cargo test -p lulu status                                                                       running 4s
+
+  ⠋ Working  14s · 3.1k tokens
+
+  ╭ Aside ──────────────────────────────────────────────────────────────────────────────────────────────── not saved ╮
+  │ what does --no-verify do?                                                                                        │
+  │                                                                                                                  │
+  │ It skips the pre-commit and commit-msg hooks, so a commit goes through even when a check would have failed. Use  │
+  │ it when a hook is broken, not to get past one that is right.                                                     │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter keep  ·  esc dismiss
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯  Ask Lulu anything                                                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter keep  ·  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  ctrl+o expand  ·  esc dismiss
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  42%
+
+
+
+
+
+
+
+

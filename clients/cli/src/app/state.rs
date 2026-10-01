@@ -156,8 +156,10 @@ impl App {
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
         self.turn.thinking_started_at = None;
-        // The steps it showed are gone.
+        // The steps it showed are gone, and so is the conversation an aside
+        // was about (§9.17); an answer still on its way is dropped by id.
         self.detail = None;
+        self.aside = None;
         self.conversation.last_response.clear();
         self.turn.pending_user_msgs.clear();
     }

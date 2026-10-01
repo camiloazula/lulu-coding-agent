@@ -39,8 +39,10 @@ pub(crate) struct PendingMsg {
     pub(crate) images: Vec<Part>,
 }
 
+pub(crate) mod aside;
 pub(crate) mod detail;
 pub(crate) mod question;
+pub(crate) use aside::Aside;
 pub(crate) use detail::DetailView;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
@@ -202,6 +204,11 @@ pub(crate) struct App {
     pub(crate) panel: ActivePanel,
     /// A destructive action waiting on its confirmation (§9.11).
     pub(crate) confirmation: Option<Confirmation>,
+    /// The side question on screen (§9.17), if any. It is never part of the
+    /// conversation.
+    pub(crate) aside: Option<Aside>,
+    /// How many asides have been asked: the next one's id is one more.
+    pub(crate) aside_serial: u64,
     /// The full-screen detail view (§9.15), while it is open.
     pub(crate) detail: Option<DetailView>,
     /// The settings tab last shown: `/settings` opens on it.
@@ -376,6 +383,8 @@ impl App {
             session_id,
             panel: ActivePanel::None,
             confirmation: None,
+            aside: None,
+            aside_serial: 0,
             detail: None,
             settings_tab: crate::panels::SettingsTab::default(),
             welcome: crate::runtime::welcome::Welcome::default(),

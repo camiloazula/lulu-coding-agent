@@ -140,7 +140,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
         assert!(inner[2].starts_with(" ─"), "{width}: {inner:#?}");
         assert_eq!(inner[3], "", "{width}: {inner:#?}");
         assert_eq!(inner[4], " Commands", "{width}: {inner:#?}");
-        assert!(inner[5].starts_with("  › /browser"), "{width}: {inner:#?}");
+        assert!(inner[5].starts_with("  › /aside"), "{width}: {inner:#?}");
         assert!(last_row(&buffer).ends_with("42%"), "{width}");
 
         for ch in "8000".chars() {

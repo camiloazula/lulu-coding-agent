@@ -14,6 +14,7 @@ use crate::keymap::{Action, Binding};
 use crate::theme::theme;
 
 pub(crate) mod active;
+pub(crate) mod aside;
 pub(crate) mod detail;
 pub(crate) mod file_picker_overlay;
 pub(crate) mod focus;
@@ -87,6 +88,12 @@ pub(crate) enum Section {
     /// The question card (§9.11): an approval or a confirmation (blank ·
     /// card · an approval's keys row · blank).
     Question,
+    /// One blank row above the aside card when nothing else supplies it: no
+    /// live line over it, and scrollback does not end in a blank.
+    AsideSep,
+    /// The aside card (§9.17): a side question and its answer, with its keys
+    /// row under it.
+    Aside,
     /// Queued user messages parked while a turn is in flight.
     Queue,
     /// Deduplicated blank row between the last rendered turn item and the
@@ -113,10 +120,11 @@ pub(crate) enum Section {
 
 impl Section {
     /// The blank rows between blocks.
-    const BLANKS: [Section; 4] = [
+    const BLANKS: [Section; 5] = [
         Section::ActiveSep,
         Section::WorkingSep,
         Section::WorkingTailSep,
+        Section::AsideSep,
         Section::InputMargin,
     ];
     /// The lists under the input: a sheet, the palette, the file picker.
@@ -180,6 +188,7 @@ impl ChromeLayout {
         order.extend(Section::BLANKS.map(|blank| (blank, 0)));
         order.extend([
             (Section::Queue, 0),
+            (Section::Aside, self.least_of(Section::Aside)),
             (Section::Working, 0),
             (Section::Input, 1),
         ]);
@@ -242,8 +251,14 @@ fn queue_height(app: &App) -> u16 {
 /// [`input::visual_row_count`] (or [`input::build_input_lines`]) so height,
 /// rendered rows, and cursor placement all derive from one wrap. Capped at
 /// [`INPUT_MAX_ROWS`]; beyond that the input area scrolls to keep the caret
-/// visible rather than growing without bound.
-pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> ChromeLayout {
+/// visible rather than growing without bound. `aside_rows` is the aside
+/// card's ([`aside::height`], which wraps its answer at the same width).
+pub(crate) fn compute_chrome(
+    app: &App,
+    input_rows: u16,
+    active_rows: u16,
+    aside_rows: u16,
+) -> ChromeLayout {
     let input_h = input_rows.clamp(1, INPUT_MAX_ROWS);
     let fp_h: u16 = file_picker_height(app);
     // Reserve one row above the active region as a section separator when
@@ -296,8 +311,18 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     // row on the normal streaming path, and Question owns a trailing blank.
     // A queued message comes after both, so it needs its own lower margin.
     // When only scrollback sits above the input, reuse its trailing blank.
+    // The aside card sits above the input with a blank row between them. Its
+    // own blank above comes from the live line's tail separator while a turn
+    // runs, from the question's trailing blank, or from scrollback's.
+    let aside_sep: u16 = u16::from(
+        aside_rows > 0
+            && !app.turn.is_streaming
+            && question_h == 0
+            && (active_rows > 0 || !app.conversation.last_pushed_was_blank),
+    );
     let input_margin: u16 = u16::from(
         queue_h > 0
+            || aside_rows > 0
             || (question_h == 0
                 && working_tail_sep == 0
                 && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
@@ -322,7 +347,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
     // contributes 0 rows. The input box's two borders are always present.
     //
     //   active_sep + active + working_sep + working + working_tail_sep
-    //   + question + queue + input_margin + border + input + border + hints
+    //   + question + aside_sep + aside + queue + input_margin + border + input + border + hints
     //   + palette + panel + filepicker + status
     let candidates = [
         (Section::ActiveSep, active_sep),
@@ -331,6 +356,8 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
         (Section::Working, working_h),
         (Section::WorkingTailSep, working_tail_sep),
         (Section::Question, question_h),
+        (Section::AsideSep, aside_sep),
+        (Section::Aside, aside_rows),
         (Section::Queue, queue_h),
         (Section::InputMargin, input_margin),
         (Section::SepTop, 1),
@@ -349,6 +376,7 @@ pub(crate) fn compute_chrome(app: &App, input_rows: u16, active_rows: u16) -> Ch
         (Section::Palette, palette_least_height(app)),
         (Section::FilePicker, file_picker_least_height(app)),
         (Section::Question, question::least_height(app)),
+        (Section::Aside, aside::least_height(app)),
     ];
     ChromeLayout {
         sections,
@@ -378,7 +406,8 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     let live_lines = active_lines(app, width);
     let active_rows = u16::try_from(live_lines.len()).unwrap_or(u16::MAX);
-    let layout = compute_chrome(app, input_lines.len() as u16, active_rows);
+    let aside_rows = aside::height(app, width);
+    let layout = compute_chrome(app, input_lines.len() as u16, active_rows, aside_rows);
 
     // Chrome layout: active region above; the input box (its top border,
     // text rows and bottom border); the input's hint row while the input has
@@ -422,6 +451,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let active_area = area_of(Section::Active).unwrap_or_default();
     let working_area = area_of(Section::Working);
     let question_area = area_of(Section::Question);
+    let aside_area = area_of(Section::Aside);
     let queue_area = area_of(Section::Queue);
     let sep_top_area = area_of(Section::SepTop).unwrap_or_default();
     let input_area = area_of(Section::Input).unwrap_or_default();
@@ -468,6 +498,11 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ── the question card (above the input chrome, §9.11) ───────────────────
     if let Some(a) = question_area {
         question::render(app, frame, a);
+    }
+
+    // ── the aside card (above the input, §9.17) ──────────────────────────────
+    if let Some(a) = aside_area {
+        aside::render(app, frame, a);
     }
 
     // ── queued user messages (dim stack above the input) ─────────────────────

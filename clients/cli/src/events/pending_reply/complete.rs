@@ -19,8 +19,15 @@ pub(crate) async fn handle_pending_reply(
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
 ) {
-    let kind = event.kind();
     let generation = event.generation();
+    let Some(kind) = event.kind() else {
+        // An aside is no pending operation: it takes no slot and blocks
+        // nothing, so its answer lands on the card whatever else is waiting.
+        if let PendingReplyPayload::Aside { result } = event.payload {
+            app.settle_aside(generation, result);
+        }
+        return;
+    };
     let payload = match event.payload {
         PendingReplyPayload::McpDiscovery { result } => {
             handle_mcp_discovery(app, generation, result, op_tx, pending_tx).await;
@@ -84,6 +91,8 @@ pub(crate) async fn handle_pending_reply(
                 // A loaded session starts at the configured default.
                 app.reset_session_settings();
                 app.seed_input_history(prompts);
+                // An aside was about the conversation being left (§9.17).
+                app.dismiss_aside();
                 format!("Session loaded: {session_id}")
             });
             let reset = app.settings.session_profile.is_none();
@@ -109,7 +118,8 @@ pub(crate) async fn handle_pending_reply(
             }
             Err(reason) => error_msg(app, format!("Context report {reason}.")),
         },
-        PendingReplyPayload::McpDiscovery { .. } => {}
+        // Both returned above.
+        PendingReplyPayload::McpDiscovery { .. } | PendingReplyPayload::Aside { .. } => {}
     }
 }
 

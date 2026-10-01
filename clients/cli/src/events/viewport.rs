@@ -121,7 +121,13 @@ pub(crate) fn desired_chrome_height(app: &mut App, width: u16) -> u16 {
     // this width, so the viewport grows/shrinks in lock-step with the input.
     let active_rows =
         u16::try_from(tui::active::active_lines(app, width as usize).len()).unwrap_or(u16::MAX);
-    tui::compute_chrome(app, tui::input::visual_row_count(app, width), active_rows).total
+    tui::compute_chrome(
+        app,
+        tui::input::visual_row_count(app, width),
+        active_rows,
+        tui::aside::height(app, width as usize),
+    )
+    .total
 }
 
 #[cfg(test)]
