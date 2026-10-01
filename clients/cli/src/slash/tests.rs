@@ -116,6 +116,69 @@ fn no_command_names_one_provider_of_a_slot() {
     assert!(acp::local_command_names().contains(&"websearch".to_string()));
 }
 
+/// `/expand` is the terminal's alone (`CommandScope::Tui`, §10): handed
+/// the whole TUI catalog, ACP's command list leaves out exactly the entries
+/// with that marker and keeps every other; the name itself filters nothing.
+#[test]
+fn acp_leaves_out_the_terminal_only_commands_by_their_scope() {
+    use agent::CommandScope;
+    let tui_only: Vec<&str> = COMMANDS
+        .iter()
+        .filter(|command| command.scope == CommandScope::Tui)
+        .map(|command| command.name)
+        .collect();
+    assert_eq!(tui_only, ["expand"]);
+    let advertised =
+        acp::advertised_command_names(COMMANDS.iter().map(|command| command.spec()).collect());
+    for command in COMMANDS {
+        assert_eq!(
+            advertised.contains(&command.name.to_string()),
+            command.scope == CommandScope::Every,
+            "/{}",
+            command.name
+        );
+    }
+    assert!(!acp::local_command_names().contains(&"expand".to_string()));
+    // An `expand` offered to every frontend would be advertised.
+    assert!(
+        acp::advertised_command_names(vec![SlashCommandSpec::new("expand", "Expand")])
+            .contains(&"expand".to_string())
+    );
+}
+
+/// `/expand` takes its key from the keymap, so the two cannot drift, and
+/// runs at once mid-turn like `ctrl+o`: it never waits for the turn.
+#[test]
+fn expand_names_the_keymaps_key_and_never_waits_for_the_turn() {
+    let expand = COMMANDS
+        .iter()
+        .find(|command| command.name == "expand")
+        .expect("/expand is a builtin");
+    assert_eq!(expand.shortcut, Some(crate::keymap::DETAIL));
+    assert!(expand.aliases.is_empty(), "no aliases");
+    let app = App::new(
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    assert!(!requires_idle(&app, "expand"));
+    let listed = palette(&app)
+        .into_iter()
+        .find(|command| command.name == "expand")
+        .expect("listed");
+    assert_eq!(
+        listed.listed_description(),
+        "Open the last step in full: output, diff, reasoning · ctrl+o"
+    );
+    // Only the shortcut's entry carries one.
+    assert!(palette(&app)
+        .iter()
+        .filter(|command| command.name != "expand")
+        .all(|command| command.shortcut.is_none()));
+}
+
 #[test]
 fn aliases_match_their_canonical_palette_row() {
     let mut app = App::new(

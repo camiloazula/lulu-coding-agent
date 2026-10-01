@@ -50,6 +50,9 @@ pub(crate) struct Entry {
     aliases: Vec<String>,
     /// Also found by a whole match here: a setting's value.
     value: String,
+    /// Also found by a word starting here: in the `ctrl+k` palette, a
+    /// command's description and keywords ([`fuzzy::word_start`]).
+    words: String,
 }
 
 impl Entry {
@@ -88,7 +91,9 @@ impl Entry {
         let (label, _) = self.name_within(0, Vec::new());
         let mut row = self.row.clone();
         row.label = label;
-        fuzzy::within(&self.value, query).map(|_| (ASIDE, row))
+        fuzzy::within(&self.value, query)
+            .or_else(|| fuzzy::word_start(&self.words, query))
+            .map(|_| (ASIDE, row))
     }
 
     /// A command's name with its bold `hits`, cut with `…` to leave `room`
@@ -120,9 +125,20 @@ impl Entry {
 }
 
 /// The commands, then the skills (the commands that are not built in), as
-/// the palette lists them; `tab` completes them into the input when
-/// `completes`.
+/// the `/` list under the input lists them, found by their names; `tab`
+/// completes them into the input when `completes`.
 pub(crate) fn command_entries(commands: &[Cmd], completes: bool) -> Vec<Entry> {
+    entries_of(commands, completes, false)
+}
+
+/// [`command_entries`] as the `ctrl+k` palette lists them: also found by a
+/// word of a command's description or one of its keywords (`detail` finds
+/// `/expand`), below every match in a name.
+pub(crate) fn palette_command_entries(commands: &[Cmd], completes: bool) -> Vec<Entry> {
+    entries_of(commands, completes, true)
+}
+
+fn entries_of(commands: &[Cmd], completes: bool, by_words: bool) -> Vec<Entry> {
     let (builtin, skills): (Vec<&Cmd>, Vec<&Cmd>) = commands
         .iter()
         .partition(|command| crate::slash::is_builtin_verb(&command.name));
@@ -134,7 +150,7 @@ pub(crate) fn command_entries(commands: &[Cmd], completes: bool) -> Vec<Entry> {
                 &format!("/{}", command.name),
                 false,
             )
-            .describe(&command.description_with_aliases())
+            .describe(&command.listed_description())
             .detail(&command.syntax())
             .in_group(group);
             if completes {
@@ -144,6 +160,11 @@ pub(crate) fn command_entries(commands: &[Cmd], completes: bool) -> Vec<Entry> {
                 row,
                 aliases: command.aliases.clone(),
                 value: String::new(),
+                words: if by_words {
+                    command.search_words()
+                } else {
+                    String::new()
+                },
             });
         }
     }
@@ -173,6 +194,7 @@ pub(crate) fn setting_entries(rows: Vec<(SettingsTab, Row)>) -> Vec<Entry> {
                 row: listed,
                 aliases: Vec::new(),
                 value,
+                words: String::new(),
             }
         })
         .collect()
@@ -214,6 +236,7 @@ pub(crate) fn session_entries(
                 .in_group(SESSIONS),
                 aliases: Vec::new(),
                 value: session.id.clone(),
+                words: String::new(),
             }
         })
         .collect()

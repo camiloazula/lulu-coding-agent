@@ -9,10 +9,10 @@ fn text(line: &Line<'_>) -> String {
         .collect()
 }
 
-/// Every input state: each combination of the four facts, with each redo.
+/// Every input state: each combination of the five facts, with each redo.
 fn input_states() -> Vec<InputState> {
     let mut states = Vec::new();
-    for bits in 0..16_u8 {
+    for bits in 0..32_u8 {
         for redo in [None, Some(Redo::Resume), Some(Redo::TryAgain)] {
             states.push(InputState {
                 running: bits & 1 != 0,
@@ -20,10 +20,22 @@ fn input_states() -> Vec<InputState> {
                 commands_open: bits & 4 != 0,
                 history: bits & 8 != 0,
                 redo,
+                step: bits & 16 != 0,
             });
         }
     }
     states
+}
+
+/// The keys sheet walks [`InputState::every`]: it is every state, once.
+#[test]
+fn every_input_state_is_listed_once() {
+    let every = InputState::every();
+    let states = input_states();
+    assert_eq!(every.len(), states.len());
+    for state in &states {
+        assert_eq!(every.iter().filter(|s| *s == state).count(), 1, "{state:?}");
+    }
 }
 
 /// Every keymap this module builds, in every state it can be in.
@@ -210,6 +222,7 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
             commands_open,
             history: false,
             redo: None,
+            step: false,
         })
         .resolve(esc)
     };
@@ -276,16 +289,125 @@ fn shift_tab_belongs_to_the_input_alone() {
 }
 
 /// `ctrl+o` opens the detail view (§6.1) where `ctrl+r` used to unfold
-/// reasoning: the input and the file picker. `ctrl+r` is gone (§12).
+/// reasoning: the input while there is a step to open, shown on its row
+/// as `ctrl+o expand`, and the file picker. With no step the input leaves
+/// it unbound. `ctrl+r` is gone (§12).
 #[test]
 fn ctrl_o_opens_the_detail_view_and_ctrl_r_does_nothing() {
     let ctrl_o = press(Key::ctrl('o'));
     let ctrl_r = press(Key::ctrl('r'));
     for (name, keymap) in every_keymap() {
-        let expected = matches!(keymap.context(), Context::Input | Context::FilePicker)
-            .then_some(Action::Detail);
+        let expected = match keymap.context() {
+            Context::Input => name.contains("step: true"),
+            Context::FilePicker => true,
+            _ => false,
+        }
+        .then_some(Action::Detail);
         assert_eq!(keymap.resolve(ctrl_o), expected, "{name}");
         assert_eq!(keymap.resolve(ctrl_r), None, "{name}");
+    }
+    for state in input_states() {
+        let keymap = Keymap::input(state);
+        assert_eq!(
+            keymap.binding(Action::Detail).is_some(),
+            state.step,
+            "shown exactly when bound: {state:?}"
+        );
+        assert!(!keymap.app_keys().contains(&DETAIL), "{state:?}");
+        let row = text(&keymap.hint_line(1_000));
+        assert_eq!(row.contains("ctrl+o expand"), state.step, "{row}");
+    }
+}
+
+/// `ctrl+o expand` comes right after `ctrl+k everything` where the row
+/// shows that, and before the history and `shift+tab mode` in every state.
+#[test]
+fn ctrl_o_expand_sits_before_the_history_and_the_mode() {
+    let row = |state: InputState| text(&Keymap::input(state).hint_line(1_000));
+    assert_eq!(
+        row(InputState {
+            empty: true,
+            history: true,
+            step: true,
+            ..InputState::default()
+        }),
+        "/ commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  \
+         ctrl+o expand  ·  ↑↓ history  ·  shift+tab mode"
+    );
+    assert_eq!(
+        row(InputState {
+            running: true,
+            history: true,
+            step: true,
+            ..InputState::default()
+        }),
+        "enter queue for after this turn  ·  shift+enter new line  ·  ctrl+o expand  ·  \
+         ↑↓ history  ·  shift+tab mode  ·  ctrl+u clear  ·  esc stop"
+    );
+    assert_eq!(
+        row(InputState {
+            commands_open: true,
+            step: true,
+            ..InputState::default()
+        }),
+        "↑↓ move  ·  enter run  ·  tab complete  ·  ctrl+o expand  ·  shift+tab mode  ·  \
+         ctrl+u clear  ·  esc close"
+    );
+    for state in input_states().into_iter().filter(|state| state.step) {
+        let keymap = Keymap::input(state);
+        let actions: Vec<Action> = keymap.bindings().iter().map(|b| b.action).collect();
+        let at = |action| actions.iter().position(|a| *a == action);
+        let expand = at(Action::Detail).expect("shown");
+        assert!(expand < at(Action::CycleMode).expect("mode"), "{state:?}");
+        if let Some(history) = at(Action::History) {
+            assert!(expand < history, "{state:?}");
+        }
+        if let Some(palette) = at(Action::Palette) {
+            assert_eq!(expand, palette + 1, "{state:?}");
+        }
+    }
+}
+
+/// The narrow-width rule is unchanged (§7): a row too wide keeps its last
+/// key, then its first, then the others that fit, in order. On a terminal
+/// `columns` wide the row has `columns - 4` cells (the content column), so
+/// `ctrl+o expand` shows on the empty input from 108 columns (the full
+/// tier, its history dropped first), and while typing down to the compact
+/// tier (74 columns), never in the minimal one.
+#[test]
+fn a_narrow_input_row_keeps_its_ends_and_ctrl_o_expand_where_it_fits() {
+    let empty = Keymap::input(InputState {
+        empty: true,
+        history: true,
+        step: true,
+        ..InputState::default()
+    });
+    let typing = Keymap::input(InputState {
+        history: true,
+        step: true,
+        ..InputState::default()
+    });
+    for (columns, on_empty, on_typing) in [
+        (120, true, true),
+        (108, true, true),
+        (107, false, true),
+        (100, false, true),
+        (80, false, true),
+        (74, false, true),
+        (73, false, false),
+        (59, false, false),
+    ] {
+        let width = columns - 4;
+        for (keymap, shown, first, last) in [
+            (&empty, on_empty, "/ commands", "shift+tab mode"),
+            (&typing, on_typing, "enter send", "ctrl+u clear"),
+        ] {
+            let row = text(&keymap.hint_line(width));
+            assert!(crate::ui_text::display_width(&row) <= width, "{row}");
+            assert!(row.starts_with(first), "{columns}: {row}");
+            assert!(row.ends_with(last), "{columns}: {row}");
+            assert_eq!(row.contains("ctrl+o expand"), shown, "{columns}: {row}");
+        }
     }
 }
 
@@ -322,6 +444,7 @@ fn the_rows_read_as_the_spec_writes_them() {
         commands_open: false,
         history: true,
         redo: None,
+        step: false,
     });
     assert_eq!(
         text(&running.hint_line(200)),

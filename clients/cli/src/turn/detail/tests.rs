@@ -153,7 +153,10 @@ fn an_edit_shows_its_whole_diff() {
     );
     let folded = texts(&block_to_lines(&edit, 80));
     assert!(
-        folded.last().unwrap().ends_with("more lines  ctrl+o"),
+        folded
+            .last()
+            .unwrap()
+            .ends_with("more lines  ctrl+o expand"),
         "{folded:#?}"
     );
     let whole = texts(&body(&edit, 80));

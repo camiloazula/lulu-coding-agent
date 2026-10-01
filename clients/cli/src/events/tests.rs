@@ -401,6 +401,52 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     assert_eq!(terminal.viewport_area().bottom(), 30);
 }
 
+/// `/expand` opens the same full-screen view as `ctrl+o` (§9.15), on the
+/// last step; `esc` returns to the inline viewport where it was.
+#[tokio::test]
+async fn expand_leaves_the_inline_viewport_intact() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::layout::Rect;
+
+    use super::keys::handle_key;
+    use crate::app::detail::tests::run;
+    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+
+    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    app.conversation.pending_blocks.push(run("first", 3));
+    app.conversation.pending_blocks.push(run("second", 2));
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let inline = terminal.viewport_area();
+    let printed = app.conversation.transcript_cells.len();
+
+    let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
+    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::slash::handle_slash(&mut app, &op_tx, &pending_tx, "/expand").await;
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    assert!(terminal.in_alternate_screen());
+    assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 30));
+    assert!(terminal.backend().written().contains("step 2 of 2"));
+
+    let mark = terminal.backend().written().len();
+    handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+    assert!(app.detail.is_none());
+    terminal.leave_alternate_screen().unwrap();
+    assert_eq!(terminal.viewport_area(), inline, "intact");
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let after = terminal.backend().written()[mark..].to_string();
+    assert!(after.contains("Ask Lulu anything"), "repainted: {after:?}");
+    assert_eq!(app.conversation.transcript_cells.len(), printed);
+    assert!(!terminal.in_alternate_screen());
+}
+
 /// Idle at the prompt the loop still redraws on every tick (the config
 /// watcher, §4 Cursor): those frames write nothing at all, so the blinking
 /// cursor is left alone and keeps blinking. A key typed puts it back.

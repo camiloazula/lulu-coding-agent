@@ -260,20 +260,24 @@ fn a_long_diff_folds_after_twelve_rows() {
     assert_eq!(lines.len(), 1 + 12 + 1);
     // 20 removed + 20 added + 1 context row, 12 of them shown.
     let fold = line_to_string(&lines[13]);
-    assert_eq!(fold.trim(), "… 29 more lines  ctrl+o");
+    assert_eq!(fold.trim(), "… 29 more lines  ctrl+o expand");
     assert_eq!(fold.find('…'), Some(13), "in the code column");
     // The count in `hint`; the key that shows the rest as a hint's key
-    // (§9.7), in `text` bold.
+    // (§9.7), in `text` bold, then its word in `hint`.
     let spans: Vec<&Span<'static>> = lines[13]
         .spans
         .iter()
         .filter(|span| !span.content.trim().is_empty())
         .collect();
     assert_eq!(spans[0].style.fg, Some(theme().hint));
-    let key = spans.last().unwrap();
+    let [.., key, words] = spans.as_slice() else {
+        panic!("{spans:?}");
+    };
     assert_eq!(key.content, "ctrl+o");
     assert_eq!(key.style.fg, Some(theme().text));
     assert!(key.style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(words.content, "expand");
+    assert_eq!(words.style.fg, Some(theme().hint));
 }
 
 /// The detail view's diff is whole (§9.15): no fold, three rows of context.
@@ -311,7 +315,11 @@ fn a_fold_never_ends_on_a_hunk_header() {
     // The step row, 11 rows, the fold row.
     assert_eq!(text.len(), 1 + 11 + 1, "{text:#?}");
     assert!(!text[11].contains('⋯'), "{text:#?}");
-    assert_eq!(text[12].trim(), "… 4 more lines  ctrl+o", "{text:#?}");
+    assert_eq!(
+        text[12].trim(),
+        "… 4 more lines  ctrl+o expand",
+        "{text:#?}"
+    );
 }
 
 /// A new file shows its first 3 rows, then what the fold hides.
@@ -334,7 +342,7 @@ fn a_new_file_shows_its_first_three_rows() {
             "        1 +  line 1",
             "        2 +  line 2",
             "        3 +  line 3",
-            "             … 21 more lines  ctrl+o",
+            "             … 21 more lines  ctrl+o expand",
         ]
     );
     // Three lines or fewer: all of them, no fold row.

@@ -337,6 +337,34 @@ fn the_input_row_offers_the_problems_enter_key() {
     );
 }
 
+/// The input's hint row offers `ctrl+o expand` once there is a step to
+/// open, right after `ctrl+k everything`, and not before: with no step the
+/// key is unbound, so the row does not show it (§9.2).
+#[test]
+fn the_input_row_offers_ctrl_o_expand_once_there_is_a_step() {
+    let mut app = status_app();
+    let hint_row = |app: &mut crate::app::App| {
+        draw_live_area(app, 120)
+            .into_iter()
+            .find(|row| row.starts_with("  / commands"))
+            .unwrap_or_else(|| panic!("no hint row"))
+    };
+    let row = hint_row(&mut app);
+    assert_eq!(
+        row.trim_end(),
+        "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode"
+    );
+    app.conversation
+        .pending_blocks
+        .push(crate::app::detail::tests::run("cargo test", 3));
+    let row = hint_row(&mut app);
+    assert_eq!(
+        row.trim_end(),
+        "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  \
+         ctrl+o expand  ·  shift+tab mode"
+    );
+}
+
 /// Assistant text streams into the live area (§9.8): the block being written
 /// sits over the live line, drawn as it will be printed (inline code in
 /// `accent` on `accent_soft`, a list's `•` in `hint`); a block that closed is
@@ -509,7 +537,7 @@ fn the_transcript_matches_the_diffs_mockup() {
                 "        1 +  //! Request timeouts, in seconds.",
                 "        2 +  pub const DEFAULT_TIMEOUT_SECS: u64 = 30;",
                 "        3 +  pub const CONNECT_TIMEOUT_SECS: u64 = 5;",
-                "             … 21 more lines  ctrl+o",
+                "             … 21 more lines  ctrl+o expand",
             ],
             "{case}"
         );

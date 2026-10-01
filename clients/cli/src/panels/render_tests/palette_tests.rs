@@ -179,6 +179,52 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
     }
 }
 
+/// `ctrl+k` finds a command by a word of its description or a keyword, not
+/// only its name: `detail`, `inspect` and `diff` each find `/expand`, whose
+/// row reads its description then its key, `· ctrl+o` (the keymap's).
+#[test]
+fn the_ctrl_k_palette_finds_expand_by_its_words_and_shows_its_key() {
+    let key = crate::keymap::DETAIL.label();
+    assert_eq!(key, "ctrl+o");
+    for query in ["detail", "inspect", "diff", "Reason"] {
+        let mut app = status_app();
+        app.open_palette(&[]);
+        for ch in query.chars() {
+            app.panel.handle_key(
+                KeyEvent::from(KeyCode::Char(ch)),
+                &mut app.settings.config,
+                &mut app.settings.global_config,
+                &app.settings.config_writer,
+            );
+        }
+        let buffer = live_area_buffer(&mut app, 120);
+        let inner: Vec<String> = under_input(&buffer)
+            .iter()
+            .map(|row| inside(row).trim_end().to_string())
+            .collect();
+        assert_eq!(inner[4], " Commands", "{query}: {inner:#?}");
+        let row = inner
+            .iter()
+            .find(|row| row.contains("/expand"))
+            .unwrap_or_else(|| panic!("{query}: no /expand: {inner:#?}"));
+        assert!(
+            row.ends_with(&format!(
+                "Open the last step in full: output, diff, reasoning · {key}"
+            )),
+            "{query}: {row}"
+        );
+    }
+    // The `/` list under the input is found by names alone.
+    let mut app = status_app();
+    set_input(&mut app, "/detail");
+    assert!(crate::slash::cmd_matches(&app).is_empty());
+    set_input(&mut app, "/exp");
+    let buffer = live_area_buffer(&mut app, 120);
+    let (x, y) = cell_of(&buffer, "/expand");
+    let row = row_at(&buffer, y);
+    assert!(row.contains(&format!("reasoning · {key}")), "{x}: {row}");
+}
+
 pub(super) fn picker_app() -> crate::app::App {
     let mut app = status_app();
     let home = std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/home/me"));

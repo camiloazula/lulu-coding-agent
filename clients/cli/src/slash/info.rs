@@ -1,5 +1,5 @@
-//! `/settings` and the commands that open one of its tabs (§10), and
-//! `/keys`.
+//! `/settings` and the commands that open one of its tabs (§10), `/keys`
+//! and `/expand`.
 
 use crate::app::App;
 use crate::panels::integrations::{BROWSER, MCP, WEB_SEARCH};
@@ -8,6 +8,14 @@ use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
 /// `/keys` (`/help`, `?` on an empty input): every key and command.
 pub(crate) fn keys(app: &mut App) {
     app.panel = ActivePanel::Keys(panels::KeysSheet::new(&super::palette(app)));
+}
+
+/// `/expand`: the detail view on the last step (§9.15), as `ctrl+o` opens
+/// it; a notice when there is no step to open yet.
+pub(crate) fn expand(app: &mut App) {
+    if !app.open_detail() {
+        super::sys_msg(app, "No step to open yet");
+    }
 }
 
 /// `/settings`: the settings sheet, on the tab last used.

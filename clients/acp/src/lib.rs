@@ -41,7 +41,16 @@ pub use server::serve;
 /// TUI's (a command never names one web search provider).
 #[must_use]
 pub fn local_command_names() -> Vec<String> {
-    merge_command_lists(Vec::new())
+    advertised_command_names(Vec::new())
+}
+
+/// Every name and alias ACP advertises when the agent offers `commands`:
+/// its own verbs, then the agent's but those scoped to the terminal UI
+/// alone (`CommandScope::Tui`). The `lulu` catalog test passes the TUI's
+/// catalog through it, so a terminal-only command never reaches an editor.
+#[must_use]
+pub fn advertised_command_names(commands: Vec<SlashCommandSpec>) -> Vec<String> {
+    merge_command_lists(commands)
         .into_iter()
         .flat_map(|command| std::iter::once(command.name).chain(command.aliases))
         .collect()

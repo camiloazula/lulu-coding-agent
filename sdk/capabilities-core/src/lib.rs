@@ -49,7 +49,7 @@ pub use registry::{
 };
 pub use session_rule::SessionRule;
 pub use session_state::SessionState;
-pub use slash::{SlashCmd, SlashCommandSpec, SlashOutcome};
+pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_identity::{
     first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,

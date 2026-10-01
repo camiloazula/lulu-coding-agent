@@ -26,8 +26,9 @@ together. Paths below are under `clients/cli/src/`.
   frame: the running step, streaming text, the live line, the input, one
   sheet, palette or file picker, the hint row and the status line. It holds
   only what is not printed yet, so no row is in both.
-- **One temporary full-screen view**: `ctrl+o` opens the detail view on the
-  alternate screen (§9.15); `esc` returns to the inline area intact.
+- **One temporary full-screen view**: `ctrl+o` (or `/expand`) opens the
+  detail view on the alternate screen (§9.15); `esc` returns to the inline
+  area intact.
 
 Native scrolling, selection, copy and search keep working, the conversation
 stays on screen after exit, and tmux and SSH behave. Nothing printed takes a
@@ -147,7 +148,7 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `ctrl+d` | Delete the focused item, always after a question |
 | `ctrl+u` | Clear the input, or the field being edited |
 | `ctrl+k` | The palette: commands, settings, skills, recent sessions |
-| `ctrl+o` | The detail view of the last step |
+| `ctrl+o` | The detail view of the last step (`/expand`); offered on the input's hint row as `ctrl+o expand` when there is a step, unbound there when there is none |
 | `ctrl+c` | Stop the running turn; on an idle, empty input, twice to quit |
 | `ctrl+l` | Clear the screen (input and file picker) |
 | `ctrl+q` | Quit |
@@ -181,7 +182,10 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
   list that can be filtered.
 - Every key a context accepts is on its hint row, and every key shown is
   accepted (a test walks each context). The app keys (`ctrl+q`, `ctrl+c`,
-  `ctrl+l`, `ctrl+k`, `ctrl+o`) are listed on the keys sheet.
+  `ctrl+l`, `ctrl+k`; `ctrl+o` in the file picker) are listed on the keys
+  sheet.
+- One action, one word: `ctrl+o` is `expand` on the hint row, the keys
+  sheet and a diff's fold row.
 - Hint rows come from the keymap (`keymap::hint_line`), never by hand.
 
 ## 7. Layout
@@ -265,7 +269,11 @@ the question above to continue`, all `hint`, no caret, typed text kept.
 ### 9.2 Hint row
 
 `key action` pairs, key in `text` bold, action in `hint`, separated by
-`  ·  `, generated from the context's keymap.
+`  ·  `, generated from the context's keymap. The input's row shows `ctrl+o
+expand` while there is a step to open, after `ctrl+k everything` and before
+`↑↓ history` and `shift+tab mode`; too narrow, it goes before the row's
+first and last keys (on the empty input it shows from 108 columns, while
+typing from 74).
 
 ### 9.3 Status line
 
@@ -341,9 +349,9 @@ err, then the diff (`turn/diff_render.rs`), a block of its own:
 - A hunk not starting at line 1 has a header in hint: `⋯ fn name · lines
   38–43` (the nearest enclosing `fn`, `def`, `class`, `impl` … line), or
   `⋯ lines 38–43`.
-- Folded after 12 rows (headers counted): `… N more lines  ctrl+o`. A new
-  file shows its first 3 rows. The detail view shows the whole diff with 3
-  rows of context.
+- Folded after 12 rows (headers counted): `… N more lines  ctrl+o expand`
+  (the hint's style). A new file shows its first 3 rows. The detail view
+  shows the whole diff with 3 rows of context.
 
 ### 9.8 Assistant text
 
@@ -465,8 +473,11 @@ input's keyboard and shows Commands then Skills. Groups: Commands, Settings
 (every settings row as `Tab › Row` with its value; the model in use's
 settings and each provider's details stand for the live model list),
 Skills, Recent sessions (five). Fuzzy match within each group (starts
-with, holds, letters apart, then an alias or a value); the typed letters
-bold; a name typed whole takes the focus. `enter` runs, opens or loads;
+with, holds, letters apart, then an alias, a value, or, under `ctrl+k`, a
+word starting a command's description or keyword: `detail` finds
+`/expand`); the typed letters bold; a command's row reads `description ·
+key · alias: /x` (`Open the last step in full: output, diff, reasoning ·
+ctrl+o`); a name typed whole takes the focus. `enter` runs, opens or loads;
 `tab` completes a command into an empty input. Under the input, the moves
 act on it, so its border is `hint` and the input's `line` (§4 Focus);
 `esc` or a choice closes it and the input is `hint` again.
@@ -482,10 +493,11 @@ input's `line` while it is open (§4 Focus).
 ### 9.15 Detail view
 
 The alternate screen (`tui/detail.rs`, state in `app/detail.rs`), on the
-last step. Title row: the step row (a thought or a draft with `▾`) and
-`step 3 of 7` on the right; a rule; the whole content (a diff, a run's
-command then its output, a read's excerpt, a thought or a draft as
-markdown); a rule; the hint row
+last step, opened by `ctrl+o` or `/expand`, at once even while a turn runs;
+with no step yet `/expand` says `→ No step to open yet` instead. Title
+row: the step row (a thought or a draft with `▾`) and `step 3 of 7` on the
+right; a rule; the whole content (a diff, a run's command then its output,
+a read's excerpt, a thought or a draft as markdown); a rule; the hint row
 `↑↓ scroll · ←→ previous or next step · / search · y copy · esc back to the
 conversation`; the status line. `/` opens a search field on the lower rule
 (`/ query`, `2 of 5`; matches on `accent_soft`, the current bold); `y`
@@ -538,7 +550,9 @@ Canonical names; old names stay as aliases (`slash/catalog.rs`, which the
 keys sheet and the palette read). A command is a place or an action, never
 a provider: a slot with alternatives (web search) has one command and one
 section, its providers rows listed from the registry (`slash/tests.rs`
-fails on a command naming one).
+fails on a command naming one). An entry may name the key that does the
+same (`shortcut`, the keymap's binding) and its scope: a terminal-only one
+(`CommandScope::Tui`) is left out of what ACP advertises by that marker.
 
 | Command | Opens or does |
 |---|---|
@@ -555,6 +569,7 @@ fails on a command naming one).
 | `/skills` | Skills sheet (trust a project skill, reload) |
 | `/context`, `/status` | Read-only sheets |
 | `/keys` | Keys sheet, by context, then every command and skill; aliases `/help`, `?` on an empty input |
+| `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
 | `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
 
 Settings tabs: Model · Permissions · Effort · Profile · Capabilities ·

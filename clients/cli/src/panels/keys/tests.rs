@@ -5,6 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use super::*;
 use crate::format::Unset;
+use crate::keymap::Redo;
 use crate::panels::sheet::{Row, RowKind};
 
 /// Every `key action` pair the sheet lists, by group.
@@ -106,17 +107,20 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
             for commands_open in [false, true] {
                 for history in [false, true] {
                     for redo in [None, Some(Redo::Resume), Some(Redo::TryAgain)] {
-                        let keymap = Keymap::input(InputState {
-                            running,
-                            empty,
-                            commands_open,
-                            history,
-                            redo,
-                        });
-                        for binding in keymap.bindings() {
-                            expect("Input", *binding);
+                        for step in [false, true] {
+                            let keymap = Keymap::input(InputState {
+                                running,
+                                empty,
+                                commands_open,
+                                history,
+                                redo,
+                                step,
+                            });
+                            for binding in keymap.bindings() {
+                                expect("Input", *binding);
+                            }
+                            app_keys.push(("Input", keymap.app_keys().to_vec()));
                         }
-                        app_keys.push(("Input", keymap.app_keys().to_vec()));
                     }
                 }
             }
@@ -227,6 +231,8 @@ fn the_keys_sheet_lists_every_catalog_command() {
             desc: command.desc.to_string(),
             usage: command.usage.to_string(),
             aliases: command.aliases.iter().map(ToString::to_string).collect(),
+            shortcut: command.shortcut,
+            keywords: Vec::new(),
         })
         .collect();
     commands.push(Cmd {
@@ -234,6 +240,8 @@ fn the_keys_sheet_lists_every_catalog_command() {
         desc: "Review the diff".to_string(),
         usage: "path".to_string(),
         aliases: Vec::new(),
+        shortcut: None,
+        keywords: Vec::new(),
     });
     let mut sheet = KeysSheet::new(&commands);
     for command in &commands {
@@ -248,7 +256,7 @@ fn the_keys_sheet_lists_every_catalog_command() {
         assert_eq!(row.label, id);
         assert_eq!(row.kind, RowKind::Action { destructive: false });
         assert_eq!(row.detail, command.syntax());
-        assert_eq!(row.description, command.description_with_aliases());
+        assert_eq!(row.description, command.listed_description());
         let group = if command.name == "review" {
             "Skills"
         } else {
@@ -272,6 +280,50 @@ fn the_keys_sheet_lists_every_catalog_command() {
             "{id}: {action:?}"
         );
     }
+}
+
+/// `/expand` is listed with the key that does the same, read from the
+/// keymap, and that key is listed under the input as `ctrl+o expand`: one
+/// word for one action.
+#[test]
+fn the_keys_sheet_lists_expand_with_ctrl_o() {
+    let app = crate::app::App::new(
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(Config::default()),
+        Arc::new(Config::default()),
+        None,
+        Vec::new(),
+    );
+    let sheet = KeysSheet::new(&crate::slash::palette(&app));
+    let row = sheet
+        .sheet
+        .rows()
+        .iter()
+        .find(|row| row.id == "/expand")
+        .expect("/expand is listed");
+    assert_eq!(row.group.as_deref(), Some("Commands"));
+    assert_eq!(
+        row.description,
+        format!(
+            "Open the last step in full: output, diff, reasoning · {}",
+            crate::keymap::DETAIL.label()
+        )
+    );
+    let listed = listed(&sheet);
+    assert_listed(&listed, "Input", crate::keymap::DETAIL);
+    assert!(listed.contains(&(
+        "Input".to_string(),
+        "ctrl+o".to_string(),
+        "expand".to_string()
+    )));
+    // An alias still follows the key's place: `description · alias: /x`.
+    let keys = sheet
+        .sheet
+        .rows()
+        .iter()
+        .find(|row| row.id == "/keys")
+        .expect("/keys is listed");
+    assert_eq!(keys.description, "Every key and command · alias: /help");
 }
 
 /// Keys are facts: `enter` on one does nothing, and the sheet opens on the

@@ -259,6 +259,8 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
         desc: "Show workspace, model, and configuration status".to_string(),
         usage: String::new(),
         aliases: vec!["st".to_string()],
+        shortcut: None,
+        keywords: Vec::new(),
     }]);
     let facts: Vec<(String, String, String)> = sheet
         .sheet()
@@ -315,22 +317,21 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
         press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
     }
 
-    // `ctrl+o` works where the input or the file picker has the keyboard,
-    // not in a sheet or a question: it is never drawn under Everywhere.
-    for ch in "last".chars() {
+    // `ctrl+o expand` works where the input (with a step to open) or the
+    // file picker has the keyboard, not in a sheet or a question: it is
+    // never drawn under Everywhere.
+    for ch in "expand".chars() {
         press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
     }
     let (_, rows) = inner(&sheet);
     assert_eq!(line(&rows, "Input").1, " Input");
     assert_eq!(line(&rows, "File picker").1, " File picker");
-    assert!(line(&rows, "› ctrl+o")
-        .1
-        .contains("show the last step in full"));
+    assert!(line(&rows, "› ctrl+o").1.contains("expand"));
     assert!(
         !rows.iter().any(|row| row.contains("Everywhere")),
         "{rows:#?}"
     );
-    for _ in 0.."last".len() {
+    for _ in 0.."expand".len() {
         press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
     }
 

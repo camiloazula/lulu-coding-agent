@@ -14,12 +14,12 @@
         1 +  //! Request timeouts, in seconds.
         2 +  pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
         3 +  pub const CONNECT_TIMEOUT_SECS: u64 = 5;
-             … 21 more lines  ctrl+o
+             … 21 more lines  ctrl+o expand
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯  Ask Lulu anything                                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode
+  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  ctrl+o expand  ·  shift+tab mode
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  28%
 
 
