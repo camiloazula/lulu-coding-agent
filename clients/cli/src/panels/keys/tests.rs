@@ -79,6 +79,20 @@ fn every_sheet_state() -> Vec<Sheet> {
         crossterm::event::KeyModifiers::CONTROL,
     ));
     sheets.push(deleting);
+    // `ctrl+e`: offered by the whole sheet, or by one row.
+    let mut provider = Sheet::new("T", Scope::Saved, rows()).editing_provider();
+    provider.set_focus("choice");
+    sheets.push(provider);
+    let mut details = Sheet::new(
+        "T",
+        Scope::Saved,
+        vec![
+            Row::choice("choice", "Choice", true).editing_details(),
+            Row::toggle("toggle", "Toggle", false),
+        ],
+    );
+    details.set_focus("choice");
+    sheets.push(details);
     sheets
 }
 
@@ -131,6 +145,7 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         }
         app_keys.push(("Detail view", detail.app_keys().to_vec()));
     }
+    let mut emitted: Vec<Binding> = Vec::new();
     for state in every_sheet_state() {
         let keymap = state.keymap();
         for binding in keymap.bindings() {
@@ -139,8 +154,17 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
                 "{binding:?} is not one of the sheet's keys"
             );
             expect("Sheets", *binding);
+            emitted.push(*binding);
         }
         app_keys.push(("Sheets", keymap.app_keys().to_vec()));
+    }
+    // Both ways: every key the keys sheet lists for sheets is one some
+    // sheet state offers.
+    for binding in crate::panels::sheet::KEYS {
+        assert!(
+            emitted.contains(binding),
+            "{binding:?} is listed but no sheet state offers it"
+        );
     }
     for binding in crate::panels::sheet::KEYS {
         expect("Sheets", *binding);
