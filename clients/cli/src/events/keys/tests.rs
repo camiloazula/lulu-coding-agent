@@ -175,3 +175,40 @@ fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
     assert!(!app.panel.edits_mcp());
     assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Logs));
 }
+
+/// `ctrl+l` clears the screen and nothing else (§6.1): the typed text, its
+/// caret and its attachments stay, so `enter send` is still on offer.
+#[test]
+fn ctrl_l_clears_the_screen_and_keeps_the_input() {
+    let mut app = App::new(
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    for ch in "draft".chars() {
+        handle_key(&mut app, KeyEvent::from(KeyCode::Char(ch)));
+    }
+    app.composer.attachments.push(crate::app::Attachment {
+        id: 1,
+        part: agent::Part::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        },
+    });
+
+    let action = handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Char('l'), crossterm::event::KeyModifiers::CONTROL),
+    );
+
+    assert!(matches!(action, KeyAction::ClearScreen));
+    assert_eq!(app.composer.input_buf, "draft");
+    assert_eq!(app.composer.cursor_pos, "draft".len());
+    assert_eq!(app.composer.attachments.len(), 1);
+    assert!(input_keymap(&app)
+        .bindings()
+        .iter()
+        .any(|binding| binding.action == Action::Send));
+}

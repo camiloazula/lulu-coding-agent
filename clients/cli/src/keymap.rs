@@ -90,6 +90,12 @@ impl Key {
         Self::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
     }
 
+    /// The key as the terminal reports it.
+    #[cfg(test)]
+    pub(crate) const fn event(self) -> KeyEvent {
+        KeyEvent::new(self.code, self.modifiers)
+    }
+
     /// Whether `event` is this key.
     pub(crate) fn matches(self, event: KeyEvent) -> bool {
         if self.modifiers & CHORD != event.modifiers & CHORD {
@@ -343,32 +349,35 @@ impl Typing {
                             KeyCode::Backspace | KeyCode::Delete | KeyCode::Left | KeyCode::Right
                         )
                         && !event.modifiers.contains(KeyModifiers::SHIFT))
-                    || Key::ctrl('a').matches(event)
-                    || Key::ctrl('e').matches(event)
+                    || CARET_KEYS.iter().any(|(key, _)| key.matches(event))
             }
         }
     }
 }
 
+/// The input's caret moves (§6.1, "In the input only"): typing keys, not
+/// actions, so no hint row shows them; the keys sheet lists them under
+/// Input.
+pub(crate) const CARET_KEYS: [(Key, &str); 2] = [
+    (Key::ctrl('a'), "start of line"),
+    (Key::ctrl('e'), "end of line"),
+];
 const MOVE_KEYS: &[Key] = &[Key::UP, Key::DOWN];
 const QUIT: Binding = Binding::new(&[Key::ctrl('q')], Action::Quit);
 const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
-/// `ctrl+k`, the palette on everything (§6.1, §9.13).
+/// `ctrl+k`, the palette, from the input (§6.1, §9.13) and the file picker
+/// it opens over.
 const PALETTE: Binding = Binding::new(const { &[Key::ctrl('k')] }, Action::Palette);
 /// `ctrl+o expand`, the detail view of the last step (§6.1, §9.15): on the
 /// input's hint row while there is a step to open, an app key of the file
 /// picker. A diff's fold row names it (§9.7) and `/expand` shows it
 /// (§10).
 pub(crate) const DETAIL: Binding = Binding::new(const { &[Key::ctrl('o')] }, Action::Detail);
-/// `ctrl+l` (and `cmd+k`), clear the screen.
-const CLEAR_SCREEN: Binding = Binding::new(
-    &[
-        Key::ctrl('l'),
-        Key::new(KeyCode::Char('k'), KeyModifiers::SUPER),
-        Key::new(KeyCode::Char('k'), KeyModifiers::META),
-    ],
-    Action::ClearScreen,
-);
+/// `? keys`, the keys sheet, on an empty input (§6.1). `/keys` names it as
+/// its shortcut (§10).
+pub(crate) const KEYS_SHEET: Binding = Binding::new(const { &[Key::char('?')] }, Action::Keys);
+/// `ctrl+l`, clear the screen and nothing else (§6.1).
+const CLEAR_SCREEN: Binding = Binding::new(const { &[Key::ctrl('l')] }, Action::ClearScreen);
 
 /// App keys where the input has the keyboard. `ctrl+o` is not one: the
 /// input shows it, and only while there is a step to open.
@@ -491,7 +500,7 @@ impl Keymap {
                     Binding::new(const { &[Key::char('/')] }, Action::Commands),
                     Binding::new(const { &[Key::char('@')] }, Action::Files),
                     Binding::new(const { &[Key::char('!')] }, Action::Shell),
-                    Binding::new(const { &[Key::char('?')] }, Action::Keys),
+                    KEYS_SHEET,
                     // Shown where the welcome mockup shows it; an app key
                     // in every other state of the input.
                     PALETTE,

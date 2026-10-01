@@ -122,6 +122,21 @@ fn key_rows() -> Vec<Row> {
                     .in_group(group),
             );
         }
+        // The input's caret moves are typing keys (§6.1); no binding names
+        // them.
+        if group == Context::Input.name() {
+            for (key, words) in crate::keymap::CARET_KEYS {
+                rows.push(
+                    Row::fact(
+                        &format!("{group}/{} {words}", key.label()),
+                        &key.label(),
+                        None,
+                    )
+                    .describe(words)
+                    .in_group(group),
+                );
+            }
+        }
         // Typing narrows a sheet's list (§6.1); no binding names it.
         if group == Context::Sheet.name() {
             rows.push(

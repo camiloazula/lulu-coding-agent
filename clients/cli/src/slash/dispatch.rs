@@ -38,10 +38,6 @@ pub(crate) async fn handle_slash(
     let verb = verb.to_lowercase();
     let bare = verb.trim_start_matches('/');
 
-    if bare == "skills" && arg.is_empty() {
-        handle_skills_cli(app);
-        return SlashAction::Continue;
-    }
     if !is_builtin_verb(bare) {
         if let Some(command) = agent_command_for_verb(app, bare) {
             let canonical = command.name.clone();
@@ -52,10 +48,6 @@ pub(crate) async fn handle_slash(
 
     if let Some(command) = builtin_for_verb(&verb) {
         dispatch_builtin(command.handler, app, op_tx, pending_tx, arg).await
-    } else if let Some(command) = agent_command_for_verb(app, bare) {
-        let canonical = command.name.clone();
-        run_agent_slash(app, op_tx, &canonical, arg).await;
-        SlashAction::Continue
     } else {
         error_msg(
             app,
@@ -138,6 +130,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Keys => info::keys(app),
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => info::mcp(app),
+        BuiltinHandler::Skills => handle_skills_cli(app),
         BuiltinHandler::Model => {
             if arg.is_empty() {
                 info::open(app, SettingsTab::Model, None);

@@ -58,6 +58,7 @@ pub(crate) enum BuiltinHandler {
     Resume,
     Retry,
     Settings,
+    Skills,
     Status,
     Telemetry,
     Websearch,
@@ -248,7 +249,9 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
     .shortcut(crate::keymap::DETAIL)
     .keywords(&["detail", "inspect"])
     .tui_only(),
-    BuiltinCommand::new("keys", "Every key and command", BuiltinHandler::Keys).aliases(&["help"]),
+    BuiltinCommand::new("keys", "Every key and command", BuiltinHandler::Keys)
+        .shortcut(crate::keymap::KEYS_SHEET)
+        .aliases(&["help"]),
     BuiltinCommand::new(
         "logger",
         "The daily log files (Logs tab)",
@@ -294,6 +297,11 @@ pub(crate) const COMMANDS: &[BuiltinCommand] = &[
         "settings",
         "Every setting, one tab each (the tab last used)",
         BuiltinHandler::Settings,
+    ),
+    BuiltinCommand::new(
+        "skills",
+        "Agent Skills: trust a project skill, reload",
+        BuiltinHandler::Skills,
     ),
     BuiltinCommand::new(
         "status",

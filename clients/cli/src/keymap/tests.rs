@@ -545,3 +545,27 @@ fn a_narrow_row_keeps_the_way_out_and_the_first_key() {
     );
     assert!(crate::ui_text::line_width(&keymap.hint_line(4)) <= 4);
 }
+
+/// `ctrl+l` is bound to `ctrl+l` alone (§6.1): its label is that key, and
+/// `cmd+k` and `meta+k` do nothing anywhere.
+#[test]
+fn clear_the_screen_is_ctrl_l_alone() {
+    for (name, keymap) in every_keymap() {
+        if let Some(clear) = keymap
+            .app_keys()
+            .iter()
+            .find(|binding| binding.action == Action::ClearScreen)
+        {
+            assert_eq!(clear.label(), "ctrl+l", "{name}");
+        }
+        for modifiers in [KeyModifiers::SUPER, KeyModifiers::META] {
+            let pressed = KeyEvent::new(KeyCode::Char('k'), modifiers);
+            assert_eq!(keymap.resolve(pressed), None, "{name}: {modifiers:?}+k");
+        }
+    }
+    let input = Keymap::input(InputState::every()[0]);
+    assert_eq!(
+        input.resolve(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL)),
+        Some(Action::ClearScreen)
+    );
+}

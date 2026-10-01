@@ -75,17 +75,19 @@ impl Entry {
             row.label = label;
             return Some((found.rank, row.matched(hits)));
         }
-        // A command found by another name shows it: `/keys · /help`.
+        // A command found by another name shows it: `/keys · /help`. It
+        // ranks below every match of a name (§9.13: starts with, holds,
+        // letters apart, then an alias).
         for alias in &self.aliases {
             if let Some(found) = fuzzy::fuzzy(alias, query) {
-                let tail = format!(" · /{alias}");
+                let tail = format!("{FACT_SEPARATOR}/{alias}");
                 let (name, _) = self.name_within(crate::ui_text::display_width(&tail), Vec::new());
                 let label = format!("{name}{tail}");
                 let offset = label.chars().count() - alias.chars().count();
                 let mut row = self.row.clone();
                 row.label = label;
                 let hits = found.hits.iter().map(|at| at + offset).collect();
-                return Some((found.rank.max(fuzzy::INSIDE), row.matched(hits)));
+                return Some((ASIDE, row.matched(hits)));
             }
         }
         let (label, _) = self.name_within(0, Vec::new());

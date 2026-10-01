@@ -151,7 +151,7 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `ctrl+u` | Clear the input, or the field being edited |
 | `ctrl+o` | The detail view of the last step (`/expand`); offered on the input's hint row as `ctrl+o expand` when there is a step, unbound there when there is none |
 | `ctrl+c` | Stop the running turn; on an idle, empty input, twice to quit |
-| `ctrl+l` | Clear the screen (input and file picker) |
+| `ctrl+l` | Clear the screen and nothing else: the typed text and its attachments stay (input and file picker) |
 | `ctrl+q` | Quit |
 
 In the input only: `/` at the start (commands, the palette filtered to
@@ -159,7 +159,9 @@ them), `ctrl+k` (the palette: commands, settings, skills, recent sessions),
 `@` (file picker), `!` at the start (your own shell command), `?` on an empty
 input (the keys sheet, `/keys`), `shift+tab` (cycle the permission mode),
 `↑` `↓` (prompt history), `shift+enter` (new line), `tab` (complete a
-command or path). After a problem, `enter` on the empty idle input resumes
+command or path), `ctrl+a` and `ctrl+e` (the caret to the start or end of
+the line: typing keys, so no hint row shows them; the keys sheet lists them
+under Input). After a problem, `enter` on the empty idle input resumes
 or tries again (§9.10) until a turn starts.
 
 In a question card: `↑↓` and `enter`, or the letter on each choice (`y`,
@@ -643,7 +645,7 @@ same (`shortcut`, the keymap's binding) and its scope: a terminal-only one
 | `/skills` | Skills sheet (trust a project skill, reload) |
 | `/context`, `/status` | Read-only sheets |
 | `/aside <question>` | A side question on a card (§9.17); not saved |
-| `/keys` | Keys sheet, by context, then every command and skill; aliases `/help`, `?` on an empty input |
+| `/keys` | Keys sheet, by context, then every command and skill; `?` on an empty input is its key; alias `/help` |
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
 | `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
 
