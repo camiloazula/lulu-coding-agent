@@ -60,7 +60,8 @@ const SIGN_CELLS: usize = 4;
 /// The removed sign: a minus, as wide as `+`.
 const MINUS: &str = "−";
 
-/// A step's diff: what the step row says, and the rows under it.
+/// A step's diff: its counts for the step row's meta (§9.7) and the rows
+/// under it.
 #[derive(Clone, Debug)]
 pub(crate) struct Diff {
     /// `Create` for a new file, `Edit` for a changed one.

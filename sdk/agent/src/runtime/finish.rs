@@ -5,10 +5,8 @@ use tokio::sync::mpsc;
 use capabilities_core::history;
 use model::{Message, StopReason, ToolChoice, Usage};
 
-use crate::session::first_line;
-
 use super::capability_set::FinishVeto;
-use super::incomplete::{promised_action, IncompleteReason, TurnIncomplete};
+use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::run_state::{RetryBudgets, RunState};
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};

@@ -91,6 +91,18 @@ impl IncompleteReason {
     }
 }
 
+/// The first non-blank line of `text`, trimmed: how every frontend shows a
+/// message that may run to several lines in one (a rejected draft's
+/// `AgentEvent::DraftRejected` reason, a command's error), and the one line
+/// the log and the journal keep of a capability's feedback.
+#[must_use]
+pub fn first_line(text: &str) -> &str {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+}
+
 /// A turn that ended without finishing: why, and what the model had promised
 /// to do. Carried by [`super::RunEnd::Incomplete`] and
 /// [`super::RunEvent::TurnIncomplete`].
@@ -168,6 +180,18 @@ const PROMISE_MAX_CHARS: usize = 160;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One line of a message that may run to several: the first non-blank
+    /// one, trimmed, and nothing for a blank message.
+    #[test]
+    fn first_line_is_the_first_non_blank_line_trimmed() {
+        assert_eq!(
+            first_line("\n  \n  Grounding: no read of x.rs  \nmore"),
+            "Grounding: no read of x.rs"
+        );
+        assert_eq!(first_line("one"), "one");
+        assert_eq!(first_line(" \n\t\n"), "");
+    }
 
     /// The title is the one home of the problem's words: every notice starts
     /// with it, and the second strike has its own.

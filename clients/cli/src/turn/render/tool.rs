@@ -25,8 +25,8 @@ const VERB_CELLS: usize = 8;
 const MIN_TARGET: usize = 12;
 
 /// The one summary line of the question card's preview (design spec §9.11)
-/// for a call that is neither a command nor a file change (those preview as
-/// `$ command` and a diff). The agent forwards raw `args` and knows no
+/// for a call that is neither a command nor a file change it can preview
+/// (those preview as `$ command` and a diff). The agent forwards raw `args` and knows no
 /// capability's argument schema, so which key carries the meaningful value
 /// is the frontend's knowledge. Values are quoted so the line reads as the
 /// thing being allowed; a skill's trust prompt names the skill rather than

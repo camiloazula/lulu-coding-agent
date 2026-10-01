@@ -171,10 +171,15 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
     // (`ctrl+e edit`, `enter run`) and the highlighter's `bash` fence
     // language, never a tool.
     let other_senses = [
-        ("keymap.rs", "edit"),
-        ("keymap.rs", "run"),
-        ("markdown/highlighter.rs", "bash"),
+        ("keymap.rs", "edit", "Self::Edit => \"edit\""),
+        ("keymap.rs", "run", "Self::Run => \"run\""),
+        ("markdown/highlighter.rs", "bash", "=> Some(Lang::Bash)"),
     ];
+    let other_sense = |file: &str, literal: &str, code: &str| {
+        other_senses
+            .iter()
+            .any(|(at, word, shape)| *at == file && *word == literal && code.contains(shape))
+    };
     let root = source_root();
     let exempt = |path: &Path| {
         // The screenshot module is test-only.
@@ -198,7 +203,7 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
         for (at, code) in production_lines(&source) {
             for literal in string_literals(code).into_iter().filter(|l| flags(l)) {
                 let defines_local_run = file == "turn/step.rs" && code.contains("LOCAL_RUN: &str");
-                if !defines_local_run && !other_senses.contains(&(file.as_str(), literal)) {
+                if !defines_local_run && !other_sense(&file, literal, code) {
                     offenders.push(format!("{file}:{at}: \"{literal}\" in {}", code.trim()));
                 }
             }

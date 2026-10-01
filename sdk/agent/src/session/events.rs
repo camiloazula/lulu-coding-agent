@@ -31,7 +31,7 @@ pub enum AgentEvent {
     /// pass. That text was a draft: a frontend should set it apart from the
     /// final answer. Every `TextDelta` of the draft arrives before this event.
     /// `reason` is the feedback the model receives and may run to several
-    /// lines; show its [`first_line`].
+    /// lines; show its [`crate::first_line`].
     DraftRejected {
         capability: String,
         reason: String,
@@ -150,15 +150,4 @@ pub enum AgentErrorSource {
     /// The session layer failed around the run: the conversation could not be
     /// loaded, or the turn task stopped unexpectedly.
     Agent,
-}
-
-/// The first non-blank line of `text`, trimmed: how every frontend shows a
-/// message that may run to several lines in one (a rejected draft's
-/// [`AgentEvent::DraftRejected`] reason, a command's error).
-#[must_use]
-pub fn first_line(text: &str) -> &str {
-    text.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("")
 }

@@ -1145,15 +1145,3 @@ mod compaction;
 mod live_settings;
 mod registries;
 mod turns;
-
-/// One line of a message that may run to several: the first non-blank one,
-/// trimmed, and nothing for a blank message.
-#[test]
-fn first_line_is_the_first_non_blank_line_trimmed() {
-    assert_eq!(
-        first_line("\n  \n  Grounding: no read of x.rs  \nmore"),
-        "Grounding: no read of x.rs"
-    );
-    assert_eq!(first_line("one"), "one");
-    assert_eq!(first_line(" \n\t\n"), "");
-}

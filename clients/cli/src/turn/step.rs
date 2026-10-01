@@ -88,7 +88,9 @@ static WORKSPACE_ROOT: OnceLock<PathBuf> = OnceLock::new();
 /// Install the workspace root, once, before the first frame. A later call
 /// changes nothing.
 pub(crate) fn set_workspace_root(root: &Path) {
-    let _ = WORKSPACE_ROOT.set(root.to_path_buf());
+    if WORKSPACE_ROOT.set(root.to_path_buf()).is_err() {
+        tracing::warn!(root = %root.display(), "the workspace root was already set; keeping the first");
+    }
 }
 
 /// See [`WORKSPACE_ROOT`]: read once, never per render.

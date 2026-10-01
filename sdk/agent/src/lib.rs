@@ -131,7 +131,7 @@ pub use conversation::{
 pub use effort::{effort_key, effort_setting, EFFORT_SETTING};
 pub use model::{LabelTarget, Model, Provider, Tool, ToolDef, ToolDisplay, ToolLabel, ToolTarget};
 pub use runtime::{
-    AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
+    first_line, AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
     RunnerBuildError, TurnIncomplete,
 };
 pub use status_report::{StatusReport, StatusRow};
@@ -144,9 +144,7 @@ pub use model::{CallDecision, Decision, DeferredCall};
 // The conversation data a host holds and sends back on every run, and the
 // model selection a frontend names, so a frontend needs no `model` import.
 pub use model::{Message, ModelRef, Part, Role, Usage};
-pub use session::{
-    first_line, Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer,
-};
+pub use session::{Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer};
 pub use session_states::SessionStates;
 
 // Re-export the core capability types for ergonomic call sites in the
