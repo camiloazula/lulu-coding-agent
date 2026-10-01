@@ -95,6 +95,9 @@ border asks for attention and is not focus.
   `NO_COLOR` the shape only), sent again on entering and leaving the
   detail view, and given back (DECSCUSR 0, OSC 112) on every way out:
   quit, a signal, a panic. Only on a terminal; a pipe keeps its own.
+  A terminal restarts the blink whenever the cursor is shown or moved, so
+  a frame that writes no cell and keeps it in place sends nothing for it:
+  idle at the prompt, it keeps blinking.
 
 ## 5. Glyphs
 
