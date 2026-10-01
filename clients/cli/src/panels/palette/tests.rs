@@ -14,6 +14,8 @@ fn command(name: &str, aliases: &[&str]) -> Cmd {
         desc: format!("What /{name} does"),
         usage: String::new(),
         aliases: aliases.iter().map(ToString::to_string).collect(),
+        shortcut: None,
+        keywords: Vec::new(),
     }
 }
 

@@ -607,4 +607,109 @@ mod tests {
         assert!(!session_id.is_empty());
         assert_ne!(session_id, named[0], "a cleared conversation gets a new id");
     }
+
+    /// `/expand` opens the detail view on the last step (§9.15), exactly as
+    /// `ctrl+o` does; it is a TUI action, so nothing is sent to the agent
+    /// and no row is printed.
+    #[tokio::test]
+    async fn expand_opens_the_detail_view_on_the_last_step() {
+        use crate::app::detail::tests::run;
+        let mut app = test_app();
+        app.conversation.pending_blocks.push(run("first", 3));
+        app.conversation.pending_blocks.push(run("second", 2));
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action = handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "/expand".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert_eq!(action, SlashAction::Continue);
+        let (content, count) = app.detail_content().expect("the view is open");
+        assert_eq!((content.counter.as_str(), count), ("step 2 of 2", 2));
+        assert_eq!(app.conversation.pending_blocks.len(), 2, "nothing printed");
+        assert!(op_rx.try_recv().is_err(), "the agent is not asked");
+
+        // `ctrl+o` opens the same view on the same step.
+        app.detail = None;
+        crate::events::keys::handle_key(
+            &mut app,
+            crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char('o'),
+                crossterm::event::KeyModifiers::CONTROL,
+            ),
+        );
+        let (content, _) = app.detail_content().expect("ctrl+o opens it too");
+        assert_eq!(content.counter, "step 2 of 2");
+    }
+
+    /// Mid-turn `/expand` runs at once, like `ctrl+o`: it is a local
+    /// submission, never queued as a message for after the turn.
+    #[tokio::test]
+    async fn expand_mid_turn_opens_at_once() {
+        use crate::app::detail::tests::run;
+        let mut app = test_app();
+        app.conversation.pending_blocks.push(run("cargo test", 4));
+        app.start_stream();
+        assert!(app.turn.is_streaming);
+        assert!(is_local_submission(&app, "/expand", false));
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "/expand".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert!(app.detail.is_some(), "opened while the turn runs");
+        assert!(app.turn.pending_user_msgs.is_empty(), "not queued");
+        assert!(app.turn.is_streaming, "the turn goes on");
+        assert!(op_rx.try_recv().is_err());
+    }
+
+    /// With no step yet, `/expand` says so in a notice (§9.9), not a tool
+    /// row, and opens nothing.
+    #[tokio::test]
+    async fn expand_with_no_step_is_a_notice() {
+        let mut app = test_app();
+        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "/expand".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert!(app.detail.is_none());
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::System { text }] if text == "No step to open yet"
+        ));
+        let rows = crate::turn::render::block_to_lines(&app.conversation.pending_blocks[0], 80);
+        let row: String = rows[0]
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        assert_eq!(row.trim(), "→ No step to open yet");
+    }
 }

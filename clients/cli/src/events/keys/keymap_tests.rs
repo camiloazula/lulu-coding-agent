@@ -464,6 +464,8 @@ fn two_commands() -> KeysSheet {
         desc: format!("{name} description"),
         usage: String::new(),
         aliases: Vec::new(),
+        shortcut: None,
+        keywords: Vec::new(),
     };
     KeysSheet::new(&[command("status"), command("clear")])
 }
@@ -589,6 +591,32 @@ fn states() -> Vec<Setup> {
             app
         }),
         ("input, empty, no history", test_app),
+        // With a step to open, the input binds and shows `ctrl+o expand`.
+        ("input, empty, a step", || {
+            let mut app = test_app();
+            app.composer.input_history.push("earlier".to_string());
+            app.conversation
+                .pending_blocks
+                .push(crate::app::detail::tests::run("cargo test", 3));
+            app
+        }),
+        ("input, text, running, a step", || {
+            let mut app = test_app();
+            app.conversation
+                .pending_blocks
+                .push(crate::app::detail::tests::run("cargo test", 3));
+            type_text(&mut app, "draft");
+            app.start_stream();
+            app
+        }),
+        ("input, command list, a step", || {
+            let mut app = test_app();
+            app.conversation
+                .pending_blocks
+                .push(crate::app::detail::tests::run("cargo test", 3));
+            type_text(&mut app, "/");
+            app
+        }),
         ("input, text", || {
             let mut app = test_app();
             app.composer.input_history.push("earlier".to_string());

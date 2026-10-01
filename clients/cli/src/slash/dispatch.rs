@@ -134,6 +134,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Copy => session::copy(app),
         BuiltinHandler::Effort => permissions::effort(app, op_tx, arg).await,
         BuiltinHandler::Exit => return SlashAction::Quit,
+        BuiltinHandler::Expand => info::expand(app),
         BuiltinHandler::Keys => info::keys(app),
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => info::mcp(app),

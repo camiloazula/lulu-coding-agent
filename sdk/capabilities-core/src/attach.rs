@@ -238,8 +238,10 @@ mod tests {
     /// Every test image carries one, because the loader now reads the bytes.
     pub(crate) const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n-test-filler";
 
-    fn write_tmp(name: &str, bytes: &[u8]) -> PathBuf {
-        let p = std::env::temp_dir().join(name);
+    /// Writes `name` into `dir`, a directory private to the calling test, so
+    /// concurrent `cargo test` runs (say, in two worktrees) never share a file.
+    fn write_tmp(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> PathBuf {
+        let p = dir.path().join(name);
         std::fs::write(&p, bytes).unwrap();
         p
     }
@@ -251,72 +253,69 @@ mod tests {
 
     #[test]
     fn load_dropped_image_accepts_every_terminal_form() {
+        let dir = tempfile::tempdir().unwrap();
         // One file whose name has spaces, referenced the many ways terminals
         // deliver a dragged path.
-        let p = write_tmp("lulu dropped shot.png", PNG_BYTES);
+        let p = write_tmp(&dir, "lulu dropped shot.png", PNG_BYTES);
         let abs = p.display().to_string(); // literal spaces
-        let cwd = std::env::temp_dir();
+        let cwd = dir.path();
 
         // literal spaces (whole paste is the path)
         assert!(is_png_named(
-            load_dropped_image(&abs, &cwd),
+            load_dropped_image(&abs, cwd),
             "lulu dropped shot.png"
         ));
         // backslash-escaped spaces
         let escaped = abs.replace(' ', "\\ ");
         assert!(is_png_named(
-            load_dropped_image(&escaped, &cwd),
+            load_dropped_image(&escaped, cwd),
             "lulu dropped shot.png"
         ));
         // single- and double-quoted
         assert!(is_png_named(
-            load_dropped_image(&format!("'{abs}'"), &cwd),
+            load_dropped_image(&format!("'{abs}'"), cwd),
             "lulu dropped shot.png"
         ));
         assert!(is_png_named(
-            load_dropped_image(&format!("\"{abs}\""), &cwd),
+            load_dropped_image(&format!("\"{abs}\""), cwd),
             "lulu dropped shot.png"
         ));
         // file:// scheme
         assert!(is_png_named(
-            load_dropped_image(&format!("file://{abs}"), &cwd),
+            load_dropped_image(&format!("file://{abs}"), cwd),
             "lulu dropped shot.png"
         ));
         // trailing whitespace (terminals often append a space on drop)
         assert!(is_png_named(
-            load_dropped_image(&format!("{escaped} "), &cwd),
+            load_dropped_image(&format!("{escaped} "), cwd),
             "lulu dropped shot.png"
         ));
-
-        let _ = std::fs::remove_file(&p);
     }
 
     /// The ways a load can fail are distinguishable, because the
     /// `describe_image` tool reports each one differently to the model.
     #[test]
     fn try_load_image_part_names_the_failure() {
-        let txt = write_tmp("lulu-attach-reason.txt", b"hi");
+        let dir = tempfile::tempdir().unwrap();
+        let txt = write_tmp(&dir, "lulu-attach-reason.txt", b"hi");
         assert!(matches!(
             try_load_image_part(&txt),
             Err(ImageLoadError::UnsupportedType { ext: Some(e) }) if e == "txt"
         ));
-        let _ = std::fs::remove_file(&txt);
 
-        let bare = write_tmp("lulu-attach-reason-noext", b"hi");
+        let bare = write_tmp(&dir, "lulu-attach-reason-noext", b"hi");
         assert!(matches!(
             try_load_image_part(&bare),
             Err(ImageLoadError::UnsupportedType { ext: None })
         ));
-        let _ = std::fs::remove_file(&bare);
 
         let mut big_bytes = PNG_BYTES.to_vec();
         big_bytes.resize(MAX_IMAGE_BYTES as usize + 1, 0);
-        let big = write_tmp("lulu-attach-reason-big.png", &big_bytes);
+        let big = write_tmp(&dir, "lulu-attach-reason-big.png", &big_bytes);
         assert!(matches!(
             try_load_image_part(&big),
             Err(ImageLoadError::TooLarge { bytes }) if bytes == MAX_IMAGE_BYTES + 1
         ));
-        let _ = std::fs::remove_file(&big);
 
         assert!(matches!(
             try_load_image_part(Path::new("/definitely/not/here-xyz.png")),
@@ -329,7 +328,9 @@ mod tests {
     /// symlink named so) must be refused before its bytes reach a request.
     #[test]
     fn a_non_image_named_like_one_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
         let p = write_tmp(
+            &dir,
             "lulu-attach-fake.png",
             b"[default]\naws_access_key_id = AKIAIOSFODNN7EXAMPLE\n",
         );
@@ -338,28 +339,26 @@ mod tests {
             Err(ImageLoadError::NotAnImage { ext }) if ext == "png"
         ));
         assert!(load_image_part(&p).is_none());
-        let _ = std::fs::remove_file(&p);
 
         // An empty file has no signature either.
-        let empty = write_tmp("lulu-attach-empty.png", b"");
+        let empty = write_tmp(&dir, "lulu-attach-empty.png", b"");
         assert!(matches!(
             try_load_image_part(&empty),
             Err(ImageLoadError::NotAnImage { .. })
         ));
-        let _ = std::fs::remove_file(&empty);
     }
 
     /// The bytes decide the media type, not the name: a `.jpg` that is really
     /// a PNG (common for web downloads) is sent as the PNG it is.
     #[test]
     fn the_content_decides_the_media_type() {
-        let p = write_tmp("lulu-attach-mislabelled.jpg", PNG_BYTES);
+        let dir = tempfile::tempdir().unwrap();
+        let p = write_tmp(&dir, "lulu-attach-mislabelled.jpg", PNG_BYTES);
         assert!(matches!(
             try_load_image_part(&p),
             Ok(LoadedImage { media_type: "image/png", part: Part::Image { media_type, .. } })
                 if media_type == "image/png"
         ));
-        let _ = std::fs::remove_file(&p);
     }
 
     /// Each supported format's signature is recognised, and near-misses are
@@ -392,7 +391,8 @@ mod tests {
     /// is the one the provider is given.
     #[test]
     fn try_load_image_part_encodes_case_insensitively() {
-        let p = write_tmp("lulu-attach-case.PNG", PNG_BYTES);
+        let dir = tempfile::tempdir().unwrap();
+        let p = write_tmp(&dir, "lulu-attach-case.PNG", PNG_BYTES);
         assert!(matches!(
             try_load_image_part(&p),
             Ok(LoadedImage {
@@ -400,15 +400,15 @@ mod tests {
                 ..
             })
         ));
-        let _ = std::fs::remove_file(&p);
     }
 
     /// `load_image_part` stays the `Option` face of the same check, so the
     /// composer paths are unaffected by the split.
     #[test]
     fn load_image_part_agrees_with_try_load_image_part() {
-        let ok = write_tmp("lulu-attach-agree.png", PNG_BYTES);
-        let bad = write_tmp("lulu-attach-agree.txt", b"hi");
+        let dir = tempfile::tempdir().unwrap();
+        let ok = write_tmp(&dir, "lulu-attach-agree.png", PNG_BYTES);
+        let bad = write_tmp(&dir, "lulu-attach-agree.txt", b"hi");
         assert_eq!(
             load_image_part(&ok).is_some(),
             try_load_image_part(&ok).is_ok()
@@ -417,25 +417,21 @@ mod tests {
             load_image_part(&bad).is_some(),
             try_load_image_part(&bad).is_ok()
         );
-        let _ = std::fs::remove_file(&ok);
-        let _ = std::fs::remove_file(&bad);
     }
 
     #[test]
     fn load_dropped_image_rejects_non_lone_paths() {
-        let p = write_tmp("lulu-drop-reject.png", PNG_BYTES);
-        let cwd = std::env::temp_dir();
+        let dir = tempfile::tempdir().unwrap();
+        let p = write_tmp(&dir, "lulu-drop-reject.png", PNG_BYTES);
+        let cwd = dir.path();
         let abs = p.display().to_string();
 
         // text + path is not a lone file → None (falls back to in-text regex)
-        assert!(load_dropped_image(&format!("describe {abs}"), &cwd).is_none());
+        assert!(load_dropped_image(&format!("describe {abs}"), cwd).is_none());
         // nonexistent file → None
-        assert!(load_dropped_image("/definitely/not/here-xyz.png", &cwd).is_none());
+        assert!(load_dropped_image("/definitely/not/here-xyz.png", cwd).is_none());
         // non-image extension → None
-        let txt = write_tmp("lulu-drop-reject.txt", b"hi");
-        assert!(load_dropped_image(&txt.display().to_string(), &cwd).is_none());
-
-        let _ = std::fs::remove_file(&p);
-        let _ = std::fs::remove_file(&txt);
+        let txt = write_tmp(&dir, "lulu-drop-reject.txt", b"hi");
+        assert!(load_dropped_image(&txt.display().to_string(), cwd).is_none());
     }
 }

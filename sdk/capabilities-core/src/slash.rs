@@ -18,6 +18,17 @@ pub struct SlashCmd {
     pub starts_model_turn: bool,
 }
 
+/// Which frontends offer a command.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CommandScope {
+    /// Every frontend: the terminal UI, an editor over ACP, a host.
+    #[default]
+    Every,
+    /// The terminal UI alone: the command acts on what the terminal draws
+    /// (`/expand` opens its detail view). An editor never lists it.
+    Tui,
+}
+
 /// Owned command metadata used by frontends whose command set can change at
 /// runtime (for example, one command per discovered Agent Skill).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +38,9 @@ pub struct SlashCommandSpec {
     pub aliases: Vec<String>,
     pub input_hint: Option<String>,
     pub starts_model_turn: bool,
+    /// The frontends that list and run it: a frontend leaves out a command
+    /// scoped to another.
+    pub scope: CommandScope,
 }
 
 impl SlashCommandSpec {
@@ -38,6 +52,7 @@ impl SlashCommandSpec {
             aliases: Vec::new(),
             input_hint: None,
             starts_model_turn: false,
+            scope: CommandScope::Every,
         }
     }
 
@@ -58,6 +73,13 @@ impl SlashCommandSpec {
     #[must_use]
     pub fn model_turn(mut self) -> Self {
         self.starts_model_turn = true;
+        self
+    }
+
+    /// Offer this command in the terminal UI alone ([`CommandScope::Tui`]).
+    #[must_use]
+    pub fn tui_only(mut self) -> Self {
+        self.scope = CommandScope::Tui;
         self
     }
 

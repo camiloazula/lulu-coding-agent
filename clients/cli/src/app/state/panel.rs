@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::app::App;
-use crate::panels::palette::{command_entries, session_entries, setting_entries};
+use crate::panels::palette::{palette_command_entries, session_entries, setting_entries};
 use crate::panels::{every_row, ActivePanel, PaletteSheet, SettingsContext};
 
 impl App {
@@ -20,7 +20,7 @@ impl App {
             &self.settings.config,
             &self.settings.global_config,
         );
-        let mut entries = command_entries(&commands, completes);
+        let mut entries = palette_command_entries(&commands, completes);
         entries.extend(setting_entries(settings));
         entries.extend(session_entries(sessions, chrono::Utc::now()));
         self.panel = ActivePanel::Palette(PaletteSheet::new(entries));

@@ -70,9 +70,47 @@ pub(crate) fn within(text: &str, query: &str) -> Option<Match> {
     })
 }
 
+/// `query` whole at the start of a word of `text` (after its start or any
+/// character that is not a letter or a digit); never letters apart, never
+/// inside a word. For a command's description and keywords: `diff` and
+/// `reason` find `… output, diff, reasoning`, `if` does not.
+pub(crate) fn word_start(text: &str, query: &str) -> Option<Match> {
+    let query = lower(query.trim());
+    if query.is_empty() {
+        return None;
+    }
+    let text = lower(text);
+    let at = (0..=text.len().checked_sub(query.len())?).find(|at| {
+        (*at == 0 || !text[at - 1].is_alphanumeric()) && text[*at..].starts_with(&query)
+    })?;
+    Some(Match {
+        rank: if at == 0 { START } else { INSIDE },
+        hits: (at..at + query.len()).collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_start_wants_the_query_at_a_words_start() {
+        let text = "Open the last step in full: output, diff, reasoning";
+        assert_eq!(word_start(text, "open").map(|m| m.rank), Some(START));
+        assert_eq!(
+            word_start(text, "Diff"),
+            Some(Match {
+                rank: INSIDE,
+                hits: (36..40).collect()
+            })
+        );
+        assert!(word_start(text, "reason").is_some());
+        assert!(word_start(text, "last step").is_some());
+        assert_eq!(word_start(text, "if"), None, "inside a word");
+        assert_eq!(word_start(text, "otpt"), None, "never letters apart");
+        assert_eq!(word_start(text, " "), None);
+        assert_eq!(word_start("ab", "abc"), None);
+    }
 
     #[test]
     fn a_match_at_the_start_beats_one_inside_which_beats_letters_apart() {

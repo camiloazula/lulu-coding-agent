@@ -30,12 +30,28 @@ pub(crate) fn steps<'a>(blocks: impl IntoIterator<Item = &'a TurnBlock>) -> Vec<
     for block in blocks {
         match block {
             TurnBlock::Steps { steps: folded } => out.extend(folded.iter()),
-            TurnBlock::ToolCall { .. } | TurnBlock::RejectedDraft { .. } => out.push(block),
-            TurnBlock::Thinking { text, .. } if !text.trim().is_empty() => out.push(block),
+            block if is_step(block) => out.push(block),
             _ => {}
         }
     }
     out
+}
+
+/// Whether `block` is a step or holds one: what the detail view opens on.
+pub(crate) fn has_step(block: &TurnBlock) -> bool {
+    match block {
+        TurnBlock::Steps { steps: folded } => !folded.is_empty(),
+        block => is_step(block),
+    }
+}
+
+/// A step of its own: a tool call, a rejected draft, a thought with words.
+fn is_step(block: &TurnBlock) -> bool {
+    match block {
+        TurnBlock::ToolCall { .. } | TurnBlock::RejectedDraft { .. } => true,
+        TurnBlock::Thinking { text, .. } => !text.trim().is_empty(),
+        _ => false,
+    }
 }
 
 /// The step's row, as scrollback shows it, at `width`: a thought or a draft

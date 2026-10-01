@@ -2,6 +2,8 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
+use agent::CommandScope;
+
 use super::super::{
     oneshot, AcpState, ActiveSession, AgentOp, AvailableCommand, AvailableCommandInput,
     AvailableCommandsUpdate, Client, ConnectionTo, Result, SessionId, SessionUpdate,
@@ -284,6 +286,9 @@ pub(crate) fn command_parts(text: &str) -> Option<(String, String)> {
     Some((verb, arg.trim().to_string()))
 }
 
+/// What ACP advertises and routes: its own verbs, then the agent's commands
+/// but those scoped to the terminal UI alone ([`CommandScope::Tui`]), which
+/// act on what the terminal draws.
 pub(crate) fn merge_command_lists(commands: Vec<SlashCommandSpec>) -> Vec<SlashCommandSpec> {
     let mut merged = Vec::new();
     let mut claimed = HashSet::new();
@@ -293,7 +298,10 @@ pub(crate) fn merge_command_lists(commands: Vec<SlashCommandSpec>) -> Vec<SlashC
     for command in ACP_LOCAL_COMMANDS {
         push_command_spec(&mut merged, &mut claimed, command.spec());
     }
-    for command in commands {
+    for command in commands
+        .into_iter()
+        .filter(|command| command.scope != CommandScope::Tui)
+    {
         push_command_spec(&mut merged, &mut claimed, command);
     }
     merged.sort_by(|left, right| left.name.cmp(&right.name));

@@ -167,6 +167,7 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
             .as_ref()
             .is_some_and(|aside| matches!(aside.status, AsideStatus::Answered(_))),
         redo: app.turn.redo,
+        step: app.has_detail_step(),
     })
 }
 

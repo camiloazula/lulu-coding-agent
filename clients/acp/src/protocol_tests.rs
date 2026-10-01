@@ -137,6 +137,9 @@ fn scripted_agent(
                     let _ = reply.send(vec![
                         SlashCommandSpec::new("clear", "Clear the conversation"),
                         SlashCommandSpec::new(format!("{profile}-skill"), "A skill").model_turn(),
+                        // A command of the terminal UI alone: an editor
+                        // never lists it.
+                        SlashCommandSpec::new("expand", "Open the last step in full").tui_only(),
                     ]);
                     record.lock().unwrap().command_sessions.push(session_id);
                 }
@@ -950,6 +953,48 @@ async fn retry_runs_the_threads_last_question_as_a_turn() {
         _ => false,
     });
     assert!(advertised, "the editor's `/` menu offers /retry");
+}
+
+/// `/expand` belongs to the terminal UI (`CommandScope::Tui`): the editor's
+/// `/` menu never offers it, though the agent lists it, and a prompt naming
+/// it is not run as a command but goes to the model like any text.
+#[tokio::test]
+async fn a_terminal_only_command_is_never_advertised() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new("/expand".to_string()))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let seen = harness.seen.lock().unwrap();
+    assert!(!seen.command_sessions.is_empty(), "the agent listed it");
+    assert!(seen.slashes.is_empty(), "{:?}", seen.slashes);
+    assert_eq!(seen.chats, ["/expand"]);
+    let client = harness.client.lock().unwrap();
+    let menus: Vec<Vec<String>> = client
+        .updates
+        .iter()
+        .filter_map(|u| match u {
+            SessionUpdate::AvailableCommandsUpdate(update) => Some(
+                update
+                    .available_commands
+                    .iter()
+                    .map(|command| command.name.clone())
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert!(!menus.is_empty(), "the editor got its `/` menu");
+    for menu in &menus {
+        assert!(menu.contains(&"clear".to_string()), "{menu:?}");
+        assert!(!menu.contains(&"expand".to_string()), "{menu:?}");
+    }
 }
 
 #[tokio::test]
