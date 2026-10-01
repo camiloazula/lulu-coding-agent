@@ -23,6 +23,9 @@ mod panel;
 mod permission;
 mod profile;
 mod session;
+#[cfg(test)]
+pub(crate) use session::answering_agent;
+pub(crate) use session::reserve_session_id;
 mod stream;
 
 impl App {
@@ -207,13 +210,41 @@ impl App {
         self.turn.turn_output_done = false;
         self.turn.stream_start = Some(std::time::Instant::now());
         self.turn.stream_out_tokens = 0;
+        self.turn.started_tools.clear();
         // A new turn answers the last one's problem, whatever it was.
         self.turn.redo = None;
+    }
+
+    /// Record the active step as started at `at`, as its `ToolStart` would.
+    #[cfg(test)]
+    pub(crate) fn start_active_tool_at(&mut self, at: Option<std::time::Instant>) {
+        if let (
+            Some(TurnBlock::ToolCall {
+                call_id,
+                name,
+                label,
+                args,
+                ..
+            }),
+            Some(at),
+        ) = (&self.conversation.active_block, at)
+        {
+            self.turn.started_tools.insert(
+                call_id.clone(),
+                crate::app::StartedTool {
+                    name: name.clone(),
+                    label: label.clone(),
+                    args: args.clone(),
+                    at,
+                },
+            );
+        }
     }
 
     /// Tear down streaming state when a turn reaches `TurnIdle` or errors.
     pub(crate) fn finish_stream(&mut self) {
         self.turn.is_streaming = false;
+        self.turn.started_tools.clear();
         self.turn.turn_output_done = false;
         self.turn.stream_start = None;
     }

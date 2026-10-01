@@ -389,8 +389,7 @@ async fn main() -> Result<std::process::ExitCode> {
         let permission_mode = cli.permission_mode;
         let outcome = run_headless_until_termination(
             async {
-                let session_id =
-                    one_shot_session(loaded_session, &session_memory, &workspace_dirs).await;
+                let session_id = one_shot_session(loaded_session, &op_tx, &workspace_dirs).await;
                 if let Some(mode) = permission_mode {
                     set_one_shot_permission_mode(&op_tx, &session_id, mode).await?;
                 }
@@ -731,12 +730,13 @@ fn raw_stream_sink(
     })
 }
 
-/// The session a one-shot prompt runs in: the resumed one, else a freshly
-/// reserved id so the exchange is saved like any other. When memory cannot
-/// reserve one, the prompt still runs, unsaved.
+/// The session a one-shot prompt runs in: the resumed one, else an id the
+/// agent reserves (`AgentOp::ReserveSessionId`, as the TUI and ACP do) so
+/// the exchange is saved like any other. When none can be reserved, the
+/// prompt still runs, unsaved.
 async fn one_shot_session(
     resumed: Option<String>,
-    memory: &std::sync::Arc<dyn agent::capabilities_core::SessionMemory>,
+    op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     workspace_dirs: &[std::path::PathBuf],
 ) -> String {
     if let Some(id) = resumed {
@@ -746,8 +746,7 @@ async fn one_shot_session(
         .first()
         .cloned()
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    memory
-        .reserve_session_id(&cwd)
+    app::state::reserve_session_id(op_tx, &cwd)
         .await
         .unwrap_or_else(|error| {
             tracing::warn!(%error, "no session id reserved; the one-shot prompt will not be saved");
@@ -912,7 +911,23 @@ async fn run_one_shot_to(
                     "agent stopped before completing the one-shot prompt"
                 ));
             }
-            _ => {}
+            // Reasoning and tool results are not the answer: stdout carries
+            // only the answer text.
+            Some(agent::AgentEvent::ThinkingDelta { .. } | agent::AgentEvent::ToolEnd { .. }) => {}
+            // Gauges for a status line one-shot does not have.
+            Some(
+                agent::AgentEvent::UsageUpdate { .. } | agent::AgentEvent::ContextUsage { .. },
+            ) => {}
+            // The agent's own housekeeping and persistence: nothing to print.
+            Some(
+                agent::AgentEvent::Compacted { .. }
+                | agent::AgentEvent::SlashCommandsUpdated { .. }
+                | agent::AgentEvent::SessionSaved { .. }
+                | agent::AgentEvent::SessionCleared,
+            ) => {}
+            // A TurnIdle with no Done before it (the agent sends none today):
+            // keep waiting for the answer.
+            Some(agent::AgentEvent::TurnIdle) => {}
         }
     };
 
@@ -1434,6 +1449,145 @@ mod cli_tests {
         for word in ["repo_map", "detect_languages", "Map", "Detect"] {
             assert!(!err.contains(word), "{word}: {err:?}");
         }
+    }
+
+    /// Every event variant goes through the one-shot drain without a panic.
+    /// The drain names every variant, so a new one fails to compile there
+    /// until it has a place; the names below list them all once. Only the
+    /// answer reaches stdout, and an approval is denied.
+    #[tokio::test]
+    async fn every_event_variant_has_its_place_in_one_shot() {
+        let events = vec![
+            AgentEvent::TextDelta {
+                data: "Answer.".to_string(),
+            },
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+            AgentEvent::ToolStart {
+                name: "read".to_string(),
+                label: registration::label_of("read", &serde_json::json!({})),
+                args: serde_json::json!({}),
+                call_id: "c1".to_string(),
+            },
+            AgentEvent::ToolEnd {
+                call_id: "c1".to_string(),
+                result: "{}".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported".to_string(),
+            },
+            AgentEvent::UsageUpdate {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+            AgentEvent::Compacted {
+                before: 4,
+                after: 2,
+            },
+            AgentEvent::ContextUsage {
+                used_tokens: 1,
+                window_tokens: 2,
+            },
+            AgentEvent::SlashCommandsUpdated {
+                commands: Vec::new(),
+            },
+            AgentEvent::SessionSaved {
+                session_id: "s".to_string(),
+            },
+            AgentEvent::SessionSettingChanged {
+                session_id: "s".to_string(),
+                name: "effort".to_string(),
+                value: "high".to_string(),
+            },
+            AgentEvent::SessionCleared,
+            AgentEvent::ApprovalRequest {
+                approval_id: 7,
+                tool_name: "bash".to_string(),
+                args: serde_json::json!({}),
+                call_id: "c2".to_string(),
+                session_rule: None,
+            },
+            AgentEvent::TextDelta {
+                data: "Final.".to_string(),
+            },
+            AgentEvent::TurnIncomplete {
+                ending: agent::TurnIncomplete {
+                    reason: agent::IncompleteReason::Stalled,
+                    promised: String::new(),
+                    recovery_spent: false,
+                },
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::Error {
+                message: "boom".to_string(),
+                source: AgentErrorSource::Run,
+            },
+        ];
+        let mut names: Vec<&str> = events
+            .iter()
+            .map(|event| match event {
+                AgentEvent::TextDelta { .. } => "TextDelta",
+                AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
+                AgentEvent::ToolStart { .. } => "ToolStart",
+                AgentEvent::ToolEnd { .. } => "ToolEnd",
+                AgentEvent::DraftRejected { .. } => "DraftRejected",
+                AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
+                AgentEvent::UsageUpdate { .. } => "UsageUpdate",
+                AgentEvent::Done { .. } => "Done",
+                AgentEvent::TurnIdle => "TurnIdle",
+                AgentEvent::Error { .. } => "Error",
+                AgentEvent::Compacted { .. } => "Compacted",
+                AgentEvent::ContextUsage { .. } => "ContextUsage",
+                AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
+                AgentEvent::SessionSaved { .. } => "SessionSaved",
+                AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
+                AgentEvent::SessionCleared => "SessionCleared",
+                AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
+            })
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), 17, "one of each variant");
+
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(events.len());
+        for event in events {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let outcome = run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            "s".to_string(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await;
+        assert_eq!(
+            outcome.expect_err("the error ends it").to_string(),
+            "one-shot failed: boom"
+        );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(
+            op_rx.recv().await,
+            Some(AgentOp::ApprovalResponse { approval_id: 7, .. })
+        ));
+        let stdout = String::from_utf8(out).unwrap();
+        assert!(
+            stdout.contains("Answer."),
+            "the answer reaches stdout: {stdout:?}"
+        );
+        assert!(
+            !stdout.contains("hmm") && !stdout.contains("Final."),
+            "{stdout:?}"
+        );
     }
 
     /// An incomplete turn never puts its narration on stdout (text before a

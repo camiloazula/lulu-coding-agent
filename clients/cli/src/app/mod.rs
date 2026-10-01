@@ -1,7 +1,7 @@
 //! The `App` struct: all transient TUI state. Methods that mutate this state
 //! live in `state.rs`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
@@ -92,6 +92,14 @@ pub(crate) struct ComposerState {
     pub(crate) closed_for: Option<String>,
 }
 
+/// A tool call as its `ToolStart` named it (design spec §9.6).
+pub(crate) struct StartedTool {
+    pub(crate) name: String,
+    pub(crate) label: agent::ToolLabel,
+    pub(crate) args: serde_json::Value,
+    pub(crate) at: Instant,
+}
+
 /// State that exists only while coordinating a model turn.
 pub(crate) struct TurnState {
     pub(crate) is_streaming: bool,
@@ -103,7 +111,10 @@ pub(crate) struct TurnState {
     pub(crate) context_used_tokens: usize,
     pub(crate) context_window_tokens: usize,
     pub(crate) thinking_started_at: Option<Instant>,
-    pub(crate) tool_started_at: Option<Instant>,
+    /// The tool calls this turn started, by call id: what each says and when
+    /// it started, so a `ToolEnd` lands as its own step even after its block
+    /// left the active area. Cleared when a turn starts.
+    pub(crate) started_tools: HashMap<String, StartedTool>,
     pub(crate) approval_prompt: Option<ApprovalPrompt>,
     pub(crate) suppress_agent_events_until_session_cleared: bool,
     /// What `enter` on the empty input does: the last turn ended on a problem
@@ -180,7 +191,7 @@ pub(crate) struct ConfigState {
     /// The reasoning effort the current session chose, per provider, as the
     /// agent confirmed it; a provider missing here runs at the configured
     /// default. Reset at every session boundary, as the agent resets it.
-    pub(crate) session_effort: std::collections::HashMap<agent::Provider, String>,
+    pub(crate) session_effort: HashMap<agent::Provider, String>,
     /// The convention profile the current session chose, as the agent
     /// confirmed it; `None` runs at the configured default. Reset at every
     /// session boundary, as the agent resets it.
@@ -355,7 +366,7 @@ impl App {
                 context_used_tokens: 0,
                 context_window_tokens: 0,
                 thinking_started_at: None,
-                tool_started_at: None,
+                started_tools: HashMap::new(),
                 approval_prompt: None,
                 suppress_agent_events_until_session_cleared: false,
                 redo: None,
@@ -373,7 +384,7 @@ impl App {
                 slash_commands,
                 config_mtime,
                 session_permission_mode: None,
-                session_effort: std::collections::HashMap::new(),
+                session_effort: HashMap::new(),
                 session_profile: None,
             },
             pending_reply: PendingReplyState {

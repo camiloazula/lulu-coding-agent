@@ -149,8 +149,9 @@ pub(crate) async fn handle_submit(
     app.conversation
         .pending_blocks
         .push(TurnBlock::UserBar { text: text.clone() });
+    // Reserved before the turn starts: the agent answers only when idle.
+    let session_id = app.session_for_turn(op_tx).await;
     app.start_stream();
-    let session_id = app.session_for_turn().await;
     if op_tx
         .send(AgentOp::Chat {
             session_id,
@@ -264,6 +265,42 @@ mod tests {
         );
     }
 
+    /// The first turn reserves its session through the agent and waits for
+    /// the id before it sends the turn, which then names it, as ACP does at
+    /// `session/new`. Later turns name the same id.
+    #[tokio::test]
+    async fn the_first_turn_reserves_its_session_before_it_chats() {
+        let mut app = test_app();
+        assert!(app.session_id.is_none());
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let agent = tokio::spawn(async move {
+            let Some(AgentOp::ReserveSessionId { reply, .. }) = op_rx.recv().await else {
+                panic!("the reservation comes first");
+            };
+            reply.send(Ok("s-1".to_string())).unwrap();
+            op_rx.recv().await
+        });
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "hello".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert!(matches!(
+            agent.await.unwrap(),
+            Some(AgentOp::Chat { session_id, text, .. }) if session_id == "s-1" && text == "hello"
+        ));
+        assert_eq!(app.session_id.as_deref(), Some("s-1"));
+        assert!(app.turn.is_streaming, "the turn started once it had its id");
+    }
+
     #[tokio::test]
     async fn slash_command_does_not_create_user_bar() {
         let mut app = test_app();
@@ -289,7 +326,7 @@ mod tests {
     #[tokio::test]
     async fn slash_text_with_an_image_is_a_model_turn() {
         let mut app = test_app();
-        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         let image = Part::Image {
@@ -313,15 +350,15 @@ mod tests {
             [TurnBlock::UserBar { text }] if text == "/status"
         ));
         assert!(matches!(
-            op_rx.try_recv(),
-            Ok(AgentOp::Chat { text, images, .. }) if text == "/status" && images.len() == 1
+            op_rx.recv().await,
+            Some(AgentOp::Chat { text, images, .. }) if text == "/status" && images.len() == 1
         ));
     }
 
     #[tokio::test]
     async fn shell_text_with_an_image_is_a_model_turn() {
         let mut app = test_app();
-        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
         let (local_tx, mut local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         let image = Part::Image {
@@ -340,8 +377,8 @@ mod tests {
         .await;
 
         assert!(matches!(
-            op_rx.try_recv(),
-            Ok(AgentOp::Chat { text, images, .. }) if text == "!pwd" && images.len() == 1
+            op_rx.recv().await,
+            Some(AgentOp::Chat { text, images, .. }) if text == "!pwd" && images.len() == 1
         ));
         assert!(local_rx.try_recv().is_err());
     }
@@ -521,7 +558,7 @@ mod tests {
     #[tokio::test]
     async fn chat_submit_still_creates_user_bar() {
         let mut app = test_app();
-        let (op_tx, mut op_rx) = mpsc::channel(1);
+        let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
@@ -541,34 +578,18 @@ mod tests {
             [TurnBlock::UserBar { text }] if text == "hello"
         ));
         assert!(matches!(
-            op_rx.try_recv(),
-            Ok(AgentOp::Chat { text, images, .. }) if text == "hello" && images.is_empty()
+            op_rx.recv().await,
+            Some(AgentOp::Chat { text, images, .. }) if text == "hello" && images.is_empty()
         ));
     }
 
     /// Every chat names its session. The first turn of a conversation
-    /// reserves an id through session memory; later turns reuse it, and a
+    /// reserves an id through the agent; later turns reuse it, and a
     /// cleared conversation reserves a new one.
     #[tokio::test]
     async fn chat_turns_name_one_reserved_session_until_cleared() {
-        let home = tempfile::tempdir().unwrap();
-        let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
-            Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
-        let mut app = App::new_with_runtime_capabilities(
-            Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
-            Arc::new(agent::Config::default()),
-            Arc::new(agent::Config::default()),
-            None,
-            Vec::new(),
-            Arc::from([home.path().to_path_buf()]),
-            crate::app::CapabilityHandles::new(
-                capability_browser::register(),
-                capability_mcp::register(),
-                memory,
-                Arc::default(),
-            ),
-        );
-        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let mut app = test_app();
+        let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         let mut named = Vec::new();
@@ -582,7 +603,7 @@ mod tests {
                 Vec::new(),
             )
             .await;
-            let Ok(AgentOp::Chat { session_id, .. }) = op_rx.try_recv() else {
+            let Some(AgentOp::Chat { session_id, .. }) = op_rx.recv().await else {
                 panic!("a chat op is sent");
             };
             named.push(session_id);
@@ -591,6 +612,7 @@ mod tests {
         assert_eq!(named[0], named[1], "later turns reuse it");
         assert_eq!(app.session_id.as_deref(), Some(named[0].as_str()));
 
+        app.finish_stream(); // the turn ends
         app.session_id = None; // what `/clear` and `SessionCleared` do
         handle_submit(
             &mut app,
@@ -601,7 +623,7 @@ mod tests {
             Vec::new(),
         )
         .await;
-        let Ok(AgentOp::Chat { session_id, .. }) = op_rx.try_recv() else {
+        let Some(AgentOp::Chat { session_id, .. }) = op_rx.recv().await else {
             panic!("a chat op is sent");
         };
         assert!(!session_id.is_empty());

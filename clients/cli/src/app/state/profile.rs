@@ -32,7 +32,7 @@ impl App {
         op_tx: &mpsc::Sender<AgentOp>,
         profile: Profile,
     ) -> bool {
-        let session_id = self.session_for_turn().await;
+        let session_id = self.session_for_turn(op_tx).await;
         // The answer comes back as `SessionSettingChanged`; every profile is
         // a value of the setting, so the reply itself is not awaited here.
         let (reply, _answer) = tokio::sync::oneshot::channel();

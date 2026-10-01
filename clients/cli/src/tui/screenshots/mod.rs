@@ -167,7 +167,7 @@ impl Session {
         let mut app = App::new(cfg.model.clone(), Arc::clone(&cfg), cfg, None, Vec::new());
         app.welcome = crate::runtime::welcome::Welcome::gather(&app, vec!["rust".to_string()]);
         let screen = Screen::new(&app);
-        let (op_tx, op_rx) = mpsc::channel(16);
+        let (op_tx, op_rx) = crate::app::state::answering_agent(16);
         let (local_tx, local_rx) = mpsc::unbounded_channel();
         let (pending_tx, pending_rx) = mpsc::unbounded_channel();
         Self {
@@ -233,8 +233,8 @@ impl Session {
         if self.app.turn.is_streaming {
             self.app.turn.stream_start = now.checked_sub(Duration::from_secs(elapsed_s));
         }
-        if self.app.turn.tool_started_at.is_some() {
-            self.app.turn.tool_started_at = Some(now);
+        for tool in self.app.turn.started_tools.values_mut() {
+            tool.at = now;
         }
         let conversation = &mut self.app.conversation;
         for block in conversation

@@ -31,7 +31,7 @@ impl App {
         op_tx: &mpsc::Sender<AgentOp>,
         mode: Mode,
     ) -> bool {
-        let session_id = self.session_for_turn().await;
+        let session_id = self.session_for_turn(op_tx).await;
         // The answer comes back as `SessionSettingChanged`; a valid `Mode`
         // is never rejected, so the reply itself is not awaited here.
         let (reply, _answer) = tokio::sync::oneshot::channel();

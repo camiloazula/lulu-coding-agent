@@ -1048,3 +1048,150 @@ fn test_memory() -> Arc<dyn agent::capabilities_core::SessionMemory> {
         std::env::temp_dir().join(format!("lulu-acp-tests-unused-{}", std::process::id())),
     ))
 }
+
+/// One of each `AgentEvent` variant, with the name of each. The match names
+/// every variant, so a new one fails to compile here, in `is_turn_event` and
+/// in the turn loop until it has a place.
+fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
+    let events = vec![
+        AgentEvent::TextDelta { data: "a".into() },
+        AgentEvent::ThinkingDelta { data: "b".into() },
+        AgentEvent::ToolStart {
+            name: "read".into(),
+            label: agent::capabilities_core::tool_label("read", &serde_json::json!({})),
+            args: serde_json::json!({}),
+            call_id: "c1".into(),
+        },
+        AgentEvent::ToolEnd {
+            call_id: "c1".into(),
+            result: "{}".into(),
+        },
+        AgentEvent::DraftRejected {
+            capability: "grounding".into(),
+            reason: "unsupported".into(),
+        },
+        AgentEvent::TurnIncomplete {
+            ending: agent::TurnIncomplete {
+                reason: agent::IncompleteReason::Stalled,
+                promised: String::new(),
+                recovery_spent: false,
+            },
+        },
+        AgentEvent::UsageUpdate {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        AgentEvent::TurnIdle,
+        AgentEvent::Error {
+            message: "boom".into(),
+            source: AgentErrorSource::Run,
+        },
+        AgentEvent::Compacted {
+            before: 4,
+            after: 2,
+        },
+        AgentEvent::ContextUsage {
+            used_tokens: 1,
+            window_tokens: 2,
+        },
+        AgentEvent::SlashCommandsUpdated {
+            commands: Vec::new(),
+        },
+        AgentEvent::SessionSaved {
+            session_id: "s".into(),
+        },
+        AgentEvent::SessionSettingChanged {
+            session_id: "s".into(),
+            name: "effort".into(),
+            value: "high".into(),
+        },
+        AgentEvent::SessionCleared,
+        AgentEvent::ApprovalRequest {
+            approval_id: 1,
+            tool_name: "bash".into(),
+            args: serde_json::json!({}),
+            call_id: "c2".into(),
+            session_rule: None,
+        },
+    ];
+    events
+        .into_iter()
+        .map(|event| {
+            let name = match &event {
+                AgentEvent::TextDelta { .. } => "TextDelta",
+                AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
+                AgentEvent::ToolStart { .. } => "ToolStart",
+                AgentEvent::ToolEnd { .. } => "ToolEnd",
+                AgentEvent::DraftRejected { .. } => "DraftRejected",
+                AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
+                AgentEvent::UsageUpdate { .. } => "UsageUpdate",
+                AgentEvent::Done { .. } => "Done",
+                AgentEvent::TurnIdle => "TurnIdle",
+                AgentEvent::Error { .. } => "Error",
+                AgentEvent::Compacted { .. } => "Compacted",
+                AgentEvent::ContextUsage { .. } => "ContextUsage",
+                AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
+                AgentEvent::SessionSaved { .. } => "SessionSaved",
+                AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
+                AgentEvent::SessionCleared => "SessionCleared",
+                AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
+            };
+            (name, event)
+        })
+        .collect()
+}
+
+/// Every event variant goes through the router without a panic, and only
+/// the turn's own reach the turn: the rest have no ACP wire equivalent.
+#[tokio::test]
+async fn every_event_variant_has_its_place_in_the_router() {
+    let sample = one_of_each_event();
+    let mut names: Vec<&str> = sample.iter().map(|(name, _)| *name).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), sample.len(), "one of each");
+
+    let (agent_tx, agent_rx) = mpsc::channel(sample.len());
+    let (turn_tx, mut turn_rx) = mpsc::channel(sample.len());
+    let mut forwarded = Vec::new();
+    for (name, event) in sample {
+        if is_turn_event(&event) {
+            forwarded.push(name);
+        }
+        agent_tx.send(event).await.unwrap();
+    }
+    drop(agent_tx);
+    route_agent_events(
+        agent_rx,
+        turn_tx,
+        Arc::new(StdMutex::new(Vec::new())),
+        Arc::new(StdMutex::new(None)),
+        SessionSettings::default(),
+    )
+    .await;
+
+    let mut reached = Vec::new();
+    while let Ok(event) = turn_rx.try_recv() {
+        reached.push(event);
+    }
+    assert_eq!(reached.len(), forwarded.len());
+    assert_eq!(
+        forwarded,
+        [
+            "TextDelta",
+            "ThinkingDelta",
+            "ToolStart",
+            "ToolEnd",
+            "DraftRejected",
+            "TurnIncomplete",
+            "Done",
+            "TurnIdle",
+            "Error",
+            "ApprovalRequest",
+        ]
+    );
+}

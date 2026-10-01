@@ -275,8 +275,14 @@ impl AcpState {
                     self.send_message(cx, sid, &mut pending)?;
                     return self.finish_terminal_event(cx, sid, terminal);
                 }
-                // Gauge / persistence signals with no ACP equivalent.
-                _ => {}
+                // Never forwarded to a turn (`is_turn_event` says why each).
+                AgentEvent::UsageUpdate { .. }
+                | AgentEvent::ContextUsage { .. }
+                | AgentEvent::Compacted { .. }
+                | AgentEvent::SlashCommandsUpdated { .. }
+                | AgentEvent::SessionSaved { .. }
+                | AgentEvent::SessionSettingChanged { .. }
+                | AgentEvent::SessionCleared => {}
             }
         }
     }
@@ -586,16 +592,15 @@ pub(super) async fn route_agent_events(
                 }
                 advertise_live_commands(&active_session, &merged);
             }
-            event if is_turn_event(&event) => {
-                if turn_tx.send(event).await.is_err() {
+            // The turn's events go to it; the rest (`is_turn_event` says why
+            // each) have no ACP wire equivalent here: other live settings too,
+            // since the effort is recorded from the agent's reply to the
+            // change, under its provider.
+            event => {
+                if is_turn_event(&event) && turn_tx.send(event).await.is_err() {
                     break;
                 }
             }
-            // Context gauges, session persistence, compaction notices,
-            // session-boundary acknowledgements and other live settings have
-            // no ACP wire equivalent here (the effort is recorded from the
-            // agent's reply to the change, under its provider).
-            _ => {}
         }
     }
 }
@@ -619,20 +624,31 @@ pub(super) fn advertise_live_commands(
     }
 }
 
+/// Whether `event` belongs to the turn in flight, which the router forwards
+/// to it. Every variant is named, so a new one fails to compile here until it
+/// is placed.
 pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
-    matches!(
-        event,
+    match event {
         AgentEvent::TextDelta { .. }
-            | AgentEvent::ThinkingDelta { .. }
-            | AgentEvent::DraftRejected { .. }
-            | AgentEvent::TurnIncomplete { .. }
-            | AgentEvent::ToolStart { .. }
-            | AgentEvent::ToolEnd { .. }
-            | AgentEvent::ApprovalRequest { .. }
-            | AgentEvent::Done { .. }
-            | AgentEvent::TurnIdle
-            | AgentEvent::Error { .. }
-    )
+        | AgentEvent::ThinkingDelta { .. }
+        | AgentEvent::DraftRejected { .. }
+        | AgentEvent::TurnIncomplete { .. }
+        | AgentEvent::ToolStart { .. }
+        | AgentEvent::ToolEnd { .. }
+        | AgentEvent::ApprovalRequest { .. }
+        | AgentEvent::Done { .. }
+        | AgentEvent::TurnIdle
+        | AgentEvent::Error { .. } => true,
+        // Gauges with no ACP wire equivalent: the token count and the
+        // context meter.
+        AgentEvent::UsageUpdate { .. } | AgentEvent::ContextUsage { .. } => false,
+        // The agent's own housekeeping between turns; ACP relays no notice.
+        AgentEvent::Compacted { .. } => false,
+        // Persistence and boundaries: the editor names its own session.
+        AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
+        // The router answers these itself, turn or no turn.
+        AgentEvent::SlashCommandsUpdated { .. } | AgentEvent::SessionSettingChanged { .. } => false,
+    }
 }
 
 pub(super) fn is_terminal_event(event: &AgentEvent) -> bool {

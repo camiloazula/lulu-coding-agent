@@ -2,11 +2,10 @@
 //! captures stats/errors/stalls.
 
 use agent::{AgentErrorSource, AgentEvent};
-use serde_json::Value;
 
-use crate::app::App;
+use crate::app::{App, StartedTool};
 use crate::keymap::Redo;
-use crate::turn::{ToolStatus, TurnBlock};
+use crate::turn::{Failure, ToolStatus, TurnBlock};
 
 /// The status glyph for a settled tool result: failure → [`ToolStatus::Error`],
 /// otherwise [`ToolStatus::Done`]. The failure classification (both envelope
@@ -72,7 +71,15 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             call_id,
         } => {
             app.flush_active();
-            app.turn.tool_started_at = Some(std::time::Instant::now());
+            app.turn.started_tools.insert(
+                call_id.clone(),
+                StartedTool {
+                    name: name.clone(),
+                    label: label.clone(),
+                    args: args.clone(),
+                    at: std::time::Instant::now(),
+                },
+            );
             app.conversation.active_block = Some(TurnBlock::ToolCall {
                 call_id,
                 name,
@@ -84,14 +91,12 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             });
         }
         AgentEvent::ToolEnd { call_id, result } => {
-            // Consume the per-call start instant BEFORE borrowing
-            // `active_block` mutably below — otherwise the take() would
-            // overlap the field borrow held by the `if let` bindings.
-            let elapsed_ms = app
-                .turn
-                .tool_started_at
-                .take()
-                .map(|start| start.elapsed().as_millis() as u64);
+            // What the call's `ToolStart` said, taken BEFORE borrowing
+            // `active_block` mutably below.
+            let started = app.turn.started_tools.remove(&call_id);
+            let elapsed_ms = started
+                .as_ref()
+                .map(|tool| tool.at.elapsed().as_millis() as u64);
             // Most of the time the active block IS this tool call (serial
             // tool execution). Update + flush.
             let mut handled = false;
@@ -111,20 +116,25 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                     handled = true;
                 }
             }
-            // Edge case: tool already moved out of active (e.g. an interim
-            // text delta opened a new block before ToolEnd arrived). Synthesize
-            // a finalized ToolCall block so the result still lands.
+            // The call already left the active area (an interim text delta
+            // opened a new block before its ToolEnd): it lands as a settled
+            // step of its own, in the words its `ToolStart` gave it.
             if !handled {
                 app.flush_active();
-                app.conversation.pending_blocks.push(TurnBlock::ToolCall {
-                    call_id,
-                    name: String::new(),
-                    label: agent::capabilities_core::tool_label("", &Value::Null),
-                    args: Value::Null,
-                    status: tool_status_from_result(&result),
-                    result: Some(result),
-                    elapsed_ms,
-                });
+                if let Some(tool) = started {
+                    app.conversation.pending_blocks.push(TurnBlock::ToolCall {
+                        call_id,
+                        name: tool.name,
+                        label: tool.label,
+                        args: tool.args,
+                        status: tool_status_from_result(&result),
+                        result: Some(result),
+                        elapsed_ms,
+                    });
+                } else {
+                    // An end with no start has no words to show.
+                    tracing::warn!(%call_id, "a tool call ended that never started");
+                }
             }
         }
 
@@ -168,22 +178,28 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             // A user-initiated cancel arrives on this channel too, but it's not
             // a failure: it closes the turn with `⊘ Stopped by you after 12s`,
             // in place of the stats row, rather than an error or a system note.
-            if source == AgentErrorSource::Cancel {
-                let elapsed_ms = app
-                    .turn
-                    .stream_start
-                    .map_or(0, |start| start.elapsed().as_millis() as u64);
+            let failure = match source {
+                AgentErrorSource::Cancel => {
+                    let elapsed_ms = app
+                        .turn
+                        .stream_start
+                        .map_or(0, |start| start.elapsed().as_millis() as u64);
+                    app.conversation
+                        .pending_blocks
+                        .push(TurnBlock::Cancelled { elapsed_ms });
+                    None
+                }
+                AgentErrorSource::Run => Some(Failure::Run),
+                AgentErrorSource::Agent => Some(Failure::Session),
+            };
+            if let Some(failure) = failure {
                 app.conversation
                     .pending_blocks
-                    .push(TurnBlock::Cancelled { elapsed_ms });
-            } else {
-                app.conversation
-                    .pending_blocks
-                    .push(TurnBlock::Failed { source, message });
+                    .push(TurnBlock::Failed { failure, message });
                 // Only a failed run is worth running again: a session-layer
                 // failure (nothing to retry, a conversation that will not
                 // load) would fail the same way.
-                app.turn.redo = (source == AgentErrorSource::Run).then_some(Redo::TryAgain);
+                app.turn.redo = (failure == Failure::Run).then_some(Redo::TryAgain);
             }
             app.finish_stream();
         }
@@ -204,8 +220,16 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.settings.slash_commands = commands;
             app.composer.palette_idx = 0;
         }
+        // The TUI owns which session it talks to: a save under another id
+        // (the agent never sends one) is reported, never followed.
         AgentEvent::SessionSaved { session_id } => {
-            app.session_id = Some(session_id);
+            if app.session_id.as_deref() != Some(session_id.as_str()) {
+                tracing::warn!(
+                    saved = %session_id,
+                    current = ?app.session_id,
+                    "the agent saved a session the TUI is not talking to"
+                );
+            }
         }
         AgentEvent::SessionCleared => {
             app.session_id = None;
@@ -220,8 +244,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         } => app.session_setting_changed(&session_id, &name, &value),
 
         // Interactive approval request. Stash the prompt on App; the TUI
-        // renders the y/n overlay and the key handler fires back an
-        // AgentOp::ApprovalResponse once the user answers.
+        // draws it as the question card (design spec §9.11) and the key
+        // handler fires back an AgentOp::ApprovalResponse once it is answered.
         AgentEvent::ApprovalRequest {
             approval_id,
             tool_name,
@@ -269,9 +293,7 @@ pub(crate) fn handle_agent_disconnect(app: &mut App) {
     app.turn.approval_prompt = None;
     app.turn.redo = None;
     app.turn.pending_user_msgs.clear();
-    app.conversation.pending_blocks.push(TurnBlock::Error {
-        text: "The agent stopped unexpectedly. Exit and restart lulu.".to_string(),
-    });
+    app.conversation.pending_blocks.push(TurnBlock::AgentGone);
     app.finish_stream();
 }
 
@@ -621,10 +643,82 @@ mod tests {
 
         assert!(!app.turn.is_streaming);
         assert!(app.turn.pending_user_msgs.is_empty());
-        assert!(matches!(
-            app.conversation.pending_blocks.last(),
-            Some(TurnBlock::Error { text }) if text.contains("stopped unexpectedly")
-        ));
+        // The §9.10 problem row: title, what to do, and the key out.
+        let Some(block @ TurnBlock::AgentGone) = app.conversation.pending_blocks.last() else {
+            panic!("{:?}", app.conversation.pending_blocks);
+        };
+        assert_eq!(
+            rendered(block),
+            [
+                "  ✗ The agent stopped unexpectedly",
+                "    Exit and restart lulu.",
+                "    /exit quit",
+            ]
+        );
+    }
+
+    /// A call whose block left the active area before its end (a text delta
+    /// opened a block of its own) still lands as a step in its `ToolStart`'s
+    /// words, never a blank row.
+    #[tokio::test]
+    async fn a_tool_end_after_a_text_delta_keeps_its_words() {
+        let mut app = test_app();
+        app.start_stream();
+        let args = serde_json::json!({ "path": "src/lib.rs" });
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "read".to_string(),
+                label: crate::registration::label_of("read", &args),
+                args: args.clone(),
+                call_id: "c1".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("Reading it now.")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolEnd {
+                call_id: "c1".to_string(),
+                result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+            },
+        )
+        .await;
+
+        // The settled step: the call's running row went out when the text
+        // opened its block.
+        let Some(
+            step @ TurnBlock::ToolCall {
+                name, args: kept, ..
+            },
+        ) = app
+            .conversation
+            .pending_blocks
+            .iter()
+            .rfind(|block| matches!(block, TurnBlock::ToolCall { .. }))
+        else {
+            panic!("{:?}", app.conversation.pending_blocks);
+        };
+        assert_eq!(name, "read");
+        assert_eq!(*kept, args);
+        let row = &rendered(step)[0];
+        assert!(row.starts_with("  ✓ Read    src/lib.rs"), "{row}");
+        assert!(app.turn.started_tools.is_empty(), "the call is settled");
+    }
+
+    /// The TUI owns its session id: a save under another id leaves it.
+    #[tokio::test]
+    async fn a_save_under_another_id_never_moves_the_tui() {
+        let mut app = test_app();
+        app.session_id = Some("mine".to_string());
+        handle_agent_event(
+            &mut app,
+            AgentEvent::SessionSaved {
+                session_id: "theirs".to_string(),
+            },
+        )
+        .await;
+        assert_eq!(app.session_id.as_deref(), Some("mine"));
     }
 
     fn text_delta(data: &str) -> AgentEvent {
@@ -830,7 +924,7 @@ mod tests {
         assert!(
             matches!(
                 app.conversation.pending_blocks.as_slice(),
-                [TurnBlock::Failed { source: AgentErrorSource::Run, message }]
+                [TurnBlock::Failed { failure: Failure::Run, message }]
                     if message == "model: request: connection refused"
             ),
             "{:?}",

@@ -141,7 +141,7 @@ fn working() -> crate::app::App {
         result: None,
         elapsed_ms: None,
     });
-    app.turn.tool_started_at = Instant::now().checked_sub(Duration::from_millis(4_200));
+    app.start_active_tool_at(Instant::now().checked_sub(Duration::from_millis(4_200)));
     app.turn.stream_start = Instant::now().checked_sub(Duration::from_secs(14));
     app
 }

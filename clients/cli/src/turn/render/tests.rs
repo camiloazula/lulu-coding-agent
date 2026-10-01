@@ -568,7 +568,7 @@ fn finalized_turn_blocks_share_left_gutter() {
         TurnBlock::Cancelled { elapsed_ms: 900 },
         incomplete(false),
         TurnBlock::Failed {
-            source: agent::AgentErrorSource::Run,
+            failure: crate::turn::Failure::Run,
             message: "model: request: connection refused".into(),
         },
         TurnBlock::Error {
@@ -652,7 +652,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
             },
         },
         TurnBlock::Failed {
-            source: agent::AgentErrorSource::Run,
+            failure: crate::turn::Failure::Run,
             message: hostile.to_string(),
         },
         TurnBlock::Error {
@@ -729,7 +729,7 @@ fn an_incomplete_turn_is_a_problem_state_with_its_keys() {
 fn a_failed_turn_is_a_problem_state_with_its_keys() {
     let lines = block_to_lines(
         &TurnBlock::Failed {
-            source: agent::AgentErrorSource::Run,
+            failure: crate::turn::Failure::Run,
             message: "model: request: error sending request for url (http://localhost:8000)".into(),
         },
         120,
@@ -750,7 +750,7 @@ fn a_failed_turn_is_a_problem_state_with_its_keys() {
         .contains(Modifier::BOLD));
     let session: Vec<String> = block_to_lines(
         &TurnBlock::Failed {
-            source: agent::AgentErrorSource::Agent,
+            failure: crate::turn::Failure::Session,
             message: "failed to load the conversation: gone".into(),
         },
         120,

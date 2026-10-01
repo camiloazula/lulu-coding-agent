@@ -172,8 +172,9 @@ pub(super) async fn apply_outcome(
     match outcome {
         SlashOutcome::SysMsg(text) => sys_msg(app, text),
         SlashOutcome::Chat(text) => {
+            // Reserved before the turn starts: the agent answers only when idle.
+            let session_id = app.session_for_turn(op_tx).await;
             app.start_stream();
-            let session_id = app.session_for_turn().await;
             if op_tx
                 .send(AgentOp::Chat {
                     session_id,

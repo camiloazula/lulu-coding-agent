@@ -26,16 +26,15 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     match &app.conversation.active_block {
         Some(
             block @ TurnBlock::ToolCall {
+                call_id,
                 status: ToolStatus::Running,
                 ..
             },
         ) => {
+            let started = app.turn.started_tools.get(call_id);
             let mut running = block.clone();
             if let TurnBlock::ToolCall { elapsed_ms, .. } = &mut running {
-                *elapsed_ms = app
-                    .turn
-                    .tool_started_at
-                    .map(|start| start.elapsed().as_millis() as u64);
+                *elapsed_ms = started.map(|tool| tool.at.elapsed().as_millis() as u64);
             }
             lines.extend(active_block_to_lines(&running, width));
         }

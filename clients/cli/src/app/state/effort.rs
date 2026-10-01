@@ -43,7 +43,7 @@ impl App {
         op_tx: &mpsc::Sender<AgentOp>,
         level: &str,
     ) -> bool {
-        let session_id = self.session_for_turn().await;
+        let session_id = self.session_for_turn(op_tx).await;
         // The answer comes back as `SessionSettingChanged`. Callers send only
         // while no rebuild is pending (`config_change_blocker`), so the agent
         // checks against the selected provider, never rejects a level of it,
