@@ -112,7 +112,8 @@ where
     let _ = terminal.leave_alternate_screen();
     // Undo everything we set up so the user's shell doesn't inherit it
     // after lulu exits.
-    undo_modes(terminal.backend_mut());
+    undo_input_modes(terminal.backend_mut());
+    let _ = terminal.reset_cursor_style();
     // Restore raw mode before any viewport I/O. A blocked/failed clear must
     // never leave the shell unusable.
     let raw_mode_result = disable_raw_mode();
@@ -147,26 +148,28 @@ pub(super) fn restore(out: &mut impl Write) -> io::Result<()> {
     if super::alternate_screen_shown() {
         let _ = execute!(out, LeaveAlternateScreen);
     }
-    undo_modes(out);
+    undo_input_modes(out);
+    // No `Terminal` here (a signal, a panic): give the cursor back
+    // whatever was sent, as this path may run without `teardown`.
+    let _ = execute!(out, Print(cursor::restore_sequence()));
     let raw_mode_result = disable_raw_mode();
     let _ = execute!(out, Print("\r\n"));
     raw_mode_result
 }
 
-/// Undo what [`setup`] turned on, on every way out: bracketed paste, the
-/// keyboard flags and lulu's cursor (the user's shape and colour back).
-/// Each step on its own, so one that fails never skips the rest.
-fn undo_modes(out: &mut impl Write) {
+/// Undo the input modes [`setup`] turned on, on every way out: bracketed
+/// paste and the keyboard flags. Each step on its own, so one that fails
+/// never skips the rest. The cursor is given back by each caller.
+fn undo_input_modes(out: &mut impl Write) {
     let _ = execute!(out, DisableBracketedPaste);
     let _ = execute!(out, PopKeyboardEnhancementFlags);
-    let _ = execute!(out, Print(cursor::restore_sequence()));
 }
 
 /// Install a panic hook that restores the terminal before running the
 /// previous hook. Without this, a panic anywhere under the TUI unwinds
 /// with raw mode still enabled and the keyboard-enhancement/paste flags
 /// still pushed — the user's shell is left unusable ("bricked") and the
-/// panic message itself is mangled by raw mode (C7). Call once, before
+/// panic message itself is mangled by raw mode. Call once, before
 /// [`setup`].
 pub(crate) fn install_panic_hook() {
     let previous = std::panic::take_hook();

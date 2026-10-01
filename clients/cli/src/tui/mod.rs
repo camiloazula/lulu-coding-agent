@@ -10,6 +10,7 @@ use ratatui::{
 };
 
 use crate::app::App;
+use crate::glyph::Glyph;
 use crate::keymap::{Action, Binding};
 use crate::theme::theme;
 
@@ -35,7 +36,7 @@ use status::render_status_bar;
 const INPUT_MAX_ROWS: u16 = 8;
 
 /// Max queued-message rows shown above the input. Overflow collapses
-/// into a single "+N more" row so a runaway queue can't push the
+/// into a single `… N more` row so a runaway queue can't push the
 /// conversation off-screen.
 const QUEUE_MAX_VISIBLE: usize = 5;
 
@@ -234,7 +235,7 @@ impl ChromeLayout {
 
 /// How many rows the queued-message stack should take. Returns 0 when
 /// the queue is empty. Capped at `QUEUE_MAX_VISIBLE + 1` (the extra
-/// row is the "+N more" overflow line).
+/// row is the `… N more` overflow line).
 fn queue_height(app: &App) -> u16 {
     let n = app.turn.pending_user_msgs.len();
     if n == 0 {
@@ -469,16 +470,9 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     if let Some(a) = working_area {
         let elapsed = working_elapsed(app.turn.stream_start);
         let bar_row = a;
-        // Keep the short persistence/auto-maintenance tail explicit after the
-        // answer has rendered; queued work still waits for the agent's true
-        // idle boundary.
-        let label = if app.turn.turn_output_done {
-            "Finalizing"
-        } else {
-            "Working"
-        };
+        let label = "Working";
         let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
-        let spinner = crate::glyph::Glyph::spinner(phase);
+        let spinner = Glyph::spinner(phase);
         // `esc stop` only while `esc` would stop the turn: with a list, a
         // sheet or a question open, `esc` deals with that first (§6.2).
         let stop = crate::events::keys::keymap(app).binding(Action::Stop);
@@ -505,10 +499,10 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         aside::render(app, frame, a);
     }
 
-    // ── queued user messages (dim stack above the input) ─────────────────────
+    // ── queued user messages (a hint stack above the input) ──────────────────
     // Each row mirrors a parked `pending_user_msgs` entry. They drain
-    // FIFO when the agent goes idle. Rows are dim + prefixed with
-    // "↳ queued: " to read as preview, not history.
+    // FIFO when the agent goes idle. Rows are `↳ <text>` in hint, then
+    // `… N more` (§5, §7).
     if let Some(a) = queue_area {
         render_queue_stack(app, frame, a);
     }
@@ -651,10 +645,10 @@ fn working_line(
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
 }
 
-/// Render the dim queued-message stack. One row per parked entry,
+/// Render the queued-message stack in hint: `↳ <text>` per parked entry,
 /// truncated to the area's width with a trailing ellipsis. When the
 /// queue exceeds `QUEUE_MAX_VISIBLE`, the final row collapses the
-/// overflow as "+N more".
+/// overflow as `… N more` (§7).
 fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, area: Rect) {
     let style = Style::default().fg(theme().hint);
     let total = app.turn.pending_user_msgs.len();
@@ -668,19 +662,20 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
         // their leading line as the preview so each parked message
         // stays one row tall.
         let first = msg.text.lines().next().unwrap_or("");
-        let prefix = "↳ queued: ";
-        let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(prefix));
+        let prefix = Glyph::Queued.marker();
+        let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(&prefix));
         let body = crate::ui_text::truncate_to_width(first, body_budget);
         lines.push(Line::from(vec![
             Span::raw("  "),
-            Span::styled(format!("{prefix}{body}"), style),
+            Glyph::Queued.span(),
+            Span::styled(body, style),
         ]));
     }
     if total > visible {
         let overflow = total - visible;
         lines.push(Line::from(vec![
             Span::raw("  "),
-            Span::styled(format!("+ {overflow} more"), style),
+            Span::styled(format!("… {overflow} more"), style),
         ]));
     }
     frame.render_widget(Paragraph::new(lines), area);

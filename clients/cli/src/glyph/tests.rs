@@ -29,6 +29,7 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
         (Glyph::Folded, "▸", "folded", Hint),
         (Glyph::Unfolded, "▾", "unfolded", Hint),
         (Glyph::Output, "└", "a step's output", Hint),
+        (Glyph::Queued, "↳", "a queued message", Hint),
         (Glyph::Meter, "▰", "a context meter cell", Accent),
         (
             Glyph::ModeDefault,
@@ -133,7 +134,7 @@ fn each_mode_has_its_glyph_and_token() {
 }
 
 /// The overloaded symbols the redesign retired (spec §5): never drawn again.
-const RETIRED: [char; 6] = ['◉', '◐', '☑', '⎿', '┃', '⚠'];
+const RETIRED: [char; 7] = ['◉', '◐', '☑', '⎿', '┃', '⚠', '⌕'];
 
 #[test]
 fn no_retired_symbol_is_in_the_vocabulary() {

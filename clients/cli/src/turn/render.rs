@@ -97,7 +97,7 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
 /// column, wrapped and never cut to one row. A message longer than six rows
 /// shows five, then `▌ … N more lines`.
 fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
-    let marker = crate::ui_text::display_width(Glyph::YourMessage.marker());
+    let marker = crate::ui_text::display_width(&Glyph::YourMessage.marker());
     let body = width.saturating_sub(HORIZ_MARGIN as usize + marker).max(1);
     let mut rows: Vec<String> = Vec::new();
     for line in text.trim_end().lines() {

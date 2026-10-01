@@ -49,7 +49,7 @@ fn narrow_working_row_keeps_interrupt_hint() {
 #[test]
 fn wide_working_row_reads_counts_through_the_token_formatter() {
     let line = working_line(
-        crate::glyph::Glyph::spinner(0),
+        Glyph::spinner(0),
         "Working",
         &crate::format::whole_seconds(14),
         3_150,
@@ -70,14 +70,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
 fn a_turn_that_just_started_reads_zero_seconds() {
     let elapsed = working_elapsed(Some(std::time::Instant::now()));
     assert_eq!(elapsed, "0s");
-    let line = working_line(
-        crate::glyph::Glyph::spinner(0),
-        "Working",
-        &elapsed,
-        0,
-        stop(),
-        120,
-    );
+    let line = working_line(Glyph::spinner(0), "Working", &elapsed, 0, stop(), 120);
     let text = line
         .spans
         .iter()

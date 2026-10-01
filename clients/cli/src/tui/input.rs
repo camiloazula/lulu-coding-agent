@@ -231,7 +231,7 @@ pub(crate) fn build_input_lines(app: &App, width: u16) -> (Vec<Line<'static>>, (
             let prefix = if row_idx == 0 {
                 crate::glyph::Glyph::Prompt.marker()
             } else {
-                "  "
+                "  ".to_string()
             };
             let mut spans = vec![Span::styled(prefix, prompt_style)];
             push_row_spans(

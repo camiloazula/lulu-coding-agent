@@ -100,7 +100,9 @@ where
     /// detail view, §9.15): where the live area goes back to.
     inline_area: Option<Rect>,
     /// What sets lulu's cursor ([`cursor::set_sequence`]); empty until
-    /// [`Self::set_cursor_style`]. Sent again on every switch of screen.
+    /// [`Self::set_cursor_style`] (only on a terminal) and again once
+    /// [`Self::reset_cursor_style`] gave the user's back. Sent again on every
+    /// switch of screen.
     cursor_style: String,
 }
 
@@ -523,8 +525,14 @@ where
         <B as Write>::flush(&mut self.backend)
     }
 
-    /// The user's cursor shape and colour back ([`cursor::restore_sequence`]).
+    /// The user's cursor shape and colour back ([`cursor::restore_sequence`]),
+    /// once, and only when lulu set its own: a pipe keeps what it had, and a
+    /// quit (`teardown`) and the `Drop` after it send it one time between them.
     pub(crate) fn reset_cursor_style(&mut self) -> io::Result<()> {
+        if self.cursor_style.is_empty() {
+            return Ok(());
+        }
+        self.cursor_style.clear();
         self.cursor_synced = false;
         self.backend
             .write_all(cursor::restore_sequence().as_bytes())?;

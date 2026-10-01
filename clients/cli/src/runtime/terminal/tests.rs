@@ -464,3 +464,27 @@ fn a_write_outside_the_frame_sends_the_cursor_again() {
         assert_eq!(calls, [CursorCall::Hide], "{name}");
     }
 }
+
+/// The user's cursor is given back only when lulu set its own, and once: a
+/// pipe gets neither sequence, and on a terminal a quit (`teardown`) and the
+/// `Drop` after it (`reset_cursor_style`) send it one time between them.
+#[test]
+fn the_cursor_is_given_back_once_and_only_when_it_was_set() {
+    let theme = crate::theme::Theme::default();
+    let restored = cursor::restore_sequence();
+
+    let mut piped = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    lifecycle::start(&mut piped, &theme, false).unwrap();
+    teardown(&mut piped).unwrap();
+    piped.reset_cursor_style().unwrap();
+    let written = piped.backend().written();
+    assert!(!written.contains("\x1b[0 q"), "{written:?}");
+    assert!(!written.contains("\x1b]112"), "{written:?}");
+
+    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    lifecycle::start(&mut terminal, &theme, true).unwrap();
+    teardown(&mut terminal).unwrap();
+    // What `Drop` sends after a quit.
+    terminal.reset_cursor_style().unwrap();
+    assert_eq!(terminal.backend().written().matches(&restored).count(), 1);
+}
