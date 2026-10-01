@@ -1,4 +1,4 @@
-//! The welcome block (design spec §9.16, the design canvas's option B)
+//! The welcome block (design spec §9.16)
 //! drawn into a buffer at 120, 80 and 50 columns, in dark and light: the
 //! block logo (or the prompt mark) with the details beside it, no border,
 //! no recent sessions.

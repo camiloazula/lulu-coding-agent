@@ -66,9 +66,9 @@ const HOLD_MS: u32 = 3_000;
 const THOUGHT_MS: u64 = 2_300;
 const STATS_MS: u64 = 5_400;
 
-/// The working spinner's frames, in `tui::render`'s order. The rendered
-/// phase depends on wall-clock, so each shot re-pins it to its own index.
-const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+// The working spinner's frames (`glyph::SPINNER`). The rendered phase
+// depends on wall-clock, so each shot re-pins it to its own index.
+use crate::glyph::SPINNER;
 
 const WORKSPACE_FILE: &str = "clients/cli/src/status.rs";
 

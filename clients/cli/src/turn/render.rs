@@ -47,8 +47,8 @@ const MESSAGE_MAX_ROWS: usize = 6;
 /// line; the `RIGHT` band stays as blank cells — the terminal renders
 /// nothing past the last styled cell, so we don't need to write
 /// trailing whitespace to produce the visual gap.
-pub(crate) const LEFT_GUTTER: u16 = 2;
-pub(crate) const RIGHT_MARGIN: u16 = 2;
+pub(crate) const LEFT_GUTTER: u16 = crate::format::GUTTER.len() as u16;
+pub(crate) const RIGHT_MARGIN: u16 = crate::format::GUTTER.len() as u16;
 const HORIZ_MARGIN: u16 = LEFT_GUTTER + RIGHT_MARGIN;
 
 /// Truncate `s` to a terminal-cell budget and mark overflow with `…`.

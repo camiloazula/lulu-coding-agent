@@ -4,7 +4,7 @@
 //! asks for a change with `AgentOp::SetSessionSetting` and shows what the
 //! agent confirms (`SessionSettingChanged`); a session that chose nothing
 //! runs at the configured default. A change never writes the config: saving
-//! a new default is the explicit `--save` (or `s` in the picker).
+//! a new default is the explicit `--save` (or `ctrl+s` in the sheet).
 
 use agent::AgentOp;
 use capability_permission::{Mode, PermissionConfigExt, MODE_SETTING};

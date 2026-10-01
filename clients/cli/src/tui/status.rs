@@ -12,15 +12,12 @@ use ratatui::{
 
 use super::WidthTier;
 use crate::app::App;
+use crate::format::GUTTER;
 use crate::glyph::Glyph;
 use crate::theme::theme;
 
 /// Width of the context meter, in cells.
 const CTX_BAR_CELLS: usize = 10;
-
-/// Content starts two columns in and right-aligned meta ends two columns
-/// before the edge (§7).
-const GUTTER: &str = "  ";
 
 /// Between the status line's facts: spaced like key hints (§9.3).
 const SEPARATOR: &str = crate::format::HINT_SEPARATOR;

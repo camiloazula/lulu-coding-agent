@@ -54,7 +54,11 @@ impl Command for SetScrollRegion {
     }
     #[cfg(windows)]
     fn execute_winapi(&self) -> std::io::Result<()> {
-        panic!("SetScrollRegion is ANSI-only; we don't run on Windows consoles");
+        // Never called: `is_ansi_code_supported` says the ANSI form works.
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "SetScrollRegion is ANSI-only; lulu does not run on Windows consoles",
+        ))
     }
     #[cfg(windows)]
     fn is_ansi_code_supported(&self) -> bool {
@@ -76,7 +80,11 @@ impl Command for ScrollUp {
     }
     #[cfg(windows)]
     fn execute_winapi(&self) -> std::io::Result<()> {
-        panic!("ScrollUp is ANSI-only; we don't run on Windows consoles");
+        // Never called: `is_ansi_code_supported` says the ANSI form works.
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "ScrollUp is ANSI-only; lulu does not run on Windows consoles",
+        ))
     }
     #[cfg(windows)]
     fn is_ansi_code_supported(&self) -> bool {
@@ -94,7 +102,11 @@ impl Command for ResetScrollRegion {
     }
     #[cfg(windows)]
     fn execute_winapi(&self) -> std::io::Result<()> {
-        panic!("ResetScrollRegion is ANSI-only; we don't run on Windows consoles");
+        // Never called: `is_ansi_code_supported` says the ANSI form works.
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "ResetScrollRegion is ANSI-only; lulu does not run on Windows consoles",
+        ))
     }
     #[cfg(windows)]
     fn is_ansi_code_supported(&self) -> bool {

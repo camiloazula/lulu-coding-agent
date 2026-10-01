@@ -1400,3 +1400,18 @@ mod screens_tests;
 mod focus_tests;
 
 mod welcome_tests;
+
+/// The live line says `Working` only (§7): after the answer has rendered
+/// and before the agent is idle, it still says so, never `Finalizing`.
+#[test]
+fn the_live_line_only_ever_says_working() {
+    for output_done in [false, true] {
+        let mut app = status_app();
+        app.start_stream();
+        app.turn.turn_output_done = output_done;
+        let (buffer, _) = live_area(&mut app, 100);
+        let drawn = rows(&buffer).join("\n");
+        assert!(drawn.contains(" Working"), "{drawn}");
+        assert!(!drawn.contains("Finalizing"), "{drawn}");
+    }
+}

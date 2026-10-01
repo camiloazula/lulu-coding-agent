@@ -10,6 +10,7 @@ use ratatui::{
 };
 
 use crate::app::App;
+use crate::format::GUTTER;
 use crate::glyph::Glyph;
 use crate::keymap::{Action, Binding};
 use crate::theme::theme;
@@ -550,7 +551,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     // ── the input's hint row (§9.2), in the content column ──────────────────
     if let Some(a) = area_of(Section::Hints) {
-        let row = Rect::new(a.x + 2, a.y, a.width.saturating_sub(4), a.height);
+        let row = content_column(a);
         let hints = crate::events::keys::keymap(app).hint_line(row.width as usize);
         frame.render_widget(Paragraph::new(hints), row);
     }
@@ -607,7 +608,7 @@ fn working_line(
     let candidate = |facts: Vec<String>| {
         let mut spans = vec![
             // Align with the input cursor at column 2 (after "❯ ").
-            Span::raw("  "),
+            Span::raw(GUTTER),
             Span::styled(activity.clone(), accent),
         ];
         if facts.is_empty() && stop.is_none() {
@@ -637,12 +638,23 @@ fn working_line(
 
     // At extremely small widths the progress label yields to the actionable
     // escape hatch. Keep as much of the hint as the terminal can show.
-    let mut spans = vec![Span::raw("  ")];
+    let mut spans = vec![Span::raw(GUTTER)];
     match stop {
         Some(stop) => spans.extend(crate::keymap::hint_spans(stop)),
         None => spans.push(Span::styled(activity, accent)),
     }
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
+}
+
+/// `area` less the gutter on each side: the content column (§7).
+fn content_column(area: Rect) -> Rect {
+    let gutter = GUTTER.len() as u16;
+    Rect::new(
+        area.x + gutter,
+        area.y,
+        area.width.saturating_sub(2 * gutter),
+        area.height,
+    )
 }
 
 /// Render the queued-message stack in hint: `↳ <text>` per parked entry,
@@ -653,7 +665,7 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
     let style = Style::default().fg(theme().hint);
     let total = app.turn.pending_user_msgs.len();
     let visible = total.min(QUEUE_MAX_VISIBLE);
-    let usable_w = area.width.saturating_sub(2) as usize; // 2-space gutter
+    let usable_w = (area.width as usize).saturating_sub(GUTTER.len());
 
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
     for i in 0..visible {
@@ -666,7 +678,7 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
         let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(&prefix));
         let body = crate::ui_text::truncate_to_width(first, body_budget);
         lines.push(Line::from(vec![
-            Span::raw("  "),
+            Span::raw(GUTTER),
             Glyph::Queued.span(),
             Span::styled(body, style),
         ]));
@@ -674,7 +686,7 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
     if total > visible {
         let overflow = total - visible;
         lines.push(Line::from(vec![
-            Span::raw("  "),
+            Span::raw(GUTTER),
             Span::styled(format!("… {overflow} more"), style),
         ]));
     }

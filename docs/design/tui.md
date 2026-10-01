@@ -92,7 +92,8 @@ border asks for attention and is not focus.
   stay `ok` and `err`.
 - **Modifiers**: bold for verbs, titles, the focused choice or label and
   keys; italic for comments and `locked`; underline for the active tab and
-  a field being edited. Never `DIM`, blink or reverse video.
+  a field being edited; strikethrough for `~~text~~`. Never `DIM`, blink or
+  reverse video.
 - **Cursor**: the one thing that blinks. Lulu draws with the terminal's
   own cursor, set at start-up to a blinking block in `accent` (DECSCUSR 1,
   and OSC 12 with the accent's 24-bit value at either depth; under
@@ -126,6 +127,7 @@ attention (a turn stopped early; the mode with no checks).
 | `●` / `○` | accent / hint | Choose-one lists: the chosen option / the others |
 | `▸` / `▾` | hint | Folded / unfolded |
 | `└` | hint | A step's output |
+| `↳` | hint | A queued message |
 | `▰` | accent / line | Context meter cells, filled / empty |
 | `●` | mode_default | Permission mode `default`, before its word |
 | `◆` | mode_auto | Permission mode `auto`, before its word |
@@ -204,7 +206,7 @@ The live area, top to bottom, each part only when present:
 4. A question card (§9.11) and its keys.
 5. The aside card (§9.17) and its keys row, under a question when both are
    open.
-6. Queued messages: `↳ queued: …`.
+6. Queued messages: `↳ …`, then `… N more`.
 7. The input box (rounded border, 1–8 text rows).
 8. The hint row for the input. A sheet, the palette and the file picker
    carry their own keys row instead.
