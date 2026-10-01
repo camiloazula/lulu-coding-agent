@@ -298,7 +298,7 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
 
 ### Phase 3. Events and sessions
 
-- [ ] **PR 3. Every event lands the same way, and the session id is the
+- [x] **PR 3. Every event lands the same way, and the session id is the
   frontend's.** (M) Spec §9.6, §9.10; `GUIDELINES.md` ("A frontend owns
   which session it is talking to", "Every frontend shows a turn the same
   way"). Touches `clients/cli`, `clients/acp`.
@@ -347,6 +347,20 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
   - `grep -n "_ => {}" clients/acp/src/turn.rs clients/cli/src/main.rs`
     finds nothing in an `AgentEvent` match.
   - `states.txt` carries `→ Saved as default: effort high for openai`.
+  *As built* (#117): only line 18 of `states.txt` changed.
+  - A `ToolEnd` with no recorded start is logged and dropped: it has no
+    words.
+  - The TUI asks for no reservation while a turn streams, since the agent
+    answers `ReserveSessionId` only when idle. Submit and dispatch reserve
+    before `start_stream`.
+  - Tests that submit a first turn use `app::state::answering_agent`.
+  - `TurnBlock::Failed` carries a TUI `Failure { Run, Session }`.
+  - The every-variant tests are `acp/src/tests.rs` (through the real
+    router) and `main.rs` (the one-shot drain).
+  - Follow-ups, not in this roadmap: a running step pushed out by a text
+    delta prints a `⠋` row before its settled one (today's runtime never
+    does that), and a setting changed before the first message reserves
+    an id with no turn.
 
 ### Phase 4. Commands and keys
 
