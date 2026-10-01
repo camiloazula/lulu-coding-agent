@@ -297,6 +297,7 @@ async fn record_tour() -> Vec<Shot> {
 
     // 5. The reasoning settles into its one-row summary; a `read` is running.
     s.agent(AgentEvent::ToolStart {
+        label: crate::registration::label_of("read", &json!({ "path": WORKSPACE_FILE })),
         name: "read".to_string(),
         args: json!({ "path": WORKSPACE_FILE }),
         call_id: "call-1".to_string(),
@@ -328,6 +329,7 @@ async fn record_tour() -> Vec<Shot> {
 
     // 7. The edit needs approval: the tool row is up, the prompt waits.
     s.agent(AgentEvent::ToolStart {
+        label: crate::registration::label_of("edit", &json!({ "path": WORKSPACE_FILE })),
         name: "edit".to_string(),
         args: json!({
             "path": WORKSPACE_FILE,

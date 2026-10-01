@@ -83,6 +83,8 @@ pub(super) struct ScreenshotData {
 impl BrowserCapability {
     #[tool(
         name = "browser_navigate",
+        verb = "Browse",
+        target = "{url}",
         description = "Open an http(s) URL in the controlled Chrome and return the page title, final URL, and a text preview. Drives a real browser (runs JS, follows redirects), unlike web_fetch. Requires Chrome to be installed.",
         deferred
     )]
@@ -121,6 +123,8 @@ impl BrowserCapability {
 
     #[tool(
         name = "browser_snapshot",
+        verb = "View",
+        target = "page",
         description = "Return the current page's title, URL, and visible text. Use after browser_navigate to read what's on screen.",
         read_only,
         deferred
@@ -159,6 +163,8 @@ impl BrowserCapability {
 
     #[tool(
         name = "browser_click",
+        verb = "Click",
+        target = "{selector}",
         description = "Click the first element matching a CSS selector on the current page.",
         deferred
     )]
@@ -178,6 +184,8 @@ impl BrowserCapability {
 
     #[tool(
         name = "browser_type",
+        verb = "Type",
+        target = "into {selector}",
         description = "Focus the element matching a CSS selector and type text into it.",
         deferred
     )]
@@ -201,6 +209,8 @@ impl BrowserCapability {
 
     #[tool(
         name = "browser_screenshot",
+        verb = "Capture",
+        target = "screenshot[ to {path}]",
         description = "Capture a PNG screenshot of the current page and save it to a file, returning the path (pass it to describe_image to analyze it).",
         deferred
     )]

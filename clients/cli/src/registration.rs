@@ -114,6 +114,46 @@ fn capability_factories(
     ]
 }
 
+/// The definition of every tool the binary registers, built once: what a
+/// test labels a call with, as the agent's `ToolStart` would.
+#[cfg(test)]
+pub(crate) fn registered_tool_defs() -> &'static [agent::ToolDef] {
+    static DEFS: std::sync::OnceLock<Vec<agent::ToolDef>> = std::sync::OnceLock::new();
+    DEFS.get_or_init(|| {
+        let registry = capability_registry(
+            capability_memory::register(),
+            capability_mcp::register(),
+            capability_browser::register(),
+        );
+        agent::capabilities_core::instantiate_all(&agent::Config::default(), &registry)
+            .iter()
+            .flat_map(|capability| capability.tools())
+            .map(|tool| tool.def)
+            .collect()
+    })
+}
+
+/// The label the agent sends with a call of `name(args)`: its registered
+/// tool's own, the user's `!cmd` row's, else the name made readable.
+#[cfg(test)]
+pub(crate) fn label_of(name: &str, args: &serde_json::Value) -> agent::ToolLabel {
+    if name == crate::turn::step::LOCAL_RUN {
+        let command = args
+            .get("command")
+            .or_else(|| args.get("value"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        return crate::turn::step::local_run_label(command);
+    }
+    registered_tool_defs()
+        .iter()
+        .find(|def| def.name == name)
+        .map_or_else(
+            || agent::capabilities_core::tool_label(name, args),
+            |def| def.label(args),
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +216,56 @@ mod tests {
                 "{}",
                 group.as_str()
             );
+        }
+    }
+
+    /// Every tool the binary registers reads as proper English (design spec
+    /// §9.6): it declares a one-word verb in sentence case and a target its
+    /// schema can fill, and its step row, labelled as the agent labels a
+    /// call, never shows its raw id, whatever arguments it gets.
+    #[test]
+    fn every_registered_tool_reads_as_a_verb_and_its_target() {
+        use crate::turn::{render::block_to_lines, ToolStatus, TurnBlock};
+
+        let tools: Vec<_> = registered()
+            .iter()
+            .flat_map(|capability| capability.tools())
+            .collect();
+        assert!(tools.len() >= 20, "{} tools", tools.len());
+        agent::capabilities_core::check_tool_display(&tools).unwrap();
+        for tool in &tools {
+            let name = &tool.def.name;
+            let filled: serde_json::Map<String, serde_json::Value> = tool
+                .def
+                .parameters
+                .get("properties")
+                .and_then(serde_json::Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(|(key, _)| (key.clone(), serde_json::json!("x")))
+                .collect();
+            for args in [serde_json::json!({}), serde_json::Value::Object(filled)] {
+                let label = tool.def.label(&args);
+                let row = block_to_lines(
+                    &TurnBlock::ToolCall {
+                        call_id: String::new(),
+                        name: name.clone(),
+                        label: label.clone(),
+                        args,
+                        status: ToolStatus::Done,
+                        result: None,
+                        elapsed_ms: Some(12),
+                    },
+                    100,
+                )
+                .remove(0);
+                let text: String = row.spans.iter().map(|span| span.content.as_ref()).collect();
+                assert_eq!(row.spans[2].content.trim_end(), label.verb, "{name}");
+                assert!(
+                    !name.contains('_') || !text.contains(name.as_str()),
+                    "{name}: {text:?}"
+                );
+            }
         }
     }
 

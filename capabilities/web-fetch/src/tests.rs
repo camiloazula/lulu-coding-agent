@@ -4,6 +4,7 @@ use super::*;
 fn tool_metadata_is_complete() {
     use capabilities_core::Capability;
     capabilities_core::check_tool_metadata(&WebFetchCapability.tools()).unwrap();
+    capabilities_core::check_tool_display(&WebFetchCapability.tools()).unwrap();
 }
 
 #[test]

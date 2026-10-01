@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use model::{Decision, Usage};
+use model::{Decision, ToolLabel, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
 use super::tool_recovery::tool_alias;
@@ -22,6 +22,19 @@ where
     /// `tx`, and the agent would read the closed channel as a *clean* end
     /// of turn — no error surfaced (C6). Catching it turns the panic into
     /// an ordinary tool-error result the model (and UI) can see.
+    /// What a person sees of a call of `name` (design spec §9.6): the label
+    /// its definition declares, a canonical tool's own, else its name made
+    /// readable (a hallucinated tool). Every frontend shows this.
+    pub(super) fn tool_label(&self, name: &str, args: &serde_json::Value) -> ToolLabel {
+        self.tools
+            .iter()
+            .find(|tool| tool.def.name == name)
+            .map_or_else(
+                || capabilities_core::tool_label(name, args),
+                |tool| tool.def.label(args),
+            )
+    }
+
     /// Map a (possibly hallucinated) tool name to a real one. An exact match is
     /// returned unchanged; otherwise a curated alias (e.g. `str_replace_editor`
     /// → `edit`) is used ONLY if that target tool actually exists. Unknown names
@@ -147,6 +160,7 @@ where
         let _ = tx
             .send(RunEvent::ToolStart {
                 name: name.to_string(),
+                label: self.tool_label(name, args),
                 args: args.clone(),
                 call_id: id.to_string(),
             })
@@ -245,6 +259,7 @@ where
         let _ = tx
             .send(RunEvent::ToolStart {
                 name: name.to_string(),
+                label: self.tool_label(name, &args),
                 args,
                 call_id: id.to_string(),
             })

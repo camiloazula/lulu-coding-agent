@@ -42,6 +42,7 @@ fn http_rs() -> (String, String) {
 
 fn step(name: &str, args: serde_json::Value, result: serde_json::Value, ms: u64) -> TurnBlock {
     TurnBlock::ToolCall {
+        label: crate::registration::label_of(name, &args),
         call_id: String::new(),
         name: name.to_string(),
         args,
@@ -281,4 +282,35 @@ fn a_narrow_screen_keeps_the_counter_and_the_way_out() {
         "{rows:#?}"
     );
     assert!(rows[15].starts_with("  ● default"), "{rows:#?}");
+}
+
+/// The title row is the step's own row (§9.15), so it reads as the step
+/// does: the tool's verb and target, never its id.
+#[test]
+fn the_title_row_names_the_step_in_words() {
+    let mut app = status_app();
+    for block in [
+        step(
+            "repo_map",
+            serde_json::json!({ "path": "." }),
+            serde_json::json!({ "code": "ok", "data": {} }),
+            40,
+        ),
+        step(
+            "mcp_call_tool",
+            serde_json::json!({ "server": "github", "tool": "list_issues" }),
+            serde_json::json!({ "code": "ok", "summary": "2 issues" }),
+            30,
+        ),
+    ] {
+        app.push_transcript_cell(block);
+    }
+    assert!(app.open_detail());
+    for (at, title) in [(0, "  ✓ Map     workspace"), (1, "  ✓ List issues github")] {
+        app.detail.as_mut().unwrap().step = at;
+        let (buffer, _) = drawn(&mut app, WIDTH, HEIGHT);
+        let row = row_at(&buffer, 0);
+        assert!(row.starts_with(title), "{row:?}");
+        assert!(!row.contains('_'), "{row:?}");
+    }
 }

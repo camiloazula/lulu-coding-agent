@@ -1,13 +1,26 @@
 use super::*;
 use ratatui::style::Modifier;
 
+/// A step's rows for a call of `name(args)`, labelled as the agent labels it.
+fn step_rows(
+    name: &str,
+    args: &serde_json::Value,
+    status: &ToolStatus,
+    result: Option<&str>,
+    elapsed_ms: Option<u64>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let label = crate::registration::label_of(name, args);
+    render_tool_call_block(name, &label, status, result, elapsed_ms, width)
+}
+
 /// The tool row's meta, the thought header and the turn footer all read a
 /// time through the one duration formatter.
 #[test]
 fn tool_elapsed_formats_ms_seconds_and_minutes() {
     let args = serde_json::json!({ "path": "lib.rs" });
     let meta = |ms| {
-        render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(ms), 80)[0]
+        step_rows("read", &args, &ToolStatus::Done, None, Some(ms), 80)[0]
             .spans
             .last()
             .unwrap()
@@ -47,14 +60,12 @@ fn the_turn_footer_reads_time_then_tokens_in_and_out() {
 #[test]
 fn a_path_argument_is_shortened_from_the_left_to_fit_the_row() {
     let args = serde_json::json!({ "path": "clients/cli/src/slash/status.rs" });
-    let header =
-        line_text(&render_tool_call_block("read", &args, &ToolStatus::Done, None, None, 32)[0]);
+    let header = line_text(&step_rows("read", &args, &ToolStatus::Done, None, None, 32)[0]);
     assert_eq!(header, "  ✓ Read    …/slash/status.rs");
     let workspace = std::env::current_dir().unwrap();
     let absolute = workspace.join("src/lib.rs");
     let args = serde_json::json!({ "path": absolute.to_string_lossy() });
-    let header =
-        line_text(&render_tool_call_block("read", &args, &ToolStatus::Done, None, None, 80)[0]);
+    let header = line_text(&step_rows("read", &args, &ToolStatus::Done, None, None, 80)[0]);
     assert_eq!(
         header, "  ✓ Read    src/lib.rs",
         "relative to the workspace"
@@ -66,7 +77,7 @@ fn status_glyphs_are_distinct_per_tool_state() {
     let args = serde_json::json!({ "path": "lib.rs" });
     // The status glyph is the second header span (after the 2-col gutter).
     let glyph = |status, elapsed| {
-        render_tool_call_block("read", &args, &status, None, elapsed, 80)[0].spans[1]
+        step_rows("read", &args, &status, None, elapsed, 80)[0].spans[1]
             .content
             .to_string()
     };
@@ -82,7 +93,7 @@ fn each_status_glyph_takes_its_token() {
 
     let args = serde_json::Value::Null;
     let icon_color = |status| {
-        render_tool_call_block("command", &args, &status, None, None, 80)[0].spans[1]
+        step_rows("command", &args, &status, None, None, 80)[0].spans[1]
             .style
             .fg
     };
@@ -96,8 +107,7 @@ fn each_status_glyph_takes_its_token() {
 fn done_row_ends_with_right_aligned_elapsed() {
     let args = serde_json::json!({ "path": "lib.rs" });
     let width = 80;
-    let line =
-        render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(40), width).remove(0);
+    let line = step_rows("read", &args, &ToolStatus::Done, None, Some(40), width).remove(0);
     let last = line.spans.last().expect("header has spans");
     assert_eq!(last.content, "40ms");
     // The elapsed's last cell lands at `width - RIGHT_MARGIN`.
@@ -111,9 +121,7 @@ fn long_header_drops_elapsed_instead_of_overflowing() {
     // the row never passes the right margin.
     let path = "a/very/deeply/nested/path/that/eats/the/whole/row/module.rs";
     let args = serde_json::json!({ "path": path });
-    let row = |width| {
-        render_tool_call_block("read", &args, &ToolStatus::Done, None, Some(40), width).remove(0)
-    };
+    let row = |width| step_rows("read", &args, &ToolStatus::Done, None, Some(40), width).remove(0);
     let line = row(40);
     assert_eq!(line.spans.last().unwrap().content, "40ms");
     assert!(
@@ -141,11 +149,9 @@ fn long_header_drops_elapsed_instead_of_overflowing() {
 #[test]
 fn a_running_row_says_how_long_it_has_run() {
     let args = serde_json::json!({ "command": "cargo test -p lulu status" });
-    let line =
-        render_tool_call_block("bash", &args, &ToolStatus::Running, None, None, 80).remove(0);
+    let line = step_rows("bash", &args, &ToolStatus::Running, None, None, 80).remove(0);
     assert_eq!(line_text(&line), "  ⠋ Run     cargo test -p lulu status");
-    let line = render_tool_call_block("bash", &args, &ToolStatus::Running, None, Some(4_200), 80)
-        .remove(0);
+    let line = step_rows("bash", &args, &ToolStatus::Running, None, Some(4_200), 80).remove(0);
     assert!(
         line_text(&line).ends_with("   running 4s"),
         "{}",
@@ -153,8 +159,9 @@ fn a_running_row_says_how_long_it_has_run() {
     );
 }
 
-/// The verbs (§9.6): a step reads as what it did, not the tool's name; a
-/// tool with no verb, like an MCP tool, shows its own name.
+/// The verbs (§9.6): a step reads as what it did, in the words its tool
+/// declares, never the tool's id; an MCP tool reads as its own name made
+/// readable, on its server.
 #[test]
 fn a_step_row_is_a_verb_a_target_and_its_meta() {
     let rows = [
@@ -183,26 +190,47 @@ fn a_step_row_is_a_verb_a_target_and_its_meta() {
             "web_fetch",
             serde_json::json!({ "url": "https://example.com" }),
             None,
-            "  ✓ Fetch   https://example.com",
+            "  ✓ Fetch   example.com",
             "12ms",
         ),
         (
             "browser_navigate",
             serde_json::json!({ "url": "https://example.com" }),
             None,
-            "  ✓ Browse  https://example.com",
+            "  ✓ Browse  example.com",
             "12ms",
         ),
         (
             "mcp_call_tool",
             serde_json::json!({ "server": "github", "tool": "list_issues" }),
             None,
-            "  ✓ list_issues github",
+            "  ✓ List issues github",
+            "12ms",
+        ),
+        (
+            "repo_map",
+            serde_json::json!({}),
+            None,
+            "  ✓ Map     workspace",
+            "12ms",
+        ),
+        (
+            "detect_languages",
+            serde_json::json!({ "path": "." }),
+            None,
+            "  ✓ Detect  languages",
+            "12ms",
+        ),
+        (
+            "search_tools",
+            serde_json::json!({ "query": "fetch a page" }),
+            None,
+            "  ✓ Load    tools: fetch a page",
             "12ms",
         ),
     ];
     for (name, args, result, start, meta) in rows {
-        let lines = render_tool_call_block(name, &args, &ToolStatus::Done, result, Some(12), 100);
+        let lines = step_rows(name, &args, &ToolStatus::Done, result, Some(12), 100);
         assert_eq!(lines.len(), 1, "a done step has no output rows: {name}");
         let text = line_text(&lines[0]);
         assert!(text.starts_with(start), "{name}: {text:?}");
@@ -234,7 +262,7 @@ fn only_a_failed_step_has_output_rows() {
         "data": { "exit": 101, "output": output },
     })
     .to_string();
-    let lines = render_tool_call_block(
+    let lines = step_rows(
         "bash",
         &args,
         &ToolStatus::Error,
@@ -256,7 +284,7 @@ fn only_a_failed_step_has_output_rows() {
 
     let args = serde_json::json!({ "path": "missing.rs" });
     let error = r#"{"code":"error","summary":"not found","error":"missing.rs: no such file"}"#;
-    let lines = render_tool_call_block("read", &args, &ToolStatus::Error, Some(error), None, 100);
+    let lines = step_rows("read", &args, &ToolStatus::Error, Some(error), None, 100);
     assert_eq!(
         lines.iter().map(line_text).collect::<Vec<_>>(),
         ["  ✗ Read    missing.rs", "    └ missing.rs: no such file"]
@@ -269,7 +297,7 @@ fn only_a_failed_step_has_output_rows() {
         "data": { "exit": 0, "output": output },
     })
     .to_string();
-    let lines = render_tool_call_block("bash", &args, &ToolStatus::Done, Some(&done), None, 100);
+    let lines = step_rows("bash", &args, &ToolStatus::Done, Some(&done), None, 100);
     assert_eq!(lines.len(), 1, "a run that passed is one row");
 }
 
@@ -278,6 +306,7 @@ fn only_a_failed_step_has_output_rows() {
 #[test]
 fn folded_reads_are_one_row_with_their_count_and_time() {
     let read = |path: &str, ms| TurnBlock::ToolCall {
+        label: crate::registration::label_of("read", &serde_json::json!({ "path": path })),
         call_id: path.to_string(),
         name: "read".to_string(),
         args: serde_json::json!({ "path": path }),
@@ -293,6 +322,7 @@ fn folded_reads_are_one_row_with_their_count_and_time() {
     assert!(text.ends_with(" 31ms"), "{text:?}");
     assert_eq!(crate::ui_text::line_width(&lines[0]), 58);
     let search = TurnBlock::ToolCall {
+        label: crate::registration::label_of("text_search", &serde_json::json!({ "pattern": "x" })),
         call_id: "s".to_string(),
         name: "text_search".to_string(),
         args: serde_json::json!({ "pattern": "x" }),
@@ -312,7 +342,7 @@ fn folded_reads_are_one_row_with_their_count_and_time() {
 #[test]
 fn local_value_arg_renders_as_plain_summary() {
     let args = serde_json::json!({ "value": "pwd" });
-    let lines = render_tool_call_block(
+    let lines = step_rows(
         "run",
         &args,
         &ToolStatus::Done,
@@ -330,7 +360,7 @@ fn local_value_arg_renders_as_plain_summary() {
 #[test]
 fn tool_result_body_preserves_newlines() {
     let args = serde_json::json!({ "value": "ls" });
-    let lines = render_tool_call_block(
+    let lines = step_rows(
         "run",
         &args,
         &ToolStatus::Done,
@@ -519,6 +549,10 @@ fn finalized_turn_blocks_share_left_gutter() {
         },
         rejected_draft(),
         TurnBlock::ToolCall {
+            label: crate::registration::label_of(
+                "read",
+                &serde_json::json!({ "path": "Cargo.toml" }),
+            ),
             call_id: "call-1".into(),
             name: "read".into(),
             args: serde_json::json!({ "path": "Cargo.toml" }),
@@ -570,6 +604,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
     let tool_result =
         serde_json::json!({ "code": "error", "summary": hostile, "error": hostile }).to_string();
     let tool = TurnBlock::ToolCall {
+        label: crate::registration::label_of("bash", &serde_json::json!({ "command": hostile })),
         call_id: "c".to_string(),
         name: "bash".to_string(),
         args: serde_json::json!({ "command": hostile }),
@@ -578,6 +613,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         elapsed_ms: Some(5),
     };
     let read = TurnBlock::ToolCall {
+        label: crate::registration::label_of("read", &serde_json::json!({ "path": hostile })),
         call_id: "r".to_string(),
         name: "read".to_string(),
         args: serde_json::json!({ "path": hostile }),

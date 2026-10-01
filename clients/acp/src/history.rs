@@ -58,10 +58,15 @@ pub(super) fn history_updates(messages: &[Message]) -> Vec<SessionUpdate> {
                 }
                 (Role::Assistant, Part::ToolCall { id, name, args }) => {
                     out.push(SessionUpdate::ToolCall(
-                        ToolCall::new(id.clone(), name.clone())
-                            .kind(translate::tool_kind(name))
-                            .status(ToolCallStatus::InProgress)
-                            .raw_input(args.clone()),
+                        // Only the name is kept: a canonical tool's own
+                        // label, else the name made readable.
+                        ToolCall::new(
+                            id.clone(),
+                            agent::capabilities_core::tool_label(name, args).text(),
+                        )
+                        .kind(translate::tool_kind(name))
+                        .status(ToolCallStatus::InProgress)
+                        .raw_input(args.clone()),
                     ));
                 }
                 (Role::User, Part::Thinking { .. } | Part::ToolCall { .. })
@@ -125,7 +130,16 @@ mod tests {
                 }],
             ),
         ];
-        let kinds: Vec<&str> = history_updates(&messages)
+        let updates = history_updates(&messages);
+        let titles: Vec<&str> = updates
+            .iter()
+            .filter_map(|update| match update {
+                SessionUpdate::ToolCall(call) => Some(call.title.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(titles, ["Read src/lib.rs"], "the step's words, not `read`");
+        let kinds: Vec<&str> = updates
             .iter()
             .map(|update| match update {
                 SessionUpdate::UserMessageChunk(_) => "user",

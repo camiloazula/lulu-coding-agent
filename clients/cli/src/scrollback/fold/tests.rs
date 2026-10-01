@@ -47,6 +47,7 @@ fn live(app: &App) -> Vec<String> {
 
 async fn start(app: &mut App, id: &str, name: &str, args: serde_json::Value) {
     let event = AgentEvent::ToolStart {
+        label: crate::registration::label_of(name, &args),
         call_id: id.to_string(),
         name: name.to_string(),
         args,

@@ -70,12 +70,12 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
         } => vec![rejected_draft_row(capability, reason, false, width)],
         TurnBlock::ToolCall {
             name,
-            args,
+            label,
             status,
             result,
             elapsed_ms,
             ..
-        } => render_tool_call_block(name, args, status, result.as_deref(), *elapsed_ms, width),
+        } => render_tool_call_block(name, label, status, result.as_deref(), *elapsed_ms, width),
         TurnBlock::Steps { steps } => render_folded_steps(steps, width),
         TurnBlock::Stats {
             in_tok,
@@ -374,7 +374,7 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
         }
         TurnBlock::ToolCall {
             name,
-            args,
+            label,
             status,
             result,
             elapsed_ms,
@@ -387,7 +387,7 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
             } else {
                 result.as_deref()
             };
-            render_tool_call_block(name, args, status, live_result, *elapsed_ms, width)
+            render_tool_call_block(name, label, status, live_result, *elapsed_ms, width)
         }
         _ => Vec::new(),
     })

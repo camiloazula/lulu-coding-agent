@@ -4,8 +4,10 @@ use serde_json::json;
 
 use super::*;
 
+/// The approval for `tool(args)`, named by the label its `ToolStart` carried.
 fn prompt(tool: &str, args: Value, workspace: &Path) -> ApprovalPrompt {
-    ApprovalPrompt::new(1, tool.to_string(), args, None, workspace)
+    let label = crate::registration::label_of(tool, &args);
+    ApprovalPrompt::new(1, tool.to_string(), args, None, workspace).with_label(label)
 }
 
 #[test]
@@ -57,8 +59,8 @@ fn a_title_and_a_reason_per_kind_of_call() {
         ("use_skill", json!({"skill": "s"}), "Use a skill?"),
         (
             "mcp_call_tool",
-            json!({"tool": "create_issue"}),
-            "Use create_issue?",
+            json!({"server": "github", "tool": "create_issue"}),
+            "Create issue github?",
         ),
     ];
     for (tool, args, title) in cases {

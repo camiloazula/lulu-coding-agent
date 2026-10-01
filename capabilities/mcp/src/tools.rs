@@ -4,7 +4,7 @@ use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, CapabilityResources, ToolResponse};
-use model::{Tool, ToolDef};
+use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
     CallToolRequestParams, GetPromptRequestParams, JsonObject, ReadResourceRequestParams,
 };
@@ -182,6 +182,8 @@ impl Capability for McpCapability {
 impl McpCapability {
     #[tool(
         name = "mcp_list_servers",
+        verb = "List",
+        target = "MCP servers",
         description = "List configured MCP servers and their current discovery status.",
         read_only
     )]
@@ -230,6 +232,8 @@ impl McpCapability {
 
     #[tool(
         name = "mcp_list_tools",
+        verb = "List",
+        target = "MCP tools[ on {server}]",
         description = "List tools exposed by configured MCP servers.",
         read_only
     )]
@@ -255,6 +259,8 @@ impl McpCapability {
 
     #[tool(
         name = "mcp_call_tool",
+        verb = "Call",
+        target = model::ToolTarget::RemoteCall,
         description = "Call a tool on a configured MCP server. This may mutate external state and normally requires approval."
     )]
     #[tracing::instrument(name = "tool.mcp_call_tool", skip_all, fields(mcp.server = %args.server, mcp.tool = %args.tool))]
@@ -265,6 +271,8 @@ impl McpCapability {
 
     #[tool(
         name = "mcp_list_resources",
+        verb = "List",
+        target = "MCP resources[ on {server}]",
         description = "List readable resources exposed by configured MCP servers.",
         read_only
     )]
@@ -296,6 +304,8 @@ impl McpCapability {
 
     #[tool(
         name = "mcp_read_resource",
+        verb = "Read",
+        target = "{uri} on {server}",
         description = "Read a resource URI from a configured MCP server.",
         read_only
     )]
@@ -326,6 +336,8 @@ impl McpCapability {
 
     #[tool(
         name = "mcp_list_prompts",
+        verb = "List",
+        target = "MCP prompts[ on {server}]",
         description = "List prompt templates exposed by configured MCP servers.",
         read_only
     )]
@@ -351,6 +363,8 @@ impl McpCapability {
 
     #[tool(
         name = "mcp_get_prompt",
+        verb = "Get",
+        target = "prompt {prompt} on {server}",
         description = "Render a prompt template from a configured MCP server.",
         read_only
     )]
@@ -380,12 +394,18 @@ impl McpCapability {
         let this = self.clone();
         let server = discovered.server.clone();
         let tool_name = discovered.original_name.clone();
+        // A person sees the server's own tool name made readable
+        // (`Search issues`), never the exposed `mcp__server__tool` id.
         let def = ToolDef::new(
             discovered.exposed_name,
             discovered.description,
             discovered.parameters,
         )
-        .deferred();
+        .deferred()
+        .with_display(ToolDisplay::remote(
+            discovered.server.clone(),
+            &discovered.original_name,
+        ));
         let tool = Tool::from_def(def, move |_ctx: CapabilityContext, args: Value| {
             let this = this.clone();
             let server = server.clone();

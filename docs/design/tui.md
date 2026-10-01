@@ -292,9 +292,30 @@ Thinking…`.
 ### 9.6 Step
 
 One row (`turn/step.rs`, `turn/render/tool.rs`): glyph, verb (bold, padded
-to 8), target (muted), meta on the right (hint). Verbs: `Read`; `Search`
-(text, AST and web search); `Edit`; `Create`; `Run` (`bash` and `!cmd`);
-`Fetch`; `Browse`; an MCP tool and any other its own name. Meta is the
+to 8), target (muted), meta on the right (hint). A step reads as proper
+English, never a tool id: every tool declares its label with its definition
+(`model::ToolDisplay`: `#[tool(verb = "Map", target = …)]`, or `canonical`
+for a `ToolIdentity`, whose `display` holds the label), a one-word verb in
+sentence case and the rule that takes its target from the call's arguments.
+`ToolStart` carries it, so the TUI, ACP and the detail view say the same.
+
+| Tool | Step |
+|---|---|
+| `read`, `write`, `edit` | `Read`, `Create`, `Edit` + the path |
+| `bash`, `!cmd` | `Run` + the command's first line |
+| `text_search`, `ast_search` | `Search` + `"pattern"` (` in <path>`) |
+| `repo_map`, `detect_languages` | `Map` + the folder; `Detect languages` |
+| `web_search`, `web_fetch` | `Search web: <query>`; `Fetch` + host and path |
+| `instant_answer`, `find_similar` | `Ask DuckDuckGo: <query>`; `Find pages like <url>` |
+| `browser_*` | `Browse <url>`, `View page`, `Click <selector>`, `Type into <selector>`, `Capture screenshot` |
+| `search_tools`, `use_skill` | `Load tools: <query>`; `Use <name> skill` |
+| `describe_image`, `history_lookup` | `Describe` + the path; `Recall` + the query |
+| `mcp_*` | `List MCP tools on <server>`, `Read <uri> on <server>`, `Get prompt <name> on <server>` |
+| an MCP server's tool | its name made readable (`search_issues` → `Search issues`) + `<server>: <main argument>` |
+
+The workspace root (a path of `.` or nothing) reads `workspace`; other paths
+follow §8. A URL drops its scheme. A tool that declares nothing (a call to a
+tool that does not exist) shows its name made readable. Meta is the
 result's size and time (`112 lines · 12ms`, `4 matches · 8ms`, a failed
 run's `exit 101`); running, `running 4s`. Short of room the meta goes.
 
@@ -353,7 +374,8 @@ Each a block of its own (`turn/render/problem.rs`):
 
 Approvals and confirmations (`tui/question.rs`), in the content column.
 Rounded border in `warn`; title by verb (`⊘ Run a command?`, `Edit a
-file?`, `Create a file?`, `Use <tool>?`, warn bold) with the mode's reason
+file?`, `Create a file?`, `Use a skill?`, else the step's own words
+(§9.6) as a question, `Describe shot.png?`, warn bold) with the mode's reason
 on the right in hint; a preview (`$ command` bold and `in <dir>` in hint;
 an edit or a new file as §9.7's diff, folded after 6 rows; else one
 summary line); then the choices, the focused one bold on `raised`, each

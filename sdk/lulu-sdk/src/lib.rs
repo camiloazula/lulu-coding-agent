@@ -25,7 +25,7 @@
 //! struct Megaphone;
 //!
 //! impl Megaphone {
-//!     #[tool(name = "shout", description = "Upper-case some text.", read_only)]
+//!     #[tool(name = "shout", description = "Upper-case some text.", verb = "Shout", target = "{text}", read_only)]
 //!     async fn shout(&self, args: Shout) -> Result<String, String> {
 //!         Ok(args.text.to_uppercase())
 //!     }
@@ -97,19 +97,21 @@ pub mod prelude {
 }
 
 /// The paths `#[tool]` expands to, and nothing more: the macro names
-/// `model::Tool`, `model::ToolDef`, `capabilities_core::CapabilityContext`,
-/// `serde_json` and `schemars::schema_for!`.
+/// `model::Tool`, `model::ToolDef`, `model::ToolDisplay`, `model::ToolTarget`
+/// (a tool's verb and target), `capabilities_core::CapabilityContext`,
+/// `capabilities_core::ToolIdentity` (for `canonical`), `serde_json` and
+/// `schemars::schema_for!`.
 #[doc(hidden)]
 pub mod tool_expansion {
     pub use schemars;
     pub use serde_json;
 
     pub mod model {
-        pub use agent::model::{Tool, ToolDef};
+        pub use agent::model::{Tool, ToolDef, ToolDisplay, ToolTarget};
     }
 
     pub mod capabilities_core {
-        pub use agent::capabilities_core::CapabilityContext;
+        pub use agent::capabilities_core::{CapabilityContext, ToolIdentity};
     }
 }
 

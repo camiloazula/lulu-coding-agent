@@ -67,6 +67,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // wait in the live area to fold into one row (`scrollback::fold`).
         AgentEvent::ToolStart {
             name,
+            label,
             args,
             call_id,
         } => {
@@ -75,6 +76,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.conversation.active_block = Some(TurnBlock::ToolCall {
                 call_id,
                 name,
+                label,
                 args,
                 status: ToolStatus::Running,
                 result: None,
@@ -117,6 +119,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                 app.conversation.pending_blocks.push(TurnBlock::ToolCall {
                     call_id,
                     name: String::new(),
+                    label: agent::capabilities_core::tool_label("", &Value::Null),
                     args: Value::Null,
                     status: tool_status_from_result(&result),
                     result: Some(result),
@@ -224,20 +227,34 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             tool_name,
             args,
             session_rule,
-            // `call_id` correlates the prompt with a specific tool call; the TUI
-            // renders one prompt at a time and doesn't need it.
-            ..
+            // `call_id` correlates the prompt with the step it gates, whose
+            // label the card's title takes.
+            call_id,
         } => {
             // The card waits in the live area: a full-screen detail view
             // would hide it (§9.15).
             app.detail = None;
-            app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::new(
+            // The card names the call as its step row does: the label the
+            // tool declared, from the `ToolStart` this request follows.
+            let label = match &app.conversation.active_block {
+                Some(TurnBlock::ToolCall {
+                    call_id: shown,
+                    label,
+                    ..
+                }) if *shown == call_id => Some(label.clone()),
+                _ => None,
+            };
+            let mut prompt = crate::app::ApprovalPrompt::new(
                 approval_id,
                 tool_name,
                 args,
                 session_rule,
                 &app.composer.fp_root,
-            ));
+            );
+            if let Some(label) = label {
+                prompt = prompt.with_label(label);
+            }
+            app.turn.approval_prompt = Some(prompt);
         }
     }
 }
@@ -304,6 +321,44 @@ mod tests {
             assert_eq!(prompt.choices(), choices);
             assert_eq!(prompt.title(), "Run a command?");
         }
+    }
+
+    /// A step shows the label its `ToolStart` carries, never the tool's id;
+    /// the approval that follows it asks in the same words.
+    #[tokio::test]
+    async fn a_step_and_its_approval_read_as_the_label_the_tool_declared() {
+        let mut app = test_app();
+        app.start_stream();
+        let args = serde_json::json!({ "path": "shot.png" });
+        let label = crate::registration::label_of("describe_image", &args);
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "describe_image".to_string(),
+                label: label.clone(),
+                args: args.clone(),
+                call_id: "c1".to_string(),
+            },
+        )
+        .await;
+        let Some(TurnBlock::ToolCall { label: shown, .. }) = &app.conversation.active_block else {
+            panic!("the step is live");
+        };
+        assert_eq!(shown, &label);
+        assert_eq!(label.text(), "Describe shot.png");
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ApprovalRequest {
+                approval_id: 3,
+                tool_name: "describe_image".to_string(),
+                args,
+                call_id: "c1".to_string(),
+                session_rule: None,
+            },
+        )
+        .await;
+        let prompt = app.turn.approval_prompt.as_ref().expect("the card");
+        assert_eq!(prompt.title(), "Describe shot.png?");
     }
 
     #[test]

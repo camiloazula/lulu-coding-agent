@@ -3,6 +3,7 @@
 //! the `✓ Edit … +2 −1 · 22ms` row over a diff (§9.7).
 
 use agent::capabilities_core::ToolIdentity;
+use agent::ToolLabel;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -84,7 +85,7 @@ pub(crate) fn approval_summary(name: &str, args: &Value) -> String {
 /// says `running 4s`.
 pub(super) fn render_tool_call_block(
     name: &str,
-    args: &Value,
+    label: &ToolLabel,
     status: &ToolStatus,
     result: Option<&str>,
     elapsed_ms: Option<u64>,
@@ -111,10 +112,10 @@ pub(super) fn render_tool_call_block(
     }
     let mut out = vec![step_line(
         glyph,
-        &step::label(name, args),
+        &label.verb,
         |budget| {
             vec![Span::styled(
-                step::target(name, args, budget, WidthTier::of(width)),
+                step::target(label, budget, WidthTier::of(width)),
                 Style::default().fg(theme().muted),
             )]
         },
@@ -143,12 +144,15 @@ pub(super) fn render_tool_call_block(
 
 /// Three or more reads or searches in a row as one row:
 /// `✓ Read    3 files  ▸   31ms`, with the time their calls took together.
+/// The verb is the first step's own (they fold by kind, so they share it).
 pub(super) fn render_folded_steps(steps: &[TurnBlock], width: usize) -> Vec<Line<'static>> {
-    let Some((verb, (one, many))) = steps
-        .first()
-        .and_then(step::fold_verb)
-        .and_then(|verb| verb.fold_noun().map(|noun| (verb, noun)))
-    else {
+    let Some((verb, (one, many))) = steps.first().and_then(|first| {
+        let noun = step::fold_verb(first)?.fold_noun()?;
+        match first {
+            TurnBlock::ToolCall { label, .. } => Some((label.verb.as_str(), noun)),
+            _ => None,
+        }
+    }) else {
         return Vec::new();
     };
     let noun = if steps.len() == 1 { one } else { many };
@@ -162,7 +166,7 @@ pub(super) fn render_folded_steps(steps: &[TurnBlock], width: usize) -> Vec<Line
     let count = format!("{} {noun}", steps.len());
     vec![step_line(
         Glyph::Done.span(),
-        verb.word(),
+        verb,
         |_| {
             vec![
                 Span::styled(count, Style::default().fg(theme().muted)),

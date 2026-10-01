@@ -469,6 +469,7 @@ fn active_section_absent_without_an_in_flight_block() {
 fn active_section_present_with_an_in_flight_block() {
     let mut app = test_app();
     app.conversation.active_block = Some(TurnBlock::ToolCall {
+        label: crate::registration::label_of("bash", &Value::Null),
         call_id: "c1".into(),
         name: "bash".into(),
         args: Value::Null,

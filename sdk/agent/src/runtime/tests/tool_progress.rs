@@ -439,3 +439,71 @@ async fn argument_whitespace_does_not_evade_the_repeat_guard() {
         "later whitespace variants must be refused as repeats"
     );
 }
+
+/// A call's `ToolStart` carries the label its tool declares (design spec
+/// §9.6), and a call of a tool that does not exist its name made readable:
+/// every frontend shows this, never the raw id.
+#[tokio::test]
+async fn a_tool_start_carries_the_label_its_tool_declares() {
+    fn call(id: &str, name: &str, args: &str) -> [StreamEvent; 3] {
+        [
+            StreamEvent::ToolCallStart {
+                id: id.into(),
+                name: name.into(),
+            },
+            StreamEvent::ToolCallArgsDelta {
+                id: id.into(),
+                fragment: args.into(),
+            },
+            StreamEvent::ToolCallEnd { id: id.into() },
+        ]
+    }
+    let mut first: Vec<StreamEvent> = call("c0", "map_folder", "{\"path\":\".\"}").into();
+    first.extend(call("c1", "frob_nicate", "{}"));
+    first.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::ToolUse),
+    });
+    let turns = vec![
+        first,
+        vec![
+            StreamEvent::TextDelta("done".into()),
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::EndTurn),
+            },
+        ],
+    ];
+    let map = Tool::from_def(
+        ToolDef::new(
+            "map_folder",
+            "test tool",
+            serde_json::json!({"type": "object", "properties": {"path": {"type": "string"}}}),
+        )
+        .with_display(model::ToolDisplay::new(
+            "Map",
+            model::ToolTarget::Folder("path"),
+        )),
+        |(): (), _args| Box::pin(async move { Ok("{}".to_string()) }),
+    )
+    .read_only();
+    let agent = Arc::new(
+        Runner::<(), String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(turns)))
+            .system_prompt("sys")
+            .tool(map)
+            .max_iterations(5)
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let (mut rx, handle) = agent.run_stream((), "go", vec![]);
+    let mut labels = Vec::new();
+    while let Some(event) = rx.recv().await {
+        if let RunEvent::ToolStart { label, .. } = event {
+            labels.push(label.text());
+        }
+    }
+    let _ = handle.await;
+    assert_eq!(labels, ["Map workspace", "Frob nicate"]);
+}

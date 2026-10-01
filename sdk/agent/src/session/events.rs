@@ -15,6 +15,10 @@ pub enum AgentEvent {
     },
     ToolStart {
         name: String,
+        /// What a person sees of the call: the verb and target its tool
+        /// declares (design spec §9.6). Every frontend shows this, never
+        /// `name`.
+        label: model::ToolLabel,
         args: Value,
         call_id: String,
     },

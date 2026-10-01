@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn tool_metadata_is_complete() {
     capabilities_core::check_tool_metadata(&BrowserCapability::default().tools()).unwrap();
+    capabilities_core::check_tool_display(&BrowserCapability::default().tools()).unwrap();
 }
 
 #[test]

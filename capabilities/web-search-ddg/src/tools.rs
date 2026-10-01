@@ -68,6 +68,7 @@ struct InstantAnswerArgs {
 impl WebSearchDdgCapability {
     #[tool(
         name = "web_search",
+        canonical,
         description = "Search the web for information using DuckDuckGo",
         read_only,
         deferred
@@ -100,6 +101,8 @@ impl WebSearchDdgCapability {
 
     #[tool(
         name = "instant_answer",
+        verb = "Ask",
+        target = "DuckDuckGo: {query}",
         description = "Get a direct, authoritative instant answer from DuckDuckGo for DEFINITIONAL, FACTUAL, or COMPUTATIONAL queries — e.g. 'what is X', 'define Y', unit/currency conversions, calculations, capitals, dates. Returns a clean encyclopedic abstract, dictionary definition, or direct answer with source, and never gets rate-limited. It does NOT search the open web: to find pages, people, companies, news, or anything not in a reference source, use `web_search` instead. When `kind` is `none` there was no instant answer — fall back to `web_search`.",
         read_only,
         deferred

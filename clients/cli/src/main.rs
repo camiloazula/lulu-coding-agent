@@ -1327,6 +1327,7 @@ mod cli_tests {
                 data: "look.\n".to_string(),
             },
             AgentEvent::ToolStart {
+                label: registration::label_of("read", &serde_json::json!({"path": "a.rs"})),
                 name: "read".to_string(),
                 args: serde_json::json!({"path": "a.rs"}),
                 call_id: "call_1".to_string(),
@@ -1374,6 +1375,66 @@ mod cli_tests {
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 
+    /// One-shot shows no steps (§9.6 is the TUI's and the editor's): a tool
+    /// call's raw id reaches neither stdout, which a script takes as the
+    /// answer, nor stderr; the steps' words stay off both too.
+    #[tokio::test]
+    async fn one_shot_never_prints_a_tool_id_or_a_step() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        let calls = [
+            ("repo_map", serde_json::json!({ "path": "." })),
+            ("detect_languages", serde_json::json!({})),
+        ];
+        for (at, (name, args)) in calls.iter().enumerate() {
+            let call_id = format!("call_{at}");
+            event_tx
+                .send(AgentEvent::ToolStart {
+                    label: registration::label_of(name, args),
+                    name: (*name).to_string(),
+                    args: args.clone(),
+                    call_id: call_id.clone(),
+                })
+                .await
+                .unwrap();
+            event_tx
+                .send(AgentEvent::ToolEnd {
+                    call_id,
+                    result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+                })
+                .await
+                .unwrap();
+        }
+        for event in [
+            AgentEvent::TextDelta {
+                data: "A Rust workspace.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "what is this?".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("the turn finishes");
+        assert_eq!(String::from_utf8(out).unwrap(), "A Rust workspace.\n");
+        let err = String::from_utf8(err).unwrap();
+        for word in ["repo_map", "detect_languages", "Map", "Detect"] {
+            assert!(!err.contains(word), "{word}: {err:?}");
+        }
+    }
+
     /// An incomplete turn never puts its narration on stdout (text before a
     /// tool call is still printed), and the run fails with the notice.
     #[tokio::test]
@@ -1385,6 +1446,7 @@ mod cli_tests {
                 data: "Checking.".to_string(),
             },
             AgentEvent::ToolStart {
+                label: registration::label_of("read", &serde_json::json!({"path": "a.rs"})),
                 name: "read".to_string(),
                 args: serde_json::json!({"path": "a.rs"}),
                 call_id: "call_1".to_string(),

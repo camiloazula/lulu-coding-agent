@@ -256,6 +256,7 @@ async fn history_lookup_reads_the_session_journal() {
     assert_eq!(tool.def.name, "history_lookup");
     assert!(tool.read_only);
     capabilities_core::check_tool_metadata(&tools).unwrap();
+    capabilities_core::check_tool_display(&tools).unwrap();
 
     let ctx = session_ctx(&cap, workspace.path(), SESSION);
     let output = (tool.handler)(ctx, serde_json::json!({"query": "last_failed_command"}))

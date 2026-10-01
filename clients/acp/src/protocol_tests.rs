@@ -298,6 +298,10 @@ fn scripted_agent(
                     };
                     let _ = event_tx
                         .send(AgentEvent::ToolStart {
+                            label: agent::capabilities_core::tool_label(
+                                "bash",
+                                &json!({ "command": "echo hi" }),
+                            ),
                             name: "bash".to_string(),
                             args: json!({ "command": "echo hi" }),
                             call_id: "call_1".to_string(),
@@ -599,6 +603,26 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
         assert!(
             kinds.contains(&"call") && kinds.contains(&"call_update") && kinds.contains(&"agent"),
             "{decision}: {kinds:?}"
+        );
+        // The call reads as the TUI's step row does: its verb and target,
+        // never the tool's id; so does the permission request.
+        let titles: Vec<&str> = client
+            .updates
+            .iter()
+            .filter_map(|u| match u {
+                SessionUpdate::ToolCall(call) => Some(call.title.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(titles, ["Run echo hi"], "{decision}");
+        assert_eq!(
+            client.permission_requests[0]
+                .tool_call
+                .fields
+                .title
+                .as_deref(),
+            Some("Run echo hi"),
+            "{decision}"
         );
         let text_of = |chunk: &ContentChunk| match &chunk.content {
             ContentBlock::Text(text) => Some(text.text.clone()),

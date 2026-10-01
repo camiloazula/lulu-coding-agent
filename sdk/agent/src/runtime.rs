@@ -107,6 +107,9 @@ pub enum RunEvent<O> {
     ThinkingDelta(String),
     ToolStart {
         name: String,
+        /// What a person sees of the call: the verb and target its tool
+        /// declares (design spec §9.6), never its raw id.
+        label: model::ToolLabel,
         args: serde_json::Value,
         call_id: String,
     },
