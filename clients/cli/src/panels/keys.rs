@@ -54,7 +54,7 @@ impl KeysSheet {
 /// picker, a sheet, a question, the detail view, each with the app keys only
 /// it answers to, and last the app keys every one of them shares.
 fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
-    let inputs: Vec<Keymap> = (0..16u8)
+    let inputs: Vec<Keymap> = (0..64u8)
         .flat_map(|bits| {
             std::iter::once(None)
                 .chain(Redo::ALL.map(Some))
@@ -64,6 +64,8 @@ fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
                         empty: bits & 2 != 0,
                         commands_open: bits & 4 != 0,
                         history: bits & 8 != 0,
+                        aside: bits & 16 != 0,
+                        answered: bits & 32 != 0,
                         redo,
                     })
                 })

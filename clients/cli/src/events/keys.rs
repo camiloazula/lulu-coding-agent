@@ -6,6 +6,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
+use crate::app::aside::AsideStatus;
 use crate::app::question::Choice;
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
@@ -75,9 +76,11 @@ pub(crate) enum Escape {
     Deny,
     /// Step 3: answer the open confirmation with its safe choice.
     Keep,
-    /// Step 4: stop the running turn. The typed text stays.
+    /// Step 4: close the aside card. The turn goes on.
+    Aside,
+    /// Step 5: stop the running turn. The typed text stays.
     Stop,
-    /// Step 5: nothing. `esc` never clears the input (`ctrl+u` does).
+    /// Step 6: nothing. `esc` never clears the input (`ctrl+u` does).
     Nothing,
 }
 
@@ -94,6 +97,8 @@ pub(crate) fn escape_step(app: &App) -> Escape {
         Escape::Deny
     } else if app.confirmation.is_some() {
         Escape::Keep
+    } else if app.aside.is_some() {
+        Escape::Aside
     } else if app.turn.is_streaming {
         Escape::Stop
     } else {
@@ -144,7 +149,7 @@ fn question_esc(app: &App, safe: Action) -> Action {
             .resolve(KeyEvent::from(KeyCode::Esc))
             .unwrap_or(Action::Close),
         Escape::FilePicker | Escape::Commands => Action::Close,
-        Escape::Deny | Escape::Keep | Escape::Stop | Escape::Nothing => safe,
+        Escape::Deny | Escape::Keep | Escape::Aside | Escape::Stop | Escape::Nothing => safe,
     }
 }
 
@@ -156,6 +161,11 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
         empty: app.composer.input_buf.is_empty() && app.composer.attachments.is_empty(),
         commands_open: commands_open(app),
         history: !app.composer.input_history.is_empty(),
+        aside: app.aside.is_some(),
+        answered: app
+            .aside
+            .as_ref()
+            .is_some_and(|aside| matches!(aside.status, AsideStatus::Answered(_))),
         redo: app.turn.redo,
     })
 }
@@ -255,6 +265,10 @@ fn escape(app: &mut App) -> KeyAction {
         Escape::Deny => answer_approval(app, Choice::Deny),
         Escape::Keep => {
             app.confirmation = None;
+            KeyAction::None
+        }
+        Escape::Aside => {
+            app.dismiss_aside();
             KeyAction::None
         }
         Escape::Stop => KeyAction::Cancel,
@@ -483,6 +497,7 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         Action::TryAgain => return KeyAction::Submit("/retry".to_string()),
         Action::CycleMode => return KeyAction::CyclePermissions,
         Action::ClearInput => app.clear_input(),
+        Action::KeepAnswer => app.keep_aside(),
         Action::Move => {
             // `palette_idx` counts moves from where the focus starts.
             let (matches, focus) = cmd_focus(app);

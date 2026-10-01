@@ -121,9 +121,14 @@ impl Screen {
 
         let active_rows =
             u16::try_from(tui::active::active_lines(app, COLS as usize).len()).unwrap_or(u16::MAX);
-        let chrome = tui::compute_chrome(app, tui::input::visual_row_count(app, COLS), active_rows)
-            .total
-            .clamp(1, ROWS);
+        let chrome = tui::compute_chrome(
+            app,
+            tui::input::visual_row_count(app, COLS),
+            active_rows,
+            tui::aside::height(app, COLS as usize),
+        )
+        .total
+        .clamp(1, ROWS);
         let mut viewport = Buffer::empty(Rect::new(0, 0, COLS, chrome));
         let cursor = {
             let mut frame = Frame::for_test(&mut viewport);

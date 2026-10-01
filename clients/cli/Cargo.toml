@@ -76,6 +76,9 @@ rustix = { version = "1", default-features = false, features = ["std", "event", 
 [dev-dependencies]
 serde_yaml = { workspace = true }
 tempfile = "3"
+# A scripted model for the side agent's tests (`src/aside.rs`).
+async-trait = { workspace = true }
+futures = { workspace = true }
 # Paused time for the tests of a wait (the welcome's languages).
 tokio = { workspace = true, features = ["test-util"] }
 # README visuals (`just screenshots`): the ignored `tui::screenshots` tests

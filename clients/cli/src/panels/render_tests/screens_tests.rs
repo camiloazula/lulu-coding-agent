@@ -51,6 +51,7 @@ enum Screen {
     Done,
     Diffs,
     Approval,
+    Aside,
     Palette,
     Model,
     Settings,
@@ -71,12 +72,13 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 13] = [
+    const ALL: [Screen; 14] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
         Screen::Diffs,
         Screen::Approval,
+        Screen::Aside,
         Screen::Palette,
         Screen::Model,
         Screen::Settings,
@@ -94,6 +96,7 @@ impl Screen {
             Screen::Done => "done",
             Screen::Diffs => "diffs",
             Screen::Approval => "approval",
+            Screen::Aside => "aside",
             Screen::Palette => "palette",
             Screen::Model => "model",
             Screen::Settings => "settings",
@@ -207,6 +210,16 @@ impl Screen {
                 ("Allow once", Bg(Raised)),
                 ("Answer the question", Fg(Hint)),
             ],
+            Screen::Aside => &[
+                // The input keeps the keyboard: the card's border is `line`.
+                ("╭", Fg(Rule)),
+                ("Aside", Bold(Text)),
+                ("not saved", Fg(Hint)),
+                ("what does", Fg(Muted)),
+                ("esc", Bold(Text)),
+                ("Working", Fg(Accent)),
+                ("❯", Fg(Accent)),
+            ],
             Screen::Palette => &[
                 // The palette has the moves: the input's border is `line`.
                 ("╭", Fg(Rule)),
@@ -299,6 +312,7 @@ impl Screen {
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::Approval => terminal(&mut approval(), Vec::new(), size),
+            Screen::Aside => terminal(&mut aside(), Vec::new(), size),
             Screen::Palette => {
                 let mut app = after_a_turn(model_cfg());
                 set_input(&mut app, "/mo");
@@ -553,6 +567,55 @@ fn approval() -> App {
             text: "The status tests live in `slash/tests.rs`. I'll run them first.".to_string(),
         },
     ];
+    app
+}
+
+/// The aside mockup: a turn running, and a side question answered above the
+/// input without touching it (§9.17).
+fn aside() -> App {
+    let mut app = on_model(42);
+    app.start_stream();
+    let search = r#"{"code":"ok","summary":"","data":{"count":4,"truncated":false}}"#;
+    app.conversation.pending_blocks = vec![
+        message(
+            "Add a --json flag to the status command. Keep the table as the default \
+             output, and cover it with a test.",
+        ),
+        read("clients/cli/src/slash/status.rs", 112, 12),
+        step(
+            "text_search",
+            serde_json::json!({ "pattern": "print_table", "path": "clients/" }),
+            Some(search),
+            8,
+        ),
+        TurnBlock::Text {
+            text: "`run` always calls `print_table`, so I'll branch on a new `json` flag."
+                .to_string(),
+        },
+    ];
+    app.conversation.active_block = Some(TurnBlock::ToolCall {
+        label: crate::registration::label_of(
+            "bash",
+            &serde_json::json!({ "command": "cargo test -p lulu status" }),
+        ),
+        call_id: "run".to_string(),
+        name: "bash".to_string(),
+        args: serde_json::json!({ "command": "cargo test -p lulu status" }),
+        status: ToolStatus::Running,
+        result: None,
+        elapsed_ms: None,
+    });
+    app.turn.stream_out_tokens = 3_100;
+    let id = app.open_aside("what does --no-verify do?");
+    app.settle_aside(
+        id,
+        Ok(
+            "It skips the pre-commit and commit-msg hooks, so a commit goes through \
+            even when a check would have failed. Use it when a hook is broken, not to \
+            get past one that is right."
+                .to_string(),
+        ),
+    );
     app
 }
 

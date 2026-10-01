@@ -10,7 +10,7 @@ use crate::panels::{self, SettingsTab};
 
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::{error_msg, sys_msg};
-use super::{compact, context, info, permissions, profile, session, status};
+use super::{aside, compact, context, info, permissions, profile, session, status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlashAction {
@@ -122,6 +122,7 @@ async fn dispatch_builtin(
     arg: &str,
 ) -> SlashAction {
     match handler {
+        BuiltinHandler::Aside => aside::aside(app, pending_tx, arg),
         BuiltinHandler::Browser => info::browser(app),
         BuiltinHandler::Capabilities => info::capabilities(app),
         BuiltinHandler::Clear => {

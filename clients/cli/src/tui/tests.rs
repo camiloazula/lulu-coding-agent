@@ -103,19 +103,19 @@ fn the_width_tiers_break_at_100_and_60_columns() {
 #[test]
 fn the_status_line_is_always_the_last_section() {
     let mut app = test_app();
-    let last = |app: &App| compute_chrome(app, 1, 0).sections.last().copied();
+    let last = |app: &App| compute_chrome(app, 1, 0, 0).sections.last().copied();
     assert_eq!(last(&app), Some((Section::Status, 1)), "idle");
     app.turn.is_streaming = true;
     assert_eq!(last(&app), Some((Section::Status, 1)), "streaming");
     app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
     assert!(layout.height_of(Section::Panel) > 0);
     assert_eq!(layout.sections.last(), Some(&(Section::Status, 1)), "panel");
     app.panel = crate::panels::ActivePanel::None;
     app.composer.input_buf = "/mo".to_string();
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
     assert!(layout.height_of(Section::Palette) > 0);
     assert_eq!(
         layout.sections.last(),
@@ -133,7 +133,7 @@ fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
-    let layout = compute_chrome(&app, 1, 3);
+    let layout = compute_chrome(&app, 1, 3, 0);
     let panel = layout.height_of(Section::Panel);
     let height = |heights: &[u16], section| {
         let at = layout
@@ -182,7 +182,7 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
         heights[at]
     };
 
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
     assert_eq!(layout.height_of(Section::Hints), 1);
     let short = layout.heights_within(layout.total - 1);
     assert_eq!(height(&layout, &short, Section::Hints), 0);
@@ -199,7 +199,7 @@ fn a_short_screen_drops_the_hint_row_after_the_dropdowns() {
     // With the `/` palette open its keys are on its own hint row (§7), and
     // it gives up its rows before the input or the status line do.
     app.composer.input_buf = "/".to_string();
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
     let palette = layout.height_of(Section::Palette);
     assert!(palette > 1, "the command list is open");
     assert_eq!(layout.height_of(Section::Hints), 0);
@@ -235,7 +235,7 @@ fn a_short_screen_keeps_a_sheet_usable_before_the_rest_of_the_live_area() {
             text: "and the docs".to_string(),
             images: Vec::new(),
         });
-    let layout = compute_chrome(&app, 8, 0);
+    let layout = compute_chrome(&app, 8, 0, 0);
     let panel = layout.height_of(Section::Panel);
     let least = app.panel.least_height(app.screen_rows);
     assert_eq!(least, 2 + 1 + 1 + 1, "borders, filter, a row, keys");
@@ -302,7 +302,7 @@ fn a_short_screen_keeps_a_questions_title_and_choices() {
         "bash",
         serde_json::json!({ "command": "cargo test" }),
     ));
-    let layout = compute_chrome(&app, 4, 0);
+    let layout = compute_chrome(&app, 4, 0, 0);
     let least = question::least_height(&app);
     assert_eq!(least, 2 + 1 + 3, "borders, title, three choices");
     let heights = layout.heights_within(3 + 1 + least);
@@ -325,10 +325,10 @@ fn a_short_screen_keeps_a_questions_title_and_choices() {
 #[test]
 fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     let mut app = test_app();
-    let hints = |app: &App| compute_chrome(app, 1, 0).height_of(Section::Hints);
+    let hints = |app: &App| compute_chrome(app, 1, 0, 0).height_of(Section::Hints);
     assert_eq!(hints(&app), 1, "idle");
     let at = |section| {
-        compute_chrome(&app, 1, 0)
+        compute_chrome(&app, 1, 0, 0)
             .sections
             .iter()
             .position(|(s, _)| *s == section)
@@ -361,7 +361,7 @@ fn working_section_reserves_exactly_one_row() {
     let mut app = test_app();
     app.turn.is_streaming = true;
 
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
 
     assert_eq!(
         layout.height_of(Section::Working),
@@ -375,7 +375,7 @@ fn working_has_one_separator_before_input_chrome() {
     let mut app = test_app();
     app.turn.is_streaming = true;
 
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
 
     assert_eq!(layout.height_of(Section::Working), 1);
     assert_eq!(layout.height_of(Section::WorkingTailSep), 1);
@@ -389,7 +389,7 @@ fn approval_leading_blank_replaces_working_tail_separator() {
     app.turn.is_streaming = true;
     app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(1, "read", Value::Null));
 
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
 
     assert_eq!(layout.height_of(Section::WorkingTailSep), 0);
     // Blank, border, title, a one-row preview, three choices, border, the
@@ -404,7 +404,7 @@ fn idle_output_has_one_separator_before_input_chrome() {
     app.turn.is_streaming = false;
     app.conversation.last_pushed_was_blank = false;
 
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
 
     assert_eq!(layout.height_of(Section::Working), 0);
     assert_eq!(layout.height_of(Section::InputMargin), 1);
@@ -417,7 +417,7 @@ fn idle_input_reuses_existing_scrollback_margin() {
     app.turn.is_streaming = false;
     app.conversation.last_pushed_was_blank = true;
 
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
 
     assert_eq!(layout.height_of(Section::InputMargin), 0);
     assert_eq!(layout.height_of(Section::SepTop), 1);
@@ -431,7 +431,7 @@ fn working_has_one_separator_after_active_content() {
     app.conversation.last_pushed_was_blank = true;
 
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
-    let layout = compute_chrome(&app, 1, active_rows);
+    let layout = compute_chrome(&app, 1, active_rows, 0);
 
     assert_eq!(layout.height_of(Section::WorkingSep), 1);
     assert_eq!(layout.height_of(Section::Working), 1);
@@ -443,7 +443,7 @@ fn working_reuses_existing_scrollback_separator() {
     app.turn.is_streaming = true;
     app.conversation.last_pushed_was_blank = true;
 
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
 
     assert_eq!(
         layout.height_of(Section::WorkingSep),
@@ -457,7 +457,7 @@ fn working_reuses_existing_scrollback_separator() {
 fn active_section_absent_without_an_in_flight_block() {
     let app = test_app();
     assert!(app.conversation.active_block.is_none());
-    let layout = compute_chrome(&app, 1, 0);
+    let layout = compute_chrome(&app, 1, 0, 0);
     assert_eq!(
         layout.height_of(Section::Active),
         0,
@@ -478,7 +478,7 @@ fn active_section_present_with_an_in_flight_block() {
         elapsed_ms: None,
     });
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
-    let layout = compute_chrome(&app, 1, active_rows);
+    let layout = compute_chrome(&app, 1, active_rows, 0);
     assert_eq!(layout.height_of(Section::Active), active_rows);
     assert!(active_rows > 0);
 }
@@ -494,7 +494,7 @@ fn a_blank_text_tail_reserves_only_one_separator_before_working() {
     app.conversation.last_pushed_was_blank = false;
 
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
-    let layout = compute_chrome(&app, 1, active_rows);
+    let layout = compute_chrome(&app, 1, active_rows, 0);
 
     assert_eq!(active_rows, 0, "a blank tail draws no row");
     assert_eq!(layout.height_of(Section::ActiveSep), 0);
@@ -517,7 +517,7 @@ fn streaming_text_is_drawn_live_one_blank_row_from_each_neighbour() {
 
     let lines = active_lines(&app, 80);
     let active_rows = u16::try_from(lines.len()).unwrap();
-    let layout = compute_chrome(&app, 1, active_rows);
+    let layout = compute_chrome(&app, 1, active_rows, 0);
 
     let text: Vec<String> = lines
         .iter()
@@ -543,7 +543,7 @@ fn active_sep_skipped_when_scrollback_already_ends_blank() {
     app.conversation.last_pushed_kind = Some(BlockKind::UserBar);
     app.conversation.last_pushed_was_blank = true;
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
-    let layout = compute_chrome(&app, 1, active_rows);
+    let layout = compute_chrome(&app, 1, active_rows, 0);
     assert_eq!(
         layout.height_of(Section::ActiveSep),
         0,
@@ -560,6 +560,114 @@ fn active_sep_fires_when_scrollback_does_not_end_blank() {
     app.conversation.last_pushed_kind = Some(BlockKind::Steps);
     app.conversation.last_pushed_was_blank = false;
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
-    let layout = compute_chrome(&app, 1, active_rows);
+    let layout = compute_chrome(&app, 1, active_rows, 0);
     assert_eq!(layout.height_of(Section::ActiveSep), 1);
+}
+
+/// The sections present, top to bottom.
+fn order(layout: &ChromeLayout) -> Vec<Section> {
+    layout
+        .sections
+        .iter()
+        .map(|(section, _)| *section)
+        .collect()
+}
+
+/// With no aside open the layout is what it was: no card, no blank row.
+#[test]
+fn no_aside_reserves_no_rows() {
+    let app = test_app();
+    let layout = compute_chrome(&app, 1, 0, 0);
+    assert_eq!(layout.height_of(Section::Aside), 0);
+    assert_eq!(layout.height_of(Section::AsideSep), 0);
+}
+
+/// While a turn runs, the live line's tail separator is the card's blank
+/// above; the card sits after it, and one blank row parts it from the input.
+#[test]
+fn the_aside_sits_under_the_live_line_and_over_the_input() {
+    let mut app = test_app();
+    app.start_stream();
+    app.conversation.last_pushed_was_blank = true;
+    let layout = compute_chrome(&app, 1, 0, 6);
+
+    assert_eq!(layout.height_of(Section::Aside), 6);
+    assert_eq!(layout.height_of(Section::AsideSep), 0, "the tail separator");
+    assert_eq!(layout.height_of(Section::WorkingTailSep), 1);
+    assert_eq!(layout.height_of(Section::InputMargin), 1);
+    let sections = order(&layout);
+    let at = |section| sections.iter().position(|s| *s == section).unwrap();
+    assert!(at(Section::Working) < at(Section::WorkingTailSep));
+    assert!(at(Section::WorkingTailSep) < at(Section::Aside));
+    assert!(at(Section::Aside) < at(Section::InputMargin));
+    assert!(at(Section::InputMargin) < at(Section::SepTop));
+}
+
+/// Idle, the card needs its own blank row above only when scrollback does
+/// not already end in one.
+#[test]
+fn an_idle_aside_adds_its_blank_row_only_when_scrollback_has_none() {
+    let mut app = test_app();
+    app.conversation.last_pushed_was_blank = true;
+    assert_eq!(
+        compute_chrome(&app, 1, 0, 6).height_of(Section::AsideSep),
+        0
+    );
+
+    app.conversation.last_pushed_was_blank = false;
+    let layout = compute_chrome(&app, 1, 0, 6);
+    assert_eq!(layout.height_of(Section::AsideSep), 1);
+    let sections = order(&layout);
+    let at = |section| sections.iter().position(|s| *s == section).unwrap();
+    assert!(at(Section::AsideSep) < at(Section::Aside));
+}
+
+/// A question owns the blank rows around it, so the card goes under it and
+/// adds none above.
+#[test]
+fn an_aside_goes_under_a_question() {
+    let mut app = test_app();
+    app.start_stream();
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        1,
+        "bash",
+        serde_json::json!({ "command": "cargo test" }),
+    ));
+    let layout = compute_chrome(&app, 1, 0, 6);
+
+    assert_eq!(layout.height_of(Section::AsideSep), 0);
+    assert_eq!(layout.height_of(Section::WorkingTailSep), 0);
+    let sections = order(&layout);
+    let at = |section| sections.iter().position(|s| *s == section).unwrap();
+    assert!(at(Section::Question) < at(Section::Aside));
+}
+
+/// On a short screen the card gives up its answer's rows after the hint row
+/// and the blank rows, before the live line and the input, and keeps its
+/// borders, its keys row and its question (`aside::least_height`).
+#[test]
+fn a_short_screen_keeps_the_asides_question() {
+    let mut app = test_app();
+    app.start_stream();
+    app.open_aside("why?");
+    let layout = compute_chrome(&app, 1, 0, 8);
+    let least = aside::least_height(&app);
+    assert_eq!(least, 4, "borders, keys row, the question");
+    let wanted = layout.total;
+    // The hint row, the two blank rows and four of the card's eight: seven
+    // rows short. Then the card can give no more, and the live line goes.
+    for (short, card, working) in [(7, 4, 1), (8, 4, 0)] {
+        let heights = layout.heights_within(wanted - short);
+        let at = |section: Section| {
+            layout
+                .sections
+                .iter()
+                .position(|(s, _)| *s == section)
+                .map_or(0, |at| heights[at])
+        };
+        assert_eq!(at(Section::Aside), card, "{short} short");
+        assert_eq!(at(Section::Working), working, "{short} short");
+        assert_eq!(at(Section::Input), 1, "{short} short");
+        assert_eq!(at(Section::Status), 1, "{short} short");
+    }
 }

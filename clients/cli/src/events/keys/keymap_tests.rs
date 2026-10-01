@@ -1151,3 +1151,114 @@ fn the_question_row_and_the_live_line_follow_the_ladder() {
     app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
     assert_eq!(keymap(&app).binding(Action::Stop), None);
 }
+
+/// The aside card closes before the turn stops (§6.2 step 4): `esc` then
+/// dismisses it, the turn goes on, and the live line stops offering `esc
+/// stop` while `esc` would not stop it. The next `esc` stops the turn.
+#[test]
+fn esc_closes_the_aside_before_it_stops_the_turn() {
+    let mut app = test_app();
+    app.start_stream();
+    app.open_aside("what is a hook?");
+
+    assert_eq!(escape_step(&app), Escape::Aside);
+    assert_eq!(keymap(&app).binding(Action::Stop), None);
+    assert_eq!(
+        keymap(&app).binding(Action::Dismiss).map(Binding::label),
+        Some("esc".to_string())
+    );
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert!(app.aside.is_none());
+    assert!(app.turn.is_streaming, "the turn goes on");
+
+    assert_eq!(escape_step(&app), Escape::Stop);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+}
+
+/// An idle session has nothing for `esc` after the card: it never clears the
+/// input.
+#[test]
+fn esc_closes_an_aside_when_no_turn_runs() {
+    let mut app = test_app();
+    app.composer.input_buf = "draft".to_string();
+    app.open_aside("what is a hook?");
+
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+
+    assert!(app.aside.is_none());
+    assert_eq!(app.composer.input_buf, "draft");
+    assert_eq!(escape_step(&app), Escape::Nothing);
+}
+
+/// A question holds the keyboard, so it answers `esc` before the card does.
+#[test]
+fn a_question_answers_esc_before_the_aside() {
+    let mut app = test_app();
+    ask(&mut app);
+    app.open_aside("what is a hook?");
+
+    assert_eq!(escape_step(&app), Escape::Deny);
+    assert!(matches!(
+        press(&mut app, KeyCode::Esc),
+        KeyAction::RespondApproval {
+            answer: agent::ApprovalAnswer::Deny,
+            ..
+        }
+    ));
+    assert!(app.aside.is_some(), "the card stays");
+    assert_eq!(escape_step(&app), Escape::Aside);
+}
+
+/// `enter` on an empty input keeps an answered aside: the card becomes a
+/// notice and the answer in the transcript view, and closes. With text
+/// typed, `enter` still sends the text; a card still waiting binds nothing.
+#[test]
+fn enter_keeps_an_answered_aside_only_on_an_empty_input() {
+    let mut app = test_app();
+    let id = app.open_aside("why?");
+    assert_eq!(keymap(&app).binding(Action::KeepAnswer), None, "waiting");
+    app.settle_aside(id, Ok("Because.".to_string()));
+    assert_eq!(
+        keymap(&app).binding(Action::KeepAnswer).map(Binding::label),
+        Some("enter".to_string())
+    );
+
+    app.composer.input_buf = "draft".to_string();
+    assert_eq!(keymap(&app).binding(Action::KeepAnswer), None);
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter),
+        KeyAction::Submit(text) if text == "draft"
+    ));
+    assert!(app.aside.is_some(), "the card stays while text is sent");
+
+    assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
+    assert!(app.aside.is_none(), "kept, and closed");
+    assert!(app
+        .conversation
+        .pending_blocks
+        .iter()
+        .any(|block| matches!(block, crate::turn::TurnBlock::Text { text } if text == "Because.")));
+}
+
+/// An answered aside takes `enter` before a problem state does: the
+/// answer on screen is kept, and the hint row says so, not `enter resume`.
+#[test]
+fn keeping_an_answer_comes_before_resuming_a_stopped_turn() {
+    let mut app = test_app();
+    app.turn.redo = Some(crate::keymap::Redo::Resume);
+    assert_eq!(
+        keymap(&app).binding(Action::Resume).map(Binding::label),
+        Some("enter".to_string())
+    );
+    let id = app.open_aside("why?");
+    app.settle_aside(id, Ok("Because.".to_string()));
+
+    assert_eq!(keymap(&app).binding(Action::Resume), None);
+    assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
+    assert!(app.aside.is_none());
+    assert_eq!(
+        keymap(&app).binding(Action::Resume).map(Binding::label),
+        Some("enter".to_string()),
+        "resume is back once the card is gone"
+    );
+}

@@ -22,6 +22,7 @@ pub(crate) struct BuiltinCommand {
 /// What a builtin command does; `dispatch_builtin` runs it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BuiltinHandler {
+    Aside,
     Browser,
     Capabilities,
     Clear,
@@ -88,6 +89,13 @@ impl Cmd {
 /// provider: a slot with alternatives (web search) has one command.
 /// `slash/tests.rs` fails on a command that names one of them.
 pub(crate) const COMMANDS: &[BuiltinCommand] = &[
+    BuiltinCommand {
+        name: "aside",
+        desc: "Ask a side question; the answer is not saved",
+        usage: "question",
+        aliases: &[],
+        handler: BuiltinHandler::Aside,
+    },
     BuiltinCommand {
         name: "browser",
         desc: "The browser: headless, window size, Chrome path (Integrations tab)",

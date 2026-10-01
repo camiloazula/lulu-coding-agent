@@ -8,6 +8,7 @@ mod catalog;
 mod dispatch;
 mod feedback;
 
+pub(crate) mod aside;
 pub(crate) mod compact;
 pub(crate) mod context;
 pub(crate) mod info;

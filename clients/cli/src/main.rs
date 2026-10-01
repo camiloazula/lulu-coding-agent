@@ -2,6 +2,7 @@
 //! `runtime::run` (TUI) or a one-shot drain.
 
 mod app;
+mod aside;
 mod config_writer;
 mod events;
 mod file_picker;
