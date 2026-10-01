@@ -68,13 +68,7 @@ pub(crate) async fn run(
     // viewport-resize bookkeeping: when chrome grows upward and claims rows
     // that used to hold it, those rows get scrolled into native scrollback
     // rather than wiped (scroll up to see it).
-    let sessions = app
-        .settings
-        .capabilities
-        .memory
-        .list_sessions(welcome::RECENT)
-        .await;
-    app.welcome = welcome::Welcome::gather(&app, config.languages, &sessions, chrono::Utc::now());
+    app.welcome = welcome::Welcome::gather(&app, config.languages);
     let width = terminal.size().map_or(80, |area| area.width as usize);
     if let Err(error) = terminal::insert_before(&mut terminal, app.welcome.lines(width)) {
         return finish_with_teardown(Err(error.into()), terminal::teardown(&mut terminal));

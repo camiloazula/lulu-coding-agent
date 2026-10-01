@@ -127,6 +127,13 @@ impl Theme {
             self.line
         }
     }
+
+    /// Whether this theme paints at all: `false` under `NO_COLOR`, where
+    /// every token is the terminal's own colour and only glyphs and words
+    /// are left to draw with.
+    pub(crate) fn paints(&self) -> bool {
+        self.accent != Color::Reset
+    }
 }
 
 impl Default for Theme {

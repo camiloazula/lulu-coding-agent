@@ -453,10 +453,41 @@ reflow runs while it is open; an approval closes it so the card is seen.
 
 ### 9.16 Welcome
 
-Printed once at start (`runtime/welcome.rs`): `lulu` (accent bold) and the
-version; workspace · branch · languages; Model / Mode (with its blurb) /
-Effort / Guide rows; up to 3 recent sessions with age and turn count on the
-right; the hint `/resume open a recent session`.
+Printed once at start into scrollback (`runtime/welcome.rs`), a blank row
+before and after it, in the width tier (§7) of the terminal as it is
+printed; a reflow prints it again for the new width. No border (a box in
+scrollback breaks when the terminal narrows and its rows re-wrap) and no
+recent sessions (they are in `/resume` and `ctrl+k`).
+
+```
+██          ██      ██  ██          ██      ██    lulu  0.1.0  ·  coding agent for local LLMs
+██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
+██          ██      ██  ██          ██      ██
+                                                  Model   openai · nemotron-3.5-lightning
+██          ██      ██  ██          ██      ██    Mode    default  Confirm every file write/edit …
+██          ██      ██  ██          ██      ██    Effort  low
+██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md → GUIDELINES.md
+```
+
+- **100 columns and up**: the logo, the word LULU in block letters 10 × 7
+  each (two stacked bars and a foot, the 4th row blank), 2 blank columns
+  between letters, 46 columns from column 2. Four blank columns, then seven
+  rows beside the logo's seven: `lulu` (accent bold), the version and
+  `coding agent for local LLMs` (hint); the workspace (muted, shortened from
+  the left behind `…/`, never past its own name) and its branch and
+  languages (hint); a blank row; Model, Mode (with its blurb), Effort and
+  Guide, labels in hint and values in text (`not set` in hint when unknown).
+- **60–99 columns**: the same letters 6 × 5, 1 blank column between them
+  (27 columns), and five rows beside them: `lulu`, the workspace, Model,
+  Mode, Effort (no Guide).
+- **Under 60**: the prompt mark instead of letters, a 10 × 4 rounded box in
+  `line` holding `❯` (bold, text) and a two-cell cursor, with `lulu` and
+  the version and the workspace beside its middle rows; a blank row; Model
+  and Mode.
+- A filled cell (a letter's, the cursor's) is a space on an `accent`
+  background, which draws the same in every terminal; under `NO_COLOR`,
+  where no background shows, it is a `█`. A row too long is cut with `…`
+  two columns before the edge.
 
 ## 10. Commands
 
@@ -529,5 +560,6 @@ The redesign replaced: colour constants spread over the renderers (now
 three scrollers and four hint-row renderers (now the `Sheet`); the
 palette and file picker overlays; the inline approval prompt (the question
 card); slash results as tool rows (notices); a status bar hidden by panels;
-`esc` clearing the input; the block-art banner (the welcome); and `ctrl+r`
+`esc` clearing the input; the block-art banner (the welcome, which keeps
+its logo); and `ctrl+r`
 expanding reasoning in scrollback (the detail view).

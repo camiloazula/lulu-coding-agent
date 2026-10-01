@@ -123,7 +123,7 @@ fn reflow_restores_the_welcome_before_retained_transcript() {
 
     let written = String::from_utf8_lossy(&terminal.backend().output);
     let welcome_at = written
-        .find("Guide     ")
+        .find("Model   ")
         .expect("reflow should restore the welcome block");
     let transcript_at = written
         .find("retained transcript marker")
@@ -139,7 +139,7 @@ fn reflow_restores_the_welcome_when_transcript_is_empty() {
     reflow_now(&mut terminal, &mut app).unwrap();
 
     let written = String::from_utf8_lossy(&terminal.backend().output);
-    assert!(written.contains("Guide     "), "the welcome block");
+    assert!(written.contains("Model   "), "the welcome block");
 }
 
 #[test]
