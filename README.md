@@ -137,11 +137,11 @@ commands below open their tab. Old names (`/permissions`, `/thinking`,
 
 A line starting with `!` runs as your own shell command, without the
 approval gate, and its output joins the conversation. `ctrl+k` opens the
-palette (commands, settings, skills, recent sessions) and `ctrl+o` (expand)
-the last step in full. `/keys` (or `?` on an empty input) lists every key by
-where it works, then the commands with their descriptions, argument hints and
-aliases, including the commands contributed by loaded capabilities and
-discovered skills.
+palette (commands, settings, skills, recent sessions) and `ctrl+o` (`expand`)
+opens the last step in full. `/keys` (or `?` on an empty input) lists every
+key by where it works, then the commands with their descriptions, argument
+hints and aliases, including the commands contributed by loaded capabilities
+and discovered skills.
 
 Colours follow the terminal. `ui.theme` is `auto` (ask the terminal for its
 background), `dark` or `light`; `ui.diff_palette: colour-blind-safe` draws
