@@ -173,11 +173,62 @@ fn expand_names_the_keymaps_key_and_never_waits_for_the_turn() {
         listed.listed_description(),
         "Open the last step in full: output, diff, reasoning · ctrl+o"
     );
-    // Only the shortcut's entry carries one.
-    assert!(palette(&app)
+    // Two commands carry a key: `/expand` (`ctrl+o`) and `/keys` (`?`).
+    let keyed: Vec<(String, Option<crate::keymap::Binding>)> = palette(&app)
+        .into_iter()
+        .filter(|command| command.shortcut.is_some())
+        .map(|command| (command.name, command.shortcut))
+        .collect();
+    assert_eq!(
+        keyed,
+        [
+            ("expand".to_string(), Some(crate::keymap::DETAIL)),
+            ("keys".to_string(), Some(crate::keymap::KEYS_SHEET)),
+        ]
+    );
+    let keys = palette(&app)
+        .into_iter()
+        .find(|command| command.name == "keys")
+        .expect("listed");
+    assert_eq!(
+        keys.listed_description(),
+        "Every key and command · ? · alias: /help"
+    );
+}
+
+/// `/skills` is a catalog entry like every sheet command (§10): it opens the
+/// Skills sheet at once, even mid-turn, wins over the skills capability's
+/// agent command of the same name, and the keys sheet lists it under
+/// Commands.
+#[test]
+fn skills_is_a_catalog_command_that_never_waits() {
+    let skills = COMMANDS
         .iter()
-        .filter(|command| command.name != "expand")
-        .all(|command| command.shortcut.is_none()));
+        .find(|command| command.name == "skills")
+        .expect("/skills is a builtin");
+    assert!(skills.handler == catalog::BuiltinHandler::Skills);
+    let app = App::new(
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![SlashCommandSpec::new("skills", "List or reload Agent Skills")],
+    );
+    assert!(is_builtin_verb("skills"));
+    assert!(!catalog::is_agent_verb(&app, "skills"), "the builtin wins");
+    assert!(!requires_idle(&app, "skills"));
+    let listed: Vec<Cmd> = palette(&app)
+        .into_iter()
+        .filter(|command| command.name == "skills")
+        .collect();
+    assert_eq!(listed.len(), 1, "listed once");
+    let sheet = panels::KeysSheet::new(&palette(&app));
+    let row = panels::sheet::SheetOwner::sheet(&sheet)
+        .rows()
+        .iter()
+        .find(|row| row.id == "/skills")
+        .expect("/skills is on the keys sheet");
+    assert_eq!(row.group.as_deref(), Some("Commands"));
 }
 
 #[test]

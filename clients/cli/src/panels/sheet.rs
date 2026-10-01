@@ -210,7 +210,9 @@ impl Row {
     pub(crate) fn value_words(&self) -> String {
         match &self.kind {
             RowKind::Choice { chosen: true } if self.aside.is_empty() => "in use".to_string(),
-            RowKind::Choice { chosen: true } => format!("in use · {}", self.aside),
+            RowKind::Choice { chosen: true } => {
+                format!("in use{}{}", crate::format::FACT_SEPARATOR, self.aside)
+            }
             RowKind::Choice { chosen: false } => self.aside.clone(),
             RowKind::Action { .. } => String::new(),
             RowKind::Toggle { on } => if *on { "on" } else { "off" }.to_string(),

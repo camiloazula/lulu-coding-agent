@@ -84,16 +84,39 @@ pub(crate) enum Escape {
     Nothing,
 }
 
+/// What step 2 closes before a question is answered: a sheet, the file
+/// picker or the command list open over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClosesFirst {
+    Sheet,
+    FilePicker,
+    Commands,
+}
+
+fn closes_first(app: &App) -> Option<ClosesFirst> {
+    if app.panel.is_open() {
+        Some(ClosesFirst::Sheet)
+    } else if !app.composer.fp_entries.is_empty() {
+        Some(ClosesFirst::FilePicker)
+    } else if commands_open(app) {
+        Some(ClosesFirst::Commands)
+    } else {
+        None
+    }
+}
+
 pub(crate) fn escape_step(app: &App) -> Escape {
     if app.detail.is_some() {
-        Escape::Detail
-    } else if app.panel.is_open() {
-        Escape::Sheet
-    } else if !app.composer.fp_entries.is_empty() {
-        Escape::FilePicker
-    } else if commands_open(app) {
-        Escape::Commands
-    } else if app.turn.approval_prompt.is_some() {
+        return Escape::Detail;
+    }
+    if let Some(first) = closes_first(app) {
+        return match first {
+            ClosesFirst::Sheet => Escape::Sheet,
+            ClosesFirst::FilePicker => Escape::FilePicker,
+            ClosesFirst::Commands => Escape::Commands,
+        };
+    }
+    if app.turn.approval_prompt.is_some() {
         Escape::Deny
     } else if app.confirmation.is_some() {
         Escape::Keep
@@ -138,18 +161,18 @@ pub(crate) fn keymap(app: &App) -> Keymap {
 
 /// What `esc` does with a question open: the ladder's step before the
 /// question when there is one (a sheet, the file picker or the command list
-/// closes first), else the question's safe choice.
+/// closes first), else the question's safe choice. The detail view never
+/// gets here: it has the keyboard before any question (`keymap`), and an
+/// approval closes it.
 fn question_esc(app: &App, safe: Action) -> Action {
-    match escape_step(app) {
-        // The detail view has the keyboard before any question (`keymap`).
-        Escape::Detail => Action::BackToConversation,
-        Escape::Sheet => app
+    match closes_first(app) {
+        Some(ClosesFirst::Sheet) => app
             .panel
             .keymap()
             .resolve(KeyEvent::from(KeyCode::Esc))
             .unwrap_or(Action::Close),
-        Escape::FilePicker | Escape::Commands => Action::Close,
-        Escape::Deny | Escape::Keep | Escape::Aside | Escape::Stop | Escape::Nothing => safe,
+        Some(ClosesFirst::FilePicker | ClosesFirst::Commands) => Action::Close,
+        None => safe,
     }
 }
 
@@ -226,14 +249,9 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     match action {
         Action::Quit => KeyAction::Quit,
         Action::Interrupt => interrupt(app),
-        Action::ClearScreen => {
-            app.composer.input_buf.clear();
-            app.composer.cursor_pos = 0;
-            app.composer.palette_idx = 0;
-            app.composer.fp_entries.clear();
-            app.composer.fp_at_char = None;
-            KeyAction::ClearScreen
-        }
+        // The screen only (§6.1): the typed text, its attachments and any
+        // open list stay; `ctrl+u` clears the input.
+        Action::ClearScreen => KeyAction::ClearScreen,
         Action::Detail => {
             app.open_detail();
             KeyAction::None

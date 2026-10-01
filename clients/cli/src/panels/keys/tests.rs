@@ -176,6 +176,12 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         "letters".to_string(),
         "filter the list".to_string(),
     ));
+    // The input's caret moves are typing keys it accepts, listed under Input.
+    let input = Keymap::input(InputState::every()[0]);
+    for (key, words) in crate::keymap::CARET_KEYS {
+        assert!(input.is_typing(key.event()));
+        expected.push(("Input".to_string(), key.label(), words.to_string()));
+    }
 
     for row in &listed {
         assert!(
@@ -299,14 +305,14 @@ fn the_keys_sheet_lists_expand_with_ctrl_o() {
         "ctrl+o".to_string(),
         "expand".to_string()
     )));
-    // An alias still follows the key's place: `description · alias: /x`.
+    // The key, then the alias: `description · key · alias: /x`.
     let keys = sheet
         .sheet
         .rows()
         .iter()
         .find(|row| row.id == "/keys")
         .expect("/keys is listed");
-    assert_eq!(keys.description, "Every key and command · alias: /help");
+    assert_eq!(keys.description, "Every key and command · ? · alias: /help");
 }
 
 /// Keys are facts: `enter` on one does nothing, and the sheet opens on the

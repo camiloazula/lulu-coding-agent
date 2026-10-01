@@ -81,7 +81,7 @@ impl App {
             return;
         };
         self.conversation.pending_blocks.push(TurnBlock::System {
-            text: format!("Aside · {}", aside.question),
+            text: format!("Aside{}{}", crate::format::FACT_SEPARATOR, aside.question),
         });
         self.conversation
             .pending_blocks

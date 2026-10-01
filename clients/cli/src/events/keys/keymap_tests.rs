@@ -83,7 +83,7 @@ fn row(app: &App) -> String {
 /// Everything a key can change that a user would see.
 fn snapshot(app: &App) -> String {
     format!(
-        "{:?} | {:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?}",
+        "{:?} | {:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?} | {:?}",
         app.detail,
         app.panel,
         app.composer.input_buf,
@@ -100,6 +100,7 @@ fn snapshot(app: &App) -> String {
         app.confirmation,
         app.turn.is_streaming,
         app.settings.global_config,
+        app.aside,
     )
 }
 
@@ -649,6 +650,70 @@ fn states() -> Vec<Setup> {
             let mut app = test_app();
             index_files(&mut app);
             type_text(&mut app, "@");
+            app
+        }),
+        // With a step to open, the file picker answers `ctrl+o` too.
+        ("file picker, a step", || {
+            let mut app = test_app();
+            app.conversation
+                .pending_blocks
+                .push(crate::app::detail::tests::run("cargo test", 3));
+            index_files(&mut app);
+            type_text(&mut app, "@");
+            app
+        }),
+        // After a problem, `enter` on the empty idle input resumes or tries
+        // again (§9.10).
+        ("input, empty, resume", || {
+            let mut app = test_app();
+            app.turn.redo = Some(crate::keymap::Redo::Resume);
+            app
+        }),
+        ("input, empty, try again", || {
+            let mut app = test_app();
+            app.turn.redo = Some(crate::keymap::Redo::TryAgain);
+            app
+        }),
+        // The aside card (§9.17): `esc dismiss` while it thinks, `enter
+        // keep` on the empty input once it answered, and typed text sends.
+        ("aside, thinking, running", || {
+            let mut app = test_app();
+            app.start_stream();
+            app.open_aside("why?");
+            app
+        }),
+        ("aside, answered", || {
+            let mut app = test_app();
+            let id = app.open_aside("why?");
+            app.settle_aside(id, Ok("Because.".to_string()));
+            app
+        }),
+        ("aside, answered, a step to resume", || {
+            let mut app = test_app();
+            app.turn.redo = Some(crate::keymap::Redo::Resume);
+            let id = app.open_aside("why?");
+            app.settle_aside(id, Ok("Because.".to_string()));
+            app
+        }),
+        ("aside, answered, text", || {
+            let mut app = test_app();
+            let id = app.open_aside("why?");
+            app.settle_aside(id, Ok("Because.".to_string()));
+            type_text(&mut app, "draft");
+            app
+        }),
+        ("aside, failed", || {
+            let mut app = test_app();
+            let id = app.open_aside("why?");
+            app.settle_aside(id, Err("The model gave no answer.".to_string()));
+            app
+        }),
+        ("aside, failed, text, running", || {
+            let mut app = test_app();
+            app.start_stream();
+            let id = app.open_aside("why?");
+            app.settle_aside(id, Err("The model gave no answer.".to_string()));
+            type_text(&mut app, "draft");
             app
         }),
         ("question", || {

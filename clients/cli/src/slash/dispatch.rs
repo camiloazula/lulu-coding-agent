@@ -38,10 +38,6 @@ pub(crate) async fn handle_slash(
     let verb = verb.to_lowercase();
     let bare = verb.trim_start_matches('/');
 
-    if bare == "skills" && arg.is_empty() {
-        handle_skills_cli(app);
-        return SlashAction::Continue;
-    }
     if !is_builtin_verb(bare) {
         if let Some(command) = agent_command_for_verb(app, bare) {
             let canonical = command.name.clone();
@@ -138,6 +134,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Keys => info::keys(app),
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => info::mcp(app),
+        BuiltinHandler::Skills => handle_skills_cli(app),
         BuiltinHandler::Model => {
             if arg.is_empty() {
                 info::open(app, SettingsTab::Model, None);

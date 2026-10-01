@@ -355,9 +355,10 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
     }
     let (_, rows) = inner(&sheet);
     let (_, row) = line(&rows, "› /status");
-    // At 80 columns the description gives up its end (its alias).
+    // At 80 columns the description and its alias fit beside the keys'
+    // label column (`ctrl+l` alone, its widest label gone).
     assert!(
-        row.contains("Show workspace, model, and configuration status · a…"),
+        row.ends_with("Show workspace, model, and configuration status · alias: /st"),
         "{row}"
     );
     assert_eq!(line(&rows, "Commands").1, " Commands");
