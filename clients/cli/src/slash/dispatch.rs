@@ -48,10 +48,6 @@ pub(crate) async fn handle_slash(
 
     if let Some(command) = builtin_for_verb(&verb) {
         dispatch_builtin(command.handler, app, op_tx, pending_tx, arg).await
-    } else if let Some(command) = agent_command_for_verb(app, bare) {
-        let canonical = command.name.clone();
-        run_agent_slash(app, op_tx, &canonical, arg).await;
-        SlashAction::Continue
     } else {
         error_msg(
             app,

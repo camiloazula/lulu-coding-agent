@@ -87,7 +87,7 @@ impl Entry {
                 let mut row = self.row.clone();
                 row.label = label;
                 let hits = found.hits.iter().map(|at| at + offset).collect();
-                return Some((found.rank.max(ASIDE), row.matched(hits)));
+                return Some((ASIDE, row.matched(hits)));
             }
         }
         let (label, _) = self.name_within(0, Vec::new());

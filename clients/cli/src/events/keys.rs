@@ -36,9 +36,8 @@ pub(crate) enum KeyAction {
     /// inner [`PanelAction`] once. Replaces the old panel-parallel variants.
     Panel(PanelAction),
     /// Wipe the entire terminal screen and rebuild the inline TUI from
-    /// scratch at row 0. Triggered by Ctrl+L (or Cmd+K, on terminals
-    /// configured to forward it) — matches the conventional "clear
-    /// screen" keybind in bash/zsh/readline.
+    /// scratch at row 0. `ctrl+l` (§6.1), the conventional "clear screen" of
+    /// bash/zsh/readline; the input is untouched.
     ClearScreen,
     /// `ctrl+k`: open the palette on everything (§9.13). The run loop lists
     /// the recent sessions first, which is why it is not opened here.

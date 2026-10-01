@@ -553,8 +553,7 @@ where
     }
 
     /// Wipe the entire terminal screen, drop both diff buffers, and
-    /// re-anchor the inline viewport to row 0. Triggered by Ctrl+L (or
-    /// Cmd+K when the terminal forwards it). Without this, a previous
+    /// re-anchor the inline viewport to row 0, for `ctrl+l` (§6.1). Without this, a previous
     /// bottom-anchored chrome would leave the input stranded mid-screen
     /// with stale rows bleeding through above — diff-based rendering only
     /// refreshes cells inside the viewport rect, so anything that lived

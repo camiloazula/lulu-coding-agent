@@ -1326,3 +1326,26 @@ fn copy_hands_the_clipboard_a_scrubbed_last_response() {
     app.conversation.last_response = "echo hi\x1b]0;pwned\x07\n\u{202e}rm -rf /".to_string();
     assert_eq!(session::clipboard_text(&app), "echo hi]0;pwned\nrm -rf /");
 }
+
+/// `/skills` runs the builtin even when the skills capability offers an
+/// agent command of the same name and an argument follows: the sheet opens
+/// at once and nothing waits on the agent (§10).
+#[tokio::test]
+async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
+    let mut app = App::new(
+        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![SlashCommandSpec::new(
+            "skills",
+            "List or reload Agent Skills",
+        )],
+    );
+    app.start_stream();
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    handle_slash(&mut app, &op_tx, &pending_tx, "/skills reload").await;
+    assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
+    assert!(op_rx.try_recv().is_err(), "no op is sent to the agent");
+}
