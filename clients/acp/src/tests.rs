@@ -1072,7 +1072,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         },
         AgentEvent::TurnIncomplete {
             ending: agent::TurnIncomplete {
-                reason: IncompleteReason::Stalled,
+                reason: agent::IncompleteReason::Stalled,
                 promised: String::new(),
                 recovery_spent: false,
             },

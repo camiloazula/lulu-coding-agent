@@ -1165,6 +1165,13 @@ async fn skill_slash_invocation_dispatches_as_chat() {
             }
             other => panic!("expected command catalog refresh, got {other:?}"),
         }
+        // The skill's turn is the conversation's first: its id comes first.
+        match op_rx.recv().await.unwrap() {
+            AgentOp::ReserveSessionId { reply, .. } => {
+                reply.send(Ok("session-1".to_string())).unwrap();
+            }
+            other => panic!("expected a session reservation, got {other:?}"),
+        }
         op_rx.recv().await.unwrap()
     });
 

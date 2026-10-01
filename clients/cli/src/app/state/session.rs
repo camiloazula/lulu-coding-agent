@@ -69,3 +69,29 @@ pub(crate) async fn reserve_session_id(
         .await
         .map_err(|_| "agent dropped the reply".to_string())?
 }
+
+/// A stand-in agent for tests: it reserves session ids (`session-1`,
+/// `session-2`, …) as the agent's session memory would, and passes every
+/// other op on to the returned receiver.
+#[cfg(test)]
+pub(crate) fn answering_agent(capacity: usize) -> (mpsc::Sender<AgentOp>, mpsc::Receiver<AgentOp>) {
+    let (op_tx, mut agent_rx) = mpsc::channel(capacity);
+    let (seen_tx, seen_rx) = mpsc::channel(capacity);
+    tokio::spawn(async move {
+        let mut reserved = 0;
+        while let Some(op) = agent_rx.recv().await {
+            match op {
+                AgentOp::ReserveSessionId { reply, .. } => {
+                    reserved += 1;
+                    let _ = reply.send(Ok(format!("session-{reserved}")));
+                }
+                op => {
+                    if seen_tx.send(op).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    (op_tx, seen_rx)
+}

@@ -18,8 +18,8 @@ use super::RIGHT_MARGIN;
 use crate::format;
 use crate::glyph::Glyph;
 use crate::keymap::{hint_pair, hint_spans, Redo};
-use crate::turn::Failure;
 use crate::theme::theme;
+use crate::turn::Failure;
 
 /// Cause and keys rows sit under the title's words: gutter plus glyph.
 const INDENT: &str = "    ";

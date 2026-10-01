@@ -23,6 +23,8 @@ mod panel;
 mod permission;
 mod profile;
 mod session;
+#[cfg(test)]
+pub(crate) use session::answering_agent;
 pub(crate) use session::reserve_session_id;
 mod stream;
 

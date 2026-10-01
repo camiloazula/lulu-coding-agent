@@ -247,7 +247,7 @@ fn the_transcript_matches_the_states_mockup() {
             "",
             "  → Permission mode is bypass for this session",
             "  → Compacted 42 messages → 6",
-            "  → Saved as default: effort high",
+            "  → Saved as default: effort high for openai",
         ]
     );
     // Colours: the incomplete title in `warn` bold, the error's in `err`

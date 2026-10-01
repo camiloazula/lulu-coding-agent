@@ -121,8 +121,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             // step of its own, in the words its `ToolStart` gave it.
             if !handled {
                 app.flush_active();
-                match started {
-                    Some(tool) => app.conversation.pending_blocks.push(TurnBlock::ToolCall {
+                if let Some(tool) = started {
+                    app.conversation.pending_blocks.push(TurnBlock::ToolCall {
                         call_id,
                         name: tool.name,
                         label: tool.label,
@@ -130,9 +130,10 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                         status: tool_status_from_result(&result),
                         result: Some(result),
                         elapsed_ms,
-                    }),
+                    });
+                } else {
                     // An end with no start has no words to show.
-                    None => tracing::warn!(%call_id, "a tool call ended that never started"),
+                    tracing::warn!(%call_id, "a tool call ended that never started");
                 }
             }
         }
@@ -684,11 +685,17 @@ mod tests {
         )
         .await;
 
-        let Some(step @ TurnBlock::ToolCall { name, args: kept, .. }) = app
+        // The settled step: the call's running row went out when the text
+        // opened its block.
+        let Some(
+            step @ TurnBlock::ToolCall {
+                name, args: kept, ..
+            },
+        ) = app
             .conversation
             .pending_blocks
             .iter()
-            .find(|block| matches!(block, TurnBlock::ToolCall { .. }))
+            .rfind(|block| matches!(block, TurnBlock::ToolCall { .. }))
         else {
             panic!("{:?}", app.conversation.pending_blocks);
         };

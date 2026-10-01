@@ -15,7 +15,7 @@
 
   → Permission mode is bypass for this session
   → Compacted 42 messages → 6
-  → Saved as default: effort high
+  → Saved as default: effort high for openai
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ ⊘ Delete session 3fa2c1?  Turns end early: the model announces a tool call                                       │

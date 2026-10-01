@@ -389,8 +389,7 @@ async fn main() -> Result<std::process::ExitCode> {
         let permission_mode = cli.permission_mode;
         let outcome = run_headless_until_termination(
             async {
-                let session_id =
-                    one_shot_session(loaded_session, &op_tx, &workspace_dirs).await;
+                let session_id = one_shot_session(loaded_session, &op_tx, &workspace_dirs).await;
                 if let Some(mode) = permission_mode {
                     set_one_shot_permission_mode(&op_tx, &session_id, mode).await?;
                 }
@@ -914,9 +913,7 @@ async fn run_one_shot_to(
             }
             // Reasoning and tool results are not the answer: stdout carries
             // only the answer text.
-            Some(
-                agent::AgentEvent::ThinkingDelta { .. } | agent::AgentEvent::ToolEnd { .. },
-            ) => {}
+            Some(agent::AgentEvent::ThinkingDelta { .. } | agent::AgentEvent::ToolEnd { .. }) => {}
             // Gauges for a status line one-shot does not have.
             Some(
                 agent::AgentEvent::UsageUpdate { .. } | agent::AgentEvent::ContextUsage { .. },
@@ -1582,7 +1579,10 @@ mod cli_tests {
             Some(AgentOp::ApprovalResponse { approval_id: 7, .. })
         ));
         let stdout = String::from_utf8(out).unwrap();
-        assert!(!stdout.contains("hmm") && !stdout.contains("Final."), "{stdout:?}");
+        assert!(
+            !stdout.contains("hmm") && !stdout.contains("Final."),
+            "{stdout:?}"
+        );
     }
 
     /// An incomplete turn never puts its narration on stdout (text before a
