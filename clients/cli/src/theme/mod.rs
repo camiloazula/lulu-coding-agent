@@ -43,13 +43,16 @@ macro_rules! tokens {
         /// colour depth and the configured diff palette.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub(crate) struct Theme {
-            $(pub(crate) $field: Color),*
+            $(pub(crate) $field: Color,)*
+            /// The accent's 24-bit value; `None` when nothing is painted.
+            accent_rgb: Option<[u8; 3]>,
         }
 
         impl Theme {
-            fn from_fn(colour: impl Fn(Token) -> Color) -> Self {
+            fn from_fn(colour: impl Fn(Token) -> Color, accent_rgb: Option<[u8; 3]>) -> Self {
                 Self {
-                    $($field: colour(Token::$variant)),*
+                    $($field: colour(Token::$variant),)*
+                    accent_rgb,
                 }
             }
 
@@ -112,7 +115,19 @@ pub(crate) enum Depth {
 
 impl Theme {
     pub(crate) fn new(mode: Mode, depth: Depth, diffs: DiffPalette) -> Self {
-        Self::from_fn(|token| palette::swatch(mode, diffs, token).resolve(depth))
+        let accent_rgb =
+            (depth != Depth::None).then(|| palette::swatch(mode, diffs, Token::Accent).rgb);
+        Self::from_fn(
+            |token| palette::swatch(mode, diffs, token).resolve(depth),
+            accent_rgb,
+        )
+    }
+
+    /// The accent's 24-bit value at any colour depth, for what takes an rgb
+    /// spec rather than a palette colour (the cursor's OSC 12); `None` under
+    /// `NO_COLOR`, where nothing is painted.
+    pub(crate) const fn accent_rgb(&self) -> Option<[u8; 3]> {
+        self.accent_rgb
     }
 }
 

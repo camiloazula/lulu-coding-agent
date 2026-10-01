@@ -96,6 +96,85 @@ fn the_alternate_screen_keeps_the_inline_viewport() {
     }
 }
 
+fn dark_cursor() -> String {
+    use crate::theme::{Depth, Mode, Theme};
+    cursor::set_sequence(&Theme::new(
+        Mode::Dark,
+        Depth::TrueColor,
+        agent::config::DiffPalette::Standard,
+    ))
+}
+
+/// Setup gives a terminal lulu's cursor, a blinking accent block, with the
+/// first viewport; a stdout that is no terminal keeps its own.
+#[test]
+fn the_setup_path_sets_the_cursor_on_a_terminal_only() {
+    let theme = crate::theme::Theme::default();
+    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    lifecycle::start(&mut term, &theme, true).unwrap();
+    let written = term.backend().written();
+    assert!(
+        written.starts_with("\x1b[1 q\x1b]12;#FF7033\x07"),
+        "{written:?}"
+    );
+    assert_eq!(term.viewport_area(), Rect::new(0, 0, 80, 5));
+
+    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    lifecycle::start(&mut term, &theme, false).unwrap();
+    assert!(!term.backend().written().contains(" q"));
+    assert!(!term.backend().written().contains("\x1b]12;"));
+    assert_eq!(term.viewport_area(), Rect::new(0, 0, 80, 5));
+}
+
+/// Every way out gives the user's cursor back, shape and colour: a quit
+/// (`teardown`, from the conversation or the detail view), and the signal
+/// path and the panic hook (`restore`).
+#[test]
+fn every_way_out_gives_the_users_cursor_back() {
+    let restored = cursor::restore_sequence();
+    assert!(restored.contains("\x1b[0 q") && restored.contains("\x1b]112\x07"));
+
+    for detail_view in [false, true] {
+        let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+        term.set_cursor_style(dark_cursor()).unwrap();
+        if detail_view {
+            term.show_alternate_screen().unwrap();
+        }
+        let mark = term.backend().written().len();
+        teardown(&mut term).unwrap();
+        let after = term.backend().written()[mark..].to_string();
+        let at = after.rfind(&restored).expect("restored on quit");
+        if detail_view {
+            assert!(after.find("\x1b[?1049l").expect("left") < at, "{after:?}");
+        }
+    }
+
+    let mut out = Vec::new();
+    lifecycle::restore(&mut out).unwrap();
+    assert!(
+        String::from_utf8_lossy(&out).contains(&restored),
+        "restored on a signal or a panic"
+    );
+}
+
+/// The detail view's screen keeps lulu's cursor: it is sent again on
+/// entering and on leaving, as some terminals keep a cursor per screen.
+#[test]
+fn switching_screens_keeps_the_cursor() {
+    let set = dark_cursor();
+    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    term.set_cursor_style(set.clone()).unwrap();
+    assert_eq!(term.backend().written(), set);
+
+    term.show_alternate_screen().unwrap();
+    let entered = format!("\x1b[?1049h{set}");
+    assert!(term.backend().written().contains(&entered));
+
+    term.leave_alternate_screen().unwrap();
+    let left = format!("\x1b[?1049l{set}");
+    assert!(term.backend().written().contains(&left));
+}
+
 impl Write for CaptureBackend {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.output.extend_from_slice(buf);

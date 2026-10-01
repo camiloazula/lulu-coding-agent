@@ -1,4 +1,4 @@
-use std::io::{self, Stdout};
+use std::io::{self, IsTerminal, Stdout, Write};
 
 use agent::config::UiSettings;
 use anyhow::Result;
@@ -13,10 +13,13 @@ use crossterm::{
         disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement, LeaveAlternateScreen,
     },
 };
-use ratatui::{backend::CrosstermBackend, layout::Rect};
+use ratatui::{
+    backend::{Backend, CrosstermBackend},
+    layout::Rect,
+};
 
-use super::Terminal;
-use crate::theme;
+use super::{cursor, Terminal};
+use crate::theme::{self, Theme};
 
 // ─── Setup / teardown ──────────────────────────────────────────────────────
 
@@ -64,21 +67,7 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
         let _ = execute!(io::stdout(), EnableBracketedPaste);
         let backend = CrosstermBackend::new(stdout);
         let mut terminal = Terminal::with_options(backend)?;
-        // Position the initial viewport right after the cursor. Terminal::
-        // with_options has already queried the cursor position and
-        // stored it as viewport.y (with height 0). We use that as our anchor
-        // when it fits; otherwise (the terminal had prior content and the
-        // cursor sits near the bottom) we fall back to the
-        // bottom of the screen.
-        let screen = terminal.size()?;
-        let initial_h: u16 = 5_u16.min(screen.height).max(1);
-        let cursor_y = terminal.viewport_area().y;
-        let y = if cursor_y.saturating_add(initial_h) <= screen.height {
-            cursor_y
-        } else {
-            screen.height.saturating_sub(initial_h)
-        };
-        terminal.set_viewport_area(Rect::new(0, y, screen.width, initial_h));
+        start(&mut terminal, &theme::theme(), io::stdout().is_terminal())?;
         Ok(terminal)
     })();
     if result.is_err() {
@@ -87,19 +76,48 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
     result
 }
 
-pub(crate) fn teardown(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Result<()> {
+/// The terminal as the first frame finds it: lulu's cursor (only on a
+/// terminal) and the initial inline viewport.
+pub(super) fn start<B>(terminal: &mut Terminal<B>, theme: &Theme, is_terminal: bool) -> Result<()>
+where
+    B: Backend<Error = io::Error> + Write,
+{
+    if is_terminal {
+        terminal.set_cursor_style(cursor::set_sequence(theme))?;
+    }
+    // Position the initial viewport right after the cursor. Terminal::
+    // with_options has already queried the cursor position and
+    // stored it as viewport.y (with height 0). We use that as our anchor
+    // when it fits; otherwise (the terminal had prior content and the
+    // cursor sits near the bottom) we fall back to the
+    // bottom of the screen.
+    let screen = terminal.size()?;
+    let initial_h: u16 = 5_u16.min(screen.height).max(1);
+    let cursor_y = terminal.viewport_area().y;
+    let y = if cursor_y.saturating_add(initial_h) <= screen.height {
+        cursor_y
+    } else {
+        screen.height.saturating_sub(initial_h)
+    };
+    terminal.set_viewport_area(Rect::new(0, y, screen.width, initial_h));
+    Ok(())
+}
+
+pub(crate) fn teardown<B>(terminal: &mut Terminal<B>) -> Result<()>
+where
+    B: Backend<Error = io::Error> + Write,
+{
     // Quitting from the detail view: the main screen first, so what is
     // cleared below is the live area, not the view.
     let _ = terminal.leave_alternate_screen();
-    // Undo everything we set up — keyboard flags and bracketed paste —
-    // so the user's shell doesn't inherit them after lulu exits.
-    let _ = execute!(io::stdout(), DisableBracketedPaste);
-    let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+    // Undo everything we set up so the user's shell doesn't inherit it
+    // after lulu exits.
+    undo_modes(terminal.backend_mut());
     // Restore raw mode before any viewport I/O. A blocked/failed clear must
     // never leave the shell unusable.
     let raw_mode_result = disable_raw_mode();
     let clear_result = terminal.clear();
-    let _ = execute!(io::stdout(), Print("\r\n"));
+    let _ = execute!(terminal.backend_mut(), Print("\r\n"));
     raw_mode_result?;
     clear_result?;
     Ok(())
@@ -107,35 +125,41 @@ pub(crate) fn teardown(terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> Res
 
 /// Minimal signal-path restoration. Do not clear/redraw the viewport: the
 /// process is exiting and potentially-blocking cosmetic I/O should not delay
-/// signal handling. Terminal's own Drop still restores cursor visibility/style.
+/// signal handling. Terminal's own Drop still restores cursor visibility.
 pub(crate) fn teardown_after_signal() -> Result<()> {
-    leave_alternate_screen();
-    let _ = execute!(io::stdout(), DisableBracketedPaste);
-    let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
-    disable_raw_mode()?;
-    let _ = execute!(io::stdout(), Print("\r\n"));
+    restore(&mut io::stdout())?;
     Ok(())
 }
 
 /// Best-effort terminal restore that needs no `Terminal` handle — safe to
 /// call from a panic hook. Mirrors [`teardown`]'s crossterm-level undo
-/// (bracketed paste, keyboard flags, raw mode) so a panic mid-TUI doesn't
-/// leave the user's shell in raw mode with paste/keyboard flags stuck on.
+/// so a panic mid-TUI doesn't leave the user's shell in raw mode with
+/// paste/keyboard flags stuck on or lulu's cursor in place of theirs.
 fn restore_terminal() {
-    leave_alternate_screen();
-    let _ = execute!(io::stdout(), DisableBracketedPaste);
-    let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
-    let _ = disable_raw_mode();
-    let _ = execute!(io::stdout(), Print("\r\n"));
+    let _ = restore(&mut io::stdout());
 }
 
-/// Back to the main screen when the detail view had the alternate one: only
-/// then, as leaving a screen that was never entered moves some terminals'
-/// cursor.
-fn leave_alternate_screen() {
+/// The handle-free restore the signal path and the panic hook share: the
+/// main screen back (only when the detail view had the alternate one, as
+/// leaving a screen that was never entered moves some terminals' cursor),
+/// the modes undone, raw mode off.
+pub(super) fn restore(out: &mut impl Write) -> io::Result<()> {
     if super::alternate_screen_shown() {
-        let _ = execute!(io::stdout(), LeaveAlternateScreen);
+        let _ = execute!(out, LeaveAlternateScreen);
     }
+    undo_modes(out);
+    let raw_mode_result = disable_raw_mode();
+    let _ = execute!(out, Print("\r\n"));
+    raw_mode_result
+}
+
+/// Undo what [`setup`] turned on, on every way out: bracketed paste, the
+/// keyboard flags and lulu's cursor (the user's shape and colour back).
+/// Each step on its own, so one that fails never skips the rest.
+fn undo_modes(out: &mut impl Write) {
+    let _ = execute!(out, DisableBracketedPaste);
+    let _ = execute!(out, PopKeyboardEnhancementFlags);
+    let _ = execute!(out, Print(cursor::restore_sequence()));
 }
 
 /// Install a panic hook that restores the terminal before running the
