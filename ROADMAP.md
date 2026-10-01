@@ -364,7 +364,7 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
 
 ### Phase 4. Commands and keys
 
-- [ ] **PR 4. Every command in the catalog, every key on its row.** (M)
+- [x] **PR 4. Every command in the catalog, every key on its row.** (M)
   Spec §6.1, §6.3, §9.13, §10. Touches `clients/cli`.
   - `slash/catalog.rs`: add `skills` (opens the Skills sheet; description
     from §10 "Skills sheet (trust a project skill, reload)"; scope: the
@@ -420,6 +420,19 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
     in the name) ranks above a command whose alias starts with `ks`.
   - The walker test passes with the new states and no exemption added.
   - `palette.txt` golden: `/keys` row shows `?`; `/mode` row unchanged.
+  *As built* (#118):
+  - The `palette.txt` Accept line cannot hold: that golden draws the
+    palette over `/mo`, where `/keys` is not listed. No golden changed.
+    The `?` in `/keys`'s row (`Every key and command · ? · alias: /help`)
+    is pinned in `slash/tests.rs` and `panels/keys/tests.rs` instead.
+  - `/skills <arg>` opens the sheet and asks the agent nothing, so a
+    builtin never waits on a deferred op. Its description reads "Agent
+    Skills: trust a project skill, reload", in its siblings' shape.
+  - The caret keys are one list, `keymap::CARET_KEYS`.
+  - The walker's snapshot now includes the aside card.
+  - Sheet `KEYS` is pinned both ways. The reverse check caught `tab
+    complete` being offered by no state; a completing row was added.
+  - The `PALETTE` comment that PR 1 deferred is fixed here.
 
 ### Phase 5. Chrome and glyphs
 
