@@ -8,125 +8,181 @@ fn text(line: &Line<'_>) -> String {
     line.spans
         .iter()
         .map(|span| span.content.as_ref())
-        .collect()
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 fn sample() -> Welcome {
     Welcome::sample()
 }
 
-/// A recent session's row at `width`: its title, then its facts ending
-/// two columns before the edge.
-fn recent_row(title: &str, facts: &str, width: usize) -> String {
-    let gap = width - 4 - title.chars().count() - facts.chars().count() - 2;
-    format!("    {title}{}{facts}", " ".repeat(gap))
+/// `count` blank columns.
+fn blank(count: usize) -> String {
+    " ".repeat(count)
 }
 
+/// At 100 columns and up: the 46-column logo in the gutter, four blank
+/// columns, then the details beside its seven rows (the third blank, the
+/// fourth beside the logo's blank row); a row too long is cut with `…` two
+/// columns before the edge.
 #[test]
-fn the_block_names_the_workspace_the_settings_and_the_recent_sessions() {
+fn the_block_names_lulu_the_workspace_and_the_settings_beside_the_logo() {
     let lines: Vec<String> = sample().lines(120).iter().map(text).collect();
+    let at = blank(52);
     assert_eq!(
         lines,
         [
-            "",
-            "  lulu  0.1.0",
-            "  ~/Development/lulu-coding-agent · main · Rust",
-            "",
-            "  Model     openai · nemotron-3.5-lightning",
-            "  Mode      default  Confirm every file write/edit and shell command before it runs.",
-            "  Effort    low",
-            "  Guide     CLAUDE.md → GUIDELINES.md",
-            "",
-            "  Recent",
-            &recent_row(
-                "Turns end early: the model announces a tool call",
-                "2h ago · 14 turns",
-                120
-            ),
-            &recent_row(
-                "Add a --json flag to the status command",
-                "yesterday · 6 turns",
-                120
-            ),
-            &recent_row(
-                "Why acp does not register every capability",
-                "3 days ago · 9 turns",
-                120
-            ),
-            "    /resume open a recent session",
-            "",
+            String::new(),
+            format!("{at}lulu  0.1.0  ·  coding agent for local LLMs"),
+            format!("{at}~/Development/lulu-coding-agent  ·  main  ·  Rust"),
+            String::new(),
+            format!("{at}Model   openai · nemotron-3.5-lightning"),
+            format!("{at}Mode    default  Confirm every file write/edit and shell command …"),
+            format!("{at}Effort  low"),
+            format!("{at}Guide   CLAUDE.md → GUIDELINES.md"),
+            String::new(),
+        ]
+    );
+    assert_eq!(LARGE.width(), 46);
+    assert_eq!(SMALL.width(), 27);
+}
+
+/// From 60 to 99 columns: the 27-column logo, five rows beside it, no Guide.
+#[test]
+fn a_compact_terminal_has_the_small_logo_and_no_guide() {
+    let lines: Vec<String> = sample().lines(80).iter().map(text).collect();
+    let at = blank(33);
+    assert_eq!(
+        lines,
+        [
+            String::new(),
+            format!("{at}lulu  0.1.0  ·  coding agent for local LLMs"),
+            format!("{at}…/lulu-coding-agent  ·  main  ·  Rust"),
+            format!("{at}Model   openai · nemotron-3.5-lightning"),
+            format!("{at}Mode    default  Confirm every file write/ed…"),
+            format!("{at}Effort  low"),
+            String::new(),
         ]
     );
 }
 
+/// Under 60 columns: the prompt mark, `lulu` and the workspace beside it,
+/// then the Model and Mode rows under it.
 #[test]
-fn the_block_never_overflows_and_a_title_gives_way_to_its_facts() {
-    for width in [1, 20, 50, 80, 120] {
+fn a_minimal_terminal_has_the_prompt_mark() {
+    let lines: Vec<String> = sample().lines(50).iter().map(text).collect();
+    let at = blank(16);
+    assert_eq!(
+        lines,
+        [
+            String::new(),
+            "  ╭────────╮".to_string(),
+            "  │  ❯     │    lulu  0.1.0".to_string(),
+            "  │        │    ~/Development/lulu-coding-agent".to_string(),
+            "  ╰────────╯".to_string(),
+            String::new(),
+            "  Model   openai · nemotron-3.5-lightning".to_string(),
+            "  Mode    default  Confirm every file write/edi…".to_string(),
+            String::new(),
+        ]
+    );
+    assert_eq!(at.len(), GUTTER + MARK_WIDTH + GAP);
+}
+
+/// No row is wider than the terminal, and every row ends two columns
+/// before its edge.
+#[test]
+fn the_block_never_overflows() {
+    for width in [1, 2, 12, 20, 50, 59, 60, 80, 99, 100, 120, 200] {
         for line in sample().lines(width) {
             assert!(
-                crate::ui_text::line_width(&line) <= width,
+                crate::ui_text::line_width(&line) <= width.saturating_sub(GUTTER),
                 "{width}: {}",
                 text(&line)
             );
         }
     }
-    let lines = sample().lines(50);
-    let recent = lines
-        .iter()
-        .map(text)
-        .find(|line| line.contains("2h ago"))
-        .unwrap();
-    assert!(recent.ends_with("2h ago · 14 turns"), "{recent}");
-    assert!(recent.starts_with("    Turns end early"), "{recent}");
-    assert!(recent.contains('…'), "{recent}");
+}
+
+/// The workspace gives up its leading folders before the branch and
+/// languages, but never its own name.
+#[test]
+fn a_long_workspace_is_shortened_from_the_left() {
+    let deep = Welcome {
+        workspace: "~/Development/clients/acme/services/lulu-coding-agent".to_string(),
+        branch: Some("feat/welcome-block-logo".to_string()),
+        ..sample()
+    };
+    let lines: Vec<String> = deep.lines(120).iter().map(text).collect();
+    assert_eq!(
+        lines[2],
+        format!(
+            "{}…/services/lulu-coding-agent  ·  feat/welcome-block-logo  ·  Rust",
+            blank(52)
+        )
+    );
+    let lines: Vec<String> = deep.lines(70).iter().map(text).collect();
+    assert_eq!(
+        lines[2],
+        format!("{}…/lulu-coding-agent  ·  feat/welco…", blank(33))
+    );
 }
 
 #[test]
-fn without_a_model_a_guide_or_sessions_it_says_so_and_skips_recent() {
+fn without_a_model_a_guide_or_facts_it_says_so() {
     let bare = Welcome {
         model: None,
         guide: Vec::new(),
-        recent: Vec::new(),
         branch: None,
         languages: Vec::new(),
         ..sample()
     };
-    let lines: Vec<String> = bare.lines(80).iter().map(text).collect();
-    assert!(
-        lines.contains(&"  Model     not set".to_string()),
-        "{lines:#?}"
-    );
-    assert!(
-        lines.contains(&"  Guide     not set".to_string()),
-        "{lines:#?}"
-    );
-    assert!(lines.contains(&"  ~/Development/lulu-coding-agent".to_string()));
-    assert!(
-        !lines.iter().any(|line| line.contains("Recent")),
-        "{lines:#?}"
-    );
-    assert!(!lines.iter().any(|line| line.contains("/resume")));
+    for width in [120, 80, 50] {
+        let lines: Vec<String> = bare.lines(width).iter().map(text).collect();
+        assert!(
+            lines.iter().any(|line| line.ends_with("Model   not set")),
+            "{width}: {lines:#?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.ends_with("~/Development/lulu-coding-agent")),
+            "{width}: {lines:#?}"
+        );
+    }
+    let lines: Vec<String> = bare.lines(120).iter().map(text).collect();
+    assert_eq!(lines[7], format!("{}Guide   not set", blank(52)));
 }
 
-/// `lulu` in accent bold, the version and facts in `hint`, the recent
-/// command in bold text: tokens only.
+/// `lulu` in accent bold, the version and facts in `hint`, the path in
+/// `muted`, labels in `hint` and values in `text`: tokens only.
 #[test]
 fn the_block_is_drawn_in_its_tokens() {
     let t = theme();
     let lines = sample().lines(120);
-    let lulu = &lines[1].spans[1];
-    assert_eq!(lulu.content, "lulu");
+    let span = |row: usize, content: &str| {
+        lines[row]
+            .spans
+            .iter()
+            .find(|span| span.content.trim() == content)
+            .unwrap_or_else(|| panic!("no {content:?} on row {row}"))
+            .clone()
+    };
+    let lulu = span(1, "lulu");
     assert_eq!(lulu.style.fg, Some(t.accent));
     assert!(lulu.style.add_modifier.contains(Modifier::BOLD));
-    assert_eq!(lines[1].spans[2].style.fg, Some(t.hint));
-    assert_eq!(lines[2].spans[1].style.fg, Some(t.muted));
-    let resume = lines
-        .iter()
-        .flat_map(|line| line.spans.iter())
-        .find(|span| span.content == "/resume")
-        .unwrap();
-    assert_eq!(resume.style.fg, Some(t.text));
-    assert!(resume.style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(span(1, "0.1.0").style.fg, Some(t.hint));
+    assert_eq!(
+        span(2, "~/Development/lulu-coding-agent").style.fg,
+        Some(t.muted)
+    );
+    assert_eq!(span(2, "·  main").style.fg, Some(t.hint));
+    assert_eq!(span(4, "Model").style.fg, Some(t.hint));
+    assert_eq!(
+        span(4, "openai · nemotron-3.5-lightning").style.fg,
+        Some(t.text)
+    );
 }
 
 #[test]
@@ -159,9 +215,9 @@ fn the_branch_is_read_from_the_repository_holding_the_workspace() {
 }
 
 /// Gathered from the app: its workspace, the session's mode and effort, the
-/// model, the profile's guide, and the newest sessions first.
+/// model and the profile's guide.
 #[test]
-fn the_block_is_gathered_from_the_app_and_the_saved_sessions() {
+fn the_block_is_gathered_from_the_app() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("AGENTS.md"), "Read GUIDES.md").unwrap();
     std::fs::write(workspace.path().join("GUIDES.md"), "# Rules").unwrap();
@@ -173,19 +229,7 @@ fn the_block_is_gathered_from_the_app_and_the_saved_sessions() {
         Vec::new(),
         Arc::from(vec![workspace.path().to_path_buf()]),
     );
-    let now = chrono::DateTime::parse_from_rfc3339("2026-09-29T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
-    let session = |id: &str, turns| SessionMeta {
-        id: id.to_string(),
-        timestamp: "2026-09-29T10:00:00Z".to_string(),
-        model: String::new(),
-        cwd: String::new(),
-        turns,
-        title: None,
-    };
-    let sessions: Vec<SessionMeta> = (1..=4).map(|n| session(&format!("s{n}"), n)).collect();
-    let welcome = Welcome::gather(&app, vec!["rust".into(), "markdown".into()], &sessions, now);
+    let welcome = Welcome::gather(&app, vec!["rust".into(), "markdown".into()]);
     assert_eq!(welcome.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(welcome.model.as_deref(), Some("openai · nemotron"));
     assert_eq!(welcome.mode, "default");
@@ -193,21 +237,4 @@ fn the_block_is_gathered_from_the_app_and_the_saved_sessions() {
     assert_eq!(welcome.guide, ["AGENTS.md", "GUIDES.md"]);
     assert_eq!(welcome.languages, ["Rust", "Markdown"]);
     assert_eq!(welcome.branch, None);
-    assert_eq!(
-        welcome.recent,
-        [
-            Recent {
-                title: "s1".to_string(),
-                facts: "2h ago · 1 turn".to_string()
-            },
-            Recent {
-                title: "s2".to_string(),
-                facts: "2h ago · 2 turns".to_string()
-            },
-            Recent {
-                title: "s3".to_string(),
-                facts: "2h ago · 3 turns".to_string()
-            },
-        ]
-    );
 }

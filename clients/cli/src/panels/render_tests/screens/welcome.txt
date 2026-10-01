@@ -1,23 +1,23 @@
 
-  lulu  0.1.0
-  ~/Development/lulu-coding-agent · main · Rust
+                                                    lulu  0.1.0  ·  coding agent for local LLMs
+                                                    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 
-  Model     openai · nemotron-3.5-lightning
-  Mode      default  Confirm every file write/edit and shell command before it runs.
-  Effort    low
-  Guide     CLAUDE.md → GUIDELINES.md
-
-  Recent
-    Turns end early: the model announces a tool call                                                 2h ago · 14 turns
-    Add a --json flag to the status command                                                        yesterday · 6 turns
-    Why acp does not register every capability                                                    3 days ago · 9 turns
-    /resume open a recent session
+                                                    Model   openai · nemotron-3.5-lightning
+                                                    Mode    default  Confirm every file write/edit and shell command …
+                                                    Effort  low
+                                                    Guide   CLAUDE.md → GUIDELINES.md
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯  Ask Lulu anything                                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰   0%
+
+
+
+
+
+
 
 
 

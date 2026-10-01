@@ -160,12 +160,7 @@ impl Session {
     fn new(cfg: Config) -> Self {
         let cfg = Arc::new(cfg);
         let mut app = App::new(cfg.model.clone(), Arc::clone(&cfg), cfg, None, Vec::new());
-        app.welcome = crate::runtime::welcome::Welcome::gather(
-            &app,
-            vec!["rust".to_string()],
-            &[],
-            chrono::Utc::now(),
-        );
+        app.welcome = crate::runtime::welcome::Welcome::gather(&app, vec!["rust".to_string()]);
         let screen = Screen::new(&app);
         let (op_tx, op_rx) = mpsc::channel(16);
         let (local_tx, local_rx) = mpsc::unbounded_channel();

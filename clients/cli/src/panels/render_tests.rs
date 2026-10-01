@@ -1355,3 +1355,5 @@ mod narrow_tests;
 mod screens_tests;
 
 mod focus_tests;
+
+mod welcome_tests;

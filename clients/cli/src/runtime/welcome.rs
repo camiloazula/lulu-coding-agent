@@ -1,49 +1,174 @@
-//! The welcome block (§9.16), the first thing printed into scrollback:
+//! The welcome block (§9.16), the first thing printed into scrollback: the
+//! block logo with the details beside it. At 100 columns and up (`#` is a
+//! filled cell):
 //!
 //! ```text
-//! lulu  0.1.0
-//! ~/Development/lulu-coding-agent · main · Rust
-//!
-//! Model     openai · nemotron-3.5-lightning
-//! Mode      default  Confirm every file write/edit and shell command …
-//! Effort    low
-//! Guide     CLAUDE.md → GUIDELINES.md
-//!
-//! Recent
-//!   Turns end early: the model announces a tool call   2h ago · 14 turns
-//!   /resume open a recent session
+//! ##........  ##......##  ##........  ##......##    lulu  0.1.0  ·  coding agent for local LLMs
+//! ##........  ##......##  ##........  ##......##    ~/Development/lulu-coding-agent  ·  main  ·  Rust
+//! ##........  ##......##  ##........  ##......##
+//! ..........  ..........  ..........  ..........    Model   openai · nemotron-3.5-lightning
+//! ##........  ##......##  ##........  ##......##    Mode    default  Confirm every file write/edit …
+//! ##........  ##......##  ##........  ##......##    Effort  low
+//! ##########  ##########  ##########  ##########    Guide   CLAUDE.md → GUIDELINES.md
 //! ```
 //!
+//! From 60 to 99 columns the letters are 6 × 5 and the Guide row goes;
+//! under 60 the prompt mark stands in for them, with the Model and Mode
+//! rows under it. There is no border: the block is printed into
+//! scrollback, where a box would break as soon as the terminal narrows and
+//! its rows re-wrap.
+//!
+//! A filled cell is a space on an `accent` background, not a block glyph:
+//! a space is a space in every terminal, where a `█`'s width and line
+//! height are not. Under `NO_COLOR`, where no background shows, it is a `█`
+//! in `text`.
+//!
 //! It is gathered once at start-up ([`Welcome::gather`]) and kept on the
-//! App, so a reflow prints the same block again at the new width.
+//! App, so a reflow prints the same block again, for the new width.
 
 use std::path::{Path, PathBuf};
 
-use agent::capabilities_core::SessionMeta;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
 
 use crate::app::App;
-use crate::format::{Unset, FACT_SEPARATOR};
+use crate::format::{Unset, FACT_SEPARATOR, HINT_SEPARATOR};
+use crate::glyph::Glyph;
 use crate::theme::theme;
+use crate::tui::WidthTier;
 
-/// The content column (§7).
-const GUTTER: &str = "  ";
+/// The content column, and the columns left free at the right edge (§7).
+const GUTTER: usize = 2;
+/// Between the logo and the details.
+const GAP: usize = 4;
 /// The label column of the Model / Mode / Effort / Guide rows.
-const LABEL_WIDTH: usize = 10;
-/// How many recent sessions the block lists.
-pub(crate) const RECENT: usize = 3;
+const LABEL_WIDTH: usize = 8;
 /// How many languages the workspace row names.
 const LANGUAGES: usize = 3;
+/// What lulu is, after its version.
+const TAGLINE: &str = "coding agent for local LLMs";
 
-/// A saved session as the block lists it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Recent {
-    pub(crate) title: String,
-    /// `2h ago · 14 turns`.
-    pub(crate) facts: String,
+/// The word LULU in block letters: each letter's rows, `#` filled, and the
+/// blank columns between letters.
+pub(crate) struct Logo {
+    l: &'static [&'static str],
+    u: &'static [&'static str],
+    between: usize,
+}
+
+/// The letters at 100 columns and up: 10 × 7 each, the 4th row blank so
+/// each reads as two stacked bars and a foot.
+pub(crate) const LARGE: Logo = Logo {
+    l: &[
+        "##........",
+        "##........",
+        "##........",
+        "..........",
+        "##........",
+        "##........",
+        "##########",
+    ],
+    u: &[
+        "##......##",
+        "##......##",
+        "##......##",
+        "..........",
+        "##......##",
+        "##......##",
+        "##########",
+    ],
+    between: 2,
+};
+
+/// The same letters from 60 to 99 columns: 6 × 5 each.
+pub(crate) const SMALL: Logo = Logo {
+    l: &["##....", "##....", "......", "##....", "######"],
+    u: &["##..##", "##..##", "......", "##..##", "######"],
+    between: 1,
+};
+
+impl Logo {
+    /// How many columns the word takes.
+    pub(crate) fn width(&self) -> usize {
+        let letter = self.l.first().map_or(0, |row| row.len());
+        4 * letter + 3 * self.between
+    }
+
+    /// The word's rows, `#` and `.` for filled and empty cells.
+    pub(crate) fn grid(&self) -> Vec<String> {
+        let between = ".".repeat(self.between);
+        self.l
+            .iter()
+            .zip(self.u)
+            .map(|(l, u)| [*l, *u, *l, *u].join(&between))
+            .collect()
+    }
+
+    /// The word's rows as cells: runs of filled and empty cells.
+    fn rows(&self) -> Vec<Vec<Span<'static>>> {
+        self.grid().iter().map(|row| cells(row)).collect()
+    }
+}
+
+/// `row`'s runs of filled (`#`) and empty cells.
+fn cells(row: &str) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    let mut rest = row;
+    while let Some(first) = rest.chars().next() {
+        let run = rest.find(|ch| ch != first).unwrap_or(rest.len());
+        spans.push(if first == '#' {
+            filled(run)
+        } else {
+            Span::raw(" ".repeat(run))
+        });
+        rest = &rest[run..];
+    }
+    spans
+}
+
+/// `count` filled cells: spaces on `accent`, or `█` in `text` when the
+/// theme paints nothing (`NO_COLOR`).
+fn filled(count: usize) -> Span<'static> {
+    let t = theme();
+    if t.paints() {
+        Span::styled(" ".repeat(count), Style::default().bg(t.accent))
+    } else {
+        Span::styled("█".repeat(count), Style::default().fg(t.text))
+    }
+}
+
+/// How many columns the prompt mark takes.
+pub(crate) const MARK_WIDTH: usize = 10;
+
+/// The prompt mark under 60 columns: a rounded box in `line` holding the
+/// prompt, bold in `text`, and a two-cell cursor, filled.
+fn mark() -> Vec<Vec<Span<'static>>> {
+    let t = theme();
+    let line = Style::default().fg(t.line);
+    let side = || Span::styled("│", line);
+    vec![
+        vec![Span::styled("╭────────╮", line)],
+        vec![
+            side(),
+            Span::raw("  "),
+            Span::styled(
+                Glyph::Prompt.as_str(),
+                Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("     "),
+            side(),
+        ],
+        vec![
+            side(),
+            Span::raw("     "),
+            filled(2),
+            Span::raw(" "),
+            side(),
+        ],
+        vec![Span::styled("╰────────╯", line)],
+    ]
 }
 
 /// What the block shows.
@@ -64,20 +189,13 @@ pub(crate) struct Welcome {
     /// The profile's guide, then the file it points at: `CLAUDE.md →
     /// GUIDELINES.md`. Empty when the workspace has none.
     pub(crate) guide: Vec<String>,
-    pub(crate) recent: Vec<Recent>,
 }
 
 impl Welcome {
     /// The block for `app` as it starts: the session's model, mode, effort
-    /// and profile's guide, the workspace's branch, `languages` (the code
-    /// intelligence's, found at start-up) and the saved `sessions`, newest
-    /// first.
-    pub(crate) fn gather(
-        app: &App,
-        languages: Vec<String>,
-        sessions: &[SessionMeta],
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Self {
+    /// and profile's guide, the workspace's branch, and `languages` (the
+    /// code intelligence's, found at start-up).
+    pub(crate) fn gather(app: &App, languages: Vec<String>) -> Self {
         let workspace = app.settings.workspace_dirs.first().cloned();
         let home = std::env::home_dir();
         let mode = app.permission_mode();
@@ -104,11 +222,6 @@ impl Welcome {
             mode_blurb: crate::panels::settings::mode_blurb(mode).to_string(),
             effort: app.thinking_level(),
             guide,
-            recent: sessions
-                .iter()
-                .take(RECENT)
-                .map(|session| recent(session, now))
-                .collect(),
         }
     }
 
@@ -126,134 +239,181 @@ impl Welcome {
                 .to_string(),
             effort: "low".to_string(),
             guide: vec!["CLAUDE.md".to_string(), "GUIDELINES.md".to_string()],
-            recent: vec![
-                Recent {
-                    title: "Turns end early: the model announces a tool call".to_string(),
-                    facts: "2h ago · 14 turns".to_string(),
-                },
-                Recent {
-                    title: "Add a --json flag to the status command".to_string(),
-                    facts: "yesterday · 6 turns".to_string(),
-                },
-                Recent {
-                    title: "Why acp does not register every capability".to_string(),
-                    facts: "3 days ago · 9 turns".to_string(),
-                },
-            ],
         }
     }
 
-    /// The block's rows at `width` columns, each fitted to it.
+    /// The block's rows at `width` columns, a blank row before and after,
+    /// each ending two columns before the edge (`…` where a row is cut).
     pub(crate) fn lines(&self, width: usize) -> Vec<Line<'static>> {
-        let t = theme();
-        let hint = Style::default().fg(t.hint);
-        let text = Style::default().fg(t.text);
-        let mut lines = vec![
-            Line::default(),
-            Line::from(vec![
-                Span::raw(GUTTER),
-                Span::styled(
-                    "lulu",
-                    Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(format!("  {}", self.version), hint),
-            ]),
-        ];
-        let mut place = vec![Span::raw(GUTTER)];
-        place.push(Span::styled(
-            self.workspace.clone(),
-            Style::default().fg(t.muted),
-        ));
-        let facts: Vec<String> = self
-            .branch
-            .iter()
-            .cloned()
-            .chain((!self.languages.is_empty()).then(|| self.languages.join(", ")))
-            .collect();
-        for fact in facts {
-            place.push(Span::styled(format!("{FACT_SEPARATOR}{fact}"), hint));
-        }
-        lines.push(Line::from(place));
-        lines.push(Line::default());
-
-        let not_set = Unset::NotSet.render();
-        let setting = |label: &str, value: Option<String>, after: &str| {
-            let mut spans = vec![
-                Span::raw(GUTTER),
-                Span::styled(crate::panels::pad(label, LABEL_WIDTH), hint),
-            ];
-            match value {
-                Some(value) => spans.push(Span::styled(value, text)),
-                None => spans.push(Span::styled(not_set.clone(), hint)),
+        let edge = width.saturating_sub(GUTTER);
+        let rows = match WidthTier::of(width) {
+            WidthTier::Full => {
+                let room = room(edge, LARGE.width());
+                let details = vec![
+                    self.identity(true),
+                    self.place(room, true),
+                    Vec::new(),
+                    self.model(),
+                    self.mode(),
+                    self.effort(),
+                    self.guide(),
+                ];
+                beside(LARGE.rows(), details)
             }
-            if !after.is_empty() {
-                spans.push(Span::styled(format!("  {after}"), hint));
+            WidthTier::Compact => {
+                let room = room(edge, SMALL.width());
+                let details = vec![
+                    self.identity(true),
+                    self.place(room, true),
+                    self.model(),
+                    self.mode(),
+                    self.effort(),
+                ];
+                beside(SMALL.rows(), details)
             }
-            Line::from(spans)
+            WidthTier::Minimal => {
+                let room = room(edge, MARK_WIDTH);
+                let details = vec![
+                    Vec::new(),
+                    self.identity(false),
+                    self.place(room, false),
+                    Vec::new(),
+                ];
+                let mut rows = beside(mark(), details);
+                rows.push(Vec::new());
+                for row in [self.model(), self.mode()] {
+                    rows.push(std::iter::once(gutter()).chain(row).collect());
+                }
+                rows
+            }
         };
-        lines.push(setting("Model", self.model.clone(), ""));
-        lines.push(setting("Mode", Some(self.mode.clone()), &self.mode_blurb));
-        lines.push(setting("Effort", Some(self.effort.clone()), ""));
-        let guide = (!self.guide.is_empty()).then(|| self.guide.join(" → "));
-        lines.push(setting("Guide", guide, ""));
-
-        if !self.recent.is_empty() {
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::raw(GUTTER),
-                Span::styled("Recent", hint.add_modifier(Modifier::BOLD)),
-            ]));
-            for session in &self.recent {
-                lines.push(recent_line(session, width));
-            }
-            lines.push(Line::from(vec![
-                Span::raw(format!("{GUTTER}{GUTTER}")),
-                Span::styled("/resume", text.add_modifier(Modifier::BOLD)),
-                Span::styled(" open a recent session", hint),
-            ]));
-        }
-        lines.push(Line::default());
-        lines
-            .into_iter()
-            .map(|line| crate::ui_text::fit_line_to_width(line, width))
+        std::iter::once(Line::default())
+            .chain(
+                rows.into_iter()
+                    .map(|row| crate::ui_text::fit_line_to_width(Line::from(row), edge)),
+            )
+            .chain(std::iter::once(Line::default()))
             .collect()
     }
+
+    /// `lulu` in accent bold and the version, then (`tagline`) what it is.
+    fn identity(&self, tagline: bool) -> Vec<Span<'static>> {
+        let t = theme();
+        let hint = Style::default().fg(t.hint);
+        let mut spans = vec![
+            Span::styled(
+                "lulu",
+                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("  {}", self.version), hint),
+        ];
+        if tagline {
+            spans.push(Span::styled(format!("{HINT_SEPARATOR}{TAGLINE}"), hint));
+        }
+        spans
+    }
+
+    /// The workspace, then (`facts`) its branch and languages, in `room`
+    /// columns: the path gives up its leading folders first.
+    fn place(&self, room: usize, facts: bool) -> Vec<Span<'static>> {
+        let t = theme();
+        let facts: Vec<String> = if facts {
+            self.branch
+                .iter()
+                .cloned()
+                .chain((!self.languages.is_empty()).then(|| self.languages.join(", ")))
+                .map(|fact| format!("{HINT_SEPARATOR}{fact}"))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let taken: usize = facts
+            .iter()
+            .map(|fact| crate::ui_text::display_width(fact))
+            .sum();
+        let path = workspace_in(&self.workspace, room.saturating_sub(taken));
+        std::iter::once(Span::styled(path, Style::default().fg(t.muted)))
+            .chain(
+                facts
+                    .into_iter()
+                    .map(|fact| Span::styled(fact, Style::default().fg(t.hint))),
+            )
+            .collect()
+    }
+
+    fn model(&self) -> Vec<Span<'static>> {
+        setting("Model", self.model.clone(), "")
+    }
+
+    fn mode(&self) -> Vec<Span<'static>> {
+        setting("Mode", Some(self.mode.clone()), &self.mode_blurb)
+    }
+
+    fn effort(&self) -> Vec<Span<'static>> {
+        setting("Effort", Some(self.effort.clone()), "")
+    }
+
+    fn guide(&self) -> Vec<Span<'static>> {
+        let guide = (!self.guide.is_empty()).then(|| self.guide.join(" → "));
+        setting("Guide", guide, "")
+    }
 }
 
-/// A recent session's row: its title, then its facts flush with the
-/// content's right edge; short of room the title gives up its end.
-fn recent_line(session: &Recent, width: usize) -> Line<'static> {
+/// The columns the details get on a row ending at `edge`, after the gutter,
+/// a logo `left` columns wide and the gap.
+const fn room(edge: usize, left: usize) -> usize {
+    edge.saturating_sub(GUTTER + left + GAP)
+}
+
+fn gutter() -> Span<'static> {
+    Span::raw(" ".repeat(GUTTER))
+}
+
+/// Each of `left`'s rows in the gutter, then, after the gap, the details
+/// row beside it (none on a blank one).
+fn beside(
+    left: Vec<Vec<Span<'static>>>,
+    details: Vec<Vec<Span<'static>>>,
+) -> Vec<Vec<Span<'static>>> {
+    left.into_iter()
+        .zip(details)
+        .map(|(left, details)| {
+            let mut row = vec![gutter()];
+            row.extend(left);
+            if !details.is_empty() {
+                row.push(Span::raw(" ".repeat(GAP)));
+                row.extend(details);
+            }
+            row
+        })
+        .collect()
+}
+
+/// A settings row: its label in `hint`, its value in `text` (`not set` in
+/// `hint` when unknown), then `after` in `hint`.
+fn setting(label: &str, value: Option<String>, after: &str) -> Vec<Span<'static>> {
     let t = theme();
-    let lead = GUTTER.len() * 2;
-    let facts = crate::ui_text::display_width(&session.facts);
-    // The facts end two columns before the edge (§7), a cell after the title.
-    let room = width.saturating_sub(lead + facts + GUTTER.len() + 1);
-    let title = crate::ui_text::truncate_to_width(&session.title, room);
-    let gap = width.saturating_sub(lead + crate::ui_text::display_width(&title) + facts + 2);
-    Line::from(vec![
-        Span::raw(" ".repeat(lead)),
-        Span::styled(title, Style::default().fg(t.text)),
-        Span::raw(" ".repeat(gap.max(1))),
-        Span::styled(session.facts.clone(), Style::default().fg(t.hint)),
-    ])
+    let hint = Style::default().fg(t.hint);
+    let mut spans = vec![Span::styled(crate::panels::pad(label, LABEL_WIDTH), hint)];
+    match value {
+        Some(value) => spans.push(Span::styled(value, Style::default().fg(t.text))),
+        None => spans.push(Span::styled(Unset::NotSet.render(), hint)),
+    }
+    if !after.is_empty() {
+        spans.push(Span::styled(format!("  {after}"), hint));
+    }
+    spans
 }
 
-/// A saved session's row: its title (its id without one) and `2h ago · 14
-/// turns`.
-fn recent(session: &SessionMeta, now: chrono::DateTime<chrono::Utc>) -> Recent {
-    let title = session
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
-        .unwrap_or(&session.id)
-        .to_string();
-    let facts = crate::format::since(&session.timestamp, now)
-        .into_iter()
-        .chain([crate::panels::palette::turns(session.turns)])
-        .collect::<Vec<_>>()
-        .join(FACT_SEPARATOR);
-    Recent { title, facts }
+/// The workspace in `budget` columns, shortened from the left behind `…/`,
+/// but never past its own folder's name: short of that, the row's end gives
+/// way instead.
+fn workspace_in(workspace: &str, budget: usize) -> String {
+    let whole = crate::ui_text::display_width(workspace);
+    let least = workspace.rsplit('/').next().map_or(whole, |name| {
+        crate::ui_text::display_width("…/") + crate::ui_text::display_width(name)
+    });
+    crate::format::path(workspace, None, budget.max(least.min(whole)))
 }
 
 /// The branch checked out in the repository holding `dir`: its `.git` (a

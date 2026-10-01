@@ -1,9 +1,8 @@
-//! The palette, the file picker and the welcome block (roadmap PR 10,
-//! design spec §9.13, §9.14, §9.16) drawn into a buffer at 120 and 50
-//! columns, against the `palette`, `files` and `welcome` mockups.
+//! The palette and the file picker (roadmap PR 10, design spec §9.13,
+//! §9.14) drawn into a buffer at 120 and 50 columns, against the `palette`
+//! and `files` mockups. The welcome block is `welcome_tests`.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use ratatui::widgets::Paragraph;
 
 use super::*;
 
@@ -245,44 +244,5 @@ fn the_file_picker_is_a_sheet_titled_files() {
         assert_eq!(look(&buffer, x + 19, y), (Some(t.text), true), "`tu` typed");
         assert_eq!(look(&buffer, x + 20, y), (Some(t.text), false), "the rest");
         assert!(last_row(&buffer).starts_with("  ● default"));
-    }
-}
-
-/// The welcome mockup at 120 and 50 columns: `lulu` and the version, the
-/// workspace's facts, the four settings, the recent sessions with their
-/// age and turns on the right, and `/resume`; nothing wider than the
-/// terminal.
-#[test]
-fn the_welcome_block_draws_at_both_widths() {
-    let welcome = crate::runtime::welcome::Welcome::sample();
-    for width in WIDTHS {
-        let lines = welcome.lines(usize::from(width));
-        let height = u16::try_from(lines.len()).unwrap();
-        let drawn = draw_sized(width, height, |frame, area| {
-            frame.render_widget(Paragraph::new(lines.clone()), area);
-        });
-        assert_eq!(drawn[0], "  lulu  0.1.0");
-        assert!(drawn[1].starts_with("  ~/Development/lulu-coding-agent"));
-        assert!(drawn[2].starts_with("  Model     openai · nemotron"));
-        assert!(drawn[3].starts_with("  Mode      default"));
-        assert_eq!(drawn[4], "  Effort    low");
-        assert_eq!(drawn[5], "  Guide     CLAUDE.md → GUIDELINES.md");
-        assert_eq!(drawn[6], "  Recent");
-        for (row, facts) in drawn[7..10].iter().zip([
-            "2h ago · 14 turns",
-            "yesterday · 6 turns",
-            "3 days ago · 9 turns",
-        ]) {
-            assert!(row.ends_with(facts), "{width}: {row}");
-            assert_eq!(
-                row.chars().count(),
-                usize::from(width) - 2,
-                "{width}: the facts end two columns before the edge"
-            );
-        }
-        assert_eq!(drawn[10], "    /resume open a recent session");
-        if width == 120 {
-            assert_eq!(drawn[1], "  ~/Development/lulu-coding-agent · main · Rust");
-        }
     }
 }
