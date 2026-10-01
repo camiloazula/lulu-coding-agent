@@ -244,6 +244,7 @@ impl App {
     /// Tear down streaming state when a turn reaches `TurnIdle` or errors.
     pub(crate) fn finish_stream(&mut self) {
         self.turn.is_streaming = false;
+        self.turn.started_tools.clear();
         self.turn.turn_output_done = false;
         self.turn.stream_start = None;
     }

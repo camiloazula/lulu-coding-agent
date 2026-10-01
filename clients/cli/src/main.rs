@@ -925,7 +925,8 @@ async fn run_one_shot_to(
                 | agent::AgentEvent::SessionSaved { .. }
                 | agent::AgentEvent::SessionCleared,
             ) => {}
-            // Idle before `Done`: the turn's output is not settled yet.
+            // A TurnIdle with no Done before it (the agent sends none today):
+            // keep waiting for the answer.
             Some(agent::AgentEvent::TurnIdle) => {}
         }
     };
@@ -1579,6 +1580,10 @@ mod cli_tests {
             Some(AgentOp::ApprovalResponse { approval_id: 7, .. })
         ));
         let stdout = String::from_utf8(out).unwrap();
+        assert!(
+            stdout.contains("Answer."),
+            "the answer reaches stdout: {stdout:?}"
+        );
         assert!(
             !stdout.contains("hmm") && !stdout.contains("Final."),
             "{stdout:?}"
