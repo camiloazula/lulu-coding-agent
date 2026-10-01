@@ -151,7 +151,7 @@ pub use session_states::SessionStates;
 // frontends (cli, acp). Capability crates themselves depend on
 // `capabilities-core` directly — none of them depend on `agent`.
 pub use capabilities_core::{
-    Capability, CapabilityContext, LiveSetting, Registry, SlashCommandSpec,
+    Capability, CapabilityContext, CommandScope, LiveSetting, Registry, SlashCommandSpec,
 };
 
 // The one telemetry payload-capture flag. The session layer gates its turn span on

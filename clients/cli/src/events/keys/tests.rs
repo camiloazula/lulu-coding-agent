@@ -11,6 +11,8 @@ fn help_panel() -> ActivePanel {
         desc: "Show status".to_string(),
         usage: String::new(),
         aliases: Vec::new(),
+        shortcut: None,
+        keywords: Vec::new(),
     }]);
     keys.sheet_mut().set_focus("/status");
     ActivePanel::Keys(keys)

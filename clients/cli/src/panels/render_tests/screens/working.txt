@@ -26,7 +26,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯ also mention it in --help                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  enter queue for after this turn  ·  shift+enter new line  ·  shift+tab mode  ·  ctrl+u clear  ·  esc stop
+  enter queue for after this turn  ·  shift+enter new line  ·  ctrl+o expand  ·  shift+tab mode  ·  esc stop
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  42%
 
 

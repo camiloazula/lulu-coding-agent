@@ -157,6 +157,7 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
         commands_open: commands_open(app),
         history: !app.composer.input_history.is_empty(),
         redo: app.turn.redo,
+        step: app.has_detail_step(),
     })
 }
 

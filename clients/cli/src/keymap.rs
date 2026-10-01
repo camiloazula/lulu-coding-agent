@@ -6,8 +6,9 @@
 //!
 //! Two kinds of key are accepted without a hint: typing into a text field
 //! ([`Typing`]), and the app keys screens share (quit, stop, clear the
-//! screen, the palette, the detail view), which the spec's own hint rows
-//! leave out; the keys sheet lists them.
+//! screen, the palette; the detail view in the file picker), which the
+//! spec's own hint rows leave out; the keys sheet lists them. The input shows
+//! `ctrl+o expand` instead, while there is a step to open.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -268,7 +269,7 @@ impl Action {
             Self::Quit => "quit",
             Self::Interrupt => "stop, or quit when pressed twice",
             Self::ClearScreen => "clear the screen",
-            Self::Detail => "show the last step in full",
+            Self::Detail => "expand",
             Self::Palette => "everything",
         }
     }
@@ -347,25 +348,26 @@ const QUIT: Binding = Binding::new(&[Key::ctrl('q')], Action::Quit);
 const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
 /// `ctrl+k`, the palette on everything (§6.1, §9.13).
 const PALETTE: Binding = Binding::new(const { &[Key::ctrl('k')] }, Action::Palette);
-/// `ctrl+o`, the detail view of the last step (§6.1, §9.15). A diff's fold
-/// row names it (§9.7).
+/// `ctrl+o expand`, the detail view of the last step (§6.1, §9.15): on the
+/// input's hint row while there is a step to open, an app key of the file
+/// picker. A diff's fold row names it (§9.7) and `/expand` shows it
+/// (§10).
 pub(crate) const DETAIL: Binding = Binding::new(const { &[Key::ctrl('o')] }, Action::Detail);
+/// `ctrl+l` (and `cmd+k`), clear the screen.
+const CLEAR_SCREEN: Binding = Binding::new(
+    &[
+        Key::ctrl('l'),
+        Key::new(KeyCode::Char('k'), KeyModifiers::SUPER),
+        Key::new(KeyCode::Char('k'), KeyModifiers::META),
+    ],
+    Action::ClearScreen,
+);
 
-/// App keys where the input or the file picker has the keyboard.
-const INPUT_APP_KEYS: &[Binding] = &[
-    QUIT,
-    INTERRUPT,
-    PALETTE,
-    Binding::new(
-        &[
-            Key::ctrl('l'),
-            Key::new(KeyCode::Char('k'), KeyModifiers::SUPER),
-            Key::new(KeyCode::Char('k'), KeyModifiers::META),
-        ],
-        Action::ClearScreen,
-    ),
-    DETAIL,
-];
+/// App keys where the input has the keyboard. `ctrl+o` is not one: the
+/// input shows it, and only while there is a step to open.
+const INPUT_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT, PALETTE, CLEAR_SCREEN];
+/// App keys where the file picker has the keyboard.
+const FILE_PICKER_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT, PALETTE, CLEAR_SCREEN, DETAIL];
 /// App keys where a sheet, a question or the detail view has the keyboard:
 /// `ctrl+c` means what it means everywhere (§6.1), stop the running turn.
 const OVERLAY_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT];
@@ -383,6 +385,30 @@ pub(crate) struct InputState {
     pub(crate) history: bool,
     /// The last turn ended on a problem `enter` answers (§9.10).
     pub(crate) redo: Option<Redo>,
+    /// The conversation has a step `ctrl+o` opens in the detail view
+    /// (§9.15).
+    pub(crate) step: bool,
+}
+
+impl InputState {
+    /// Every state the input can be in: each combination of its facts, with
+    /// each redo.
+    pub(crate) fn every() -> Vec<Self> {
+        (0..32_u8)
+            .flat_map(|bits| {
+                std::iter::once(None)
+                    .chain(Redo::ALL.map(Some))
+                    .map(move |redo| Self {
+                        running: bits & 1 != 0,
+                        empty: bits & 2 != 0,
+                        commands_open: bits & 4 != 0,
+                        history: bits & 8 != 0,
+                        redo,
+                        step: bits & 16 != 0,
+                    })
+            })
+            .collect()
+    }
 }
 
 /// What `enter` on an empty input does after a turn ended on a problem
@@ -425,14 +451,19 @@ pub(crate) struct Keymap {
 impl Keymap {
     /// The input box. `esc` is bound only when the esc ladder (§6.2) gives it
     /// something to do here: close the command list, or stop the turn.
+    /// `ctrl+o expand` is bound only while there is a step to open, shown
+    /// after `ctrl+k everything` (where that is shown) and before the
+    /// history and `shift+tab mode`.
     pub(crate) fn input(state: InputState) -> Self {
         let mut bindings = Vec::new();
+        let expand = state.step.then_some(DETAIL);
         let esc = if state.commands_open {
             bindings.extend([
                 Binding::new(MOVE_KEYS, Action::Move),
                 Binding::new(&[Key::ENTER], Action::RunCommand),
                 Binding::new(&[Key::TAB], Action::Complete),
             ]);
+            bindings.extend(expand);
             Some(Action::Close)
         } else {
             if state.empty {
@@ -459,6 +490,7 @@ impl Keymap {
                     Binding::new(&[Key::SHIFT_ENTER], Action::NewLine),
                 ]);
             }
+            bindings.extend(expand);
             if state.history {
                 bindings.push(Binding::new(MOVE_KEYS, Action::History));
             }
@@ -495,7 +527,7 @@ impl Keymap {
             ],
             choices: Vec::new(),
             typing: Typing::Input,
-            app_keys: INPUT_APP_KEYS,
+            app_keys: FILE_PICKER_APP_KEYS,
         }
     }
 

@@ -483,8 +483,9 @@ impl Layout {
         ])
     }
 
-    /// `… 21 more lines  ctrl+o`: what the fold hides, and under a step the
-    /// key of the detail view that shows them (§9.7).
+    /// `… 21 more lines  ctrl+o expand`: what the fold hides, and under a
+    /// step the hint of the detail view that shows them (§9.7), as a hint
+    /// row draws it.
     fn more(&self, lines: usize, extent: Extent) -> Line<'static> {
         let noun = if lines == 1 { "line" } else { "lines" };
         let mut row = self.note(Span::styled(
@@ -493,12 +494,8 @@ impl Layout {
         ));
         if extent == Extent::Step {
             row.spans.push(Span::raw("  "));
-            row.spans.push(Span::styled(
-                crate::keymap::DETAIL.label(),
-                Style::default()
-                    .fg(theme().text)
-                    .add_modifier(Modifier::BOLD),
-            ));
+            row.spans
+                .extend(crate::keymap::hint_spans(crate::keymap::DETAIL));
         }
         row
     }

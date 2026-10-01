@@ -118,8 +118,27 @@ impl App {
         )
     }
 
-    /// `ctrl+o`: open the detail view on the last step. `false` when there
-    /// is no step yet.
+    /// Whether the conversation has a step to open: what binds `ctrl+o` on
+    /// the input. Looks from the newest block back, so it stops early.
+    pub(crate) fn has_detail_step(&self) -> bool {
+        let conversation = &self.conversation;
+        conversation
+            .pending_blocks
+            .iter()
+            .rev()
+            .chain(conversation.held_steps.iter().rev())
+            .chain(
+                conversation
+                    .transcript_cells
+                    .iter()
+                    .rev()
+                    .map(|cell| &cell.block),
+            )
+            .any(detail::has_step)
+    }
+
+    /// `ctrl+o` and `/expand`: open the detail view on the last step.
+    /// `false` when there is no step yet.
     pub(crate) fn open_detail(&mut self) -> bool {
         let count = self.detail_steps().len();
         if count == 0 {

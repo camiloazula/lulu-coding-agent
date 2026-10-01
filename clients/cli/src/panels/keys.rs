@@ -12,7 +12,7 @@ use agent::Config;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::config_writer::ConfigWriter;
-use crate::keymap::{Action, Binding, Context, InputState, Keymap, Redo};
+use crate::keymap::{Action, Binding, Context, InputState, Keymap};
 use crate::slash::Cmd;
 
 /// A command row's id starts with this; a key row's with its group.
@@ -37,7 +37,7 @@ impl KeysSheet {
                     &format!("/{}", command.name),
                     false,
                 )
-                .describe(&command.description_with_aliases())
+                .describe(&command.listed_description())
                 .detail(&command.syntax())
                 .in_group(group)
             }));
@@ -54,21 +54,7 @@ impl KeysSheet {
 /// picker, a sheet, a question, the detail view, each with the app keys only
 /// it answers to, and last the app keys every one of them shares.
 fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
-    let inputs: Vec<Keymap> = (0..16u8)
-        .flat_map(|bits| {
-            std::iter::once(None)
-                .chain(Redo::ALL.map(Some))
-                .map(move |redo| {
-                    Keymap::input(InputState {
-                        running: bits & 1 != 0,
-                        empty: bits & 2 != 0,
-                        commands_open: bits & 4 != 0,
-                        history: bits & 8 != 0,
-                        redo,
-                    })
-                })
-        })
-        .collect();
+    let inputs: Vec<Keymap> = InputState::every().into_iter().map(Keymap::input).collect();
     // `esc` answers a question with its safe choice, or first closes the
     // sheet open over it (the esc ladder, §6.2). An approval offers the
     // session choice when a rule can cover the call.
