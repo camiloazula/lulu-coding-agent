@@ -47,8 +47,8 @@ const MESSAGE_MAX_ROWS: usize = 6;
 /// line; the `RIGHT` band stays as blank cells — the terminal renders
 /// nothing past the last styled cell, so we don't need to write
 /// trailing whitespace to produce the visual gap.
-pub(crate) const LEFT_GUTTER: u16 = 2;
-pub(crate) const RIGHT_MARGIN: u16 = 2;
+pub(crate) const LEFT_GUTTER: u16 = format::GUTTER.len() as u16;
+pub(crate) const RIGHT_MARGIN: u16 = format::GUTTER.len() as u16;
 const HORIZ_MARGIN: u16 = LEFT_GUTTER + RIGHT_MARGIN;
 
 /// Truncate `s` to a terminal-cell budget and mark overflow with `…`.
@@ -97,7 +97,7 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
 /// column, wrapped and never cut to one row. A message longer than six rows
 /// shows five, then `▌ … N more lines`.
 fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
-    let marker = crate::ui_text::display_width(Glyph::YourMessage.marker());
+    let marker = crate::ui_text::display_width(&Glyph::YourMessage.marker());
     let body = width.saturating_sub(HORIZ_MARGIN as usize + marker).max(1);
     let mut rows: Vec<String> = Vec::new();
     for line in text.trim_end().lines() {
@@ -178,7 +178,7 @@ pub(crate) fn rejected_draft_row(
 ) -> Line<'static> {
     let arrow = Glyph::fold(expanded).as_str();
     // Gutter, glyph, and the arrow with its gap come off the label's budget.
-    let budget = width.saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize);
+    let budget = width.saturating_sub(HORIZ_MARGIN as usize + 2 + 3);
     let label = truncate_with_ellipsis(
         &format!(
             "Draft rejected by {capability}: {}",

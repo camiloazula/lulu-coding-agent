@@ -207,7 +207,6 @@ impl App {
     pub(crate) fn start_stream(&mut self) {
         self.conversation.active_block = None;
         self.turn.is_streaming = true;
-        self.turn.turn_output_done = false;
         self.turn.stream_start = Some(std::time::Instant::now());
         self.turn.stream_out_tokens = 0;
         self.turn.started_tools.clear();
@@ -245,7 +244,6 @@ impl App {
     pub(crate) fn finish_stream(&mut self) {
         self.turn.is_streaming = false;
         self.turn.started_tools.clear();
-        self.turn.turn_output_done = false;
         self.turn.stream_start = None;
     }
 }

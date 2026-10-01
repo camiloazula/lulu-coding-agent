@@ -4,6 +4,7 @@ use agent::config::DiffPalette;
 
 use super::palette::swatch;
 use super::{theme, with_theme, Depth, Mode, Theme, Token};
+use crate::glyph::tests::production_lines;
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -37,12 +38,118 @@ fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// The colours ratatui names: a terminal's palette, not lulu's (§4).
+const NAMED: [&str; 16] = [
+    "Black",
+    "Red",
+    "Green",
+    "Yellow",
+    "Blue",
+    "Magenta",
+    "Cyan",
+    "Gray",
+    "DarkGray",
+    "LightRed",
+    "LightGreen",
+    "LightYellow",
+    "LightBlue",
+    "LightMagenta",
+    "LightCyan",
+    "White",
+];
+
+/// Whether a line of code makes a colour of its own: a 24-bit or indexed
+/// one, or a named one. `Color::Reset` (the terminal's own) is not one.
+fn constructs_a_colour(code: &str) -> bool {
+    if code.contains("Color::Rgb(") || code.contains("Color::Indexed(") {
+        return true;
+    }
+    NAMED.iter().any(|name| {
+        let named = format!("Color::{name}");
+        code.match_indices(&named).any(|(at, _)| {
+            !code[at + named.len()..].starts_with(|ch: char| ch.is_alphanumeric() || ch == '_')
+        })
+    })
+}
+
+/// The scan is tried on lines, not the tree: each way to make a colour is
+/// caught, and the terminal's own colour and a longer name are not.
+#[test]
+fn the_colour_scan_sees_each_way_to_make_one() {
+    for planted in [
+        "let s = Style::default().fg(Color::Red);",
+        "Color::Rgb(255, 0, 0)",
+        "Color::Indexed(9)",
+        "match c { Color::LightCyan => 1 }",
+    ] {
+        assert!(constructs_a_colour(planted), "{planted}");
+    }
+    for fine in [
+        "Style::default().bg(Color::Reset)",
+        "Color::RedAlert",
+        "theme().err",
+    ] {
+        assert!(!constructs_a_colour(fine), "{fine}");
+    }
+}
+
+/// Never `DIM`, blink or reverse video (§4): no production style asks for
+/// one. Strikethrough is allowed, for `~~text~~`. The terminal backend and
+/// the screenshot rasteriser translate every modifier ratatui has; they
+/// set none.
+#[test]
+fn no_style_dims_blinks_or_reverses() {
+    let cli = repository().join("clients/cli/src");
+    let translators = [
+        cli.join("runtime/terminal/style.rs"),
+        cli.join("tui/screenshots/raster.rs"),
+    ];
+    let banned = [
+        "Modifier::DIM",
+        "Modifier::SLOW_BLINK",
+        "Modifier::RAPID_BLINK",
+        "Modifier::REVERSED",
+    ];
+    let mut files = Vec::new();
+    rust_files(&cli, &mut files);
+    let offenders: Vec<String> = files
+        .iter()
+        .filter(|path| {
+            !translators.contains(path)
+                && !path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+        })
+        .flat_map(|path| {
+            let source = std::fs::read_to_string(path).unwrap();
+            production_lines(&source)
+                .into_iter()
+                .filter(|(_, line)| banned.iter().any(|modifier| line.contains(modifier)))
+                .map(|(at, line)| format!("{}:{at}: {}", path.display(), line.trim()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "never DIM, blink or reverse:\n{}",
+        offenders.join("\n")
+    );
+}
+
 #[test]
 fn no_colour_is_constructed_outside_the_theme_module() {
     let root = repository();
     let cli = root.join("clients/cli/src");
+    // The theme, the screenshot rasteriser, and tests (as `production_lines`
+    // leaves out inline test modules).
     let allowed = |path: &Path| {
-        path.starts_with(cli.join("theme")) || path == cli.join("tui/screenshots/raster.rs")
+        path.starts_with(cli.join("theme"))
+            || path == cli.join("tui/screenshots/raster.rs")
+            || path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
     };
     let mut files = Vec::new();
     for folder in ["clients", "sdk", "capabilities", "examples"] {
@@ -56,13 +163,10 @@ fn no_colour_is_constructed_outside_the_theme_module() {
         .filter(|path| !allowed(path))
         .flat_map(|path| {
             let source = std::fs::read_to_string(path).unwrap();
-            source
-                .lines()
-                .enumerate()
-                .filter(|(_, line)| {
-                    line.contains("Color::Rgb(") || line.contains("Color::Indexed(")
-                })
-                .map(|(at, line)| format!("{}:{}: {}", path.display(), at + 1, line.trim()))
+            production_lines(&source)
+                .into_iter()
+                .filter(|(_, line)| constructs_a_colour(line))
+                .map(|(at, line)| format!("{}:{at}: {}", path.display(), line.trim()))
                 .collect::<Vec<_>>()
         })
         .collect();

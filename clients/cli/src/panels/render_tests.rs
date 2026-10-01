@@ -1324,8 +1324,8 @@ fn a_question_disables_the_input() {
 }
 
 /// While a turn runs, `enter` queues: the hint row says so, the text leaves
-/// the input for a `↳ queued` row above the box, and the input is ready for
-/// the next message.
+/// the input for a `↳ <text>` row above the box (§5, §7: no `queued:`), and
+/// the input is ready for the next message. Past five, `… N more` in hint.
 #[test]
 fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     use crossterm::event::{KeyCode, KeyEvent};
@@ -1354,13 +1354,27 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
         });
     let (buffer, cursor) = live_area(&mut app, 100);
     let (top, rows) = input_box(&buffer);
-    assert_eq!(
-        row_at(&buffer, top - 2),
-        "  ↳ queued: also mention it in --help"
-    );
+    assert_eq!(row_at(&buffer, top - 2), "  ↳ also mention it in --help");
     assert_eq!(rows[1], boxed("❯  Ask Lulu anything", 100));
     assert_eq!(cursor, Some(position(4, top + 1)));
     assert!(row_at(&buffer, top + 3).ends_with("esc stop"));
+    // The glyph and the text are `hint`.
+    let hint = crate::theme::theme().hint;
+    assert_eq!(buffer[(2, top - 2)].fg, hint);
+    assert_eq!(buffer[(4, top - 2)].fg, hint);
+
+    for n in 2..=7 {
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: format!("message {n}"),
+                images: Vec::new(),
+            });
+    }
+    let (buffer, _) = live_area(&mut app, 100);
+    let (top, _) = input_box(&buffer);
+    assert_eq!(row_at(&buffer, top - 2), "  … 2 more");
+    assert_eq!(row_at(&buffer, top - 3), "  ↳ message 5");
 }
 
 mod sheet_tests;
@@ -1386,3 +1400,25 @@ mod screens_tests;
 mod focus_tests;
 
 mod welcome_tests;
+
+/// The live line says `Working` only (§7): after the answer has rendered
+/// and before the agent is idle, it still says so, never `Finalizing`.
+#[tokio::test]
+async fn the_live_line_only_ever_says_working() {
+    let mut app = status_app();
+    app.start_stream();
+    // The answer has rendered; the agent is not idle yet.
+    crate::events::agent_events::handle_agent_event(
+        &mut app,
+        agent::AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+    )
+    .await;
+    assert!(app.turn.is_streaming);
+    let (buffer, _) = live_area(&mut app, 100);
+    let drawn = rows(&buffer).join("\n");
+    assert!(drawn.contains(" Working"), "{drawn}");
+    assert!(!drawn.contains("Finalizing"), "{drawn}");
+}

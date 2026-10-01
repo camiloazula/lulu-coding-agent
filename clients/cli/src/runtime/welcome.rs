@@ -41,7 +41,7 @@ use crate::theme::theme;
 use crate::tui::WidthTier;
 
 /// The content column, and the columns left free at the right edge (§7).
-const GUTTER: usize = 2;
+const GUTTER: usize = crate::format::GUTTER.len();
 /// Between the logo and the details.
 const GAP: usize = 4;
 /// The label column of the Model / Mode / Effort / Guide rows.
@@ -149,26 +149,31 @@ fn mark() -> Vec<Vec<Span<'static>>> {
     let t = theme();
     let line = Style::default().fg(t.line);
     let side = || Span::styled("│", line);
+    // Inside the borders: the prompt two cells in, the two-cell cursor five
+    // cells in on the row below.
+    let inner = MARK_WIDTH - 2;
+    let (prompt_at, cursor_at, cursor) = (2, 5, 2);
+    let rule = "─".repeat(inner);
     vec![
-        vec![Span::styled("╭────────╮", line)],
+        vec![Span::styled(format!("╭{rule}╮"), line)],
         vec![
             side(),
-            Span::raw("  "),
+            Span::raw(" ".repeat(prompt_at)),
             Span::styled(
                 Glyph::Prompt.as_str(),
                 Style::default().fg(t.text).add_modifier(Modifier::BOLD),
             ),
-            Span::raw("     "),
+            Span::raw(" ".repeat(inner - prompt_at - 1)),
             side(),
         ],
         vec![
             side(),
-            Span::raw("     "),
-            filled(2),
-            Span::raw(" "),
+            Span::raw(" ".repeat(cursor_at)),
+            filled(cursor),
+            Span::raw(" ".repeat(inner - cursor_at - cursor)),
             side(),
         ],
-        vec![Span::styled("╰────────╯", line)],
+        vec![Span::styled(format!("╰{rule}╯"), line)],
     ]
 }
 
@@ -339,7 +344,7 @@ impl Welcome {
     }
 
     fn model(&self) -> Vec<Span<'static>> {
-        setting("Model", self.model.clone(), "")
+        setting("Model", self.model.clone())
     }
 
     /// `Mode    ● default  Confirm every …`: the mode as the status line
@@ -354,12 +359,12 @@ impl Welcome {
     }
 
     fn effort(&self) -> Vec<Span<'static>> {
-        setting("Effort", Some(self.effort.clone()), "")
+        setting("Effort", Some(self.effort.clone()))
     }
 
     fn guide(&self) -> Vec<Span<'static>> {
         let guide = (!self.guide.is_empty()).then(|| self.guide.join(" → "));
-        setting("Guide", guide, "")
+        setting("Guide", guide)
     }
 }
 
@@ -394,17 +399,14 @@ fn beside(
 }
 
 /// A settings row: its label in `hint`, its value in `text` (`not set` in
-/// `hint` when unknown), then `after` in `hint`.
-fn setting(label: &str, value: Option<String>, after: &str) -> Vec<Span<'static>> {
+/// `hint` when unknown).
+fn setting(label: &str, value: Option<String>) -> Vec<Span<'static>> {
     let t = theme();
     let hint = Style::default().fg(t.hint);
     let mut spans = vec![Span::styled(crate::panels::pad(label, LABEL_WIDTH), hint)];
     match value {
         Some(value) => spans.push(Span::styled(value, Style::default().fg(t.text))),
         None => spans.push(Span::styled(Unset::NotSet.render(), hint)),
-    }
-    if !after.is_empty() {
-        spans.push(Span::styled(format!("  {after}"), hint));
     }
     spans
 }

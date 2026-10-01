@@ -29,6 +29,7 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
         (Glyph::Folded, "▸", "folded", Hint),
         (Glyph::Unfolded, "▾", "unfolded", Hint),
         (Glyph::Output, "└", "a step's output", Hint),
+        (Glyph::Queued, "↳", "a queued message", Hint),
         (Glyph::Meter, "▰", "a context meter cell", Accent),
         (
             Glyph::ModeDefault,
@@ -133,7 +134,7 @@ fn each_mode_has_its_glyph_and_token() {
 }
 
 /// The overloaded symbols the redesign retired (spec §5): never drawn again.
-const RETIRED: [char; 6] = ['◉', '◐', '☑', '⎿', '┃', '⚠'];
+const RETIRED: [char; 7] = ['◉', '◐', '☑', '⎿', '┃', '⚠', '⌕'];
 
 #[test]
 fn no_retired_symbol_is_in_the_vocabulary() {
@@ -254,4 +255,17 @@ fn the_scan_sees_a_literal_but_not_a_comment_or_a_test() {
             (5, Some("\"→ ".to_string())),
         ]
     );
+}
+
+/// `↳` is the vocabulary's (§5): written as a literal anywhere else, the
+/// scan names it. Seven retired symbols, as §5 lists them.
+#[test]
+fn the_queued_glyph_is_a_status_literal_and_seven_symbols_are_retired() {
+    assert_eq!(
+        status_literal("let row = format!(\"↳ {text}\");").as_deref(),
+        Some("↳")
+    );
+    assert_eq!(status_literal("let row = Glyph::Queued.span();"), None);
+    assert_eq!(RETIRED.len(), 7);
+    assert!(RETIRED.contains(&'⌕'));
 }

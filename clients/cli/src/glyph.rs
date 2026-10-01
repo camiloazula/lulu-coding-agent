@@ -49,6 +49,8 @@ pub(crate) enum Glyph {
     Unfolded,
     /// `└` A step's output.
     Output,
+    /// `↳` A queued message, waiting for the turn to end.
+    Queued,
     /// `▰` A context meter cell, filled or empty.
     Meter,
     /// `●` The permission mode `default`, always followed by its word.
@@ -65,7 +67,7 @@ pub(crate) const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴"
 
 impl Glyph {
     #[cfg(test)]
-    pub(crate) const ALL: [Glyph; 20] = [
+    pub(crate) const ALL: [Glyph; 21] = [
         Glyph::Prompt,
         Glyph::YourMessage,
         Glyph::Reasoning,
@@ -82,6 +84,7 @@ impl Glyph {
         Glyph::Folded,
         Glyph::Unfolded,
         Glyph::Output,
+        Glyph::Queued,
         Glyph::Meter,
         Glyph::ModeDefault,
         Glyph::ModeAuto,
@@ -107,6 +110,7 @@ impl Glyph {
             Glyph::Folded => "▸",
             Glyph::Unfolded => "▾",
             Glyph::Output => "└",
+            Glyph::Queued => "↳",
             Glyph::Meter => "▰",
             Glyph::ModeDefault => "●",
             Glyph::ModeAuto => "◆",
@@ -114,30 +118,10 @@ impl Glyph {
         }
     }
 
-    /// The symbol and one space: the prefix a row starts with.
-    pub(crate) const fn marker(self) -> &'static str {
-        match self {
-            Glyph::Prompt => "❯ ",
-            Glyph::YourMessage => "▌ ",
-            Glyph::Reasoning => "◇ ",
-            Glyph::Done => "✓ ",
-            Glyph::Running => "⠋ ",
-            Glyph::Failed => "✗ ",
-            Glyph::Halted => "⊘ ",
-            Glyph::Incomplete => "▲ ",
-            Glyph::Retried => "↻ ",
-            Glyph::Notice => "→ ",
-            Glyph::Focus => "› ",
-            Glyph::Chosen => "● ",
-            Glyph::Unchosen => "○ ",
-            Glyph::Folded => "▸ ",
-            Glyph::Unfolded => "▾ ",
-            Glyph::Output => "└ ",
-            Glyph::Meter => "▰ ",
-            Glyph::ModeDefault => "● ",
-            Glyph::ModeAuto => "◆ ",
-            Glyph::ModeBypass => "▲ ",
-        }
+    /// The symbol and one space: the prefix a row starts with. Built from
+    /// [`Self::as_str`], the one definition of each symbol.
+    pub(crate) fn marker(self) -> String {
+        format!("{} ", self.as_str())
     }
 
     /// The colour the glyph is drawn in (spec §5). `⊘` is `hint` when you
@@ -161,7 +145,8 @@ impl Glyph {
             | Glyph::Unchosen
             | Glyph::Folded
             | Glyph::Unfolded
-            | Glyph::Output => Token::Hint,
+            | Glyph::Output
+            | Glyph::Queued => Token::Hint,
             Glyph::ModeDefault => Token::ModeDefault,
             Glyph::ModeAuto => Token::ModeAuto,
             Glyph::ModeBypass => Token::ModeBypass,

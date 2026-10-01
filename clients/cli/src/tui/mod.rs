@@ -10,6 +10,8 @@ use ratatui::{
 };
 
 use crate::app::App;
+use crate::format::GUTTER;
+use crate::glyph::Glyph;
 use crate::keymap::{Action, Binding};
 use crate::theme::theme;
 
@@ -35,7 +37,7 @@ use status::render_status_bar;
 const INPUT_MAX_ROWS: u16 = 8;
 
 /// Max queued-message rows shown above the input. Overflow collapses
-/// into a single "+N more" row so a runaway queue can't push the
+/// into a single `… N more` row so a runaway queue can't push the
 /// conversation off-screen.
 const QUEUE_MAX_VISIBLE: usize = 5;
 
@@ -234,7 +236,7 @@ impl ChromeLayout {
 
 /// How many rows the queued-message stack should take. Returns 0 when
 /// the queue is empty. Capped at `QUEUE_MAX_VISIBLE + 1` (the extra
-/// row is the "+N more" overflow line).
+/// row is the `… N more` overflow line).
 fn queue_height(app: &App) -> u16 {
     let n = app.turn.pending_user_msgs.len();
     if n == 0 {
@@ -469,23 +471,15 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     if let Some(a) = working_area {
         let elapsed = working_elapsed(app.turn.stream_start);
         let bar_row = a;
-        // Keep the short persistence/auto-maintenance tail explicit after the
-        // answer has rendered; queued work still waits for the agent's true
-        // idle boundary.
-        let label = if app.turn.turn_output_done {
-            "Finalizing"
-        } else {
-            "Working"
-        };
         let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
-        let spinner = crate::glyph::Glyph::spinner(phase);
+        let spinner = Glyph::spinner(phase);
         // `esc stop` only while `esc` would stop the turn: with a list, a
         // sheet or a question open, `esc` deals with that first (§6.2).
         let stop = crate::events::keys::keymap(app).binding(Action::Stop);
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
-                label,
+                "Working",
                 &elapsed,
                 app.turn.stream_out_tokens,
                 stop,
@@ -505,10 +499,10 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         aside::render(app, frame, a);
     }
 
-    // ── queued user messages (dim stack above the input) ─────────────────────
+    // ── queued user messages (a hint stack above the input) ──────────────────
     // Each row mirrors a parked `pending_user_msgs` entry. They drain
-    // FIFO when the agent goes idle. Rows are dim + prefixed with
-    // "↳ queued: " to read as preview, not history.
+    // FIFO when the agent goes idle. Rows are `↳ <text>` in hint, then
+    // `… N more` (§5, §7).
     if let Some(a) = queue_area {
         render_queue_stack(app, frame, a);
     }
@@ -556,7 +550,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
 
     // ── the input's hint row (§9.2), in the content column ──────────────────
     if let Some(a) = area_of(Section::Hints) {
-        let row = Rect::new(a.x + 2, a.y, a.width.saturating_sub(4), a.height);
+        let row = content_column(a);
         let hints = crate::events::keys::keymap(app).hint_line(row.width as usize);
         frame.render_widget(Paragraph::new(hints), row);
     }
@@ -613,7 +607,7 @@ fn working_line(
     let candidate = |facts: Vec<String>| {
         let mut spans = vec![
             // Align with the input cursor at column 2 (after "❯ ").
-            Span::raw("  "),
+            Span::raw(GUTTER),
             Span::styled(activity.clone(), accent),
         ];
         if facts.is_empty() && stop.is_none() {
@@ -643,7 +637,7 @@ fn working_line(
 
     // At extremely small widths the progress label yields to the actionable
     // escape hatch. Keep as much of the hint as the terminal can show.
-    let mut spans = vec![Span::raw("  ")];
+    let mut spans = vec![Span::raw(GUTTER)];
     match stop {
         Some(stop) => spans.extend(crate::keymap::hint_spans(stop)),
         None => spans.push(Span::styled(activity, accent)),
@@ -651,15 +645,26 @@ fn working_line(
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
 }
 
-/// Render the dim queued-message stack. One row per parked entry,
+/// `area` less the gutter on each side: the content column (§7).
+fn content_column(area: Rect) -> Rect {
+    let gutter = GUTTER.len() as u16;
+    Rect::new(
+        area.x + gutter,
+        area.y,
+        area.width.saturating_sub(2 * gutter),
+        area.height,
+    )
+}
+
+/// Render the queued-message stack in hint: `↳ <text>` per parked entry,
 /// truncated to the area's width with a trailing ellipsis. When the
 /// queue exceeds `QUEUE_MAX_VISIBLE`, the final row collapses the
-/// overflow as "+N more".
+/// overflow as `… N more` (§7).
 fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, area: Rect) {
     let style = Style::default().fg(theme().hint);
     let total = app.turn.pending_user_msgs.len();
     let visible = total.min(QUEUE_MAX_VISIBLE);
-    let usable_w = area.width.saturating_sub(2) as usize; // 2-space gutter
+    let usable_w = (area.width as usize).saturating_sub(GUTTER.len());
 
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
     for i in 0..visible {
@@ -668,19 +673,20 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
         // their leading line as the preview so each parked message
         // stays one row tall.
         let first = msg.text.lines().next().unwrap_or("");
-        let prefix = "↳ queued: ";
-        let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(prefix));
+        let prefix = Glyph::Queued.marker();
+        let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(&prefix));
         let body = crate::ui_text::truncate_to_width(first, body_budget);
         lines.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(format!("{prefix}{body}"), style),
+            Span::raw(GUTTER),
+            Glyph::Queued.span(),
+            Span::styled(body, style),
         ]));
     }
     if total > visible {
         let overflow = total - visible;
         lines.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(format!("+ {overflow} more"), style),
+            Span::raw(GUTTER),
+            Span::styled(format!("… {overflow} more"), style),
         ]));
     }
     frame.render_widget(Paragraph::new(lines), area);

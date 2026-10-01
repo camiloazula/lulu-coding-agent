@@ -79,7 +79,6 @@ tokens! {
     ok => Ok,
     warn => Warn,
     err => Err,
-    info => Info,
     mode_default => ModeDefault,
     mode_auto => ModeAuto,
     mode_bypass => ModeBypass,

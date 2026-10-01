@@ -6,7 +6,7 @@
 //! carries it, mid-turn included), and shows what the agent confirms
 //! (`SessionSettingChanged`); a session that chose nothing runs at the
 //! configured default. A change never writes the config: saving a new default
-//! is the explicit `--save` (or `s` in the picker).
+//! is the explicit `--save` (or `ctrl+s` in the sheet).
 
 use agent::Provider;
 use agent::{AgentOp, EFFORT_SETTING};

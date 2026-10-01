@@ -166,7 +166,6 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                     elapsed_ms: elapsed,
                 });
             }
-            app.turn.turn_output_done = true;
         }
 
         AgentEvent::TurnIdle => {
@@ -452,7 +451,6 @@ mod tests {
         .await;
 
         assert!(app.turn.is_streaming);
-        assert!(app.turn.turn_output_done);
         assert!(matches!(
             app.conversation.pending_blocks.first(),
             Some(TurnBlock::Text { text }) if text == "answer"
@@ -460,7 +458,6 @@ mod tests {
 
         handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
         assert!(!app.turn.is_streaming);
-        assert!(!app.turn.turn_output_done);
     }
 
     /// An automatic compaction reads as the manual `/compact`'s notice

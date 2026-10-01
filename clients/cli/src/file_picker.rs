@@ -1,5 +1,5 @@
-//! `@path` file picker. We walk the filesystem directly and cache the
-//! results for the lifetime of the App.
+//! `@path` file picker. The walk goes through `workspace_fs::walk_nofollow`
+//! and its results are cached for the lifetime of the App.
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -26,8 +26,7 @@ const MAX_FILES: usize = 5000;
 
 #[derive(Debug, Clone)]
 pub(crate) struct FileEntry {
-    /// Path relative to the scan root, using `/` separators (matches the
-    /// original's `relPath`).
+    /// Path relative to the scan root, using `/` separators.
     pub rel_path: String,
     pub name: String,
     pub is_dir: bool,
@@ -55,8 +54,8 @@ fn dir_then(
 /// entries have been collected so a giant monorepo can't stall the CLI.
 pub(crate) fn scan_files(root: &Path) -> Vec<FileEntry> {
     let options = agent::capabilities_core::workspace_fs::WalkOptions {
-        // The legacy recursive walker included entries seven components below
-        // the root because it stopped recursing only after depth six.
+        // Entries down to seven components below the root: the picker lists
+        // six levels of folders and the files in the sixth.
         max_depth: Some(MAX_DEPTH + 1),
         // The core walker also yields the root entry itself.
         max_entries: Some(MAX_FILES + 1),

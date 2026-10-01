@@ -4,6 +4,11 @@
 
 use std::path::Path;
 
+/// The content column's margin (§7): content starts this far in, and
+/// right-aligned meta ends this far before the edge. Its width is
+/// `GUTTER.len()`.
+pub(crate) const GUTTER: &str = "  ";
+
 /// Between facts on one row: `5.4s · 1.8k in · 312 out`.
 pub(crate) const FACT_SEPARATOR: &str = " · ";
 
