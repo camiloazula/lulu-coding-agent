@@ -532,11 +532,14 @@ where
         if self.cursor_style.is_empty() {
             return Ok(());
         }
-        self.cursor_style.clear();
         self.cursor_synced = false;
         self.backend
             .write_all(cursor::restore_sequence().as_bytes())?;
-        <B as Write>::flush(&mut self.backend)
+        <B as Write>::flush(&mut self.backend)?;
+        // Given back: a later `Drop` sends nothing. A failed write leaves it
+        // owed, so `Drop` tries again.
+        self.cursor_style.clear();
+        Ok(())
     }
 
     pub(crate) fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {

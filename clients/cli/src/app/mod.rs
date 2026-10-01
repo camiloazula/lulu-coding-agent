@@ -103,7 +103,6 @@ pub(crate) struct StartedTool {
 /// State that exists only while coordinating a model turn.
 pub(crate) struct TurnState {
     pub(crate) is_streaming: bool,
-    pub(crate) turn_output_done: bool,
     pub(crate) ctrl_c_armed_at: Option<Instant>,
     pub(crate) pending_user_msgs: VecDeque<PendingMsg>,
     pub(crate) stream_start: Option<Instant>,
@@ -358,7 +357,6 @@ impl App {
             },
             turn: TurnState {
                 is_streaming: false,
-                turn_output_done: false,
                 ctrl_c_armed_at: None,
                 pending_user_msgs: VecDeque::new(),
                 stream_start: None,

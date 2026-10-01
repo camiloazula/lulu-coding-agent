@@ -471,7 +471,6 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     if let Some(a) = working_area {
         let elapsed = working_elapsed(app.turn.stream_start);
         let bar_row = a;
-        let label = "Working";
         let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
         let spinner = Glyph::spinner(phase);
         // `esc stop` only while `esc` would stop the turn: with a list, a
@@ -480,7 +479,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
-                label,
+                "Working",
                 &elapsed,
                 app.turn.stream_out_tokens,
                 stop,

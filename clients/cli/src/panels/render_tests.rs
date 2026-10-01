@@ -1403,15 +1403,22 @@ mod welcome_tests;
 
 /// The live line says `Working` only (§7): after the answer has rendered
 /// and before the agent is idle, it still says so, never `Finalizing`.
-#[test]
-fn the_live_line_only_ever_says_working() {
-    for output_done in [false, true] {
-        let mut app = status_app();
-        app.start_stream();
-        app.turn.turn_output_done = output_done;
-        let (buffer, _) = live_area(&mut app, 100);
-        let drawn = rows(&buffer).join("\n");
-        assert!(drawn.contains(" Working"), "{drawn}");
-        assert!(!drawn.contains("Finalizing"), "{drawn}");
-    }
+#[tokio::test]
+async fn the_live_line_only_ever_says_working() {
+    let mut app = status_app();
+    app.start_stream();
+    // The answer has rendered; the agent is not idle yet.
+    crate::events::agent_events::handle_agent_event(
+        &mut app,
+        agent::AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+    )
+    .await;
+    assert!(app.turn.is_streaming);
+    let (buffer, _) = live_area(&mut app, 100);
+    let drawn = rows(&buffer).join("\n");
+    assert!(drawn.contains(" Working"), "{drawn}");
+    assert!(!drawn.contains("Finalizing"), "{drawn}");
 }

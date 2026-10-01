@@ -399,7 +399,7 @@ fn beside(
 }
 
 /// A settings row: its label in `hint`, its value in `text` (`not set` in
-/// `hint` when unknown), then `after` in `hint`.
+/// `hint` when unknown).
 fn setting(label: &str, value: Option<String>) -> Vec<Span<'static>> {
     let t = theme();
     let hint = Style::default().fg(t.hint);

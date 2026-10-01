@@ -141,8 +141,15 @@ fn no_style_dims_blinks_or_reverses() {
 fn no_colour_is_constructed_outside_the_theme_module() {
     let root = repository();
     let cli = root.join("clients/cli/src");
+    // The theme, the screenshot rasteriser, and tests (as `production_lines`
+    // leaves out inline test modules).
     let allowed = |path: &Path| {
-        path.starts_with(cli.join("theme")) || path == cli.join("tui/screenshots/raster.rs")
+        path.starts_with(cli.join("theme"))
+            || path == cli.join("tui/screenshots/raster.rs")
+            || path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
     };
     let mut files = Vec::new();
     for folder in ["clients", "sdk", "capabilities", "examples"] {

@@ -178,7 +178,7 @@ pub(crate) fn rejected_draft_row(
 ) -> Line<'static> {
     let arrow = Glyph::fold(expanded).as_str();
     // Gutter, glyph, and the arrow with its gap come off the label's budget.
-    let budget = width.saturating_sub(2 + 2 + 3 + RIGHT_MARGIN as usize);
+    let budget = width.saturating_sub(HORIZ_MARGIN as usize + 2 + 3);
     let label = truncate_with_ellipsis(
         &format!(
             "Draft rejected by {capability}: {}",
