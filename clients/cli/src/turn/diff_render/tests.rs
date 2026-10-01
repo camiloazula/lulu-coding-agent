@@ -19,7 +19,7 @@ fn lines_to_strings(lines: &[Line<'static>]) -> Vec<String> {
 /// call named the path its result reports, and is labelled as the agent
 /// labels it.
 fn step(name: &str, result_json: &str, width: usize) -> Vec<Line<'static>> {
-    let result: serde_json::Value = serde_json::from_str(result_json).unwrap_or_default();
+    let result: Value = serde_json::from_str(result_json).unwrap_or_default();
     let args = serde_json::json!({ "path": result.pointer("/data/path") });
     block_to_lines(
         &TurnBlock::ToolCall {
