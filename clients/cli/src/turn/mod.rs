@@ -62,9 +62,9 @@ pub(crate) enum TurnBlock {
         /// when the block settles. `None` while still streaming.
         elapsed_ms: Option<u64>,
     },
-    /// Streaming model reply text. Same semantics as Thinking: `text` is
-    /// only the partial trailing line during streaming; complete lines
-    /// flow into scrollback as they arrive.
+    /// Streaming model reply text. While it streams, `text` is what has not
+    /// been printed yet: each markdown block flows into scrollback once it
+    /// closes (a blank line outside any open fence).
     Text { text: String },
     /// An answer a capability's `before_finish` sent back for another pass.
     /// Its streamed `Text` blocks collapse into this one when the rejection
@@ -91,8 +91,8 @@ pub(crate) enum TurnBlock {
         result: Option<String>,
         /// Wall-clock the tool took, in milliseconds. Stamped when the
         /// call settles (`ToolEnd`); `None` while still running or when
-        /// no start instant was captured. Rendered right-aligned + dim on
-        /// the header row, mirroring how `Thinking`/`Stats` carry timing.
+        /// no start instant was captured. Rendered right-aligned in `hint`
+        /// on the header row, mirroring how `Thinking`/`Stats` carry timing.
         elapsed_ms: Option<u64>,
     },
     /// Three or more settled reads (or searches) in a row, folded into one
@@ -113,16 +113,25 @@ pub(crate) enum TurnBlock {
     /// is never read as one: the notice's words as title, cause and keys.
     Incomplete { ending: agent::TurnIncomplete },
     /// The turn failed (`AgentEvent::Error` from the run or the session
-    /// layer): a `✗` problem state with the error as its cause.
-    Failed {
-        source: agent::AgentErrorSource,
-        message: String,
-    },
+    /// layer): a `✗` problem state with the error as its cause. A cancel is
+    /// never one (it is `Cancelled`), so the type has no room for it.
+    Failed { failure: Failure, message: String },
+    /// The agent is gone (its event channel closed): nothing more can run.
+    /// `✗ The agent stopped unexpectedly`, its cause and `/exit` (§9.10).
+    AgentGone,
     /// In-band system note (slash-command output, status, compactions).
     System { text: String },
     /// A command or the TUI failed (not a turn). Kept distinct from ordinary
     /// system prose so only actual errors receive the error glyph and colour.
     Error { text: String },
+}
+
+/// Where a failed turn failed: the run (worth running again) or the session
+/// layer around it (it would fail the same way).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    Run,
+    Session,
 }
 
 impl TurnBlock {
@@ -145,7 +154,8 @@ impl TurnBlock {
             TurnBlock::Stats { .. } => BlockKind::Stats,
             TurnBlock::Cancelled { .. }
             | TurnBlock::Incomplete { .. }
-            | TurnBlock::Failed { .. } => BlockKind::Problem,
+            | TurnBlock::Failed { .. }
+            | TurnBlock::AgentGone => BlockKind::Problem,
             TurnBlock::System { .. } | TurnBlock::Error { .. } => BlockKind::System,
         }
     }

@@ -24,7 +24,9 @@ mod problem;
 mod tool;
 
 use crate::turn::{ToolStatus, TurnBlock};
-use problem::{render_cancelled, render_error, render_failed, render_incomplete};
+use problem::{
+    render_agent_gone, render_cancelled, render_error, render_failed, render_incomplete,
+};
 pub(crate) use tool::{approval_summary, diff_counts};
 use tool::{render_folded_steps, render_tool_call_block};
 
@@ -84,7 +86,8 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
         } => render_stats_block(*in_tok, *out_tok, *elapsed_ms),
         TurnBlock::Cancelled { elapsed_ms } => render_cancelled(*elapsed_ms),
         TurnBlock::Incomplete { ending } => render_incomplete(ending, width),
-        TurnBlock::Failed { source, message } => render_failed(*source, message, width),
+        TurnBlock::Failed { failure, message } => render_failed(*failure, message, width),
+        TurnBlock::AgentGone => render_agent_gone(width),
         TurnBlock::System { text } => render_system_block(text, width),
         TurnBlock::Error { text } => render_error(text, width),
     })

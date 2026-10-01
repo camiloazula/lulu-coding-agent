@@ -39,8 +39,8 @@ impl App {
 
     /// Append `data` to the active block when it's already Text, or finalize
     /// whatever else was active and start a new Text block. The accumulated
-    /// `text` is just the *partial trailing line* — `drain_streaming_lines`
-    /// peels off complete lines and pushes them to scrollback as they form.
+    /// `text` is what has not reached scrollback yet: `collect_streaming_lines`
+    /// peels off each markdown block as it closes and prints it.
     pub(crate) fn append_text(&mut self, data: &str) {
         let starting_new = !matches!(self.conversation.active_block, Some(TurnBlock::Text { .. }));
         if starting_new {

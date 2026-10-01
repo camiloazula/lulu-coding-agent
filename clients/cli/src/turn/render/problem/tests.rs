@@ -18,7 +18,7 @@ fn a_cause_is_a_sentence() {
 fn a_long_cause_wraps_under_the_title() {
     let message = "model: request: error sending request for url \
                    (http://localhost:8000/v1/chat/completions): connection refused";
-    let lines = render_failed(AgentErrorSource::Run, message, 50);
+    let lines = render_failed(Failure::Run, message, 50);
     let rows: Vec<String> = lines
         .iter()
         .map(|line| {
@@ -56,4 +56,23 @@ fn a_command_error_puts_its_detail_under_the_title() {
         rows,
         ["  ✗ Could not save the config", "    Permission denied."]
     );
+}
+
+/// The agent gone (§9.10): `✗` and its title in `err`, bold; what to do in
+/// `muted`; `/exit` as the key, in the hint style.
+#[test]
+fn the_agent_gone_is_a_problem_with_the_exit_key() {
+    let lines = render_agent_gone(80);
+    let title = &lines[0].spans;
+    assert_eq!(title[2].content, "The agent stopped unexpectedly");
+    for span in &title[1..] {
+        assert_eq!(span.style.fg, Some(theme().err));
+        assert!(span.style.add_modifier.contains(Modifier::BOLD));
+    }
+    assert_eq!(lines[1].spans[1].content, "Exit and restart lulu.");
+    assert_eq!(lines[1].spans[1].style.fg, Some(theme().muted));
+    let key = &lines[2].spans[1];
+    assert_eq!(key.content, "/exit");
+    assert_eq!(key.style.fg, Some(theme().text));
+    assert_eq!(lines.len(), 3);
 }

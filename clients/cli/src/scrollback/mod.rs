@@ -379,8 +379,8 @@ pub(crate) fn push_with_dedup(
 /// Peel the latest completed *block* off the active Text/Thinking buffer
 /// and render it. For Text this means a `CommonMark` block (paragraph, list,
 /// table, fenced code, blockquote, ...) bounded by a blank line outside
-/// any open fence. For Thinking we stream line-by-line as before — no
-/// markdown structure to wait for.
+/// any open fence. Thinking prints nothing while it streams: it lands as one
+/// `◇ Thought for 3s` row when its block settles.
 pub(crate) fn collect_streaming_lines(app: &mut App, width: u16) -> Option<Vec<Line<'static>>> {
     match &app.conversation.active_block {
         Some(TurnBlock::Text { .. }) => collect_text_blocks(app, width),

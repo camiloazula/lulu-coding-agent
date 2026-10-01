@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use agent::{AgentErrorSource, IncompleteReason, TurnIncomplete};
+use agent::{IncompleteReason, TurnIncomplete};
 use ratatui::style::Modifier;
 use ratatui::text::Line;
 
@@ -127,7 +127,7 @@ fn the_transcript_matches_the_working_mockup() {
         result: None,
         elapsed_ms: None,
     });
-    app.turn.tool_started_at = Instant::now().checked_sub(Duration::from_millis(4_200));
+    app.start_active_tool_at(Instant::now().checked_sub(Duration::from_millis(4_200)));
     app.turn.stream_start = Instant::now().checked_sub(Duration::from_secs(14));
     app.turn.stream_out_tokens = 3_100;
     set_input(&mut app, "also mention it in --help");
@@ -300,7 +300,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
             },
         },
         TurnBlock::Failed {
-            source: AgentErrorSource::Run,
+            failure: crate::turn::Failure::Run,
             message: "model: request: localhost:8000 refused the connection".to_string(),
         },
         TurnBlock::Cancelled { elapsed_ms: 12_000 },
@@ -311,7 +311,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
             text: "Compacted 42 messages → 6".to_string(),
         },
         TurnBlock::System {
-            text: "Saved as default: effort high".to_string(),
+            text: crate::slash::permissions::saved_effort_notice("high", agent::Provider::OpenAi),
         },
     ]
 }

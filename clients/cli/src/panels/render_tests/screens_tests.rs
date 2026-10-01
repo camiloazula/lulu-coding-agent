@@ -670,7 +670,7 @@ fn terminal(app: &mut App, history: Vec<Line<'static>>, size: Size) -> (Buffer, 
         app.turn.stream_start = now.checked_sub(Duration::from_millis(14_400));
     }
     if app.conversation.active_block.is_some() {
-        app.turn.tool_started_at = now.checked_sub(Duration::from_millis(4_400));
+        app.start_active_tool_at(now.checked_sub(Duration::from_millis(4_400)));
     }
     let mut live = Buffer::empty(Rect::new(0, 0, size.width, rows));
     let cursor = {

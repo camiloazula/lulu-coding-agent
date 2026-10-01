@@ -233,8 +233,8 @@ impl Session {
         if self.app.turn.is_streaming {
             self.app.turn.stream_start = now.checked_sub(Duration::from_secs(elapsed_s));
         }
-        if self.app.turn.tool_started_at.is_some() {
-            self.app.turn.tool_started_at = Some(now);
+        for tool in self.app.turn.started_tools.values_mut() {
+            tool.at = now;
         }
         let conversation = &mut self.app.conversation;
         for block in conversation

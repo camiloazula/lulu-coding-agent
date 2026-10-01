@@ -149,8 +149,9 @@ pub(crate) async fn handle_submit(
     app.conversation
         .pending_blocks
         .push(TurnBlock::UserBar { text: text.clone() });
+    // Reserved before the turn starts: the agent answers only when idle.
+    let session_id = app.session_for_turn(op_tx).await;
     app.start_stream();
-    let session_id = app.session_for_turn().await;
     if op_tx
         .send(AgentOp::Chat {
             session_id,
@@ -262,6 +263,42 @@ mod tests {
             shell_output("AGENTS.md\nCargo.toml\n", "warning\n"),
             Some("AGENTS.md\nCargo.toml\nwarning".to_string())
         );
+    }
+
+    /// The first turn reserves its session through the agent and waits for
+    /// the id before it sends the turn, which then names it, as ACP does at
+    /// `session/new`. Later turns name the same id.
+    #[tokio::test]
+    async fn the_first_turn_reserves_its_session_before_it_chats() {
+        let mut app = test_app();
+        assert!(app.session_id.is_none());
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let agent = tokio::spawn(async move {
+            let Some(AgentOp::ReserveSessionId { reply, .. }) = op_rx.recv().await else {
+                panic!("the reservation comes first");
+            };
+            reply.send(Ok("s-1".to_string())).unwrap();
+            op_rx.recv().await
+        });
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "hello".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert!(matches!(
+            agent.await.unwrap(),
+            Some(AgentOp::Chat { session_id, text, .. }) if session_id == "s-1" && text == "hello"
+        ));
+        assert_eq!(app.session_id.as_deref(), Some("s-1"));
+        assert!(app.turn.is_streaming, "the turn started once it had its id");
     }
 
     #[tokio::test]

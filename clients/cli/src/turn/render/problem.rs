@@ -8,7 +8,7 @@
 //!     enter resume  ·  /retry start over  ·  /model try another model
 //! ```
 
-use agent::{AgentErrorSource, TurnIncomplete};
+use agent::TurnIncomplete;
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -18,6 +18,7 @@ use super::RIGHT_MARGIN;
 use crate::format;
 use crate::glyph::Glyph;
 use crate::keymap::{hint_pair, hint_spans, Redo};
+use crate::turn::Failure;
 use crate::theme::theme;
 
 /// Cause and keys rows sit under the title's words: gutter plus glyph.
@@ -50,17 +51,13 @@ pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Li
 /// `✗ The turn failed` (err, bold), the error as its cause, and the keys:
 /// `enter try again` (runs the question again; a failed run only, as the
 /// input's `redo`) and `/model`.
-pub(super) fn render_failed(
-    source: AgentErrorSource,
-    message: &str,
-    width: usize,
-) -> Vec<Line<'static>> {
-    let title = match source {
-        AgentErrorSource::Run => "The turn failed",
-        AgentErrorSource::Agent | AgentErrorSource::Cancel => "Lulu could not run the turn",
+pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Vec<Line<'static>> {
+    let title = match failure {
+        Failure::Run => "The turn failed",
+        Failure::Session => "Lulu could not run the turn",
     };
     let keys = Keys {
-        redo: (source == AgentErrorSource::Run).then_some(Redo::TryAgain),
+        redo: (failure == Failure::Run).then_some(Redo::TryAgain),
         commands: &[("/model", "change provider")],
     };
     problem(
@@ -68,6 +65,23 @@ pub(super) fn render_failed(
         theme().err,
         title,
         &sentence(message),
+        &keys,
+        width,
+    )
+}
+
+/// `✗ The agent stopped unexpectedly` (err, bold), what to do, and `/exit`
+/// (§9.10): the agent is gone, so nothing in this session can run again.
+pub(super) fn render_agent_gone(width: usize) -> Vec<Line<'static>> {
+    let keys = Keys {
+        redo: None,
+        commands: &[("/exit", "quit")],
+    };
+    problem(
+        Glyph::Failed,
+        theme().err,
+        "The agent stopped unexpectedly",
+        "Exit and restart lulu.",
         &keys,
         width,
     )

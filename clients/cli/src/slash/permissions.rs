@@ -107,11 +107,17 @@ pub(crate) async fn set_thinking(
     }
     let message = if save {
         app.save_effort(op_tx, provider, level).await;
-        format!("Saved as default: effort {level} for {}", provider.as_str())
+        saved_effort_notice(level, provider)
     } else {
         format!("Effort is {level} for this session")
     };
     sys_msg(app, message);
+}
+
+/// The notice `/effort <level> --save` prints (§9.9): the level and the
+/// provider it is saved for.
+pub(crate) fn saved_effort_notice(level: &str, provider: agent::Provider) -> String {
+    format!("Saved as default: effort {level} for {}", provider.as_str())
 }
 
 /// Whether an effort change must wait for a rebuild in flight, saying so in
