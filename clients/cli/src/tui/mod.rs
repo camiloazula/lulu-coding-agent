@@ -175,9 +175,9 @@ impl ChromeLayout {
     /// up rows first, down to what it needs to be used (its filter, a row of
     /// its list, its keys); on a short screen it keeps all of them
     /// (`Sheet::least_height_on`). Then the hint row, the blank rows, the
-    /// queued messages and the live line, and the input's rows down to one
-    /// (it scrolls to its caret), so on a short terminal the list takes the
-    /// whole live area; then the list the rest.
+    /// queued messages, the aside card's answer rows and the live line, and
+    /// the input's rows down to one (it scrolls to its caret), so on a short
+    /// terminal the list takes the whole live area; then the list the rest.
     /// Last, the question card keeps its title and choices; the input keeps
     /// one row and the status line its row.
     fn shrink_order(&self) -> Vec<(Section, u16)> {

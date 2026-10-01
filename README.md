@@ -128,6 +128,7 @@ commands below open their tab. Old names (`/permissions`, `/thinking`,
 | --- | --- |
 | `/keys`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
+| `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
 | `/settings`, `/model`, `/mode`, `/effort`, `/profile` | Configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
@@ -135,10 +136,12 @@ commands below open their tab. Old names (`/permissions`, `/thinking`,
 | `/resume`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking) or leave. |
 
 A line starting with `!` runs as your own shell command, without the
-approval gate, and its output joins the conversation. `/keys` (or `?` on an
-empty input) lists every key by where it works, then the commands with their
-descriptions, argument hints and aliases, including the commands contributed by
-loaded capabilities and discovered skills.
+approval gate, and its output joins the conversation. `ctrl+k` opens the
+palette (commands, settings, skills, recent sessions) and `ctrl+o` (`expand`)
+opens the last step in full. `/keys` (or `?` on an empty input) lists every
+key by where it works, then the commands with their descriptions, argument
+hints and aliases, including the commands contributed by loaded capabilities
+and discovered skills.
 
 Colours follow the terminal. `ui.theme` is `auto` (ask the terminal for its
 background), `dark` or `light`; `ui.diff_palette: colour-blind-safe` draws
