@@ -1029,10 +1029,11 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
     assert_eq!(top + 3, rows.len() - 1, "{rows:#?}");
 }
 
-/// The dot takes the mode's colour (`ok`, `info`, `warn`), bypass colours
-/// its word `warn` too, and the meter turns `warn` at 80%: in dark and light.
+/// The status line's mode is its glyph and its word, every cell of both in
+/// the mode's own token (`● default`, `◆ auto`, `▲ bypass`), at 120, 80 and
+/// 50 columns; the meter turns `warn` at 80%: in dark and light.
 #[test]
-fn bypass_and_a_full_context_show_warn() {
+fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
     for theme in [
         Theme::default(),
         Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
@@ -1040,16 +1041,21 @@ fn bypass_and_a_full_context_show_warn() {
         with_theme(theme, || {
             let mut app = status_app();
             app.session_id = Some("s-1".to_string());
-            for (mode, dot, word) in [
-                ("default", theme.ok, theme.muted),
-                ("auto", theme.info, theme.muted),
-                ("bypass", theme.warn, theme.warn),
+            for (mode, glyph, token) in [
+                ("default", "●", theme.mode_default),
+                ("auto", "◆", theme.mode_auto),
+                ("bypass", "▲", theme.mode_bypass),
             ] {
                 app.session_setting_changed("s-1", "mode", mode);
-                let buffer = live_area_buffer(&mut app, 120);
-                assert!(last_row(&buffer).starts_with(&format!("  ● {mode}")));
-                assert_eq!(status_fg(&buffer, "●"), Some(dot), "{mode}");
-                assert_eq!(status_fg(&buffer, &mode[..1]), Some(word), "{mode}");
+                for width in [120, 80, 50] {
+                    let buffer = live_area_buffer(&mut app, width);
+                    let row = last_row(&buffer);
+                    assert!(row.starts_with(&format!("  {glyph} {mode}  ·  ")), "{row}");
+                    let y = buffer.area.height - 1;
+                    for x in 2..4 + u16::try_from(mode.len()).unwrap() {
+                        assert_eq!(buffer[(x, y)].fg, token, "{mode} at {width}, column {x}");
+                    }
+                }
             }
             let buffer = live_area_buffer(&mut app, 120);
             assert_eq!(status_fg(&buffer, "▰"), Some(theme.accent));
@@ -1059,6 +1065,29 @@ fn bypass_and_a_full_context_show_warn() {
             assert_eq!(status_fg(&buffer, "▰"), Some(theme.warn));
         });
     }
+}
+
+/// Under `NO_COLOR` nothing is painted, and the three modes still read
+/// apart by their glyphs alone, at every width.
+#[test]
+fn without_colour_each_mode_keeps_its_own_glyph() {
+    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    with_theme(theme, || {
+        let mut app = status_app();
+        app.session_id = Some("s-1".to_string());
+        for width in [120, 80, 50] {
+            let mut glyphs = Vec::new();
+            for mode in ["default", "auto", "bypass"] {
+                app.session_setting_changed("s-1", "mode", mode);
+                let buffer = live_area_buffer(&mut app, width);
+                let y = buffer.area.height - 1;
+                let icon = &buffer[(2, y)];
+                assert_eq!(icon.fg, Color::Reset, "{mode} at {width}");
+                glyphs.push(icon.symbol().to_string());
+            }
+            assert_eq!(glyphs, ["●", "◆", "▲"], "at {width}");
+        }
+    });
 }
 
 /// While a turn runs, the live line sits above the input:

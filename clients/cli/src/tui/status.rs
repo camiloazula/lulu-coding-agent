@@ -1,9 +1,8 @@
-//! The status line (design spec §9.3): the permission mode's dot and word,
+//! The status line (design spec §9.3): the permission mode's glyph and word,
 //! the model, the effort and the profile on the left, the context meter on
 //! the right. It is drawn on every frame, whatever else is open (§7).
 
 use agent::capabilities_core::budget::BudgetLadder;
-use capability_permission::Mode;
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -14,7 +13,7 @@ use ratatui::{
 use super::WidthTier;
 use crate::app::App;
 use crate::glyph::Glyph;
-use crate::theme::{theme, Token};
+use crate::theme::theme;
 
 /// Width of the context meter, in cells.
 const CTX_BAR_CELLS: usize = 10;
@@ -76,12 +75,6 @@ fn context_percentage(app: &App) -> String {
     format!("{}%", (context_usage_fraction(app) * 100.0).floor() as u32)
 }
 
-/// The current session's permission mode, as the agent last confirmed it
-/// (or the configured default before any change).
-pub(crate) fn status_permission_mode_label(app: &App) -> &'static str {
-    app.permission_mode().as_str()
-}
-
 pub(crate) fn status_thinking_level_label(app: &App) -> String {
     app.thinking_level()
 }
@@ -105,16 +98,6 @@ fn short_model_name(id: &str) -> &str {
     name.split(['-', ':'])
         .find(|part| !part.is_empty())
         .unwrap_or(name)
-}
-
-/// The colour of the mode's dot: `ok` for default, `info` for auto, `warn`
-/// for bypass (§9.3).
-const fn mode_token(mode: Mode) -> Token {
-    match mode {
-        Mode::Default => Token::Ok,
-        Mode::Auto => Token::Info,
-        Mode::Bypass => Token::Warn,
-    }
 }
 
 pub(crate) fn render_status_bar(
@@ -169,19 +152,15 @@ fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>
 
 /// `● mode  ·  model  ·  effort level  ·  profile name`, as much as the
 /// tier keeps: compact drops the profile, minimal keeps the mode and the
-/// model's short name. The model gives up cells first when `budget` is
-/// short.
+/// model's short name. The mode is the current session's, as the agent last
+/// confirmed it (or the configured default before any change): its glyph
+/// and word in its own token, in every tier. The model gives up cells first
+/// when `budget` is short.
 fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
     let muted = Style::default().fg(theme().muted);
     let hint = Style::default().fg(theme().hint);
-    let mode = app.permission_mode();
-    let dot = Style::default().fg(theme().get(mode_token(mode)));
-    let word = if mode == Mode::Bypass { dot } else { muted };
-    let mut spans = vec![
-        Span::raw(GUTTER),
-        Span::styled(Glyph::Chosen.as_str(), dot),
-        Span::styled(format!(" {}", status_permission_mode_label(app)), word),
-    ];
+    let mut spans = vec![Span::raw(GUTTER)];
+    spans.extend(Glyph::mode_spans(app.permission_mode()));
 
     let mut tail = Vec::new();
     if tier != WidthTier::Minimal {
@@ -327,23 +306,29 @@ mod tests {
         assert_eq!(spans[3].style.fg, Some(theme().muted), "never warns");
     }
 
+    /// The mode word the status line shows.
+    fn shown_mode(app: &App) -> String {
+        let (left, _) = status_content(app, 120, false);
+        left.spans[2].content.trim().to_string()
+    }
+
     /// The mode shown is the current session's, from the agent's
     /// `SessionSettingChanged`: no process static, so no lock.
     #[test]
     fn status_permission_label_reads_live_capability_state() {
         let mut app = test_app(None);
-        assert_eq!(status_permission_mode_label(&app), "default");
+        assert_eq!(shown_mode(&app), "default");
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "mode", "bypass");
-        assert_eq!(status_permission_mode_label(&app), "bypass");
+        assert_eq!(shown_mode(&app), "bypass");
         app.session_setting_changed("s-2", "mode", "auto");
         assert_eq!(
-            status_permission_mode_label(&app),
+            shown_mode(&app),
             "bypass",
             "another session's change is not shown"
         );
         app.reset_session_settings();
-        assert_eq!(status_permission_mode_label(&app), "default");
+        assert_eq!(shown_mode(&app), "default");
     }
 
     /// The effort shown is the current session's for the selected provider,
@@ -407,23 +392,26 @@ mod tests {
         }
     }
 
-    /// The dot is `ok` for default, `info` for auto and `warn` for bypass;
-    /// only bypass colours the word too.
+    /// Each mode is its own glyph and its word, both in its own token:
+    /// `● default` in `mode_default`, `◆ auto` in `mode_auto`, `▲ bypass`
+    /// in `mode_bypass`, in every width tier.
     #[test]
-    fn the_mode_dot_takes_the_modes_colour() {
+    fn the_mode_glyph_and_word_take_the_modes_token() {
         let mut app = test_app(Some("openai:gpt".parse().unwrap()));
         app.session_id = Some("s-1".to_string());
-        for (mode, dot, word) in [
-            ("default", theme().ok, theme().muted),
-            ("auto", theme().info, theme().muted),
-            ("bypass", theme().warn, theme().warn),
+        for (mode, glyph, token) in [
+            ("default", "●", theme().mode_default),
+            ("auto", "◆", theme().mode_auto),
+            ("bypass", "▲", theme().mode_bypass),
         ] {
             app.session_setting_changed("s-1", "mode", mode);
-            let (left, _) = status_content(&app, 120, false);
-            assert_eq!(left.spans[1].content, "●");
-            assert_eq!(left.spans[1].style.fg, Some(dot), "{mode}");
-            assert_eq!(left.spans[2].content, format!(" {mode}"));
-            assert_eq!(left.spans[2].style.fg, Some(word), "{mode}");
+            for width in [120, 80, 50] {
+                let (left, _) = status_content(&app, width, false);
+                assert_eq!(left.spans[1].content, glyph, "{mode} at {width}");
+                assert_eq!(left.spans[1].style.fg, Some(token), "{mode} at {width}");
+                assert_eq!(left.spans[2].content, format!(" {mode}"));
+                assert_eq!(left.spans[2].style.fg, Some(token), "{mode} at {width}");
+            }
         }
     }
 

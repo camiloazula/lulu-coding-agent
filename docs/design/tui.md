@@ -65,6 +65,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, the active tab, the meter |
 | `accent_soft` | Background of inline code and search matches |
 | `ok` / `warn` / `err` / `info` | Done, needs attention, failed, informational |
+| `mode_default` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
 | `diff_*`, `sign_*` | Row and word tints and the sign cell, derived from `ok` and `err` (§9.7) |
 | `syn_*` | Syntax colours for code and diffs |
 
@@ -99,7 +100,9 @@ border asks for attention and is not focus.
 ## 5. Glyphs
 
 One meaning each (`glyph::Glyph`); a test fails if a status glyph is
-written as a literal elsewhere.
+written as a literal elsewhere. Two symbols serve two variants, each always
+beside its words: `●` the chosen option and the default mode, `▲`
+attention (a turn stopped early; the mode with no checks).
 
 | Glyph | Colour | Meaning |
 |---|---|---|
@@ -110,14 +113,17 @@ written as a literal elsewhere.
 | `⠋` (braille spinner) | accent | Step or turn running |
 | `✗` | err | Failed, followed by a cause and the next step |
 | `⊘` | warn / hint | A question waiting on you (warn), or stopped by you (hint) |
-| `▲` | warn | Turn stopped before finishing |
+| `▲` | warn | Attention: turn stopped before finishing |
 | `↻` | hint | Draft rejected and retried |
 | `→` | muted | A notice from Lulu |
 | `›` | accent | The focused row in any list |
-| `●` / `○` | accent / hint | Choose-one lists: the chosen option / the others; the status line's mode dot |
+| `●` / `○` | accent / hint | Choose-one lists: the chosen option / the others |
 | `▸` / `▾` | hint | Folded / unfolded |
 | `└` | hint | A step's output |
 | `▰` | accent / line | Context meter cells, filled / empty |
+| `●` | mode_default | Permission mode `default`, before its word |
+| `◆` | mode_auto | Permission mode `auto`, before its word |
+| `▲` | mode_bypass | Attention: permission mode `bypass` (no checks), before its word |
 
 Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `◐`,
 `☑`. Toggles say `on`, `off`, `mixed` or `locked` in words.
@@ -262,8 +268,11 @@ the question above to continue`, all `hint`, no caret, typed text kept.
 
 `● mode  ·  model  ·  effort level  ·  profile name` on the left (the model
 without its provider), the meter `▰▰▰▰▰▰▰▰▰▰  42%` on the right: 10 cells,
-the used share in accent, the rest in `line`. The dot is `ok` for default,
-`info` for auto, `warn` for bypass (the word too). The meter and its figure
+the used share in accent, the rest in `line`. The mode is its icon and its
+word, both in the mode's own token: `● default` in `mode_default`, `◆ auto`
+in `mode_auto`, `▲ bypass` in `mode_bypass`; every width tier keeps them,
+and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
+Mode row shows the mode the same way. The meter and its figure
 turn `warn` at `BudgetLadder`'s proactive threshold (80%). An armed
 `ctrl+c` borrows the left half.
 
@@ -471,7 +480,7 @@ recent sessions (they are in `/resume` and `ctrl+k`).
 ██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 ██          ██      ██  ██          ██      ██
                                                   Model   openai · nemotron-3.5-lightning
-██          ██      ██  ██          ██      ██    Mode    default  Confirm every file write/edit …
+██          ██      ██  ██          ██      ██    Mode    ● default  Confirm every file write/edit …
 ██          ██      ██  ██          ██      ██    Effort  low
 ██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md → GUIDELINES.md
 ```
@@ -483,7 +492,9 @@ recent sessions (they are in `/resume` and `ctrl+k`).
   `coding agent for local LLMs` (hint); the workspace (muted, shortened from
   the left behind `…/`, never past its own name) and its branch and
   languages (hint); a blank row; Model, Mode (with its blurb), Effort and
-  Guide, labels in hint and values in text (`not set` in hint when unknown).
+  Guide, labels in hint and values in text (`not set` in hint when unknown);
+  the Mode value is the mode's icon and word in its token (§9.3), the blurb
+  in hint.
 - **60–99 columns**: the same letters 6 × 5, 1 blank column between them
   (27 columns), and five rows beside them: `lulu`, the workspace, Model,
   Mode, Effort (no Guide).

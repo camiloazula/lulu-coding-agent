@@ -2,9 +2,13 @@
 //! with exactly one meaning (design spec §5). Renderers name a [`Glyph`];
 //! nothing else writes these symbols as literals, and a test fails if
 //! anything does. Colour always comes with a glyph or a word, never alone.
+//! The mode glyphs (§9.3) reuse two symbols, each always beside its word:
+//! `●` is also the chosen option, and `▲` (attention) also a turn that
+//! stopped before finishing.
 
 use std::fmt;
 
+use capability_permission::Mode;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -35,8 +39,7 @@ pub(crate) enum Glyph {
     Notice,
     /// `›` The focused row in any list.
     Focus,
-    /// `●` Choose-one lists: the chosen option. The status line's mode dot
-    /// is the chosen permission mode, in that mode's colour.
+    /// `●` Choose-one lists: the chosen option.
     Chosen,
     /// `○` Choose-one lists: the other options.
     Unchosen,
@@ -48,6 +51,13 @@ pub(crate) enum Glyph {
     Output,
     /// `▰` A context meter cell, filled or empty.
     Meter,
+    /// `●` The permission mode `default`, always followed by its word.
+    ModeDefault,
+    /// `◆` The permission mode `auto`, always followed by its word.
+    ModeAuto,
+    /// `▲` The permission mode `bypass`, always followed by its word: like
+    /// [`Glyph::Incomplete`], it asks for attention (no checks run).
+    ModeBypass,
 }
 
 /// The spinner's frames, in order; the first is [`Glyph::Running`].
@@ -55,7 +65,7 @@ pub(crate) const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴"
 
 impl Glyph {
     #[cfg(test)]
-    pub(crate) const ALL: [Glyph; 17] = [
+    pub(crate) const ALL: [Glyph; 20] = [
         Glyph::Prompt,
         Glyph::YourMessage,
         Glyph::Reasoning,
@@ -73,6 +83,9 @@ impl Glyph {
         Glyph::Unfolded,
         Glyph::Output,
         Glyph::Meter,
+        Glyph::ModeDefault,
+        Glyph::ModeAuto,
+        Glyph::ModeBypass,
     ];
 
     /// The symbol, one terminal cell wide.
@@ -95,6 +108,9 @@ impl Glyph {
             Glyph::Unfolded => "▾",
             Glyph::Output => "└",
             Glyph::Meter => "▰",
+            Glyph::ModeDefault => "●",
+            Glyph::ModeAuto => "◆",
+            Glyph::ModeBypass => "▲",
         }
     }
 
@@ -118,13 +134,16 @@ impl Glyph {
             Glyph::Unfolded => "▾ ",
             Glyph::Output => "└ ",
             Glyph::Meter => "▰ ",
+            Glyph::ModeDefault => "● ",
+            Glyph::ModeAuto => "◆ ",
+            Glyph::ModeBypass => "▲ ",
         }
     }
 
     /// The colour the glyph is drawn in (spec §5). `⊘` is `hint` when you
     /// stopped the turn, an empty meter cell is `line`, a meter at 80% is
-    /// `warn`, and the mode dot takes its mode's colour (§9.3): those
-    /// callers pick the colour themselves.
+    /// `warn`: those callers pick the colour themselves. A mode glyph is in
+    /// its mode's own token (§4, §9.3).
     pub(crate) const fn token(self) -> Token {
         match self {
             Glyph::Prompt
@@ -143,6 +162,9 @@ impl Glyph {
             | Glyph::Folded
             | Glyph::Unfolded
             | Glyph::Output => Token::Hint,
+            Glyph::ModeDefault => Token::ModeDefault,
+            Glyph::ModeAuto => Token::ModeAuto,
+            Glyph::ModeBypass => Token::ModeBypass,
         }
     }
 
@@ -170,6 +192,27 @@ impl Glyph {
         } else {
             Glyph::Unchosen
         }
+    }
+
+    /// The glyph of permission mode `mode`: `●` default, `◆` auto, `▲`
+    /// bypass.
+    pub(crate) const fn mode(mode: Mode) -> Glyph {
+        match mode {
+            Mode::Default => Glyph::ModeDefault,
+            Mode::Auto => Glyph::ModeAuto,
+            Mode::Bypass => Glyph::ModeBypass,
+        }
+    }
+
+    /// Permission mode `mode` as it is shown (§9.3): its glyph, a space and
+    /// its word, both in the mode's own token.
+    pub(crate) fn mode_spans(mode: Mode) -> [Span<'static>; 2] {
+        let glyph = Glyph::mode(mode);
+        let style = Style::default().fg(theme().get(glyph.token()));
+        [
+            Span::styled(glyph.as_str(), style),
+            Span::styled(format!(" {}", mode.as_str()), style),
+        ]
     }
 
     /// The spinner frame for animation step `phase`.
