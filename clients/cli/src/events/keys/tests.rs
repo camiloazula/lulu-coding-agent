@@ -210,5 +210,5 @@ fn ctrl_l_clears_the_screen_and_keeps_the_input() {
     assert!(input_keymap(&app)
         .bindings()
         .iter()
-        .any(|binding| binding.action == crate::keymap::Action::Send));
+        .any(|binding| binding.action == Action::Send));
 }

@@ -93,6 +93,14 @@ fn every_sheet_state() -> Vec<Sheet> {
     );
     details.set_focus("choice");
     sheets.push(details);
+    // `tab`: an action row that completes into the input (a command).
+    let mut completing = Sheet::new(
+        "T",
+        Scope::Saved,
+        vec![Row::action("run", "Run", false).completing()],
+    );
+    completing.set_focus("run");
+    sheets.push(completing);
     sheets
 }
 

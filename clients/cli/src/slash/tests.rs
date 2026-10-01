@@ -212,7 +212,10 @@ fn skills_is_a_catalog_command_that_never_waits() {
         Arc::new(agent::Config::default()),
         Arc::new(agent::Config::default()),
         None,
-        vec![SlashCommandSpec::new("skills", "List or reload Agent Skills")],
+        vec![SlashCommandSpec::new(
+            "skills",
+            "List or reload Agent Skills",
+        )],
     );
     assert!(is_builtin_verb("skills"));
     assert!(!catalog::is_agent_verb(&app, "skills"), "the builtin wins");
