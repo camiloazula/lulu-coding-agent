@@ -256,3 +256,16 @@ fn the_scan_sees_a_literal_but_not_a_comment_or_a_test() {
         ]
     );
 }
+
+/// `↳` is the vocabulary's (§5): written as a literal anywhere else, the
+/// scan names it. Seven retired symbols, as §5 lists them.
+#[test]
+fn the_queued_glyph_is_a_status_literal_and_seven_symbols_are_retired() {
+    assert_eq!(
+        status_literal("let row = format!(\"↳ {text}\");").as_deref(),
+        Some("↳")
+    );
+    assert_eq!(status_literal("let row = Glyph::Queued.span();"), None);
+    assert_eq!(RETIRED.len(), 7);
+    assert!(RETIRED.contains(&'⌕'));
+}

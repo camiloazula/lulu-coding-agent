@@ -531,7 +531,7 @@ mod tests {
             .iter()
             .map(|glyph| glyph.as_str())
             .collect();
-        symbols.extend(crate::glyph::SPINNER);
+        symbols.extend(SPINNER);
         symbols.push_str("⏵↑↓↳↵─│•…");
         let mut buffer = Buffer::empty(Rect::new(0, 0, 40, 1));
         buffer.set_string(0, 0, &symbols, ratatui::style::Style::default());

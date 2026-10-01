@@ -1359,9 +1359,9 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     assert_eq!(cursor, Some(position(4, top + 1)));
     assert!(row_at(&buffer, top + 3).ends_with("esc stop"));
     // The glyph and the text are `hint`.
-    let hint = Some(crate::theme::theme().hint);
-    assert_eq!(buffer[(2, top - 2)].fg, hint.unwrap());
-    assert_eq!(buffer[(4, top - 2)].fg, hint.unwrap());
+    let hint = crate::theme::theme().hint;
+    assert_eq!(buffer[(2, top - 2)].fg, hint);
+    assert_eq!(buffer[(4, top - 2)].fg, hint);
 
     for n in 2..=7 {
         app.turn
