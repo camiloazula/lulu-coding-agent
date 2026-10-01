@@ -224,7 +224,7 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
 
 ### Phase 2. Labels from the SDK
 
-- [ ] **PR 2. Step and card words come from the tool's declaration.** (M)
+- [x] **PR 2. Step and card words come from the tool's declaration.** (M)
   Spec §9.6, §9.11; `GUIDELINES.md` ("Provider/tool identity variants are
   canonical"). Touches `sdk/capabilities-core`, `sdk/agent`,
   `capabilities/skills`, `clients/cli`.
@@ -281,6 +281,20 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
     `main.rs` tests: the incomplete title is `TurnIncomplete::title()` in
     each frontend.
   - Goldens unchanged except where a card title was `Fetch a page?`.
+  *As built* (#116): no golden changed (none had `Fetch a page?`).
+  - A `write` that replaced a file reads `Edit` on its diff row, from
+    `ToolIdentity::Edit`'s display, so §9.7 and the card's `Edit a file?`
+    stay true. §9.7 says so.
+  - The one workspace root is a `OnceLock` in `turn/step.rs`, installed at
+    start from `fp_root`, rather than a root threaded through roughly 40
+    render call sites.
+  - `agent::first_line` lives in `runtime/incomplete.rs`, so the runtime
+    never imports the session layer.
+  - `SessionRule` keys the skill-trust rule on `UseSkill`, and the trust
+    prompt carries `name` so its label reads `Use <name> skill`.
+  - The literal scan allows `LOCAL_RUN`'s definition plus three other
+    senses of the same words, each pinned to its line: the keymap's `edit`
+    and `run` actions and the highlighter's `bash` language.
 
 ### Phase 3. Events and sessions
 
