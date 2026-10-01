@@ -6,7 +6,7 @@ use crate::theme::{theme, Token};
 /// Each glyph, its symbol and its one meaning, as design spec §5 lists them.
 #[test]
 fn each_glyph_has_its_symbol_and_one_meaning() {
-    use Token::{Accent, Err, Hint, Muted, Ok, Warn};
+    use Token::{Accent, Err, Hint, ModeAuto, ModeBypass, ModeDefault, Muted, Ok, Warn};
     let table = [
         (Glyph::Prompt, "❯", "the input prompt", Accent),
         (Glyph::YourMessage, "▌", "your message", Accent),
@@ -30,6 +30,14 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
         (Glyph::Unfolded, "▾", "unfolded", Hint),
         (Glyph::Output, "└", "a step's output", Hint),
         (Glyph::Meter, "▰", "a context meter cell", Accent),
+        (
+            Glyph::ModeDefault,
+            "●",
+            "permission mode default",
+            ModeDefault,
+        ),
+        (Glyph::ModeAuto, "◆", "permission mode auto", ModeAuto),
+        (Glyph::ModeBypass, "▲", "permission mode bypass", ModeBypass),
     ];
     assert_eq!(table.len(), Glyph::ALL.len(), "every glyph is pinned");
     for (glyph, symbol, meaning, token) in table {
@@ -48,11 +56,27 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
     }
 }
 
-/// One glyph, one meaning: no two meanings share a symbol, and no spinner
-/// frame doubles as anything else.
+/// The symbols two variants may share (spec §5), each pair always drawn
+/// beside words that tell it apart: the default mode's `●` is the chosen
+/// mode, and `▲` asks for attention, whether a turn stopped before
+/// finishing or the mode runs no checks. No other symbol is shared.
+const SHARED: [(Glyph, Glyph); 2] = [
+    (Glyph::Chosen, Glyph::ModeDefault),
+    (Glyph::Incomplete, Glyph::ModeBypass),
+];
+
+/// One glyph, one meaning: no two meanings share a symbol, bar the
+/// [`SHARED`] pairs, and no spinner frame doubles as anything else.
 #[test]
 fn no_two_meanings_share_a_symbol() {
-    let mut symbols: Vec<&str> = Glyph::ALL.iter().map(|glyph| glyph.as_str()).collect();
+    for (glyph, twin) in SHARED {
+        assert_eq!(glyph.as_str(), twin.as_str(), "{glyph:?} and {twin:?}");
+    }
+    let mut symbols: Vec<&str> = Glyph::ALL
+        .iter()
+        .filter(|glyph| !SHARED.iter().any(|(_, twin)| twin == *glyph))
+        .map(|glyph| glyph.as_str())
+        .collect();
     symbols.extend(&SPINNER[1..]);
     let count = symbols.len();
     symbols.sort_unstable();
@@ -69,6 +93,43 @@ fn the_helpers_pick_the_glyph_for_the_state() {
     assert_eq!(Glyph::spinner(0), Glyph::Running.as_str());
     assert_eq!(Glyph::spinner(1), "⠙");
     assert_eq!(Glyph::spinner(SPINNER.len() + 2), "⠹");
+}
+
+/// Each permission mode has its own glyph and token, and shows as the
+/// glyph and its word, both in that token: in dark and light, and under
+/// `NO_COLOR` the three glyphs still differ.
+#[test]
+fn each_mode_has_its_glyph_and_token() {
+    use agent::config::DiffPalette;
+    use capability_permission::Mode;
+
+    use crate::theme::{with_theme, Depth, Mode as Background, Theme};
+    let table = [
+        (Mode::Default, Glyph::ModeDefault, "●", Token::ModeDefault),
+        (Mode::Auto, Glyph::ModeAuto, "◆", Token::ModeAuto),
+        (Mode::Bypass, Glyph::ModeBypass, "▲", Token::ModeBypass),
+    ];
+    for background in [Background::Dark, Background::Light] {
+        for depth in [Depth::TrueColor, Depth::Ansi256, Depth::None] {
+            let theme = Theme::new(background, depth, DiffPalette::Standard);
+            with_theme(theme, || {
+                for (mode, glyph, symbol, token) in table {
+                    assert_eq!(Glyph::mode(mode), glyph);
+                    assert_eq!(glyph.token(), token);
+                    let [icon, word] = Glyph::mode_spans(mode);
+                    assert_eq!(icon.content, symbol);
+                    assert_eq!(word.content, format!(" {}", mode.as_str()));
+                    for span in [icon, word] {
+                        assert_eq!(span.style.fg, Some(theme.get(token)), "{mode:?}");
+                    }
+                }
+            });
+        }
+    }
+    let mut symbols: Vec<&str> = table.iter().map(|(_, glyph, ..)| glyph.as_str()).collect();
+    symbols.sort_unstable();
+    symbols.dedup();
+    assert_eq!(symbols.len(), 3, "the shapes alone tell the modes apart");
 }
 
 /// The overloaded symbols the redesign retired (spec §5): never drawn again.

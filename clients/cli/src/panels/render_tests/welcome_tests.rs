@@ -69,7 +69,7 @@ fn expected(width: u16) -> Vec<String> {
             at(52, "Model   openai · nemotron-3.5-lightning"),
             at(
                 52,
-                "Mode    default  Confirm every file write/edit and shell command …",
+                "Mode    ● default  Confirm every file write/edit and shell comman…",
             ),
             at(52, "Effort  low"),
             at(52, "Guide   CLAUDE.md → GUIDELINES.md"),
@@ -80,7 +80,7 @@ fn expected(width: u16) -> Vec<String> {
             at(33, "lulu  0.1.0  ·  coding agent for local LLMs"),
             at(33, "…/lulu-coding-agent  ·  main  ·  Rust"),
             at(33, "Model   openai · nemotron-3.5-lightning"),
-            at(33, "Mode    default  Confirm every file write/ed…"),
+            at(33, "Mode    ● default  Confirm every file write/…"),
             at(33, "Effort  low"),
             String::new(),
         ],
@@ -92,7 +92,7 @@ fn expected(width: u16) -> Vec<String> {
             "  ╰────────╯".to_string(),
             String::new(),
             "  Model   openai · nemotron-3.5-lightning".to_string(),
-            "  Mode    default  Confirm every file write/edi…".to_string(),
+            "  Mode    ● default  Confirm every file write/e…".to_string(),
             String::new(),
         ],
     }
@@ -221,6 +221,43 @@ fn with_no_color_the_logo_is_drawn_in_blocks() {
             let here = buffer.pos_of(at);
             let block = cell.symbol() == "█";
             assert_eq!(block, filled.contains(&here), "{width}: {here:?}");
+        }
+    }
+}
+
+/// The Mode row's value is the mode as the status line shows it (§9.3):
+/// its glyph and word in its own token, the blurb after it in `hint`; at
+/// every width, in dark and light.
+#[test]
+fn the_mode_row_shows_the_modes_glyph_in_its_token() {
+    use capability_permission::Mode as Permission;
+    for theme in dark_and_light() {
+        for (mode, glyph, token) in [
+            (Permission::Default, "●", theme.mode_default),
+            (Permission::Auto, "◆", theme.mode_auto),
+            (Permission::Bypass, "▲", theme.mode_bypass),
+        ] {
+            let welcome = Welcome {
+                mode,
+                ..Welcome::sample()
+            };
+            for width in [120, 80, 50] {
+                let buffer = drawn(&welcome, width, theme);
+                let label = format!("Mode    {glyph} {}  ", mode.as_str());
+                let (y, row) = (0..)
+                    .zip(every_row(&buffer))
+                    .find(|(_, row)| row.contains("Mode    "))
+                    .unwrap();
+                let start = row.find(&label).unwrap_or_else(|| panic!("{row}"));
+                let x = u16::try_from(row[..start].chars().count()).unwrap() + 8;
+                let word = u16::try_from(mode.as_str().len()).unwrap();
+                for column in x..x + 2 + word {
+                    assert_eq!(buffer[(column, y)].fg, token, "{mode:?} at {width}");
+                }
+                assert_eq!(buffer[(x, y)].symbol(), glyph);
+                assert_eq!(buffer[(x + 4 + word, y)].fg, theme.hint, "the blurb");
+                assert_eq!(buffer[(x - 8, y)].fg, theme.hint, "the label");
+            }
         }
     }
 }

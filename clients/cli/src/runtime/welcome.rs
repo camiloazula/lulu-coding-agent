@@ -7,7 +7,7 @@
 //! ##........  ##......##  ##........  ##......##    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 //! ##........  ##......##  ##........  ##......##
 //! ..........  ..........  ..........  ..........    Model   openai · nemotron-3.5-lightning
-//! ##........  ##......##  ##........  ##......##    Mode    default  Confirm every file write/edit …
+//! ##........  ##......##  ##........  ##......##    Mode    ● default  Confirm every file write/edit …
 //! ##........  ##......##  ##........  ##......##    Effort  low
 //! ##########  ##########  ##########  ##########    Guide   CLAUDE.md → GUIDELINES.md
 //! ```
@@ -28,6 +28,7 @@
 
 use std::path::{Path, PathBuf};
 
+use capability_permission::Mode;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -182,9 +183,9 @@ pub(crate) struct Welcome {
     pub(crate) languages: Vec<String>,
     /// `openai · nemotron-3.5-lightning`; `None` without a model.
     pub(crate) model: Option<String>,
-    pub(crate) mode: String,
-    /// What the mode does, after it in `hint`.
-    pub(crate) mode_blurb: String,
+    /// The permission mode: its glyph and word in its own token, then what
+    /// it does in `hint`.
+    pub(crate) mode: Mode,
     pub(crate) effort: String,
     /// The profile's guide, then the file it points at: `CLAUDE.md →
     /// GUIDELINES.md`. Empty when the workspace has none.
@@ -198,7 +199,6 @@ impl Welcome {
     pub(crate) fn gather(app: &App, languages: Vec<String>) -> Self {
         let workspace = app.settings.workspace_dirs.first().cloned();
         let home = std::env::home_dir();
-        let mode = app.permission_mode();
         let guide =
             capability_workspace_context::guide_files(&app.settings.workspace_dirs, app.profile());
         Self {
@@ -218,8 +218,7 @@ impl Welcome {
                 .model
                 .as_ref()
                 .map(|model| format!("{}{FACT_SEPARATOR}{}", model.provider.as_str(), model.id)),
-            mode: mode.as_str().to_string(),
-            mode_blurb: crate::panels::settings::mode_blurb(mode).to_string(),
+            mode: app.permission_mode(),
             effort: app.thinking_level(),
             guide,
         }
@@ -234,9 +233,7 @@ impl Welcome {
             branch: Some("main".to_string()),
             languages: vec!["Rust".to_string()],
             model: Some("openai · nemotron-3.5-lightning".to_string()),
-            mode: "default".to_string(),
-            mode_blurb: "Confirm every file write/edit and shell command before it runs."
-                .to_string(),
+            mode: Mode::Default,
             effort: "low".to_string(),
             guide: vec!["CLAUDE.md".to_string(), "GUIDELINES.md".to_string()],
         }
@@ -345,8 +342,15 @@ impl Welcome {
         setting("Model", self.model.clone(), "")
     }
 
+    /// `Mode    ● default  Confirm every …`: the mode as the status line
+    /// shows it (§9.3), then what it does.
     fn mode(&self) -> Vec<Span<'static>> {
-        setting("Mode", Some(self.mode.clone()), &self.mode_blurb)
+        let hint = Style::default().fg(theme().hint);
+        let mut spans = vec![Span::styled(crate::panels::pad("Mode", LABEL_WIDTH), hint)];
+        spans.extend(Glyph::mode_spans(self.mode));
+        let blurb = crate::panels::settings::mode_blurb(self.mode);
+        spans.push(Span::styled(format!("  {blurb}"), hint));
+        spans
     }
 
     fn effort(&self) -> Vec<Span<'static>> {

@@ -138,7 +138,7 @@ impl Screen {
         use Paint::{Bg, Bold, Fg};
         use Token::{
             Accent, AccentSoft, DiffAdd, DiffAddWord, DiffDel, DiffDelWord, Err, Hint,
-            Line as Rule, Muted, Ok, Raised, SignAdd, SignDel, Text, Warn,
+            Line as Rule, ModeBypass, ModeDefault, Muted, Ok, Raised, SignAdd, SignDel, Text, Warn,
         };
         match self {
             Screen::Welcome => &[
@@ -154,7 +154,7 @@ impl Screen {
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
                 ("ctrl+k", Bold(Text)),
-                ("●", Fg(Ok)),
+                ("● default", Fg(ModeDefault)),
                 ("▰", Fg(Rule)),
             ],
             Screen::Working => &[
@@ -259,7 +259,7 @@ impl Screen {
                 ("──", Fg(Hint)),
                 ("30", Bg(DiffDelWord)),
                 ("↑↓", Bold(Text)),
-                ("●", Fg(Ok)),
+                ("● default", Fg(ModeDefault)),
             ],
             Screen::States => &[
                 ("↻", Fg(Hint)),
@@ -268,8 +268,8 @@ impl Screen {
                 ("⊘ Stopped by you", Fg(Hint)),
                 ("→ Permission", Fg(Muted)),
                 ("Delete session 3fa2c1?", Bold(Warn)),
-                ("● bypass", Fg(Warn)),
-                ("bypass  ·", Fg(Warn)),
+                ("▲ bypass", Fg(ModeBypass)),
+                ("bypass  ·", Fg(ModeBypass)),
             ],
             Screen::Narrow => &[
                 ("▌", Fg(Accent)),
@@ -277,7 +277,7 @@ impl Screen {
                 ("−    ", Bg(DiffDel)),
                 ("⠋ Run", Fg(Accent)),
                 ("Working", Fg(Accent)),
-                ("●", Fg(Ok)),
+                ("● default", Fg(ModeDefault)),
             ],
         }
     }
@@ -771,7 +771,13 @@ fn every_screen_ends_with_the_status_line() {
             .map(|y| row_at(&buffer, y))
             .find(|row| !row.is_empty())
             .unwrap_or_default();
-        assert!(last.starts_with("  ● "), "{}: {last}", screen.as_str());
+        assert!(
+            ["● default", "◆ auto", "▲ bypass"]
+                .iter()
+                .any(|mode| last.starts_with(&format!("  {mode}  ·  "))),
+            "{}: {last}",
+            screen.as_str()
+        );
         assert!(last.contains('%'), "{}: {last}", screen.as_str());
         if let Some(cursor) = cursor {
             assert!(
