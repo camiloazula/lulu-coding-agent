@@ -175,7 +175,7 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
 
 ### Phase 1. Words first
 
-- [ ] **PR 1. The spec says what the code does, where the code is right.**
+- [x] **PR 1. The spec says what the code does, where the code is right.**
   (S) `docs/design/tui.md` §2, §6.1, §7, §8, §9.1, §9.7, §9.10, §10, §11;
   `README.md`. Docs only, no code.
   - §2: after "never redrawn except by the reflow on resize", add "or to
@@ -215,6 +215,12 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
     nothing; each sentence above is present.
   - `just verify` green (the guide-budget test and the spec-citing tests
     still pass: no section was renumbered).
+  *As built* (#115): §7 follows the decisions table and the code, not
+  this row's parenthetical: queued messages, then the aside card's answer
+  rows, then the live line (`shrink_order` pushes `Queue, Aside, Working`).
+  §11 cites the deleted mockups as "before #100". The `keymap.rs` comment
+  above `PALETTE` ("the palette on everything") is left for PR 4, as this
+  row allowed only the `shrink_order` comment.
 
 ### Phase 2. Labels from the SDK
 
