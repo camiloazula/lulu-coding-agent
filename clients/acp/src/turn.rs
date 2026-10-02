@@ -85,7 +85,10 @@ impl AcpState {
         cx: &ConnectionTo<Client>,
         op: AgentOp,
     ) -> Result<StopReason> {
-        self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
+        let prompt_start = Instant::now();
+        if self.op_tx.send(op).await.is_err() {
+            return self.agent_gone_turn(cx, sid);
+        }
 
         let mut rx = self.turn.lock().await;
         let mut output_done = false;
@@ -104,7 +107,7 @@ impl AcpState {
         let cwd = self.active_cwd();
         loop {
             let Some(event) = rx.recv().await else {
-                return Err(Self::agent_gone());
+                return self.agent_gone_turn(cx, sid);
             };
             match event {
                 AgentEvent::TextDelta { data } => pending.push_str(&data),
@@ -124,7 +127,8 @@ impl AcpState {
                 AgentEvent::DraftRejected { capability, reason } => {
                     let draft = std::mem::take(&mut pending);
                     let notice = format!(
-                        "\n↻ {capability} rejected this draft: {}\n\n{draft}\n",
+                        "\n{} {capability} rejected this draft: {}\n\n{draft}\n",
+                        present::glyph::RETRIED,
                         first_line(&reason)
                     );
                     self.chunk_or_cancel_turn(
@@ -150,13 +154,15 @@ impl AcpState {
                         )
                         .await?;
                     }
+                    // The TUI's problem block (§9.10): glyph and title, the
+                    // cause, the way forward; no resume on a second strike.
+                    let problem = present::Problem::incomplete(&ending);
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(format!(
-                            "⚠ {}",
-                            ending.notice()
-                        ))),
+                        SessionUpdate::AgentMessageChunk(text_chunk(
+                            problem.text(&ending.detail(), true),
+                        )),
                         &mut rx,
                     )
                     .await?;
@@ -287,9 +293,44 @@ impl AcpState {
                         }
                     }
                 }
-                AgentEvent::Done { .. } => {
+                AgentEvent::Done {
+                    input_tokens,
+                    output_tokens,
+                } => {
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    // The turn footer (§9.8) as the turn's last thought, never
+                    // in the message, so a copied answer carries none.
+                    let elapsed = elapsed_ms(prompt_start);
+                    if input_tokens > 0 || output_tokens > 0 || elapsed > 0 {
+                        let footer = present::footer(
+                            elapsed,
+                            u64::from(input_tokens),
+                            u64::from(output_tokens),
+                        );
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            sid,
+                            SessionUpdate::AgentThoughtChunk(text_chunk(footer)),
+                            &mut rx,
+                        )
+                        .await?;
+                    }
                     output_done = true;
+                }
+                // The turn's own compaction, which the session layer runs
+                // between `Done` and `TurnIdle`: the TUI's notice (§9.9). One
+                // before `Done` was a `/compact` between turns, whose reply
+                // already said it.
+                AgentEvent::Compacted { before, after } if output_done => {
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    let notice = present::notice(&present::compacted(before, after));
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentMessageChunk(text_chunk(notice)),
+                        &mut rx,
+                    )
+                    .await?;
                 }
                 AgentEvent::TurnIdle => {
                     if !output_done {
@@ -310,16 +351,31 @@ impl AcpState {
                     await_idle(terminal, &mut rx).await;
                     return stop;
                 }
+                AgentEvent::Compacted { .. } => {
+                    tracing::debug!("dropping a compaction from before this turn");
+                }
                 // Never forwarded to a turn (`is_turn_event` says why each).
                 AgentEvent::UsageUpdate { .. }
                 | AgentEvent::ContextUsage { .. }
-                | AgentEvent::Compacted { .. }
                 | AgentEvent::SlashCommandsUpdated { .. }
                 | AgentEvent::SessionSaved { .. }
                 | AgentEvent::SessionSettingChanged { .. }
                 | AgentEvent::SessionCleared => {}
             }
         }
+    }
+
+    /// The agent is gone mid-prompt: the TUI's `✗ The agent stopped
+    /// unexpectedly` (§9.10) with ACP's own cause, since nothing in this
+    /// process can run a turn again, and the prompt ends.
+    pub(crate) fn agent_gone_turn(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+    ) -> Result<StopReason> {
+        let text = present::Problem::AgentGone.text(AGENT_GONE_CAUSE, false);
+        self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))?;
+        Ok(StopReason::EndTurn)
     }
 
     /// Send the held-back answer text as one message chunk, mid-turn.
@@ -387,13 +443,19 @@ impl AcpState {
             AgentEvent::TurnIdle => Ok(StopReason::EndTurn),
             AgentEvent::Error { source, message } => Ok(match source {
                 AgentErrorSource::Cancel => StopReason::Cancelled,
-                // No ACP "failed" stop reason — surface the error as visible
-                // agent text, then end the turn with history preserved.
+                // No ACP "failed" stop reason: the TUI's problem block
+                // (§9.10) as visible agent text, then the turn ends with
+                // history preserved.
                 AgentErrorSource::Run | AgentErrorSource::Agent => {
+                    let problem = if *source == AgentErrorSource::Run {
+                        present::Problem::Failed
+                    } else {
+                        present::Problem::NotRun
+                    };
                     self.chunk(
                         cx,
                         sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(format!("⚠ {message}"))),
+                        SessionUpdate::AgentMessageChunk(text_chunk(problem.text(message, true))),
                     )?;
                     StopReason::EndTurn
                 }
@@ -536,6 +598,10 @@ impl AcpState {
         })
     }
 }
+
+/// ACP's own cause for an agent that is gone (`docs/design/acp.md` §9.10):
+/// the editor starts the agent, so it is where to restart it.
+const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
 /// A call as it started: its tool, its label and when.
 struct Started {
@@ -685,6 +751,8 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::TurnIncomplete { .. }
         | AgentEvent::ToolStart { .. }
         | AgentEvent::ToolEnd { .. }
+        // A compaction inside the turn is relayed as its notice.
+        | AgentEvent::Compacted { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }
         | AgentEvent::TurnIdle
@@ -692,8 +760,6 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // Gauges with no ACP wire equivalent: the token count and the
         // context meter.
         AgentEvent::UsageUpdate { .. } | AgentEvent::ContextUsage { .. } => false,
-        // The agent's own housekeeping between turns; ACP relays no notice.
-        AgentEvent::Compacted { .. } => false,
         // Persistence and boundaries: the editor names its own session.
         AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
         // The router answers these itself, turn or no turn.

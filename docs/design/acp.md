@@ -1,6 +1,6 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as of the ACP parity roadmap's PR 3
+Status: describes `clients/acp` as of the ACP parity roadmap's PR 4
 (2026-10). Each later row of that roadmap rewrites the sections it changes.
 
 The TUI is the source of truth for every lulu UI (`tui.md`, "the spec").
@@ -74,23 +74,37 @@ the folder the editor reopens the session from (the load request's, which
 Answer text is held and sent as one `agent_message_chunk` when its segment
 ends. A draft a capability rejects (`DraftRejected`) goes to the thought
 stream as `↻ <capability> rejected this draft: <reason's first line>`
-followed by the draft itself, never into the message. A turn ends with no footer.
+followed by the draft itself, never into the message. On `Done` ACP sends
+the turn footer (`present::footer`: `5.4s · 1.8k in · 312 out`, the time
+since the prompt started) as the turn's last thought chunk, never into the
+message, so a copied answer carries no footer.
 
 ## §9.9 Notice
 
 A command's result is an `agent_message_chunk` with its text (often a
-markdown table). `Compacted` is not relayed (`is_turn_event` drops it).
-A command's error reads `⚠ <message>`.
+markdown table). A compaction inside a turn (`Compacted`) is relayed as the
+TUI's notice, `→ Compacted 42 messages → 6`, an agent message chunk; the
+session layer compacts between `Done` and `TurnIdle`. A `/compact` between
+turns says the same words in its own reply (`present::compacted`), so its
+event, which reaches the next prompt before that turn's `Done`, is
+dropped. A command's error takes the problem shape
+without keys: `✗ <message>`.
 
 ## §9.10 Problem states
 
+Each problem is one `agent_message_chunk` in the TUI's shape
+(`present::Problem::text`): glyph and title, the cause as a sentence, then
+the way forward. The way forward names commands, never keys: the TUI's
+`enter resume` reads `send a message to resume`, its `enter try again`
+reads `/retry try again`.
+
 | State | What ACP sends |
 |---|---|
-| Incomplete turn | The narration as a thought, then `⚠ <notice>` (`TurnIncomplete::notice`) as a message; `StopReason::MaxTokens` for a reply cut off at the length limit, else `EndTurn` |
-| Error | `⚠ <message>` as a message, `StopReason::EndTurn` |
+| Incomplete turn | The narration as a thought, then `▲ Stopped before finishing`, the cause, `send a message to resume · /retry start over · /model try another model` (a second stall: `▲ Stopped again before finishing`, no resume); `StopReason::MaxTokens` for a reply cut off at the length limit, else `EndTurn` |
+| Error | `✗ The turn failed` (`✗ Lulu could not run the turn` from the session layer), the error, `/retry try again · /model change provider` (the session layer's: `/model change provider` alone); `StopReason::EndTurn` |
 | Stopped by you | No text; `StopReason::Cancelled` |
 | Draft rejected | See §9.8 |
-| Agent stopped | The prompt request fails with an internal error (`agent channel closed`) |
+| Agent stopped | `✗ The agent stopped unexpectedly`, then ACP's own cause, `Restart the agent from your editor.` (the editor starts the agent), and no commands; `StopReason::EndTurn`. The same for a prompt or an agent command sent once it is gone |
 
 ## §9.11 Question card
 

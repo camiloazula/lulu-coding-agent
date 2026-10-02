@@ -9,6 +9,20 @@
 use capabilities_core::ToolIdentity;
 use serde_json::Value;
 
+/// The status glyphs a turn's words carry in every frontend (design spec
+/// §5). The TUI's `Glyph` vocabulary draws these same symbols; one meaning
+/// each.
+pub mod glyph {
+    /// Failed, followed by a cause and the next step.
+    pub const FAILED: &str = "✗";
+    /// Attention: the turn stopped before finishing.
+    pub const INCOMPLETE: &str = "▲";
+    /// A draft rejected and retried.
+    pub const RETRIED: &str = "↻";
+    /// A notice from Lulu.
+    pub const NOTICE: &str = "→";
+}
+
 /// Between facts on one row: `5.4s · 1.8k in · 312 out`.
 pub const FACT_SEPARATOR: &str = " · ";
 
@@ -358,6 +372,92 @@ impl Problem {
             Self::AgentGone => &[EXIT_QUIT],
         }
     }
+
+    /// The glyph before the title: `▲` for a turn that stopped early, `✗`
+    /// for a failure.
+    #[must_use]
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            Self::Incomplete { .. } => glyph::INCOMPLETE,
+            Self::Failed | Self::NotRun | Self::AgentGone => glyph::FAILED,
+        }
+    }
+
+    /// How a frontend without the TUI's `enter` offers the redo, in words
+    /// that name what to do, never a key: `send a message to resume` (a
+    /// first stall), `/retry try again` (a failed run). `None` where the
+    /// TUI offers no redo either.
+    #[must_use]
+    pub const fn redo(self) -> Option<&'static str> {
+        match self {
+            Self::Incomplete { again: false } => Some("send a message to resume"),
+            Self::Failed => Some("/retry try again"),
+            Self::Incomplete { again: true } | Self::NotRun | Self::AgentGone => None,
+        }
+    }
+
+    /// The problem as plain text (§8: glyph and title, one line of cause,
+    /// then the way forward), for a frontend that draws no rows:
+    ///
+    /// ```text
+    /// ▲ Stopped before finishing
+    /// It said "Let me read the rest:" but made no tool call.
+    /// send a message to resume · /retry start over · /model try another model
+    /// ```
+    ///
+    /// With `hints` false the way-forward line is left out.
+    #[must_use]
+    pub fn text(self, cause: &str, hints: bool) -> String {
+        let mut lines = vec![format!("{} {}", self.glyph(), self.title())];
+        let cause = sentence(cause);
+        if !cause.is_empty() {
+            lines.push(cause);
+        }
+        if hints {
+            let way: Vec<String> = self
+                .redo()
+                .map(str::to_string)
+                .into_iter()
+                .chain(
+                    self.hints()
+                        .iter()
+                        .map(|hint| format!("{} {}", hint.command, hint.words)),
+                )
+                .collect();
+            if !way.is_empty() {
+                lines.push(way.join(FACT_SEPARATOR));
+            }
+        }
+        lines.join("\n")
+    }
+}
+
+/// `text` as a sentence (§8's one line of cause): its whitespace folded,
+/// its first letter upper case, a full stop at the end.
+#[must_use]
+pub fn sentence(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let mut out: String = first.to_uppercase().chain(chars).collect();
+    if !out.ends_with(['.', '!', '?']) {
+        out.push('.');
+    }
+    out
+}
+
+/// A compaction's notice words (§9.9): `Compacted 42 messages → 6`.
+#[must_use]
+pub fn compacted(before: usize, after: usize) -> String {
+    format!("Compacted {before} messages → {after}")
+}
+
+/// A notice as plain text (§9.9): `→ ` and its words.
+#[must_use]
+pub fn notice(words: &str) -> String {
+    format!("{} {words}", glyph::NOTICE)
 }
 
 #[cfg(test)]

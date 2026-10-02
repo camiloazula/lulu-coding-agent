@@ -290,3 +290,50 @@ fn a_steps_meta_is_its_size_then_its_time() {
     );
     assert_eq!(with_meta("Map workspace", ""), "Map workspace");
 }
+
+/// A problem as plain text (§9.10): glyph and title, the cause as a
+/// sentence, the way forward in commands; no resume on a second strike.
+#[test]
+fn a_problem_reads_as_glyph_title_cause_and_the_way_forward() {
+    assert_eq!(
+        Problem::Incomplete { again: false }
+            .text("it said \"Let me read:\" but made no tool call", true),
+        "▲ Stopped before finishing\nIt said \"Let me read:\" but made no tool call.\n\
+         send a message to resume · /retry start over · /model try another model"
+    );
+    assert_eq!(
+        Problem::Incomplete { again: true }.text("the reply was cut off", true),
+        "▲ Stopped again before finishing\nThe reply was cut off.\n\
+         /retry start over · /model try another model"
+    );
+    assert_eq!(
+        Problem::Failed.text("model   unreachable", true),
+        "✗ The turn failed\nModel unreachable.\n/retry try again · /model change provider"
+    );
+    assert_eq!(
+        Problem::NotRun.text("no conversation", true),
+        "✗ Lulu could not run the turn\nNo conversation.\n/model change provider"
+    );
+    assert_eq!(
+        Problem::AgentGone.text("Restart it.", false),
+        "✗ The agent stopped unexpectedly\nRestart it."
+    );
+    assert_eq!(Problem::Failed.text("", false), "✗ The turn failed");
+}
+
+#[test]
+fn a_sentence_starts_upper_case_and_ends_with_a_stop() {
+    assert_eq!(super::sentence("  it  broke "), "It broke.");
+    assert_eq!(super::sentence("Done!"), "Done!");
+    assert_eq!(super::sentence(" "), "");
+}
+
+/// The notice words a compaction and a notice read as (§9.9).
+#[test]
+fn a_compaction_reads_as_its_notice() {
+    assert_eq!(super::compacted(42, 6), "Compacted 42 messages → 6");
+    assert_eq!(
+        super::notice(&super::compacted(42, 6)),
+        "→ Compacted 42 messages → 6"
+    );
+}

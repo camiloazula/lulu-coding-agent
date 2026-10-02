@@ -98,6 +98,13 @@ fn scripted_steps() -> [(&'static str, serde_json::Value, serde_json::Value); 3]
     ]
 }
 
+/// A prompt the scripted agent answers, then compacts the history, inside
+/// the turn, as the real agent's auto-compaction does.
+const COMPACTING_PROMPT: &str = "answer, then compact";
+
+/// A prompt at which the scripted agent stops: its channels close.
+const DYING_PROMPT: &str = "stop the agent";
+
 /// A prompt whose call is a compound command, which no session rule covers.
 const COMPOUND_PROMPT: &str = "run two commands";
 
@@ -171,6 +178,7 @@ fn scripted_agent(
                     let profile = profiles.get(&session_id).map_or("agents", String::as_str);
                     let _ = reply.send(vec![
                         SlashCommandSpec::new("clear", "Clear the conversation"),
+                        SlashCommandSpec::new("compact", "Compact the conversation"),
                         SlashCommandSpec::new(format!("{profile}-skill"), "A skill").model_turn(),
                         // A command of the terminal UI alone: an editor
                         // never lists it.
@@ -187,6 +195,15 @@ fn scripted_agent(
                     if verb == "clear" {
                         modes.remove(&session_id);
                         profiles.remove(&session_id);
+                    }
+                    // The real `/compact` sends its event, then its reply.
+                    if verb == "compact" {
+                        let _ = event_tx
+                            .send(AgentEvent::Compacted {
+                                before: 42,
+                                after: 6,
+                            })
+                            .await;
                     }
                     {
                         let mut seen = record.lock().unwrap();
@@ -248,6 +265,8 @@ fn scripted_agent(
                 } => {
                     let fail = text == FAILING_PROMPT;
                     let steps = text == STEPS_PROMPT;
+                    let dies = text == DYING_PROMPT;
+                    let compacts = text == COMPACTING_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -263,6 +282,28 @@ fn scripted_agent(
                         let mut seen = record.lock().unwrap();
                         seen.chats.push(text);
                         seen.chat_sessions.push(session_id);
+                    }
+                    if dies {
+                        return;
+                    }
+                    if compacts {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "Answered.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::Compacted {
+                                before: 42,
+                                after: 6,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if steps {
                         for (at, (tool, args, result)) in scripted_steps().into_iter().enumerate() {
@@ -725,9 +766,22 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             })
             .collect();
         assert_eq!(
-            thoughts,
-            ["\n↻ grounding rejected this draft: say what it printed\n\nIt printed something.\n"],
+            thoughts[0],
+            "\n↻ grounding rejected this draft: say what it printed\n\nIt printed something.\n",
             "{decision}: the rejected draft reaches the editor as a thought"
+        );
+        // The turn footer is the turn's last thought (§9.8), after the
+        // answer: `<time> · 1 in · 1 out`.
+        assert_eq!(thoughts.len(), 2, "{decision}: {thoughts:?}");
+        assert!(
+            thoughts[1].ends_with(" · 1 in · 1 out"),
+            "{decision}: {thoughts:?}"
+        );
+        let footer = kinds.iter().rposition(|kind| *kind == "thought");
+        let answer = kinds.iter().rposition(|kind| *kind == "agent");
+        assert!(
+            answer < footer,
+            "{decision}: the footer follows the answer: {kinds:?}"
         );
         let last_status = client.updates.iter().rev().find_map(|u| match u {
             SessionUpdate::ToolCallUpdate(update) => update.fields.status,
@@ -899,7 +953,17 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
             _ => None,
         })
         .collect();
-    assert_eq!(messages, ["Half an answer", "⚠ model unreachable"]);
+    // The TUI's problem block (§9.10): glyph and title, the cause, the way
+    // forward in commands.
+    assert_eq!(
+        messages,
+        [
+            "Half an answer",
+            "✗ The turn failed\nModel unreachable.\n/retry try again · /model change provider"
+        ]
+    );
+    let title = agent::present::Problem::Failed.title();
+    assert!(messages[1].starts_with(&format!("✗ {title}\n")));
 }
 
 /// An incomplete turn's narration reaches the editor as a thought, the one
@@ -939,34 +1003,31 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
                 _ => None,
             })
             .collect();
+        // The TUI's problem block (§9.10): `▲` and the title, the cause,
+        // then the way forward, which resumes only on a first stall.
+        let ending = agent::TurnIncomplete {
+            reason,
+            promised: "Let me read the rest:".to_string(),
+            recovery_spent,
+        };
+        let way = if recovery_spent {
+            "/retry start over · /model try another model"
+        } else {
+            "send a message to resume · /retry start over · /model try another model"
+        };
         assert_eq!(
             messages,
             [format!(
-                "⚠ {}",
-                agent::TurnIncomplete {
-                    reason,
-                    promised: "Let me read the rest:".to_string(),
-                    recovery_spent,
-                }
-                .notice()
+                "▲ {}\n{}\n{way}",
+                ending.title(),
+                agent::present::sentence(&ending.detail())
             )],
-            "{text}: the notice is the only message"
+            "{text}: the problem is the only message"
         );
         assert_eq!(
-            messages[0].contains("Stopped again") && messages[0].contains("/retry"),
+            messages[0].starts_with("▲ Stopped again"),
             recovery_spent,
             "{text}: only the second strike gives up: {messages:?}"
-        );
-        // The title is the SDK's, the one every frontend shows.
-        let title = agent::TurnIncomplete {
-            reason,
-            promised: String::new(),
-            recovery_spent,
-        }
-        .title();
-        assert!(
-            messages[0].starts_with(&format!("⚠ {title}: ")),
-            "{text}: {messages:?}"
         );
         let thoughts: Vec<String> = client
             .updates
@@ -976,7 +1037,19 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
                 _ => None,
             })
             .collect();
-        assert_eq!(thoughts, ["Let me read the rest:"], "{text}");
+        assert_eq!(thoughts.len(), 2, "{text}: {thoughts:?}");
+        assert_eq!(thoughts[0], "Let me read the rest:", "{text}");
+        assert!(
+            thoughts[1].ends_with(" · 1 in · 1 out"),
+            "{text}: the footer"
+        );
+        let kinds = update_kinds(&client.updates);
+        let footer = kinds.iter().rposition(|kind| *kind == "thought");
+        let problem = kinds.iter().rposition(|kind| *kind == "agent");
+        assert!(
+            problem < footer,
+            "{text}: the footer follows the problem: {kinds:?}"
+        );
     }
 }
 
@@ -1858,5 +1931,76 @@ async fn a_replayed_step_ends_as_a_live_one() {
             Some("let a = 1;\n".to_string()),
             "let a = 2;\n".to_string()
         )]
+    );
+}
+
+/// The agent messages the editor received, in order.
+fn agent_messages(client: &ClientSide) -> Vec<String> {
+    client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// A compaction inside a turn reaches the editor as the TUI's notice
+/// (§9.9), after the answer; a `/compact` between turns says it in its own
+/// reply, and its event never opens the next prompt.
+#[tokio::test]
+async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid.clone(),
+            vec![ContentBlock::Text(TextContent::new("/compact"))],
+        ))
+        .block_task()
+        .await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(COMPACTING_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    assert_eq!(harness.seen.lock().unwrap().slashes, ["compact"]);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        ["compact done", "Answered.", "→ Compacted 42 messages → 6"]
+    );
+}
+
+/// The agent gone mid-prompt is the TUI's `✗ The agent stopped
+/// unexpectedly` (§9.10) with ACP's own cause, not a protocol error.
+#[tokio::test]
+async fn a_gone_agent_reads_as_its_problem() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(DYING_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        ["✗ The agent stopped unexpectedly\nRestart the agent from your editor."]
     );
 }

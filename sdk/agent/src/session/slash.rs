@@ -105,7 +105,7 @@ impl Agent {
                 .await
             {
                 CompactOutcome::Applied { before, after } => {
-                    format!("Compacted {before} → {after} messages.")
+                    crate::present::compacted(before, after)
                 }
                 CompactOutcome::Unchanged => "Already compact — nothing to do.".to_string(),
                 CompactOutcome::Unavailable => {
