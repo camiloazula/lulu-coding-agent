@@ -1,7 +1,7 @@
 # The TUI design ("calm terminal")
 
-Status: implemented (the TUI redesign, PRs #84–#113, 2026-09/10; this
-roadmap's fixes follow).
+Status: implemented (the TUI redesign, PRs #84–#113, 2026-09/10, and the
+review fixes, PRs #115–#121, 2026-10).
 
 This is the design the `lulu` terminal UI follows: the rules every screen
 keeps. Code comments cite it by section ("design spec §9.12"). Where the

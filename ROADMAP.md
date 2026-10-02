@@ -1,7 +1,8 @@
 # Roadmap: the TUI review fixes
 
-Agreed 2026-10-01. This file is a plan, not a description of the code;
-`GUIDELINES.md` remains the authority for how the code works today, and
+Finished 2026-10-02: seven PRs merged (#115–#121). Agreed 2026-10-01.
+This file is a plan, not a description of the code; `GUIDELINES.md`
+remains the authority for how the code works today, and
 `docs/design/tui.md` (the spec) for what the TUI draws. Work through it top
 to bottom: take the first unchecked PR, do it, tick it, repeat. It is written
 so that one agent runs it from the first row to the last with no one to ask.
@@ -501,7 +502,7 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
 
 ### Phase 6. The sheet
 
-- [ ] **PR 6. A scrolled sheet says so; one 32; dead paths go.** (M) Spec
+- [x] **PR 6. A scrolled sheet says so; one 32; dead paths go.** (M) Spec
   §9.12, §11. Touches `clients/cli`.
   - `panels/sheet/render.rs:424-450`: when `offset > 0` the first page
     row is `… N above` (hint) and when rows remain below the page the last
@@ -540,10 +541,23 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
   - `architecture.rs` fails if a crate other than `capability-memory`
     depends on `sessions` (test on a synthetic manifest set, as the other
     rules there do).
+  *As built* (#120), implemented by a subagent on `fable`:
+  - "Eleven rows" is the 12-row page less the one cue an end needs; a
+    page in the middle shows ten.
+  - A literal five-row terminal leaves the sheet one row, so that Accept
+    line is read as a three-row list page, which drops its cues. A
+    one-row page shows the focused row alone.
+  - In the capped `settings` and `form` goldens the `… N above` cue
+    takes the page's first row: `settings.txt` loses its ` Tools`
+    heading row, `form.txt` a `● stdio` row. Nothing else changed.
+  - `format::more` and `format::above` are the cue formats; the queue's
+    overflow uses `more`.
+  - The palette's session titles are cut at `MAX_LABEL` too, not 40.
+  - Row ids are `RowId { id, label }` consts.
 
 ### Phase 7. Close
 
-- [ ] **PR 7. Close the roadmap.** (S)
+- [x] **PR 7. Close the roadmap.** (S)
   - Tick PR 6, write its *As built* note.
   - `just screenshots` (no model needed): regenerate `docs/tour.gif` and
     `docs/screenshots/*.png` through the compositor, commit them.
@@ -552,6 +566,10 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
   - The PR body summarises what every row left out, if anything, so the
     ACP parity roadmap can pick it up.
   *Accept:* every box above is ticked; `just verify` green on `main`.
+  *As built* (#121): `just screenshots` regenerated `docs/tour.gif` and
+  `docs/screenshots/panel.png`; the Model sheet now shows its `… 2 above`
+  cue. `session.png` is unchanged. What the rows left out is listed under
+  "Left for later" below.
 
 ## After this roadmap
 
@@ -565,6 +583,27 @@ marker applied at runtime, `/effort` `/mode` `/resume` `/keys`
 `/settings` accepted, `--save` honoured, `/session delete` confirming; and
 `/aside` on the SDK's stateless path moved to `sdk/agent` so both clients
 can offer it. It starts from the `main` this roadmap leaves.
+
+### Left for later
+
+What the rows left out or found along the way, for the next roadmap to
+pick up:
+
+- A running step pushed out of the active area by a text delta prints a
+  `⠋` row and, later, its settled row. Today's runtime never sends
+  `ToolStart → TextDelta → ToolEnd`; the fix belongs to the active area
+  (§7). Found in PR 3.
+- Changing a setting (`shift+tab`, `/effort`, `/profile`) before the
+  first message reserves a session id with no turn yet. During a pending
+  `/resume` load, that setting lands on the fresh id. Found in PR 3.
+- `/skills <arg>` in the TUI opens the sheet and ignores the argument; the
+  skills capability's `list` and `reload` stay reachable from ACP and the
+  sheet. Chosen in PR 4.
+- PR 4's `palette.txt` Accept line and PR 6's "five-row terminal" line
+  could not hold as written (see their *As built* notes).
+- `requires_idle` still names `mcp` and `retry` by string
+  (`slash/catalog.rs`); a flag on `BuiltinCommand` would make the catalog
+  say which commands wait.
 
 ## Not in this roadmap
 
