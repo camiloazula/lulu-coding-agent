@@ -205,7 +205,7 @@ impl AgentBundle {
     /// `context_window` config. `0` means the endpoint did not advertise one.
     #[must_use]
     pub fn context_window(&self) -> usize {
-        self.runner.model().context_window_tokens()
+        self.runner.model().limits().window_tokens()
     }
 
     fn memory(&self) -> Result<Arc<dyn SessionMemory>, String> {

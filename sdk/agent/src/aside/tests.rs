@@ -35,8 +35,8 @@ impl Model for Scripted {
         "scripted"
     }
 
-    fn context_window_tokens(&self) -> usize {
-        self.window
+    fn limits(&self) -> model::ModelLimits {
+        model::ModelLimits::with_window(self.window, model::LimitSource::Engine)
     }
 
     async fn complete(

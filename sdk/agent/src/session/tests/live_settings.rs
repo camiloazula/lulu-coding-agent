@@ -35,8 +35,8 @@ impl model::Model for ScriptedTurns {
         "scripted-turns"
     }
 
-    fn context_window_tokens(&self) -> usize {
-        128_000
+    fn limits(&self) -> model::ModelLimits {
+        model::ModelLimits::with_window(128_000, model::LimitSource::Engine)
     }
 
     async fn complete(

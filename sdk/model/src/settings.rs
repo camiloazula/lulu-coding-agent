@@ -43,9 +43,9 @@ pub struct ModelSettings {
     pub frequency_penalty: Option<f64>,
     /// Context-window size lulu assumes for this model (drives compaction,
     /// shedding, the usage gauge). Config-only — it is NOT sent on the wire;
-    /// the provider's `context_window_tokens()` returns this when set, else a
+    /// the provider's `limits()` puts this window first when set, else a
     /// discovered/provider-known value. If a custom endpoint does not advertise
-    /// one, the effective window remains unknown (`0`) rather than guessed.
+    /// one, the effective window remains unknown rather than guessed.
     /// `None` uses provider discovery or known model-family facts; `Some(0)`
     /// explicitly forces the same unknown/defer-to-provider behavior.
     #[serde(default, skip_serializing_if = "Option::is_none")]

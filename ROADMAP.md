@@ -75,8 +75,9 @@ size:
    test fixtures that say where they came from (`docs`, `source` or
    `live`), and `lulu engine check` re-records them from a real server.
 3. **Limits are three numbers with a source.** `Model::limits()` returns
-   `ModelLimits { window, input, output_cap, source }` in place of
-   `context_window_tokens() -> usize` and its `0` sentinel. An engine
+   `ModelLimits { window, input, output_cap }`, each a `Limit { tokens,
+   source }` or `None` when unknown, in place of `context_window_tokens() ->
+   usize` and its `0` sentinel. An engine
    adapter reports the limit the engine enforces; a training maximum is
    never reported as an enforced window without saying so. A configured
    `context_window` (and `max_tokens`) still wins over everything.
@@ -317,7 +318,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 3. Counting
 
-- [ ] **PR 3. Counts from reported usage, and a gauge that follows the
+- [x] **PR 3. Counts from reported usage, and a gauge that follows the
   turn.** (M) `feat(agent)` *Dogfood*
   - A request counter in `agent` (beside `model::estimate`): after each
     model response it keeps the request's estimate and the reported
@@ -343,6 +344,22 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   the counted number where the bare estimate would not; a gauge test shows
   a `ContextUsage` per response; dogfood: a tool-heavy turn on oMLX shows
   the meter rising during the turn.
+  *As built* (#135): the counter is `capabilities_core::budget::RequestCount`
+  (one ratio per model in the session's state), so the conversation layer
+  scales the between-turns breakdown too and the gauge, `/context` and the
+  compaction trigger agree. A cut is a report under half of what was sent,
+  even the first one, and is never learned. A second rule (a report that does
+  not grow while the request does) was built on review and removed after
+  dogfood named an honest oMLX server a cut: a template that drops earlier
+  reasoning makes a request grow far more in the estimate than in the
+  server's count. So a fixed-size cut reached by small steps is named only
+  at the floor; the budget runs at no less than half strength until then. A
+  cut sheds the turn's tool output rather than compacting; a cut inside the
+  carried history waits for the engine's window (PR 7, PR 8). One-shot puts
+  the notice on stderr. The two fake OpenAI servers report no prompt count.
+  Guides keep the prose rate (`PROSE_BYTES_PER_TOKEN`, 4), so the injected
+  guide is unchanged. Dogfood: 2/2 on Nemotron; one-shot shows no meter, so
+  the moving meter is pinned by the relay and TUI tests.
 
 ### Phase 4. Limits
 
@@ -420,7 +437,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   Ollama (`/api/ps` runtime window; its silent prompt cut noted, so lulu
   keeps a margin), LM Studio (the loaded length, not
   `max_context_length`), llama.cpp server (`/props` per-slot `n_ctx`,
-  `/tokenize`), mlx_lm.server (no enforced limit: `Unknown` unless
+  `/tokenize`), mlx_lm.server (no enforced limit: unknown, `None`, unless
   configured). Each with its error bodies and quirks from `engines.md`.
   *Accept:* per engine, a loopback fake server replaying its fixtures:
   detected, limits with `LimitSource::Engine` and the enforced value

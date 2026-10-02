@@ -306,7 +306,7 @@ mod official_cloud_tests {
         )
         .model("gpt-5-mini");
         assert_eq!(
-            custom_with_old_substring.context_window_tokens(),
+            custom_with_old_substring.limits().window_tokens(),
             0,
             "an undiscovered custom-endpoint window is unknown, not a guessed hard limit"
         );
@@ -315,7 +315,7 @@ mod official_cloud_tests {
             OpenAIProvider::with_base_url_and_official_cloud("http://localhost/v1", "k", true)
                 .model("gpt-5-mini");
         assert_eq!(
-            official_without_old_substring.context_window_tokens(),
+            official_without_old_substring.limits().window_tokens(),
             1_000_000
         );
     }
