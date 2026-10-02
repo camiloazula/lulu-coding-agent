@@ -1,5 +1,8 @@
 # Roadmap: ACP parity
 
+Status: finished 2026-10-02 (PRs #123–#131). Left in place for the next
+roadmap to replace; what the rows left out is under "Left for later".
+
 Agreed 2026-10-02. This file is a plan, not a description of the code;
 `GUIDELINES.md` remains the authority for how the code works today, and
 `docs/design/tui.md` (the spec) for what a turn looks like. Work through it
@@ -405,7 +408,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   aside in flight (`Cancelled`, no text). `present` holds the aside's
   title, notice and empty-question words for both clients.
 
-- [ ] **PR 8. The TUI review's leftovers.** (S) Spec §7, §10. Touches
+- [x] **PR 8. The TUI review's leftovers.** (S) Spec §7, §10. Touches
   `clients/cli`.
   - A running step a text delta pushes out of the active area is printed
     once, settled: the step stays live until its `ToolEnd`, or is printed
@@ -417,10 +420,25 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     focuses Reload), or the TUI says the argument is not used; pick the one
     closest to §10 and record it.
   *Accept:* a test for each.
+  *As built* (#130): the running step stays live (§7's live area holds
+  it): one that text, reasoning or a parallel call pushes out of the
+  active block waits in `conversation.running_steps`, its `ToolEnd` prints
+  it once, settled, and the turn's end prints one that never settled
+  (above the footer). A setting changed during a pending `/resume` names
+  the session being loaded only while no turn runs: mid-turn the agent
+  defers the load but applies a setting at once, so the setting stays
+  with the running session. `/skills <text>` fills the sheet's filter
+  rather than focusing a row (a global skill's row is locked and cannot
+  take focus; filtering is the sheet's own grammar); `Builtin::Skills`
+  keeps no usage hint, since in ACP `/skills` is the skills capability's
+  command and forwards its own arguments. Left: a message submitted while
+  an idle load is pending runs under the loading session while the TUI
+  still names the old one for a setting until the load's reply lands (a
+  window of milliseconds).
 
 ### Phase 5. Close
 
-- [ ] **PR 9. Close the roadmap.** (S)
+- [x] **PR 9. Close the roadmap.** (S)
   - Tick PR 8, write its *As built* note.
   - `README.md`'s ACP section says what an editor now sees (steps with
     meta and diffs, problems, the footer, the command list).
@@ -428,6 +446,36 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     the next roadmap to replace.
   - The PR body lists what every row left out, if anything.
   *Accept:* every box above is ticked; `just verify` green on `main`.
+  *As built* (#131): as planned, plus the "Left for later" list below,
+  and two `GUIDELINES.md` sentences: CI runs on every PR (it said CI
+  never runs while the repository is private), and a change to what ACP
+  sends updates `docs/design/acp.md`.
+
+### Left for later
+
+What the rows left out or found along the way, for the next roadmap:
+
+- A message submitted while an idle `/resume` load is pending runs under
+  the session being loaded, while the TUI names the old one for a setting
+  until the load's reply lands (milliseconds; queued messages wait). PR 8.
+- `/skills` has no usage hint: in ACP it is the skills capability's
+  command with its own arguments, in the TUI its argument fills the
+  sheet's filter. PR 8.
+- ACP's `/aside` waits for a running turn (an editor sends one prompt at a
+  time); its answering test is end to end in `acp_stdio.rs`, since the
+  wire harness has no model. PR 7.
+- A cancelled `/resume delete` confirmation is a keep, but the wire
+  harness answers only by option id, so the cancel itself is not
+  exercised; the unknown-value errors of `/mode`, `/effort`, `/profile`
+  still say it in each client's own words. PR 6.
+- On `session/load` a diff's path is made absolute against the load
+  request's folder, not the one the session was saved from. PR 3.
+- One-shot's incomplete error keeps `TurnIncomplete::notice`'s words after
+  the shared title. PR 4.
+- `clients/cli/tests/shared_words.rs` repeats two scan helpers of
+  `glyph/tests.rs` (an integration test cannot reach them). PR 1.
+- Each client adds the sanitizer to `agent::aside::builder` itself (the
+  SDK depends on no capability). PR 7.
 
 ## Not in this roadmap
 

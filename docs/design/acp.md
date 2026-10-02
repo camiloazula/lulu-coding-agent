@@ -1,7 +1,8 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as of the ACP parity roadmap's PR 7
-(2026-10). Each later row of that roadmap rewrites the sections it changes.
+Status: describes `clients/acp` as the ACP parity roadmap left it
+(finished 2026-10-02, PRs #123–#131). A change to what ACP sends changes
+this file with it.
 
 The TUI is the source of truth for every lulu UI (`tui.md`, "the spec").
 ACP (`clients/acp`, what an editor such as Zed talks to) shows the same turn
