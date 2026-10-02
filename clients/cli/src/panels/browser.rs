@@ -30,9 +30,6 @@ const CHROME: RowId = RowId {
     id: "chrome",
     label: "Chrome path",
 };
-/// Every setting row, in row order, for the label-style test.
-#[cfg(test)]
-pub(super) const ROWS: [RowId; 3] = [HEADLESS, WINDOW, CHROME];
 /// The action rows' ids; their labels follow whether Chrome runs.
 const RESTART: &str = "restart";
 const STOP: &str = "stop";

@@ -687,7 +687,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
-| `form` | An MCP server's form, a field being edited |
+| `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |
 | `detail` | The `ctrl+o` detail view |
 | `states` | Problem states, notices, a delete confirmation, bypass |

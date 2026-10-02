@@ -34,9 +34,6 @@ const EXPERIMENT: RowId = RowId {
     id: "telemetry-experiment",
     label: "Experiment ID",
 };
-/// Every row, in row order, for the label-style test.
-#[cfg(test)]
-pub(super) const ROWS: [RowId; 4] = [ENABLED, PAYLOADS, ENDPOINT, EXPERIMENT];
 
 /// The group the rows sit under.
 const GROUP: &str = "Telemetry";

@@ -608,13 +608,20 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
 /// snake case; an unset value says `not set` or `default`, never `(unset)`.
 #[test]
 fn settings_rows_use_the_label_style_and_the_empty_value_words() {
-    for row in super::telemetry::ROWS
-        .iter()
-        .chain(super::browser::ROWS.iter())
-    {
-        assert!(crate::format::is_label(row.label), "{}", row.label);
-    }
     let cfg = Config::default();
+    // Every setting and action row the two sheets draw. A choice's options
+    // are values (the log levels `off`, `debug`), not labels.
+    let telemetry = telemetry_sheet(&cfg);
+    let browser = BrowserSheet::new(capability_browser::register(), &cfg);
+    for row in telemetry
+        .sheet()
+        .rows()
+        .iter()
+        .chain(browser.sheet().rows())
+        .filter(|row| !matches!(row.kind, super::sheet::RowKind::Choice { .. }))
+    {
+        assert!(crate::format::is_label(&row.label), "{}", row.label);
+    }
     let value_of = |rows: &[String], label: &str| {
         rows.iter()
             .map(|row| inside(row))

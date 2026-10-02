@@ -1011,3 +1011,36 @@ fn a_short_page_drops_its_cues_before_its_rows() {
     // No rows at all, no page.
     assert_eq!(ListPage::of(&items, 0, 19).count, 0);
 }
+
+/// A page that would scroll past nothing but its group's heading starts at
+/// the top instead: no `… 0 above`, the heading stays.
+#[test]
+fn a_page_scrolled_past_only_a_heading_starts_at_the_top() {
+    use super::render::ListPage;
+    let rows: Vec<Row> = plain_rows(30)
+        .into_iter()
+        .map(|row| row.in_group("Group"))
+        .collect();
+    let items = Sheet::items(&rows, true);
+    let page = ListPage::of(&items, 12, 6);
+    assert_eq!(page.first, 0, "{page:?}");
+    assert_eq!(page.above, 0, "{page:?}");
+}
+
+/// A list squeezed to one row (a very short terminal) shows the focused row
+/// and no cue: below three rows the cues go first (§7, §9.12).
+#[test]
+fn a_one_row_page_shows_the_focused_row_alone() {
+    use super::render::ListPage;
+    let rows = plain_rows(31);
+    let items = Sheet::items(&rows, true);
+    assert_eq!(
+        ListPage::of(&items, 1, 19),
+        ListPage {
+            first: 19,
+            count: 1,
+            above: 0,
+            below: 0
+        }
+    );
+}
