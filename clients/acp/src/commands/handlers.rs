@@ -93,7 +93,8 @@ impl AcpState {
             None => None,
         };
         let (tx, rx) = oneshot::channel();
-        self.op_tx
+        if self
+            .op_tx
             .send(AgentOp::Slash {
                 session_id: conversation.clone(),
                 verb: verb.clone(),
@@ -101,14 +102,17 @@ impl AcpState {
                 reply: tx,
             })
             .await
-            .map_err(|_| Self::agent_gone())?;
+            .is_err()
+        {
+            return self.agent_gone_turn(cx, sid);
+        }
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => {
-                self.emit_agent_text(cx, sid, format!("⚠ {error}"))?;
+                self.emit_agent_text(cx, sid, command_failure(error))?;
                 return Ok(StopReason::EndTurn);
             }
-            Err(_) => return Err(Self::agent_gone()),
+            Err(_) => return self.agent_gone_turn(cx, sid),
         };
         if clear {
             self.session_settings.boundary(&conversation);
@@ -128,7 +132,11 @@ impl AcpState {
             }
             SlashOutcome::Chat(text) => self.run_agent_chat(sid, cx, text, Vec::new()).await,
             SlashOutcome::Unhandled => {
-                self.emit_agent_text(cx, sid, format!("⚠ Command /{verb} was not handled."))?;
+                self.emit_agent_text(
+                    cx,
+                    sid,
+                    command_failure(format!("Command /{verb} was not handled.")),
+                )?;
                 Ok(StopReason::EndTurn)
             }
         }
@@ -452,7 +460,9 @@ pub(crate) fn argument_parts(arg: &str) -> (String, String) {
     (subcommand.to_ascii_lowercase(), value.trim().to_string())
 }
 
+/// A command's error in the problem shape without keys (§9.9): `✗` and
+/// its words.
 fn command_failure(message: impl Into<String>) -> String {
     let message = message.into();
-    format!("⚠ {message}")
+    format!("{} {message}", agent::present::glyph::FAILED)
 }

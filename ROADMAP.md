@@ -248,7 +248,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   broke "the next prompt resumes the turn". `acp_stdio.rs`'s reject test
   now expects the stop.
 
-- [ ] **PR 3. A step carries its meta, its diff and its failure.** (M) Spec
+- [x] **PR 3. A step carries its meta, its diff and its failure.** (M) Spec
   §9.6, §9.7; `acp.md` §9.6, §9.7. Touches `clients/acp`.
   - `ToolEnd` → `ToolCallUpdate`: the title becomes the step's words plus
     its meta (`present::size`, the elapsed time from the call's start,
@@ -269,6 +269,14 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     an `edit` sends a diff content with old and new text; a failing `bash`
     sends its last 3 output lines; a replayed edit sends the same diff.
   - `acp_stdio.rs` still passes.
+  *As built* (#125): the update is built in `clients/acp/src/step.rs`
+  (`settled`, live and on replay); `agent::present` gained `meta` and
+  `with_meta`, and the TUI's step row builds its meta through them too
+  (`turn/step.rs` `meta` replaced `size`). A `write` that replaced a file
+  is titled `Edit` on completion, as the TUI says (§9.7); the title
+  carries no `+N −M` (the editor draws the diff and its counts). A diff's
+  path is made absolute against the thread's folder, on replay the load
+  request's (the saved cwd is only reachable through a full listing).
 
 - [ ] **PR 4. A turn ends the same.** (M) Spec §9.9, §9.10; `acp.md` §9.8,
   §9.9, §9.10. Touches `clients/acp`, `clients/cli` (one-shot, where its

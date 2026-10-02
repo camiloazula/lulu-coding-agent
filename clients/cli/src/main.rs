@@ -21,6 +21,7 @@ mod tui;
 mod turn;
 mod ui_text;
 
+use agent::present::Problem;
 use agent::{Agent, AgentOp, AgentTask};
 use anyhow::{anyhow, Result};
 use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
@@ -828,10 +829,12 @@ async fn run_one_shot_to(
             images: Vec::new(),
         }
     };
-    op_tx
-        .send(op)
-        .await
-        .map_err(|_| anyhow!("agent stopped before accepting the one-shot prompt"))?;
+    op_tx.send(op).await.map_err(|_| {
+        anyhow!(
+            "{} before accepting the one-shot prompt",
+            Problem::AgentGone.title()
+        )
+    })?;
 
     let mut pending = String::new();
     let mut wrote_text = false;
@@ -895,12 +898,19 @@ async fn run_one_shot_to(
                     })
                     .await;
             }
-            Some(agent::AgentEvent::Error { message, .. }) => {
+            // The problem's title every frontend shows (§9.10), then its
+            // cause.
+            Some(agent::AgentEvent::Error { message, source }) => {
                 wrote_text |= print_segment(out, &mut pending);
                 if wrote_text && !output_done {
                     let _ = writeln!(out);
                 }
-                break Err(anyhow!("one-shot failed: {message}"));
+                let problem = if source == agent::AgentErrorSource::Agent {
+                    Problem::NotRun
+                } else {
+                    Problem::Failed
+                };
+                break Err(anyhow!("{}: {message}", problem.title()));
             }
             None => {
                 wrote_text |= print_segment(out, &mut pending);
@@ -908,7 +918,8 @@ async fn run_one_shot_to(
                     let _ = writeln!(out);
                 }
                 break Err(anyhow!(
-                    "agent stopped before completing the one-shot prompt"
+                    "{} before completing the one-shot prompt",
+                    Problem::AgentGone.title()
                 ));
             }
             // Reasoning and tool results are not the answer: stdout carries
@@ -1220,9 +1231,29 @@ mod cli_tests {
         let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
             .await
             .expect_err("agent error must make one-shot fail");
-        assert!(error.to_string().contains("provider unavailable"));
+        // The title every frontend shows (§9.10), then the cause.
+        assert_eq!(
+            error.to_string(),
+            format!("{}: provider unavailable", Problem::Failed.title())
+        );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+
+        // A session-layer failure is `Lulu could not run the turn`.
+        let (event_tx, mut event_rx) = mpsc::channel(4);
+        event_tx
+            .send(AgentEvent::Error {
+                message: "the conversation will not load".to_string(),
+                source: AgentErrorSource::Agent,
+            })
+            .await
+            .unwrap();
+        let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
+            .await
+            .expect_err("a session-layer error must make one-shot fail");
+        assert!(error
+            .to_string()
+            .starts_with(&format!("{}: ", Problem::NotRun.title())));
     }
 
     /// One-shot has nobody to ask: it denies every approval, even one that
@@ -1572,7 +1603,7 @@ mod cli_tests {
         .await;
         assert_eq!(
             outcome.expect_err("the error ends it").to_string(),
-            "one-shot failed: boom"
+            "The turn failed: boom"
         );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(
@@ -1695,6 +1726,12 @@ mod cli_tests {
         }
         .title();
         assert!(error.to_string().starts_with(&format!("{title}: ")));
+        // That title is the one `agent::present` gives every frontend.
+        assert_eq!(
+            title,
+            Problem::Incomplete { again: true }.title(),
+            "the second strike's title"
+        );
     }
 
     /// A setting change mid-turn is not answer text: stdout carries only the
@@ -1787,6 +1824,7 @@ mod cli_tests {
             .await
             .expect_err("channel closure before Done must make one-shot fail");
         assert!(error.to_string().contains("before completing"));
+        assert!(error.to_string().starts_with(Problem::AgentGone.title()));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }

@@ -206,7 +206,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         AgentEvent::Compacted { before, after } => {
             app.flush_active();
             // Same outcome as a manual `/compact`, so the same notice (§9.9).
-            crate::slash::sys_msg(app, format!("Compacted {before} messages → {after}"));
+            crate::slash::sys_msg(app, agent::present::compacted(before, after));
         }
         AgentEvent::ContextUsage {
             used_tokens,
@@ -461,8 +461,8 @@ mod tests {
     }
 
     /// An automatic compaction reads as the manual `/compact`'s notice
-    /// (§9.9), never as a tool row. Only the TUI shows `Compacted`: ACP and
-    /// one-shot mode have no row for it and skip the event.
+    /// (§9.9), never as a tool row. ACP relays the same words as a
+    /// notice; one-shot skips the event (stdout carries only the answer).
     #[tokio::test]
     async fn compacted_renders_as_a_notice() {
         let mut app = test_app();

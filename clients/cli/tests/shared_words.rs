@@ -1,7 +1,8 @@
 //! The words both clients say live in `agent::present` (design spec §8,
 //! §9.10, §9.11): no production code in `clients/cli` or `clients/acp`
-//! keeps its own copy of a problem title, an approval choice or the turn
-//! footer's format. A copy would drift, and an editor and the terminal
+//! keeps its own copy of a problem title, an approval choice, the
+//! compaction notice or the turn footer's format, and ACP writes no status
+//! glyph of its own. A copy would drift, and an editor and the terminal
 //! would read a turn in different words.
 
 #![allow(
@@ -105,18 +106,34 @@ fn copied_word(literal: &str) -> Option<&'static str> {
     {
         return Some("an approval choice (agent::present)");
     }
+    if literal.contains(" messages → ") {
+        return Some("the compaction notice (agent::present::compacted)");
+    }
     if literal.ends_with("} in") || literal.ends_with("} out") {
         return Some("the turn footer's format (agent::present::footer)");
     }
     None
 }
 
+/// ACP's glyphs come from `agent::present::glyph`; the TUI's from its own
+/// vocabulary, which its glyph scan guards (and where `→` is also a key's
+/// name).
+fn copied_glyph(literal: &str) -> Option<&'static str> {
+    use agent::present::glyph::{FAILED, INCOMPLETE, NOTICE, RETRIED};
+    [FAILED, INCOMPLETE, NOTICE, RETRIED, "⚠"]
+        .iter()
+        .any(|glyph| literal.contains(glyph))
+        .then_some("a status glyph (agent::present::glyph)")
+}
+
 fn offenders_in(path: &Path, source: &str) -> Vec<String> {
+    let acp = path.components().any(|part| part.as_os_str() == "acp");
     production_lines(source)
         .into_iter()
         .flat_map(|(at, code)| {
             literals(code).into_iter().filter_map(move |literal| {
                 copied_word(&literal)
+                    .or_else(|| copied_glyph(&literal).filter(|_| acp))
                     .map(|why| format!("{}:{at}: \"{literal}\" is {why}", path.display()))
             })
         })
@@ -165,6 +182,9 @@ fn the_scan_sees_a_copy_in_a_longer_literal_but_not_a_comment_or_a_test() {
     assert!(found[0].starts_with("x.rs:1: \"The turn failed\""));
     assert!(found[1].starts_with("x.rs:3: \"{} in\""));
     assert!(found[2].starts_with("x.rs:4: \"The turn failed because\""));
+    let acp = offenders_in(Path::new("acp/src/turn.rs"), "let a = \"⚠ {message}\";\n");
+    assert_eq!(acp.len(), 1, "{acp:?}");
+    assert!(offenders_in(Path::new("cli/src/keymap.rs"), "let k = \"←→\";\n").is_empty());
     assert!(is_test_file(Path::new("src/turn/render/tests.rs")));
     assert!(is_test_file(Path::new(
         "src/panels/render_tests/screens_tests.rs"

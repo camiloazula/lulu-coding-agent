@@ -458,60 +458,60 @@ async fn local_command_failures_are_marked_without_marking_information() {
     let (profile_failure, changed) = state
         .profile_command("", agent::config::Profile::ALL[0].as_str())
         .await;
-    assert!(!profile_info.starts_with('⚠'));
-    assert!(profile_error.starts_with("⚠ Unknown profile"));
-    assert!(profile_failure.starts_with("⚠ Profile unchanged"));
+    assert!(!profile_info.starts_with('✗'));
+    assert!(profile_error.starts_with("✗ Unknown profile"));
+    assert!(profile_failure.starts_with("✗ Profile unchanged"));
     assert!(!changed);
 
-    assert!(!state.model_command("").await.starts_with('⚠'));
+    assert!(!state.model_command("").await.starts_with('✗'));
     assert!(state
         .model_command("openai:test")
         .await
-        .starts_with("⚠ Model switch failed"));
+        .starts_with("✗ Model switch failed"));
 
-    assert!(!state.permissions_command("", "").await.0.starts_with('⚠'));
+    assert!(!state.permissions_command("", "").await.0.starts_with('✗'));
     assert!(state
         .permissions_command("", "unsafe")
         .await
         .0
-        .starts_with("⚠ Unknown permission mode"));
+        .starts_with("✗ Unknown permission mode"));
 
     assert!(state
         .thinking_command("", "")
         .await
         .0
-        .starts_with("⚠ Assign a model"));
+        .starts_with("✗ Assign a model"));
     *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
-    assert!(!state.thinking_command("", "").await.0.starts_with('⚠'));
+    assert!(!state.thinking_command("", "").await.0.starts_with('✗'));
     assert!(state
         .thinking_command("", "impossible")
         .await
         .0
-        .starts_with("⚠ Unknown thinking effort"));
+        .starts_with("✗ Unknown thinking effort"));
     let (failed, changed) = state.thinking_command("", "low").await;
-    assert!(failed.starts_with("⚠ Thinking unchanged"), "{failed}");
+    assert!(failed.starts_with("✗ Thinking unchanged"), "{failed}");
     assert!(!changed);
 
     assert!(state
         .session_command("load")
         .await
         .0
-        .starts_with("⚠ Usage:"));
+        .starts_with("✗ Usage:"));
     assert!(state
         .session_command("load missing")
         .await
         .0
-        .starts_with("⚠ Session load failed"));
+        .starts_with("✗ Session load failed"));
     assert!(state
         .session_command("delete")
         .await
         .0
-        .starts_with("⚠ Usage:"));
+        .starts_with("✗ Usage:"));
     assert!(state
         .session_command("unknown")
         .await
         .0
-        .starts_with("⚠ Unknown session subcommand"));
+        .starts_with("✗ Unknown session subcommand"));
 }
 
 /// A mode change lasts for its session: the agent is told, no config is
@@ -630,7 +630,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         "`none` is not an Anthropic level"
     );
     let (text, changed) = command.await;
-    assert!(text.starts_with("⚠ Unknown thinking effort"), "{text}");
+    assert!(text.starts_with("✗ Unknown thinking effort"), "{text}");
     assert!(!changed);
     assert!(op_rx.try_recv().is_err());
 
@@ -1195,6 +1195,7 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "Done",
             "TurnIdle",
             "Error",
+            "Compacted",
             "ApprovalRequest",
         ]
     );

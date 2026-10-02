@@ -8,7 +8,7 @@
 //!     enter resume  ·  /retry start over  ·  /model try another model
 //! ```
 
-use agent::present::{Hint, Problem};
+use agent::present::{sentence, Hint, Problem};
 use agent::TurnIncomplete;
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -172,20 +172,6 @@ fn problem(
             spans.extend(pair);
         }
         out.push(Line::from(spans));
-    }
-    out
-}
-
-/// `text` as a sentence: its first letter upper case, a full stop at the end.
-fn sentence(text: &str) -> String {
-    let text = text.trim();
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
-        return String::new();
-    };
-    let mut out: String = first.to_uppercase().chain(chars).collect();
-    if !out.ends_with(['.', '!', '?']) {
-        out.push('.');
     }
     out
 }
