@@ -35,9 +35,9 @@ const BUILTINS: &[SlashCmd] = &[
     builtin_row(Builtin::Compact),
     builtin_row(Builtin::Context),
     builtin_row(Builtin::Clear),
-    // The headless command list. The table makes `/help` an alias of
-    // `/keys`; ACP maps that to this list when it speaks the table (the ACP
-    // parity roadmap's PR 6).
+    // The headless command list, for a host with no table of its own. The
+    // table makes `/help` an alias of `/keys`, which ACP answers itself, so
+    // an editor never lists this row.
     SlashCmd {
         name: "help",
         desc: "List available commands",

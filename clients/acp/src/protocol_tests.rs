@@ -58,6 +58,9 @@ struct Seen {
     command_sessions: Vec<String>,
     /// `ReloadConfig`s: a new config the adapter handed the agent.
     config_reloads: usize,
+    /// `RefreshConfig`s: a saved default the agent takes at its next idle
+    /// boundary.
+    refreshes: usize,
     /// `Cancel`s that came right after a denied approval, stopping the turn.
     stops_after_deny: usize,
 }
@@ -239,6 +242,9 @@ fn scripted_agent(
                 }
                 AgentOp::SetModel { model, reply, .. } => {
                     let _ = reply.send(Ok(Some(model)));
+                }
+                AgentOp::RefreshConfig { .. } => {
+                    record.lock().unwrap().refreshes += 1;
                 }
                 AgentOp::ReloadConfig { reply, .. } => {
                     record.lock().unwrap().config_reloads += 1;
@@ -562,7 +568,8 @@ async fn run_in<R: Send + 'static>(
         event_rx,
         model.map(|m| m.parse().unwrap()),
         cfg.clone(),
-        cfg,
+        // A saved default lands in the scenario's own folder.
+        GlobalConfig::new(cfg, dir.0.join("config.yaml")),
         store.clone(),
         Arc::new(agent::Registry::new()),
     );
@@ -1280,7 +1287,7 @@ async fn clear_keeps_the_threads_session_id() {
 
 #[tokio::test]
 async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+    let ((), harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
         harness
             .store
@@ -2003,4 +2010,186 @@ async fn a_gone_agent_reads_as_its_problem() {
         agent_messages(&client),
         ["✗ The agent stopped unexpectedly\nRestart the agent from your editor."]
     );
+}
+
+/// What ACP advertises is the builtin table less its terminal-only rows,
+/// then the agent's commands (§10): every name and alias of each, once.
+#[tokio::test]
+async fn the_advertised_commands_are_the_table_and_the_agents() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        initialize_and_open(&cx, &harness.dir.0).await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let advertised: Vec<String> = client
+        .updates
+        .iter()
+        .rev()
+        .find_map(|update| match update {
+            SessionUpdate::AvailableCommandsUpdate(update) => Some(
+                update
+                    .available_commands
+                    .iter()
+                    .map(|command| command.name.clone())
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .expect("the commands are advertised");
+    let mut expected: Vec<String> = agent::commands::Builtin::ALL
+        .into_iter()
+        .filter(|builtin| builtin.scope() != agent::CommandScope::Tui)
+        .flat_map(|builtin| {
+            std::iter::once(builtin.name().to_string())
+                .chain(builtin.aliases().iter().map(ToString::to_string))
+        })
+        .collect();
+    // The scripted agent's own: `clear` and `compact` are the table's
+    // already, its skill is new, and its terminal-only `expand` is left out.
+    expected.push("agents-skill".to_string());
+    expected.sort();
+    let mut advertised = advertised;
+    advertised.sort();
+    assert_eq!(advertised, expected);
+}
+
+/// The text of the agent messages a scenario received, joined.
+fn all_agent_text(client: &ClientSide) -> String {
+    agent_messages(client).join("\n")
+}
+
+/// `/mode auto --save` switches the session and saves the default, as the
+/// TUI's does; the old name `/permissions` still works.
+#[tokio::test]
+async fn mode_takes_save_and_its_old_name() {
+    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/mode auto --save").await?;
+        prompt(&cx, &sid, "/permissions bypass").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.contains("Saved as default: permission mode auto"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Permission mode is bypass for this session"),
+        "{text}"
+    );
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.refreshes, 1, "the agent takes the saved config");
+    let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
+    assert!(
+        saved.contains("  permission:\n    enabled: true\n    configurations:\n      mode: auto\n"),
+        "the permission capability's mode: {saved}"
+    );
+}
+
+/// `/effort <level> --save` saves the level for the model's provider, and
+/// `/profile <name> --save` the profile, as the TUI's do; each also says
+/// so.
+#[tokio::test]
+async fn effort_and_profile_take_save() {
+    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/effort high --save").await?;
+        prompt(&cx, &sid, "/profile claude --save").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.contains("Saved as default: effort high for openai"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Saved as default: profile claude; it reads "),
+        "{text}"
+    );
+    assert_eq!(harness.seen.lock().unwrap().refreshes, 2);
+    let saved = std::fs::read_to_string(&config_file).expect("the defaults are saved");
+    assert!(saved.contains("profile: claude"), "{saved}");
+    // The effort section keeps a level per provider: `openai: high`.
+    assert!(saved.contains("      openai: high\n"), "{saved}");
+}
+
+/// `/resume delete <id>` asks first (§9.11): a permission request titled
+/// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes.
+#[tokio::test]
+async fn resume_delete_asks_and_deletes_only_on_delete() {
+    for (answer, deleted) in [("delete", true), ("keep", false)] {
+        let ((), harness) = run(answer, Some("openai:alpha"), async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            harness
+                .store
+                .save_transcript(
+                    "20250101-000000-old",
+                    &[Message::user("old")],
+                    "openai:alpha",
+                    &harness.dir.0.to_string_lossy(),
+                )
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            prompt(&cx, &sid, "/resume delete 20250101-000000-old").await?;
+            Ok(())
+        })
+        .await;
+        assert_eq!(
+            harness
+                .store
+                .load_transcript("20250101-000000-old")
+                .await
+                .is_err(),
+            deleted,
+            "{answer}"
+        );
+        let client = harness.client.lock().unwrap();
+        // `Keep` says nothing; `Delete` says what it deleted.
+        assert_eq!(
+            all_agent_text(&client).contains("Session deleted"),
+            deleted,
+            "{answer}"
+        );
+        if !deleted {
+            assert_eq!(all_agent_text(&client), "", "{answer}");
+        }
+        assert_eq!(client.permission_requests.len(), 1, "{answer}");
+        let request = &client.permission_requests[0];
+        // The question's call is settled, so the editor's entry does not
+        // stay pending: done on `Delete`, failed on `Keep`.
+        let settled = client.updates.iter().rev().find_map(|update| match update {
+            SessionUpdate::ToolCallUpdate(update)
+                if update.tool_call_id == request.tool_call.tool_call_id =>
+            {
+                update.fields.status
+            }
+            _ => None,
+        });
+        assert_eq!(
+            serde_json::to_value(settled).unwrap(),
+            json!(if deleted { "completed" } else { "failed" }),
+            "{answer}"
+        );
+        assert_eq!(
+            request.tool_call.fields.title.as_deref(),
+            Some("Delete session 20250101-000000-old?")
+        );
+        let options: Vec<(String, String)> = request
+            .options
+            .iter()
+            .map(|option| (option.option_id.0.to_string(), option.name.clone()))
+            .collect();
+        assert_eq!(
+            options,
+            [
+                ("delete".to_string(), "Delete".to_string()),
+                ("keep".to_string(), "Keep".to_string())
+            ]
+        );
+    }
 }

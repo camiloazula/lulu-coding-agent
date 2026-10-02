@@ -129,3 +129,28 @@ fn scope_and_waits_mark_the_commands_the_spec_names() {
         .collect();
     assert_eq!(waits, ["mcp", "retry"]);
 }
+
+/// `--save` comes off a command's words in any case and any place.
+#[test]
+fn the_save_flag_comes_off_the_words() {
+    assert_eq!(super::split_save_flag("auto --save"), (vec!["auto"], true));
+    assert_eq!(super::split_save_flag("--SAVE high"), (vec!["high"], true));
+    assert_eq!(super::split_save_flag("cycle"), (vec!["cycle"], false));
+    assert_eq!(super::split_save_flag(""), (Vec::<&str>::new(), false));
+}
+
+/// A command's spec carries its row: name, description, usage, aliases and
+/// scope.
+#[test]
+fn a_spec_carries_the_row() {
+    let mode = Builtin::Mode.spec();
+    assert_eq!(mode.name, "mode");
+    assert_eq!(mode.aliases, ["permissions"]);
+    assert_eq!(
+        mode.input_hint.as_deref(),
+        Some("default | auto | bypass | cycle [--save]")
+    );
+    assert_eq!(mode.scope, CommandScope::Every);
+    assert_eq!(Builtin::Expand.spec().scope, CommandScope::Tui);
+    assert_eq!(Builtin::Clear.spec().input_hint, None);
+}

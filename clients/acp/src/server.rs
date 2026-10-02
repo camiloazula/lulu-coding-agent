@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::{
     mpsc, on_receive_dispatch, on_receive_notification, on_receive_request, util, AcpState, Agent,
     AgentCapabilities, AgentEvent, AgentOp, CancelNotification, Client, Config, ConnectionTo,
-    ContentBlock, ContentChunk, Dispatch, Error, Implementation, InitializeRequest,
+    ContentBlock, ContentChunk, Dispatch, Error, GlobalConfig, Implementation, InitializeRequest,
     InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoadSessionRequest,
     LoadSessionResponse, Mode, NewSessionRequest, NewSessionResponse, PromptCapabilities,
     PromptRequest, PromptResponse, ProtocolVersion, Result, SessionCapabilities,
@@ -93,7 +93,7 @@ pub async fn serve(
         event_rx,
         model,
         config,
-        global_config,
+        GlobalConfig::new(global_config, agent::config::user_config_path()),
         memory,
         registry,
     );

@@ -108,7 +108,7 @@ async fn websearch_shows_every_provider_of_the_slot() {
             event_rx,
             None,
             Arc::new(cfg.clone()),
-            Arc::new(cfg),
+            GlobalConfig::new(Arc::new(cfg), scratch_config()),
             test_memory(),
             Arc::clone(&registry),
         )
@@ -181,29 +181,42 @@ fn permission_cycle_matches_the_tui_command() {
     );
 }
 
+/// The builtin table claims its names and aliases first: an agent's
+/// command of the same name, or one named as an alias, is not listed again.
 #[test]
-fn merge_command_lists_adds_acp_local_commands_once() {
+fn merge_command_lists_lists_the_table_once() {
     let merged = merge_command_lists(vec![
         SlashCommandSpec::new("clear", "Clear"),
         SlashCommandSpec::new("model", "Agent duplicate"),
-        SlashCommandSpec::new("status", "Status"),
+        SlashCommandSpec::new("help", "List available commands"),
+        SlashCommandSpec::new("deploy", "A skill"),
     ]);
     let names = merged
         .iter()
         .map(|command| command.name.as_str())
         .collect::<Vec<_>>();
 
-    assert!(names.contains(&"clear"));
-    assert!(names.contains(&"model"));
-    assert!(names.contains(&"permissions"));
-    assert!(names.contains(&"thinking"));
+    for name in [
+        "clear", "model", "mode", "effort", "resume", "keys", "deploy",
+    ] {
+        assert!(names.contains(&name), "{name}: {names:?}");
+    }
+    assert!(!names.contains(&"help"), "`/help` is `/keys`'s alias");
     assert_eq!(names.iter().filter(|name| **name == "model").count(), 1);
     let model = merged
         .iter()
         .find(|command| command.name == "model")
         .expect("model command exists");
-    assert_eq!(model.description, "Show or switch the active model");
+    assert_eq!(
+        model.description,
+        agent::commands::Builtin::Model.description()
+    );
     assert_eq!(model.input_hint.as_deref(), Some("provider:model"));
+    let mode = merged
+        .iter()
+        .find(|command| command.name == "mode")
+        .expect("mode command exists");
+    assert_eq!(mode.aliases, ["permissions"]);
 }
 
 #[test]
@@ -258,7 +271,7 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
         event_rx,
         None,
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -290,7 +303,7 @@ async fn invalid_config_selections_return_protocol_errors_without_agent_ops() {
         event_rx,
         Some("anthropic:test".parse().unwrap()),
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -322,7 +335,7 @@ async fn unset_model_hides_and_rejects_reasoning_effort() {
         event_rx,
         None,
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -360,7 +373,7 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
         event_rx,
         None,
         Arc::new(cfg),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -408,7 +421,7 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
         event_rx,
         None,
         Arc::new(cfg),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -448,7 +461,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         event_rx,
         None,
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -469,49 +482,49 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .await
         .starts_with("✗ Model switch failed"));
 
-    assert!(!state.permissions_command("", "").await.0.starts_with('✗'));
+    assert!(!state.mode_command("", "").await.0.starts_with('✗'));
     assert!(state
-        .permissions_command("", "unsafe")
+        .mode_command("", "unsafe")
         .await
         .0
         .starts_with("✗ Unknown permission mode"));
 
     assert!(state
-        .thinking_command("", "")
+        .effort_command("", "")
         .await
         .0
         .starts_with("✗ Assign a model"));
     *state.model.lock().unwrap() = Some("openai:test".parse().unwrap());
-    assert!(!state.thinking_command("", "").await.0.starts_with('✗'));
+    assert!(!state.effort_command("", "").await.0.starts_with('✗'));
     assert!(state
-        .thinking_command("", "impossible")
+        .effort_command("", "impossible")
         .await
         .0
-        .starts_with("✗ Unknown thinking effort"));
-    let (failed, changed) = state.thinking_command("", "low").await;
-    assert!(failed.starts_with("✗ Thinking unchanged"), "{failed}");
+        .starts_with("✗ Unknown effort"));
+    let (failed, changed) = state.effort_command("", "low").await;
+    assert!(failed.starts_with("✗ Effort unchanged"), "{failed}");
     assert!(!changed);
 
-    assert!(state
-        .session_command("load")
-        .await
-        .0
-        .starts_with("✗ Usage:"));
-    assert!(state
-        .session_command("load missing")
-        .await
-        .0
-        .starts_with("✗ Session load failed"));
-    assert!(state
-        .session_command("delete")
-        .await
-        .0
-        .starts_with("✗ Usage:"));
-    assert!(state
-        .session_command("unknown")
-        .await
-        .0
-        .starts_with("✗ Unknown session subcommand"));
+    let resumed = |outcome: Resume| match outcome {
+        Resume::Done(text, _) => text,
+        Resume::ConfirmDelete(id) => panic!("asked to delete {id}"),
+    };
+    assert!(resumed(state.resume_command("load").await).starts_with("✗ Usage:"));
+    assert!(
+        resumed(state.resume_command("load missing").await).starts_with("✗ Session load failed")
+    );
+    // The id alone loads it, as the TUI's `/resume <id>` does.
+    assert!(resumed(state.resume_command("missing").await).starts_with("✗ Session load failed"));
+    assert!(resumed(state.resume_command("delete").await).starts_with("✗ Usage:"));
+    assert!(resumed(state.resume_command("load a b").await).starts_with("✗ Session load failed"));
+    assert!(
+        resumed(state.resume_command("unknown a").await).starts_with("✗ Unknown resume subcommand")
+    );
+    // A delete is never done here: it asks first.
+    assert!(matches!(
+        state.resume_command("delete abc").await,
+        Resume::ConfirmDelete(id) if id == "abc"
+    ));
 }
 
 /// A mode change lasts for its session: the agent is told, no config is
@@ -529,7 +542,7 @@ async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
         event_rx,
         None,
         Arc::new(configured.clone()),
-        Arc::new(configured),
+        GlobalConfig::new(Arc::new(configured), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -597,7 +610,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         event_rx,
         Some("openai:test".parse().unwrap()),
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -618,7 +631,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
 
     let settings = state.settings.lock().await;
     let config_option = state.set_config_option("thread-a", "effort", "none".to_string());
-    let command = state.thinking_command("thread-a", "none");
+    let command = state.effort_command("thread-a", "none");
     tokio::pin!(config_option, command);
     waits(&mut config_option).await;
     waits(&mut command).await;
@@ -630,7 +643,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         "`none` is not an Anthropic level"
     );
     let (text, changed) = command.await;
-    assert!(text.starts_with("✗ Unknown thinking effort"), "{text}");
+    assert!(text.starts_with("✗ Unknown effort"), "{text}");
     assert!(!changed);
     assert!(op_rx.try_recv().is_err());
 
@@ -673,7 +686,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         event_rx,
         None,
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -772,7 +785,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
         event_rx,
         None,
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -851,7 +864,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         event_rx,
         None,
         Arc::new(Config::default()),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -966,7 +979,7 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
         event_rx,
         Some("openai:alpha".parse().unwrap()),
         Arc::new(cfg),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -1014,7 +1027,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
         event_rx,
         Some("openai:alpha".parse().unwrap()),
         Arc::new(cfg),
-        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
@@ -1047,6 +1060,12 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
 
 /// Session memory on a directory that is never created unless a test saves:
 /// these tests must never touch the user's `~/.lulu/sessions`.
+/// Where a unit test's state would save a default: a scratch file, never
+/// the user's own config. No unit test saves one.
+fn scratch_config() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("lulu-acp-tests-config-{}.yaml", std::process::id()))
+}
+
 fn test_memory() -> Arc<dyn agent::capabilities_core::SessionMemory> {
     Arc::new(capability_memory::FileMemory::at(
         std::env::temp_dir().join(format!("lulu-acp-tests-unused-{}", std::process::id())),

@@ -77,7 +77,7 @@ fn rows(sessions: &[SessionMeta]) -> Vec<Row> {
                 false,
             )
             .describe(&value)
-            .asking(&format!("Delete session {}", session.id))
+            .asking(&agent::present::delete_session(&session.id))
             .detail(&detail)
         })
         .collect()

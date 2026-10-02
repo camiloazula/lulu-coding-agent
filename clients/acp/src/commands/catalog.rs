@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
+use agent::commands::Builtin;
 use agent::CommandScope;
 
 use super::super::{
@@ -9,68 +10,6 @@ use super::super::{
     AvailableCommandsUpdate, Client, ConnectionTo, Result, SessionId, SessionUpdate,
     SlashCommandSpec, UnstructuredCommandInput,
 };
-
-/// TUI built-ins that are useful to expose in ACP even though they are panel
-/// commands in the terminal. Agent/capability-owned commands are appended
-/// separately; keep this table to ACP-only verbs so ownership stays clear.
-const ACP_LOCAL_COMMANDS: &[LocalCommand] = &[
-    LocalCommand::new("browser", "Show browser capability settings"),
-    LocalCommand::new("capabilities", "Show loaded capability state"),
-    LocalCommand::new("copy", "Explain editor-side copy behavior"),
-    LocalCommand::new("exit", "Explain how to close the ACP session").aliases(&["quit"]),
-    LocalCommand::new("logger", "Show file logger settings"),
-    LocalCommand::new("mcp", "Show MCP configuration guidance"),
-    LocalCommand::new("model", "Show or switch the active model").input("provider:model"),
-    LocalCommand::new("permissions", "Show or set permission mode")
-        .input("default | auto | bypass | cycle"),
-    LocalCommand::new("profile", "Show or set the convention profile").input("agents | claude"),
-    LocalCommand::new("retry", "Run the last question again from scratch"),
-    LocalCommand::new("session", "List, load, or delete saved sessions")
-        .input("list | load <id> | delete <id>"),
-    LocalCommand::new("telemetry", "Show telemetry settings"),
-    LocalCommand::new("thinking", "Show or set reasoning effort").input("reasoning level"),
-    LocalCommand::new(
-        "websearch",
-        "Show web search: on or off, the provider in use, each provider's settings",
-    ),
-];
-
-struct LocalCommand {
-    name: &'static str,
-    description: &'static str,
-    aliases: &'static [&'static str],
-    input_hint: Option<&'static str>,
-}
-
-impl LocalCommand {
-    const fn new(name: &'static str, description: &'static str) -> Self {
-        Self {
-            name,
-            description,
-            aliases: &[],
-            input_hint: None,
-        }
-    }
-
-    const fn aliases(mut self, aliases: &'static [&'static str]) -> Self {
-        self.aliases = aliases;
-        self
-    }
-
-    const fn input(mut self, hint: &'static str) -> Self {
-        self.input_hint = Some(hint);
-        self
-    }
-
-    fn spec(&self) -> SlashCommandSpec {
-        let mut spec = SlashCommandSpec::new(self.name, self.description)
-            .aliases(self.aliases.iter().copied());
-        if let Some(hint) = self.input_hint {
-            spec = spec.input_hint(hint);
-        }
-        spec
-    }
-}
 
 impl AcpState {
     /// Mint a fresh ACP session id and advertise lulu's headless slash
@@ -286,17 +225,22 @@ pub(crate) fn command_parts(text: &str) -> Option<(String, String)> {
     Some((verb, arg.trim().to_string()))
 }
 
-/// What ACP advertises and routes: its own verbs, then the agent's commands
-/// but those scoped to the terminal UI alone ([`CommandScope::Tui`]), which
-/// act on what the terminal draws.
+/// What ACP advertises and routes: the builtin table (§10,
+/// `agent::commands::Builtin`), then the agent's commands, each but those
+/// scoped to the terminal UI alone ([`CommandScope::Tui`]), which act on
+/// what the terminal draws.
 pub(crate) fn merge_command_lists(commands: Vec<SlashCommandSpec>) -> Vec<SlashCommandSpec> {
     let mut merged = Vec::new();
     let mut claimed = HashSet::new();
 
-    // ACP-local verbs are product commands, so they reserve their names before
-    // dynamic skill commands are considered (the TUI applies the same rule).
-    for command in ACP_LOCAL_COMMANDS {
-        push_command_spec(&mut merged, &mut claimed, command.spec());
+    // The builtins are product commands, so they reserve their names (and
+    // aliases) before the agent's and the skills' are considered, as the
+    // TUI's do.
+    for builtin in Builtin::ALL
+        .into_iter()
+        .filter(|builtin| builtin.scope() != CommandScope::Tui)
+    {
+        push_command_spec(&mut merged, &mut claimed, builtin.spec());
     }
     for command in commands
         .into_iter()
@@ -390,16 +334,34 @@ impl CommandHelpSection {
         }
     }
 
+    /// A builtin's section by its variant; anything else is a skill or a
+    /// capability's command.
     fn for_command(name: &str) -> Self {
-        match name {
-            "clear" | "compact" | "context" | "copy" | "help" | "status" => Self::Common,
-            "logger" | "model" | "permissions" | "profile" | "telemetry" | "thinking" => {
-                Self::Configure
+        match Builtin::for_verb(name) {
+            Some(
+                Builtin::Clear
+                | Builtin::Compact
+                | Builtin::Context
+                | Builtin::Copy
+                | Builtin::Keys
+                | Builtin::Status
+                | Builtin::Retry,
+            ) => Self::Common,
+            Some(
+                Builtin::Effort
+                | Builtin::Logger
+                | Builtin::Mode
+                | Builtin::Model
+                | Builtin::Profile
+                | Builtin::Settings
+                | Builtin::Telemetry,
+            ) => Self::Configure,
+            Some(Builtin::Browser | Builtin::Capabilities | Builtin::Mcp | Builtin::Skills) => {
+                Self::Capabilities
             }
-            "browser" | "capabilities" | "mcp" | "skills" => Self::Capabilities,
-            "websearch" => Self::Web,
-            "exit" | "session" => Self::Sessions,
-            _ => Self::Skills,
+            Some(Builtin::Websearch) => Self::Web,
+            Some(Builtin::Exit | Builtin::Resume) => Self::Sessions,
+            Some(Builtin::Aside | Builtin::Expand) | None => Self::Skills,
         }
     }
 }

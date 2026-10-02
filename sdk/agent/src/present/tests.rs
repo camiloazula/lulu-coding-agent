@@ -337,3 +337,30 @@ fn a_compaction_reads_as_its_notice() {
         "→ Compacted 42 messages → 6"
     );
 }
+
+/// A setting's notices read as the TUI's (§9.9).
+#[test]
+fn a_settings_notices_say_where_the_change_goes() {
+    use super::{for_this_session, saved_as_default, Setting};
+    assert_eq!(
+        for_this_session(Setting::Mode, "bypass"),
+        "Permission mode is bypass for this session"
+    );
+    assert_eq!(
+        for_this_session(Setting::Effort, "high"),
+        "Effort is high for this session"
+    );
+    assert_eq!(
+        for_this_session(Setting::Profile, "claude"),
+        "Profile is claude for this session"
+    );
+    assert_eq!(
+        saved_as_default(Setting::Effort, "high", Some("openai")),
+        "Saved as default: effort high for openai"
+    );
+    assert_eq!(
+        saved_as_default(Setting::Mode, "auto", None),
+        "Saved as default: permission mode auto"
+    );
+    assert_eq!(super::delete_session("3fa2c1"), "Delete session 3fa2c1");
+}

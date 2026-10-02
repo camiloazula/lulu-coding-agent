@@ -1,6 +1,6 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as of the ACP parity roadmap's PR 4
+Status: describes `clients/acp` as of the ACP parity roadmap's PR 6
 (2026-10). Each later row of that roadmap rewrites the sections it changes.
 
 The TUI is the source of truth for every lulu UI (`tui.md`, "the spec").
@@ -130,13 +130,36 @@ Not offered: `/aside` is a TUI command (`CommandScope::Tui`).
 
 ## §10 Commands
 
-The builtin table is `agent::commands::Builtin` (`sdk/agent`), which the
-TUI and the session layer's headless verbs read; ACP does not read it yet.
-ACP advertises its own table (`commands/catalog.rs`
-`ACP_LOCAL_COMMANDS`) merged with the agent's and capabilities' commands,
-less every `CommandScope::Tui` entry. Its own names are `/permissions`,
-`/thinking` and `/session` (`list`, `load <id>`, `delete <id>`; a delete
-does not ask). It does not know `/mode`, `/effort`, `/resume` or `--save`.
-`/help` lists the commands as markdown; panel commands (`/logger`,
-`/telemetry`, `/websearch`, `/browser`, `/capabilities`) print their
-settings as a table.
+ACP speaks the builtin table (`agent::commands::Builtin`): it advertises
+every row but the terminal's own (`CommandScope::Tui`), then the agent's
+and the skills' commands, each name and alias once
+(`merge_command_lists`). It runs them by variant (`commands/handlers.rs`),
+under the canonical names with the old ones as aliases, as the TUI does:
+
+| Command | What ACP does |
+|---|---|
+| `/mode [mode\|cycle] [--save]` (`/permissions`) | Shows the thread's mode, or sets it for the session (`Permission mode is auto for this session`); `--save` also saves the default (`Saved as default: permission mode auto`) and hands the agent the new config |
+| `/effort [level] [--save]` (`/thinking`) | The same for the reasoning effort of the model's provider (`Saved as default: effort high for openai`) |
+| `/profile [name] [--save]` | The same for the convention profile |
+| `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions; `load <id>` (or the id alone) loads one; `delete <id>` asks first (below) |
+| `/settings` | The thread's settings as a table: model, permission mode, effort, profile |
+| `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
+| `/model [provider:id]` | Shows the models, or switches |
+| `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply |
+| `/retry` | Runs the thread's last question again, as a turn |
+| `/browser`, `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
+
+`/aside` and `/expand` are terminal-only and never advertised.
+
+The words a setting's notice says come from `agent::present` (`Setting`,
+`for_this_session`, `saved_as_default`). Every destructive action asks:
+`/resume delete <id>` sends `session/request_permission` titled `Delete
+session <id>?` (`present::delete_session`, the TUI's confirmation) with the
+options `Delete` (`delete`) and `Keep` (`keep`), ACP's own words for the
+TUI's `enter delete · esc keep`; only `Delete` deletes, and `Keep` or a
+cancel says nothing. The question's call is then settled, `completed` on
+`Delete` and `failed` otherwise, so the editor's entry does not stay
+pending. A profile's notice ends with what it reads
+(`present::profile_reads`), as the TUI's does. A saved default goes to the
+user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server) and
+waits out a model switch in flight.

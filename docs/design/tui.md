@@ -663,8 +663,9 @@ command naming one). An entry may name the key that does the same
 
 Settings tabs: Model · Permissions · Effort · Profile · Capabilities ·
 Integrations · Logs; `←→` switch them from any level but a field or a
-confirmation. ACP keeps its own `/permissions`, `/thinking` and `/session`
-(what an editor sees).
+confirmation. The old names are aliases in every frontend: an editor
+runs `/permissions`, `/thinking` and `/session` as `/mode`, `/effort` and
+`/resume` (`acp.md` §10).
 
 ## 11. Screens
 

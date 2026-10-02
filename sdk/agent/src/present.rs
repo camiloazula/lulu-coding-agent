@@ -460,5 +460,74 @@ pub fn notice(words: &str) -> String {
     format!("{} {words}", glyph::NOTICE)
 }
 
+/// A session setting a command changes (§9.9): the permission mode, the
+/// reasoning effort or the convention profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    Mode,
+    Effort,
+    Profile,
+}
+
+impl Setting {
+    /// Its name at the start of a notice: `Permission mode`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Mode => "Permission mode",
+            Self::Effort => "Effort",
+            Self::Profile => "Profile",
+        }
+    }
+
+    /// Its name inside a notice: `permission mode`.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Mode => "permission mode",
+            Self::Effort => "effort",
+            Self::Profile => "profile",
+        }
+    }
+}
+
+/// The notice for a change that lasts the session (§9.9): `Permission mode
+/// is bypass for this session`.
+#[must_use]
+pub fn for_this_session(setting: Setting, value: &str) -> String {
+    format!("{} is {value} for this session", setting.label())
+}
+
+/// The notice for a change saved as the default (§9.9): `Saved as default:
+/// effort high for openai`; `for` names the provider an effort is saved
+/// for.
+#[must_use]
+pub fn saved_as_default(setting: Setting, value: &str, provider: Option<&str>) -> String {
+    let mut notice = format!("Saved as default: {} {value}", setting.words());
+    if let Some(provider) = provider {
+        notice.push_str(" for ");
+        notice.push_str(provider);
+    }
+    notice
+}
+
+/// What a convention profile reads, after its notice (§9.9): `it reads
+/// AGENTS.md and the skills in .agents/skills`.
+#[must_use]
+pub fn profile_reads(profile: config::Profile) -> String {
+    format!(
+        "it reads {} and the skills in {}",
+        profile.instruction_files().join(", "),
+        profile.skill_roots().join(", ")
+    )
+}
+
+/// The question before a session is deleted (§9.11), without its `?`:
+/// `Delete session 3fa2c1`.
+#[must_use]
+pub fn delete_session(id: &str) -> String {
+    format!("Delete session {id}")
+}
+
 #[cfg(test)]
 mod tests;

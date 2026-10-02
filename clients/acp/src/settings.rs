@@ -454,7 +454,7 @@ impl AcpState {
         &self,
         conversation: &str,
         level: &str,
-    ) -> std::result::Result<String, EffortRefusal> {
+    ) -> std::result::Result<(Provider, String), EffortRefusal> {
         let _settings = self.settings.lock().await;
         let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
         let levels = agent::providers::effort_level_names(provider);
@@ -479,7 +479,7 @@ impl AcpState {
             .map_err(EffortRefusal::Agent)?;
         self.session_settings
             .effort_answered(conversation, provider, &level);
-        Ok(level)
+        Ok((provider, level))
     }
 
     fn persist_global_config(&self, f: impl FnOnce(&mut Config)) {
@@ -489,10 +489,32 @@ impl AcpState {
             saved = Some(cfg.clone());
         }
         if let Some(cfg) = saved {
-            if let Err(error) = agent::config::save_user_config(&cfg) {
+            if let Err(error) = agent::config::save_config_to_path(&self.config_file, &cfg) {
                 tracing::warn!(error = %error, "failed to save ACP command setting");
             }
         }
+    }
+
+    /// Make a setting the configured default (`--save`), as the TUI does:
+    /// `f` writes it into the runtime config and the user-global one, which
+    /// is saved, and the agent takes the new config at its next idle
+    /// boundary, so later sessions start with it. `conversation` is the
+    /// thread whose gauge the agent republishes. Waits out a model switch in
+    /// flight, as the TUI's save waits out a rebuild, so the config it hands
+    /// the agent carries the model the agent is switching to.
+    pub(super) async fn save_default(&self, conversation: &str, f: impl Fn(&mut Config)) {
+        let _settings = self.settings.lock().await;
+        if let Ok(mut cfg) = self.config.lock() {
+            f(&mut cfg);
+        }
+        self.persist_global_config(&f);
+        let _ = self
+            .op_tx
+            .send(AgentOp::RefreshConfig {
+                cfg: self.current_config(),
+                session_id: conversation.to_string(),
+            })
+            .await;
     }
 }
 

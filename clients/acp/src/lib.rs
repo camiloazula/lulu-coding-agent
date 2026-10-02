@@ -22,9 +22,9 @@ mod translate;
 mod turn;
 
 #[cfg(test)]
-use commands::argument_parts;
+use commands::{argument_parts, Resume};
 use commands::{available_commands, command_parts, format_command_help, merge_command_lists};
-use presentation::{format_profile_status_markdown, format_profiles_markdown, markdown_table};
+use presentation::{format_profiles_markdown, markdown_table};
 use server::text_chunk;
 use terminal::bang_shell_command;
 #[cfg(test)]
@@ -38,16 +38,17 @@ use turn::{requested_permission_mode, route_agent_events};
 pub use server::serve;
 
 /// Every name and alias of the commands ACP advertises before any skill's:
-/// its own verbs. The `lulu` catalog test checks them as it checks the
-/// TUI's (a command never names one web search provider).
+/// the builtin table's, less the terminal's own. The `lulu` catalog test
+/// checks them as it checks the TUI's (a command never names one web search
+/// provider).
 #[must_use]
 pub fn local_command_names() -> Vec<String> {
     advertised_command_names(Vec::new())
 }
 
 /// Every name and alias ACP advertises when the agent offers `commands`:
-/// its own verbs, then the agent's but those scoped to the terminal UI
-/// alone (`CommandScope::Tui`). The `lulu` catalog test passes the TUI's
+/// the builtin table's, then the agent's, each but those scoped to the
+/// terminal UI alone (`CommandScope::Tui`). The `lulu` catalog test passes the TUI's
 /// catalog through it, so a terminal-only command never reaches an editor.
 #[must_use]
 pub fn advertised_command_names(commands: Vec<SlashCommandSpec>) -> Vec<String> {
@@ -168,11 +169,27 @@ struct AcpState {
     /// The writable user-global config. ACP settings persist here without
     /// leaking project-local overlays into `~/.lulu/config.yaml`.
     global_config: StdMutex<Config>,
+    /// Where [`Self::global_config`] is saved: the client's choice, the
+    /// user's `~/.lulu/config.yaml` for `lulu acp`.
+    config_file: std::path::PathBuf,
     /// The permission mode and reasoning effort each conversation chose, as
     /// the agent confirmed them, shared with the event router. A boundary for
     /// one conversation drops its own only, as the agent does (see
     /// [`session_settings`]).
     session_settings: SessionSettings,
+}
+
+/// The user-global config ACP edits, and the file it is saved to: the
+/// client's choice (`lulu acp` passes `~/.lulu/config.yaml`).
+pub(crate) struct GlobalConfig {
+    config: Arc<Config>,
+    file: std::path::PathBuf,
+}
+
+impl GlobalConfig {
+    pub(crate) const fn new(config: Arc<Config>, file: std::path::PathBuf) -> Self {
+        Self { config, file }
+    }
 }
 
 impl AcpState {
@@ -181,7 +198,7 @@ impl AcpState {
         event_rx: mpsc::Receiver<AgentEvent>,
         model: Option<ModelRef>,
         config: Arc<Config>,
-        global_config: Arc<Config>,
+        global_config: GlobalConfig,
         memory: Arc<dyn agent::capabilities_core::SessionMemory>,
         registry: Arc<agent::Registry>,
     ) -> Arc<Self> {
@@ -204,7 +221,8 @@ impl AcpState {
             memory,
             registry,
             config: StdMutex::new((*config).clone()),
-            global_config: StdMutex::new((*global_config).clone()),
+            global_config: StdMutex::new((*global_config.config).clone()),
+            config_file: global_config.file,
             session_settings: session_settings.clone(),
         });
         tokio::spawn(route_agent_events(
