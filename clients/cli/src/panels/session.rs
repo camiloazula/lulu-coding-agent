@@ -6,13 +6,10 @@ use std::sync::Arc;
 use agent::capabilities_core::SessionMeta;
 use agent::Config;
 
-use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
+use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner, MAX_LABEL};
 use super::PanelAction;
 use crate::config_writer::ConfigWriter;
 use crate::format::FACT_SEPARATOR;
-
-/// The widest a session's title is drawn, so its turns line up.
-const TITLE_WIDTH: usize = 32;
 
 #[derive(Debug)]
 pub(crate) struct SessionsSheet {
@@ -72,9 +69,11 @@ fn rows(sessions: &[SessionMeta]) -> Vec<Row> {
                 .filter(|part| !part.is_empty())
                 .collect::<Vec<_>>()
                 .join(FACT_SEPARATOR);
+            // A title is cut to the label column (design spec §9.12), so
+            // its turns line up.
             Row::action(
                 &session.id,
-                &crate::ui_text::truncate_to_width(title, TITLE_WIDTH),
+                &crate::ui_text::truncate_to_width(title, MAX_LABEL),
                 false,
             )
             .describe(&value)

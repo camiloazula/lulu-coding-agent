@@ -2,9 +2,10 @@
 //! background, its border `hint` while it has the keyboard and `line`
 //! otherwise ([`crate::theme::Theme::border`]), one column of padding, then
 //! top to bottom the title row, the tabs, the filter with a rule under it,
-//! the list (a blank row between its groups), the detail line and the hint
-//! row, one blank row between each part and the next. A short sheet gives
-//! up its blank rows and the rule before any row of its list (§7).
+//! the list (a blank row between its groups; `… N above` and `… N more`
+//! when it scrolls), the detail line and the hint row, one blank row
+//! between each part and the next. A short sheet gives up its blank rows
+//! and the rule before any row of its list (§7).
 
 use ratatui::{
     layout::Rect,
@@ -36,8 +37,12 @@ const FILTER: &str = "filter ";
 const RULE: &str = "─";
 /// One typed character of a secret, in its field.
 const MASK: &str = "•";
-/// The widest the label column grows; a longer label overflows it.
+/// The widest the label column grows; a longer label overflows it (design
+/// spec §9.12). The one 32: the sessions sheet cuts its titles to it.
 pub(crate) const MAX_LABEL: usize = 32;
+/// The fewest rows of its list a scrolled page shows beside its cues
+/// (design spec §9.12); short of them the cues go before the rows do.
+const LEAST_CUED_ROWS: usize = 3;
 
 /// The parts of a sheet, top to bottom (§9.12's rhythm): the title row, the
 /// tabs, the filter with its rule right under it, the list, the detail line
@@ -401,7 +406,8 @@ impl Sheet {
 
     /// The rows the filter keeps, under their group headings (a blank row
     /// between groups while it has `gaps`), scrolled so the focused row is
-    /// on screen.
+    /// on screen. A scrolled list says so (design spec §9.12): `… N above`
+    /// on its first row and `… N more` on its last, in `hint`.
     fn draw_list(&self, frame: &mut Frame, rect: Rect, gaps: bool) {
         let t = theme();
         let shown = self.shown();
@@ -425,17 +431,23 @@ impl Sheet {
             .iter()
             .position(|item| matches!(item, Item::Row(row) if Some(&row.id) == focused.as_ref()))
             .unwrap_or(0);
-        let page = rect.height as usize;
-        let mut offset = crate::panels::scroll_offset(items.len(), page, at);
-        // A scrolled list never starts on a blank row, which would stand
-        // under the rhythm's own; it starts on the heading after it. The
-        // focused row, below that blank row, stays on screen.
-        if items.get(offset) == Some(&Item::Gap) && offset > 0 {
-            offset += 1;
+        let page = ListPage::of(&items, rect.height as usize, at);
+        let cue = |frame: &mut Frame, y: u16, words: String| {
+            let line = Line::from(vec![
+                Span::raw(" ".repeat(LEAD)),
+                Span::styled(words, Style::default().fg(t.hint)),
+            ]);
+            self.draw_line(frame, Rect::new(rect.x, y, rect.width, 1), line);
+        };
+        let mut y = rect.y;
+        if page.above > 0 {
+            cue(frame, y, crate::format::above(page.above));
+            y += 1;
         }
         let columns = Columns::of(&self.rows);
-        for (line_at, item) in items.iter().skip(offset).take(page).enumerate() {
-            let row_rect = Rect::new(rect.x, rect.y + line_at as u16, rect.width, 1);
+        for item in &items[page.first..page.first + page.count] {
+            let row_rect = Rect::new(rect.x, y, rect.width, 1);
+            y += 1;
             match item {
                 // A heading starts in the content column, left of the rows.
                 Item::Group(name) => {
@@ -451,6 +463,9 @@ impl Sheet {
                 }
                 Item::Gap => {}
             }
+        }
+        if page.below > 0 {
+            cue(frame, y, crate::format::more(page.below));
         }
     }
 
@@ -591,6 +606,88 @@ impl Sheet {
             detail.to_string(),
             Style::default().fg(t.hint),
         ))
+    }
+}
+
+/// What a page of the list shows (design spec §9.12): the items from
+/// `first`, `count` of them, with the rows hidden `above` and `below` them,
+/// each a cue row (`… N above`, `… N more`) when there are any. The cues
+/// count rows, not headings or blank rows, and are never focused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ListPage {
+    pub(super) first: usize,
+    pub(super) count: usize,
+    pub(super) above: usize,
+    pub(super) below: usize,
+}
+
+impl ListPage {
+    /// The page of `rows` rows that keeps `items[at]` on screen. A list
+    /// that fits has no cues; a scrolled one gives a row of its page to
+    /// each cue it needs, unless that would leave it fewer than
+    /// [`LEAST_CUED_ROWS`] rows: then the cues go before the rows (§7's
+    /// rule for a short sheet). A scrolled page never starts on a blank
+    /// row, which would stand under the rhythm's own: it starts on the
+    /// heading after it.
+    pub(super) fn of(items: &[Item<'_>], rows: usize, at: usize) -> Self {
+        let total = items.len();
+        let rows_in = |first: usize, end: usize| {
+            items[first.min(total)..end.min(total)]
+                .iter()
+                .filter(|item| matches!(item, Item::Row(_)))
+                .count()
+        };
+        if rows == 0 {
+            return Self {
+                first: 0,
+                count: 0,
+                above: 0,
+                below: 0,
+            };
+        }
+        let window = |count: usize| {
+            let count = count.max(1);
+            let mut first = crate::panels::scroll_offset(total, count, at);
+            if first > 0 && items.get(first) == Some(&Item::Gap) {
+                first += 1;
+            }
+            // Scrolled past nothing but a heading, the page starts at the
+            // top instead, while that keeps the focused row on it.
+            if rows_in(0, first) == 0 && at < count {
+                first = 0;
+            }
+            let end = (first + count).min(total);
+            Self {
+                first,
+                count: end - first,
+                above: rows_in(0, first),
+                below: rows_in(end, total),
+            }
+        };
+        if total <= rows {
+            return window(rows);
+        }
+        // Each cue takes a row of the page, so the page is refitted with
+        // the cues it turns out to need; the fit settles within three
+        // passes (a cue a narrower window needs, a wider one needs too).
+        let mut cues = (false, false);
+        let mut page = window(rows);
+        for _ in 0..3 {
+            let needed = (page.above > 0, page.below > 0);
+            if needed == cues {
+                break;
+            }
+            cues = needed;
+            page = window(rows.saturating_sub(usize::from(cues.0) + usize::from(cues.1)));
+        }
+        if rows_in(page.first, page.first + page.count) < LEAST_CUED_ROWS {
+            return Self {
+                above: 0,
+                below: 0,
+                ..window(rows)
+            };
+        }
+        page
     }
 }
 

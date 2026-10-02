@@ -45,7 +45,7 @@ pub(crate) fn logger(app: &mut App) {
 }
 
 pub(crate) fn telemetry(app: &mut App) {
-    open(app, SettingsTab::Logs, Some(panels::telemetry::ENABLED));
+    open(app, SettingsTab::Logs, Some(panels::telemetry::ENABLED.id));
 }
 
 pub(crate) fn mcp(app: &mut App) {

@@ -12,23 +12,28 @@ use std::sync::Arc;
 
 use agent::Config;
 
-use super::sheet::{Row, SheetEvent};
+use super::sheet::{Row, RowId, SheetEvent};
 use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 
-/// The rows' ids, in order; `/telemetry` opens on the first.
-pub(crate) const ENABLED: &str = "telemetry";
-const PAYLOADS: &str = "telemetry-payloads";
-const ENDPOINT: &str = "telemetry-endpoint";
-const EXPERIMENT: &str = "telemetry-experiment";
-
-/// The row labels, in row order.
-pub(super) const LABELS: [&str; 4] = [
-    "Export spans",
-    "Capture payloads",
-    "Endpoint",
-    "Experiment ID",
-];
+/// The rows, each its id and label, in order; `/telemetry` opens on the
+/// first.
+pub(crate) const ENABLED: RowId = RowId {
+    id: "telemetry",
+    label: "Export spans",
+};
+const PAYLOADS: RowId = RowId {
+    id: "telemetry-payloads",
+    label: "Capture payloads",
+};
+const ENDPOINT: RowId = RowId {
+    id: "telemetry-endpoint",
+    label: "Endpoint",
+};
+const EXPERIMENT: RowId = RowId {
+    id: "telemetry-experiment",
+    label: "Experiment ID",
+};
 
 /// The group the rows sit under.
 const GROUP: &str = "Telemetry";
@@ -40,20 +45,20 @@ pub(super) fn rows(cfg: &Config) -> Vec<Row> {
     let t = &cfg.telemetry;
     let text = |value: &str| Some(value.to_string()).filter(|value| !value.is_empty());
     vec![
-        Row::toggle(ENABLED, LABELS[0], t.enabled()).detail(NOTE),
-        Row::toggle(PAYLOADS, LABELS[1], t.capture_payloads())
+        Row::toggle(ENABLED.id, ENABLED.label, t.enabled()).detail(NOTE),
+        Row::toggle(PAYLOADS.id, PAYLOADS.label, t.capture_payloads())
             .describe("Prompts and replies in the spans")
             .detail(NOTE),
         Row::value(
-            ENDPOINT,
-            LABELS[2],
+            ENDPOINT.id,
+            ENDPOINT.label,
             text(t.endpoint()).as_deref(),
             Unset::NotSet,
         )
         .detail(NOTE),
         Row::value(
-            EXPERIMENT,
-            LABELS[3],
+            EXPERIMENT.id,
+            EXPERIMENT.label,
             text(t.experiment_id()).as_deref(),
             Unset::NotSet,
         )
@@ -73,28 +78,28 @@ pub(super) fn answer(
     writer: &ConfigWriter,
 ) -> bool {
     match event {
-        SheetEvent::Toggle(row) if row == ENABLED => super::apply_config_change_with(
+        SheetEvent::Toggle(row) if row == ENABLED.id => super::apply_config_change_with(
             cfg,
             global_cfg,
             writer,
             |c| c.telemetry.enabled = Some(!c.telemetry.enabled()),
             |c| agent::telemetry::apply_telemetry(&c.telemetry),
         ),
-        SheetEvent::Toggle(row) if row == PAYLOADS => super::apply_config_change_with(
+        SheetEvent::Toggle(row) if row == PAYLOADS.id => super::apply_config_change_with(
             cfg,
             global_cfg,
             writer,
             |c| c.telemetry.capture_payloads = Some(!c.telemetry.capture_payloads()),
             |c| agent::providers::set_trace_payloads(c.telemetry.capture_payloads()),
         ),
-        SheetEvent::Save { row, value } if row == ENDPOINT || row == EXPERIMENT => {
+        SheetEvent::Save { row, value } if row == ENDPOINT.id || row == EXPERIMENT.id => {
             let value = value.trim().to_string();
             super::apply_config_change_with(
                 cfg,
                 global_cfg,
                 writer,
                 |c| {
-                    if row == ENDPOINT {
+                    if row == ENDPOINT.id {
                         c.telemetry.endpoint = Some(value.clone());
                     } else {
                         c.telemetry.experiment_id = Some(value.clone());

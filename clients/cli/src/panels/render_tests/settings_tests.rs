@@ -44,7 +44,8 @@ fn registry() -> Arc<agent::Registry> {
 /// Capabilities underlined in `accent`; a blank row; the filter and the
 /// rule under it, in `line`; a blank row; the capabilities under their
 /// groups, one blank row between groups (web search one toggle, focused as
-/// in the mockup); a blank row; the detail line; a blank row; the keys,
+/// in the mockup), scrolled past the first groups and saying so with
+/// `… 8 above`; a blank row; the detail line; a blank row; the keys,
 /// `←→ section` and `enter turn on or off` among them. Dark and light
 /// alike.
 #[test]
@@ -89,7 +90,9 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 " filter  type to narrow the list".to_string(),
                 format!(" {}", "─".repeat(content)),
                 String::new(),
-                " Tools".to_string(),
+                // The list scrolls, and says so (§9.12): the cue takes the
+                // page's first row, where the `Tools` heading stood.
+                "    … 8 above".to_string(),
                 row(false, "code", "Structural code search", "on"),
                 row(
                     false,
@@ -138,11 +141,13 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 .contains(Modifier::BOLD | Modifier::UNDERLINED));
             let other = style_at(&buffer, 3, 3);
             assert_eq!(other.fg, Some(theme.muted), "{mode:?}");
-            // The rule in `line`, the group headings in `hint`.
+            // The rule in `line`, the scroll cue and the group headings in
+            // `hint`.
             for x in 2..WIDE - 2 {
                 assert_eq!(style_at(&buffer, x, 6).fg, Some(theme.line), "({x}, 6)");
             }
-            assert_eq!(style_at(&buffer, 2, 8).fg, Some(theme.hint), "{mode:?}");
+            assert_eq!(style_at(&buffer, 5, 8).fg, Some(theme.hint), "{mode:?}");
+            assert_eq!(style_at(&buffer, 2, 15).fg, Some(theme.hint), "{mode:?}");
             // The sheet on the terminal's own background.
             assert_eq!(style_at(&buffer, 2, 2).bg, Some(Color::Reset));
         });

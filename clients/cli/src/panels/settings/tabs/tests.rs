@@ -136,7 +136,10 @@ fn every_page_answers_its_own_keys() {
         }
     ));
 
-    let mut settings = open(SettingsTab::Logs, Some(crate::panels::telemetry::ENABLED));
+    let mut settings = open(
+        SettingsTab::Logs,
+        Some(crate::panels::telemetry::ENABLED.id),
+    );
     let was = cfg.telemetry.enabled();
     press(&mut settings, &mut cfg, key(KeyCode::Enter));
     assert_eq!(cfg.telemetry.enabled(), !was);

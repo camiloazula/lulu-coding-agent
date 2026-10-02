@@ -88,7 +88,7 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
         TurnBlock::Incomplete { ending } => render_incomplete(ending, width),
         TurnBlock::Failed { failure, message } => render_failed(*failure, message, width),
         TurnBlock::AgentGone => render_agent_gone(width),
-        TurnBlock::System { text } => render_system_block(text, width),
+        TurnBlock::System { text } => render_system_block(text),
         TurnBlock::Error { text } => render_error(text, width),
     })
 }
@@ -291,14 +291,12 @@ fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'s
     ))]
 }
 
-fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {
-    if system_text_is_markdown(text) {
-        return render_text_block(text, width);
-    }
-
+/// A notice (design spec §9.9): `→ ` and one line in `muted`. No producer
+/// of a `System` block writes markdown, so none is rendered.
+fn render_system_block(text: &str) -> Vec<Line<'static>> {
     // First row carries the notice glyph; every later row gets a matching
     // 2-col gutter so the body stays aligned with the rest of the turn (tool
-    // calls, stats, thinking). A notice is one line in `muted` (§9.9).
+    // calls, stats, thinking).
     text.lines()
         .enumerate()
         .map(|(i, line)| {
@@ -314,26 +312,6 @@ fn render_system_block(text: &str, width: usize) -> Vec<Line<'static>> {
             ])
         })
         .collect()
-}
-
-fn system_text_is_markdown(text: &str) -> bool {
-    let trimmed = text.trim_start();
-    trimmed.starts_with("# ") || trimmed.starts_with("## ") || contains_markdown_table(text)
-}
-
-fn contains_markdown_table(text: &str) -> bool {
-    let mut saw_pipe_row = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('|') && line.ends_with('|') {
-            if saw_pipe_row && line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
-                return true;
-            }
-            saw_pipe_row = true;
-        } else if !line.is_empty() {
-            saw_pipe_row = false;
-        }
-    }
-    false
 }
 
 /// The assistant text not yet printed, as the live area draws it: the rows

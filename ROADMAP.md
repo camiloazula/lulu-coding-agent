@@ -436,7 +436,7 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
 
 ### Phase 5. Chrome and glyphs
 
-- [ ] **PR 5. The live area's words and the terminal's cursor.** (M) Spec
+- [x] **PR 5. The live area's words and the terminal's cursor.** (M) Spec
   §4 Cursor, §5, §7, §9.3. Touches `clients/cli`.
   - `tui/mod.rs:475-479`: the live line label is `Working` always; delete
     `Finalizing` and the comment above it (`turn_output_done` may stay for
@@ -489,6 +489,15 @@ under `clients/cli/src/` unless they say otherwise. Line numbers are as of
     screen has one; else a render test in `tui/tests.rs` does).
   - `theme/tests.rs`: a `Color::Red` planted in a temp copy of a production
     file fails the scan (test the scanner on a string, not the tree).
+  *As built* (#119): no golden changed.
+  - `turn_output_done` is gone too: nothing in production read it.
+  - `Glyph::marker` is built from `as_str`, so each symbol has one literal.
+  - The Working-only and the queued-row render tests live in
+    `panels/render_tests.rs`, the render harness. No golden draws a queued
+    message.
+  - `format::GUTTER` replaces the listed sites only.
+  - The cursor counts as given back only after its write succeeds.
+  - Both theme scans exempt test files alike.
 
 ### Phase 6. The sheet
 

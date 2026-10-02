@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::{
-    ago, duration, home, is_label, label, path, since, tokens, whole_seconds, Unset,
+    above, ago, duration, home, is_label, label, more, path, since, tokens, whole_seconds, Unset,
     FACT_SEPARATOR, SECRET_MASK,
 };
 
@@ -72,6 +72,15 @@ fn a_footer_joins_its_facts_with_the_fact_separator() {
     ]
     .join(FACT_SEPARATOR);
     assert_eq!(footer, "5.4s · 1.8k in · 312 out");
+}
+
+/// A scrolled list's cues (§9.12) and the queue's overflow row (§7) take
+/// the one `… N more` shape.
+#[test]
+fn hidden_rows_read_as_more_or_above() {
+    assert_eq!(more(1), "… 1 more");
+    assert_eq!(more(42), "… 42 more");
+    assert_eq!(above(15), "… 15 above");
 }
 
 #[test]

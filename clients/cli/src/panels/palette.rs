@@ -35,8 +35,6 @@ const SESSIONS: &str = "Recent sessions";
 const GROUPS: [&str; 4] = [COMMANDS, SETTINGS, SKILLS, SESSIONS];
 /// How many saved sessions the palette lists.
 pub(crate) const RECENT_SESSIONS: usize = 5;
-/// The widest a session's title is drawn.
-const TITLE_WIDTH: usize = 40;
 /// A match in a setting's value or a command's alias ranks below any match
 /// in a label.
 const ASIDE: u8 = fuzzy::SPREAD + 1;
@@ -229,7 +227,7 @@ pub(crate) fn session_entries(
             Entry {
                 row: Row::action(
                     &format!("{SESSION}{}", session.id),
-                    &crate::ui_text::truncate_to_width(title, TITLE_WIDTH),
+                    &crate::ui_text::truncate_to_width(title, MAX_LABEL),
                     false,
                 )
                 .loading()

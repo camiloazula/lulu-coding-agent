@@ -347,10 +347,11 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
     assert_eq!(sheet.filter.as_deref(), Some(""));
 }
 
-/// A destructive action asks first: esc keeps, enter runs.
+/// A destructive action asks first: esc keeps, enter runs. While it asks,
+/// `←→` switch no tab (§10: from any level but a field or a confirmation).
 #[test]
 fn a_destructive_action_asks_before_it_runs() {
-    let mut sheet = every_kind();
+    let mut sheet = every_kind().with_tabs(&["Model", "Logs"], 0);
     sheet.set_focus("delete");
     let keys = |sheet: &Sheet| {
         sheet
@@ -360,11 +361,17 @@ fn a_destructive_action_asks_before_it_runs() {
             .map(|binding| format!("{} {}", binding.label(), binding.action.words()))
             .collect::<Vec<_>>()
     };
-    assert_eq!(keys(&sheet), ["↑↓ move", "enter delete", "esc close"]);
+    assert_eq!(
+        keys(&sheet),
+        ["↑↓ move", "←→ section", "enter delete", "esc close"]
+    );
     assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
     assert_eq!(keys(&sheet), ["enter delete", "esc keep"]);
     assert_eq!(press(&mut sheet, KeyCode::Char('y')), SheetEvent::None);
     assert_eq!(press(&mut sheet, KeyCode::Down), SheetEvent::None);
+    assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::None);
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
+    assert_eq!(sheet.tab, 0, "no tab switched while it asks");
     assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None, "kept");
     assert_eq!(sheet.step, Step::List);
 
@@ -863,4 +870,177 @@ fn a_rows_value_reads_as_words() {
     assert_eq!(Row::toggle("t", "T", false).value_words(), "off");
     assert_eq!(Row::tagged("d", "src/", "folder").value_words(), "folder");
     assert_eq!(Scope::Folder("~/work".into()).words(), "in ~/work");
+}
+
+/// A list of `count` rows, no groups, as a page is cut from it.
+fn plain_rows(count: usize) -> Vec<Row> {
+    (1..=count)
+        .map(|at| Row::choice(&at.to_string(), &format!("Option {at}"), at == 1))
+        .collect()
+}
+
+/// A scrolled page says what it hides (§9.12): `… N above` takes its first
+/// row and `… N more` its last, each counting rows, so a twelve-row page
+/// holds eleven rows at either end of the list and ten in the middle (the
+/// roadmap's "eleven rows": the page less the one cue an end needs). The
+/// focused row stays on it; a list that fits has no cues.
+#[test]
+fn a_scrolled_page_gives_a_row_to_each_cue_it_needs() {
+    use super::render::ListPage;
+    let rows = plain_rows(31);
+    let items = Sheet::items(&rows, true);
+    let page = |at: usize| ListPage::of(&items, 12, at);
+    // Row 20 in the middle: 14 hidden above, rows 15–24, 7 hidden below.
+    assert_eq!(
+        page(19),
+        ListPage {
+            first: 14,
+            count: 10,
+            above: 14,
+            below: 7
+        }
+    );
+    // Row 1 at the top: no `above` cue, eleven rows, then the rest.
+    assert_eq!(
+        page(0),
+        ListPage {
+            first: 0,
+            count: 11,
+            above: 0,
+            below: 20
+        }
+    );
+    // Row 31 at the end: the rest, eleven rows, no `more` cue.
+    assert_eq!(
+        page(30),
+        ListPage {
+            first: 20,
+            count: 11,
+            above: 20,
+            below: 0
+        }
+    );
+    // Wherever the focus is, it is on the page and every row is accounted
+    // for once.
+    for at in 0..31 {
+        let page = page(at);
+        assert!(
+            (page.first..page.first + page.count).contains(&at),
+            "{at}: {page:?}"
+        );
+        assert_eq!(page.above + page.count + page.below, 31, "{at}: {page:?}");
+        assert_eq!(
+            page.count + usize::from(page.above > 0) + usize::from(page.below > 0),
+            12,
+            "{at}: {page:?}"
+        );
+    }
+    // A list that fits has no cues.
+    let few = plain_rows(12);
+    let items = Sheet::items(&few, true);
+    assert_eq!(
+        ListPage::of(&items, 12, 11),
+        ListPage {
+            first: 0,
+            count: 12,
+            above: 0,
+            below: 0
+        }
+    );
+}
+
+/// The cues count rows, not headings or blank rows, and a page never
+/// starts on a blank row.
+#[test]
+fn the_cues_count_rows_not_headings_or_blank_rows() {
+    use super::render::ListPage;
+    let rows: Vec<Row> = (1..=24)
+        .map(|at| {
+            Row::choice(&at.to_string(), &format!("Option {at}"), at == 1)
+                .in_group(["One", "Two", "Three"][(at - 1) / 8])
+        })
+        .collect();
+    let items = Sheet::items(&rows, true);
+    assert_eq!(items.len(), 24 + 3 + 2);
+    // Row 13 is item 15 (two headings and a blank row before it).
+    let page = ListPage::of(&items, 12, 15);
+    assert_eq!(page.above, 8, "{page:?}");
+    assert_eq!(page.below, 8, "{page:?}");
+    assert_eq!(items[page.first], Item::Group("Two"), "{page:?}");
+    assert!((page.first..page.first + page.count).contains(&15));
+    assert_eq!(page.count, 10, "{page:?}");
+}
+
+/// Short of rows, the cues go before the rows: a page keeps three rows at
+/// least, so a three-row page (all a short terminal leaves the list) shows
+/// three rows and no cue, a four-row page in the middle of the list four,
+/// and a five-row page three between its two cues.
+#[test]
+fn a_short_page_drops_its_cues_before_its_rows() {
+    use super::render::ListPage;
+    let rows = plain_rows(31);
+    let items = Sheet::items(&rows, true);
+    let page = |rows: usize, at: usize| ListPage::of(&items, rows, at);
+    for rows in [3, 4] {
+        let page = page(rows, 19);
+        assert_eq!((page.above, page.below), (0, 0), "{rows}: {page:?}");
+        assert_eq!(page.count, rows, "{rows}: {page:?}");
+        assert!((page.first..page.first + page.count).contains(&19));
+    }
+    let page = page(5, 19);
+    assert_eq!(
+        page,
+        ListPage {
+            first: 18,
+            count: 3,
+            above: 18,
+            below: 10
+        }
+    );
+    // At the top a four-row page needs one cue, which leaves three rows.
+    let page = ListPage::of(&items, 4, 0);
+    assert_eq!(
+        page,
+        ListPage {
+            first: 0,
+            count: 3,
+            above: 0,
+            below: 28
+        }
+    );
+    // No rows at all, no page.
+    assert_eq!(ListPage::of(&items, 0, 19).count, 0);
+}
+
+/// A page that would scroll past nothing but its group's heading starts at
+/// the top instead: no `… 0 above`, the heading stays.
+#[test]
+fn a_page_scrolled_past_only_a_heading_starts_at_the_top() {
+    use super::render::ListPage;
+    let rows: Vec<Row> = plain_rows(30)
+        .into_iter()
+        .map(|row| row.in_group("Group"))
+        .collect();
+    let items = Sheet::items(&rows, true);
+    let page = ListPage::of(&items, 12, 6);
+    assert_eq!(page.first, 0, "{page:?}");
+    assert_eq!(page.above, 0, "{page:?}");
+}
+
+/// A list squeezed to one row (a very short terminal) shows the focused row
+/// and no cue: below three rows the cues go first (§7, §9.12).
+#[test]
+fn a_one_row_page_shows_the_focused_row_alone() {
+    use super::render::ListPage;
+    let rows = plain_rows(31);
+    let items = Sheet::items(&rows, true);
+    assert_eq!(
+        ListPage::of(&items, 1, 19),
+        ListPage {
+            first: 19,
+            count: 1,
+            above: 0,
+            below: 0
+        }
+    );
 }

@@ -92,6 +92,15 @@ pub(crate) enum RowKind {
     Locked,
 }
 
+/// A row an owner declares once: its id and its label together, so no
+/// table of labels runs beside the ids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RowId {
+    /// What the owner knows the row by; events name it.
+    pub(crate) id: &'static str,
+    pub(crate) label: &'static str,
+}
+
 /// One row of a sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
@@ -871,6 +880,8 @@ impl Sheet {
     pub(crate) fn keymap(&self) -> Keymap {
         match &self.step {
             Step::Editing { .. } => field_keymap(),
+            // While it asks, only the answer: `←→` switch no tab here, nor
+            // in a field (design spec §10).
             Step::Confirming { .. } => Keymap::sheet(vec![ASK, KEEP]),
             Step::List => {
                 let mut bindings = Vec::new();
