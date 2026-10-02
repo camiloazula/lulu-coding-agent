@@ -549,6 +549,13 @@ pub async fn detect_model_engine(model: Option<&ModelRef>, cfg: &Config) -> Opti
     providers::detect_model_engine(reference, cfg).await
 }
 
+/// Read `model`'s limits from its engine's own endpoint, after
+/// [`detect_model_engine`]. Returns the window when one was learned.
+pub async fn read_model_engine_limits(model: Option<&ModelRef>, cfg: &Config) -> Option<usize> {
+    let reference = model.or(cfg.model.as_ref())?;
+    providers::read_model_engine_limits(reference, cfg).await
+}
+
 /// Build an agent: a single free-text (`O = String`) capability agent with
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.

@@ -19,7 +19,7 @@ mod tests;
 pub use capture::{set_raw_stream_sink, RawStreamSink};
 pub(crate) use client::build_client;
 #[cfg(test)]
-use error::{
+pub(crate) use error::{
     classify_http_error, is_context_overflow, is_out_of_memory, is_permanent_request_error,
     is_transient_overload, MAX_RETRY_AFTER_SECS,
 };

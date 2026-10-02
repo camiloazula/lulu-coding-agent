@@ -119,8 +119,8 @@ pub mod tool_offload;
 
 pub use builder::AgentBuilder;
 pub use bundle::{
-    build_agent, detect_model_engine, preload_model_metadata, AgentBundle, BuildAgentError,
-    BuildAgentOptions,
+    build_agent, detect_model_engine, preload_model_metadata, read_model_engine_limits,
+    AgentBundle, BuildAgentError, BuildAgentOptions,
 };
 
 // What the builder takes, so an agent described in code needs no other

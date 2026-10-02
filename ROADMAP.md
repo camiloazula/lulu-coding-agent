@@ -423,7 +423,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 5. Engines
 
-- [ ] **PR 6. `Engine`, detection and the generic adapter.** (M)
+- [x] **PR 6. `Engine`, detection and the generic adapter.** (M)
   `feat(providers)`
   - `model::Engine` (canonical identity, `ALL`, `as_str`), with `Generic`
     for an engine lulu does not know. Config: `engine` in each provider
@@ -453,6 +453,16 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   name it correctly (engines without an adapter yet detect as `Generic`
   until their row); a configured `engine` skips detection; a probe failure
   leaves the limits as before; no request blocks on detection.
+  *As built* (#138): every engine is recognised now (the model list's
+  `owned_by` and headers, then shape-checked probes on a local or private
+  host), though behaviour stays generic until PR 7 and PR 8; TabbyAPI,
+  Docker Model Runner, Lemonade and vllm-mlx settle as `Generic` with no
+  probe. Detection runs after the window preload in the same tracked task,
+  and a server that did not answer is not cached. `ModelError::ContextOverflow`
+  carries the window its wording names, and the providers learn it. The
+  overflow and out-of-memory wordings, the overflow codes and the native
+  probe paths moved into `engine::generic`. `GUIDELINES.md`'s rule got
+  shorter, paid for by tightening the structured-output line.
 
 - [ ] **PR 7. Adapters: Tier 1, the local servers.** (M) `feat(providers)`
   oMLX (`/v1/models/status` → `max_context_window`, its count endpoint),
