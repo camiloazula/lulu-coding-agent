@@ -119,9 +119,10 @@ pub(crate) fn tool_kind(name: &str) -> ToolKind {
     }
 }
 
-/// A short human-readable line from a tool result envelope for the editor's
-/// tool-call view: the `error` on failure, else the `summary`, else a bounded
-/// prefix of the raw body. The raw-body fallback is capped, with a trailing `…`
+/// A short human-readable line from a tool result envelope, the content of
+/// a settled step that has neither a diff nor a failure's rows
+/// (`step::settled`): the `error` on failure, else the `summary`, else a
+/// bounded prefix of the raw body. The raw-body fallback is capped, with a trailing `…`
 /// when cut so the editor shows the text was truncated rather than a silent wall.
 #[must_use]
 pub(crate) fn tool_result_summary(result: &str) -> String {

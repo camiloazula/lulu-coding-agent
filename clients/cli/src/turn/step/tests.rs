@@ -55,35 +55,60 @@ fn only_settled_reads_and_searches_fold() {
     assert_eq!(fold_verb(&call("repo_map", ToolStatus::Done)), None);
 }
 
-/// A step's size comes from its result's data; one of each is singular.
+/// A step's meta is the size its result's data reports, then its time;
+/// one of each is singular.
 #[test]
-fn the_size_reads_the_results_data() {
+fn the_meta_reads_the_results_data_then_the_time() {
     let done = ToolStatus::Done;
-    let size_of = |name, status, data: Value| {
-        size(
+    let meta_of = |name, status, data: Value, elapsed| {
+        meta(
             name,
             status,
             Some(&serde_json::json!({ "code": "ok", "data": data }).to_string()),
+            elapsed,
         )
     };
     assert_eq!(
-        size_of("read", &done, serde_json::json!({ "lines": 1 })).as_deref(),
-        Some("1 line")
+        meta_of("read", &done, serde_json::json!({ "lines": 1 }), None),
+        "1 line"
     );
     assert_eq!(
-        size_of("text_search", &done, serde_json::json!({ "count": 1 })).as_deref(),
-        Some("1 match")
+        meta_of(
+            "text_search",
+            &done,
+            serde_json::json!({ "count": 1 }),
+            None
+        ),
+        "1 match"
     );
     assert_eq!(
-        size_of("bash", &ToolStatus::Error, serde_json::json!({ "exit": 2 })).as_deref(),
-        Some("exit 2")
+        meta_of(
+            "bash",
+            &ToolStatus::Error,
+            serde_json::json!({ "exit": 2 }),
+            None
+        ),
+        "exit 2"
     );
     assert_eq!(
-        size_of("bash", &done, serde_json::json!({ "exit": 0 })),
-        None
+        meta_of("bash", &done, serde_json::json!({ "exit": 0 }), None),
+        ""
     );
-    assert_eq!(size("read", &done, Some("not json")), None);
-    assert_eq!(size("read", &done, None), None);
+    assert_eq!(
+        meta_of("read", &done, serde_json::json!({ "lines": 112 }), Some(12)),
+        "112 lines · 12ms"
+    );
+    assert_eq!(
+        meta(
+            LOCAL_RUN,
+            &ToolStatus::Error,
+            Some(r#"{"data":{"exit":1}}"#),
+            None
+        ),
+        "exit 1"
+    );
+    assert_eq!(meta("read", &done, Some("not json"), None), "");
+    assert_eq!(meta("read", &done, None, Some(12)), "12ms");
 }
 
 /// A call's target, labelled as the agent labels it.

@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Instant;
 
 use agent::{first_line, present, IncompleteReason};
 
 use super::{
-    available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, text_chunk,
-    translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
+    available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, step,
+    text_chunk, translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
     ApprovalAnswer, AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error,
     Mode, PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
     RequestPermissionRequest, Result, SessionId, SessionNotification, SessionSettings,
@@ -96,9 +97,11 @@ impl AcpState {
         // Editors see each segment whole instead of token by token.
         let mut pending = String::new();
         let mut stop_reason = StopReason::EndTurn;
-        // Each call's title, by call id: its permission request shows the
-        // same words as the `tool_call` the editor already has.
-        let mut titles: HashMap<String, String> = HashMap::new();
+        // Each call as it started, by call id: its permission request shows
+        // the same words as the `tool_call` the editor already has, and its
+        // end adds its meta to them.
+        let mut started: HashMap<String, Started> = HashMap::new();
+        let cwd = self.active_cwd();
         loop {
             let Some(event) = rx.recv().await else {
                 return Err(Self::agent_gone());
@@ -171,7 +174,14 @@ impl AcpState {
                     // The title is the step as a person reads it (`Read
                     // src/main.rs`), as the TUI shows it; never the tool id.
                     let title = label.text();
-                    titles.insert(call_id.clone(), title.clone());
+                    started.insert(
+                        call_id.clone(),
+                        Started {
+                            name: name.clone(),
+                            label,
+                            at: Instant::now(),
+                        },
+                    );
                     let call = ToolCall::new(call_id, title)
                         .kind(translate::tool_kind(&name))
                         .status(ToolCallStatus::InProgress)
@@ -180,19 +190,21 @@ impl AcpState {
                         .await?;
                 }
                 AgentEvent::ToolEnd { call_id, result } => {
-                    let status = if agent::capabilities_core::is_error_result(&result) {
-                        ToolCallStatus::Failed
-                    } else {
-                        ToolCallStatus::Completed
-                    };
-                    let summary = translate::tool_result_summary(&result);
+                    // The step settles as the TUI's row does (§9.6, §9.7):
+                    // its words and meta, its diff or its failure's rows.
                     let raw = serde_json::from_str::<serde_json::Value>(&result).ok();
-                    let fields = ToolCallUpdateFields::new()
-                        .status(status)
-                        .content(vec![ToolCallContent::Content(Content::new(
-                            ContentBlock::Text(TextContent::new(summary)),
-                        ))])
-                        .raw_output(raw);
+                    let fields = match started.remove(&call_id) {
+                        Some(call) => step::settled(
+                            &call.name,
+                            &call.label,
+                            &result,
+                            Some(elapsed_ms(call.at)),
+                            cwd.as_deref(),
+                        ),
+                        // An end with no start: its status and summary.
+                        None => step::unstarted(&result),
+                    }
+                    .raw_output(raw);
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -211,9 +223,10 @@ impl AcpState {
                     // The text leading up to the call belongs before the
                     // permission prompt, not after the user answers it.
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    let title = titles.get(&call_id).cloned().unwrap_or_else(|| {
-                        agent::capabilities_core::tool_label(&tool_name, &args).text()
-                    });
+                    let title = started.get(&call_id).map_or_else(
+                        || agent::capabilities_core::tool_label(&tool_name, &args).text(),
+                        |call| call.label.text(),
+                    );
                     let ask = PermissionAsk {
                         tool_name,
                         title,
@@ -522,6 +535,18 @@ impl AcpState {
             _ => ApprovalAnswer::Deny,
         })
     }
+}
+
+/// A call as it started: its tool, its label and when.
+struct Started {
+    name: String,
+    label: agent::ToolLabel,
+    at: Instant,
+}
+
+/// The milliseconds since `at`.
+fn elapsed_ms(at: Instant) -> u64 {
+    u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// What an `AgentEvent::ApprovalRequest` asks the editor about.

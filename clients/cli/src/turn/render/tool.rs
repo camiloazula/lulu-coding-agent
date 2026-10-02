@@ -96,15 +96,13 @@ pub(super) fn render_tool_call_block(
         ToolStatus::Running => Glyph::Running.span(),
         ToolStatus::Error => Glyph::Failed.span(),
     };
-    let mut meta = Vec::new();
-    if matches!(status, ToolStatus::Running) {
-        if let Some(ms) = elapsed_ms {
-            meta.push(format!("running {}", format::whole_seconds(ms / 1000)));
-        }
+    let meta = if matches!(status, ToolStatus::Running) {
+        elapsed_ms
+            .map(|ms| format!("running {}", format::whole_seconds(ms / 1000)))
+            .unwrap_or_default()
     } else {
-        meta.extend(step::size(name, status, result));
-        meta.extend(elapsed_ms.map(format::duration));
-    }
+        step::meta(name, status, result, elapsed_ms)
+    };
     let mut out = vec![step_line(
         glyph,
         &label.verb,
@@ -114,7 +112,7 @@ pub(super) fn render_tool_call_block(
                 Style::default().fg(theme().muted),
             )]
         },
-        &hint_meta(&meta.join(format::FACT_SEPARATOR)),
+        &hint_meta(&meta),
         width,
     )];
     // `    └ ` (gutter, indent, glyph) comes off the row's width.

@@ -5,21 +5,27 @@
 //! editor can render it as if it had watched the turns happen. The mapping
 //! is the one a live turn uses: user text as user chunks, assistant text and
 //! thinking as agent chunks, each tool call as a call followed by the update
-//! that carries its result.
+//! that carries its result: the step's words and size (a replay has no
+//! timings), its diff or its failure's rows (`step::settled`).
+
+use std::collections::HashMap;
+use std::path::Path;
 
 use agent::model::{Message, Part, Role};
 
 use super::server::text_chunk;
 use super::{
-    translate, AcpState, Client, ConnectionTo, Content, ContentBlock, Result, SessionId,
-    SessionUpdate, TextContent, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate,
-    ToolCallUpdateFields,
+    step, translate, AcpState, Client, ConnectionTo, Result, SessionId, SessionUpdate, ToolCall,
+    ToolCallStatus, ToolCallUpdate,
 };
 
-/// The updates that replay `messages`, in order. Images are not replayed:
-/// the editor keeps its own copy of what the user attached.
-pub(super) fn history_updates(messages: &[Message]) -> Vec<SessionUpdate> {
+/// The updates that replay `messages`, in order, a diff's path made
+/// absolute against `cwd`. Images are not replayed: the editor keeps its own
+/// copy of what the user attached.
+pub(super) fn history_updates(messages: &[Message], cwd: Option<&Path>) -> Vec<SessionUpdate> {
     let mut out = Vec::new();
+    // Each call's tool and label, by id, for the update that ends it.
+    let mut calls: HashMap<&str, (&str, agent::ToolLabel)> = HashMap::new();
     for message in messages {
         for part in &message.parts {
             match (&message.role, part) {
@@ -30,17 +36,10 @@ pub(super) fn history_updates(messages: &[Message]) -> Vec<SessionUpdate> {
                     )));
                 }
                 (Role::User, Part::ToolResult { call_id, content }) => {
-                    let status = if agent::capabilities_core::is_error_result(content) {
-                        ToolCallStatus::Failed
-                    } else {
-                        ToolCallStatus::Completed
+                    let fields = match calls.get(call_id.as_str()) {
+                        Some((name, label)) => step::settled(name, label, content, None, cwd),
+                        None => step::unstarted(content),
                     };
-                    let summary = translate::tool_result_summary(content);
-                    let fields = ToolCallUpdateFields::new().status(status).content(vec![
-                        ToolCallContent::Content(Content::new(ContentBlock::Text(
-                            TextContent::new(summary),
-                        ))),
-                    ]);
                     out.push(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
                         call_id.clone(),
                         fields,
@@ -57,17 +56,16 @@ pub(super) fn history_updates(messages: &[Message]) -> Vec<SessionUpdate> {
                     )));
                 }
                 (Role::Assistant, Part::ToolCall { id, name, args }) => {
+                    // Only the name is kept: a canonical tool's own label,
+                    // else the name made readable.
+                    let label = agent::capabilities_core::tool_label(name, args);
                     out.push(SessionUpdate::ToolCall(
-                        // Only the name is kept: a canonical tool's own
-                        // label, else the name made readable.
-                        ToolCall::new(
-                            id.clone(),
-                            agent::capabilities_core::tool_label(name, args).text(),
-                        )
-                        .kind(translate::tool_kind(name))
-                        .status(ToolCallStatus::InProgress)
-                        .raw_input(args.clone()),
+                        ToolCall::new(id.clone(), label.text())
+                            .kind(translate::tool_kind(name))
+                            .status(ToolCallStatus::InProgress)
+                            .raw_input(args.clone()),
                     ));
+                    calls.insert(id.as_str(), (name.as_str(), label));
                 }
                 (Role::User, Part::Thinking { .. } | Part::ToolCall { .. })
                 | (Role::Assistant, Part::ToolResult { .. }) => {}
@@ -85,7 +83,8 @@ impl AcpState {
         sid: &SessionId,
         messages: &[Message],
     ) -> Result<()> {
-        for update in history_updates(messages) {
+        let cwd = self.active_cwd();
+        for update in history_updates(messages, cwd.as_deref()) {
             self.chunk(cx, sid, update)?;
         }
         Ok(())
@@ -130,7 +129,7 @@ mod tests {
                 }],
             ),
         ];
-        let updates = history_updates(&messages);
+        let updates = history_updates(&messages, None);
         let titles: Vec<&str> = updates
             .iter()
             .filter_map(|update| match update {

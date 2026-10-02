@@ -1,6 +1,6 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as of the ACP parity roadmap's PR 2
+Status: describes `clients/acp` as of the ACP parity roadmap's PR 3
 (2026-10). Each later row of that roadmap rewrites the sections it changes.
 
 The TUI is the source of truth for every lulu UI (`tui.md`, "the spec").
@@ -32,12 +32,25 @@ any held answer text. ACP has no fold; the editor folds thoughts itself.
 `ToolStart` is a `tool_call`: its id is the call's, its title the step's
 words from the tool's label (`Read src/main.rs`, never a tool id), its kind
 from `translate::tool_kind`, status `in_progress`, the arguments as raw
-input. `ToolEnd` is a `tool_call_update`: `completed` or `failed`, and one
-text content, `translate::tool_result_summary` (the error, else the
-summary, else the raw body cut at 500 characters), with the parsed result
-as raw output. The title carries no meta yet, and a failure carries the
-summary rather than the TUI's `└` rows. A replayed call (`session/load`)
-is the same pair, with the label built from its saved name and arguments.
+input. ACP keeps each call's tool, words and start instant.
+
+`ToolEnd` is a `tool_call_update` (`step::settled`): `completed` or
+`failed`, the parsed result as raw output, and a title that is the step's
+words and meta joined by ` · ` (`present::meta`: the size, then the time
+since the call started), `Read src/main.rs · 112 lines · 12ms`, `Run cargo
+test · exit 101 · 2.1s`. ACP has no meta field, so the title carries it.
+Its one content:
+
+- an edit or a new file: its diff (§9.7);
+- a failure: the rows the TUI's `└` lines show (`present::output`: a
+  run's last 3 lines of output, else its error), one per line;
+- anything else: the result's summary (`translate::tool_result_summary`:
+  the error, else the summary, else the raw body cut at 500 characters).
+
+A replayed call (`session/load`) is the same pair, with the label built
+from its saved name and arguments; a replay has no timings, so its title
+carries the size alone (`Read src/main.rs · 112 lines`). An end whose start
+ACP never saw keeps its title and carries the summary.
 
 `!cmd` runs the user's own command (`terminal.rs`): in the editor's
 terminal when it offers one, else locally, reported as a tool call titled
@@ -45,8 +58,16 @@ terminal when it offers one, else locally, reported as a tool call titled
 
 ## §9.7 Edit and diff
 
-An `edit` or `write` is a step like any other: its update carries the
-result's summary text, not a diff.
+A successful `edit` or `write` whose result carries the file's text ends
+with `ToolCallContent::Diff`: the path (made absolute against the thread's
+working directory, as ACP asks), the old text (none for a new file) and the
+new text (`present::file_change`). A `write` that replaced a file is
+titled `Edit`, as its card asked; a new file stays `Create`. The editor
+draws the diff and its counts itself, so the title carries no `+N −M`. A
+result the sandbox cut short carries its summary instead, as the TUI then
+draws a plain step row. On `session/load` the path is made absolute against
+the folder the editor reopens the session from (the load request's, which
+`session/list` filtered it under).
 
 ## §9.8 Assistant text
 

@@ -16,6 +16,7 @@ mod presentation;
 mod server;
 mod session_settings;
 mod settings;
+mod step;
 mod terminal;
 mod translate;
 mod turn;
