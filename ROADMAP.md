@@ -548,7 +548,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 6. Exact counts and the settings panel
 
-- [ ] **PR 10. Exact counts near a threshold.** (S) `feat(agent)` *Dogfood*
+- [x] **PR 10. Exact counts near a threshold.** (S) `feat(agent)` *Dogfood*
   When the counted request lands within a margin of a `BudgetLadder`
   threshold (shed, compaction, pre-flight), the run asks the engine's
   count endpoint through the model (`Model::count_tokens`, `None` where
@@ -558,6 +558,18 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   *Accept:* a run-loop test where the estimate says "compact" and the exact
   count says "fits" does not compact, and the reverse compacts; no count
   call is made far from a threshold; dogfood on oMLX.
+  *As built* (#142): `Model::count_tokens` (default `None`; both providers
+  build the prompt as sent, the decorators forward it, redaction scrubs
+  first). The run asks within 10% of a threshold (`BudgetLadder::near`):
+  the assembled request near the shed or refusal threshold, the history
+  when its estimate would refuse it, and the next request near the
+  compaction trigger the maintainer uses (the window-only ladder). The
+  answer rebases the counter outright (`RequestCount::rebase`); a count
+  waits two seconds, and two failures in a row stop the asking for that
+  model until a response reports its size again. The Anthropic cloud's
+  count is used, against the design: its own estimate errs high, the safe
+  side. Dogfood: one run met oMLX's memory guard (shown as the server out
+  of memory) and the retry passed 2/2.
 
 - [ ] **PR 11. `/model` shows the engine and its limits.** (M)
   `feat(tui)`

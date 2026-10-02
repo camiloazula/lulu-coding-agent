@@ -160,7 +160,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/effort [level] [--save]` (`/thinking`) | The same for the reasoning effort of the model's provider (`Saved as default: effort high for openai`) |
 | `/profile [name] [--save]` | The same for the convention profile |
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions; `load <id>` (or the id alone) loads one; `delete <id>` asks first (below) |
-| `/settings` | The thread's settings as a table: model, permission mode, effort, profile |
+| `/settings` | The thread's settings as a table: model, permission mode, effort, profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
 | `/model [provider:id]` | Shows the models, or switches |
 | `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply |

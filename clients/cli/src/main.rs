@@ -853,8 +853,22 @@ async fn run_one_shot_to(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> Result<()> {
-    // `/retry` is the one command a one-shot prompt takes: it runs the
-    // session's last question again, like the TUI's and the editor's.
+    // `/status` prints the report the TUI's `/status` and the editor's show,
+    // and runs no turn.
+    if text.trim() == "/status" {
+        let (reply, report) = tokio::sync::oneshot::channel();
+        op_tx
+            .send(AgentOp::StatusSnapshot { session_id, reply })
+            .await
+            .map_err(|_| anyhow!("{} before the status", Problem::AgentGone.title()))?;
+        let report = report
+            .await
+            .map_err(|_| anyhow!("{} before the status", Problem::AgentGone.title()))?;
+        writeln!(out, "{}", report.to_markdown())?;
+        return Ok(());
+    }
+    // `/retry` runs the session's last question again, like the TUI's and
+    // the editor's.
     let op = if text.trim() == "/retry" {
         AgentOp::Retry { session_id }
     } else {
@@ -1866,6 +1880,61 @@ mod cli_tests {
             Problem::Incomplete { again: true }.title(),
             "the second strike's title"
         );
+    }
+
+    /// One-shot `/status` prints the shared report, the model's engine and
+    /// limits in the words `/model` and ACP's `/settings` use, and runs no
+    /// turn.
+    #[tokio::test]
+    async fn one_shot_status_prints_the_engine_and_limits() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (_event_tx, mut event_rx) = mpsc::channel(4);
+        let cfg = agent::config::Config::default();
+        let gpt: agent::model::ModelRef = "openai:gpt-4o".parse().unwrap();
+        let agent = tokio::spawn({
+            let cfg = cfg.clone();
+            let gpt = gpt.clone();
+            async move {
+                let Some(AgentOp::StatusSnapshot { reply, .. }) = op_rx.recv().await else {
+                    panic!("a status snapshot, not a turn");
+                };
+                let report = agent::status_report::status_report(
+                    &cfg,
+                    Some(&gpt),
+                    0,
+                    Vec::new(),
+                    None,
+                    None,
+                )
+                .await;
+                let _ = reply.send(report);
+                op_rx.recv().await.is_none()
+            }
+        });
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            "s-1".to_string(),
+            "/status".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("the status prints");
+        drop(op_tx);
+        assert!(agent.await.unwrap(), "no turn after the status");
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("## Limits"), "{out}");
+        let facts = agent::model_facts::ModelFacts::for_model(&gpt, &cfg);
+        for row in agent::present::model_fact_rows(&facts) {
+            assert!(
+                out.contains(&format!("| {} | {} |", row.field, row.value)),
+                "{} in {out}",
+                row.field
+            );
+        }
+        assert!(err.is_empty());
     }
 
     /// A setting change mid-turn is not answer text: stdout carries only the

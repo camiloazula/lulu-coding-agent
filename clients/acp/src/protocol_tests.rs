@@ -2097,6 +2097,40 @@ fn all_agent_text(client: &ClientSide) -> String {
     agent_messages(client).join("\n")
 }
 
+/// `/settings` ends with the model's engine and limits, a row each, in the
+/// words `/model` and `/status` use (`present::model_fact_rows`).
+#[tokio::test]
+async fn settings_show_the_engine_and_limits_in_the_shared_words() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/settings").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    let mut cfg = Config::default();
+    let mut provider = agent::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    cfg.providers.insert(Provider::OpenAi, provider);
+    let alpha: ModelRef = "openai:alpha".parse().unwrap();
+    let rows =
+        agent::present::model_fact_rows(&agent::model_facts::ModelFacts::for_model(&alpha, &cfg));
+    assert!(
+        text.contains("| Engine | OpenAI, the official endpoint |"),
+        "{text}"
+    );
+    for row in rows {
+        assert!(
+            text.contains(&format!("| {} | {} |", row.field, row.value)),
+            "{} in {text}",
+            row.field
+        );
+    }
+}
+
 /// `/mode auto --save` switches the session and saves the default, as the
 /// TUI's does; the old name `/permissions` still works.
 #[tokio::test]

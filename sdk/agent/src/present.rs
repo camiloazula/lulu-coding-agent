@@ -6,7 +6,7 @@
 //! editor and the terminal read a turn in the same words; how each lays
 //! them out (colours, keys, rows) stays in the frontend.
 
-use capabilities_core::ToolIdentity;
+use capabilities_core::{StatusRow, ToolIdentity};
 use serde_json::Value;
 
 /// The status glyphs a turn's words carry in every frontend (design spec
@@ -588,6 +588,94 @@ pub fn aside_notice(question: &str) -> String {
 #[must_use]
 pub fn delete_session(id: &str) -> String {
     format!("Delete session {id}")
+}
+
+/// A count of tokens in full, its thousands grouped: `262,144`. A limit is
+/// shown exactly, since it is compared with the engine's own settings.
+#[must_use]
+pub fn exact_tokens(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// Where a limit came from, as `/model`, `/status` and ACP's `/settings`
+/// say it.
+#[must_use]
+pub const fn limit_source(source: model::LimitSource) -> &'static str {
+    match source {
+        model::LimitSource::Configured => "set in config",
+        model::LimitSource::Engine => "reported by the engine",
+        model::LimitSource::CloudFacts => "published by the provider",
+        model::LimitSource::Advertised => "advertised, not enforced",
+        model::LimitSource::TrainingMax => "the model's training maximum",
+    }
+}
+
+/// What is known of a model's server and limits, a row each, in the words
+/// every frontend shows them in (`/model`, `/status`, ACP's `/settings`):
+/// the engine and how it was known, each limit with its source, the input
+/// budget they leave, and the engine's own setting for its window.
+#[must_use]
+pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow> {
+    use crate::model_facts::EngineFound;
+    let engine = match facts.engine {
+        EngineFound::Detected(engine) => format!("{}, detected", engine.label()),
+        EngineFound::Configured(engine) => format!("{}, set in config", engine.label()),
+        EngineFound::OfficialCloud(engine) => format!("{}, the official endpoint", engine.label()),
+        EngineFound::NotDetected => "not detected yet".to_string(),
+    };
+    let limit = |limit: Option<model::Limit>| {
+        limit.map_or_else(
+            || "unknown".to_string(),
+            |limit| {
+                format!(
+                    "{} tokens, {}",
+                    exact_tokens(limit.tokens),
+                    limit_source(limit.source)
+                )
+            },
+        )
+    };
+    let mut rows = vec![
+        StatusRow::new("Engine", engine),
+        StatusRow::new("Window", limit(facts.limits.window)),
+        StatusRow::new("Input limit", limit(facts.limits.input)),
+        StatusRow::new("Output cap", limit(facts.limits.output_cap)),
+        StatusRow::new(
+            "Input budget",
+            facts.input_budget.map_or_else(
+                || "no limit while the window is unknown".to_string(),
+                |tokens| format!("{} tokens", exact_tokens(tokens)),
+            ),
+        ),
+    ];
+    if let Some(knob) = facts.knob {
+        rows.push(StatusRow::new("To raise the window", knob));
+    }
+    rows
+}
+
+/// The facts in one line, as a link to them reads: the engine and the
+/// window, in [`model_fact_rows`]' words (`oMLX · 262,144 tokens`,
+/// `not detected yet · unknown`).
+#[must_use]
+pub fn model_fact_summary(facts: &crate::model_facts::ModelFacts) -> String {
+    let engine = facts
+        .engine
+        .engine()
+        .map_or("not detected yet", model::Engine::label);
+    let window = facts.limits.window.map_or_else(
+        || "unknown".to_string(),
+        |window| format!("{} tokens", exact_tokens(window.tokens)),
+    );
+    format!("{engine}{FACT_SEPARATOR}{window}")
 }
 
 #[cfg(test)]

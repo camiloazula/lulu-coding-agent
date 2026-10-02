@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Settings  ›  Model  ›  nemotron-3.5-lightning engine and limits   read-only                                 esc back │
+│                                                                                                                      │
+│ Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs                                          │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│  › Engine                                                                                            oMLX, detected  │
+│    Window                                                                    262,144 tokens, reported by the engine  │
+│    Input limit                                                                                              unknown  │
+│    Output cap                                                                                               unknown  │
+│    Input budget                                                                                      229,376 tokens  │
+│    To raise the window                                            the model's max context window in oMLX's settings  │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  esc back                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -220,6 +220,7 @@ fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
     let report = agent::StatusReport {
         workspace: vec![agent::StatusRow::new("git", "main")],
         model: vec![agent::StatusRow::new("max tokens", "4096")],
+        limits: Vec::new(),
         openai: Vec::new(),
         capabilities: Vec::new(),
         checks: vec![agent::StatusRow::new("tools", "ok")],

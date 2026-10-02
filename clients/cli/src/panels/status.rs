@@ -21,6 +21,7 @@ impl StatusSheet {
         for (group, facts) in [
             ("Workspace", report.workspace),
             ("Model", report.model),
+            ("Limits", report.limits),
             ("OpenAI", report.openai),
             ("Capabilities", report.capabilities),
             ("Checks", report.checks),
@@ -96,6 +97,7 @@ mod tests {
         StatusReport {
             workspace: vec![StatusRow::new("git", "main")],
             model: vec![StatusRow::new("max tokens", "4096")],
+            limits: Vec::new(),
             openai: Vec::new(),
             capabilities: vec![StatusRow::new("profile", "agents")],
             checks: vec![StatusRow::new("tools", "ok")],

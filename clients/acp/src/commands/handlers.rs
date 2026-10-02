@@ -297,8 +297,23 @@ impl AcpState {
 
     /// `/settings`: the thread's settings as the `/status` table shows
     /// facts, a row each: the model, the permission mode, the effort and
-    /// the profile.
+    /// the profile, then the model's engine and limits in the words `/model`
+    /// and `/status` use (`present::model_fact_rows`).
     fn settings_table(&self, conversation: &str) -> String {
+        let mut table = self.settings_rows_table(conversation);
+        if let Some(model) = self.current_model() {
+            let facts = agent::model_facts::ModelFacts::for_model(&model, &self.current_config());
+            let rows: Vec<Vec<String>> = present::model_fact_rows(&facts)
+                .into_iter()
+                .map(|row| vec![row.field, row.value])
+                .collect();
+            table.push_str("\n\n");
+            table.push_str(&markdown_table(&["Field", "Value"], &rows));
+        }
+        table
+    }
+
+    fn settings_rows_table(&self, conversation: &str) -> String {
         let mut rows = vec![
             vec!["Model".to_string(), self.current_model_label()],
             vec![

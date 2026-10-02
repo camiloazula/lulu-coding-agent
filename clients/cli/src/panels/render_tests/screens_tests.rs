@@ -60,6 +60,12 @@ enum Screen {
     Detail,
     States,
     Narrow,
+    /// `/model` › Engine and limits: an engine detected, with its own window.
+    LimitsDetected,
+    /// The same with an engine named in config and a configured window.
+    LimitsConfigured,
+    /// The same before anything is known.
+    LimitsUnknown,
 }
 
 /// Where a mark looks: a cell's foreground or its background.
@@ -72,7 +78,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 14] = [
+    const ALL: [Screen; 17] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -87,6 +93,9 @@ impl Screen {
         Screen::Detail,
         Screen::States,
         Screen::Narrow,
+        Screen::LimitsDetected,
+        Screen::LimitsConfigured,
+        Screen::LimitsUnknown,
     ];
 
     const fn as_str(self) -> &'static str {
@@ -105,13 +114,21 @@ impl Screen {
             Screen::Detail => "detail",
             Screen::States => "states",
             Screen::Narrow => "narrow",
+            Screen::LimitsDetected => "limits-detected",
+            Screen::LimitsConfigured => "limits-configured",
+            Screen::LimitsUnknown => "limits-unknown",
         }
     }
 
     const fn size(self) -> Size {
         match self {
             Screen::Narrow => NARROW,
-            Screen::Model | Screen::Settings | Screen::Form => TALL,
+            Screen::Model
+            | Screen::Settings
+            | Screen::Form
+            | Screen::LimitsDetected
+            | Screen::LimitsConfigured
+            | Screen::LimitsUnknown => TALL,
             _ => FULL,
         }
     }
@@ -292,6 +309,11 @@ impl Screen {
                 ("Working", Fg(Accent)),
                 ("● default", Fg(ModeDefault)),
             ],
+            Screen::LimitsDetected | Screen::LimitsConfigured | Screen::LimitsUnknown => &[
+                ("╭", Fg(Rule)),
+                ("engine and limits", Bold(Text)),
+                ("read-only", Fg(Hint)),
+            ],
         }
     }
 
@@ -356,6 +378,13 @@ impl Screen {
             }
             Screen::States => terminal(&mut states(), Vec::new(), size),
             Screen::Narrow => terminal(&mut working(NARROW), Vec::new(), size),
+            Screen::LimitsDetected | Screen::LimitsConfigured | Screen::LimitsUnknown => {
+                let cfg = model_cfg();
+                let mut app = after_a_turn(cfg.clone());
+                let sheet = crate::panels::ModelSheet::showing_limits(&cfg, &limits_facts(self));
+                app.panel = crate::panels::ActivePanel::settings(sheet);
+                terminal(&mut app, Vec::new(), size)
+            }
         }
     }
 }
@@ -872,5 +901,38 @@ fn bless_the_golden_screens() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, text(&buffer)).unwrap();
         }
+    }
+}
+
+/// The facts each limits screen shows: what `/model` would read for an
+/// engine that reported its window, one named in config with a configured
+/// window, and an endpoint not yet known.
+fn limits_facts(screen: Screen) -> agent::model_facts::ModelFacts {
+    use agent::model::{Engine, Limit, LimitSource, ModelLimits};
+    use agent::model_facts::{EngineFound, ModelFacts};
+    let facts = |engine, limits: ModelLimits, knob| {
+        let ladder = agent::capabilities_core::budget::BudgetLadder::for_limits(&limits);
+        ModelFacts {
+            engine,
+            limits,
+            input_budget: ladder.is_bounded().then_some(ladder.usable_input),
+            knob,
+        }
+    };
+    match screen {
+        Screen::LimitsDetected => facts(
+            EngineFound::Detected(Engine::Omlx),
+            ModelLimits::with_window(262_144, LimitSource::Engine),
+            agent::providers::engine::window_knob(Engine::Omlx),
+        ),
+        Screen::LimitsConfigured => facts(
+            EngineFound::Configured(Engine::Ollama),
+            ModelLimits {
+                output_cap: Some(Limit::new(4_096, LimitSource::Configured)),
+                ..ModelLimits::with_window(16_384, LimitSource::Configured)
+            },
+            None,
+        ),
+        _ => facts(EngineFound::NotDetected, ModelLimits::UNKNOWN, None),
     }
 }
