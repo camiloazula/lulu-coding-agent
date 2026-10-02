@@ -1,0 +1,3 @@
+provenance: source
+version: v1.103.2 (2026-10-01)
+from: upstream answered HTTP 507 (any status not special-cased) -> litellm/litellm_core_utils/exception_mapping_utils.py@v1.103.2 _map_openai_exception() else-branch APIError(status_code=upstream) (L501-509) -> litellm/exceptions.py@v1.103.2 APIError L810-832 -> litellm/proxy/common_request_processing.py@v1.103.2 _handle_llm_api_exception() L3651-3669 keeps 400..599 status. Upstream body text 'out of memory' is ILLUSTRATIVE (hosted_vllm passes the raw upstream response text through as the message, litellm/llms/custom_httpx/llm_http_handler.py@v1.103.2 _handle_error() L6175-6206). Upstream 500 -> InternalServerError (type internal_server_error, code 500); 503 -> ServiceUnavailableError (code 503).

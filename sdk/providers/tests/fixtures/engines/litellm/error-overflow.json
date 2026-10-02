@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: ContextWindowExceededError: Hosted_vllmException - {\"error\": {\"message\": \"This model's maximum context length is 32768 tokens. However, your messages resulted in 40213 tokens. Please reduce the length of the messages.\", \"type\": \"invalid_request_error\", \"param\": \"messages\", \"code\": \"context_length_exceeded\"}}\nmodel=qwen3-coder. context_window_fallbacks=None. fallbacks=None.\n\nSet 'context_window_fallback' - https://docs.litellm.ai/docs/routing#fallbacks. Received Model Group=qwen3-coder\nAvailable Model Group Fallbacks=None",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "400"
+  }
+}

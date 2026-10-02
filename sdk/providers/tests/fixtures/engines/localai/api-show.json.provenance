@@ -1,0 +1,3 @@
+provenance: source
+version: v4.10.0
+from: core/http/endpoints/ollama/models.go@v4.10.0 (ShowModelEndpoint lines 53-87, modelDetailsFromModelConfig 146-158, modelInfoFromModelConfig 164-176) + core/http/endpoints/ollama/capabilities.go@v4.10.0 + core/schema/ollama.go@v4.10.0 (OllamaShowResponse 276-284). general.context_length = ModelConfig.ContextSize; 8192 = DefaultAutoContextSize cap (core/config/defaults.go line 31) for a 256k-trained GGUF with no context_size in YAML

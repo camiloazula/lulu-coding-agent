@@ -1,0 +1,3 @@
+provenance: source
+version: oMLX 0.7.0 (tag v0.7.0)
+from: omlx/server.py@v0.7.0 stream_anthropic_messages except branch (lines 6197-6211) -> omlx/api/anthropic_utils.py create_error_event (1284-1292), format_sse_event (1118-1132). Arrives after HTTP 200.

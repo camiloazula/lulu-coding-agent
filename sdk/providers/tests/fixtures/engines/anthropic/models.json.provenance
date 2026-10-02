@@ -1,0 +1,3 @@
+provenance: docs
+version: hosted API, docs read 2026-10-02, anthropic-version 2023-06-01
+from: https://platform.claude.com/docs/en/api/models/list (200 example shape) + https://platform.claude.com/docs/en/about-claude/models/overview (ids, 1M/128K, 200K/64K); capability values, created_at and the exact 1000000 integer are illustrative, confirm live

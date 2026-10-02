@@ -1,0 +1,3 @@
+provenance: docs (user report in the official bug tracker; not first-party documentation)
+version: LM Studio 0.4.15 as reported; not re-checked on 0.4.25
+from: https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/1998 (server log "Returning {...}" for GET /v1/models); same shape in issues/1323 (0.3.34) and issues/2139. No context length in this endpoint.

@@ -1,0 +1,11 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "Qwen/Qwen2.5-Coder-7B-Instruct",
+      "object": "model",
+      "created": 0,
+      "owned_by": "Qwen/Qwen2.5-Coder-7B-Instruct"
+    }
+  ]
+}

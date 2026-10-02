@@ -1,0 +1,3 @@
+provenance: source
+version: v0.35.0
+from: api/types.go ShowResponse (739-758) and server/routes.go GetModelInfo (1554-1760)@v0.35.0. TRIMMED: license, modelfile, parameters, template, tensors omitted; model_info holds every GGUF KV (kvData.Values()); only a few keys kept. <arch>.context_length is the TRAINING maximum, not the window.

@@ -1,0 +1,1 @@
+{"result": "KoboldCpp", "version": "1.122.1", "protected": false, "llm": true, "txt2img": false, "vision": false, "audio": false, "transcribe": false, "multiplayer": false, "websearch": false, "tts": false, "embeddings": false, "music": false, "musicllm": false, "savedata": false, "admin": 0, "router": false, "guidance": false, "jinja": true, "mcp": false}

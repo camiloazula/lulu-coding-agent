@@ -1,0 +1,4 @@
+{
+  "error": "Input validation error: `inputs` must have less than 32767 tokens. Given: 32768",
+  "error_type": "validation"
+}

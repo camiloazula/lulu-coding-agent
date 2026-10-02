@@ -188,7 +188,7 @@ and is fixed before merging.
 | A server memory/capacity error is its own `ModelError::ServerOutOfMemory { status, message }`. It is not retried automatically (RAM may free up or may not; the person decides). Its problem shows the server's message, with `/compact` (a smaller prompt needs less memory) and `/retry` as hints | PR 1 |
 | The two providers stay: a provider is the wire protocol (Anthropic Messages, OpenAI Chat Completions). An engine is a property of the server at `base_url`, so both provider sections get `engine`. A new provider only for a request format neither protocol can carry; Ollama's native `/api/chat` is not added | PR 6 |
 | `engine: auto` is the default and detects from the server's answers; naming an engine skips detection. Picking an engine in `/model` settings fills its usual `base_url` only when none is set (presets), and never changes a configured one | PR 6, PR 11 |
-| Precedence for every limit: configured value > engine-enforced value > official-cloud facts > the generic adapter's guess > unknown | PR 4, PR 6 |
+| Precedence for every limit: configured value > engine-enforced value > official-cloud facts > advertised (a gateway's catalog) > the generic adapter's guess > unknown | PR 4, PR 6 |
 | The generic adapter (an engine lulu does not know) keeps today's key sniffing so its guards stay on, but a training-maximum field is reported with `LimitSource::TrainingMax`, which `/model` shows as unverified | PR 6 |
 | No tokenizer is bundled (no `tokenizers`, no `tiktoken-rs`). Counts come from reported usage plus an estimate, and from the engine's own count endpoint where it has one | PR 3, PR 10 |
 | The output reserve is the `max_tokens` the next request sends. With none configured, the default comes from `BudgetLadder` (a share of the window, clamped to the output cap, never below today's 8192 when the window allows); `OUTPUT_RESERVE_FRACTION` and the fixed Anthropic `8192` fallback go | PR 5 |
@@ -238,7 +238,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 1. Stop the bleeding
 
-- [ ] **PR 1. A server out of memory is not a context overflow.** (S)
+- [x] **PR 1. A server out of memory is not a context overflow.** (S)
   `fix(providers)`
   - `model::ModelError::ServerOutOfMemory { status, message }`.
   - `sdk/providers/src/http/error.rs`: check for memory/capacity first
@@ -258,6 +258,14 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   `ServerOutOfMemory`; a vLLM-, llama.cpp- and OpenAI-shaped overflow body
   each still `ContextOverflow`; a run-loop test shows no shed-and-retry on
   `ServerOutOfMemory`; the three frontend tests show the server's words.
+  *As built* (#133): as planned, plus four things the review asked for.
+  An overflow is judged field by field in a JSON body (words from
+  different fields never add up), and LM Studio's, vLLM's prompt-only and
+  TGI's wordings are caught. Every `Http` / `Auth` / `InvalidRequest` cause
+  is the server's message, trimmed (not its JSON). `present::sentence`
+  keeps a mixed-case first word (`oMLX`). `Problem::of_error` is the one
+  source-to-problem mapping. TGI's prompt-only "`inputs` must have less
+  than N tokens" is still not matched: PR 6 adds it to the generic rule.
 
 ### Phase 2. Know the engines
 
@@ -310,8 +318,13 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     state.
   - The proactive shed, the compaction trigger and the pre-flight check
     read the counter; the ladder's thresholds stay in `BudgetLadder`.
-  - `CHARS_PER_TOKEN` takes the measured value from PR 2, so a first
-    request with no base overestimates on code-heavy input.
+  - The estimate takes the measured values from PR 2 (`engines.md`,
+    "Measurements"): 3 bytes a token (it counts bytes, so the constant is
+    renamed for what it counts) and 8 tokens of framing a message, so a
+    first request with no base overestimates on tool-heavy input.
+  - The cut check (`engines.md`, "Silent truncation"): a reported prompt
+    count well below the counted request means the engine dropped part of
+    it; the run says so and compacts, for any engine.
   - `ContextUsage` goes out after every model response in a turn, from the
     counted request, and at boundaries as today. The TUI meter moves with
     it; ACP and one-shot keep ignoring it (tests pin that).
@@ -327,7 +340,8 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   `refactor(model)`
   - `model::ModelLimits { window, input, output_cap, source }` (each an
     `Option`) and `model::LimitSource` (`Configured`, `Engine`,
-    `CloudFacts`, `TrainingMax`, `Unknown`). `Model::limits()` replaces
+    `CloudFacts`, `Advertised`, `TrainingMax`, `Unknown`; what each means
+    is in `engines.md`, "`ModelLimits` and `LimitSource`"). `Model::limits()` replaces
     `context_window_tokens()`; the `0` sentinel goes.
   - The context-window cache in `sdk/providers/src/context_window.rs`
     becomes a limits cache, keyed by endpoint and model as today.
@@ -371,7 +385,14 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     (the model list lulu already fetches, then each adapter's cheap
     check, cached per endpoint).
   - The generic adapter is today's key sniffing, moved, with training-max
-    fields reported as `TrainingMax`. `openai.rs`'s native probes
+    fields reported as `TrainingMax`. The shared overflow rule gains TGI's
+    prompt-only "`inputs` must have less than N tokens" (left over from
+    PR 1). Discovery prefers an entry that carries a window over one that
+    does not: today `merge_context_windows` takes the first id match, so a
+    window-less `/api/tags` item (KoboldCpp's Ollama emulation) hides the
+    `/props` `n_ctx` found after it. TGI's `/info` joins the generic
+    probes, and the key list puts `max_total_tokens` ahead of
+    `max_input_tokens`. `openai.rs`'s native probes
     (`api/tags`, `api/v0/models`, `props`, …) move into the adapters that
     own them in PR 7 and PR 8; until then the generic adapter keeps them.
   - `GUIDELINES.md` Boundaries: "Only `anthropic` and `openai` providers"

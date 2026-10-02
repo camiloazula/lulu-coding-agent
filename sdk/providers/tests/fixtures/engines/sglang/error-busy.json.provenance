@@ -1,0 +1,3 @@
+provenance: source
+version: v0.5.21
+from: python/sglang/srt/managers/scheduler.py:3333-3377 + python/sglang/srt/managers/tokenizer_manager.py:1808-1826 + python/sglang/srt/entrypoints/openai/serving_base.py:109-112@v0.5.21

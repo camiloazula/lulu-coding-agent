@@ -1,0 +1,8 @@
+{
+  "type": "error",
+  "error": {
+    "type": "overloaded_error",
+    "message": "Provider is temporarily overloaded",
+    "error_type": "provider_overloaded"
+  }
+}

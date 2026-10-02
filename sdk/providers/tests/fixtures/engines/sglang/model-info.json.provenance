@@ -1,0 +1,3 @@
+provenance: source
+version: v0.5.21
+from: python/sglang/srt/entrypoints/http_server.py:790-828@v0.5.21 (parser values illustrative for a Qwen3 launch with --reasoning-parser qwen3 --tool-call-parser qwen)

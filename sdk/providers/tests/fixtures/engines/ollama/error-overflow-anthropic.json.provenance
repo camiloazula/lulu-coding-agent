@@ -1,0 +1,3 @@
+provenance: source
+version: v0.35.0
+from: HTTP 400 on POST /v1/messages. middleware/anthropic.go AnthropicWriter.writeError (31-47) + anthropic/anthropic.go NewError (38-62)@v0.35.0; inner message as in error-overflow.json. request_id format from generateID("req") not verified character-for-character.

@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "litellm.APIError: APIError: Hosted_vllmException - out of memory. Received Model Group=qwen3-coder\nAvailable Model Group Fallbacks=None",
+    "type": "internal_server_error",
+    "param": null,
+    "code": "507"
+  }
+}

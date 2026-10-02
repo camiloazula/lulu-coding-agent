@@ -1,0 +1,3 @@
+provenance: docs
+version: hosted API, docs read 2026-10-02, anthropic-version 2023-06-01
+from: https://platform.claude.com/docs/en/api/errors#error-shapes (envelope) + https://platform.claude.com/docs/en/build-with-claude/context-windows#context-window-overflow-behavior (400 invalid_request_error, 'prompt is too long'); ': N tokens > L maximum' tail from public report https://github.com/anthropics/claude-code/issues/57296, confirm live

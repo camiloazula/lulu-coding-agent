@@ -1,0 +1,1 @@
+{"error":{"message":"Model 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit' (17.38GB) does not fit under the static memory ceiling (12.00GB). Raise memory_guard_tier (safe → balanced → aggressive), or use a smaller model.","type":"server_error","param":null,"code":null}}

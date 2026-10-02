@@ -1,0 +1,10 @@
+{
+  "total_tokens": 13,
+  "request_model": "qwen3-coder",
+  "model_used": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+  "tokenizer_type": "openai_tokenizer",
+  "original_response": null,
+  "error": false,
+  "error_message": null,
+  "status_code": null
+}

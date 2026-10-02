@@ -1,0 +1,3 @@
+provenance: docs
+version: v0.5.0
+from: tools/server/README.md "POST /tokenize" (677-718)@v0.5.0; source server-context.cpp post_tokenize (5084-5122). Raw text, no chat template.

@@ -1,0 +1,3 @@
+provenance: docs
+version: hosted API, docs read 2026-10-02
+from: https://developers.openai.com/api/docs/guides/error-codes (envelope) + https://developers.openai.com/api/docs/guides/agents-api/errors (code context_length_exceeded); message from https://github.com/openai/codex/issues/9686, param value guessed, confirm live

@@ -1,0 +1,3 @@
+provenance: docs
+version: OpenRouter API v1 (openapi.json info.version 1.0.0; docs read 2026-10-02; changelog head 2026-08-19)
+from: https://openrouter.ai/openapi.json#/components/schemas/ModelResponse (example), GET /model/{author}/{slug}; https://openrouter.ai/docs/guides/overview/models#single-model-lookup
