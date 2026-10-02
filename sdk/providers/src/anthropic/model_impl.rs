@@ -24,46 +24,14 @@ impl model::Model for AnthropicModel {
 
     fn limits(&self) -> model::ModelLimits {
         // By precedence: the per-model config (`/model` settings) wins, then
-        // what the endpoint advertised, then the official cloud's facts.
-        // Anthropic's official cloud has predictable windows keyed off the model
-        // name. A custom endpoint can front any Anthropic-compatible service, so
-        // when it does not volunteer a number there is no defensible fallback:
-        // the window stays unknown, and a value set in `/model` settings
-        // restores proactive budgeting. The `[1m]` suffix is Anthropic's marker
-        // for the 1M-token beta (Sonnet 4.5+ and Opus 4.7 expose it).
-        // Everything else current is 200k; older 100k models are rare enough
-        // we'd rather over-estimate and let the real overflow path catch it.
-        // Output caps (`docs/design/engines/anthropic.md`): 128k for the
-        // current Opus, Sonnet and Fable models; 64k for Haiku, Sonnet 4 and
-        // 4.5 and Opus 4.5; 32,000 for Opus 4 and 4.1; 8192 for the Claude 3
-        // family. A reasoning request asks for all of it, since the
-        // thinking counts against `max_tokens`.
+        // what the endpoint reported (the official model list names each
+        // model's window and output cap), then the official cloud's published
+        // facts. A custom endpoint can front any Anthropic-compatible service,
+        // so when it does not volunteer a number there is no defensible
+        // fallback: the window stays unknown, and a value set in `/model`
+        // settings restores proactive budgeting.
         let cloud = if self.official_cloud {
-            let name = self.model_name.to_lowercase();
-            let window = if name.contains("[1m]") || name.contains("-1m") {
-                1_000_000
-            } else {
-                200_000
-            };
-            model::ModelLimits {
-                output_cap: Some(model::Limit::new(
-                    if name.contains("claude-3") {
-                        8_192
-                    } else if name.contains("haiku")
-                        || name.contains("sonnet-4")
-                        || name.contains("opus-4-5")
-                    {
-                        64_000
-                    } else if name.contains("opus-4") {
-                        // Opus 4 and 4.1, still served.
-                        32_000
-                    } else {
-                        128_000
-                    },
-                    model::LimitSource::CloudFacts,
-                )),
-                ..model::ModelLimits::with_window(window, model::LimitSource::CloudFacts)
-            }
+            crate::engine::cloud::anthropic_facts(&self.model_name)
         } else {
             model::ModelLimits::UNKNOWN
         };
@@ -146,6 +114,8 @@ impl model::Model for AnthropicModel {
             if let Some(effort) = thinking {
                 body["output_config"] = json!({ "effort": effort });
             }
+            // What the engine needs (OpenRouter: no silent compression).
+            crate::engine::adjust_request(Provider::Anthropic, &base_url, &mut body);
 
             // An overflow that names the window teaches it for the next request.
             let learn = |error: &ModelError| {

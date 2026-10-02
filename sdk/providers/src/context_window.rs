@@ -77,6 +77,39 @@ pub(crate) fn remember_limits(
     }
 }
 
+/// The windows model lists named as the engine's own, before the endpoint's
+/// engine was known: kept so they can be relabelled if it turns out to be a
+/// gateway ([`relabel_listed_windows`]).
+static LISTED: OnceLock<RwLock<HashMap<CacheKey, usize>>> = OnceLock::new();
+
+fn listed() -> &'static RwLock<HashMap<CacheKey, usize>> {
+    LISTED.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+/// Relabel the windows an endpoint's model list named as `source` once the
+/// endpoint turns out to be a gateway, each one only while the cache still
+/// holds the listed number as the engine's own: a window measured since (an
+/// overflow that named another number) is kept.
+pub(crate) fn relabel_listed_windows(provider: Provider, endpoint: &str, source: LimitSource) {
+    let endpoint = normalized_endpoint(endpoint);
+    let Ok(listed) = listed().read() else {
+        return;
+    };
+    let Ok(mut cache) = cache().write() else {
+        return;
+    };
+    for (listed_key, tokens) in listed.iter() {
+        if listed_key.0 != provider || listed_key.1 != endpoint {
+            continue;
+        }
+        if let Some(entry) = cache.get_mut(listed_key) {
+            if entry.window == Some(Limit::new(*tokens, LimitSource::Engine)) {
+                entry.window = Some(Limit::new(*tokens, source));
+            }
+        }
+    }
+}
+
 /// Remember a window a model list advertised. Discovery reads it as the
 /// server's own window (`LimitSource::Engine`); telling a training maximum
 /// apart is the engine adapters' job (`docs/design/engines.md`).
@@ -97,15 +130,25 @@ pub(crate) fn remember_context_window(
     );
 }
 
+/// Remember the windows a model list named. A gateway's list names windows
+/// it does not enforce, so once the endpoint is known to be one they are
+/// labelled advertised (`engine::listed_source`); before that, each is kept
+/// aside to be relabelled when it is ([`relabel_listed_windows`]).
 pub(crate) fn remember_model_infos(provider: Provider, endpoint: &str, infos: &[ModelInfo]) {
     for info in infos {
         if let Some(window) = info.context_window {
+            let source = crate::engine::listed_source(provider, endpoint, window.source);
+            if source == LimitSource::Engine {
+                if let Ok(mut listed) = listed().write() {
+                    listed.insert(key(provider, endpoint, &info.id), window.tokens);
+                }
+            }
             remember_limits(
                 provider,
                 endpoint,
                 &info.id,
                 ModelLimits {
-                    window: Some(window),
+                    window: Some(Limit::new(window.tokens, source)),
                     ..ModelLimits::UNKNOWN
                 },
             );

@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::engine::{count_request_tokens, ensure_detected, read_engine_limits};
 
-fn fixture(path: &str) -> String {
+pub(super) fn fixture(path: &str) -> String {
     std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/engines")
@@ -50,11 +50,11 @@ async fn serve(routes: Vec<(&'static str, String)>, server: &'static str) -> Str
     format!("http://{addr}/v1")
 }
 
-fn engine_window(tokens: usize) -> Limit {
+pub(super) fn engine_window(tokens: usize) -> Limit {
     Limit::new(tokens, LimitSource::Engine)
 }
 
-fn http_error(status: u16, path: &str) -> ModelError {
+pub(super) fn http_error(status: u16, path: &str) -> ModelError {
     crate::http::classify_http_error(status, &reqwest::header::HeaderMap::new(), &fixture(path))
 }
 

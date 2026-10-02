@@ -1,0 +1,1 @@
+{"model_path":"Qwen/Qwen3-8B","tokenizer_path":"Qwen/Qwen3-8B","served_model_name":"Qwen/Qwen3-8B","context_length":null,"allow_auto_truncate":false,"tool_call_parser":"qwen","reasoning_parser":"qwen3","frontend":"python","max_total_num_tokens":30720,"max_req_input_len":30714,"version":"0.5.21"}

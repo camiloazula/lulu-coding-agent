@@ -26,39 +26,15 @@ impl model::Model for OpenAIModel {
 
     fn limits(&self) -> model::ModelLimits {
         // By precedence: the per-model config (`/model` settings) wins, then
-        // what the endpoint advertised, then the official cloud's facts.
-        // Real OpenAI exposes large, predictable windows keyed off the model
-        // name. A custom `base_url` can front any OpenAI-compatible service, so
-        // when it does not volunteer a number there is no defensible fallback:
-        // the window stays unknown, local hard-limit checks and auto-compaction
-        // stay off, and the provider's real overflow response remains
-        // authoritative. A value set in `/model` settings restores proactive
-        // budgeting.
-        // Window and output cap by family; the output caps matter now that
-        // every request names a `max_completion_tokens`.
+        // what the endpoint reported, then the official cloud's published
+        // facts (its API names none). A custom `base_url` can front any
+        // OpenAI-compatible service, so when it does not volunteer a number
+        // there is no defensible fallback: the window stays unknown, local
+        // hard-limit checks and auto-compaction stay off, and the provider's
+        // real overflow response remains authoritative. A value set in
+        // `/model` settings restores proactive budgeting.
         let cloud = if self.official_cloud {
-            let name = self.model_name.to_lowercase();
-            // From OpenAI's model pages (`docs/design/engines/openai.md`). The
-            // output cap counts reasoning too, which is why a reasoning
-            // request asks for all of it (`BudgetLadder::reasoning_reply`).
-            let (window, input, output) = if name.contains("gpt-6") || name.contains("gpt-5.6") {
-                (1_050_000, Some(922_000), 128_000)
-            } else if name.contains("gpt-5") {
-                (1_050_000, None, 128_000)
-            } else if name.starts_with("gpt-4.1") {
-                (1_047_576, None, 32_768)
-            } else if name.starts_with("o1") || name.starts_with("o3") {
-                (200_000, None, 100_000)
-            } else {
-                // The gpt-4o class.
-                (128_000, None, 16_384)
-            };
-            let fact = |tokens| model::Limit::new(tokens, model::LimitSource::CloudFacts);
-            model::ModelLimits {
-                window: Some(fact(window)),
-                input: input.map(fact),
-                output_cap: Some(fact(output)),
-            }
+            crate::engine::cloud::openai_facts(&self.model_name)
         } else {
             model::ModelLimits::UNKNOWN
         };
@@ -120,6 +96,8 @@ impl model::Model for OpenAIModel {
             if let Some(effort) = effort {
                 body["reasoning_effort"] = json!(effort);
             }
+            // What the engine needs (OpenRouter: no silent compression).
+            crate::engine::adjust_request(Provider::OpenAi, &base_url, &mut body);
             // Merge configured extra fields LAST so a user's escape-hatch value
             // (e.g. local grammar/guided-decoding knobs) wins over lulu's computed
             // body. Empty by default → request shape unchanged.
