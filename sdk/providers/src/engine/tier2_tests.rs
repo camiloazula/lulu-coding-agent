@@ -16,12 +16,24 @@ use super::tier1_tests::{engine_window, fixture, http_error};
 use crate::engine::{count_request_tokens, ensure_detected, read_engine_limits, remember_engine};
 
 /// Every request a server received: its head and its body.
-type Requests = Arc<Mutex<Vec<String>>>;
+pub(super) type Requests = Arc<Mutex<Vec<String>>>;
 
 /// A loopback server answering each route (a full path with its query
 /// first, then the bare path) with its body, 404 otherwise; every answer
 /// carries `headers`. Each request it reads is recorded.
 async fn serve(routes: Vec<(&'static str, String)>, headers: &'static str) -> (String, Requests) {
+    let routes = routes
+        .into_iter()
+        .map(|(route, body)| (route, 200, body))
+        .collect();
+    serve_with_status(routes, headers).await
+}
+
+/// [`serve`], with each route's status.
+pub(super) async fn serve_with_status(
+    routes: Vec<(&'static str, u16, String)>,
+    headers: &'static str,
+) -> (String, Requests) {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("bind the engine server");
@@ -38,9 +50,11 @@ async fn serve(routes: Vec<(&'static str, String)>, headers: &'static str) -> (S
             }
             let (status, body) = routes
                 .iter()
-                .find(|(route, _)| *route == full)
-                .or_else(|| routes.iter().find(|(route, _)| *route == bare))
-                .map_or((404, String::new()), |(_, body)| (200, body.clone()));
+                .find(|(route, _, _)| *route == full)
+                .or_else(|| routes.iter().find(|(route, _, _)| *route == bare))
+                .map_or((404, String::new()), |(_, status, body)| {
+                    (*status, body.clone())
+                });
             let kind = if body.starts_with("data:") {
                 "text/event-stream"
             } else {
@@ -119,7 +133,10 @@ async fn vllm() {
         vec![
             ("/v1/models", fixture("vllm/models.json")),
             ("/tokenize", fixture("vllm/tokenize.json")),
-            ("/v1/messages/count_tokens", fixture("vllm/count.json")),
+            (
+                "/v1/messages/count_tokens",
+                fixture("vllm/count-anthropic.json"),
+            ),
         ],
         "server: uvicorn\r\n",
     )

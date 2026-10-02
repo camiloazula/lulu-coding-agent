@@ -9,28 +9,26 @@
 
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
-use std::time::Duration;
 
 use model::{Engine, EngineChoice, Provider};
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 
 pub(crate) mod adapter;
+pub mod check;
 pub(crate) mod cloud;
 pub(crate) mod detect;
 pub(crate) mod gateway;
 pub(crate) mod generic;
 #[cfg(test)]
-mod tier1_tests;
+pub(crate) mod tier1_tests;
 #[cfg(test)]
-mod tier2_tests;
+pub(crate) mod tier2_tests;
+
+pub use adapter::Exchange;
 
 type EndpointKey = (Provider, String);
 
 static ENGINES: OnceLock<RwLock<HashMap<EndpointKey, Engine>>> = OnceLock::new();
-
-/// How long one detection request may take: detection runs in the
-/// background and never holds up a turn.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn engines() -> &'static RwLock<HashMap<EndpointKey, Engine>> {
     ENGINES.get_or_init(|| RwLock::new(HashMap::new()))
@@ -212,7 +210,7 @@ pub async fn ensure_detected(
     // A server that did not answer is generic for now but not remembered as
     // such: it may be asleep or not started yet, and the next model switch
     // tries again.
-    let Some(engine) = detect_now(base_url, api_key).await else {
+    let Some(engine) = detect_now(provider, base_url, api_key).await else {
         return Engine::Generic;
     };
     tracing::info!(%provider, endpoint = base_url, engine = engine.as_str(), "detected the engine");
@@ -222,27 +220,15 @@ pub async fn ensure_detected(
 
 /// The engine the server's answers name, `Generic` when it answered but named
 /// none, `None` when it did not answer at all.
-async fn detect_now(base_url: &str, api_key: &SecretString) -> Option<Engine> {
-    let client = crate::http::build_client();
-    let root = base_url
-        .trim_end_matches('/')
-        .trim_end_matches("/v1")
-        .trim_end_matches('/')
-        .to_string();
-    let get = |url: String| {
-        let request = client
-            .get(url)
-            .bearer_auth(api_key.expose_secret())
-            .timeout(PROBE_TIMEOUT);
-        async move {
-            let response = request.send().await.ok()?;
-            let status = response.status().as_u16();
-            let headers = response.headers().clone();
-            let body = response.text().await.ok()?;
-            Some((status, headers, body))
-        }
-    };
-    let (status, headers, body) = get(format!("{root}/v1/models")).await?;
+async fn detect_now(provider: Provider, base_url: &str, api_key: &SecretString) -> Option<Engine> {
+    let server = adapter::Server::new(provider, base_url, api_key);
+    detect_with(&server, may_probe(base_url)).await
+}
+
+/// Detection through `server`: its model list first, then, on a local
+/// server (`local`), the probes.
+pub(crate) async fn detect_with(server: &adapter::Server<'_>, local: bool) -> Option<Engine> {
+    let (status, headers, body) = server.get("v1/models", &[]).await?;
     if status == 200 {
         if let Ok(models) = serde_json::from_str(&body) {
             if let Some(engine) = detect::from_models(&models, &headers) {
@@ -250,11 +236,11 @@ async fn detect_now(base_url: &str, api_key: &SecretString) -> Option<Engine> {
             }
         }
     }
-    if !may_probe(base_url) {
+    if !local {
         return Some(Engine::Generic);
     }
     for (path, engine) in detect::PROBES {
-        if let Some((status, _, body)) = get(format!("{root}/{path}")).await {
+        if let Some((status, _, body)) = server.get(path, &[]).await {
             if detect::probe_matches(engine, status, &body) {
                 return Some(engine);
             }

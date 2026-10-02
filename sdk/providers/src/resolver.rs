@@ -238,6 +238,36 @@ pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Opt
         .map(|window| window.tokens)
 }
 
+/// Check the server behind `reference`'s provider (`lulu engine check`):
+/// detect its engine afresh, read its limits, try its count endpoint and, on a
+/// local server, send one request over its window. The provider section's
+/// `base_url`, key and `engine` are used as for a turn; an insecure
+/// `base_url` is refused the same way.
+///
+/// # Errors
+///
+/// The configured `base_url` is not one lulu may send the key to.
+pub async fn check_model_engine(
+    reference: &ModelRef,
+    cfg: &Config,
+) -> Result<crate::engine::check::EngineReport, String> {
+    let provider = reference.provider;
+    check_configured_transport(provider, cfg)?;
+    let api_key = cfg
+        .api_key(provider)
+        .unwrap_or_else(|| SecretString::from(""));
+    let base_url = resolved_base_url(provider, cfg);
+    Ok(crate::engine::check::check_engine(
+        provider,
+        &base_url,
+        &api_key,
+        &reference.id,
+        cfg.provider_engine(provider),
+        cfg.provider_base_url(provider).is_none(),
+    )
+    .await)
+}
+
 /// The endpoint a provider's requests go to: the configured `base_url`
 /// (normalised for `OpenAI`, which needs its `/v1`), else the vendor's own.
 #[must_use]

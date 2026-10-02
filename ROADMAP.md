@@ -490,7 +490,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   and Metal's "failed to allocate" are out of memory. mlx_lm's dead
   generation thread stays a plain failure.
 
-- [ ] **PR 8. Adapters: Tier 2 and Tier 3.** (M) `feat(providers)`
+- [x] **PR 8. Adapters: Tier 2 and Tier 3.** (M) `feat(providers)`
   vLLM (`max_model_len`, `/tokenize`) and SGLang; Anthropic cloud (model
   list's `max_input_tokens`, `/v1/messages/count_tokens`) and OpenAI
   cloud (the facts table, moved here). Tier 3 as PR 2 decided: LiteLLM
@@ -499,6 +499,23 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   even without an adapter.
   *Accept:* as PR 7, per engine; the official-cloud behaviour is unchanged
   for every existing cloud test.
+  *As built* (#140): vLLM and `SGLang` read `max_model_len` (a `LoRA`
+  item serves its parent's), and `SGLang`'s `/server_info`
+  `max_req_input_len` becomes the prompt limit on a local server. Both
+  count through `/tokenize` (`count`) and the Anthropic path;
+  `count_endpoint` names each answer's field. Anthropic's model list
+  (paginated) gives `max_input_tokens` as the window, the cautious reading,
+  and `max_tokens` as the output cap, both `Engine`, so Opus 5.5 reads 1M.
+  Both clouds' facts tables moved into `engine::cloud`; the `OpenAI` cloud
+  reads nothing and offers no count (its endpoint takes the Responses shape
+  only). OpenRouter takes the smallest limits among its live endpoints,
+  turns its compression off on every request (`engine::adjust_request`)
+  and has `metadata.error_type` read as an overflow code. `LiteLLM`'s
+  numbers are `Advertised`; its counts are not offered; its
+  `ContextWindowExceededError` is an overflow. A gateway's listed windows
+  are relabelled `Advertised` once the endpoint is known, detected or named
+  in config, keeping any window an overflow measured; adapter readings
+  merge by authority. Tier 3 engines are named by a wire test each.
 
 - [ ] **PR 9. `lulu engine check`.** (S) `feat(cli)`
   A command that points lulu at a server and reports what it found: the

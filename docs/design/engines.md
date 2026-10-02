@@ -430,11 +430,54 @@ version: <release>
 from: <docs URL, or source path@tag>
 ```
 
-All are `docs` or `source` today, except oMLX's model list, status and count,
-recorded `live` from the running server. `sdk/providers/tests/engine_fixtures.rs`
+All are `docs` or `source` today, except oMLX's model list, status, count
+and overflow refusal, recorded `live` from the running server.
+`sdk/providers/tests/engine_fixtures.rs`
 checks every fixture has its sidecar and every `.json` parses. An adapter's
 tests replay these files from a loopback server; `lulu engine check --record`
 (PR 9) replaces a fixture with a `live` recording without changing them.
+
+As built (PR 9, `providers::engine::check` and `lulu engine check`). The
+check makes four kinds of request:
+
+- It detects the engine afresh, with the same requests detection makes.
+- It reads the engine's version where the engine names one on a native
+  endpoint: Ollama `/api/version`, vLLM `/version`, `SGLang` `/server_info`,
+  llama.cpp `/props` `build_info`, `LocalAI`, TGI and `KoboldCpp`. Else the
+  version is `unknown`.
+- It reads the limits through the adapter, else through the generic reading
+  of the model list, and counts a one-line request.
+- It sends one oversized request, of `window + 1` short words (about a token
+  each) asking for one token back. That request goes only to a local server
+  that is not a gateway, and only over a window the server enforces itself:
+  a gateway could pass it on to a paid upstream. The report prints the word
+  count sent.
+
+Every answered read, the count and the overflow answer are saved under the
+fixture names the adapters' tests use: `models.json`, `api-ps.json`,
+`props.json`, `server-info.json`, `endpoints.json`, `count.json`,
+`tokenize.json`, and `error-overflow.json` (or `overflow-accepted.json` when
+the server took the prompt). Under the Anthropic protocol, an engine whose
+own shape is OpenAI's gets `-anthropic` names for its count and overflow
+answers (`count-anthropic.json`, `error-overflow-anthropic.json`), while oMLX
+and the Anthropic cloud do not. Other reads answer the same in either
+protocol and keep their names; only `LiteLLM`'s model list differs
+(`models-anthropic.json`).
+vLLM's and `SGLang`'s Anthropic count fixtures were renamed to match. Each
+file gets a sidecar `provenance: live (lulu engine check)` naming the
+version, the request's URL and status, the model and the day.
+
+The end-to-end test runs the binary against a loopback that replays oMLX's
+fixtures, and finds the recording byte-identical to them. The model comes
+from the global `-m provider:model` (lulu's model ids carry their provider),
+so there are no separate `--provider` or `--model` options.
+
+Detection now goes through the adapter's `Server`, so under the Anthropic
+provider it sends `x-api-key` rather than a bearer token. The count and the
+oversized request wait up to two minutes. A first live run against oMLX
+timed out its count at the turn's two seconds while the model loaded. That
+run recorded oMLX's refusal (262,162 tokens over 262,144) in the shape the
+source-built fixture had, and the recording replaces that fixture.
 Paths named in an engine's file (`fixtures/<engine>/…`) are relative to that
 folder.
 

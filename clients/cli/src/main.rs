@@ -4,6 +4,7 @@
 mod app;
 mod aside;
 mod config_writer;
+mod engine_check;
 mod events;
 mod file_picker;
 mod format;
@@ -78,6 +79,29 @@ enum Command {
     /// ACP-capable editors. This mode is not an interactive terminal UI;
     /// configure an editor to spawn `lulu acp`.
     Acp,
+    /// Check the server behind a provider
+    #[command(subcommand)]
+    Engine(EngineCommand),
+}
+
+#[derive(Subcommand, Debug)]
+enum EngineCommand {
+    /// Point lulu at a server and report what it finds
+    ///
+    /// The detected engine, each limit with its source, whether its count
+    /// endpoint answers, and, on a local server, its answer to one request
+    /// over its window (asking for one token back). It reads the same config
+    /// as `lulu`: `-m provider:model` picks the model and protocol, and
+    /// `--base-url` overrides that provider's server. It never changes the
+    /// server's settings.
+    Check {
+        /// The server to check instead of the provider's configured `base_url`
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
+        /// Save every answer under DIR/<engine>/ as live engine fixtures
+        #[arg(long, value_name = "DIR")]
+        record: Option<std::path::PathBuf>,
+    },
 }
 
 impl Cli {
@@ -97,6 +121,13 @@ impl Cli {
     }
 
     fn validate(self) -> std::result::Result<Self, clap::Error> {
+        if matches!(self.command, Some(Command::Engine(_)))
+            && (self.one_shot.is_some() || self.session.is_some())
+        {
+            return Err(Self::mode_conflict(
+                "--one-shot and --session cannot be used with the `engine` subcommand",
+            ));
+        }
         if matches!(self.command, Some(Command::Acp)) {
             if self.one_shot.is_some() {
                 return Err(Self::mode_conflict(
@@ -182,6 +213,10 @@ async fn main() -> Result<std::process::ExitCode> {
     // ACP, one-shot, pre-TUI setup, and the interactive terminal all converge
     // on awaited Agent teardown instead of taking the OS default exit path.
     let mut termination = runtime::terminal::TerminationSignals::install();
+    // `lulu engine check` needs only the config: no session, no agent.
+    if let Some(Command::Engine(EngineCommand::Check { base_url, record })) = &cli.command {
+        return engine_check::run(cli.model.clone(), base_url.clone(), record.clone()).await;
+    }
 
     // Lulu asks for its own defaults: config, transcripts and logs all live
     // under `~/.lulu`. The SDK picks no location on its own.
@@ -1209,10 +1244,38 @@ mod cli_tests {
         assert_eq!(cli.one_shot.as_deref(), Some("--summarize"));
     }
 
+    /// `lulu engine check` takes the global `-m` for its model, its own
+    /// `--base-url` and `--record`.
+    #[test]
+    fn engine_check_parses_its_options_and_the_global_model() {
+        let cli = Cli::try_parse_validated_from([
+            "lulu",
+            "-m",
+            "openai:qwen3",
+            "engine",
+            "check",
+            "--base-url",
+            "http://127.0.0.1:8080/v1",
+            "--record",
+            "fixtures",
+        ])
+        .expect("a full engine check");
+        assert_eq!(cli.model.map(|model| model.id), Some("qwen3".to_string()));
+        let Some(Command::Engine(EngineCommand::Check { base_url, record })) = cli.command else {
+            panic!("the engine check command");
+        };
+        assert_eq!(base_url.as_deref(), Some("http://127.0.0.1:8080/v1"));
+        assert_eq!(record, Some(std::path::PathBuf::from("fixtures")));
+        assert!(
+            Cli::try_parse_validated_from(["lulu", "--session", "s", "engine", "check"]).is_err()
+        );
+    }
+
     #[test]
     fn help_is_concise_and_acp_discovers_the_global_model_option() {
         let root_help = Cli::command().term_width(72).render_help().to_string();
-        assert!(root_help.contains("acp   Run as an ACP agent over stdio"));
+        assert!(root_help.contains("acp     Run as an ACP agent over stdio"));
+        assert!(root_help.contains("engine  Check the server behind a provider"));
         assert!(!root_help.contains("JSON-RPC server"));
         assert!(root_help.lines().all(|line| line.chars().count() <= 72));
 
