@@ -1,0 +1,291 @@
+//! The builtin commands, one table for every frontend (design spec §10):
+//! each one's canonical name, the old names it keeps as aliases, its
+//! description, what it takes, the words a palette also finds it by, which
+//! frontends offer it, and whether it waits for the turn in flight. A
+//! frontend maps a variant to what it does (the TUI to a handler and, for
+//! `/expand` and `/keys`, a key) and keeps no copy of these words, so an
+//! editor and the terminal list the same commands. The enum is the single
+//! source of its variants: [`Builtin::ALL`] lists each once, and its tests
+//! pin every name and alias unique.
+
+use capabilities_core::CommandScope;
+
+/// A builtin command under its canonical name (§10), in alphabetical order.
+/// A command is a place or an action, never a provider: a slot with
+/// alternatives (web search) has one command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Builtin {
+    /// `/aside`: a side question on a card (§9.17); not saved.
+    Aside,
+    /// `/browser`: Settings › Integrations, the browser row.
+    Browser,
+    /// `/capabilities`: Settings › Capabilities.
+    Capabilities,
+    /// `/clear`: a fresh conversation.
+    Clear,
+    /// `/compact`: compact the conversation.
+    Compact,
+    /// `/context`: the context-window sheet.
+    Context,
+    /// `/copy`: the last answer to the clipboard.
+    Copy,
+    /// `/effort`: Settings › Effort; alias `/thinking`.
+    Effort,
+    /// `/exit`: leave; alias `/quit`.
+    Exit,
+    /// `/expand`: the detail view on the last step (§9.15); terminal only.
+    Expand,
+    /// `/keys`: the keys sheet; alias `/help`.
+    Keys,
+    /// `/logger`: Settings › Logs, the log files.
+    Logger,
+    /// `/mcp`: Settings › Integrations, the MCP row.
+    Mcp,
+    /// `/mode`: Settings › Permissions; alias `/permissions`.
+    Mode,
+    /// `/model`: Settings › Model.
+    Model,
+    /// `/profile`: Settings › Profile.
+    Profile,
+    /// `/resume`: the sessions sheet; aliases `/session`, `/sessions`.
+    Resume,
+    /// `/retry`: the last question again from scratch.
+    Retry,
+    /// `/settings`: Settings, on the tab last shown.
+    Settings,
+    /// `/skills`: the skills sheet.
+    Skills,
+    /// `/status`: the status sheet.
+    Status,
+    /// `/telemetry`: Settings › Logs, span export.
+    Telemetry,
+    /// `/websearch`: Settings › Integrations, the web search section.
+    Websearch,
+}
+
+/// One row of the table: what every frontend states about a command.
+#[derive(Clone, Copy)]
+struct Entry {
+    name: &'static str,
+    description: &'static str,
+    usage: Option<&'static str>,
+    aliases: &'static [&'static str],
+    keywords: &'static [&'static str],
+    scope: CommandScope,
+    waits: bool,
+}
+
+impl Entry {
+    /// `/name`: `description`, with no argument, alias or keyword, offered
+    /// by every frontend and run at once.
+    const fn new(name: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            description,
+            usage: None,
+            aliases: &[],
+            keywords: &[],
+            scope: CommandScope::Every,
+            waits: false,
+        }
+    }
+
+    /// What it takes after its name.
+    const fn usage(mut self, usage: &'static str) -> Self {
+        self.usage = Some(usage);
+        self
+    }
+
+    /// The old names it keeps.
+    const fn aliases(mut self, aliases: &'static [&'static str]) -> Self {
+        self.aliases = aliases;
+        self
+    }
+
+    /// Words a palette also finds it by.
+    const fn keywords(mut self, keywords: &'static [&'static str]) -> Self {
+        self.keywords = keywords;
+        self
+    }
+
+    /// Offered by the terminal UI alone: it acts on what the terminal draws.
+    const fn tui_only(mut self) -> Self {
+        self.scope = CommandScope::Tui;
+        self
+    }
+
+    /// Waits for the turn in flight instead of running at once.
+    const fn waits(mut self) -> Self {
+        self.waits = true;
+        self
+    }
+}
+
+impl Builtin {
+    /// Every builtin once, in the order a list shows them (alphabetical).
+    pub const ALL: [Self; 23] = [
+        Self::Aside,
+        Self::Browser,
+        Self::Capabilities,
+        Self::Clear,
+        Self::Compact,
+        Self::Context,
+        Self::Copy,
+        Self::Effort,
+        Self::Exit,
+        Self::Expand,
+        Self::Keys,
+        Self::Logger,
+        Self::Mcp,
+        Self::Mode,
+        Self::Model,
+        Self::Profile,
+        Self::Resume,
+        Self::Retry,
+        Self::Settings,
+        Self::Skills,
+        Self::Status,
+        Self::Telemetry,
+        Self::Websearch,
+    ];
+
+    /// The table: one row per variant, each the data of §10.
+    const fn entry(self) -> Entry {
+        match self {
+            // A card in the live area (§9.17), so no editor lists it.
+            Self::Aside => Entry::new("aside", "Ask a side question; the answer is not saved")
+                .usage("question")
+                .keywords(&["btw", "question"])
+                .tui_only(),
+            Self::Browser => Entry::new(
+                "browser",
+                "The browser: headless, window size, Chrome path (Integrations tab)",
+            ),
+            Self::Capabilities => Entry::new(
+                "capabilities",
+                "Turn capabilities on or off (Capabilities tab)",
+            ),
+            Self::Clear => Entry::new("clear", "Clear the conversation history"),
+            Self::Compact => Entry::new("compact", "Compact the conversation to free up context"),
+            Self::Context => Entry::new("context", "Show context-window usage"),
+            Self::Copy => Entry::new("copy", "Copy last response to clipboard"),
+            Self::Effort => Entry::new("effort", "This session's reasoning effort (Effort tab)")
+                .usage("level [--save]")
+                .aliases(&["thinking"]),
+            Self::Exit => Entry::new("exit", "Exit").aliases(&["quit"]),
+            // The detail view `ctrl+o` opens (§9.15). It acts on what the
+            // terminal draws, so no editor lists it.
+            Self::Expand => Entry::new(
+                "expand",
+                "Open the last step in full: output, diff, reasoning",
+            )
+            .keywords(&["detail", "inspect"])
+            .tui_only(),
+            Self::Keys => Entry::new("keys", "Every key and command").aliases(&["help"]),
+            Self::Logger => Entry::new("logger", "The daily log files (Logs tab)"),
+            // Reconnecting a server mid-turn would pull a tool from under it.
+            Self::Mcp => Entry::new(
+                "mcp",
+                "MCP servers: edit, reload, disconnect (Integrations tab)",
+            )
+            .waits(),
+            Self::Mode => Entry::new("mode", "This session's permission mode (Permissions tab)")
+                .usage("default | auto | bypass | cycle [--save]")
+                .aliases(&["permissions"]),
+            Self::Model => Entry::new(
+                "model",
+                "Switch model · per-model sampling · provider keys (Model tab)",
+            )
+            .usage("provider:model"),
+            Self::Profile => {
+                Entry::new("profile", "This session's convention profile (Profile tab)")
+                    .usage("agents | claude [--save]")
+            }
+            Self::Resume => Entry::new("resume", "Load or delete a saved session")
+                .usage("id")
+                .aliases(&["session", "sessions"]),
+            // It starts a model turn, so it waits for the one in flight.
+            Self::Retry => Entry::new("retry", "Run the last question again from scratch").waits(),
+            Self::Settings => Entry::new(
+                "settings",
+                "Every setting, one tab each (the tab last used)",
+            ),
+            Self::Skills => Entry::new("skills", "Agent Skills: trust a project skill, reload"),
+            Self::Status => Entry::new("status", "Show workspace, model, and configuration status"),
+            Self::Telemetry => Entry::new("telemetry", "OpenTelemetry span export (Logs tab)"),
+            Self::Websearch => Entry::new(
+                "websearch",
+                "Web search: the provider it uses and each one's key (Integrations tab)",
+            ),
+        }
+    }
+
+    /// The canonical name, without the slash.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        self.entry().name
+    }
+
+    /// What it does, as a list shows it.
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        self.entry().description
+    }
+
+    /// What it takes after its name, when it takes something.
+    #[must_use]
+    pub const fn usage(self) -> Option<&'static str> {
+        self.entry().usage
+    }
+
+    /// The old names it keeps; it runs under each.
+    #[must_use]
+    pub const fn aliases(self) -> &'static [&'static str] {
+        self.entry().aliases
+    }
+
+    /// Words a palette also finds it by, besides its description's; never
+    /// names it runs under (those are aliases).
+    #[must_use]
+    pub const fn keywords(self) -> &'static [&'static str] {
+        self.entry().keywords
+    }
+
+    /// The frontends that offer it: [`CommandScope::Tui`] for a command
+    /// that acts on what the terminal draws, which an editor never lists.
+    #[must_use]
+    pub const fn scope(self) -> CommandScope {
+        self.entry().scope
+    }
+
+    /// Whether it waits for the turn in flight (`/retry` starts a model
+    /// turn, `/mcp` touches a connection the turn may use) instead of
+    /// running at once like a sheet.
+    #[must_use]
+    pub const fn waits(self) -> bool {
+        self.entry().waits
+    }
+
+    /// Whether `verb`, a bare lowercase word, is its name or one of its
+    /// aliases.
+    #[must_use]
+    pub fn matches(self, verb: &str) -> bool {
+        self.name() == verb || self.aliases().contains(&verb)
+    }
+
+    /// The builtin `verb` names, by its name or an alias, with or without
+    /// the slash and in any case.
+    #[must_use]
+    pub fn for_verb(verb: &str) -> Option<Self> {
+        let normalized = verb.trim().trim_start_matches('/').to_lowercase();
+        if normalized.is_empty() {
+            return None;
+        }
+        Self::ALL
+            .into_iter()
+            .find(|builtin| builtin.matches(&normalized))
+    }
+}
+
+#[cfg(test)]
+mod tests;

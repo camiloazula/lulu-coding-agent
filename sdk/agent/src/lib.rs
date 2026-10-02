@@ -103,6 +103,7 @@ pub use telemetry;
 pub mod at_expand;
 pub mod builder;
 pub mod bundle;
+pub mod commands;
 pub mod context_report;
 pub mod conversation;
 pub mod effort;
@@ -124,6 +125,7 @@ pub use bundle::{
 // crate: the configuration, the storage directories, a provider's settings,
 // a model of the caller's own, and the caller's own tools.
 pub use capabilities_core::{profile_setting, PROFILE_SETTING};
+pub use commands::Builtin;
 pub use config::{schema::ProviderConfig, Config, StorageDirs};
 pub use context_report::{ContextBreakdown, ContextSegment};
 pub use conversation::{
