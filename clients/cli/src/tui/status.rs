@@ -25,7 +25,8 @@ const SEPARATOR: &str = crate::format::HINT_SEPARATOR;
 /// The context meter: 10 `▰` cells, the used share filled in `accent` and
 /// the rest in `line`, then the percentage. The filled cells and the
 /// percentage turn `warn` once the context reaches the budget ladder's
-/// proactive threshold (80%), where Lulu starts shedding old tool output.
+/// proactive threshold (80% of the window, or the input budget when that is
+/// lower: 75% at a 32k window), where Lulu starts shedding old tool output.
 /// Until the model reports a window the meter is empty and reads `0%`.
 fn context_usage_spans(app: &App) -> Vec<Span<'static>> {
     let frac = context_usage_fraction(app);
@@ -265,25 +266,27 @@ mod tests {
         use crate::theme::{with_theme, Depth, Mode as ThemeMode, Theme};
         use agent::config::DiffPalette;
         let mut app = test_app(Some("openai:gpt".parse().unwrap()));
-        app.turn.context_window_tokens = 1_000;
+        // A realistic window: a tiny one holds back a quarter for the reply,
+        // which moves the proactive threshold below 80%.
+        app.turn.context_window_tokens = 100_000;
         for theme in [
             Theme::default(),
             Theme::new(ThemeMode::Light, Depth::TrueColor, DiffPalette::Standard),
         ] {
             with_theme(theme, || {
-                app.turn.context_used_tokens = 799;
+                app.turn.context_used_tokens = 79_999;
                 let below = context_usage_spans(&app);
                 assert_eq!(below[0].style.fg, Some(theme.accent));
                 assert_eq!(below[1].style.fg, Some(theme.line));
                 assert_eq!(below[3].style.fg, Some(theme.muted));
                 assert_eq!(below[3].content, "79%", "rounded down");
-                app.turn.context_used_tokens = 800;
+                app.turn.context_used_tokens = 80_000;
                 let at = context_usage_spans(&app);
                 assert_eq!(at[0].style.fg, Some(theme.warn));
                 assert_eq!(at[1].style.fg, Some(theme.line));
                 assert_eq!(at[3].style.fg, Some(theme.warn));
                 assert_eq!(at[3].content, "80%");
-                app.turn.context_used_tokens = 1_000;
+                app.turn.context_used_tokens = 100_000;
                 let full = context_usage_spans(&app);
                 assert_eq!(full[0].content.chars().count(), CTX_BAR_CELLS);
                 assert_eq!(full[0].style.fg, Some(theme.warn));

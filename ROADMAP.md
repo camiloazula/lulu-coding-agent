@@ -363,7 +363,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 4. Limits
 
-- [ ] **PR 4. `ModelLimits` replaces the single window.** (M)
+- [x] **PR 4. `ModelLimits` replaces the single window.** (M)
   `refactor(model)`
   - `model::ModelLimits { window, input, output_cap, source }` (each an
     `Option`) and `model::LimitSource` (`Configured`, `Engine`,
@@ -380,6 +380,14 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   *Accept:* no behaviour change: every existing budget, compaction and
   gauge test passes unchanged; new tests pin the precedence order from the
   decisions table.
+  *As built* (#136): each limit is an `Option<Limit { tokens, source }>`
+  rather than one `source` for the struct (PR 11 shows each with its own),
+  so there is no `Unknown` source: unknown is `None`. Providers resolve
+  through `providers::context_window::resolve_limits`; a configured
+  `max_tokens` above 0 is the output cap. The budget ladder and the
+  capability context kept the window as a token count
+  (`ModelLimits::window_tokens`) for PR 5 to change; the capability context
+  still does, since only the window matters to capabilities.
 
 - [ ] **PR 5. Hold back what we ask for.** (M) `feat(agent)` *Dogfood*
   - `BudgetLadder` takes the limits and the output reserve: the reserve is

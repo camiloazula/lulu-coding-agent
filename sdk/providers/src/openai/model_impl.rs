@@ -34,22 +34,40 @@ impl model::Model for OpenAIModel {
         // stay off, and the provider's real overflow response remains
         // authoritative. A value set in `/model` settings restores proactive
         // budgeting.
-        let cloud_window = self.official_cloud.then(|| {
+        // Window and output cap by family; the output caps matter now that
+        // every request names a `max_completion_tokens`.
+        let cloud = if self.official_cloud {
             let name = self.model_name.to_lowercase();
-            if name.starts_with("gpt-4.1") || name.contains("gpt-5") {
-                1_000_000
+            // From OpenAI's model pages (`docs/design/engines/openai.md`). The
+            // output cap counts reasoning too, which is why a reasoning
+            // request asks for all of it (`BudgetLadder::reasoning_reply`).
+            let (window, input, output) = if name.contains("gpt-6") || name.contains("gpt-5.6") {
+                (1_050_000, Some(922_000), 128_000)
+            } else if name.contains("gpt-5") {
+                (1_050_000, None, 128_000)
+            } else if name.starts_with("gpt-4.1") {
+                (1_047_576, None, 32_768)
             } else if name.starts_with("o1") || name.starts_with("o3") {
-                200_000
+                (200_000, None, 100_000)
             } else {
-                128_000
+                // The gpt-4o class.
+                (128_000, None, 16_384)
+            };
+            let fact = |tokens| model::Limit::new(tokens, model::LimitSource::CloudFacts);
+            model::ModelLimits {
+                window: Some(fact(window)),
+                input: input.map(fact),
+                output_cap: Some(fact(output)),
             }
-        });
+        } else {
+            model::ModelLimits::UNKNOWN
+        };
         crate::context_window::resolve_limits(
             Provider::OpenAi,
             &self.base_url,
             &self.model_name,
             &self.settings,
-            cloud_window,
+            cloud,
         )
     }
 
@@ -75,6 +93,7 @@ impl model::Model for OpenAIModel {
         let settings = self.settings.clone();
         let extra_body = self.extra_body.clone();
         let req_max_tokens = req.max_tokens;
+        let official_cloud = self.official_cloud;
         let effort = req.thinking;
         let tool_choice = req.tool_choice;
         let model_name = self.model_name.clone();
@@ -92,7 +111,7 @@ impl model::Model for OpenAIModel {
                 body["tools"] = Value::Array(tools);
             }
             apply_tool_choice(&mut body, tool_choice, has_tools);
-            apply_openai_settings(&mut body, &settings, req_max_tokens);
+            apply_openai_settings(&mut body, &settings, req_max_tokens, official_cloud);
             // Reasoning effort via chat-completions `reasoning_effort`. `None`
             // omits it (reasoning off). The value is OpenAI's own
             // (none/low/medium/high/xhigh), sent verbatim; a local

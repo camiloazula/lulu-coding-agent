@@ -129,14 +129,15 @@ pub(crate) fn cached_context_window(
 
 /// A model's limits, by precedence (`docs/design/engines.md`, "`ModelLimits`
 /// and `LimitSource`"): what the person configured, then what the endpoint
-/// reported, then the official cloud's published `cloud_window`. A configured
+/// reported, then the official cloud's published facts (`cloud`, `UNKNOWN`
+/// for any other endpoint). A configured
 /// value has to be plausible, as a discovered one always has.
 pub(crate) fn resolve_limits(
     provider: Provider,
     endpoint: &str,
     model_id: &str,
     settings: &model::ModelSettings,
-    cloud_window: Option<usize>,
+    cloud: ModelLimits,
 ) -> ModelLimits {
     let configured = ModelLimits {
         window: settings
@@ -152,10 +153,7 @@ pub(crate) fn resolve_limits(
             .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
     };
     let discovered = cached_limits(provider, endpoint, model_id).unwrap_or(ModelLimits::UNKNOWN);
-    let facts = cloud_window.map_or(ModelLimits::UNKNOWN, |tokens| {
-        ModelLimits::with_window(tokens, LimitSource::CloudFacts)
-    });
-    configured.merged(discovered).merged(facts)
+    configured.merged(discovered).merged(cloud)
 }
 
 /// Parse a provider model-list response. OpenAI-compatible local servers often
@@ -340,6 +338,10 @@ mod tests {
         assert_eq!(context_window_from_value(&value), None);
     }
 
+    fn cloud_facts(window: usize) -> ModelLimits {
+        ModelLimits::with_window(window, LimitSource::CloudFacts)
+    }
+
     /// A model's limits by precedence: configured, then what the endpoint
     /// reported, then the official cloud's facts; a configured `max_tokens`
     /// is the output cap.
@@ -349,17 +351,37 @@ mod tests {
         let unset = model::ModelSettings::default();
         // Nothing known: the cloud facts, if any.
         assert_eq!(
-            resolve_limits(Provider::OpenAi, endpoint, "m", &unset, Some(128_000)).window,
+            resolve_limits(
+                Provider::OpenAi,
+                endpoint,
+                "m",
+                &unset,
+                cloud_facts(128_000)
+            )
+            .window,
             Some(Limit::new(128_000, LimitSource::CloudFacts))
         );
         assert_eq!(
-            resolve_limits(Provider::OpenAi, endpoint, "m", &unset, None),
+            resolve_limits(
+                Provider::OpenAi,
+                endpoint,
+                "m",
+                &unset,
+                ModelLimits::UNKNOWN
+            ),
             ModelLimits::UNKNOWN
         );
         // The endpoint's own window beats the cloud facts.
         remember_context_window(Provider::OpenAi, endpoint, "m", 32_768);
         assert_eq!(
-            resolve_limits(Provider::OpenAi, endpoint, "m", &unset, Some(128_000)).window,
+            resolve_limits(
+                Provider::OpenAi,
+                endpoint,
+                "m",
+                &unset,
+                cloud_facts(128_000)
+            )
+            .window,
             Some(Limit::new(32_768, LimitSource::Engine))
         );
         // What the person configured beats both, an implausible value does not.
@@ -368,7 +390,13 @@ mod tests {
             max_tokens: Some(4_096),
             ..model::ModelSettings::default()
         };
-        let limits = resolve_limits(Provider::OpenAi, endpoint, "m", &configured, Some(128_000));
+        let limits = resolve_limits(
+            Provider::OpenAi,
+            endpoint,
+            "m",
+            &configured,
+            cloud_facts(128_000),
+        );
         assert_eq!(
             limits.window,
             Some(Limit::new(16_384, LimitSource::Configured))
@@ -383,12 +411,26 @@ mod tests {
             ..model::ModelSettings::default()
         };
         assert_eq!(
-            resolve_limits(Provider::OpenAi, endpoint, "m", &implausible, None).output_cap,
+            resolve_limits(
+                Provider::OpenAi,
+                endpoint,
+                "m",
+                &implausible,
+                ModelLimits::UNKNOWN
+            )
+            .output_cap,
             None,
             "a max_tokens of 0 caps nothing"
         );
         assert_eq!(
-            resolve_limits(Provider::OpenAi, endpoint, "m", &implausible, None).window,
+            resolve_limits(
+                Provider::OpenAi,
+                endpoint,
+                "m",
+                &implausible,
+                ModelLimits::UNKNOWN
+            )
+            .window,
             Some(Limit::new(32_768, LimitSource::Engine))
         );
     }

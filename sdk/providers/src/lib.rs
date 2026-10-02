@@ -27,9 +27,7 @@ pub use context_window::ModelInfo;
 pub use http::{set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};
 pub use openai::OpenAIProvider;
-pub use resolver::{
-    preload_model_metadata, resolve_model, strict_tools_default, LOCAL_DEFAULT_MAX_TOKENS,
-};
+pub use resolver::{preload_model_metadata, resolve_model, strict_tools_default, UNSET_MAX_TOKENS};
 pub use unconfigured::unconfigured_model;
 
 use model::{Part, Provider, StopReason};

@@ -7,7 +7,7 @@
 //! question on the SDK's stateless path ([`crate::Agent::builder`], then
 //! [`AgentBundle::runner`] over the saved transcript, as `examples/http-host`
 //! drives it). That path is the real request cycle, so the aside gets what a
-//! turn gets, for free: the context budget and its hard-window floor,
+//! turn gets, for free: the context budget and its "context full" floor,
 //! redaction, the session's provider settings, and whatever capabilities the
 //! client adds (the sanitizer on the answer: `sdk/agent` depends on no
 //! capability, so the client adds it to [`builder`]). It never enters the

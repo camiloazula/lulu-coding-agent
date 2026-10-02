@@ -77,6 +77,29 @@ mod settings_tests {
         assert_eq!(official_one_million.limits().window_tokens(), 1_000_000);
     }
 
+    /// The official cloud's output caps, per model family: what a reasoning
+    /// request asks for, and the ceiling of the default reply.
+    #[test]
+    fn official_cloud_output_caps_by_model() {
+        let cap = |name: &str| {
+            AnthropicProvider::with_base_url_and_official_cloud("http://localhost", "k", true)
+                .model(name)
+                .limits()
+                .output_cap
+                .map(|cap| cap.tokens)
+        };
+        assert_eq!(cap("claude-opus-5-5"), Some(128_000));
+        assert_eq!(cap("claude-haiku-4-5"), Some(64_000));
+        assert_eq!(cap("claude-sonnet-4-5"), Some(64_000));
+        assert_eq!(cap("claude-opus-4-5"), Some(64_000));
+        assert_eq!(cap("claude-opus-4-1"), Some(32_000));
+        assert_eq!(cap("claude-3-5-sonnet"), Some(8_192));
+        let custom =
+            AnthropicProvider::with_base_url_and_official_cloud("http://localhost", "k", false)
+                .model("claude-opus-5-5");
+        assert_eq!(custom.limits().output_cap, None, "only the official cloud");
+    }
+
     #[test]
     fn custom_context_window_prefers_config_and_discovered_metadata() {
         let endpoint = "http://anthropic-context-window-discovery.test";

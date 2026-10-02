@@ -423,5 +423,6 @@ mod request_boundary;
 mod request_history;
 mod run_limits;
 mod sanitizer;
+mod strict_server;
 mod structured_output;
 mod tool_progress;
