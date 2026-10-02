@@ -235,6 +235,26 @@ pub fn file_change(tool: ToolIdentity, result: &str) -> Option<FileChange> {
     })
 }
 
+/// An approval's first choice (§9.11): run this call.
+pub const ALLOW_ONCE: &str = "Allow once";
+
+/// The words around the rule of `Allow <rule> for this session` (§9.11),
+/// for a frontend that styles the rule apart; [`allow_for_session`] joins
+/// them.
+pub const ALLOW_FOR_SESSION: [&str; 2] = ["Allow ", " for this session"];
+
+/// An approval's last choice (§9.11): the call is denied and the turn stops,
+/// so the user says why in their next message, which resumes it.
+pub const DENY_AND_SAY_WHY: &str = "Deny, and tell Lulu why";
+
+/// `Allow cargo test for this session`: allow every call the session rule
+/// `rule` covers until the session ends.
+#[must_use]
+pub fn allow_for_session(rule: &str) -> String {
+    let [before, after] = ALLOW_FOR_SESSION;
+    format!("{before}{rule}{after}")
+}
+
 /// A problem a turn ends in (§9.10), for its title and the commands that
 /// fix it. Each frontend adds the cause and its own way to redo the turn
 /// (the TUI's `enter`).

@@ -215,8 +215,10 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
     assert!(tool_result.to_string().contains("hi"), "{tool_result}");
 }
 
+/// A reject is the question card's `Deny, and tell Lulu why` (§9.11): the
+/// call fails and the turn stops, so the user says why next.
 #[tokio::test]
-async fn a_rejected_tool_call_fails_and_the_turn_still_ends() {
+async fn a_rejected_tool_call_fails_and_stops_the_turn() {
     let fake = FakeOpenAi::start("echo hi").await;
     let home = home_for(&fake.base_url, "default");
     let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "reject"))
@@ -229,7 +231,8 @@ async fn a_rejected_tool_call_fails_and_the_turn_still_ends() {
         Some("failed"),
         "{seen:?}"
     );
-    assert_eq!(seen.stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
+    assert_eq!(seen.answer, "", "{seen:?}");
+    assert_eq!(seen.stop_reason.as_deref(), Some("cancelled"), "{seen:?}");
 }
 
 #[tokio::test]

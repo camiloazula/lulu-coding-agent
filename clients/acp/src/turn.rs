@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use agent::{first_line, IncompleteReason};
+use agent::{first_line, present, IncompleteReason};
 
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, text_chunk,
@@ -218,7 +218,7 @@ impl AcpState {
                         tool_name,
                         title,
                         args,
-                        call_id,
+                        call_id: call_id.clone(),
                         session_rule,
                     };
                     match wait_for_permission_or_terminal(
@@ -228,13 +228,29 @@ impl AcpState {
                     .await
                     {
                         PermissionResolution::Client(Ok(answer)) => {
-                            self.op_tx
-                                .send(AgentOp::ApprovalResponse {
-                                    approval_id,
-                                    answer,
-                                })
-                                .await
-                                .map_err(|_| Self::agent_gone())?;
+                            // A deny stops the turn, as the TUI's `Deny,
+                            // and tell Lulu why` does: the user says why in
+                            // the next prompt, which resumes it (§9.11).
+                            for op in AgentOp::answer_approval(approval_id, answer) {
+                                self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
+                            }
+                            if answer == ApprovalAnswer::Deny {
+                                stop_reason = StopReason::Cancelled;
+                                // The stop can land before the call's end:
+                                // settle it here, so the editor's call does
+                                // not stay pending.
+                                let failed =
+                                    ToolCallUpdateFields::new().status(ToolCallStatus::Failed);
+                                self.chunk_or_cancel_turn(
+                                    cx,
+                                    sid,
+                                    SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                                        call_id, failed,
+                                    )),
+                                    &mut rx,
+                                )
+                                .await?;
+                            }
                         }
                         PermissionResolution::Client(Err(error)) => {
                             // A failed/disconnected permission UI must not leave
@@ -249,7 +265,9 @@ impl AcpState {
                             // the editor's permission request is still open.
                             // Returning drops that request future; the ACP SDK
                             // auto-sends `$/cancel_request` to close its UI.
-                            return self.finish_terminal_event(cx, sid, event);
+                            let stop = self.finish_terminal_event(cx, sid, &event);
+                            await_idle(event, &mut rx).await;
+                            return stop;
                         }
                         PermissionResolution::ChannelClosed => {
                             return Err(Self::agent_gone());
@@ -273,7 +291,11 @@ impl AcpState {
                     // Text streamed before an error or a cancel is kept, as
                     // it was when it streamed live.
                     self.send_message(cx, sid, &mut pending)?;
-                    return self.finish_terminal_event(cx, sid, terminal);
+                    let stop = self.finish_terminal_event(cx, sid, &terminal);
+                    // The `TurnIdle` after the error is this turn's; left
+                    // unread, it would end the next prompt before it ran.
+                    await_idle(terminal, &mut rx).await;
+                    return stop;
                 }
                 // Never forwarded to a turn (`is_turn_event` says why each).
                 AgentEvent::UsageUpdate { .. }
@@ -346,7 +368,7 @@ impl AcpState {
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        event: AgentEvent,
+        event: &AgentEvent,
     ) -> Result<StopReason> {
         match event {
             AgentEvent::TurnIdle => Ok(StopReason::EndTurn),
@@ -374,7 +396,9 @@ impl AcpState {
         let _ = self.op_tx.send(AgentOp::Cancel).await;
         while let Some(event) = rx.recv().await {
             if is_terminal_event(&event) {
-                return Some(event);
+                let terminal = event.clone();
+                await_idle(event, rx).await;
+                return Some(terminal);
             }
             // Defensive fail-safe: if a second approval somehow races the
             // cancellation, explicitly deny it rather than waiting for input.
@@ -432,10 +456,10 @@ impl AcpState {
         self.chunk(cx, sid, SessionUpdate::ToolCall(call))
     }
 
-    /// Ask the client to authorize a tool call. Offers allow once, allow for
-    /// this session when the request names a session rule (`session_rule`,
-    /// the TUI's `Allow cargo test for this session`), and reject. Returns
-    /// the answer; anything but an allow is a deny.
+    /// Ask the client to authorize a tool call, with the question card's
+    /// choices (§9.11): `Allow once`, `Allow <rule> for this session` when
+    /// the request names a session rule, and `Deny, and tell Lulu why`.
+    /// Returns the answer; anything but an allow is a deny.
     pub(super) async fn request_permission(
         &self,
         cx: &ConnectionTo<Client>,
@@ -462,21 +486,22 @@ impl AcpState {
                 .status(ToolCallStatus::Pending)
                 .raw_input(args),
         );
+        // The question card's choices, in its words (§9.11).
         let mut options = vec![PermissionOption::new(
             ALLOW,
-            "Allow",
+            present::ALLOW_ONCE,
             PermissionOptionKind::AllowOnce,
         )];
         if let Some(rule) = session_rule {
             options.push(PermissionOption::new(
                 ALLOW_SESSION,
-                format!("Allow {rule} for this session"),
+                present::allow_for_session(&rule),
                 PermissionOptionKind::AllowAlways,
             ));
         }
         options.push(PermissionOption::new(
             "reject",
-            "Reject",
+            present::DENY_AND_SAY_WHY,
             PermissionOptionKind::RejectOnce,
         ));
         let resp = cx
@@ -648,6 +673,20 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
         // The router answers these itself, turn or no turn.
         AgentEvent::SlashCommandsUpdated { .. } | AgentEvent::SessionSettingChanged { .. } => false,
+    }
+}
+
+/// After a turn's `terminal` event, read up to its `TurnIdle`: an `Error` is
+/// followed by the turn's `TurnIdle`, which must not reach the next prompt.
+async fn await_idle(terminal: AgentEvent, rx: &mut mpsc::Receiver<AgentEvent>) {
+    if matches!(terminal, AgentEvent::TurnIdle) {
+        return;
+    }
+    while let Some(event) = rx.recv().await {
+        if matches!(event, AgentEvent::TurnIdle) {
+            return;
+        }
+        tracing::debug!(?event, "dropping an event after the turn's error");
     }
 }
 

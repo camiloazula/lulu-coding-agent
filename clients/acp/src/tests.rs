@@ -788,6 +788,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
             .expect("cancel op should not hang"),
         Some(AgentOp::Cancel)
     ));
+    // The agent ends every turn with `TurnIdle`, an error's too.
     event_tx
         .send(AgentEvent::Error {
             source: AgentErrorSource::Cancel,
@@ -795,6 +796,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
         })
         .await
         .unwrap();
+    event_tx.send(AgentEvent::TurnIdle).await.unwrap();
 
     let terminal = tokio::time::timeout(Duration::from_secs(2), drain)
         .await
@@ -807,6 +809,8 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
             ..
         })
     ));
+    // The turn's `TurnIdle` was read too: none is left for the next prompt.
+    assert!(state.turn.lock().await.try_recv().is_err());
 }
 
 #[tokio::test]

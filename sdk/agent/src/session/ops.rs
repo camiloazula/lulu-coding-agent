@@ -204,3 +204,22 @@ pub enum ApprovalAnswer {
     /// Do not run this call.
     Deny,
 }
+
+impl AgentOp {
+    /// What an interactive frontend sends for the answer to approval
+    /// `approval_id`: the answer, and after a deny a stop (design spec
+    /// §9.11, `Deny, and tell Lulu why`): the user says why in their next
+    /// message, which resumes the turn. A frontend with no one there to
+    /// type a reason (one-shot) sends the answer alone.
+    #[must_use]
+    pub fn answer_approval(approval_id: u64, answer: ApprovalAnswer) -> Vec<Self> {
+        let mut ops = vec![Self::ApprovalResponse {
+            approval_id,
+            answer,
+        }];
+        if answer == ApprovalAnswer::Deny {
+            ops.push(Self::Cancel);
+        }
+        ops
+    }
+}
