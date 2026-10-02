@@ -1,40 +1,23 @@
 //! The one formatter for each kind of value the TUI prints (design spec §8):
 //! durations, token counts, paths and empty setting values. Every surface
 //! calls these, so a time or a count reads the same wherever it appears.
+//! The words ACP says too (durations, token counts, the fact separator,
+//! the turn footer) live in `agent::present` and are re-exported here.
 
 use std::path::Path;
+
+pub(crate) use agent::present::{duration, footer, tokens, FACT_SEPARATOR};
 
 /// The content column's margin (§7): content starts this far in, and
 /// right-aligned meta ends this far before the edge. Its width is
 /// `GUTTER.len()`.
 pub(crate) const GUTTER: &str = "  ";
 
-/// Between facts on one row: `5.4s · 1.8k in · 312 out`.
-pub(crate) const FACT_SEPARATOR: &str = " · ";
-
 /// Between key hints on a hint row: `↑↓ move  ·  esc close`.
 pub(crate) const HINT_SEPARATOR: &str = "  ·  ";
 
 /// A secret's stored value, never shown.
 pub(crate) const SECRET_MASK: &str = "••••••••";
-
-/// A duration given in milliseconds: `12ms` under a second, `1.2s` under a
-/// minute (a whole second drops its `.0`: `14s`), `2m 05s` after. Rounds
-/// down, so a value never reads as the next unit early.
-pub(crate) fn duration(ms: u64) -> String {
-    if ms < 1_000 {
-        return format!("{ms}ms");
-    }
-    if ms < 60_000 {
-        let tenths = ms / 100;
-        return match tenths % 10 {
-            0 => format!("{}s", tenths / 10),
-            tenth => format!("{}.{tenth}s", tenths / 10),
-        };
-    }
-    let secs = ms / 1_000;
-    format!("{}m {:02}s", secs / 60, secs % 60)
-}
 
 /// A counter that ticks once a second, such as the live line's: `0s`, `14s`,
 /// `2m 05s`. It never drops to milliseconds, so the first second reads `0s`.
@@ -43,27 +26,6 @@ pub(crate) fn whole_seconds(secs: u64) -> String {
         return "0s".to_string();
     }
     duration(secs.saturating_mul(1_000))
-}
-
-/// A token count: `312`, `1.8k`, `38k`, `1.2M`. One decimal below ten of a
-/// unit, none above; rounds down, and a whole value drops its `.0`.
-pub(crate) fn tokens(n: u64) -> String {
-    fn scaled(n: u64, unit: u64, suffix: char) -> String {
-        if n < 10 * unit {
-            let tenths = n / (unit / 10);
-            match tenths % 10 {
-                0 => format!("{}{suffix}", tenths / 10),
-                tenth => format!("{}.{tenth}{suffix}", tenths / 10),
-            }
-        } else {
-            format!("{}{suffix}", n / unit)
-        }
-    }
-    match n {
-        0..=999 => n.to_string(),
-        1_000..=999_999 => scaled(n, 1_000, 'k'),
-        _ => scaled(n, 1_000_000, 'M'),
-    }
 }
 
 /// A path as a row shows it: relative to `workspace` when inside it, then

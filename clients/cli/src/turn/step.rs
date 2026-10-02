@@ -9,8 +9,7 @@ use std::sync::OnceLock;
 
 use agent::capabilities_core::ToolIdentity;
 use agent::model::tool_display::WORKSPACE;
-use agent::{LabelTarget, ToolLabel};
-use serde_json::Value;
+use agent::{present, LabelTarget, ToolLabel};
 
 use crate::format;
 use crate::tui::WidthTier;
@@ -128,87 +127,37 @@ pub(crate) fn local_run_label(command: &str) -> ToolLabel {
     }
 }
 
-/// The size a settled step reports, the first half of its meta: `112
-/// lines`, `4 matches`, a failed run's `exit 1`.
-pub(crate) fn size(name: &str, status: &ToolStatus, result: Option<&str>) -> Option<String> {
-    let parsed: Value = serde_json::from_str(result?).ok()?;
-    let data = parsed.get("data")?;
-    let count = |key: &str| data.get(key).and_then(Value::as_u64);
-    match (Verb::of(name), status) {
-        (Some(Verb::Read), ToolStatus::Done) => count("lines").map(|n| plural(n, "line", "lines")),
-        (Some(Verb::Search), ToolStatus::Done) => count("count").map(|n| {
-            let more = data.get("truncated").and_then(Value::as_bool) == Some(true);
-            let noun = if n == 1 && !more { "match" } else { "matches" };
-            format!("{n}{} {noun}", if more { "+" } else { "" })
-        }),
-        (Some(Verb::Run), ToolStatus::Error) => data
-            .get("exit")
-            .and_then(Value::as_i64)
-            .map(|code| format!("exit {code}")),
-        _ => None,
+/// What a step is to `agent::present`: the user's own `!cmd`, or a call to
+/// the tool `name` (by its identity, when it has one).
+fn present_step(name: &str) -> present::Step {
+    if name == LOCAL_RUN {
+        present::Step::Shell
+    } else {
+        present::Step::Call(ToolIdentity::parse(name))
     }
 }
 
-fn plural(n: u64, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
-/// The rows under a step (§9.6): only for a failure, where they say why. A
-/// failed `Run` shows the last 3 lines of its output (else its error), any
-/// other failed step its error. The user's own `!cmd` keeps its output.
-/// `(text, is_error)` per row.
-pub(crate) fn output(name: &str, status: &ToolStatus, result: Option<&str>) -> Vec<(String, bool)> {
-    let Some(raw) = result else {
-        return Vec::new();
-    };
-    let parsed: Option<Value> = serde_json::from_str(raw).ok();
-    let field = |key: &str| {
-        parsed
-            .as_ref()
-            .and_then(|value| value.get(key))
-            .and_then(Value::as_str)
-            .map(ToString::to_string)
-    };
-    let local = name == LOCAL_RUN;
+/// The size a settled step reports, the first half of its meta: `112
+/// lines`, `4 matches`, a failed run's `exit 1` (`agent::present::size`).
+pub(crate) fn size(name: &str, status: &ToolStatus, result: Option<&str>) -> Option<String> {
     match status {
-        ToolStatus::Running => Vec::new(),
-        ToolStatus::Done if !local => Vec::new(),
-        // Every line, blank ones too: it is what the command printed.
-        ToolStatus::Done => field("summary")
-            .unwrap_or_default()
-            .lines()
-            .map(|line| (line.to_string(), false))
-            .collect(),
-        ToolStatus::Error => {
-            let run = Verb::of(name) == Some(Verb::Run);
-            let run_output = parsed
-                .as_ref()
-                .and_then(|value| value.pointer("/data/output"))
-                .and_then(Value::as_str)
-                .filter(|output| run && !output.trim().is_empty());
-            if let Some(output) = run_output {
-                return lines_of(output, 3, false);
-            }
-            let error = field("error")
-                .or_else(|| field("summary"))
-                .unwrap_or_else(|| raw.to_string());
-            lines_of(&error, if run && !local { 3 } else { usize::MAX }, true)
+        ToolStatus::Running => None,
+        ToolStatus::Done | ToolStatus::Error => {
+            present::size(present_step(name), *status == ToolStatus::Error, result?)
         }
     }
 }
 
-/// The last `keep` non-blank lines of `text`.
-fn lines_of(text: &str, keep: usize, error: bool) -> Vec<(String, bool)> {
-    let lines: Vec<&str> = text
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let skip = lines.len().saturating_sub(keep);
-    lines
+/// The rows under a step (§9.6, `agent::present::output`): only for a
+/// failure, where they say why; the user's own `!cmd` keeps its output.
+/// `(text, is_error)` per row.
+pub(crate) fn output(name: &str, status: &ToolStatus, result: Option<&str>) -> Vec<(String, bool)> {
+    let (Some(raw), false) = (result, *status == ToolStatus::Running) else {
+        return Vec::new();
+    };
+    present::output(present_step(name), *status == ToolStatus::Error, raw)
         .into_iter()
-        .skip(skip)
-        .map(|line| (line.to_string(), error))
+        .map(|row| (row.text, row.error))
         .collect()
 }
 

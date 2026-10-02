@@ -278,15 +278,11 @@ pub(crate) fn buffer_rows_to_lines(buf: &Buffer) -> Vec<Line<'static>> {
 /// The turn footer, in `hint`: `5.4s · 1.8k in · 312 out`, or just the time
 /// when no tokens were counted.
 fn render_stats_block(in_tok: u32, out_tok: u32, elapsed_ms: u64) -> Vec<Line<'static>> {
-    let mut facts = vec![format::duration(elapsed_ms)];
-    if in_tok > 0 || out_tok > 0 {
-        facts.push(format!("{} in", format::tokens(u64::from(in_tok))));
-        facts.push(format!("{} out", format::tokens(u64::from(out_tok))));
-    }
+    let footer = format::footer(elapsed_ms, u64::from(in_tok), u64::from(out_tok));
     // 2-space gutter so the footer aligns with the input text (column 2,
     // after the prompt glyph).
     vec![Line::from(Span::styled(
-        format!("  {}", facts.join(format::FACT_SEPARATOR)),
+        format!("  {footer}"),
         Style::default().fg(theme().hint),
     ))]
 }

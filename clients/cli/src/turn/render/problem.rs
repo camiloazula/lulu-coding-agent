@@ -8,6 +8,7 @@
 //!     enter resume  ·  /retry start over  ·  /model try another model
 //! ```
 
+use agent::present::{Hint, Problem};
 use agent::TurnIncomplete;
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -24,24 +25,26 @@ use crate::turn::Failure;
 /// Cause and keys rows sit under the title's words: gutter plus glyph.
 const INDENT: &str = "    ";
 
-/// A problem's keys: `enter` when it answers one, then commands.
+/// A problem's keys: `enter` when it answers one, then commands
+/// (`agent::present`'s, every frontend's).
 struct Keys {
     redo: Option<Redo>,
-    commands: &'static [(&'static str, &'static str)],
+    commands: &'static [Hint],
 }
 
 /// `▲ Stopped before finishing` (warn, bold), what the model left undone,
 /// and the keys: `enter resume` unless the turn had already resumed one
 /// (the second strike: nothing resumes it on its own any more).
 pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Line<'static>> {
+    let shape = Problem::incomplete(ending);
     let keys = Keys {
         redo: (!ending.recovery_spent).then_some(Redo::Resume),
-        commands: &[("/retry", "start over"), ("/model", "try another model")],
+        commands: shape.hints(),
     };
     problem(
         Glyph::Incomplete,
         theme().warn,
-        ending.title(),
+        shape.title(),
         &sentence(&ending.detail()),
         &keys,
         width,
@@ -52,18 +55,18 @@ pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Li
 /// `enter try again` (runs the question again; a failed run only, as the
 /// input's `redo`) and `/model`.
 pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Vec<Line<'static>> {
-    let title = match failure {
-        Failure::Run => "The turn failed",
-        Failure::Session => "Lulu could not run the turn",
+    let shape = match failure {
+        Failure::Run => Problem::Failed,
+        Failure::Session => Problem::NotRun,
     };
     let keys = Keys {
         redo: (failure == Failure::Run).then_some(Redo::TryAgain),
-        commands: &[("/model", "change provider")],
+        commands: shape.hints(),
     };
     problem(
         Glyph::Failed,
         theme().err,
-        title,
+        shape.title(),
         &sentence(message),
         &keys,
         width,
@@ -75,12 +78,12 @@ pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Ve
 pub(super) fn render_agent_gone(width: usize) -> Vec<Line<'static>> {
     let keys = Keys {
         redo: None,
-        commands: &[("/exit", "quit")],
+        commands: Problem::AgentGone.hints(),
     };
     problem(
         Glyph::Failed,
         theme().err,
-        "The agent stopped unexpectedly",
+        Problem::AgentGone.title(),
         "Exit and restart lulu.",
         &keys,
         width,
@@ -155,7 +158,7 @@ fn problem(
     pairs.extend(
         keys.commands
             .iter()
-            .map(|(command, words)| hint_pair((*command).to_string(), words)),
+            .map(|hint| hint_pair(hint.command.to_string(), hint.words)),
     );
     if !pairs.is_empty() {
         let mut spans = vec![Span::raw(INDENT)];

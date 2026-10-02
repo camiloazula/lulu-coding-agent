@@ -23,11 +23,11 @@
 use std::path::Path;
 
 use agent::capabilities_core::ToolIdentity;
+use agent::present::{self, FileChange};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
-use serde_json::Value;
 use similar::ChangeTag;
 
 use crate::format;
@@ -69,14 +69,6 @@ pub(crate) struct Diff {
     pub(crate) added: usize,
     pub(crate) removed: usize,
     pub(crate) rows: Vec<Line<'static>>,
-}
-
-/// What an edit or write result says about the file.
-struct Capture {
-    path: String,
-    /// `None` for a file the step created.
-    before: Option<String>,
-    after: String,
 }
 
 /// Whether a step is drawn as a diff (it is then a block of its own).
@@ -166,34 +158,11 @@ pub(crate) fn preview(
     }
 }
 
-fn capture(name: &str, status: &ToolStatus, result: &str) -> Option<Capture> {
-    let identity = ToolIdentity::parse(name)?;
-    if !matches!(identity, ToolIdentity::Edit | ToolIdentity::Write) || *status != ToolStatus::Done
-    {
+fn capture(name: &str, status: &ToolStatus, result: &str) -> Option<FileChange> {
+    if *status != ToolStatus::Done {
         return None;
     }
-    let parsed: Value = serde_json::from_str(result).ok()?;
-    if parsed.get("code").and_then(Value::as_str) != Some("ok") {
-        return None;
-    }
-    let data = parsed.get("data")?;
-    // The sandbox gave up capturing a large file: no diff rather than a
-    // wrong one.
-    if data.get("truncated").and_then(Value::as_bool) == Some(true) {
-        return None;
-    }
-    let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
-    let created = data.get("created").and_then(Value::as_bool) == Some(true);
-    let before = match identity {
-        ToolIdentity::Edit => Some(text("before")?),
-        _ if created => None,
-        _ => text("before"),
-    };
-    Some(Capture {
-        path: text("path")?,
-        before,
-        after: text("after")?,
-    })
+    present::file_change(ToolIdentity::parse(name)?, result)
 }
 
 // ── A changed file ─────────────────────────────────────────────────────

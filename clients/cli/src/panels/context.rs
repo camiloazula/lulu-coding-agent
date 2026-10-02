@@ -51,12 +51,12 @@ impl ContextSheet {
 /// (`0`) no share is made up, and there is no buffer or free space to show.
 fn rows(model: &str, used_tokens: usize, used: &[(String, usize)], window: usize) -> Vec<Row> {
     let usage = if window == 0 {
-        format!("{} used{FACT_SEPARATOR}window unknown", tokens(used_tokens))
+        format!("{} used{FACT_SEPARATOR}window unknown", count(used_tokens))
     } else {
         format!(
             "{} of {}{FACT_SEPARATOR}{:.0}%",
-            tokens(used_tokens),
-            tokens(window),
+            count(used_tokens),
+            count(window),
             share(used_tokens, window)
         )
     };
@@ -75,11 +75,11 @@ fn rows(model: &str, used_tokens: usize, used: &[(String, usize)], window: usize
     }
     rows.extend(parts.iter().map(|(label, part)| {
         let value = if window == 0 {
-            tokens(*part)
+            count(*part)
         } else {
             format!(
                 "{}{FACT_SEPARATOR}{:.1}%",
-                tokens(*part),
+                count(*part),
                 share(*part, window)
             )
         };
@@ -88,7 +88,7 @@ fn rows(model: &str, used_tokens: usize, used: &[(String, usize)], window: usize
     rows
 }
 
-fn tokens(n: usize) -> String {
+fn count(n: usize) -> String {
     format::tokens(n as u64)
 }
 
