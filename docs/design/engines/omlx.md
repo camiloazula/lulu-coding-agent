@@ -75,7 +75,6 @@ The message format is `Prompt too long: {n} tokens exceeds max context window of
 - The `model` id must match an id or alias from `/v1/models`. An unknown id → 404 `Model '<id>' not found. Available models: …`, unless `model_fallback` is on, in which case it silently serves the default model instead (lines 1408-1444). Any request to an unloaded model loads it (it can take seconds and may evict another model). `/v1/models/status` → `loaded`/`is_loading` show the current state.
 
 ## Open for the live check
-- Does a Messages request over the window really return the OpenAI-shaped 400 body (not an Anthropic `{"type":"error"}`)? Source says yes; confirm on `/v1/messages`.
 - How far does `count_tokens` drift from the prompt count the window check uses, with tools and thinking on (Qwen3.x templates)?
 - Is `tool_choice: "required"` or a named function honoured anywhere on Chat Completions (for example by the grammar or tool-parser path)? No enforcement was found in the source.
 - When a reply runs past `max_model_len` (prompt near the window plus a large `max_tokens`), does generation fail, degrade, or keep going? Nothing in the source stops it.

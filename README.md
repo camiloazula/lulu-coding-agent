@@ -203,6 +203,51 @@ resumed turn stops too, LULU stops retrying on its own and suggests
   <img src="docs/screenshots/panel.png" width="720" alt="The settings sheet on its Model tab: each provider's models, the one in use, and the provider's base URL">
 </p>
 
+### Local engines
+
+A `base_url` can point at any server that speaks one of the two protocols.
+LULU works out which engine is behind it and reads that engine's own limits.
+It knows these engines:
+
+- **Local servers:** oMLX, Ollama, LM Studio, llama.cpp's server (and llamafile), mlx_lm.server, vLLM and SGLang.
+- **Gateways:** the LiteLLM proxy and OpenRouter.
+- **Named, but read generically:** TGI, KoboldCpp, LocalAI and Jan.
+
+With the provider's `engine` left at `auto` (the default), LULU detects the
+engine from the server's own answers when a model loads: its model list, and
+on a local or private network a few distinctive requests. Never from a port
+or a model name. It then asks the engine for the window it enforces: oMLX's,
+vLLM's and SGLang's `max_model_len`, Ollama's loaded `num_ctx`, LM Studio's
+loaded length, llama.cpp's slot `n_ctx`. That is often far below the model's training
+maximum, and it is what LULU budgets against.
+
+`/model` › `ctrl+e` › `Engine` names the engine instead, which skips
+detection. Naming one that has a usual address fills an empty base URL
+with it.
+`/model` › `Engine and limits` (and `/status`) shows the engine, the window,
+input limit and output cap, each with where it came from, and the engine's
+own setting for its window.
+
+To cap the window by hand, for a machine that runs out of memory before the
+window does, set `context_window` in `/model` › `Model settings`. A
+configured value wins over anything the engine reports (an implausible one,
+0 or above 100 million, is ignored).
+
+`lulu engine check` points LULU at one server and reports the following:
+
+- what it found: the engine, each limit with its source;
+- whether its count endpoint answers;
+- how it answers one request over its window. That request goes only to a
+  local server that is not a gateway, over a window the server enforces
+  itself.
+
+With `--record DIR` it saves every answer in the layout the adapters' tests
+read:
+
+```bash
+lulu -m openai:qwen3-coder engine check --base-url http://localhost:11434/v1
+```
+
 ## Install
 
 LULU is built from source on your machine; there are no prebuilt
