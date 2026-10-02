@@ -324,11 +324,16 @@ impl AcpState {
                     }
                     output_done = true;
                 }
-                // The turn's own compaction, which the session layer runs
-                // between `Done` and `TurnIdle`: the TUI's notice (§9.9). One
+                // The turn's own compaction: inside it, to make room for a
+                // request, or after it, which the session layer runs between
+                // `Done` and `TurnIdle`; the TUI's notice (§9.9). Any other one
                 // before `Done` was a `/compact` between turns, whose reply
                 // already said it.
-                AgentEvent::Compacted { before, after } if output_done => {
+                AgentEvent::Compacted {
+                    before,
+                    after,
+                    in_turn,
+                } if output_done || in_turn => {
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     let notice = present::notice(&present::compacted(before, after));
                     self.chunk_or_cancel_turn(

@@ -265,6 +265,8 @@ impl AgentBundle {
         ctx.context_window = model.limits().window_tokens();
         ctx.workspace_dirs = self.workspace_dirs.clone();
         ctx.session_memory.clone_from(&self.session_memory);
+        ctx.history_maintainer.clone_from(&self.history_maintainer);
+        ctx.transcript_label = Arc::from(self.model_label());
         ctx
     }
 

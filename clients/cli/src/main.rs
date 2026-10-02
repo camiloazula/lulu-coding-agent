@@ -985,6 +985,19 @@ async fn run_one_shot_to(
             Some(
                 agent::AgentEvent::UsageUpdate { .. } | agent::AgentEvent::ContextUsage { .. },
             ) => {}
+            // The saved conversation was compacted inside the turn to make room:
+            // the shared notice, on `err`, never stdout.
+            Some(agent::AgentEvent::Compacted {
+                before,
+                after,
+                in_turn: true,
+            }) => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    agent::present::notice(&agent::present::compacted(before, after))
+                );
+            }
             // The agent's own housekeeping and persistence: nothing to print.
             Some(
                 agent::AgentEvent::Compacted { .. }
@@ -1660,6 +1673,7 @@ mod cli_tests {
             AgentEvent::Compacted {
                 before: 4,
                 after: 2,
+                in_turn: false,
             },
             AgentEvent::PromptCut {
                 expected: 9,
@@ -1935,6 +1949,52 @@ mod cli_tests {
             );
         }
         assert!(err.is_empty());
+    }
+
+    /// A compaction inside the turn is the shared notice on stderr, as the
+    /// TUI and the editor say it; one after a turn (housekeeping) prints
+    /// nothing; stdout carries only the answer either way.
+    #[tokio::test]
+    async fn one_shot_says_an_in_turn_compaction_on_stderr() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::Compacted {
+                before: 30,
+                after: 2,
+                in_turn: true,
+            },
+            AgentEvent::TextDelta {
+                data: "answer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::Compacted {
+                before: 9,
+                after: 3,
+                in_turn: false,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            "s-1".to_string(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a compaction is not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
+        let err = String::from_utf8(err).unwrap();
+        assert!(err.contains("Compacted 30 messages → 2"), "{err}");
+        assert!(!err.contains("Compacted 9"), "{err}");
     }
 
     /// A setting change mid-turn is not answer text: stdout carries only the

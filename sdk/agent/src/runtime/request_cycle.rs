@@ -15,6 +15,9 @@ use super::{AgentError, RunEvent, Runner, PROACTIVE_KEEP_RECENT};
 
 pub(super) struct RequestBuildAbort {
     pub(super) history_event: Option<(history::HistoryKind, String)>,
+    /// Refused for its size, but the saved conversation is the larger part
+    /// of the request: compact it and build again before refusing.
+    pub(super) compact_first: bool,
 }
 
 impl<D, O> Runner<D, O>
@@ -39,6 +42,7 @@ where
         next_tool_choice: &mut ToolChoice,
         gathering_spent: bool,
         request_count: &capabilities_core::budget::RequestCount,
+        may_compact: bool,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
         let budget_ladder = capabilities_core::budget::effective_ladder(self.model.as_ref());
@@ -52,6 +56,15 @@ where
         let request_context =
             self.hook_ctx_with_window(deps, iteration_n, total_usage, run_id, budget_ladder.window);
         let session_state = request_context.as_ref().map(|ctx| &ctx.session_state);
+        // Before refusing for size, compaction of the saved conversation may
+        // make room, once, when that conversation is the larger part.
+        let compact_first = |history: &TurnHistory| {
+            may_compact
+                && history.carried_is_larger()
+                && request_context
+                    .as_ref()
+                    .is_some_and(super::in_turn_compaction::available)
+        };
         // Keep this subagent turn under its context window. A deep
         // investigation accumulates tool results that are re-sent every
         // iteration; shed the oldest bodies (stubbed, tool-call pairing
@@ -109,10 +122,17 @@ where
                     }
                 }
                 if needed > budget_ladder.hard_input {
+                    if compact_first(history) {
+                        return Err(RequestBuildAbort {
+                            history_event: None,
+                            compact_first: true,
+                        });
+                    }
                     let message = context_full(needed, budget_ladder);
                     let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                     return Err(RequestBuildAbort {
                         history_event: None,
+                        compact_first: false,
                     });
                 }
             }
@@ -181,6 +201,7 @@ where
                 let _ = tx.send(RunEvent::Error(err)).await;
                 return Err(RequestBuildAbort {
                     history_event: Some((history::HistoryKind::TurnErrored, summary)),
+                    compact_first: false,
                 });
             }
         }
@@ -219,9 +240,16 @@ where
             }
             let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));
             if needed > budget_ladder.hard_input {
+                if compact_first(history) {
+                    return Err(RequestBuildAbort {
+                        history_event: None,
+                        compact_first: true,
+                    });
+                }
                 let message = context_full(needed, budget_ladder);
                 let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                 return Err(RequestBuildAbort {
+                    compact_first: false,
                     history_event: Some((
                         history::HistoryKind::TurnErrored,
                         "context full after request assembly".to_string(),

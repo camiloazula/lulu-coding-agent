@@ -71,9 +71,14 @@ pub enum AgentEvent {
         message: String,
         source: AgentErrorSource,
     },
+    /// The saved conversation was compacted: `before` messages became `after`.
+    /// `in_turn` when it happened inside a turn, to make room for a request
+    /// that would otherwise be refused "context full" (it arrives before the
+    /// turn's `Done`); otherwise after a turn or for `/compact`.
     Compacted {
         before: usize,
         after: usize,
+        in_turn: bool,
     },
     /// The server read far less of a request than lulu sent: it cut the
     /// conversation without an error. The run shed old tool output to fit.

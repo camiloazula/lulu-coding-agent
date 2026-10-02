@@ -28,6 +28,9 @@ pub(super) struct RunState {
     /// Used once, by the next free-text reply, and cleared when the model
     /// calls a tool instead.
     pub(super) continued_text: String,
+    /// The saved conversation was compacted inside this turn (or a pass was
+    /// tried): a turn asks at most once.
+    pub(super) compacted_in_turn: bool,
     /// The run resumes an unfinished turn (see [`super::run_loop::Recovery`]):
     /// ending incomplete again is the second strike.
     pub(super) recovering: bool,
@@ -64,6 +67,7 @@ impl RunState {
             next_tool_choice: ToolChoice::Auto,
             last_tool_choice: ToolChoice::Auto,
             continued_text: String::new(),
+            compacted_in_turn: false,
             recovering: false,
             recovered_calls: 0,
             valid_tool_names,

@@ -1117,6 +1117,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::Compacted {
             before: 4,
             after: 2,
+            in_turn: false,
         },
         AgentEvent::PromptCut {
             expected: 9,

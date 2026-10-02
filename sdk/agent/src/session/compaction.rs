@@ -60,7 +60,13 @@ impl Agent {
             HistoryMaintenanceOutcome::Unavailable => CompactOutcome::Unavailable,
             HistoryMaintenanceOutcome::Failed(reason) => CompactOutcome::Failed { reason },
             HistoryMaintenanceOutcome::Replaced { before, after } => {
-                let _ = event_tx.send(AgentEvent::Compacted { before, after }).await;
+                let _ = event_tx
+                    .send(AgentEvent::Compacted {
+                        before,
+                        after,
+                        in_turn: false,
+                    })
+                    .await;
                 self.emit_context_usage(session_id, event_tx).await;
                 CompactOutcome::Applied { before, after }
             }

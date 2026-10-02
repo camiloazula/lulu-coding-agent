@@ -106,6 +106,9 @@ fn scripted_steps() -> [(&'static str, serde_json::Value, serde_json::Value); 3]
 /// A prompt the scripted agent answers, then compacts the history, inside
 /// the turn, as the real agent's auto-compaction does.
 const COMPACTING_PROMPT: &str = "answer, then compact";
+/// A prompt at which the scripted agent compacts the saved conversation
+/// inside the turn, before it answers, as a turn too large to send does.
+const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
 const CUT_PROMPT: &str = "the server cuts the prompt";
 
 /// A prompt at which the scripted agent stops: its channels close.
@@ -208,6 +211,7 @@ fn scripted_agent(
                             .send(AgentEvent::Compacted {
                                 before: 42,
                                 after: 6,
+                                in_turn: false,
                             })
                             .await;
                     }
@@ -277,6 +281,7 @@ fn scripted_agent(
                     let steps = text == STEPS_PROMPT;
                     let dies = text == DYING_PROMPT;
                     let compacts = text == COMPACTING_PROMPT;
+                    let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
                     let cut = text == CUT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
@@ -319,6 +324,26 @@ fn scripted_agent(
                         }
                         continue;
                     }
+                    if compacts_in_turn {
+                        for event in [
+                            AgentEvent::Compacted {
+                                before: 30,
+                                after: 2,
+                                in_turn: true,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Answered.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
                     if compacts {
                         for event in [
                             AgentEvent::TextDelta {
@@ -331,6 +356,7 @@ fn scripted_agent(
                             AgentEvent::Compacted {
                                 before: 42,
                                 after: 6,
+                                in_turn: false,
                             },
                             AgentEvent::TurnIdle,
                         ] {
@@ -2023,6 +2049,33 @@ async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
     assert_eq!(
         agent_messages(&client),
         ["compact done", "Answered.", "→ Compacted 42 messages → 6"]
+    );
+}
+
+/// A compaction inside the turn, before its answer, reaches the editor as
+/// the same notice as one after it; a `/compact` before the turn still does
+/// not (its reply said it).
+#[tokio::test]
+async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    COMPACTING_IN_TURN_PROMPT,
+                ))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        ["→ Compacted 30 messages → 2", "Answered."]
     );
 }
 

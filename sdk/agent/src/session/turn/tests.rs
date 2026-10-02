@@ -417,3 +417,28 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
         ["gauge 1200/32768", "cut 4000/9100", "gauge 9100/32768"]
     );
 }
+
+/// A compaction inside the turn reaches the frontends as a compaction,
+/// marked as in the turn.
+#[tokio::test]
+async fn forwarder_relays_an_in_turn_compaction() {
+    let (run_tx, run_rx) = mpsc::channel(4);
+    let (event_tx, mut event_rx) = mpsc::channel(4);
+    run_tx
+        .send(RunEvent::Compacted {
+            before: 30,
+            after: 2,
+        })
+        .await
+        .expect("forwarder input is open");
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(AgentEvent::Compacted {
+            before: 30,
+            after: 2,
+            in_turn: true
+        })
+    ));
+}

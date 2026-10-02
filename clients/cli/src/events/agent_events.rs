@@ -220,7 +220,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.finish_stream();
         }
 
-        AgentEvent::Compacted { before, after } => {
+        AgentEvent::Compacted { before, after, .. } => {
             app.flush_active();
             // Same outcome as a manual `/compact`, so the same notice (§9.9).
             crate::slash::sys_msg(app, agent::present::compacted(before, after));
@@ -482,26 +482,36 @@ mod tests {
         assert!(!app.turn.is_streaming);
     }
 
-    /// An automatic compaction reads as the manual `/compact`'s notice
-    /// (§9.9), never as a tool row. ACP relays the same words as a
-    /// notice; one-shot skips the event (stdout carries only the answer).
+    /// An automatic compaction, after a turn or inside one, reads as the
+    /// manual `/compact`'s notice (§9.9), never as a tool row. ACP relays the
+    /// same words as a notice; one-shot prints the in-turn one on stderr and
+    /// skips the rest (stdout carries only the answer).
     #[tokio::test]
     async fn compacted_renders_as_a_notice() {
-        let mut app = test_app();
+        for in_turn in [false, true] {
+            let mut app = test_app();
+            if in_turn {
+                app.start_stream();
+            }
 
-        handle_agent_event(
-            &mut app,
-            AgentEvent::Compacted {
-                before: 42,
-                after: 6,
-            },
-        )
-        .await;
+            handle_agent_event(
+                &mut app,
+                AgentEvent::Compacted {
+                    before: 42,
+                    after: 6,
+                    in_turn,
+                },
+            )
+            .await;
 
-        assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
-            [TurnBlock::System { text }] if text == "Compacted 42 messages → 6"
-        ));
+            assert!(
+                matches!(
+                    app.conversation.pending_blocks.as_slice(),
+                    [TurnBlock::System { text }] if text == "Compacted 42 messages → 6"
+                ),
+                "in_turn {in_turn}"
+            );
+        }
     }
 
     /// The meter follows the turn (§9.3): a count mid-turn moves it, and the

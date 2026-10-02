@@ -313,6 +313,18 @@ impl AgentBundle {
                 events,
             )
             .await?;
+        // A turn may compact the saved conversation inside itself (see
+        // `runtime::in_turn_compaction`): it is recorded onto what is saved
+        // now, not onto the copy loaded before the run. Nothing else writes
+        // the store meanwhile: the op loop is serial and `/compact` waits for
+        // an idle session.
+        let history = match self.load_history(&session_id).await {
+            Ok(saved) => saved,
+            Err(error) => {
+                warn!(session.id = %session_id, %error, "could not read the conversation after the turn; recording it onto the one it started from");
+                history
+            }
+        };
         Ok(match result.end {
             RunEnd::Output(output) => TurnEnd::Settled(SettledTurn {
                 session_id,

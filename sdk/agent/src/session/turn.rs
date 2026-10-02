@@ -128,6 +128,17 @@ async fn forward_agent_events(
             RunEvent::PromptCut { expected, reported } => {
                 let _ = tx.send(AgentEvent::PromptCut { expected, reported }).await;
             }
+            // Compacted inside the turn: reported as a compaction after one
+            // is, so every frontend says it the same way.
+            RunEvent::Compacted { before, after } => {
+                let _ = tx
+                    .send(AgentEvent::Compacted {
+                        before,
+                        after,
+                        in_turn: true,
+                    })
+                    .await;
+            }
             RunEvent::FinishRejected { capability, reason } => {
                 // The filter may still hold the draft's tail; flush it so the
                 // draft is whole before the notice. A flush resets the

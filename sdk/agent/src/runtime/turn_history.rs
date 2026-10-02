@@ -70,6 +70,44 @@ impl TurnHistory {
         request_messages(system_prompt, &self.prefix, &self.tail)
     }
 
+    /// Whether the conversation carried into the run is the larger part of
+    /// it: then compacting the saved conversation can make room, and the
+    /// turn's own messages cannot. Measured against the turn's messages
+    /// only, not the system prompt and tools: with a large tool catalog the
+    /// pass may not make enough room, and the turn then ends "context full"
+    /// after one summary call, as it would have without it.
+    pub(super) fn carried_is_larger(&self) -> bool {
+        model::estimate::history_tokens(&self.prefix) > model::estimate::history_tokens(&self.tail)
+    }
+
+    /// The runs the carried conversation leaves out of `saved`: none when
+    /// the run carries `saved` as it is, the unfinished turn's runs when it
+    /// carries the view a resumed or retried turn does. `None` when it
+    /// carries something else, which cannot be swapped for the compacted
+    /// conversation safely.
+    pub(super) fn left_out_of(&self, saved: &[Message]) -> Option<Vec<Arc<str>>> {
+        let mut left_out: Vec<Arc<str>> = Vec::new();
+        for run in saved.iter().filter_map(|message| message.run_id.as_ref()) {
+            let carried = self
+                .prefix
+                .iter()
+                .any(|message| message.run_id.as_ref() == Some(run));
+            if !carried && !left_out.contains(run) {
+                left_out.push(Arc::clone(run));
+            }
+        }
+        let view = without_runs(saved, &left_out);
+        (serde_json::to_value(&*self.prefix).ok()? == serde_json::to_value(&view).ok()?)
+            .then_some(left_out)
+    }
+
+    /// Carry `prefix` instead of the conversation the run started with: the
+    /// saved conversation after it was compacted inside the turn. The turn's
+    /// own messages stay as they are.
+    pub(super) fn replace_carried(&mut self, prefix: Vec<Message>) {
+        self.prefix = Arc::from(prefix);
+    }
+
     pub(super) fn shed_tail_tool_results(&mut self, keep_recent: usize) -> bool {
         capabilities_core::budget::shed_stale_tool_results(
             capabilities_core::budget::ToolResultShedTarget::TurnTail(&mut self.tail),
@@ -123,4 +161,18 @@ pub(super) fn pair_superseded(
         })
         .collect();
     Message::new(Role::User, parts)
+}
+
+/// `messages` without those any of `runs` saved.
+pub(super) fn without_runs(messages: &[Message], runs: &[Arc<str>]) -> Vec<Message> {
+    messages
+        .iter()
+        .filter(|message| {
+            !message
+                .run_id
+                .as_ref()
+                .is_some_and(|run| runs.contains(run))
+        })
+        .cloned()
+        .collect()
 }
