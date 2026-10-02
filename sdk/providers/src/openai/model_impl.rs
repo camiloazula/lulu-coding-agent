@@ -55,6 +55,21 @@ impl model::Model for OpenAIModel {
         OPENAI_EFFORTS
     }
 
+    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+        // The prompt as it would be sent: messages and tools; the engine's
+        // count endpoint applies its own template (`engine::count_request_tokens`).
+        let mut body = json!({
+            "model": self.model_name,
+            "messages": self.build_messages(&req.messages, req.thinking.is_some()),
+        });
+        let tools = self.build_tools(&req.tools);
+        if !tools.is_empty() {
+            body["tools"] = Value::Array(tools);
+        }
+        crate::engine::count_request_tokens(Provider::OpenAi, &self.base_url, &self.api_key, &body)
+            .await
+    }
+
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
         crate::http::complete_from_stream(self.stream(req)).await
     }

@@ -36,6 +36,12 @@ const PROACTIVE_FRACTION: f64 = 0.80;
 /// request-body shedding.
 const COMPACT_TRIGGER_FRACTION: f64 = 0.90;
 
+/// How close to a threshold, as a fraction of it, a counted request must be
+/// for the run to ask the engine for the exact size before it decides: the
+/// corrected estimate is good to a few percent, so only a count this close
+/// could fall on the wrong side.
+const EXACT_COUNT_MARGIN: f64 = 0.10;
+
 /// The default reply's share of the window, when nobody configured
 /// `max_tokens`: the room held back for the model's answer.
 const REPLY_SHARE: f64 = 0.20;
@@ -240,6 +246,18 @@ impl BudgetLadder {
 
     pub fn is_bounded(self) -> bool {
         self.window != 0
+    }
+
+    /// Whether `tokens` is within `EXACT_COUNT_MARGIN` of `threshold`, on
+    /// either side: close enough that the decision there (shed, compact,
+    /// refuse) is worth an exact count. Never on an unbounded window.
+    #[must_use]
+    pub fn near(self, tokens: usize, threshold: usize) -> bool {
+        if !self.is_bounded() || threshold == usize::MAX {
+            return false;
+        }
+        let margin = (threshold as f64 * EXACT_COUNT_MARGIN) as usize;
+        tokens.abs_diff(threshold) <= margin
     }
 
     /// Bytes of project guide injected per request: `GUIDE_FRACTION` of the
@@ -647,5 +665,20 @@ mod tests {
         assert!(
             estimate_request_tokens("", &big, &[]) > estimate_request_tokens("", &small, &[]) * 50
         );
+    }
+
+    /// Only a count within the margin of a threshold, on either side, is
+    /// worth an exact count; an unbounded window never is.
+    #[test]
+    fn near_means_within_the_margin_of_a_threshold() {
+        let ladder = BudgetLadder::new(100_000);
+        let trigger = ladder.compact_trigger;
+        assert!(ladder.near(trigger, trigger));
+        assert!(ladder.near(trigger - trigger / 20, trigger));
+        assert!(ladder.near(trigger + trigger / 20, trigger));
+        assert!(!ladder.near(trigger / 2, trigger));
+        assert!(!ladder.near(trigger * 2, trigger));
+        let unbounded = BudgetLadder::new(0);
+        assert!(!unbounded.near(10, unbounded.compact_trigger));
     }
 }

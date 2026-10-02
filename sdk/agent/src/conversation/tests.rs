@@ -6,10 +6,14 @@ use model::{ModelRef, Provider};
 use super::*;
 use crate::Runner;
 
-/// Answers every request with one fixed text.
+/// Answers every request with one fixed text. With `count_factor`, it also
+/// counts a request as an engine would: that factor times lulu's estimate,
+/// each count noted in `counts`.
 struct TextModel {
     text: String,
     context_window: usize,
+    count_factor: Option<f64>,
+    counts: Arc<std::sync::atomic::AtomicU32>,
 }
 
 #[async_trait::async_trait]
@@ -21,6 +25,14 @@ impl model::Model for TextModel {
 
     fn limits(&self) -> model::ModelLimits {
         model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine)
+    }
+
+    async fn count_tokens(&self, req: &model::CompletionRequest) -> Option<usize> {
+        let factor = self.count_factor?;
+        self.counts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let estimate = build_breakdown_from_request(&req.messages, &req.tools, 0).used_tokens;
+        Some((estimate as f64 * factor).ceil() as usize)
     }
 
     async fn complete(
@@ -55,6 +67,18 @@ struct Fixture {
 }
 
 fn fixture(text: &str, context_window: usize, extra: Vec<Arc<dyn Capability>>) -> Fixture {
+    fixture_with(
+        TextModel {
+            text: text.to_string(),
+            context_window,
+            count_factor: None,
+            counts: Arc::default(),
+        },
+        extra,
+    )
+}
+
+fn fixture_with(model: TextModel, extra: Vec<Arc<dyn Capability>>) -> Fixture {
     let workspace = tempfile::tempdir().expect("temp workspace");
     let memory = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         workspace.path().join("session-records"),
@@ -64,10 +88,7 @@ fn fixture(text: &str, context_window: usize, extra: Vec<Arc<dyn Capability>>) -
     capabilities.extend(extra);
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
-            .model_arc(Arc::new(TextModel {
-                text: text.to_string(),
-                context_window,
-            }))
+            .model_arc(Arc::new(model))
             .system_prompt("sys")
             .capabilities(capabilities)
             .build()
@@ -427,6 +448,93 @@ async fn history_maintenance_hands_the_maintainer_the_session_and_its_estimate()
         seen.used_tokens,
         fixture.bundle.context_breakdown(session).await.used_tokens
     );
+}
+
+/// What the maintainer was handed for a conversation sized `fill` times the
+/// compaction trigger, with an engine that counts `factor` times lulu's
+/// estimate: the size it measures against the trigger, the trigger, and how
+/// many counts were asked for.
+async fn maintained_size(fill: f64, factor: f64) -> (usize, usize, u32) {
+    let counts = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let captured = Captured::default();
+    let fixture = fixture_with(
+        TextModel {
+            text: String::new(),
+            context_window: 32_768,
+            count_factor: Some(factor),
+            counts: counts.clone(),
+        },
+        vec![Arc::new(captured.clone())],
+    );
+    let session = "20261002-exact";
+    let trigger = capabilities_core::budget::BudgetLadder::new(32_768).compact_trigger;
+    // A conversation of `n` short messages (a long one would be spilled to
+    // a file when saved); two sizes give the estimate per message, and so
+    // the number that brings the request to `fill` of the trigger.
+    let conversation =
+        |n: usize| -> Vec<Message> { (0..n).map(|_| Message::user("word ".repeat(400))).collect() };
+    let measure = |n: usize| {
+        let fixture = &fixture;
+        let messages = conversation(n);
+        async move {
+            fixture
+                .store
+                .save_transcript(session, &messages, "m", ".")
+                .await
+                .unwrap();
+            fixture.bundle.context_breakdown(session).await.used_tokens
+        }
+    };
+    let base = measure(1).await;
+    let per_message = (measure(11).await - base) as f64 / 10.0;
+    let target = trigger as f64 * fill;
+    let n = 1 + ((target - base as f64) / per_message).round() as usize;
+    fixture
+        .store
+        .save_transcript(session, &conversation(n), "m", ".")
+        .await
+        .unwrap();
+    let pass = fixture
+        .bundle
+        .history_maintenance(session, HistoryMaintenanceTrigger::AutoAfterTurn)
+        .await
+        .unwrap_or_else(|_| panic!("a maintainer and memory are loaded"));
+    let _ = pass.run().await;
+    let seen = captured
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .expect("maintain was called");
+    (
+        seen.used_tokens,
+        trigger,
+        counts.load(std::sync::atomic::Ordering::SeqCst),
+    )
+}
+
+/// Near the compaction trigger the engine's own count decides: an estimate
+/// over it that the engine counts under it does not compact, and the
+/// reverse does. Far from it, no count is asked for.
+#[tokio::test]
+async fn near_the_compaction_trigger_the_exact_count_decides() {
+    let (size, trigger, counts) = maintained_size(1.05, 0.9).await;
+    assert_eq!(counts, 1, "{size} vs {trigger}");
+    assert!(
+        size <= trigger,
+        "the estimate says compact, the count fits: {size} vs {trigger}"
+    );
+
+    let (size, trigger, counts) = maintained_size(0.95, 1.1).await;
+    assert_eq!(counts, 1);
+    assert!(
+        size > trigger,
+        "the estimate fits, the count says compact: {size} vs {trigger}"
+    );
+
+    let (size, trigger, counts) = maintained_size(0.5, 1.1).await;
+    assert_eq!(counts, 0, "no count far from the trigger");
+    assert!(size < trigger);
 }
 
 /// #38: the recorded answer is filtered for leaked meta-tags, and a line that

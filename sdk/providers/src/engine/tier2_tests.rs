@@ -641,3 +641,63 @@ async fn tier3_engines_are_named() {
         );
     }
 }
+
+/// A model counts a request through its engine (`Model::count_tokens`): the
+/// `OpenAI` protocol through vLLM's `/tokenize`, the Anthropic one through
+/// oMLX's count endpoint with the system prompt as a block, and through the
+/// instrumentation every production model is wrapped in. A server with no
+/// count endpoint counts nothing.
+#[tokio::test]
+async fn a_model_counts_through_its_engine() {
+    let key = SecretString::from("k");
+    let request = model::CompletionRequest {
+        messages: vec![model::Message::system("sys"), model::Message::user("hi")],
+        tools: Vec::new(),
+        thinking: None,
+        max_tokens: Some(64),
+        tool_choice: model::ToolChoice::Auto,
+    };
+    let (root, requests) = serve(
+        vec![
+            ("/v1/models", fixture("vllm/models.json")),
+            ("/tokenize", fixture("vllm/tokenize.json")),
+        ],
+        "",
+    )
+    .await;
+    let base = format!("{root}/v1");
+    ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await;
+    let vllm = crate::InstrumentedModel::new(
+        crate::OpenAIProvider::with_base_url(&base, "k").model("Qwen/Qwen3-8B"),
+    );
+    assert_eq!(vllm.count_tokens(&request).await, Some(12));
+    let sent = body_sent_to(&requests, "/tokenize");
+    assert_eq!(sent["model"], "Qwen/Qwen3-8B");
+    assert_eq!(sent["messages"][1]["content"], "hi");
+
+    let (omlx, requests) = serve(
+        vec![
+            ("/v1/models", fixture("omlx/models.json")),
+            ("/v1/messages/count_tokens", fixture("omlx/count.json")),
+        ],
+        "",
+    )
+    .await;
+    ensure_detected(Provider::Anthropic, &omlx, &key, EngineChoice::Auto, false).await;
+    let model = crate::AnthropicProvider::with_base_url(&omlx, "k")
+        .model("NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit");
+    assert_eq!(model.count_tokens(&request).await, Some(288));
+    let sent = body_sent_to(&requests, "/v1/messages/count_tokens");
+    assert_eq!(sent["system"][0]["text"], "sys");
+    assert!(sent.get("max_tokens").is_none());
+
+    let (generic, _) = serve(
+        vec![("/v1/models", r#"{"data":[{"id":"m"}]}"#.to_string())],
+        "",
+    )
+    .await;
+    let generic = format!("{generic}/v1");
+    ensure_detected(Provider::OpenAi, &generic, &key, EngineChoice::Auto, false).await;
+    let model = crate::OpenAIProvider::with_base_url(&generic, "k").model("m");
+    assert_eq!(model.count_tokens(&request).await, None);
+}

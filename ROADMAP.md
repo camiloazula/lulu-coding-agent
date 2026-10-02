@@ -517,7 +517,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   in config, keeping any window an overflow measured; adapter readings
   merge by authority. Tier 3 engines are named by a wire test each.
 
-- [ ] **PR 9. `lulu engine check`.** (S) `feat(cli)`
+- [x] **PR 9. `lulu engine check`.** (S) `feat(cli)`
   A command that points lulu at a server and reports what it found: the
   detected engine, each limit with its source, whether the count endpoint
   answers, and the server's answer to a deliberate overflow (a prompt one
@@ -531,6 +531,20 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   replaying one Tier 1 engine's fixtures and checks the report and the
   recorded files; `--record` into a fixture directory reproduces files
   the adapter's tests accept.
+  *As built* (#141): `providers::engine::check` and `lulu engine check
+  [--base-url URL] [--record DIR]`; the model comes from the global
+  `-m provider:model` (lulu's ids carry their provider), so there is no
+  `--provider` or `--model`. The oversized request is `window + 1` short
+  words, about a token each, sent only to a local server that is not a
+  gateway and over a window it enforces itself. Recordings use the
+  adapters' fixture names (`-anthropic` for an `OpenAI`-shaped engine's
+  answers under the Anthropic protocol; vLLM's and `SGLang`'s Anthropic
+  count fixtures were renamed to match) and a sidecar naming the request,
+  the model and the day. Detection goes through the adapter's `Server`
+  now, authenticating per protocol. A live run against this machine's oMLX
+  recorded its overflow refusal, which replaced the source-built fixture;
+  its first run showed a cold model's count needs more than the turn's two
+  seconds, so the check waits up to two minutes.
 
 ### Phase 6. Exact counts and the settings panel
 

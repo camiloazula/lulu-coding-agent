@@ -52,6 +52,26 @@ impl model::Model for AnthropicModel {
         ANTHROPIC_EFFORTS
     }
 
+    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+        // The prompt as it would be sent: system, messages and tools.
+        let (system, messages) = self.build_messages(&req.messages);
+        let mut body = json!({ "model": self.model_name, "messages": messages });
+        if let Some(system) = system {
+            body["system"] = json!([{ "type": "text", "text": system }]);
+        }
+        let tools = self.build_tools(&req.tools);
+        if !tools.is_empty() {
+            body["tools"] = Value::Array(tools);
+        }
+        crate::engine::count_request_tokens(
+            Provider::Anthropic,
+            &self.base_url,
+            &self.api_key,
+            &body,
+        )
+        .await
+    }
+
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
         crate::http::complete_from_stream(self.stream(req)).await
     }
