@@ -111,13 +111,14 @@ pub trait Model: Send + Sync + 'static {
         ""
     }
 
-    /// Input context window size in tokens. Drives the proactive-compact
-    /// threshold and the CLI context-utilisation gauge. `0` means unknown: a
-    /// caller must not enforce a guessed hard limit or report a percentage.
-    /// Providers should override with a discovered or authoritative value when
-    /// one is available; the default deliberately remains unknown.
-    fn context_window_tokens(&self) -> usize {
-        0
+    /// The model's limits ([`crate::ModelLimits`]): its window, a separate
+    /// input limit and its output cap, each with where it came from. They
+    /// drive the context budget and the CLI gauge. An unknown limit is `None`:
+    /// a caller must not enforce a guessed limit or report a percentage.
+    /// Providers override this with configured, discovered or authoritative
+    /// values; the default deliberately knows nothing.
+    fn limits(&self) -> crate::ModelLimits {
+        crate::ModelLimits::UNKNOWN
     }
 
     /// The model's configured [`ModelSettings`](crate::settings::ModelSettings)

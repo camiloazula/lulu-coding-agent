@@ -52,8 +52,8 @@ impl Model for TinyWindowModel {
     fn name(&self) -> &str {
         "tiny-window-mock"
     }
-    fn context_window_tokens(&self) -> usize {
-        1
+    fn limits(&self) -> model::ModelLimits {
+        model::ModelLimits::with_window(1, model::LimitSource::Engine)
     }
     async fn complete(
         &self,

@@ -58,7 +58,7 @@ lulu names the engine in `/model` but handles it with the generic adapter.
 | [Ollama](engines/ollama.md) | 0.35.0 | `GET /` → `Ollama is running`, confirmed by the `/api/ps` shape (`owned_by: "library"` is only a hint) | `/api/ps` → `models[].context_length`, only once loaded | none | Adapter (PR 7) |
 | [LM Studio](engines/lmstudio.md) | 0.4.25 | `/api/v1/models` shape (`loaded_instances`) | `/api/v1/models` → `loaded_instances[].config.context_length` | none over HTTP | Adapter (PR 7) |
 | [llama.cpp server](engines/llamacpp.md) | v0.5.0 | `Server: llama.cpp`, `owned_by: "llamacpp"` | `/props` → `default_generation_settings.n_ctx` (per slot; `?model=` in router mode) | `POST /v1/messages/count_tokens`, `POST /v1/chat/completions/input_tokens` | Adapter (PR 7); also covers llamafile |
-| [mlx_lm.server](engines/mlx-lm.md) | 0.32.0 | `Server: BaseHTTP/…`, bare model items | none (no limit enforced) | none | Adapter (PR 7): `Unknown` unless configured |
+| [mlx_lm.server](engines/mlx-lm.md) | 0.32.0 | `Server: BaseHTTP/…`, bare model items | none (no limit enforced) | none | Adapter (PR 7): unknown (`None`) unless configured |
 | [vLLM](engines/vllm.md) | v0.30.0 | `owned_by: "vllm"` | `/v1/models` → `max_model_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8) |
 | [SGLang](engines/sglang.md) | v0.5.21 | `owned_by: "sglang"`, `GET /` → `SGLang is running` | `/v1/models` → `max_model_len`, tightened by `/server_info` `max_req_input_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8) |
 | [Anthropic](engines/anthropic.md) | API, 2026-10-02 | the official endpoint | `/v1/models` → `max_input_tokens`, `max_tokens` | `POST /v1/messages/count_tokens` (an estimate) | Adapter (PR 8) |
@@ -104,17 +104,25 @@ and its `0` sentinel:
 
 ```rust
 pub struct ModelLimits {
-    pub window: Option<usize>,     // prompt + reply, as enforced
-    pub input: Option<usize>,      // a separate prompt limit (Anthropic, TGI, SGLang's scheduler)
-    pub output_cap: Option<usize>, // the most one reply may generate
-    pub source: LimitSource,
+    pub window: Option<Limit>,     // prompt + reply, as enforced
+    pub input: Option<Limit>,      // a separate prompt limit (Anthropic, TGI, SGLang's scheduler)
+    pub output_cap: Option<Limit>, // the most one reply may generate
 }
 
-pub enum LimitSource { Configured, Engine, CloudFacts, Advertised, TrainingMax, Unknown }
+pub struct Limit { pub tokens: usize, pub source: LimitSource }
+
+pub enum LimitSource { Configured, Engine, CloudFacts, Advertised, TrainingMax }
 ```
 
+Each limit carries its own source (`/model` shows each with where it came
+from), and an unknown limit is `None` (no `Unknown` source). As built in
+`model::limits`; the providers resolve them in
+`providers::context_window::resolve_limits`. Until PR 5 the context budget
+and the capability context still take the window as a token count, `0` for
+unknown (`ModelLimits::window_tokens`).
+
 Precedence for each number: configured > engine-enforced > official-cloud
-facts > advertised > the generic adapter's guess (`TrainingMax`) > unknown.
+facts > advertised > the generic adapter's guess (`TrainingMax`); none is unknown.
 What each source means:
 
 - **`Engine`**: a limit the server itself enforces and reports — oMLX's

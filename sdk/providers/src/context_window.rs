@@ -3,7 +3,7 @@ use std::{
     sync::{OnceLock, RwLock},
 };
 
-use model::Provider;
+use model::{Limit, LimitSource, ModelLimits, Provider};
 use serde_json::Value;
 
 /// Reject tokenizer sentinels such as `1e30` while leaving room for future
@@ -29,7 +29,9 @@ pub(crate) fn plausible_context_window(window: usize) -> Option<usize> {
 
 type CacheKey = (Provider, String, String);
 
-static CONTEXT_WINDOWS: OnceLock<RwLock<HashMap<CacheKey, usize>>> = OnceLock::new();
+/// What lulu has learned about each endpoint's models: their limits, keyed
+/// by provider, endpoint and model id.
+static LIMITS: OnceLock<RwLock<HashMap<CacheKey, ModelLimits>>> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelInfo {
@@ -37,14 +39,46 @@ pub struct ModelInfo {
     pub context_window: Option<usize>,
 }
 
-fn cache() -> &'static RwLock<HashMap<CacheKey, usize>> {
-    CONTEXT_WINDOWS.get_or_init(|| RwLock::new(HashMap::new()))
+fn cache() -> &'static RwLock<HashMap<CacheKey, ModelLimits>> {
+    LIMITS.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
 fn normalized_endpoint(endpoint: &str) -> String {
     endpoint.trim_end_matches('/').to_string()
 }
 
+fn key(provider: Provider, endpoint: &str, model_id: &str) -> CacheKey {
+    (
+        provider,
+        normalized_endpoint(endpoint),
+        model_id.to_string(),
+    )
+}
+
+/// Remember `limits` for a model, merged with what is already known: each
+/// limit keeps the more authoritative source, and a newer value from the same
+/// source replaces the older one (a server restarted with another window is
+/// learned again). The new limits go first in the merge for that reason.
+pub(crate) fn remember_limits(
+    provider: Provider,
+    endpoint: &str,
+    model_id: &str,
+    limits: ModelLimits,
+) {
+    if limits == ModelLimits::UNKNOWN {
+        return;
+    }
+    if let Ok(mut guard) = cache().write() {
+        let entry = guard
+            .entry(key(provider, endpoint, model_id))
+            .or_insert(ModelLimits::UNKNOWN);
+        *entry = limits.merged(*entry);
+    }
+}
+
+/// Remember a window a model list advertised. Discovery reads it as the
+/// server's own window (`LimitSource::Engine`); telling a training maximum
+/// apart is the engine adapters' job (`docs/design/engines.md`).
 pub(crate) fn remember_context_window(
     provider: Provider,
     endpoint: &str,
@@ -54,16 +88,12 @@ pub(crate) fn remember_context_window(
     if window == 0 {
         return;
     }
-    if let Ok(mut guard) = cache().write() {
-        guard.insert(
-            (
-                provider,
-                normalized_endpoint(endpoint),
-                model_id.to_string(),
-            ),
-            window,
-        );
-    }
+    remember_limits(
+        provider,
+        endpoint,
+        model_id,
+        ModelLimits::with_window(window, LimitSource::Engine),
+    );
 }
 
 pub(crate) fn remember_model_infos(provider: Provider, endpoint: &str, infos: &[ModelInfo]) {
@@ -74,20 +104,58 @@ pub(crate) fn remember_model_infos(provider: Provider, endpoint: &str, infos: &[
     }
 }
 
+/// Everything learned about a model's limits, if anything.
+pub(crate) fn cached_limits(
+    provider: Provider,
+    endpoint: &str,
+    model_id: &str,
+) -> Option<ModelLimits> {
+    cache()
+        .read()
+        .ok()
+        .and_then(|guard| guard.get(&key(provider, endpoint, model_id)).copied())
+}
+
+/// The window learned for a model, if any.
 pub(crate) fn cached_context_window(
     provider: Provider,
     endpoint: &str,
     model_id: &str,
 ) -> Option<usize> {
-    cache().read().ok().and_then(|guard| {
-        guard
-            .get(&(
-                provider,
-                normalized_endpoint(endpoint),
-                model_id.to_string(),
-            ))
-            .copied()
-    })
+    cached_limits(provider, endpoint, model_id)
+        .and_then(|limits| limits.window)
+        .map(|window| window.tokens)
+}
+
+/// A model's limits, by precedence (`docs/design/engines.md`, "`ModelLimits`
+/// and `LimitSource`"): what the person configured, then what the endpoint
+/// reported, then the official cloud's published `cloud_window`. A configured
+/// value has to be plausible, as a discovered one always has.
+pub(crate) fn resolve_limits(
+    provider: Provider,
+    endpoint: &str,
+    model_id: &str,
+    settings: &model::ModelSettings,
+    cloud_window: Option<usize>,
+) -> ModelLimits {
+    let configured = ModelLimits {
+        window: settings
+            .context_window
+            .and_then(plausible_context_window)
+            .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
+        input: None,
+        // A `max_tokens` of 0 caps nothing: unknown, like a window of 0.
+        output_cap: settings
+            .max_tokens
+            .filter(|tokens| *tokens > 0)
+            .and_then(|tokens| usize::try_from(tokens).ok())
+            .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
+    };
+    let discovered = cached_limits(provider, endpoint, model_id).unwrap_or(ModelLimits::UNKNOWN);
+    let facts = cloud_window.map_or(ModelLimits::UNKNOWN, |tokens| {
+        ModelLimits::with_window(tokens, LimitSource::CloudFacts)
+    });
+    configured.merged(discovered).merged(facts)
 }
 
 /// Parse a provider model-list response. OpenAI-compatible local servers often
@@ -270,6 +338,71 @@ mod tests {
     fn ignores_zero_because_it_is_the_unknown_sentinel() {
         let value = serde_json::json!({ "context_window": 0 });
         assert_eq!(context_window_from_value(&value), None);
+    }
+
+    /// A model's limits by precedence: configured, then what the endpoint
+    /// reported, then the official cloud's facts; a configured `max_tokens`
+    /// is the output cap.
+    #[test]
+    fn limits_resolve_configured_then_engine_then_cloud_facts() {
+        let endpoint = "http://precedence/v1";
+        let unset = model::ModelSettings::default();
+        // Nothing known: the cloud facts, if any.
+        assert_eq!(
+            resolve_limits(Provider::OpenAi, endpoint, "m", &unset, Some(128_000)).window,
+            Some(Limit::new(128_000, LimitSource::CloudFacts))
+        );
+        assert_eq!(
+            resolve_limits(Provider::OpenAi, endpoint, "m", &unset, None),
+            ModelLimits::UNKNOWN
+        );
+        // The endpoint's own window beats the cloud facts.
+        remember_context_window(Provider::OpenAi, endpoint, "m", 32_768);
+        assert_eq!(
+            resolve_limits(Provider::OpenAi, endpoint, "m", &unset, Some(128_000)).window,
+            Some(Limit::new(32_768, LimitSource::Engine))
+        );
+        // What the person configured beats both, an implausible value does not.
+        let configured = model::ModelSettings {
+            context_window: Some(16_384),
+            max_tokens: Some(4_096),
+            ..model::ModelSettings::default()
+        };
+        let limits = resolve_limits(Provider::OpenAi, endpoint, "m", &configured, Some(128_000));
+        assert_eq!(
+            limits.window,
+            Some(Limit::new(16_384, LimitSource::Configured))
+        );
+        assert_eq!(
+            limits.output_cap,
+            Some(Limit::new(4_096, LimitSource::Configured))
+        );
+        let implausible = model::ModelSettings {
+            context_window: Some(0),
+            max_tokens: Some(0),
+            ..model::ModelSettings::default()
+        };
+        assert_eq!(
+            resolve_limits(Provider::OpenAi, endpoint, "m", &implausible, None).output_cap,
+            None,
+            "a max_tokens of 0 caps nothing"
+        );
+        assert_eq!(
+            resolve_limits(Provider::OpenAi, endpoint, "m", &implausible, None).window,
+            Some(Limit::new(32_768, LimitSource::Engine))
+        );
+    }
+
+    /// A server restarted with another window is learned again: a newer
+    /// value from the same source replaces the older one.
+    #[test]
+    fn rediscovery_replaces_a_window_from_the_same_source() {
+        remember_context_window(Provider::OpenAi, "http://restart/v1", "m", 4_096);
+        remember_context_window(Provider::OpenAi, "http://restart/v1", "m", 8_192);
+        assert_eq!(
+            cached_context_window(Provider::OpenAi, "http://restart/v1", "m"),
+            Some(8_192)
+        );
     }
 
     #[test]

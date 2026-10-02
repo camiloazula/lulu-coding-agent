@@ -58,7 +58,7 @@ mod settings_tests {
         )
         .model("claude-sonnet-4-5");
         assert_eq!(
-            custom_with_old_substring.context_window_tokens(),
+            custom_with_old_substring.limits().window_tokens(),
             0,
             "an undiscovered custom-endpoint window is unknown, not a cloud heuristic"
         );
@@ -67,14 +67,14 @@ mod settings_tests {
             AnthropicProvider::with_base_url_and_official_cloud("http://localhost", "k", true)
                 .model("claude-sonnet-4-5");
         assert_eq!(
-            official_without_old_substring.context_window_tokens(),
+            official_without_old_substring.limits().window_tokens(),
             200_000
         );
 
         let official_one_million =
             AnthropicProvider::with_base_url_and_official_cloud("http://localhost", "k", true)
                 .model("claude-sonnet-4-5[1m]");
-        assert_eq!(official_one_million.context_window_tokens(), 1_000_000);
+        assert_eq!(official_one_million.limits().window_tokens(), 1_000_000);
     }
 
     #[test]
@@ -89,7 +89,7 @@ mod settings_tests {
         );
         let discovered = AnthropicProvider::with_base_url_and_official_cloud(endpoint, "k", false)
             .model(discovered_model);
-        assert_eq!(discovered.context_window_tokens(), 32_768);
+        assert_eq!(discovered.limits().window_tokens(), 32_768);
 
         let configured = AnthropicProvider::with_base_url_and_official_cloud(
             "http://anthropic-context-window-config.test",
@@ -101,7 +101,7 @@ mod settings_tests {
             context_window: Some(65_536),
             ..ModelSettings::default()
         });
-        assert_eq!(configured.context_window_tokens(), 65_536);
+        assert_eq!(configured.limits().window_tokens(), 65_536);
     }
 
     #[test]

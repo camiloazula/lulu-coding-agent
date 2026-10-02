@@ -67,7 +67,7 @@ mod tests {
         let model = unconfigured_model();
         assert_eq!(model.name(), "");
         assert_eq!(model.provider(), None);
-        assert_eq!(model.context_window_tokens(), 0);
+        assert_eq!(model.limits().window_tokens(), 0);
     }
 
     #[tokio::test]

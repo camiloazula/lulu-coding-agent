@@ -262,7 +262,7 @@ impl AgentBundle {
         ctx.session_state = session_state;
         ctx.model_name = Arc::from(model.name().to_string());
         ctx.provider = model.provider();
-        ctx.context_window = model.context_window_tokens();
+        ctx.context_window = model.limits().window_tokens();
         ctx.workspace_dirs = self.workspace_dirs.clone();
         ctx.session_memory.clone_from(&self.session_memory);
         ctx

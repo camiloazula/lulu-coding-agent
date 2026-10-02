@@ -53,10 +53,10 @@ const GUIDE_FLOOR_BYTES: usize = 4096;
 
 /// The guide cap for an unknown window (`0`). An unknown window is common for
 /// a local server that does not report one, and it is not a small window:
-/// `Model::context_window_tokens` tells callers not to enforce a guessed
-/// limit, so the guide is not squeezed to the floor either. It gets a fixed
-/// allowance that holds a whole ordinary guide (~8k tokens at the estimator's
-/// ratio), which even a modest local window can afford.
+/// `Model::limits` tells callers not to enforce a guessed limit, so the guide
+/// is not squeezed to the floor either. It gets a fixed allowance that holds a
+/// whole ordinary guide (~8k tokens at the estimator's ratio), which even a
+/// modest local window can afford.
 const GUIDE_UNKNOWN_BYTES: usize = 32 * 1024;
 
 /// Placeholder swapped in for a shed tool-result body that was NOT spilled
@@ -90,13 +90,12 @@ fn shed_stub_for(content: &str) -> String {
     }
 }
 
-/// The window the run-loop budgets against: the model's window, which now
-/// already incorporates the per-model `context_window` config (the provider's
-/// `context_window_tokens()` returns the configured value when set). `0` means
-/// unknown and intentionally disables guessed local thresholds. Kept as a named
-/// helper so call sites read intentionally.
+/// The window the run-loop budgets against: the model's window
+/// ([`Model::limits`]), which already puts a configured `context_window` first.
+/// `0` means unknown and intentionally disables guessed local thresholds. Kept
+/// as a named helper so call sites read intentionally.
 pub fn effective_window(model: &dyn Model) -> usize {
-    model.context_window_tokens()
+    model.limits().window_tokens()
 }
 
 /// All context-budget thresholds derived from one model window.

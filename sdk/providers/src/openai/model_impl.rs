@@ -24,44 +24,33 @@ impl model::Model for OpenAIModel {
         &self.base_url
     }
 
-    fn context_window_tokens(&self) -> usize {
-        // The per-model config window wins when set (the single source of truth,
-        // edited from `/model` settings); otherwise use discovered metadata,
-        // official-cloud model facts, or unknown. A configured value still has
-        // to be plausible — the discovery path has always rejected sentinels,
-        // and a hand-edited one deserves the same check.
-        if let Some(window) = self
-            .settings
-            .context_window
-            .and_then(crate::context_window::plausible_context_window)
-        {
-            return window;
-        }
-        if let Some(window) = crate::context_window::cached_context_window(
+    fn limits(&self) -> model::ModelLimits {
+        // By precedence: the per-model config (`/model` settings) wins, then
+        // what the endpoint advertised, then the official cloud's facts.
+        // Real OpenAI exposes large, predictable windows keyed off the model
+        // name. A custom `base_url` can front any OpenAI-compatible service, so
+        // when it does not volunteer a number there is no defensible fallback:
+        // the window stays unknown, local hard-limit checks and auto-compaction
+        // stay off, and the provider's real overflow response remains
+        // authoritative. A value set in `/model` settings restores proactive
+        // budgeting.
+        let cloud_window = self.official_cloud.then(|| {
+            let name = self.model_name.to_lowercase();
+            if name.starts_with("gpt-4.1") || name.contains("gpt-5") {
+                1_000_000
+            } else if name.starts_with("o1") || name.starts_with("o3") {
+                200_000
+            } else {
+                128_000
+            }
+        });
+        crate::context_window::resolve_limits(
             Provider::OpenAi,
             &self.base_url,
             &self.model_name,
-        ) {
-            return window;
-        }
-        // Real OpenAI exposes large, predictable windows keyed off the model
-        // name. A custom `base_url` can front any OpenAI-compatible service, so
-        // when it does not volunteer a number there is no defensible fallback.
-        // `0` is the shared "unknown" sentinel: local hard-limit checks and
-        // auto-compaction stay disabled, while the provider's real overflow
-        // response remains authoritative. Users can set an exact value from
-        // `/model` settings to restore proactive budgeting.
-        if !self.official_cloud {
-            return 0;
-        }
-        let name = self.model_name.to_lowercase();
-        if name.starts_with("gpt-4.1") || name.contains("gpt-5") {
-            1_000_000
-        } else if name.starts_with("o1") || name.starts_with("o3") {
-            200_000
-        } else {
-            128_000
-        }
+            &self.settings,
+            cloud_window,
+        )
     }
 
     fn settings(&self) -> ModelSettings {

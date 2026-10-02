@@ -152,8 +152,8 @@ impl Model for ScriptedModel {
     fn name(&self) -> &str {
         "scripted-mock"
     }
-    fn context_window_tokens(&self) -> usize {
-        self.context_window
+    fn limits(&self) -> model::ModelLimits {
+        model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine)
     }
     async fn complete(
         &self,

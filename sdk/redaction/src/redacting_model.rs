@@ -66,8 +66,8 @@ impl Model for RedactingModel {
     fn endpoint(&self) -> &str {
         self.inner.endpoint()
     }
-    fn context_window_tokens(&self) -> usize {
-        self.inner.context_window_tokens()
+    fn limits(&self) -> model::ModelLimits {
+        self.inner.limits()
     }
     fn settings(&self) -> model::ModelSettings {
         self.inner.settings()
@@ -105,8 +105,8 @@ mod tests {
         fn endpoint(&self) -> &'static str {
             "http://127.0.0.1:9/v1"
         }
-        fn context_window_tokens(&self) -> usize {
-            4321
+        fn limits(&self) -> model::ModelLimits {
+            model::ModelLimits::with_window(4321, model::LimitSource::Engine)
         }
         fn effort_levels(&self) -> &'static [&'static str] {
             &["none", "xhigh"]
@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(model.provider(), Some(Provider::OpenAi));
         assert_eq!(model.system(), "openai");
         assert_eq!(model.endpoint(), "http://127.0.0.1:9/v1");
-        assert_eq!(model.context_window_tokens(), 4321);
+        assert_eq!(model.limits().window_tokens(), 4321);
         assert_eq!(model.effort_levels(), &["none", "xhigh"]);
     }
 }

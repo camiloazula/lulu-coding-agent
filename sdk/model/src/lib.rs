@@ -11,6 +11,7 @@ pub mod error;
 pub mod estimate;
 pub mod history;
 pub mod inference;
+pub mod limits;
 pub mod messages;
 pub mod provider;
 pub mod settings;
@@ -24,6 +25,7 @@ pub use history::normalize_messages_default;
 pub use inference::{
     BoxStream, CompletionRequest, CompletionResponse, Model, StopReason, ToolChoice,
 };
+pub use limits::{Limit, LimitSource, ModelLimits};
 pub use messages::{Message, Part, Role};
 pub use provider::{ModelRef, ModelRefParseError, Provider, ProviderParseError};
 pub use settings::ModelSettings;

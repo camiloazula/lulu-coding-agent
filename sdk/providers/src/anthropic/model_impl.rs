@@ -22,44 +22,32 @@ impl model::Model for AnthropicModel {
         &self.base_url
     }
 
-    fn context_window_tokens(&self) -> usize {
-        // The per-model config window wins when set (single source of truth,
-        // edited from `/model` settings); otherwise use discovered metadata,
-        // official-cloud model facts, or unknown. A configured value still has
-        // to be plausible — the discovery path has always rejected sentinels,
-        // and a hand-edited one deserves the same check.
-        if let Some(window) = self
-            .settings
-            .context_window
-            .and_then(crate::context_window::plausible_context_window)
-        {
-            return window;
-        }
-        if let Some(window) = crate::context_window::cached_context_window(
+    fn limits(&self) -> model::ModelLimits {
+        // By precedence: the per-model config (`/model` settings) wins, then
+        // what the endpoint advertised, then the official cloud's facts.
+        // Anthropic's official cloud has predictable windows keyed off the model
+        // name. A custom endpoint can front any Anthropic-compatible service, so
+        // when it does not volunteer a number there is no defensible fallback:
+        // the window stays unknown, and a value set in `/model` settings
+        // restores proactive budgeting. The `[1m]` suffix is Anthropic's marker
+        // for the 1M-token beta (Sonnet 4.5+ and Opus 4.7 expose it).
+        // Everything else current is 200k; older 100k models are rare enough
+        // we'd rather over-estimate and let the real overflow path catch it.
+        let cloud_window = self.official_cloud.then(|| {
+            let name = self.model_name.to_lowercase();
+            if name.contains("[1m]") || name.contains("-1m") {
+                1_000_000
+            } else {
+                200_000
+            }
+        });
+        crate::context_window::resolve_limits(
             Provider::Anthropic,
             &self.base_url,
             &self.model_name,
-        ) {
-            return window;
-        }
-        // Anthropic's official cloud has predictable windows keyed off the model
-        // name. A custom endpoint can front any Anthropic-compatible service, so
-        // when it does not volunteer a number there is no defensible fallback.
-        // `0` is the shared "unknown" sentinel; users can set an exact value from
-        // `/model` settings to restore proactive budgeting.
-        if !self.official_cloud {
-            return 0;
-        }
-        // The `[1m]` suffix is Anthropic's marker for the 1M-token beta
-        // (Sonnet 4.5+ and Opus 4.7 expose it). Everything else current
-        // is 200k; older 100k models are rare enough we'd rather
-        // over-estimate and let the real overflow path catch it.
-        let name = self.model_name.to_lowercase();
-        if name.contains("[1m]") || name.contains("-1m") {
-            1_000_000
-        } else {
-            200_000
-        }
+            &self.settings,
+            cloud_window,
+        )
     }
 
     fn settings(&self) -> ModelSettings {

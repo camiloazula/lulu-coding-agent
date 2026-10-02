@@ -117,9 +117,9 @@ pub fn normalize_openai_base_url(url: String) -> String {
 }
 
 /// Best-effort async metadata probe for the selected model. This keeps network
-/// I/O out of the synchronous `Model::context_window_tokens()` getter while
-/// still letting local/OpenAI-compatible endpoints advertise their true active
-/// window (`max_model_len`, `max_input_tokens`, etc.). Callers run it as tracked
+/// I/O out of the synchronous `Model::limits()` getter while still letting
+/// local/OpenAI-compatible endpoints advertise their true active window
+/// (`max_model_len`, `max_input_tokens`, etc.). Callers run it as tracked
 /// background work so bundle construction remains offline-first; successful
 /// completion updates the dynamic cache and triggers fresh agent accounting.
 /// Failure is non-fatal; official providers use their known model-family facts,
@@ -132,7 +132,7 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
     //
     // Same plausibility check the model impls apply, so both paths agree about
     // what a configured window means. Without it this short-circuit accepted a
-    // value `Model::context_window_tokens` would reject, and the two disagreed
+    // value `Model::limits` would reject, and the two disagreed
     // about the same config key.
     if let Some(window) = cfg
         .model_settings(reference)

@@ -231,8 +231,8 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.endpoint()
     }
 
-    fn context_window_tokens(&self) -> usize {
-        self.inner.context_window_tokens()
+    fn limits(&self) -> model::ModelLimits {
+        self.inner.limits()
     }
 
     fn settings(&self) -> model::ModelSettings {
