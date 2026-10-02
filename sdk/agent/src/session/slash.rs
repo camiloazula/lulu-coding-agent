@@ -13,33 +13,31 @@ use capabilities_core::{HistoryMaintenanceTrigger, SlashCmd, SlashCommandSpec, S
 use tokio::sync::mpsc;
 
 use super::{events::AgentEvent, ops::AgentOp};
+use crate::commands::Builtin;
 
 use super::{support::CompactOutcome, Agent};
+
+/// A headless verb that is a row of the builtin table: its words come from
+/// [`Builtin`], so the headless list and every frontend's say the same.
+const fn builtin_row(builtin: Builtin) -> SlashCmd {
+    SlashCmd {
+        name: builtin.name(),
+        desc: builtin.description(),
+        aliases: builtin.aliases(),
+        input_hint: builtin.usage(),
+        starts_model_turn: false,
+    }
+}
 
 /// Agent-owned headless verbs. Kept as one table so
 /// [`Agent::slash_command_list`] and [`Agent::run_slash`] can't drift.
 const BUILTINS: &[SlashCmd] = &[
-    SlashCmd {
-        name: "compact",
-        desc: "Compact the conversation to free up context",
-        aliases: &[],
-        input_hint: None,
-        starts_model_turn: false,
-    },
-    SlashCmd {
-        name: "context",
-        desc: "Show context-window usage",
-        aliases: &[],
-        input_hint: None,
-        starts_model_turn: false,
-    },
-    SlashCmd {
-        name: "clear",
-        desc: "Clear the conversation history",
-        aliases: &[],
-        input_hint: None,
-        starts_model_turn: false,
-    },
+    builtin_row(Builtin::Compact),
+    builtin_row(Builtin::Context),
+    builtin_row(Builtin::Clear),
+    // The headless command list. The table makes `/help` an alias of
+    // `/keys`; ACP maps that to this list when it speaks the table (the ACP
+    // parity roadmap's PR 6).
     SlashCmd {
         name: "help",
         desc: "List available commands",
@@ -47,13 +45,7 @@ const BUILTINS: &[SlashCmd] = &[
         input_hint: None,
         starts_model_turn: false,
     },
-    SlashCmd {
-        name: "status",
-        desc: "Show workspace, model, and configuration status",
-        aliases: &[],
-        input_hint: None,
-        starts_model_turn: false,
-    },
+    builtin_row(Builtin::Status),
 ];
 
 impl Agent {

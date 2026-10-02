@@ -130,6 +130,8 @@ Not offered: `/aside` is a TUI command (`CommandScope::Tui`).
 
 ## §10 Commands
 
+The builtin table is `agent::commands::Builtin` (`sdk/agent`), which the
+TUI and the session layer's headless verbs read; ACP does not read it yet.
 ACP advertises its own table (`commands/catalog.rs`
 `ACP_LOCAL_COMMANDS`) merged with the agent's and capabilities' commands,
 less every `CommandScope::Tui` entry. Its own names are `/permissions`,

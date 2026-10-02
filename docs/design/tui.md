@@ -631,12 +631,15 @@ printed into scrollback, so it leaves nothing behind when it closes.
 
 ## 10. Commands
 
-Canonical names; old names stay as aliases (`slash/catalog.rs`, which the
-keys sheet and the palette read). A command is a place or an action, never
-a provider: a slot with alternatives (web search) has one command and one
-section, its providers rows listed from the registry (`slash/tests.rs`
-fails on a command naming one). An entry may name the key that does the
-same (`shortcut`, the keymap's binding) and its scope: a terminal-only one
+Canonical names; old names stay as aliases. The table is one enum in
+`sdk/agent` (`agent::commands::Builtin`: name, description, usage,
+aliases, keywords, scope, and whether it waits for the turn).
+`slash/catalog.rs` maps each to its handler; the keys sheet and the
+palette read it there. A command is a place or an action, never a provider: a
+slot with alternatives (web search) has one command and one section, its
+providers rows listed from the registry (`slash/tests.rs` fails on a
+command naming one). An entry may name the key that does the same
+(`shortcut`, the keymap's binding) and its scope: a terminal-only one
 (`CommandScope::Tui`) is left out of what ACP advertises by that marker.
 
 | Command | Opens or does |

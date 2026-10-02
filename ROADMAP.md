@@ -278,7 +278,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   path is made absolute against the thread's folder, on replay the load
   request's (the saved cwd is only reachable through a full listing).
 
-- [ ] **PR 4. A turn ends the same.** (M) Spec §9.9, §9.10; `acp.md` §9.8,
+- [x] **PR 4. A turn ends the same.** (M) Spec §9.9, §9.10; `acp.md` §9.8,
   §9.9, §9.10. Touches `clients/acp`, `clients/cli` (one-shot, where its
   words come from `present`).
   - On `Done`, after the message: the footer (`present::footer`, the
@@ -303,6 +303,18 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   - `main.rs` one-shot tests: the incomplete and error text start with the
     `present` titles.
   - The TUI's goldens are unchanged.
+  *As built* (#126): `agent::present` gained the shared glyphs
+  (`glyph::{FAILED, INCOMPLETE, RETRIED, NOTICE}`, which the TUI's `Glyph`
+  returns), `Problem::{glyph, redo, text}`, `sentence`, `compacted` and
+  `notice`. A `/compact` between turns also sends `Compacted`, which then
+  reached the next prompt: ACP relays a `Compacted` only after the turn's
+  `Done` (the session layer compacts between `Done` and `TurnIdle`), and
+  the headless `/compact` reply uses `present::compacted`. The agent-gone
+  row also answers an agent command sent once the agent is gone. ACP's
+  command errors read `✗ …` (§9.9) instead of `⚠`. One-shot's incomplete
+  error keeps `notice()`'s words after the title (its hints name commands
+  one-shot cannot run). `present::sentence` folds the cause's whitespace;
+  the TUI's renderer already did, so nothing it draws changed.
 
 ### Phase 3. Commands
 
