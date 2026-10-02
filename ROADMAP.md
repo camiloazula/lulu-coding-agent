@@ -1,62 +1,104 @@
-# Roadmap: ACP parity
+# Roadmap: engines, limits and token counts
 
-Status: finished 2026-10-02 (PRs #123–#131). Left in place for the next
-roadmap to replace; what the rows left out is under "Left for later".
+Status: proposed 2026-10-02.
 
-Agreed 2026-10-02. This file is a plan, not a description of the code;
-`GUIDELINES.md` remains the authority for how the code works today, and
-`docs/design/tui.md` (the spec) for what a turn looks like. Work through it
-top to bottom: take the first unchecked PR, do it, tick it, repeat. It is
-written so that one agent runs it from the first row to the last with no one
-to ask.
+This file is a plan, not a description of the code; `GUIDELINES.md` remains
+the authority for how the code works today, and `docs/design/tui.md` and
+`docs/design/acp.md` for what each client shows. Work through it top to
+bottom: take the first unchecked PR, do it, tick it, repeat. It is written
+so that one agent runs it from the first row to the last with no one to ask.
 
-It replaces the TUI review roadmap (finished 2026-10-02, PRs #115–#121);
-that text is in git history.
+It replaces the ACP parity roadmap (finished 2026-10-02, PRs #123–#131);
+that text is in git history, and its "Left for later" list is carried over
+at the end of this file.
 
 ## Why
 
-The TUI is the source of truth for every lulu UI, and after the TUI review
-it follows its spec. ACP (`clients/acp`, what an editor like Zed talks to)
-does not yet show a turn the way the TUI does:
-- a deny does not stop the turn;
-- a step carries no meta, an edit no diff, and a turn ends with no footer;
-- problems read `⚠ …` with no way forward;
-- `Compacted` is dropped;
-- its command list is a hand-kept copy that knows neither `/effort`, `/mode`,
-  `/resume` nor `--save`, and deletes a session without asking;
-- `/aside` exists only in the TUI.
+On 2026-10-02 a two-search turn on a local model (Ornith 35B-A3B on oMLX,
+`anthropic` provider, `base_url: http://localhost:8000`) ended with
+`✗ The turn failed · Model: context overflow` while the gauge read 3%.
+Nothing overflowed:
 
-This roadmap closes those gaps, so an editor and the terminal read the same
-turn in the same words. It also picks up what the TUI review left for later.
+- oMLX answered `400: oMLX prefill memory guard rejected this prompt …
+  Close other apps to free RAM … or reduce context length`. The machine was
+  out of RAM at about 15k prompt tokens of a 262k window.
+- `is_context_overflow` (`sdk/providers/src/http/error.rs`) matches the bare
+  phrase `context length`, so the server's *advice* became
+  `ModelError::ContextOverflow`. The run loop shed tool results and retried
+  (useless against RAM), then showed "context overflow" and hid the
+  server's message, which said exactly what to do.
+- The gauge (`ContextUsage`) is measured only at turn boundaries, from the
+  carried history (user/final-assistant pairs, no tool calls or results),
+  with a 4-characters-per-token guess. It cannot see a turn grow.
+
+Looking further found the same family of gaps everywhere lulu reasons about
+size:
+
+1. **One number for three things.** A model's training maximum, the limit
+   the engine enforces right now, and what the hardware can serve are
+   different numbers. `context_window.rs` sniffs ~15 key names and takes
+   the first match, mixing training maxima (`max_position_embeddings`,
+   `n_ctx_train`, LM Studio's `max_context_length`, Ollama's
+   `<arch>.context_length`) with enforced ones.
+2. **No engine knowledge.** oMLX, Ollama, LM Studio, llama.cpp, vLLM,
+   SGLang, mlx_lm.server and others each publish their enforced limit in a
+   different place, enforce it differently (reject up front, stop
+   generating, or silently cut the prompt) and word their errors
+   differently. Lulu treats them all as one generic server.
+3. **Output is not budgeted.** The window is shared by input and output on
+   almost every engine. `BudgetLadder` holds back a fixed 20% for output,
+   while requests send `max_tokens: 8192` (a hard-coded floor for
+   Anthropic, `LOCAL_DEFAULT_MAX_TOKENS` for local OpenAI). On a small
+   window a strict engine rejects every request; on a large one tens of
+   thousands of tokens of input space go unused; at `effort max` reasoning
+   can use the whole 8192 before the answer starts.
+4. **No real token counts.** `model::estimate` (4 chars/token, called
+   "generous") is the only counter. Code and JSON run nearer 3 chars/token,
+   so on a tool-heavy turn it underestimates and every threshold fires
+   late. The provider's reported `input_tokens` arrive on every response
+   and are only summed as usage.
 
 ## The goal, as checks
 
-1. **One home for every word both clients say.** Durations, token counts,
-   the turn footer, a step's size, a failed run's output rows, the problem
-   titles and their hints live in `sdk/agent`; `clients/cli` and
-   `clients/acp` call them and keep no copy. A test fails on a duplicated
-   problem title or footer format in either client.
-2. **A deny stops the turn in every interactive frontend.** ACP's reject
-   cancels the turn, as the TUI's `Deny, and tell Lulu why` does, and its
-   permission options read as the question card's (§9.11).
-3. **A step reads the same.** An ACP tool call's title is the step's words;
-   on completion it carries the step's meta (`112 lines · 12ms`, `exit 101`),
-   an edit or a new file carries `ToolCallContent::Diff`, and a failed run
-   carries the same rows the TUI's `└` lines show.
-4. **A turn ends the same.** ACP sends the turn footer, the `▲` / `✗`
-   problem titles with their hints, the agent-gone row, and relays
-   `Compacted` as the TUI's notice.
-5. **One command table.** The builtin commands (name, description, usage,
-   aliases, keywords, scope) are one table in `sdk/agent`. The TUI and ACP
-   each map it to their handlers, and ACP's advertised list is derived from
-   it; `ACP_LOCAL_COMMANDS` is gone. ACP accepts the canonical names
-   (`/mode`, `/effort`, `/resume`, `/keys`, `/settings`) with the old ones
-   (`/permissions`, `/thinking`, `/session`) as aliases, honours `--save`,
-   and asks before deleting a session.
-6. **`/aside` in both clients.** The side agent lives in `sdk/agent`, on the
-   stateless path; ACP answers `/aside <question>` without touching the
-   conversation.
-7. **The TUI review's leftovers are closed** (PR 8 below).
+1. **A server's real problem reaches the person.** A memory or capacity
+   error (oMLX's prefill guard, a `507`, an engine's "out of memory") is
+   `ModelError::ServerOutOfMemory`, never `ContextOverflow`; it is not
+   shed-and-retried; every frontend shows its own problem title with the
+   server's message as the cause. Any provider error lulu cannot classify
+   shows the server's message too.
+2. **Each engine is known by name.** `model::Engine` is the canonical
+   identity of the server behind a `base_url`. Each provider section has
+   `engine: auto | <engine>` (default `auto`); `auto` detects it from the
+   server's own responses. `docs/design/engines.md` records, per engine,
+   how it is detected and where its limits and token counts live, built
+   from each engine's specs, docs and source; each engine's responses are
+   test fixtures that say where they came from (`docs`, `source` or
+   `live`), and `lulu engine check` re-records them from a real server.
+3. **Limits are three numbers with a source.** `Model::limits()` returns
+   `ModelLimits { window, input, output_cap, source }` in place of
+   `context_window_tokens() -> usize` and its `0` sentinel. An engine
+   adapter reports the limit the engine enforces; a training maximum is
+   never reported as an enforced window without saying so. A configured
+   `context_window` (and `max_tokens`) still wins over everything.
+4. **Lulu holds back what it asks for.** The output reserve is the
+   `max_tokens` the next request will actually send, clamped to the output
+   cap; the input budget is the window minus that. Near the end of the
+   window `max_tokens` shrinks (`min(configured, output cap, window −
+   prompt)`) so a strict engine gets a smaller valid request instead of a
+   rejection, and compaction fires before replies get too short.
+5. **Counts are real after the first request.** The count of a request is
+   the last reported `input_tokens` plus an estimate of only what was
+   appended since, with a per-model ratio correcting the estimate. Where
+   the engine can count (`/v1/messages/count_tokens`, `/tokenize`), lulu
+   asks it for an exact number whenever an estimate lands near a threshold.
+   No tokenizer is bundled.
+6. **The gauge follows the turn.** `ContextUsage` is sent after every model
+   response in a turn, from the counted request, not only at turn
+   boundaries.
+7. **The person can see and override all of it.** `/model` settings show
+   the detected engine (with an override picker), each limit with its
+   source, and the current input budget; ACP's `/settings` prints the same
+   facts.
 
 ## Ground rules
 
@@ -68,8 +110,9 @@ turn in the same words. It also picks up what the TUI review left for later.
   `git pull --ff-only` on `main` in the main checkout, then
   `git worktree add .claude/worktrees/<short-name> -b <type>/<short-name> main`.
 - The PR title is a conventional commit, for example
-  `fix(acp): a reject stops the turn`. The body links the PR's row here and
-  names the spec sections it touches.
+  `fix(providers): a server out of memory is not a context overflow`. The
+  body links the PR's row here and names the design-doc sections it
+  touches.
 - **Merging:** the agent running this file merges its own PR (squash) with
   `gh pr merge --squash --delete-branch` once every gate passes, CI is green
   and the review step (below) is done. Then `git pull --ff-only` on `main`
@@ -81,78 +124,91 @@ turn in the same words. It also picks up what the TUI review left for later.
 **Gates.** Every gate runs locally and its result goes in the PR body
 (copy the last lines of each). CI runs on the PR; a red CI check is real
 and is fixed before merging.
-- Run cargo with the pinned toolchain: `PATH="$HOME/.cargo/bin:$PATH"`
-  (Homebrew's newer cargo comes first on PATH and ignores
-  `rust-toolchain.toml`).
+- Run cargo with the pinned toolchain: `PATH="$HOME/.cargo/bin:$PATH"`.
 - Before gating a new worktree with a shared target dir, run
-  `cargo clean -p capability-io -p capability-workspace-context -p lulu`:
-  their tests read files through `CARGO_MANIFEST_DIR` and otherwise keep a
-  deleted worktree's path.
-- `just verify`: must pass before every push.
-- `just deny`, `just msrv`.
-- `just coverage` (floor 70%, never lowered). It is slow: run it once per
-  PR, after the review step.
+  `cargo clean -p capability-io -p capability-workspace-context -p lulu`.
+- `just verify` must pass before every push. Run `cargo lint` first.
+- `just deny`, `just msrv` (MSRV 1.95).
+- `just coverage` (floor in `.github/workflows/coverage.yml`, never
+  lowered). Run it once per PR, after the review step.
 - `just debt` must not go up (0 today).
-- **Visual check** for any PR that changes what the TUI draws: run the
-  golden screens, read the diff of every changed golden against the spec
-  section it draws, and bless them only when the change is the one the row
-  asks for (`cargo test -p lulu --all-features -- --ignored
-  bless_the_golden_screens`). The PR body lists the goldens that changed and
-  why. Most rows here change no golden.
-- `just dogfood` is not needed for any row here (no run-loop, prompt or
-  guard changes).
+- **Visual check** for any PR that changes what the TUI draws: read the
+  diff of every changed golden against the spec section it draws, and bless
+  only the change the row asks for (`cargo test -p lulu --all-features --
+  --ignored bless_the_golden_screens`). The PR body lists the changed
+  goldens and why.
+- **`just dogfood`** on the local oMLX models for every row marked
+  *Dogfood*: those rows change the run loop's budget, counts or requests.
+  The PR body says which model ran and what the turn did.
 
 **Code rules**
-- **Rust only.** No Python, bash or JS added to the repository.
-- **The layers hold** (`clients/cli/tests/architecture.rs`): `acp` cannot
-  depend on `cli`, so anything both clients use moves into `sdk/agent`
-  (never into a client). Capabilities never use `agent`.
-- **Every frontend shows a turn the same way.** A changed `AgentEvent`
-  handling lands in the TUI, ACP and one-shot in the same PR, with a test in
-  each (`events/agent_events.rs`, `clients/acp/src/protocol_tests.rs`, the
-  one-shot tests in `clients/cli/src/main.rs`). The ACP wire tests drive the
-  real handlers over an in-memory duplex; extend them, and
-  `clients/cli/tests/acp_stdio.rs` where a row changes what goes over stdio.
-- **The spec, the code and the goldens change together.** PR 1 adds
-  `docs/design/acp.md`: how each §9 component of the TUI spec maps to ACP.
-  Every later row updates the sections it changes there, and `tui.md` where
-  the TUI changes.
-- **`GUIDELINES.md` is at its size budget**
-  (`this_repository_injects_its_guidelines`). Any addition is paid for by
+- **Rust only.** No Python, bash or JS added to the repository. Fixtures
+  are recorded JSON/text files, never scripts.
+- **No network in tests.** Every engine is tested against a loopback fake
+  server replaying its recorded responses (the pattern of
+  `clients/cli/tests/acp_stdio.rs`'s fake OpenAI server). No row installs
+  an engine; the only live server is the oMLX already running, used for
+  dogfood. Live checks of the other engines come after this roadmap
+  ("Live checks" below).
+- **The layers hold** (`clients/cli/tests/architecture.rs`). `model` owns
+  the vocabulary (`Engine`, `ModelLimits`, `ModelError`); `providers` owns
+  every engine's endpoints, fields and error wording; `capabilities-core`
+  owns budget thresholds (`BudgetLadder`; no free-standing fraction
+  constant); `agent` owns counting a request and the gauge. Capabilities
+  never use `providers`.
+- **Engine knowledge lives only in `sdk/providers/src/engine/`**, keyed by
+  `model::Engine`. Nothing outside it names an engine's endpoint, field or
+  error phrase. An engine is detected from what the server answers, never
+  from a port number or a model name.
+- **Offline-first.** Detection and limit probes run as tracked background
+  work with a short timeout (the `preload_model_metadata` pattern); a probe
+  that fails leaves the limit unknown or configured, and never blocks a
+  turn or bundle construction. Native-endpoint probes go only to a
+  loopback or private-network `base_url`, or to an engine named
+  explicitly in config.
+- **Every frontend shows a turn the same way.** A new problem or a changed
+  `AgentEvent` lands in the TUI, ACP and one-shot in the same PR, with a
+  test in each (`events/agent_events.rs`,
+  `clients/acp/src/protocol_tests.rs`, the one-shot tests in
+  `clients/cli/src/main.rs`). Problem titles and hints live in
+  `agent::present`.
+- **The spec, the code and the goldens change together.**
+  `docs/design/engines.md` (PR 2) is the spec for engines, limits and
+  counts; every later row updates the sections it changes, plus `tui.md` /
+  `acp.md` where a client changes.
+- **`GUIDELINES.md` is at its size budget.** Any addition is paid for by
   tightening existing text; never raise the budget. When a rule changes,
   `GUIDELINES.md` changes in the same PR.
-- **No wording invented in a client.** A word an editor reads that the TUI
-  also shows comes from `sdk/agent`; an ACP-only word (an option label the
-  TUI has no row for) is named in `docs/design/acp.md`.
 
 **Decisions already made.** Don't reopen these.
 
 | Decision | Applied in |
 |---|---|
-| The TUI review's decisions (inline viewport, one sheet, the key grammar, canonical command names, `bypass` in the Shift+Tab cycle, nothing released) | earlier roadmaps |
-| ACP keeps holding answer text until its segment ends (a tool call, a thought, the end of the run). Grounding, a draft gate, is loaded by default, and ACP cannot take back a chunk it sent; thoughts keep streaming live. Streaming the answer token by token waits for message retraction in ACP, or for a turn with no draft gate (see "Not in this roadmap") | all |
-| Shared words go in a new module `sdk/agent/src/present.rs`, re-exported as `agent::present`; `clients/cli/src/format.rs` keeps its names as re-exports, so §8's "one formatter each (`format.rs`)" stays true for the TUI | PR 1 |
-| A deny stops the turn in the frontends, not the session layer: the TUI already sends `AgentOp::Cancel` after a deny, and ACP does the same. One-shot keeps denying without a stop (no one is there to type the reason; the model explains the refusal) | PR 2 |
-| ACP's permission options: `Allow once`, `Allow <rule> for this session` (when a rule covers the call), `Deny, and tell Lulu why`, the question card's words (§9.11) | PR 2 |
-| An ACP step's meta goes in its title on completion (`Read src/main.rs · 112 lines · 12ms`), joined with the ` · ` fact separator; ACP has no meta field | PR 3 |
-| The turn footer goes to the editor as the turn's last thought chunk, never into the message, so a copied answer carries no footer | PR 4 |
-| Problems keep going out as message chunks, now in the TUI's shape: glyph and title, the cause, then the hints. The hints name commands, never keys: `enter resume` becomes `send a message to resume`, `enter try again` becomes `/retry try again` | PR 4 |
-| The command table moves into `sdk/agent` as an enum (`agent::commands::Builtin`) with its data; each client maps a variant to its handler, the TUI to its shortcut. The enum is the single source of its variants (GUIDELINES) | PR 5 |
-| ACP's command names become canonical: `/mode`, `/effort`, `/resume`, with `/permissions`, `/thinking`, `/session` as aliases; §10's "ACP keeps its own …" sentence goes | PR 6 |
-| In ACP, `/keys` lists the commands (an editor has no lulu keys), `/settings` prints the session's settings as the `/status` table does, and `/session delete` asks through `session/request_permission` with `Delete` / `Keep` | PR 6 |
-| The side agent moves to `sdk/agent` and stays a second, tool-less agent on the stateless path: never an `AgentOp`, never in the session's op queue | PR 7 |
+| The earlier roadmaps' decisions (inline viewport, one sheet, the key grammar, canonical command names, `bypass` in the Shift+Tab cycle, nothing released, no in-process engines) | all |
+| A server memory/capacity error is its own `ModelError::ServerOutOfMemory { status, message }`. It is not retried automatically (RAM may free up or may not; the person decides). Its problem shows the server's message, with `/compact` (a smaller prompt needs less memory) and `/retry` as hints | PR 1 |
+| The two providers stay: a provider is the wire protocol (Anthropic Messages, OpenAI Chat Completions). An engine is a property of the server at `base_url`, so both provider sections get `engine`. A new provider only for a request format neither protocol can carry; Ollama's native `/api/chat` is not added | PR 6 |
+| `engine: auto` is the default and detects from the server's answers; naming an engine skips detection. Picking an engine in `/model` settings fills its usual `base_url` only when none is set (presets), and never changes a configured one | PR 6, PR 11 |
+| Precedence for every limit: configured value > engine-enforced value > official-cloud facts > the generic adapter's guess > unknown | PR 4, PR 6 |
+| The generic adapter (an engine lulu does not know) keeps today's key sniffing so its guards stay on, but a training-maximum field is reported with `LimitSource::TrainingMax`, which `/model` shows as unverified | PR 6 |
+| No tokenizer is bundled (no `tokenizers`, no `tiktoken-rs`). Counts come from reported usage plus an estimate, and from the engine's own count endpoint where it has one | PR 3, PR 10 |
+| The output reserve is the `max_tokens` the next request sends. With none configured, the default comes from `BudgetLadder` (a share of the window, clamped to the output cap, never below today's 8192 when the window allows); `OUTPUT_RESERVE_FRACTION` and the fixed Anthropic `8192` fallback go | PR 5 |
+| An engine whose runtime window is far below the model's training max (Ollama's `num_ctx`, LM Studio's loaded length) is reported as it is; `/model` names the engine's own knob as the way to raise it. Lulu does not change an engine's settings | PR 7, PR 8, PR 11 |
+| Build from specs first: every engine is researched from its published API docs and its source at its latest stable release; nothing is installed. A fixture built from docs or source says so, and is replaced by a live recording later without changing the adapter's tests | PR 2, PR 7, PR 8 |
+| Latest version only. Each engine is supported at its latest stable release when its row is built, and `engines.md` names that version. An adapter has no version checks and no branches for older releases; where an older server answers differently it gets the generic adapter's handling. When an engine changes its API, the adapter moves to the new release in a fix PR and the old behaviour goes | PR 2, PR 7, PR 8, PR 9 |
+| Three tiers. Tier 1, full adapter: oMLX, Ollama, LM Studio, llama.cpp server, mlx_lm.server. Tier 2, full adapter: vLLM, SGLang, Anthropic cloud, OpenAI cloud. Tier 3, researched, then a small adapter or the generic one: LiteLLM proxy, OpenRouter (likely adapters), TGI, KoboldCpp, LocalAI, Jan (likely generic). Every other engine is generic until someone uses it | PR 2, PR 7, PR 8 |
+| The practical limit (RAM) is not detected; the configured `context_window` is how a person caps it, and the out-of-memory problem's hint points there | PR 1, PR 11 |
 
-**When something is not covered here or in the spec:** do not stop. Pick
-the option closest to the spec's principles (§3: one column, detail on
-demand, one sheet, one key grammar, one glyph one meaning, state stays
-visible), the smaller change, and the one that keeps every frontend the
-same. Write the choice and the reason in the PR body and in an *As built*
-note on the row. If a gate can only go green by lowering a bar (coverage,
-a lint, `debt`, deleting or weakening a test, raising the guide budget),
-leave that one change out, finish the rest of the row, and record in the
-*As built* note what was left out and why. If the ACP schema cannot carry
-what a row asks, send the nearest thing it can and record it. Never leave a
-row half-merged: a PR is merged whole or closed with its reason on the row.
+**When something is not covered here or in the design doc:** do not stop.
+Pick the option closest to the principles above (the server's own answer
+over a guess, the person sees the source of every number, offline-first,
+the smaller change, every frontend the same). Write the choice and the
+reason in the PR body and in an *As built* note on the row. If a gate can
+only go green by lowering a bar (coverage, a lint, `debt`, deleting or
+weakening a test, raising the guide budget), leave that one change out,
+finish the rest of the row, and record what was left out and why. If an
+engine's behaviour cannot be settled from its docs or its source, record
+it in `engines.md` as an open question for the live checks, and give that
+behaviour the generic adapter's handling. Never leave a row half-merged.
 
 ## How the roadmap runs
 
@@ -160,17 +216,17 @@ One agent, one PR at a time, in a fresh worktree per PR.
 
 | Step | What |
 |---|---|
-| 1 | Read this file (all of it the first time), `GUIDELINES.md`, the spec sections the row names, and `docs/design/acp.md` once it exists. Create the worktree from an up-to-date `main`. Record `just debt`. |
+| 1 | Read this file (all of it the first time), `GUIDELINES.md`, and `docs/design/engines.md` once it exists. Create the worktree from an up-to-date `main`. Record `just debt`. |
 | 2 | Build the row with its tests. Check every *Accept* line against the code before moving on. |
-| 3 | Run `just verify`, `just deny`, `just msrv`, the visual check, `just debt`. Fix until green. |
-| 4 | Review: a subagent on `fable` gets the diff, the row, the spec sections and `GUIDELINES.md`, and reviews as a reviewer would (correctness, every frontend the same, wire tests that really check the behaviour, no bar lowered, no word invented in a client). Apply what it finds; rerun step 3. At most two rounds, then record what is still open in the PR body and go on. |
-| 5 | `just coverage`. Push, open the PR with the gate results (`gh pr create`), wait for CI, merge it (`gh pr merge --squash --delete-branch`), `git pull --ff-only` on `main`, remove the worktree, tick the row (in the next PR). |
+| 3 | Run `just verify`, `just deny`, `just msrv`, the visual check, `just debt`, and `just dogfood` on *Dogfood* rows. Fix until green. |
+| 4 | Review: a subagent on `fable` gets the diff, the row, `engines.md` and `GUIDELINES.md`, and reviews as a reviewer would (correctness, wire tests that really check the behaviour, engine knowledge only in `engine/`, every frontend the same, no bar lowered). Apply what it finds; rerun step 3. At most two rounds, then record what is still open in the PR body and go on. |
+| 5 | `just coverage`. Push, open the PR with the gate results, wait for CI, merge it, `git pull --ff-only` on `main`, remove the worktree, tick the row (in the next PR). |
 
-Models: the session runs on whatever model it was started with and never
-changes it. Step 4 runs in a subagent on `fable`. PR 5's implementation
-(step 2) also runs in a subagent on `fable`, in the row's worktree, with
-the session running the gates. If that model is not available, do the step
-in the session and say so in the PR body.
+Models: the session runs on whatever model it was started with. Step 4
+runs in a subagent on `fable`. PR 2's research runs as parallel subagents
+(one per tier) that read each engine's docs and source and return
+findings with citations and draft fixtures; the session writes the doc. If a model is not available, do the step in
+the session and say so in the PR body.
 
 Context rules: state between PRs lives only in `main`, this file and the
 PRs. Each row says everything it needs.
@@ -178,312 +234,285 @@ PRs. Each row says everything it needs.
 ## Phases and PRs
 
 Size: S under a day, M a few days, each including tests. Paths are as of
-#121 (5714eef); find the code by the names if they have moved.
+`1b0122a`; find the code by the names if they have moved.
 
-### Phase 1. Shared words
+### Phase 1. Stop the bleeding
 
-- [x] **PR 1. One home for the words both clients say.** (M) Spec §8, §9.6,
-  §9.10; new `docs/design/acp.md`. Touches `sdk/agent`, `clients/cli`.
-  No visible change.
-  - New `sdk/agent/src/present.rs` (`agent::present`) with the bodies of:
-    - `clients/cli/src/format.rs`: `duration`, `tokens`, `FACT_SEPARATOR`;
-    - the turn footer (`turn/render.rs` `render_stats_block`'s words:
-      `5.4s · 1.8k in · 312 out`), as `present::footer(elapsed_ms, in, out)`;
-    - `turn/step.rs` `size` (a step's `112 lines`, `4 matches`, `exit 101`)
-      and `output` (a failure's rows), keyed on `ToolIdentity`;
-    - the file change a write or edit result reports
-      (`turn/diff_render.rs` `capture`: path, before, after), as
-      `present::file_change`;
-    - the problem titles (`turn/render/problem.rs`: `The turn failed`,
-      `Lulu could not run the turn`, `The agent stopped unexpectedly`) and
-      their hint pairs (`/retry start over`, `/model try another model`,
-      `/model change provider`, `/exit quit`).
-  - The TUI calls them: `format.rs` re-exports `duration`, `tokens`,
-    `FACT_SEPARATOR`; `turn/step.rs`, `turn/diff_render.rs`,
-    `turn/render.rs` and `turn/render/problem.rs` call `agent::present`.
-    The TUI's `Verb` keeps folding and the diff's rendering.
-  - `docs/design/acp.md`: one short section per TUI component that ACP
-    shows (§9.4 your message, §9.5 reasoning, §9.6 step, §9.7 edit and
-    diff, §9.8 assistant text, §9.9 notice, §9.10 problem states, §9.11
-    question card, §9.17 aside, §10 commands), each saying what ACP sends
-    today. Later rows rewrite their sections. Link it from `tui.md`'s
-    preamble.
-  *Accept:*
-  - `grep -rn "fn duration\|fn tokens" clients/` finds no definition.
-  - A test in `sdk/agent` pins `present::footer`, `size`, `output` and the
-    problem titles; the TUI's tests and every golden pass unchanged.
-  - A source scan (as the glyph test does) fails if `clients/acp` or
-    `clients/cli` production code holds a string literal equal to a
-    `present` problem title.
-  *As built* (#123): `present::size` and `output` take a `present::Step`
-  (`Call(Option<ToolIdentity>)`, or `Shell` for the user's own `!cmd`,
-  whose "keeps its whole output" rule is §9.6's) rather than a bare
-  `ToolIdentity`. `Problem` (`Incomplete { again }`, `Failed`, `NotRun`,
-  `AgentGone`) carries `title()` and `hints()`; the incomplete titles are
-  the runtime's own constants. `format.rs` also re-exports `footer`. The
-  scan (`clients/cli/tests/shared_words.rs`) flags any literal that
-  *contains* a title, and the footer's `{} in` / `{} out`; the duration,
-  token and footer tests moved to `present/tests.rs` with their bodies.
+- [ ] **PR 1. A server out of memory is not a context overflow.** (S)
+  `fix(providers)`
+  - `model::ModelError::ServerOutOfMemory { status, message }`.
+  - `sdk/providers/src/http/error.rs`: check for memory/capacity first
+    (status `507`; phrases such as `memory guard`, `out of memory`,
+    `does not fit under`, `insufficient memory`), then overflow. Overflow
+    needs an overflow statement (`exceeds`, `too long`, `maximum context
+    length`, `context_length_exceeded`, …), never advice alone: the bare
+    `context length` match goes. Same for SSE error events.
+  - The run loop's reactive shed stays on `ContextOverflow` only.
+  - `agent::present`: the problem's title, the server's message as its
+    cause, hints `/compact` and `/retry`. TUI, ACP and one-shot show it;
+    a test in each.
+  - Any `Http` / `InvalidRequest` problem shows the server's message
+    (trimmed) as its cause, if it does not already.
+  *Accept:* classifier tests with the two oMLX bodies from the incident
+  (the prefill-guard `400` and the `507`), each classified
+  `ServerOutOfMemory`; a vLLM-, llama.cpp- and OpenAI-shaped overflow body
+  each still `ContextOverflow`; a run-loop test shows no shed-and-retry on
+  `ServerOutOfMemory`; the three frontend tests show the server's words.
 
-### Phase 2. A turn reads the same
+### Phase 2. Know the engines
 
-- [x] **PR 2. A reject stops the turn.** (S) Spec §9.11; `acp.md` §9.11.
-  Touches `clients/acp`.
-  - `clients/acp/src/turn.rs` `request_permission`: options `Allow once`,
-    `Allow <rule> for this session`, `Deny, and tell Lulu why` (ids
-    unchanged).
-  - `run_agent_turn`, on a deny: send `ApprovalResponse { Deny }`, then
-    `AgentOp::Cancel` (as `clients/cli/src/events/key_action.rs`
-    `approval_ops` does), and end the prompt `StopReason::Cancelled`. The
-    next prompt resumes the turn as the TUI's next message does.
-  *Accept:*
-  - `protocol_tests.rs`: a scripted approval answered with the reject
-    option sends `Deny` then `Cancel` and ends `Cancelled`; an allow still
-    lets the turn run on; the option labels are the three above.
-  - The TUI's and one-shot's tests are unchanged and pass.
-  *As built* (#124): the card's choice words live in `agent::present`
-  (`ALLOW_ONCE`, `ALLOW_FOR_SESSION`, `DENY_AND_SAY_WHY`) and the deny's
-  ops in `AgentOp::answer_approval`, which the TUI's `approval_ops` calls
-  too. ACP also marks the denied call `failed` at once (the real agent
-  asks before `ToolStart`, and the stop lands before the call's end, so
-  the editor's entry stayed pending), and now reads past a turn's error
-  to its `TurnIdle`: left unread, it ended the next prompt at once, which
-  broke "the next prompt resumes the turn". `acp_stdio.rs`'s reject test
-  now expects the stop.
+- [ ] **PR 2. The engines, researched from their specs.** (M)
+  `docs(design)`
+  - `docs/design/engines.md`, one section per engine in the three tiers
+    of the decisions table. Add any engine of comparable use the research
+    turns up (to Tier 3); drop one with no stable API and say why.
+  - For each, from its published API docs and its source at its latest
+    stable release, named in the section (oMLX's source is installed at
+    `/opt/homebrew/Cellar/omlx/<version>`; read its repository instead if a
+    newer release is out): protocols it serves; how to
+    recognise it (`owned_by`, `Server` header, a distinctive endpoint);
+    where its **enforced** window lives and whether it is per model, per
+    load or per slot; where a training maximum lives (so adapters avoid
+    it); the output cap and its default; whether it checks prompt +
+    `max_tokens` up front, stops generating, or silently cuts the prompt;
+    its token count endpoint, if any; the exact bodies of its overflow
+    and out-of-memory errors as the source builds them; known request
+    quirks (for example oMLX ignores `tool_choice: required`). What the
+    docs and source cannot settle goes in the section's **Open for the
+    live check** list.
+  - Fixtures for each engine's model list, limit endpoint, count endpoint
+    and error bodies under `sdk/providers/tests/fixtures/engines/<engine>/`,
+    built from the docs' examples and the source's response models. Each
+    file's sidecar names its provenance (`docs`, `source`, `live`), the
+    engine version and the doc URL or source path.
+  - Measure chars-per-token on lulu's own request shapes (system prompt,
+    tool schemas, a code-heavy tool result, prose) with the running oMLX's
+    `/v1/messages/count_tokens`, and record it: PR 3 sets the estimate
+    from it.
+  - A short design section: the `Engine` enum, `ModelLimits`,
+    `LimitSource`, the adapter trait, detection order, and the count
+    pipeline, as the rows below build them.
+  *Accept:* every engine in the tiers has a section or a reason it was
+  dropped; every claim cites a doc URL or a source path at a version;
+  every Tier 1 and Tier 2 engine has fixtures; every section has its open
+  questions listed (or "none").
 
-- [x] **PR 3. A step carries its meta, its diff and its failure.** (M) Spec
-  §9.6, §9.7; `acp.md` §9.6, §9.7. Touches `clients/acp`.
-  - `ToolEnd` → `ToolCallUpdate`: the title becomes the step's words plus
-    its meta (`present::size`, the elapsed time from the call's start,
-    joined by `FACT_SEPARATOR`); keep a per-call start instant beside the
-    `titles` map.
-  - An `edit` or `write` that reports a file change sends
-    `ToolCallContent::Diff { path, old_text, new_text }` from
-    `present::file_change` (a new file has no old text) instead of the
-    summary text.
-  - A failed step's content is `present::output`'s rows (a run's last 3
-    lines, else the error), not `translate::tool_result_summary`; that
-    function stays only where nothing else applies, or goes.
-  - `history.rs` (`session/load` replay) sends the same content for a
-    replayed call; the replay has no timings, so its title carries the size
-    only.
-  *Accept:*
-  - `protocol_tests.rs`: a `read` ends titled `Read a.rs · 3 lines · …`;
-    an `edit` sends a diff content with old and new text; a failing `bash`
-    sends its last 3 output lines; a replayed edit sends the same diff.
-  - `acp_stdio.rs` still passes.
-  *As built* (#125): the update is built in `clients/acp/src/step.rs`
-  (`settled`, live and on replay); `agent::present` gained `meta` and
-  `with_meta`, and the TUI's step row builds its meta through them too
-  (`turn/step.rs` `meta` replaced `size`). A `write` that replaced a file
-  is titled `Edit` on completion, as the TUI says (§9.7); the title
-  carries no `+N −M` (the editor draws the diff and its counts). A diff's
-  path is made absolute against the thread's folder, on replay the load
-  request's (the saved cwd is only reachable through a full listing).
+### Phase 3. Counting
 
-- [x] **PR 4. A turn ends the same.** (M) Spec §9.9, §9.10; `acp.md` §9.8,
-  §9.9, §9.10. Touches `clients/acp`, `clients/cli` (one-shot, where its
-  words come from `present`).
-  - On `Done`, after the message: the footer (`present::footer`, the
-    elapsed time from the prompt's start) as the turn's last thought chunk.
-  - `TurnIncomplete`: `▲ <title>`, the cause, then `send a message to
-    resume · /retry start over · /model try another model` (no resume hint
-    on the second strike), from `present`; replaces `⚠ {notice}`.
-  - `Error`: `✗ The turn failed` (or `Lulu could not run the turn`), the
-    cause, `/retry try again · /model change provider`; a cancel stays
-    `StopReason::Cancelled` with no text.
-  - The agent gone: `✗ The agent stopped unexpectedly`, then `Restart the
-    agent from your editor.` (the ACP-only cause, named in `acp.md`).
-  - `Compacted`: relayed as `→ Compacted 42 messages → 6`, an agent message
-    chunk, as the TUI's notice; `is_turn_event` and the router change
-    together.
-  - One-shot: its incomplete and error text uses the same titles; stdout
-    still carries only the answer.
-  *Accept:*
-  - `protocol_tests.rs`: the footer thought follows the answer; each
-    problem's text starts with its glyph and `present` title and ends with
-    its hints; a `Compacted` event reaches the editor as the notice.
-  - `main.rs` one-shot tests: the incomplete and error text start with the
-    `present` titles.
-  - The TUI's goldens are unchanged.
-  *As built* (#126): `agent::present` gained the shared glyphs
-  (`glyph::{FAILED, INCOMPLETE, RETRIED, NOTICE}`, which the TUI's `Glyph`
-  returns), `Problem::{glyph, redo, text}`, `sentence`, `compacted` and
-  `notice`. A `/compact` between turns also sends `Compacted`, which then
-  reached the next prompt: ACP relays a `Compacted` only after the turn's
-  `Done` (the session layer compacts between `Done` and `TurnIdle`), and
-  the headless `/compact` reply uses `present::compacted`. The agent-gone
-  row also answers an agent command sent once the agent is gone. ACP's
-  command errors read `✗ …` (§9.9) instead of `⚠`. One-shot's incomplete
-  error keeps `notice()`'s words after the title (its hints name commands
-  one-shot cannot run). `present::sentence` folds the cause's whitespace;
-  the TUI's renderer already did, so nothing it draws changed.
+- [ ] **PR 3. Counts from reported usage, and a gauge that follows the
+  turn.** (M) `feat(agent)` *Dogfood*
+  - A request counter in `agent` (beside `model::estimate`): after each
+    model response it keeps the request's estimate and the reported
+    `input_tokens`; the next request's count is the reported number plus
+    the estimate of what was appended since. A per-model ratio (reported
+    ÷ estimated, clamped) corrects the estimate of a request with no
+    reported base, such as a turn's first, and is kept in the session's
+    state.
+  - The proactive shed, the compaction trigger and the pre-flight check
+    read the counter; the ladder's thresholds stay in `BudgetLadder`.
+  - `CHARS_PER_TOKEN` takes the measured value from PR 2, so a first
+    request with no base overestimates on code-heavy input.
+  - `ContextUsage` goes out after every model response in a turn, from the
+    counted request, and at boundaries as today. The TUI meter moves with
+    it; ACP and one-shot keep ignoring it (tests pin that).
+  *Accept:* a run-loop test with a scripted model reporting usage shows
+  the count equal to reported + appended estimate, and the shed firing on
+  the counted number where the bare estimate would not; a gauge test shows
+  a `ContextUsage` per response; dogfood: a tool-heavy turn on oMLX shows
+  the meter rising during the turn.
 
-### Phase 3. Commands
+### Phase 4. Limits
 
-- [x] **PR 5. One command table.** (M) Spec §10; `acp.md` §10. Touches
-  `sdk/agent`, `clients/cli`. No visible change.
-  Implemented in a subagent on `fable` (see "How the roadmap runs").
-  - `sdk/agent/src/commands.rs`: `pub enum Builtin` with `ALL`, and per
-    variant its name, description, usage, aliases, keywords and
-    `CommandScope` (the data of `clients/cli/src/slash/catalog.rs`
-    `COMMANDS` today, with `/aside` and `/expand` scoped `Tui`).
-  - `slash/catalog.rs`: `COMMANDS` is built from `Builtin::ALL`; a match on
-    the variant gives each its `BuiltinHandler` and, for `/expand` and
-    `/keys`, its keymap shortcut. Every TUI test of the catalog passes
-    unchanged.
-  - `requires_idle` reads a `waits` flag on the variant (`/mcp`, `/retry`),
-    not names (a TUI review leftover).
-  *Accept:*
-  - `grep -n '"skills"\|"mode"' clients/cli/src/slash/catalog.rs` finds no
-    command name (the names live in `sdk/agent`).
-  - A test in `sdk/agent` pins every variant's name and aliases unique, and
-    `slash/tests.rs` passes unchanged.
-  *As built* (#127): implemented by a subagent on `fable`. `Builtin` also
-  carries `waits`, `matches` and `for_verb`; the TUI's `BuiltinCommand`
-  keeps its fields (derived from the variant at const time) beside a
-  `builtin`, so its tests stay unchanged. The session layer's headless
-  rows for `/compact`, `/context`, `/clear` and `/status` come from the
-  table too; its `/help` row stays for a host with no table of its own
-  (ACP answers `/keys`, alias `/help`, itself since PR 6).
+- [ ] **PR 4. `ModelLimits` replaces the single window.** (M)
+  `refactor(model)`
+  - `model::ModelLimits { window, input, output_cap, source }` (each an
+    `Option`) and `model::LimitSource` (`Configured`, `Engine`,
+    `CloudFacts`, `TrainingMax`, `Unknown`). `Model::limits()` replaces
+    `context_window_tokens()`; the `0` sentinel goes.
+  - The context-window cache in `sdk/providers/src/context_window.rs`
+    becomes a limits cache, keyed by endpoint and model as today.
+  - Configured `context_window` and `max_tokens` fill `Configured` and
+    keep winning. The official-cloud facts move unchanged.
+  - Every reader (`BudgetLadder::new`, the bundle's `ctx.context_window`,
+    `/context`, the gauge, `/status`) takes the limits; behaviour does not
+    change in this row.
+  *Accept:* no behaviour change: every existing budget, compaction and
+  gauge test passes unchanged; new tests pin the precedence order from the
+  decisions table.
 
-- [x] **PR 6. ACP speaks the command table.** (M) Spec §10; `acp.md` §10.
-  Touches `clients/acp`, `docs/design/tui.md` §10.
-  - `clients/acp/src/commands/catalog.rs`: `ACP_LOCAL_COMMANDS` goes; the
-    advertised list is `Builtin::ALL` without `CommandScope::Tui`, then the
-    agent's commands (as `merge_command_lists` does).
-  - Handlers (`commands/handlers.rs`), by variant: `/mode` (alias
-    `/permissions`), `/effort` (alias `/thinking`), `/resume` (aliases
-    `/session`, `/sessions`; `list`, `load <id>`, `delete <id>`), `/model`,
-    `/profile`, `/settings`, `/keys`, `/status`, `/context`, `/clear`,
-    `/compact`, `/retry`, and the integration commands with their current
-    output. `--save` on `/mode`, `/effort`, `/profile` saves the default as
-    the TUI does (the `Saved as default: …` words from `present`).
-  - `/resume delete <id>` asks first through `session/request_permission`
-    (`Delete` / `Keep`); a `Keep` or a cancel deletes nothing.
-  - `docs/design/tui.md` §10: the sentence "ACP keeps its own
-    `/permissions`, `/thinking` and `/session`" goes; the table says the old
-    names are aliases in every frontend.
-  *Accept:*
-  - `protocol_tests.rs`: the advertised commands equal the table minus
-    `Tui`, plus the agent's; `/mode auto --save` saves; `/permissions auto`
-    still works; `/resume delete <id>` sends a permission request and
-    deletes only on `Delete`.
-  - `slash/tests.rs`'s ACP scope test passes against the new list.
-  *As built* (#128): the setting notices, the profile's "it reads …" tail
-  and the delete question moved to `agent::present`, the save flag and
-  `Builtin::spec` to `agent::commands`; the TUI uses them too. ACP saved
-  the user config straight to `~/.lulu/config.yaml`, so its tests wrote
-  the developer's real config: the file is now part of `AcpState::new`'s
-  `GlobalConfig` argument (`lulu acp` passes `user_config_path()`, tests
-  their own folder). A save waits out a model switch in flight; `/effort
-  --save` saves under the provider the agent filed the level under.
-  `/resume <id>` alone loads, as the TUI's. The delete question's call is
-  settled after the answer. A cancelled confirmation is a keep; the wire
-  harness answers by option id, so the cancel itself is not exercised.
+- [ ] **PR 5. Hold back what we ask for.** (M) `feat(agent)` *Dogfood*
+  - `BudgetLadder` takes the limits and the output reserve: the reserve is
+    the `max_tokens` the next request sends (configured, else the ladder's
+    default, clamped to the output cap); the input budget is the window
+    (or the input limit, whichever is smaller) minus the reserve.
+    `OUTPUT_RESERVE_FRACTION` and the Anthropic `8192` fallback go;
+    `LOCAL_DEFAULT_MAX_TOKENS` becomes the ladder's floor.
+  - Each request's `max_tokens` is `min(reserve, output cap, window −
+    counted prompt)`. Below a floor the run compacts first (the existing
+    trigger), and if it still cannot fit, the turn ends with a "context
+    full" problem instead of a request the engine will reject.
+  *Accept:* ladder tests for an 8k, a 32k and a 262k window (the reserve
+  equals what is sent; the input budget is the rest); a run-loop test
+  where the counted prompt nears the window shows `max_tokens` shrinking,
+  then compaction, then the problem; a wire test against a fake strict
+  server (rejects prompt + `max_tokens` > window, vLLM-style) never sees
+  a rejected request; dogfood on oMLX at `effort max`.
 
-### Phase 4. Aside and leftovers
+### Phase 5. Engines
 
-- [x] **PR 7. `/aside` in both clients.** (M) Spec §9.17; `acp.md` §9.17.
-  Touches `sdk/agent`, `clients/cli`, `clients/acp`.
-  - Move the side agent (`clients/cli/src/aside.rs`: the tool-less agent on
-    the stateless path, its prompt, the sanitizer on the answer) into
-    `sdk/agent` (`agent::aside`). The TUI's card, keys and live-area rules
-    stay in the TUI.
-  - ACP: `/aside <question>` (scope `Every` now) answers as one message
-    chunk `→ Aside · <question>` followed by the answer, records nothing,
-    and ends the prompt `EndTurn`; a failure reads `✗ <reason>`. It never
-    enters the session's op queue.
-  *Accept:*
-  - `protocol_tests.rs`: `/aside why?` against a scripted model answers,
-    and the session's transcript is unchanged afterwards.
-  - The TUI's aside tests and the `aside` golden pass unchanged.
-  *As built* (#129): `sdk/agent` may not depend on a capability, so
-  `agent::aside::builder` takes no sanitizer and each client adds it. The
-  answering test is end to end in `acp_stdio.rs` (`lulu acp` against the
-  loopback fake model, which answers a request offering no tools): the
-  wire harness has no model, and a test-only model seam on `AcpState` was
-  avoided; `protocol_tests.rs` covers the no-model and empty-question
-  paths and that nothing reaches the op queue. A `session/cancel` drops an
-  aside in flight (`Cancelled`, no text). `present` holds the aside's
-  title, notice and empty-question words for both clients.
+- [ ] **PR 6. `Engine`, detection and the generic adapter.** (M)
+  `feat(providers)`
+  - `model::Engine` (canonical identity, `ALL`, `as_str`), with `Generic`
+    for an engine lulu does not know. Config: `engine` in each provider
+    section, `auto` by default (`sdk/config/src/schema/provider.rs`).
+  - `sdk/providers/src/engine/`: the adapter trait (recognise from a
+    response, limits for a model, optional exact count, error
+    classification ahead of the shared one, request quirks) and detection
+    (the model list lulu already fetches, then each adapter's cheap
+    check, cached per endpoint).
+  - The generic adapter is today's key sniffing, moved, with training-max
+    fields reported as `TrainingMax`. `openai.rs`'s native probes
+    (`api/tags`, `api/v0/models`, `props`, …) move into the adapters that
+    own them in PR 7 and PR 8; until then the generic adapter keeps them.
+  - `GUIDELINES.md` Boundaries: "Only `anthropic` and `openai` providers"
+    stays; the "local-engine shortcut tables" sentence becomes the
+    engine rule (knowledge only in `providers::engine`, keyed by
+    `model::Engine`, detected from the server's answers, never from a port
+    or model name).
+  *Accept:* detection tests replay the PR 2 fixtures for every engine and
+  name it correctly (engines without an adapter yet detect as `Generic`
+  until their row); a configured `engine` skips detection; a probe failure
+  leaves the limits as before; no request blocks on detection.
 
-- [x] **PR 8. The TUI review's leftovers.** (S) Spec §7, §10. Touches
-  `clients/cli`.
-  - A running step a text delta pushes out of the active area is printed
-    once, settled: the step stays live until its `ToolEnd`, or is printed
-    only when it settles (pick the one §7's live area allows; the
-    synthetic test in `events/agent_events.rs` then sees one row).
-  - A setting changed while a `/resume` load is pending lands on the
-    session being loaded, not a freshly reserved id.
-  - `/skills <arg>`: the argument names the sheet's row to focus (`reload`
-    focuses Reload), or the TUI says the argument is not used; pick the one
-    closest to §10 and record it.
-  *Accept:* a test for each.
-  *As built* (#130): the running step stays live (§7's live area holds
-  it): one that text, reasoning or a parallel call pushes out of the
-  active block waits in `conversation.running_steps`, its `ToolEnd` prints
-  it once, settled, and the turn's end prints one that never settled
-  (above the footer). A setting changed during a pending `/resume` names
-  the session being loaded only while no turn runs: mid-turn the agent
-  defers the load but applies a setting at once, so the setting stays
-  with the running session. `/skills <text>` fills the sheet's filter
-  rather than focusing a row (a global skill's row is locked and cannot
-  take focus; filtering is the sheet's own grammar); `Builtin::Skills`
-  keeps no usage hint, since in ACP `/skills` is the skills capability's
-  command and forwards its own arguments. Left: a message submitted while
-  an idle load is pending runs under the loading session while the TUI
-  still names the old one for a setting until the load's reply lands (a
-  window of milliseconds).
+- [ ] **PR 7. Adapters: Tier 1, the local servers.** (M) `feat(providers)`
+  oMLX (`/v1/models/status` → `max_context_window`, its count endpoint),
+  Ollama (`/api/ps` runtime window; its silent prompt cut noted, so lulu
+  keeps a margin), LM Studio (the loaded length, not
+  `max_context_length`), llama.cpp server (`/props` per-slot `n_ctx`,
+  `/tokenize`), mlx_lm.server (no enforced limit: `Unknown` unless
+  configured). Each with its error bodies and quirks from `engines.md`.
+  *Accept:* per engine, a loopback fake server replaying its fixtures:
+  detected, limits with `LimitSource::Engine` and the enforced value
+  (never the training max), its overflow and out-of-memory bodies
+  classified, count endpoint used where it has one.
 
-### Phase 5. Close
+- [ ] **PR 8. Adapters: Tier 2 and Tier 3.** (M) `feat(providers)`
+  vLLM (`max_model_len`, `/tokenize`) and SGLang; Anthropic cloud (model
+  list's `max_input_tokens`, `/v1/messages/count_tokens`) and OpenAI
+  cloud (the facts table, moved here). Tier 3 as PR 2 decided: LiteLLM
+  proxy and OpenRouter get small adapters if PR 2 kept them; the rest
+  stay generic, with a detection test each so they are named in `/model`
+  even without an adapter.
+  *Accept:* as PR 7, per engine; the official-cloud behaviour is unchanged
+  for every existing cloud test.
 
-- [x] **PR 9. Close the roadmap.** (S)
-  - Tick PR 8, write its *As built* note.
-  - `README.md`'s ACP section says what an editor now sees (steps with
-    meta and diffs, problems, the footer, the command list).
+- [ ] **PR 9. `lulu engine check`.** (S) `feat(cli)`
+  A command that points lulu at a server and reports what it found: the
+  detected engine, each limit with its source, whether the count endpoint
+  answers, and the server's answer to a deliberate overflow (a prompt one
+  token over the reported window, with `max_tokens: 1`). With `--record
+  <dir>` it saves every response in the fixture layout with `live`
+  provenance and the engine's version. It reads the same config as `lulu`
+  (`--base-url`, `--provider`, `--model` override it), runs one engine at
+  a time, and never changes the server. This is what the live checks run
+  on the other machines.
+  *Accept:* an end-to-end test runs it against a loopback fake server
+  replaying one Tier 1 engine's fixtures and checks the report and the
+  recorded files; `--record` into a fixture directory reproduces files
+  the adapter's tests accept.
+
+### Phase 6. Exact counts and the settings panel
+
+- [ ] **PR 10. Exact counts near a threshold.** (S) `feat(agent)` *Dogfood*
+  When the counted request lands within a margin of a `BudgetLadder`
+  threshold (shed, compaction, pre-flight), the run asks the engine's
+  count endpoint through the model (`Model::count_tokens`, `None` where
+  the adapter has none) and decides on the exact number; the result
+  rebases the counter. Bounded by a short timeout; a failure falls back to
+  the count.
+  *Accept:* a run-loop test where the estimate says "compact" and the exact
+  count says "fits" does not compact, and the reverse compacts; no count
+  call is made far from a threshold; dogfood on oMLX.
+
+- [ ] **PR 11. `/model` shows the engine and its limits.** (M)
+  `feat(tui)`
+  - `/model` settings: the detected engine with an override picker
+    (`auto` plus each `Engine`; presets fill an empty `base_url`), the
+    window, input limit and output cap each with its source, the current
+    input budget, and, for an engine whose runtime window is below the
+    model's training maximum, the engine's own knob to raise it.
+  - ACP's `/settings` and one-shot `/status` print the same facts in the
+    same words (`agent::present`).
+  - `tui.md`, `acp.md` and the goldens change with it.
+  *Accept:* goldens for a detected engine, a configured override and an
+  unknown limit; the ACP wire test and the one-shot test show the same
+  rows; changing the picker writes `engine` to the global config only.
+
+### Phase 7. Close
+
+- [ ] **PR 12. Close the roadmap.** (S) `docs`
+  - Tick PR 11, write its *As built* note.
+  - `README.md`: a short "Local engines" section (which engines are known,
+    what `auto` does, how to cap the window by hand, `lulu engine check`).
   - Mark this file "finished <date>" at the top and leave it in place for
-    the next roadmap to replace.
-  - The PR body lists what every row left out, if anything.
-  *Accept:* every box above is ticked; `just verify` green on `main`.
-  *As built* (#131): as planned, plus the "Left for later" list below,
-  and two `GUIDELINES.md` sentences: CI runs on every PR (it said CI
-  never runs while the repository is private), and a change to what ACP
-  sends updates `docs/design/acp.md`.
+    the next roadmap to replace; list what every row left out under
+    "Left for later", and collect every engine's open questions from
+    `engines.md` into the live-check list below.
+  *Accept:* every box above is ticked; `just verify` green on `main`; a
+  dogfood session on oMLX runs a long tool-heavy turn to compaction with
+  no overflow error and the gauge moving throughout.
 
-### Left for later
+## Live checks (after this roadmap, by hand)
 
-What the rows left out or found along the way, for the next roadmap:
+Not rows: Camilo runs them on his machines when he chooses, with
+`lulu engine check --record` against each engine's latest release (one at
+a time, a tiny model, a small window), and a short lulu session on each. A difference
+from the docs-built fixture is a fix PR: the live recording replaces the
+fixture, and the adapter changes until its tests pass on it.
+
+| Machine | Engines |
+|---|---|
+| macOS (this one) | oMLX, Ollama, LM Studio, llama.cpp server, mlx_lm.server, LiteLLM proxy (in front of oMLX) |
+| Linux | vLLM, SGLang (both need an NVIDIA GPU or their CPU builds), llama.cpp server, Ollama, TGI if it stayed in Tier 3 |
+| Windows | LM Studio, Ollama, KoboldCpp, Jan |
+
+The open questions listed in each engine's section of `engines.md` are
+the checklist; an engine is done when its section has none left and its
+fixtures are `live`.
+
+## Carried over from the ACP parity roadmap
+
+Not in any row here; the next roadmap takes them:
 
 - A message submitted while an idle `/resume` load is pending runs under
   the session being loaded, while the TUI names the old one for a setting
-  until the load's reply lands (milliseconds; queued messages wait). PR 8.
-- `/skills` has no usage hint: in ACP it is the skills capability's
-  command with its own arguments, in the TUI its argument fills the
-  sheet's filter. PR 8.
-- ACP's `/aside` waits for a running turn (an editor sends one prompt at a
-  time); its answering test is end to end in `acp_stdio.rs`, since the
-  wire harness has no model. PR 7.
-- A cancelled `/resume delete` confirmation is a keep, but the wire
-  harness answers only by option id, so the cancel itself is not
-  exercised; the unknown-value errors of `/mode`, `/effort`, `/profile`
-  still say it in each client's own words. PR 6.
+  until the load's reply lands.
+- `/skills` has no usage hint (in ACP it is the skills capability's
+  command, in the TUI its argument fills the sheet's filter).
+- ACP's `/aside` waits for a running turn; its answering test is end to
+  end in `acp_stdio.rs`.
+- A cancelled `/resume delete` confirmation is not exercised over the
+  wire; the unknown-value errors of `/mode`, `/effort`, `/profile` still
+  say it in each client's own words.
 - On `session/load` a diff's path is made absolute against the load
-  request's folder, not the one the session was saved from. PR 3.
+  request's folder, not the one the session was saved from.
 - One-shot's incomplete error keeps `TurnIncomplete::notice`'s words after
-  the shared title. PR 4.
+  the shared title.
 - `clients/cli/tests/shared_words.rs` repeats two scan helpers of
-  `glyph/tests.rs` (an integration test cannot reach them). PR 1.
-- Each client adds the sanitizer to `agent::aside::builder` itself (the
-  SDK depends on no capability). PR 7.
+  `glyph/tests.rs`.
+- Each client adds the sanitizer to `agent::aside::builder` itself.
 
 ## Not in this roadmap
 
-- **Streaming the answer token by token in ACP.** Kept out by the
-  decisions table. It needs either message retraction in the ACP schema,
-  or a signal from the agent that no draft gate is loaded for the session
-  (no capability with a `before_finish` veto), after which ACP could send
-  text as it streams.
-- A fullscreen TUI mode, side panels or mouse support.
-- Changing the model per session (the model is part of the bundle).
+- **Detecting the practical (RAM) limit.** Engines do not publish it; the
+  configured `context_window` is the cap, and the out-of-memory problem
+  says so.
+- **Changing an engine's settings** (Ollama's `num_ctx`, oMLX's memory
+  guard). Lulu reports them; the person changes them.
+- **A provider per engine**, or Ollama's native `/api/chat`.
+- **Bundled tokenizers.**
+- **Several endpoints per provider** (two local servers at once). If it is
+  ever needed, the fix is named endpoints, each with its protocol, URL and
+  engine.
+- **ACP usage updates.** ACP keeps ignoring `ContextUsage`.
 - Any release: no tags, no crates.io, no public packages.
