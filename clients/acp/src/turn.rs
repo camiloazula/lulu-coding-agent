@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
@@ -111,10 +111,17 @@ impl AcpState {
         // the same words as the `tool_call` the editor already has, and its
         // end adds its meta to them.
         let mut started: HashMap<String, Started> = HashMap::new();
+        // Events that arrived while a permission request was open, handled
+        // after its answer in the order they came.
+        let mut held: VecDeque<AgentEvent> = VecDeque::new();
         let cwd = self.active_cwd();
         loop {
-            let Some(event) = rx.recv().await else {
-                return self.agent_gone_turn(cx, sid);
+            let event = match held.pop_front() {
+                Some(event) => event,
+                None => match rx.recv().await {
+                    Some(event) => event,
+                    None => return self.agent_gone_turn(cx, sid),
+                },
             };
             match event {
                 AgentEvent::TextDelta { data } => pending.push_str(&data),
@@ -183,6 +190,12 @@ impl AcpState {
                     args,
                     call_id,
                 } => {
+                    // A call that asked for permission was announced with its
+                    // request; its start, before or after the answer, adds
+                    // nothing (see `ApprovalRequest`).
+                    if started.contains_key(&call_id) {
+                        continue;
+                    }
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     // The title is the step as a person reads it (`Read
                     // src/main.rs`), as the TUI shows it; never the tool id.
@@ -236,10 +249,32 @@ impl AcpState {
                     // The text leading up to the call belongs before the
                     // permission prompt, not after the user answers it.
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    let title = started.get(&call_id).map_or_else(
-                        || agent::capabilities_core::tool_label(&tool_name, &args).text(),
-                        |call| call.label.text(),
-                    );
+                    // The call's start reaches us through the run's relay,
+                    // its permission request straight from the gate, so
+                    // either can come first. The call is announced here when
+                    // it was not yet, so the editor has it before the request
+                    // and the answer settles it.
+                    if !started.contains_key(&call_id) {
+                        let label = agent::capabilities_core::tool_label(&tool_name, &args);
+                        let call = ToolCall::new(call_id.clone(), label.text())
+                            .kind(translate::tool_kind(&tool_name))
+                            .status(ToolCallStatus::Pending)
+                            .raw_input(args.clone());
+                        started.insert(
+                            call_id.clone(),
+                            Started {
+                                name: tool_name.clone(),
+                                label,
+                                at: Instant::now(),
+                            },
+                        );
+                        self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
+                            .await?;
+                    }
+                    let title = started
+                        .get(&call_id)
+                        .map(|call| call.label.text())
+                        .unwrap_or_default();
                     let ask = PermissionAsk {
                         tool_name,
                         title,
@@ -250,6 +285,7 @@ impl AcpState {
                     match wait_for_permission_or_terminal(
                         self.request_permission(cx, sid, ask),
                         &mut rx,
+                        &mut held,
                     )
                     .await
                     {
@@ -260,23 +296,26 @@ impl AcpState {
                             for op in AgentOp::answer_approval(approval_id, answer) {
                                 self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
                             }
-                            if answer == ApprovalAnswer::Deny {
+                            // The answer settles the pending call: it runs,
+                            // or it failed. The stop after a deny can land
+                            // before the call's end, so the editor's call
+                            // must not wait for it.
+                            let status = if answer == ApprovalAnswer::Deny {
                                 stop_reason = StopReason::Cancelled;
-                                // The stop can land before the call's end:
-                                // settle it here, so the editor's call does
-                                // not stay pending.
-                                let failed =
-                                    ToolCallUpdateFields::new().status(ToolCallStatus::Failed);
-                                self.chunk_or_cancel_turn(
-                                    cx,
-                                    sid,
-                                    SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
-                                        call_id, failed,
-                                    )),
-                                    &mut rx,
-                                )
-                                .await?;
-                            }
+                                ToolCallStatus::Failed
+                            } else {
+                                ToolCallStatus::InProgress
+                            };
+                            self.chunk_or_cancel_turn(
+                                cx,
+                                sid,
+                                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                                    call_id,
+                                    ToolCallUpdateFields::new().status(status),
+                                )),
+                                &mut rx,
+                            )
+                            .await?;
                         }
                         PermissionResolution::Client(Err(error)) => {
                             // A failed/disconnected permission UI must not leave
@@ -674,6 +713,7 @@ pub(super) enum PermissionResolution {
 pub(super) async fn wait_for_permission_or_terminal(
     permission: impl std::future::Future<Output = Result<ApprovalAnswer>>,
     rx: &mut mpsc::Receiver<AgentEvent>,
+    held: &mut VecDeque<AgentEvent>,
 ) -> PermissionResolution {
     tokio::pin!(permission);
     loop {
@@ -683,13 +723,9 @@ pub(super) async fn wait_for_permission_or_terminal(
                 Some(event) if is_terminal_event(&event) => {
                     return PermissionResolution::Terminal(event);
                 }
-                Some(event) => {
-                    // The agent is blocked on this approval, so no further
-                    // turn event is expected before a decision. Keep waiting
-                    // rather than abandoning the permission future if a future
-                    // agent implementation emits an informational event here.
-                    tracing::debug!(?event, "ignoring non-terminal agent event during approval");
-                }
+                // The call's own start can still arrive (it travels apart
+                // from the request): kept for after the answer, never lost.
+                Some(event) => held.push_back(event),
                 None => return PermissionResolution::ChannelClosed,
             }
         }

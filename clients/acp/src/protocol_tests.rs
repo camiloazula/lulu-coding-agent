@@ -468,6 +468,20 @@ fn scripted_agent(
                                 call_id: "call_1".to_string(),
                             })
                             .await;
+                        // The call's start comes through the run's relay,
+                        // the request straight from the gate: as with the
+                        // real agent, the start follows the request.
+                        let _ = event_tx
+                            .send(AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label(
+                                    "bash",
+                                    &json!({ "command": "echo hi" }),
+                                ),
+                                name: "bash".to_string(),
+                                args: json!({ "command": "echo hi" }),
+                                call_id: "call_1".to_string(),
+                            })
+                            .await;
                         let answer = loop {
                             match op_rx.recv().await {
                                 Some(AgentOp::ApprovalResponse { answer, .. }) => break answer,
@@ -498,17 +512,19 @@ fn scripted_agent(
                         }
                         answer != ApprovalAnswer::Deny
                     };
-                    let _ = event_tx
-                        .send(AgentEvent::ToolStart {
-                            label: agent::capabilities_core::tool_label(
-                                "bash",
-                                &json!({ "command": "echo hi" }),
-                            ),
-                            name: "bash".to_string(),
-                            args: json!({ "command": "echo hi" }),
-                            call_id: "call_1".to_string(),
-                        })
-                        .await;
+                    if bypass {
+                        let _ = event_tx
+                            .send(AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label(
+                                    "bash",
+                                    &json!({ "command": "echo hi" }),
+                                ),
+                                name: "bash".to_string(),
+                                args: json!({ "command": "echo hi" }),
+                                call_id: "call_1".to_string(),
+                            })
+                            .await;
+                    }
                     let result = if allow {
                         r#"{"summary":"exit=0: hi"}"#
                     } else {
@@ -699,6 +715,26 @@ async fn initialize_and_open(cx: &ConnectionTo<Agent>, cwd: &Path) -> Result<Ses
     Ok(session.session_id)
 }
 
+/// The statuses `call_id`'s entry went through, from its `tool_call` and
+/// every `tool_call_update` that set one, in order.
+fn call_statuses(updates: &[SessionUpdate], call_id: &str) -> Vec<serde_json::Value> {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::ToolCall(call) if call.tool_call_id.0.as_ref() == call_id => {
+                Some(serde_json::to_value(call.status).unwrap())
+            }
+            SessionUpdate::ToolCallUpdate(update) if update.tool_call_id.0.as_ref() == call_id => {
+                update
+                    .fields
+                    .status
+                    .map(|status| serde_json::to_value(status).unwrap())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 fn update_kinds(updates: &[SessionUpdate]) -> Vec<&'static str> {
     updates
         .iter()
@@ -797,6 +833,13 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             })
             .collect();
         assert_eq!(titles, ["Run echo hi"], "{decision}");
+        // Announced with its request, run on the answer, then done: one
+        // entry, in order, though its start came after the request.
+        assert_eq!(
+            call_statuses(&client.updates, "call_1"),
+            [json!("pending"), json!("in_progress"), json!(status)],
+            "{decision}"
+        );
         assert_eq!(
             client.permission_requests[0]
                 .tool_call
@@ -952,19 +995,13 @@ async fn a_reject_denies_the_call_and_stops_the_turn() {
         ["Let me run it.", "Answered on the retry."],
         "the stopped turn sends no answer, and the next prompt gets its own"
     );
-    // The denied call is settled, so the editor's entry does not stay
-    // pending.
-    let statuses: Vec<serde_json::Value> = client
-        .updates
-        .iter()
-        .filter_map(|update| match update {
-            SessionUpdate::ToolCallUpdate(update) if update.tool_call_id.0.as_ref() == "call_1" => {
-                Some(serde_json::to_value(update.fields.status).unwrap())
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(statuses, [json!("failed")]);
+    // The denied call is announced with its request and settled by the
+    // answer, so the editor's entry does not stay pending; its start,
+    // which came after the request, does not run it again.
+    assert_eq!(
+        call_statuses(&client.updates, "call_1"),
+        [json!("pending"), json!("failed")]
+    );
 }
 
 /// A call no session rule covers (a compound command) is offered once or
