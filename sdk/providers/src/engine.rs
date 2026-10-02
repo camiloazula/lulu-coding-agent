@@ -14,8 +14,11 @@ use std::time::Duration;
 use model::{Engine, EngineChoice, Provider};
 use secrecy::{ExposeSecret, SecretString};
 
+pub(crate) mod adapter;
 pub(crate) mod detect;
 pub(crate) mod generic;
+#[cfg(test)]
+mod tier1_tests;
 
 type EndpointKey = (Provider, String);
 
@@ -46,6 +49,39 @@ pub(crate) fn remember_engine(provider: Provider, endpoint: &str, engine: Engine
     if let Ok(mut guard) = engines().write() {
         guard.insert(key(provider, endpoint), engine);
     }
+}
+
+/// Read `model`'s limits from its engine's own endpoint, when the endpoint's
+/// engine is known and has an adapter, and remember them for the endpoint.
+/// Returns what was learned; `None` leaves the generic reading in place.
+pub async fn read_engine_limits(
+    provider: Provider,
+    base_url: &str,
+    api_key: &SecretString,
+    model: &str,
+) -> Option<model::ModelLimits> {
+    let engine = detected_engine(provider, base_url)?;
+    let server = adapter::Server::new(base_url, api_key);
+    let limits = adapter::limits(engine, &server, model, may_probe(base_url)).await?;
+    crate::context_window::remember_limits(provider, base_url, model, limits);
+    Some(limits)
+}
+
+/// Count a whole request with the engine's own tokenizer and chat template,
+/// where the endpoint's engine has a count endpoint for `provider`'s
+/// protocol (`body` is that protocol's request). `None` when it has none or
+/// the count fails: the caller keeps its own count.
+pub async fn count_request_tokens(
+    provider: Provider,
+    base_url: &str,
+    api_key: &SecretString,
+    body: &serde_json::Value,
+) -> Option<usize> {
+    let engine = detected_engine(provider, base_url)?;
+    let path = adapter::count_path(engine, provider)?;
+    adapter::Server::new(base_url, api_key)
+        .count(path, body)
+        .await
 }
 
 /// Whether lulu may send detection probes to `base_url`: a loopback server,

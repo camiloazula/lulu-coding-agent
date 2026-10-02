@@ -77,7 +77,9 @@ pub(crate) const OVERFLOW_CODES: [&str; 2] = ["context_length_exceeded", "string
 /// Wordings that state a request is over a limit, from the engines that use
 /// them (`docs/design/engines/<engine>.md`, "Error bodies"). The shared
 /// overflow rule (`http::error`) reads them field by field.
-pub(crate) const OVERFLOW_STATEMENTS: [&str; 12] = [
+pub(crate) const OVERFLOW_STATEMENTS: [&str; 13] = [
+    // LM Studio.
+    "does not fit in context",
     // vLLM's prompt-only check, TGI's input validation (both of its checks).
     "maximum model length",
     "`max_new_tokens` must be <=",
@@ -114,8 +116,12 @@ pub(crate) const OVERFLOW_EXCESS: [&str; 6] = [
 
 /// Wordings of a server out of memory or capacity (oMLX's prefill guard and
 /// "does not fit under", CUDA, Metal).
-pub(crate) const OUT_OF_MEMORY: [&str; 5] = [
+pub(crate) const OUT_OF_MEMORY: [&str; 7] = [
     "out of memory",
+    // Metal and llama.cpp (through Ollama and LocalAI).
+    "failed to allocate",
+    // llama.cpp's shared KV pool, full with concurrent slots.
+    "context size has been exceeded",
     "memory guard",
     "insufficient memory",
     "not enough memory",

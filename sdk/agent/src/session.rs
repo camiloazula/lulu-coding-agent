@@ -220,7 +220,7 @@ impl Agent {
                     let _ = op_tx
                         .send(AgentOp::ModelMetadataReady {
                             generation,
-                            session_id,
+                            session_id: session_id.clone(),
                         })
                         .await;
                 }
@@ -228,6 +228,21 @@ impl Agent {
             // The window first (it sizes the next turn); then the engine,
             // in the same tracked task, so a model switch cancels both.
             let _ = crate::detect_model_engine(Some(&model), &cfg).await;
+            // The engine's own reading of the window, where it has one: the
+            // gauge and the budget refresh when it names one.
+            if crate::read_model_engine_limits(Some(&model), &cfg)
+                .await
+                .is_some()
+            {
+                if let Some(op_tx) = op_tx.upgrade() {
+                    let _ = op_tx
+                        .send(AgentOp::ModelMetadataReady {
+                            generation,
+                            session_id,
+                        })
+                        .await;
+                }
+            }
         }));
     }
 

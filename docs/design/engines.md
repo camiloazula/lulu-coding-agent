@@ -164,6 +164,34 @@ An adapter, in `sdk/providers/src/engine/<engine>.rs`:
 - **adjusts requests** for the engine's quirks (OpenRouter's compression
   opt-out, mlx_lm's `stream_options.include_usage`).
 
+As built (PR 7, `providers::engine::adapter`): an adapter is two functions per
+engine rather than a trait object, `limits` (the enforced window from the
+engine's own endpoint) and `count_path` (the endpoint that counts a whole
+request in a protocol). They run after detection, in the same background
+task, and what they read is remembered for the endpoint and model; the
+gauge refreshes when it names a window. Tier 1:
+
+- **oMLX**: `/v1/models` → `max_model_len`; counts on the Anthropic path
+  (`/v1/messages/count_tokens`).
+- **Ollama**: `/api/ps` → a loaded model's `context_length`; unknown until
+  loaded. No count endpoint.
+- **LM Studio**: `/api/v1/models` → a loaded instance's `context_length`;
+  only `max_context_length`, labelled `TrainingMax`, while nothing is loaded.
+- **llama.cpp**: `/props?model=` (router mode), else `/props` → a slot's
+  `n_ctx`; counts on both paths (`/v1/messages/count_tokens`,
+  `/v1/chat/completions/input_tokens`).
+- **mlx_lm.server**: nothing to read; the window is what config says.
+
+Their errors read through the shared wording: Ollama's Metal "failed to
+allocate" and llama.cpp's full KV pool ("Context size has been exceeded.")
+are out of memory, LM Studio's "does not fit in context length" an overflow.
+mlx_lm's "generation thread died" stays a plain HTTP failure. oMLX is read
+from `/v1/models`, not `/v1/models/status`, which wants the admin key.
+Beyond the model list, adapters read only from hosts detection may probe.
+Two things wait for PR 10: `count_request_tokens` has no caller until
+`Model::count_tokens` wires it, and Ollama's margin is not a fixed fraction
+but PR 3's comparison of what was sent with `usage.prompt_tokens`.
+
 ### Detection (PR 6)
 
 `auto` detects once per endpoint, in the background with a short timeout,

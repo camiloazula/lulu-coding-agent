@@ -1,0 +1,286 @@
+//! Tier 1 adapters against loopback servers replaying each engine's
+//! recorded answers (`ROADMAP.md`, PR 7): the engine is detected, its limits
+//! are read as the engine's own (never the training maximum), its count
+//! endpoint is used where it has one, and its overflow and out-of-memory
+//! bodies are classified.
+
+use model::{Engine, EngineChoice, Limit, LimitSource, ModelError, Provider};
+use secrecy::SecretString;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use crate::engine::{count_request_tokens, ensure_detected, read_engine_limits};
+
+fn fixture(path: &str) -> String {
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines")
+            .join(path),
+    )
+    .unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// A loopback server answering each path in `routes` with its fixture (404
+/// otherwise), every answer carrying `server` as its `Server` header.
+async fn serve(routes: Vec<(&'static str, String)>, server: &'static str) -> String {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind the engine server");
+    let addr = listener.local_addr().expect("listener addr");
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = vec![0_u8; 64 * 1024];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            // The full path first (a route may name its query), then the
+            // bare path.
+            let full = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let bare = full.split('?').next().unwrap_or("/").to_string();
+            let (status, body) = routes
+                .iter()
+                .find(|(route, _)| *route == full)
+                .or_else(|| routes.iter().find(|(route, _)| *route == bare))
+                .map_or((404, String::new()), |(_, body)| (200, body.clone()));
+            let response = format!(
+                "HTTP/1.1 {status} X\r\nserver: {server}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    format!("http://{addr}/v1")
+}
+
+fn engine_window(tokens: usize) -> Limit {
+    Limit::new(tokens, LimitSource::Engine)
+}
+
+fn http_error(status: u16, path: &str) -> ModelError {
+    crate::http::classify_http_error(status, &reqwest::header::HeaderMap::new(), &fixture(path))
+}
+
+#[tokio::test]
+async fn omlx() {
+    let key = SecretString::from("k");
+    let base = serve(
+        vec![
+            ("/v1/models", fixture("omlx/models.json")),
+            ("/v1/messages/count_tokens", fixture("omlx/count.json")),
+        ],
+        "uvicorn",
+    )
+    .await;
+    let model = "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit";
+    assert_eq!(
+        ensure_detected(Provider::Anthropic, &base, &key, EngineChoice::Auto, false).await,
+        Engine::Omlx
+    );
+    let limits = read_engine_limits(Provider::Anthropic, &base, &key, model)
+        .await
+        .expect("oMLX reports its window");
+    assert_eq!(limits.window, Some(engine_window(262_144)));
+    let request = serde_json::from_str(&fixture("omlx/count.request.json")).unwrap();
+    assert_eq!(
+        count_request_tokens(Provider::Anthropic, &base, &key, &request).await,
+        Some(288)
+    );
+    assert!(matches!(
+        http_error(400, "omlx/error-overflow.json"),
+        ModelError::ContextOverflow {
+            window: Some(262_144)
+        }
+    ));
+    assert!(matches!(
+        http_error(400, "omlx/error-oom.json"),
+        ModelError::ServerOutOfMemory { .. }
+    ));
+    assert!(matches!(
+        http_error(507, "omlx/error-oom-load.json"),
+        ModelError::ServerOutOfMemory { .. }
+    ));
+}
+
+#[tokio::test]
+async fn ollama() {
+    let key = SecretString::from("k");
+    let base = serve(
+        vec![
+            ("/v1/models", fixture("ollama/models.json")),
+            ("/api/ps", fixture("ollama/api-ps.json")),
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(
+        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        Engine::Ollama
+    );
+    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "qwen3-coder:30b")
+        .await
+        .expect("a loaded model reports its num_ctx");
+    assert_eq!(limits.window, Some(engine_window(32_768)));
+    assert_eq!(
+        count_request_tokens(Provider::OpenAi, &base, &key, &serde_json::json!({})).await,
+        None,
+        "Ollama counts nothing"
+    );
+    // The llama-server error arrives as a string inside Ollama's own.
+    assert!(matches!(
+        http_error(400, "ollama/error-overflow.json"),
+        ModelError::ContextOverflow {
+            window: Some(8_192)
+        }
+    ));
+    assert!(matches!(
+        http_error(500, "ollama/error-oom.json"),
+        ModelError::ServerOutOfMemory { .. }
+    ));
+}
+
+#[tokio::test]
+async fn lm_studio() {
+    let key = SecretString::from("k");
+    let base = serve(
+        vec![
+            ("/v1/models", fixture("lmstudio/models.json")),
+            ("/api/v1/models", fixture("lmstudio/api-v1-models.json")),
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(
+        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        Engine::LmStudio
+    );
+    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "google/gemma-4-26b-a4b")
+        .await
+        .expect("a loaded model reports its length");
+    assert_eq!(
+        limits.window,
+        Some(engine_window(4_096)),
+        "not the 262k training maximum"
+    );
+    // LM Studio's overflow is an error event inside a 200 stream.
+    let event = fixture("lmstudio/error-overflow.txt");
+    let data = event
+        .lines()
+        .find_map(|line| line.strip_prefix("data: "))
+        .expect("an SSE data line");
+    let event: serde_json::Value = serde_json::from_str(data).expect("the event is JSON");
+    assert!(matches!(
+        crate::http::classify_sse_error_event(&event),
+        ModelError::ContextOverflow {
+            window: Some(30_000)
+        }
+    ));
+}
+
+#[tokio::test]
+async fn llama_cpp() {
+    let key = SecretString::from("k");
+    let base = serve(
+        vec![
+            ("/v1/models", fixture("llamacpp/models.json")),
+            // Router mode: only `?model=` names the slot; a bare `/props`
+            // reads 0.
+            (
+                "/props?model=Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+                fixture("llamacpp/props.json"),
+            ),
+            (
+                "/props",
+                r#"{"default_generation_settings":{"n_ctx":0},"total_slots":4}"#.to_string(),
+            ),
+            (
+                "/v1/chat/completions/input_tokens",
+                fixture("llamacpp/count.json"),
+            ),
+            (
+                "/v1/messages/count_tokens",
+                fixture("llamacpp/count-anthropic.json"),
+            ),
+        ],
+        "llama.cpp",
+    )
+    .await;
+    assert_eq!(
+        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        Engine::LlamaCpp
+    );
+    let limits = read_engine_limits(
+        Provider::OpenAi,
+        &base,
+        &key,
+        "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+    )
+    .await
+    .expect("a slot reports its n_ctx");
+    assert_eq!(
+        limits.window,
+        Some(engine_window(65_536)),
+        "not n_ctx_train"
+    );
+    assert_eq!(
+        crate::context_window::cached_limits(
+            Provider::OpenAi,
+            &base,
+            "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
+        )
+        .and_then(|cached| cached.window),
+        Some(engine_window(65_536)),
+        "remembered for the endpoint and model"
+    );
+    assert_eq!(
+        count_request_tokens(Provider::OpenAi, &base, &key, &serde_json::json!({})).await,
+        Some(1_874)
+    );
+    // The Anthropic path counts too, once that provider has seen the engine.
+    assert_eq!(
+        ensure_detected(Provider::Anthropic, &base, &key, EngineChoice::Auto, false).await,
+        Engine::LlamaCpp
+    );
+    assert_eq!(
+        count_request_tokens(Provider::Anthropic, &base, &key, &serde_json::json!({})).await,
+        Some(1_874)
+    );
+    assert!(matches!(
+        http_error(400, "llamacpp/error-overflow.json"),
+        ModelError::ContextOverflow {
+            window: Some(8_192)
+        }
+    ));
+    assert!(matches!(
+        http_error(500, "llamacpp/error-oom.json"),
+        ModelError::ServerOutOfMemory { .. }
+    ));
+}
+
+#[tokio::test]
+async fn mlx_lm() {
+    let key = SecretString::from("k");
+    let base = serve(
+        vec![("/v1/models", fixture("mlx-lm/models.json"))],
+        "BaseHTTP/0.6 Python/3.12.7",
+    )
+    .await;
+    assert_eq!(
+        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        Engine::MlxLm
+    );
+    assert_eq!(
+        read_engine_limits(
+            Provider::OpenAi,
+            &base,
+            &key,
+            "mlx-community/Qwen3-30B-A3B-4bit"
+        )
+        .await,
+        None,
+        "mlx_lm enforces no window: nothing to read"
+    );
+    // A dead generation thread is a plain failure, not a memory one: the
+    // research could not tie it to memory, so it is shown as it is.
+    assert!(matches!(
+        http_error(404, "mlx-lm/error-generation-dead.json"),
+        ModelError::Http { status: 404, .. }
+    ));
+}

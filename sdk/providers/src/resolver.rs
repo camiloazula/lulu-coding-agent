@@ -221,6 +221,23 @@ pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<E
     )
 }
 
+/// Read the selected model's limits from its engine's own endpoint, once the
+/// engine is known ([`detect_model_engine`]): where an engine keeps the
+/// window it enforces (Ollama's loaded `num_ctx`, LM Studio's loaded length,
+/// a llama.cpp slot's `n_ctx`). Returns the window when one was learned.
+pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Option<usize> {
+    let provider = reference.provider;
+    check_configured_transport(provider, cfg).ok()?;
+    let api_key = cfg
+        .api_key(provider)
+        .unwrap_or_else(|| SecretString::from(""));
+    let base_url = resolved_base_url(provider, cfg);
+    crate::engine::read_engine_limits(provider, &base_url, &api_key, &reference.id)
+        .await?
+        .window
+        .map(|window| window.tokens)
+}
+
 /// The endpoint a provider's requests go to: the configured `base_url`
 /// (normalised for `OpenAI`, which needs its `/v1`), else the vendor's own.
 #[must_use]
