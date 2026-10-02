@@ -74,10 +74,18 @@ pub(crate) const NATIVE_PROBES: [&str; 5] = [
 /// one some compatible servers use for an oversized string).
 pub(crate) const OVERFLOW_CODES: [&str; 2] = ["context_length_exceeded", "string_above_max_length"];
 
+/// Where an error object keeps such a code: its `code`, or the typed field a
+/// gateway puts the upstream's kind in (`OpenRouter`'s `metadata.error_type`,
+/// whose `code` is the HTTP status; its Messages skin's `error_type`).
+pub(crate) const OVERFLOW_CODE_FIELDS: [&[&str]; 3] =
+    [&["code"], &["error_type"], &["metadata", "error_type"]];
+
 /// Wordings that state a request is over a limit, from the engines that use
 /// them (`docs/design/engines/<engine>.md`, "Error bodies"). The shared
 /// overflow rule (`http::error`) reads them field by field.
-pub(crate) const OVERFLOW_STATEMENTS: [&str; 13] = [
+pub(crate) const OVERFLOW_STATEMENTS: [&str; 14] = [
+    // LiteLLM's own class for an overflow, whatever the upstream's words.
+    "contextwindowexceedederror",
     // LM Studio.
     "does not fit in context",
     // vLLM's prompt-only check, TGI's input validation (both of its checks).

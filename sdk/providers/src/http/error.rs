@@ -84,8 +84,17 @@ pub(crate) fn is_context_overflow(body: &str) -> bool {
         return message_is_overflow(&body.to_lowercase());
     };
     let error = value.get("error").unwrap_or(&value);
-    let code = error.get("code").and_then(Value::as_str).unwrap_or("");
-    if crate::engine::generic::OVERFLOW_CODES.contains(&code) {
+    let code_at = |fields: &[&str]| {
+        fields
+            .iter()
+            .try_fold(error, |value, field| value.get(field))
+            .and_then(Value::as_str)
+    };
+    if crate::engine::generic::OVERFLOW_CODE_FIELDS
+        .iter()
+        .filter_map(|fields| code_at(fields))
+        .any(|code| crate::engine::generic::OVERFLOW_CODES.contains(&code))
+    {
         return true;
     }
     // llama.cpp names the overflow in its type: `exceed_context_size_error`.

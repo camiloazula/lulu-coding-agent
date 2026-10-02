@@ -464,7 +464,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   probe paths moved into `engine::generic`. `GUIDELINES.md`'s rule got
   shorter, paid for by tightening the structured-output line.
 
-- [ ] **PR 7. Adapters: Tier 1, the local servers.** (M) `feat(providers)`
+- [x] **PR 7. Adapters: Tier 1, the local servers.** (M) `feat(providers)`
   oMLX (`/v1/models/status` → `max_context_window`, its count endpoint),
   Ollama (`/api/ps` runtime window; its silent prompt cut noted, so lulu
   keeps a margin), LM Studio (the loaded length, not
@@ -475,6 +475,20 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   detected, limits with `LimitSource::Engine` and the enforced value
   (never the training max), its overflow and out-of-memory bodies
   classified, count endpoint used where it has one.
+  *As built* (#139): an adapter is two functions per engine (`limits` and
+  `count_path`) in `providers::engine::adapter`, not a trait object. oMLX
+  is read from `/v1/models` `max_model_len`, the same number as
+  `/v1/models/status`, which wants the admin key. Ollama matches an
+  untagged model to its `:latest`. LM Studio reads the instance the model
+  id names, and only `max_context_length` (labelled `TrainingMax`) while
+  nothing is loaded. llama.cpp reads `/props?model=` first, then the bare
+  `/props`. Beyond the model list, reads go only to hosts detection may
+  probe. Two things wait for PR 10. `count_request_tokens` has no caller
+  until `Model::count_tokens` wires it. Ollama's margin is PR 3's
+  comparison of what was sent with `usage.prompt_tokens`, not a fixed
+  fraction. A full llama.cpp KV pool ("Context size has been exceeded.")
+  and Metal's "failed to allocate" are out of memory. mlx_lm's dead
+  generation thread stays a plain failure.
 
 - [ ] **PR 8. Adapters: Tier 2 and Tier 3.** (M) `feat(providers)`
   vLLM (`max_model_len`, `/tokenize`) and SGLang; Anthropic cloud (model

@@ -192,6 +192,53 @@ Two things wait for PR 10: `count_request_tokens` has no caller until
 `Model::count_tokens` wires it, and Ollama's margin is not a fixed fraction
 but PR 3's comparison of what was sent with `usage.prompt_tokens`.
 
+As built (PR 8, with `engine::cloud` and `engine::gateway`). Tier 2 and
+the gateways:
+
+- **vLLM** and **`SGLang`**: their model list gives `max_model_len`. A `LoRA`
+  item has no length of its own and serves its `parent`'s. On a local
+  `SGLang`, `/server_info` `max_req_input_len` becomes the prompt limit
+  (`ModelLimits::input`) when it is below the window. Both count on the
+  Anthropic path and on the chat form of `/tokenize`, which answers
+  `count`. `count_path` became `count_endpoint`, which also names that
+  field.
+- **Anthropic** cloud: its model list (`?limit=1000`, following
+  `after_id` for up to five pages) gives `max_input_tokens` as the window
+  and `max_tokens` as the output cap, both `Engine`. They replace the
+  published table, so Opus 5.5 reads 1M rather than the table's 200k. Its
+  count endpoint gets the Anthropic headers (`x-api-key`,
+  `anthropic-version`), as every adapter request now does under that
+  provider.
+- **`OpenAI`** cloud: nothing is read. The facts tables of both clouds
+  moved unchanged into `engine::cloud`. Its count endpoint takes the
+  Responses shape only, so it is not offered; PR 10 may translate.
+- **OpenRouter**: the smallest `context_length`, `max_prompt_tokens`
+  (when below the window) and `max_completion_tokens` among the model's
+  endpoints that are up (`status` 0) are `Engine`. Its catalog's windows
+  are only `Advertised` (see below). Every request to it carries the
+  `context-compression` opt-out (`engine::adjust_request`), unless the
+  request already names that plugin. Its typed `metadata.error_type`
+  (and the Messages skin's `error_type`) is read as an error code.
+- **`LiteLLM`**: `max_input_tokens` and the output cap (`max_output_tokens`,
+  or `max_tokens` in the Anthropic-shaped list) are `Advertised`. Its
+  counts are estimates and are never offered.
+  `ContextWindowExceededError` is an overflow, whatever the upstream's
+  wording.
+
+A session reads the model list before it knows the engine, so the generic
+reading first takes a gateway's catalog windows as enforced. Once the
+engine is known, detected or named in config (`engine::remember_engine`),
+they are relabelled `Advertised` (`context_window::relabel_listed_windows`),
+but only where the cached window is still the listed number: a window an
+overflow has measured since is kept. Later lists keep the label
+(`engine::listed_source`). An adapter's reading still merges by authority,
+so a re-read never undoes a measured window with a weaker number. The
+clouds and gateways keep their limits in their public API, so
+those reads are not gated on a local host. A count request drops the
+fields that shape only the reply (`stream`, `max_tokens`, sampling), which
+a count endpoint does not take. TGI, `KoboldCpp`, `LocalAI` and Jan are
+named from their own answers and read generically.
+
 ### Detection (PR 6)
 
 `auto` detects once per endpoint, in the background with a short timeout,

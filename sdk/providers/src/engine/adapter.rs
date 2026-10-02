@@ -4,7 +4,8 @@
 //! An adapter reads a model's limits from the engine's own endpoint, where
 //! the enforced window lives, and names the endpoint that counts a whole
 //! request. Each answer is judged by its shape; a missing or unreadable one
-//! leaves the generic reading in place.
+//! leaves the generic reading in place. The official clouds and the gateways
+//! keep their knowledge in [`super::cloud`] and [`super::gateway`].
 
 use std::time::Duration;
 
@@ -12,18 +13,25 @@ use model::{Engine, LimitSource, ModelLimits, Provider};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
 
+use super::{cloud, gateway};
+
 /// How long one adapter request may take: adapters run in the background.
 const ADAPTER_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// A server's root (its `base_url` without `/v1`) and the key to reach it.
+/// The most pages of an Anthropic-shaped model list read to find one model.
+const MAX_LIST_PAGES: usize = 5;
+
+/// A server's root (its `base_url` without `/v1`), the protocol lulu speaks
+/// to it, and the key to reach it.
 pub(crate) struct Server<'a> {
     root: String,
+    provider: Provider,
     api_key: &'a SecretString,
     client: reqwest::Client,
 }
 
 impl<'a> Server<'a> {
-    pub(crate) fn new(base_url: &str, api_key: &'a SecretString) -> Self {
+    pub(crate) fn new(provider: Provider, base_url: &str, api_key: &'a SecretString) -> Self {
         let root = base_url
             .trim_end_matches('/')
             .trim_end_matches("/v1")
@@ -31,8 +39,20 @@ impl<'a> Server<'a> {
             .to_string();
         Self {
             root,
+            provider,
             api_key,
             client: crate::http::build_client(),
+        }
+    }
+
+    /// The key the way the provider's protocol sends it.
+    fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let key = self.api_key.expose_secret();
+        match self.provider {
+            Provider::Anthropic => request
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01"),
+            Provider::OpenAi => request.bearer_auth(key),
         }
     }
 
@@ -43,9 +63,7 @@ impl<'a> Server<'a> {
             url.query_pairs_mut().extend_pairs(query);
         }
         let response = self
-            .client
-            .get(url)
-            .bearer_auth(self.api_key.expose_secret())
+            .authorized(self.client.get(url))
             .timeout(ADAPTER_TIMEOUT)
             .send()
             .await
@@ -56,13 +74,10 @@ impl<'a> Server<'a> {
         response.json().await.ok()
     }
 
-    /// `POST {root}/{path}` with `body`; the answer's `input_tokens`.
-    pub(crate) async fn count(&self, path: &str, body: &Value) -> Option<usize> {
+    /// `POST {root}/{path}` with `body`; the count the answer names.
+    pub(crate) async fn count(&self, endpoint: CountEndpoint, body: &Value) -> Option<usize> {
         let response = self
-            .client
-            .post(format!("{}/{path}", self.root))
-            .bearer_auth(self.api_key.expose_secret())
-            .header("x-api-key", self.api_key.expose_secret())
+            .authorized(self.client.post(format!("{}/{}", self.root, endpoint.path)))
             .json(body)
             .timeout(ADAPTER_TIMEOUT)
             .send()
@@ -72,14 +87,14 @@ impl<'a> Server<'a> {
             return None;
         }
         let answer: Value = response.json().await.ok()?;
-        input_tokens(&answer)
+        counted(&answer, endpoint.field)
     }
 }
 
-/// The `input_tokens` a count endpoint answers with.
-pub(crate) fn input_tokens(answer: &Value) -> Option<usize> {
+/// The count a count endpoint answers with, under `field`.
+pub(crate) fn counted(answer: &Value, field: &str) -> Option<usize> {
     answer
-        .get("input_tokens")
+        .get(field)
         .and_then(Value::as_u64)
         .and_then(|tokens| usize::try_from(tokens).ok())
 }
@@ -94,7 +109,8 @@ fn window(tokens: Option<&Value>, source: LimitSource) -> Option<ModelLimits> {
 /// The limits `engine` reports for `model`, read from its own endpoint, if
 /// it has an adapter and the endpoint answers. `local` says whether the
 /// server is on a loopback or private network: a public one is asked for
-/// nothing beyond its model list (`docs/design/engines.md`, "Detection").
+/// nothing beyond its model list (`docs/design/engines.md`, "Detection"),
+/// except by the clouds and gateways whose limits live in their public API.
 pub(crate) async fn limits(
     engine: Engine,
     server: &Server<'_>,
@@ -109,6 +125,45 @@ pub(crate) async fn limits(
             let models = server.get_json("v1/models", &[]).await?;
             omlx_limits(&models, model)
         }
+        // vLLM: `max_model_len`, the window it enforces (prompt and reply),
+        // already shrunk to what fits in its KV memory.
+        Engine::Vllm => {
+            let models = server.get_json("v1/models", &[]).await?;
+            served_limits(&models, model)
+        }
+        // SGLang: `max_model_len`, tightened on a local server by the
+        // scheduler's `max_req_input_len` when its KV pool is smaller.
+        Engine::Sglang => {
+            let models = server.get_json("v1/models", &[]).await?;
+            let limits = served_limits(&models, model)?;
+            if !local {
+                return Some(limits);
+            }
+            let info = server.get_json("server_info", &[]).await;
+            Some(sglang_limits(limits, info.as_ref()))
+        }
+        // Anthropic: the model list names the window and the output cap.
+        Engine::Anthropic => {
+            let models = anthropic_list(server, model).await?;
+            cloud::anthropic_list_limits(&models, model, LimitSource::Engine)
+        }
+        // OpenRouter: the routed endpoints' own limits.
+        Engine::OpenRouter => {
+            let path = gateway::openrouter_endpoints_path(model)?;
+            let endpoints = server.get_json(&path, &[]).await?;
+            gateway::openrouter_limits(&endpoints)
+        }
+        // LiteLLM: what its model list advertises, in either protocol's shape.
+        Engine::LiteLlm => match server.provider {
+            Provider::OpenAi => {
+                let models = server.get_json("v1/models", &[]).await?;
+                gateway::litellm_limits(&models, model)
+            }
+            Provider::Anthropic => {
+                let models = anthropic_list(server, model).await?;
+                cloud::anthropic_list_limits(&models, model, LimitSource::Advertised)
+            }
+        },
         _ if !local => None,
         // Ollama: the runtime `context_length` of a loaded model; nothing
         // before it is loaded (the training maximum is not the window).
@@ -131,9 +186,68 @@ pub(crate) async fn limits(
                 None => llama_cpp_limits(&server.get_json("props", &[]).await?),
             }
         }
-        // mlx_lm.server enforces no window and reports none: nothing to
-        // read, so the window stays what config says.
+        // mlx_lm.server enforces no window and reports none; the OpenAI
+        // cloud names none in its API (its facts table is the providers'
+        // fallback); the rest are read generically.
         _ => None,
+    }
+}
+
+/// The page of an Anthropic-shaped model list that names `model`, following
+/// the list's cursor for a few pages.
+async fn anthropic_list(server: &Server<'_>, model: &str) -> Option<Value> {
+    let mut after: Option<String> = None;
+    for _ in 0..MAX_LIST_PAGES {
+        let mut query = vec![("limit", "1000")];
+        if let Some(cursor) = after.as_deref() {
+            query.push(("after_id", cursor));
+        }
+        let page = server.get_json("v1/models", &query).await?;
+        let names = page
+            .get("data")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item.get("id").and_then(Value::as_str) == Some(model))
+            });
+        if names {
+            return Some(page);
+        }
+        after = Some(cloud::next_page(&page)?.to_string());
+    }
+    None
+}
+
+/// `vLLM`'s and `SGLang`'s model list: the model's `max_model_len`, or for a
+/// `LoRA` adapter (whose own is null) its `parent` base model's.
+pub(crate) fn served_limits(models: &Value, model: &str) -> Option<ModelLimits> {
+    let items = models.get("data")?.as_array()?;
+    let by_id = |id: &str| {
+        items
+            .iter()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
+    };
+    let item = by_id(model)?;
+    window(item.get("max_model_len"), LimitSource::Engine).or_else(|| {
+        let parent = item.get("parent").and_then(Value::as_str)?;
+        window(by_id(parent)?.get("max_model_len"), LimitSource::Engine)
+    })
+}
+
+/// `SGLang`'s scheduler rejects a prompt over `max_req_input_len` (from
+/// `/server_info`), below the window when the KV pool is smaller: that is
+/// the prompt limit then.
+pub(crate) fn sglang_limits(limits: ModelLimits, server_info: Option<&Value>) -> ModelLimits {
+    let input = server_info
+        .and_then(|info| info.get("max_req_input_len"))
+        .and_then(Value::as_u64)
+        .and_then(|tokens| usize::try_from(tokens).ok())
+        .filter(|tokens| *tokens > 0 && limits.window.is_some_and(|w| *tokens < w.tokens))
+        .map(|tokens| model::Limit::new(tokens, LimitSource::Engine));
+    ModelLimits {
+        input: input.or(limits.input),
+        ..limits
     }
 }
 
@@ -201,13 +315,38 @@ pub(crate) fn llama_cpp_limits(props: &Value) -> Option<ModelLimits> {
     )
 }
 
-/// The path, under the server's root, that counts a whole request in
-/// `provider`'s protocol with its chat template applied, if `engine` has one.
-/// Each answers with `input_tokens`.
-pub(crate) fn count_path(engine: Engine, provider: Provider) -> Option<&'static str> {
+/// An endpoint that counts a whole request with the engine's chat template
+/// applied, and the field its answer names the count under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CountEndpoint {
+    pub(crate) path: &'static str,
+    pub(crate) field: &'static str,
+}
+
+const MESSAGES_COUNT: CountEndpoint = CountEndpoint {
+    path: "v1/messages/count_tokens",
+    field: "input_tokens",
+};
+
+/// The endpoint, under the server's root, that counts a whole request in
+/// `provider`'s protocol, if `engine` has one. `LiteLLM` and `OpenRouter` have
+/// none that is exact; the `OpenAI` cloud's counts the Responses shape only.
+pub(crate) fn count_endpoint(engine: Engine, provider: Provider) -> Option<CountEndpoint> {
     match (engine, provider) {
-        (Engine::Omlx | Engine::LlamaCpp, Provider::Anthropic) => Some("v1/messages/count_tokens"),
-        (Engine::LlamaCpp, Provider::OpenAi) => Some("v1/chat/completions/input_tokens"),
+        (
+            Engine::Omlx | Engine::LlamaCpp | Engine::Vllm | Engine::Sglang | Engine::Anthropic,
+            Provider::Anthropic,
+        ) => Some(MESSAGES_COUNT),
+        (Engine::LlamaCpp, Provider::OpenAi) => Some(CountEndpoint {
+            path: "v1/chat/completions/input_tokens",
+            field: "input_tokens",
+        }),
+        // vLLM's and SGLang's chat form of `/tokenize` renders the messages
+        // and tools through the template.
+        (Engine::Vllm | Engine::Sglang, Provider::OpenAi) => Some(CountEndpoint {
+            path: "tokenize",
+            field: "count",
+        }),
         _ => None,
     }
 }
@@ -314,22 +453,90 @@ mod tests {
     }
 
     #[test]
-    fn count_endpoints_answer_with_input_tokens() {
-        assert_eq!(input_tokens(&json("omlx/count.json")), Some(288));
-        assert_eq!(input_tokens(&json("llamacpp/count.json")), Some(1_874));
+    fn count_endpoints_answer_with_their_field() {
+        let field = |engine, provider| count_endpoint(engine, provider).map(|end| end.field);
+        assert_eq!(counted(&json("omlx/count.json"), "input_tokens"), Some(288));
         assert_eq!(
-            input_tokens(&json("llamacpp/count-anthropic.json")),
+            counted(&json("llamacpp/count.json"), "input_tokens"),
             Some(1_874)
         );
         assert_eq!(
-            count_path(Engine::Omlx, Provider::Anthropic),
-            Some("v1/messages/count_tokens")
+            counted(&json("llamacpp/count-anthropic.json"), "input_tokens"),
+            Some(1_874)
         );
-        assert_eq!(count_path(Engine::Omlx, Provider::OpenAi), None);
+        assert_eq!(counted(&json("vllm/tokenize.json"), "count"), Some(12));
+        assert_eq!(counted(&json("sglang/tokenize.json"), "count"), Some(10));
         assert_eq!(
-            count_path(Engine::LlamaCpp, Provider::OpenAi),
+            counted(&json("anthropic/count.json"), "input_tokens"),
+            Some(2_095)
+        );
+        assert_eq!(
+            count_endpoint(Engine::Omlx, Provider::Anthropic),
+            Some(MESSAGES_COUNT)
+        );
+        assert_eq!(count_endpoint(Engine::Omlx, Provider::OpenAi), None);
+        assert_eq!(
+            count_endpoint(Engine::LlamaCpp, Provider::OpenAi).map(|end| end.path),
             Some("v1/chat/completions/input_tokens")
         );
-        assert_eq!(count_path(Engine::Ollama, Provider::OpenAi), None);
+        for engine in [Engine::Vllm, Engine::Sglang] {
+            assert_eq!(field(engine, Provider::OpenAi), Some("count"));
+            assert_eq!(field(engine, Provider::Anthropic), Some("input_tokens"));
+        }
+        assert_eq!(
+            count_endpoint(Engine::Anthropic, Provider::Anthropic),
+            Some(MESSAGES_COUNT)
+        );
+        for engine in [
+            Engine::Ollama,
+            Engine::OpenAi,
+            Engine::LiteLlm,
+            Engine::OpenRouter,
+            Engine::Generic,
+        ] {
+            assert_eq!(count_endpoint(engine, Provider::OpenAi), None, "{engine:?}");
+        }
+    }
+
+    /// `vLLM` and `SGLang` list the window they enforce; a `LoRA` adapter names
+    /// none of its own and serves its base model's.
+    #[test]
+    fn served_engines_report_max_model_len() {
+        assert_eq!(
+            served_limits(&json("vllm/models.json"), "Qwen/Qwen3-8B"),
+            Some(engine(40_960))
+        );
+        assert_eq!(
+            served_limits(&json("sglang/models.json"), "Qwen/Qwen3-8B"),
+            Some(engine(40_960))
+        );
+        let lora = serde_json::json!({ "data": [
+            { "id": "base", "max_model_len": 32_768, "parent": null },
+            { "id": "sql-lora", "max_model_len": null, "parent": "base" }
+        ]});
+        assert_eq!(served_limits(&lora, "sql-lora"), Some(engine(32_768)));
+        assert_eq!(served_limits(&lora, "absent"), None);
+    }
+
+    /// `SGLang`'s scheduler limit is the prompt limit only when it is below
+    /// the window.
+    #[test]
+    fn sglang_scheduler_limit_tightens_the_prompt() {
+        let base = engine(40_960);
+        let info = json("sglang/server-info.json");
+        let tightened = sglang_limits(base, Some(&info));
+        assert_eq!(tightened.window, base.window);
+        assert_eq!(
+            tightened.input,
+            Some(model::Limit::new(30_714, LimitSource::Engine))
+        );
+        let roomy = serde_json::json!({ "max_req_input_len": 40_954 });
+        assert_eq!(
+            sglang_limits(base, Some(&roomy)).input,
+            Some(model::Limit::new(40_954, LimitSource::Engine))
+        );
+        let none = serde_json::json!({ "max_req_input_len": 50_000 });
+        assert_eq!(sglang_limits(base, Some(&none)).input, None);
+        assert_eq!(sglang_limits(base, None), base);
     }
 }

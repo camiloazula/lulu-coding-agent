@@ -15,10 +15,14 @@ use model::{Engine, EngineChoice, Provider};
 use secrecy::{ExposeSecret, SecretString};
 
 pub(crate) mod adapter;
+pub(crate) mod cloud;
 pub(crate) mod detect;
+pub(crate) mod gateway;
 pub(crate) mod generic;
 #[cfg(test)]
 mod tier1_tests;
+#[cfg(test)]
+mod tier2_tests;
 
 type EndpointKey = (Provider, String);
 
@@ -45,15 +49,29 @@ pub fn detected_engine(provider: Provider, endpoint: &str) -> Option<Engine> {
         .and_then(|guard| guard.get(&key(provider, endpoint)).copied())
 }
 
+/// Remember the engine an endpoint runs, detected or named in config. A
+/// session may have read the model list before it knew the engine; a
+/// gateway's windows read then were taken as enforced, and are only
+/// advertised.
 pub(crate) fn remember_engine(provider: Provider, endpoint: &str, engine: Engine) {
     if let Ok(mut guard) = engines().write() {
         guard.insert(key(provider, endpoint), engine);
+    }
+    if gateway::lists_advertised_windows(engine) {
+        crate::context_window::relabel_listed_windows(
+            provider,
+            endpoint,
+            model::LimitSource::Advertised,
+        );
     }
 }
 
 /// Read `model`'s limits from its engine's own endpoint, when the endpoint's
 /// engine is known and has an adapter, and remember them for the endpoint.
-/// Returns what was learned; `None` leaves the generic reading in place.
+/// They merge by authority with what is known: a newer reading from the same
+/// source replaces the older one, and a window measured from an overflow is
+/// never undone by a weaker reading. Returns what was read; `None` leaves the
+/// generic reading in place.
 pub async fn read_engine_limits(
     provider: Provider,
     base_url: &str,
@@ -61,16 +79,35 @@ pub async fn read_engine_limits(
     model: &str,
 ) -> Option<model::ModelLimits> {
     let engine = detected_engine(provider, base_url)?;
-    let server = adapter::Server::new(base_url, api_key);
+    let server = adapter::Server::new(provider, base_url, api_key);
     let limits = adapter::limits(engine, &server, model, may_probe(base_url)).await?;
     crate::context_window::remember_limits(provider, base_url, model, limits);
     Some(limits)
 }
 
+/// Fields of a request that shape the reply, not the prompt: a count
+/// endpoint takes the prompt only, and Anthropic's rejects what it does not
+/// know.
+const GENERATION_FIELDS: [&str; 12] = [
+    "stream",
+    "stream_options",
+    "max_tokens",
+    "max_completion_tokens",
+    "temperature",
+    "top_p",
+    "top_k",
+    "stop",
+    "stop_sequences",
+    "seed",
+    "frequency_penalty",
+    "presence_penalty",
+];
+
 /// Count a whole request with the engine's own tokenizer and chat template,
 /// where the endpoint's engine has a count endpoint for `provider`'s
-/// protocol (`body` is that protocol's request). `None` when it has none or
-/// the count fails: the caller keeps its own count.
+/// protocol (`body` is that protocol's request; the fields that shape only
+/// the reply are left out). `None` when it has none or the count fails: the
+/// caller keeps its own count.
 pub async fn count_request_tokens(
     provider: Provider,
     base_url: &str,
@@ -78,10 +115,43 @@ pub async fn count_request_tokens(
     body: &serde_json::Value,
 ) -> Option<usize> {
     let engine = detected_engine(provider, base_url)?;
-    let path = adapter::count_path(engine, provider)?;
-    adapter::Server::new(base_url, api_key)
-        .count(path, body)
+    let endpoint = adapter::count_endpoint(engine, provider)?;
+    let mut body = body.clone();
+    if let Some(object) = body.as_object_mut() {
+        for field in GENERATION_FIELDS {
+            object.remove(field);
+        }
+    }
+    adapter::Server::new(provider, base_url, api_key)
+        .count(endpoint, &body)
         .await
+}
+
+/// Adjust a request for the endpoint's engine before it is sent: `OpenRouter`
+/// is told not to compress a prompt that does not fit, so an overflow is an
+/// error lulu can see rather than a silent cut.
+pub(crate) fn adjust_request(provider: Provider, base_url: &str, body: &mut serde_json::Value) {
+    if detected_engine(provider, base_url) == Some(Engine::OpenRouter) {
+        gateway::openrouter_disable_compression(body);
+    }
+}
+
+/// Where a window an endpoint's model list names comes from: the engine's
+/// own word (`found`, the generic reading's judgement), or only advertised
+/// when the endpoint is a gateway whose catalog it is.
+pub(crate) fn listed_source(
+    provider: Provider,
+    endpoint: &str,
+    found: model::LimitSource,
+) -> model::LimitSource {
+    match detected_engine(provider, endpoint) {
+        Some(engine)
+            if gateway::lists_advertised_windows(engine) && found == model::LimitSource::Engine =>
+        {
+            model::LimitSource::Advertised
+        }
+        _ => found,
+    }
 }
 
 /// Whether lulu may send detection probes to `base_url`: a loopback server,
