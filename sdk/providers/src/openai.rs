@@ -108,9 +108,12 @@ impl OpenAIProvider {
         .await?;
         let raw = crate::http::ensure_success(raw).await?;
         let value: Value = raw.json().await.map_err(crate::http::request_error)?;
-        let mut infos = crate::context_window::parse_model_infos(&value);
-        if should_probe_native_metadata(&self.base_url)
-            && infos.iter().any(|info| info.context_window.is_none())
+        let mut infos = crate::engine::generic::parse_model_infos(&value);
+        if crate::engine::may_probe(&self.base_url)
+            && infos.iter().any(|info| {
+                info.context_window
+                    .is_none_or(|window| window.source != model::LimitSource::Engine)
+            })
         {
             let default_id = (infos.len() == 1).then(|| infos[0].id.as_str());
             if let Ok(native_infos) = self.list_native_model_infos(default_id).await {
@@ -144,7 +147,7 @@ impl OpenAIProvider {
             .trim_end_matches('/');
 
         let mut infos = Vec::new();
-        for path in ["api/tags", "api/v1/models", "api/v0/models", "props"] {
+        for path in crate::engine::generic::NATIVE_PROBES {
             let url = format!("{native_base}/{path}");
             if let Ok(mut discovered) = self.fetch_native_model_infos(&url, default_id).await {
                 infos.append(&mut discovered);
@@ -168,34 +171,29 @@ impl OpenAIProvider {
         let raw = crate::http::ensure_success(raw).await?;
         let value: Value = raw.json().await.map_err(crate::http::request_error)?;
         let infos = match default_id {
-            Some(id) => crate::context_window::parse_model_infos_with_default_id(&value, id),
-            None => crate::context_window::parse_model_infos(&value),
+            Some(id) => crate::engine::generic::parse_model_infos_with_default_id(&value, id),
+            None => crate::engine::generic::parse_model_infos(&value),
         };
         Ok(infos)
     }
 }
 
-fn should_probe_native_metadata(base_url: &str) -> bool {
-    let lower = base_url.to_ascii_lowercase();
-    lower.starts_with("http://localhost")
-        || lower.starts_with("http://127.")
-        || lower.starts_with("http://[::1]")
-        || lower.starts_with("http://0.0.0.0")
-        || lower.starts_with("https://localhost")
-        || lower.starts_with("https://127.")
-        || lower.starts_with("https://[::1]")
-        || lower.starts_with("https://0.0.0.0")
-}
-
+/// Fill each listed model's window from what the native probes found. Of
+/// several answers for the same model the best one wins: one that names a
+/// window over one that does not (`KoboldCpp` answers `/api/tags` with no window
+/// before its `/props` names one), and an enforced window over a training
+/// maximum, whatever order the probes answered in.
 fn merge_context_windows(base: &mut [crate::ModelInfo], discovered: Vec<crate::ModelInfo>) {
     for info in base {
-        if info.context_window.is_some() {
-            continue;
-        }
-        info.context_window = discovered
+        let found = discovered
             .iter()
-            .find(|other| other.id == info.id)
-            .and_then(|other| other.context_window);
+            .filter(|other| other.id == info.id)
+            .filter_map(|other| other.context_window)
+            .reduce(|best, next| best.or_better(Some(next)));
+        info.context_window = match (info.context_window, found) {
+            (Some(listed), found) => Some(listed.or_better(found)),
+            (None, found) => found,
+        };
     }
 }
 

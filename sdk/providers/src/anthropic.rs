@@ -89,7 +89,7 @@ impl AnthropicProvider {
         .await?;
         let raw = crate::http::ensure_success(raw).await?;
         let value: Value = raw.json().await.map_err(crate::http::request_error)?;
-        let infos = crate::context_window::parse_model_infos(&value);
+        let infos = crate::engine::generic::parse_model_infos(&value);
         crate::context_window::remember_model_infos(Provider::Anthropic, &self.base_url, &infos);
         Ok(infos)
     }

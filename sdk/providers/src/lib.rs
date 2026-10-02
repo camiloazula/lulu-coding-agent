@@ -14,6 +14,7 @@
 
 pub mod anthropic;
 pub(crate) mod context_window;
+pub mod engine;
 pub(crate) mod http;
 pub mod instrumented;
 pub mod openai;
@@ -24,10 +25,14 @@ mod unconfigured;
 
 pub use anthropic::AnthropicProvider;
 pub use context_window::ModelInfo;
+pub use engine::{detected_engine, ensure_detected};
 pub use http::{set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};
 pub use openai::OpenAIProvider;
-pub use resolver::{preload_model_metadata, resolve_model, strict_tools_default, UNSET_MAX_TOKENS};
+pub use resolver::{
+    detect_model_engine, preload_model_metadata, resolve_model, strict_tools_default,
+    UNSET_MAX_TOKENS,
+};
 pub use unconfigured::unconfigured_model;
 
 use model::{Part, Provider, StopReason};

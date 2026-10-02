@@ -1,6 +1,6 @@
 use crate::{AnthropicProvider, InstrumentedModel, OpenAIProvider};
 use config::Config;
-use model::{Model, ModelRef, ModelSettings, Provider};
+use model::{Engine, Model, ModelRef, ModelSettings, Provider};
 use secrecy::SecretString;
 use std::sync::Arc;
 use std::time::Duration;
@@ -190,6 +190,35 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
         .into_iter()
         .find(|info| info.id == model_name)
         .and_then(|info| info.context_window)
+        .map(|window| window.tokens)
+}
+
+/// Detect the engine behind the selected model's endpoint
+/// (`docs/design/engines.md`, "Detection"), or take the one its provider
+/// section names. Background work like [`preload_model_metadata`]: a
+/// failure leaves it `Generic`, and nothing waits on it. `None` when the
+/// provider's transport is not usable (no key, a refused cleartext host).
+pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<Engine> {
+    let provider = reference.provider;
+    if let Err(error) = check_configured_transport(provider, cfg) {
+        tracing::debug!(%provider, %error, "engine detection skipped");
+        return None;
+    }
+    let api_key = cfg
+        .api_key(provider)
+        .unwrap_or_else(|| SecretString::from(""));
+    let base_url = resolved_base_url(provider, cfg);
+    let official_cloud = cfg.provider_base_url(provider).is_none();
+    Some(
+        crate::engine::ensure_detected(
+            provider,
+            &base_url,
+            &api_key,
+            cfg.provider_engine(provider),
+            official_cloud,
+        )
+        .await,
+    )
 }
 
 /// The endpoint a provider's requests go to: the configured `base_url`
@@ -369,6 +398,25 @@ mod tests {
                 temperature: Some(config::AGENT_DEFAULT_TEMPERATURE),
                 ..ModelSettings::default()
             }
+        );
+    }
+
+    /// A provider section that names its engine skips detection: the name
+    /// is taken as is, with no request (nothing listens on port 9).
+    #[tokio::test]
+    async fn a_named_engine_in_config_skips_detection() {
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            Provider::OpenAi,
+            config::schema::ProviderConfig {
+                base_url: Some("http://127.0.0.1:9/v1".into()),
+                engine: Some(model::EngineChoice::Named(Engine::Sglang)),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            detect_model_engine(&"openai:m".parse().unwrap(), &cfg).await,
+            Some(Engine::Sglang)
         );
     }
 

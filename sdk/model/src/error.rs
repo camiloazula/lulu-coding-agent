@@ -27,8 +27,11 @@ pub enum ModelError {
         message: String,
         retryable: bool,
     },
+    /// The request is over the server's window. `window` is the window the
+    /// server named in its error, when it named one: a measurement lulu
+    /// learns from (`docs/design/engines.md`, "Learning from errors").
     #[error("context overflow")]
-    ContextOverflow,
+    ContextOverflow { window: Option<usize> },
     /// The server had no memory (or capacity) for the request: a local
     /// engine's prefill memory guard, an HTTP 507. Not an overflow — the
     /// window has room, the machine does not — so it is neither shed nor

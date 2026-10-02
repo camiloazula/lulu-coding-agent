@@ -7,6 +7,7 @@
 //! live in the `agent` crate.
 
 pub mod approval;
+pub mod engine;
 pub mod error;
 pub mod estimate;
 pub mod history;
@@ -20,6 +21,7 @@ pub mod tool;
 pub mod tool_display;
 
 pub use approval::{ApprovalDecision, ApprovalProvider, CallDecision, Decision, DeferredCall};
+pub use engine::{Engine, EngineChoice, EngineParseError};
 pub use error::{ModelError, StreamErrorKind};
 pub use history::normalize_messages_default;
 pub use inference::{

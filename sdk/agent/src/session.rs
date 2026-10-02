@@ -225,6 +225,9 @@ impl Agent {
                         .await;
                 }
             }
+            // The window first (it sizes the next turn); then the engine,
+            // in the same tracked task, so a model switch cancels both.
+            let _ = crate::detect_model_engine(Some(&model), &cfg).await;
         }));
     }
 

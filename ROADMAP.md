@@ -389,7 +389,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   (`ModelLimits::window_tokens`) for PR 5 to change; the capability context
   still does, since only the window matters to capabilities.
 
-- [ ] **PR 5. Hold back what we ask for.** (M) `feat(agent)` *Dogfood*
+- [x] **PR 5. Hold back what we ask for.** (M) `feat(agent)` *Dogfood*
   - `BudgetLadder` takes the limits and the output reserve: the reserve is
     the `max_tokens` the next request sends (configured, else the ladder's
     default, clamped to the output cap); the input budget is the window
@@ -406,6 +406,20 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   then compaction, then the problem; a wire test against a fake strict
   server (rejects prompt + `max_tokens` > window, vLLM-style) never sees
   a rejected request; dogfood on oMLX at `effort max`.
+  *As built* (#137): the default reply is a fifth of the window, at least
+  8192 (`DEFAULT_REPLY_TOKENS`, the ladder's floor; a quarter of a small
+  window) and at most 32,768; a reasoning request asks for the model's whole
+  output cap, at most half the window, because reasoning counts against
+  `max_tokens`. "Compaction" in the Accept line is the between-turns
+  maintainer: within a turn the run sheds, then shrinks `max_tokens`, then
+  ends "context full", and `compact_trigger` is now at most `hard_input`
+  so compaction always fires first. `UNSET_MAX_TOKENS` (8192) stays as the
+  wire value for a request that names none, Anthropic's included; the agent's
+  own requests always name one. The official OpenAI cloud gets
+  `max_completion_tokens`, and both cloud tables now carry the documented
+  windows, OpenAI's input limit and output caps (the windows moved to the
+  documented 1,050,000 / 1,047,576). The meter's warn threshold is 80% or
+  the input budget, whichever is lower (75% at 32k). Dogfood: 2/2.
 
 ### Phase 5. Engines
 

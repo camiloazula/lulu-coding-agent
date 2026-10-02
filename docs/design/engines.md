@@ -167,7 +167,13 @@ An adapter, in `sdk/providers/src/engine/<engine>.rs`:
 ### Detection (PR 6)
 
 `auto` detects once per endpoint, in the background with a short timeout,
-and caches the answer. A failure leaves the engine `Generic`. Rules the
+and caches the answer. A failure leaves the engine `Generic`. As built:
+every engine in the table is recognised now (`providers::engine::detect`),
+though only PR 7 and PR 8 give them adapters; until then each is named and
+read by the generic adapter. Detection runs after the window preload, in the
+same tracked task, so a model switch cancels it and it never delays the
+window. Probes go to a loopback or private-network `base_url` (10/8,
+172.16/12, 192.168/16, `.local`). Rules the
 research forces:
 
 1. **Shape, never status.** LM Studio answers `200` to unknown paths;
@@ -179,7 +185,7 @@ research forces:
    `llama.cpp`) settles most engines without another request. Headers next
    (`Server: llama.cpp`, `x-litellm-*`). Distinctive endpoints last
    (`/.well-known/localai.json`, `/info`, `/api/v1/models`). Ollama's own
-   probe (`GET /` → `Ollama is running`, then `/api/ps`) runs only after the
+   probe (`GET /` → `Ollama is running`) runs only after the
    engines that emulate it are ruled out: `owned_by` `koboldcpp`, `docker`
    or `sglang`, and `/.well-known/localai.json`. An unloaded Ollama answers
    `/api/ps` with an empty `models`, so that shape alone proves nothing.
@@ -198,6 +204,11 @@ is N"; SGLang "the model's context length (M tokens)"; oMLX "max context
 window of N"; LocalAI relays llama.cpp's text. The generic adapter records
 such a number as the endpoint's window (`LimitSource::Engine`), so the next
 request is budgeted correctly even where nothing advertised it (Jan, LocalAI).
+
+As built (PR 6): `ModelError::ContextOverflow` carries the window its wording
+named (`engine::generic::overflow_window`: llama.cpp's `n_ctx`, or the number
+after vLLM's, `SGLang`'s, oMLX's, LocalAI's, LM Studio's or TGI's phrase), and
+both providers remember it for the endpoint and model.
 
 ### Holding back the reply (PR 5)
 

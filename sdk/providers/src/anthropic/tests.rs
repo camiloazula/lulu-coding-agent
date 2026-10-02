@@ -410,3 +410,44 @@ fn user_with_images_survives_the_anthropic_encoder() {
     assert_eq!(content.len(), 1, "no empty text block precedes the image");
     assert_eq!(content[0]["type"], "image");
 }
+
+mod learning_tests {
+    use super::*;
+    use model::Model;
+
+    /// On the Anthropic path too, an overflow that names the window teaches
+    /// it: oMLX answers `/v1/messages` over its window with "max context
+    /// window of 262144 tokens".
+    #[tokio::test]
+    async fn an_overflow_that_names_the_window_teaches_it() {
+        let body = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/engines/omlx/error-overflow.json"),
+        )
+        .expect("read the fixture");
+        let (base_url, _) = crate::http::serve_status_counting(400, body).await;
+        let model = AnthropicProvider::with_base_url(base_url, "k").model("learns");
+        assert_eq!(model.limits().window, None, "nothing advertised");
+        let req = CompletionRequest {
+            messages: vec![Message::user("hi")],
+            tools: Vec::new(),
+            thinking: None,
+            max_tokens: None,
+            tool_choice: model::ToolChoice::Auto,
+        };
+        let first = model.stream(req).next().await.expect("one event");
+        assert!(
+            matches!(
+                first,
+                Err(ModelError::ContextOverflow {
+                    window: Some(262_144)
+                })
+            ),
+            "{first:?}"
+        );
+        assert_eq!(
+            model.limits().window,
+            Some(model::Limit::new(262_144, model::LimitSource::Engine))
+        );
+    }
+}

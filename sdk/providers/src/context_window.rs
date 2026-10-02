@@ -4,11 +4,10 @@ use std::{
 };
 
 use model::{Limit, LimitSource, ModelLimits, Provider};
-use serde_json::Value;
 
 /// Reject tokenizer sentinels such as `1e30` while leaving room for future
 /// million-token models.
-const MAX_REASONABLE_CONTEXT_WINDOW: u64 = 100_000_000;
+pub(crate) const MAX_REASONABLE_CONTEXT_WINDOW: u64 = 100_000_000;
 
 /// Accept a context window only if it could plausibly be one.
 ///
@@ -34,9 +33,11 @@ type CacheKey = (Provider, String, String);
 static LIMITS: OnceLock<RwLock<HashMap<CacheKey, ModelLimits>>> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// A model an endpoint lists, and the window it named for it, if any, with
+/// where that number came from.
 pub struct ModelInfo {
     pub id: String,
-    pub context_window: Option<usize>,
+    pub context_window: Option<Limit>,
 }
 
 fn cache() -> &'static RwLock<HashMap<CacheKey, ModelLimits>> {
@@ -99,7 +100,15 @@ pub(crate) fn remember_context_window(
 pub(crate) fn remember_model_infos(provider: Provider, endpoint: &str, infos: &[ModelInfo]) {
     for info in infos {
         if let Some(window) = info.context_window {
-            remember_context_window(provider, endpoint, &info.id, window);
+            remember_limits(
+                provider,
+                endpoint,
+                &info.id,
+                ModelLimits {
+                    window: Some(window),
+                    ..ModelLimits::UNKNOWN
+                },
+            );
         }
     }
 }
@@ -156,187 +165,9 @@ pub(crate) fn resolve_limits(
     configured.merged(discovered).merged(cloud)
 }
 
-/// Parse a provider model-list response. OpenAI-compatible local servers often
-/// include `max_model_len`; Anthropic beta model metadata may include
-/// `max_input_tokens`; other servers use nearby names.
-pub(crate) fn parse_model_infos(value: &Value) -> Vec<ModelInfo> {
-    model_info_items(value)
-        .map(|arr| arr.iter().filter_map(model_info_from_item).collect())
-        .unwrap_or_default()
-}
-
-pub(crate) fn parse_model_infos_with_default_id(value: &Value, default_id: &str) -> Vec<ModelInfo> {
-    let infos = parse_model_infos(value);
-    if !infos.is_empty() {
-        return infos;
-    }
-    context_window_from_value(value)
-        .map(|window| {
-            vec![ModelInfo {
-                id: default_id.to_string(),
-                context_window: Some(window),
-            }]
-        })
-        .unwrap_or_default()
-}
-
-fn model_info_items(value: &Value) -> Option<&Vec<Value>> {
-    if let Value::Array(arr) = value {
-        return Some(arr);
-    }
-    value
-        .get("data")
-        .or_else(|| value.get("models"))
-        .and_then(Value::as_array)
-}
-
-fn model_info_from_item(item: &Value) -> Option<ModelInfo> {
-    let id = item
-        .get("id")
-        .or_else(|| item.get("name"))
-        .or_else(|| item.get("model"))
-        .and_then(Value::as_str)?
-        .to_string();
-    Some(ModelInfo {
-        id,
-        context_window: context_window_from_value(item),
-    })
-}
-
-fn numeric_field(value: &Value, key: &str) -> Option<usize> {
-    let n = value.get(key)?.as_u64()?;
-    if (1..=MAX_REASONABLE_CONTEXT_WINDOW).contains(&n) {
-        usize::try_from(n).ok()
-    } else {
-        None
-    }
-}
-
-pub(crate) fn context_window_from_value(value: &Value) -> Option<usize> {
-    for key in [
-        "context_window",
-        "context_length",
-        "max_context_length",
-        "max_model_len",
-        "max_input_tokens",
-        "max_position_embeddings",
-        "model_max_length",
-        "max_sequence_length",
-        "max_seq_len",
-        "seq_length",
-        "max_context",
-        "num_ctx",
-        "n_ctx",
-        "n_ctx_train",
-        "n_positions",
-    ] {
-        if let Some(window) = numeric_field(value, key) {
-            return Some(window);
-        }
-    }
-
-    for key in [
-        "text_config",
-        "llm_config",
-        "language_config",
-        "metadata",
-        "details",
-        "props",
-        "model_info",
-        "generation_settings",
-        "default_generation_settings",
-    ] {
-        if let Some(nested) = value.get(key) {
-            if let Some(window) = context_window_from_value(nested) {
-                return Some(window);
-            }
-        }
-    }
-
-    None
-}
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parses_endpoint_context_metadata() {
-        let value = serde_json::json!({
-            "data": [
-                { "id": "small", "max_model_len": 8192 },
-                { "id": "claude", "max_input_tokens": 200_000 }
-            ]
-        });
-        let infos = parse_model_infos(&value);
-        assert_eq!(
-            infos,
-            vec![
-                ModelInfo {
-                    id: "small".to_string(),
-                    context_window: Some(8192),
-                },
-                ModelInfo {
-                    id: "claude".to_string(),
-                    context_window: Some(200_000),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn parses_ollama_native_tags_metadata() {
-        let value = serde_json::json!({
-            "models": [
-                {
-                    "name": "qwen3.6:latest",
-                    "model": "qwen3.6:latest",
-                    "details": {
-                        "context_length": 262_144,
-                        "embedding_length": 2048
-                    }
-                }
-            ]
-        });
-
-        assert_eq!(
-            parse_model_infos(&value),
-            vec![ModelInfo {
-                id: "qwen3.6:latest".to_string(),
-                context_window: Some(262_144),
-            }]
-        );
-    }
-
-    #[test]
-    fn parses_single_server_props_with_default_id() {
-        let value = serde_json::json!({
-            "default_generation_settings": {
-                "n_ctx": 131_072
-            }
-        });
-
-        assert_eq!(
-            parse_model_infos_with_default_id(&value, "loaded-model"),
-            vec![ModelInfo {
-                id: "loaded-model".to_string(),
-                context_window: Some(131_072),
-            }]
-        );
-    }
-
-    #[test]
-    fn ignores_tokenizer_sentinel() {
-        let value = serde_json::json!({
-            "model_max_length": 1_000_000_000_000_000_019_884_624_838_656_f64
-        });
-        assert_eq!(context_window_from_value(&value), None);
-    }
-
-    #[test]
-    fn ignores_zero_because_it_is_the_unknown_sentinel() {
-        let value = serde_json::json!({ "context_window": 0 });
-        assert_eq!(context_window_from_value(&value), None);
-    }
 
     fn cloud_facts(window: usize) -> ModelLimits {
         ModelLimits::with_window(window, LimitSource::CloudFacts)
