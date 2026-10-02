@@ -68,18 +68,14 @@ pub(crate) async fn set_profile(
     super::dispatch::refresh_agent_commands(app, op_tx).await;
     let message = if save {
         app.save_profile(op_tx, profile).await;
-        format!("Saved as default: profile {}", profile.as_str())
+        agent::present::saved_as_default(agent::present::Setting::Profile, profile.as_str(), None)
     } else {
-        format!("Profile is {} for this session", profile.as_str())
+        agent::present::for_this_session(agent::present::Setting::Profile, profile.as_str())
     };
     // One line (§9.9): what the profile reads.
     sys_msg(
         app,
-        format!(
-            "{message}; it reads {} and the skills in {}",
-            profile.instruction_files().join(", "),
-            profile.skill_roots().join(", ")
-        ),
+        format!("{message}; {}", agent::present::profile_reads(profile)),
     );
 }
 

@@ -318,7 +318,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 3. Commands
 
-- [ ] **PR 5. One command table.** (M) Spec §10; `acp.md` §10. Touches
+- [x] **PR 5. One command table.** (M) Spec §10; `acp.md` §10. Touches
   `sdk/agent`, `clients/cli`. No visible change.
   Implemented in a subagent on `fable` (see "How the roadmap runs").
   - `sdk/agent/src/commands.rs`: `pub enum Builtin` with `ALL`, and per
@@ -336,6 +336,13 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     command name (the names live in `sdk/agent`).
   - A test in `sdk/agent` pins every variant's name and aliases unique, and
     `slash/tests.rs` passes unchanged.
+  *As built* (#127): implemented by a subagent on `fable`. `Builtin` also
+  carries `waits`, `matches` and `for_verb`; the TUI's `BuiltinCommand`
+  keeps its fields (derived from the variant at const time) beside a
+  `builtin`, so its tests stay unchanged. The session layer's headless
+  rows for `/compact`, `/context`, `/clear` and `/status` come from the
+  table too; its `/help` row stays for a host with no table of its own
+  (ACP answers `/keys`, alias `/help`, itself since PR 6).
 
 - [ ] **PR 6. ACP speaks the command table.** (M) Spec §10; `acp.md` §10.
   Touches `clients/acp`, `docs/design/tui.md` §10.

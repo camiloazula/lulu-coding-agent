@@ -205,24 +205,6 @@ pub(super) fn format_profiles_markdown(current: agent::config::Profile) -> Strin
     markdown_table(&["Profile", "State", "Description"], &rows)
 }
 
-pub(super) fn format_profile_status_markdown(profile: agent::config::Profile) -> String {
-    format!(
-        "{}\n\n{}",
-        markdown_table(
-            &["Field", "Value"],
-            &[
-                vec!["active".to_string(), profile.as_str().to_string()],
-                vec![
-                    "instruction files".to_string(),
-                    profile.instruction_files().join(", "),
-                ],
-                vec!["skill roots".to_string(), profile.skill_roots().join(", ")],
-            ],
-        ),
-        profile.description()
-    )
-}
-
 /// The slot whose providers `/websearch` shows.
 const WEB_SEARCH: &str = "web-search";
 

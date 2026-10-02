@@ -161,7 +161,7 @@ async fn ask_to_delete(app: &mut App, session_id: &str) {
         .map(|title| title.trim().to_string())
         .unwrap_or_default();
     app.confirmation = Some(crate::app::Confirmation {
-        question: format!("Delete session {session_id}"),
+        question: agent::present::delete_session(session_id),
         detail: title,
         action: crate::app::question::Confirmed::DeleteSession(session_id.to_string()),
     });

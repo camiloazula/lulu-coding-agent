@@ -9,17 +9,8 @@ use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
 
-/// The flag that also makes the chosen mode, effort or profile the configured
-/// default.
-pub(crate) const SAVE_FLAG: &str = "--save";
-
-/// `arg`'s words without [`SAVE_FLAG`], and whether it was given.
-pub(super) fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
-    let (flags, words): (Vec<&str>, Vec<&str>) = arg
-        .split_whitespace()
-        .partition(|word| word.eq_ignore_ascii_case(SAVE_FLAG));
-    (words, !flags.is_empty())
-}
+pub(super) use agent::commands::{split_save_flag, SAVE_FLAG};
+use agent::present::{self, Setting};
 
 /// `/effort`: open Settings › Effort. `/effort <level>` switches the current
 /// session's reasoning effort for the selected provider, applied by the
@@ -109,7 +100,7 @@ pub(crate) async fn set_thinking(
         app.save_effort(op_tx, provider, level).await;
         saved_effort_notice(level, provider)
     } else {
-        format!("Effort is {level} for this session")
+        present::for_this_session(Setting::Effort, level)
     };
     sys_msg(app, message);
 }
@@ -117,7 +108,7 @@ pub(crate) async fn set_thinking(
 /// The notice `/effort <level> --save` prints (§9.9): the level and the
 /// provider it is saved for.
 pub(crate) fn saved_effort_notice(level: &str, provider: agent::Provider) -> String {
-    format!("Saved as default: effort {level} for {}", provider.as_str())
+    present::saved_as_default(Setting::Effort, level, Some(provider.as_str()))
 }
 
 /// Whether an effort change must wait for a rebuild in flight, saying so in
@@ -203,9 +194,9 @@ pub(crate) async fn set_permission_mode(
     }
     let message = if save {
         app.save_permission_mode(op_tx, mode).await;
-        format!("Saved as default: permission mode {}", mode.as_str())
+        present::saved_as_default(Setting::Mode, mode.as_str(), None)
     } else {
-        format!("Permission mode is {} for this session", mode.as_str())
+        present::for_this_session(Setting::Mode, mode.as_str())
     };
     sys_msg(app, message);
 }

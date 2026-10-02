@@ -8,7 +8,20 @@
 //! source of its variants: [`Builtin::ALL`] lists each once, and its tests
 //! pin every name and alias unique.
 
-use capabilities_core::CommandScope;
+use capabilities_core::{CommandScope, SlashCommandSpec};
+
+/// The flag that also makes the chosen mode, effort or profile the
+/// configured default (`/mode auto --save`).
+pub const SAVE_FLAG: &str = "--save";
+
+/// `arg`'s words without [`SAVE_FLAG`], and whether it was given.
+#[must_use]
+pub fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
+    let (flags, words): (Vec<&str>, Vec<&str>) = arg
+        .split_whitespace()
+        .partition(|word| word.eq_ignore_ascii_case(SAVE_FLAG));
+    (words, !flags.is_empty())
+}
 
 /// A builtin command under its canonical name (§10), in alphabetical order.
 /// A command is a place or an action, never a provider: a slot with
@@ -264,6 +277,21 @@ impl Builtin {
     #[must_use]
     pub const fn waits(self) -> bool {
         self.entry().waits
+    }
+
+    /// The command as a frontend advertises it: name, description, usage,
+    /// aliases and scope.
+    #[must_use]
+    pub fn spec(self) -> SlashCommandSpec {
+        let mut spec = SlashCommandSpec::new(self.name(), self.description())
+            .aliases(self.aliases().iter().copied());
+        if let Some(usage) = self.usage() {
+            spec = spec.input_hint(usage);
+        }
+        if self.scope() == CommandScope::Tui {
+            spec = spec.tui_only();
+        }
+        spec
     }
 
     /// Whether `verb`, a bare lowercase word, is its name or one of its

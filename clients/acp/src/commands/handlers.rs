@@ -1,7 +1,13 @@
+use agent::commands::{split_save_flag, Builtin, SAVE_FLAG};
+use agent::present::{self, Setting};
+use capability_permission::PermissionConfigExt;
+
 use super::super::{
-    format_command_help, format_profile_status_markdown, format_profiles_markdown, markdown_table,
-    merge_command_lists, oneshot, requested_permission_mode, AcpState, AgentOp, Client,
-    ConnectionTo, Mode, Result, SessionId, SlashOutcome, StopReason,
+    format_command_help, format_profiles_markdown, markdown_table, merge_command_lists, oneshot,
+    requested_permission_mode, AcpState, AgentOp, Client, ConnectionTo, Mode, PermissionOption,
+    PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest, Result, SessionId,
+    SessionUpdate, SlashOutcome, StopReason, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
+    ToolKind,
 };
 use crate::settings::EffortRefusal;
 
@@ -15,68 +21,89 @@ impl AcpState {
         verb: String,
         arg: String,
     ) -> Result<StopReason> {
-        if verb == "help" {
-            self.emit_agent_text(cx, sid, self.command_help())?;
-            return Ok(StopReason::EndTurn);
-        }
-
-        if verb == "profile" {
-            let conversation = self.conversation_for(sid);
-            let (text, changed) = self.profile_command(&conversation, &arg).await;
-            self.emit_agent_text(cx, sid, text)?;
-            if changed {
-                // The thread's skill commands and its profile selector follow.
-                let commands = self.refresh_commands(&conversation).await;
-                self.advertise_commands(cx, sid, commands)?;
-                self.announce_config_options(cx, sid, &conversation)?;
+        let builtin = Builtin::for_verb(&verb);
+        let conversation = self.conversation_for(sid);
+        match builtin {
+            // An editor has no lulu keys: `/keys` (and its alias `/help`)
+            // lists the commands.
+            Some(Builtin::Keys) => {
+                self.emit_agent_text(cx, sid, self.command_help())?;
+                return Ok(StopReason::EndTurn);
             }
-            return Ok(StopReason::EndTurn);
-        }
-
-        if verb == "retry" {
-            // A turn like any other, over the thread's last question.
-            let session_id = self.conversation_for(sid);
-            return self
-                .run_agent_turn(sid, cx, AgentOp::Retry { session_id })
-                .await;
-        }
-
-        if verb == "permissions" {
-            let conversation = self.conversation_for(sid);
-            let (text, changed) = self.permissions_command(&conversation, &arg).await;
-            self.emit_agent_text(cx, sid, text)?;
-            if changed {
-                self.announce_mode(cx, sid, &conversation)?;
+            Some(Builtin::Settings) => {
+                self.emit_agent_text(cx, sid, self.settings_table(&conversation))?;
+                return Ok(StopReason::EndTurn);
             }
-            return Ok(StopReason::EndTurn);
-        }
-
-        if verb == "thinking" {
-            let conversation = self.conversation_for(sid);
-            let (text, changed) = self.thinking_command(&conversation, &arg).await;
-            self.emit_agent_text(cx, sid, text)?;
-            if changed {
-                self.announce_config_options(cx, sid, &conversation)?;
+            Some(Builtin::Profile) => {
+                let (text, changed) = self.profile_command(&conversation, &arg).await;
+                self.emit_agent_text(cx, sid, text)?;
+                if changed {
+                    // The thread's skill commands and its profile selector
+                    // follow.
+                    let commands = self.refresh_commands(&conversation).await;
+                    self.advertise_commands(cx, sid, commands)?;
+                    self.announce_config_options(cx, sid, &conversation)?;
+                }
+                return Ok(StopReason::EndTurn);
             }
-            return Ok(StopReason::EndTurn);
-        }
-
-        if verb == "session" {
-            let (text, reset) = self.session_command(&arg).await;
-            self.emit_agent_text(cx, sid, text)?;
-            if reset {
-                // The thread runs in a conversation at the configured
-                // default now: a loaded one, or a fresh one after a delete.
-                // Its commands follow the configured profile again.
-                let conversation = self.conversation_for(sid);
-                self.announce_mode(cx, sid, &conversation)?;
-                let commands = self.refresh_commands(&conversation).await;
-                self.advertise_commands(cx, sid, commands)?;
+            Some(Builtin::Retry) => {
+                // A turn like any other, over the thread's last question.
+                return self
+                    .run_agent_turn(
+                        sid,
+                        cx,
+                        AgentOp::Retry {
+                            session_id: conversation,
+                        },
+                    )
+                    .await;
             }
-            return Ok(StopReason::EndTurn);
+            Some(Builtin::Mode) => {
+                let (text, changed) = self.mode_command(&conversation, &arg).await;
+                self.emit_agent_text(cx, sid, text)?;
+                if changed {
+                    self.announce_mode(cx, sid, &conversation)?;
+                }
+                return Ok(StopReason::EndTurn);
+            }
+            Some(Builtin::Effort) => {
+                let (text, changed) = self.effort_command(&conversation, &arg).await;
+                self.emit_agent_text(cx, sid, text)?;
+                if changed {
+                    self.announce_config_options(cx, sid, &conversation)?;
+                }
+                return Ok(StopReason::EndTurn);
+            }
+            Some(Builtin::Resume) => {
+                let (text, reset) = match self.resume_command(&arg).await {
+                    Resume::Done(text, reset) => (text, reset),
+                    // Every destructive action asks (§9.11).
+                    Resume::ConfirmDelete(id) => {
+                        if self.confirm_delete(cx, sid, &id).await? {
+                            self.delete_session(&id).await
+                        } else {
+                            (String::new(), false)
+                        }
+                    }
+                };
+                if !text.is_empty() {
+                    self.emit_agent_text(cx, sid, text)?;
+                }
+                if reset {
+                    // The thread runs in a conversation at the configured
+                    // default now: a loaded one, or a fresh one after a
+                    // delete. Its commands follow the configured profile.
+                    let conversation = self.conversation_for(sid);
+                    self.announce_mode(cx, sid, &conversation)?;
+                    let commands = self.refresh_commands(&conversation).await;
+                    self.advertise_commands(cx, sid, commands)?;
+                }
+                return Ok(StopReason::EndTurn);
+            }
+            _ => {}
         }
 
-        if let Some(text) = self.run_local_command(&verb, &arg).await {
+        if let Some(text) = self.run_local_command(builtin, &arg).await {
             self.emit_agent_text(cx, sid, text)?;
             return Ok(StopReason::EndTurn);
         }
@@ -85,8 +112,7 @@ impl AcpState {
         // `/clear` deletes what is saved under it and runs that session's
         // boundary, so a cleared thread keeps its id, its next turn starts
         // empty, and its mode is back at the configured default.
-        let conversation = self.conversation_for(sid);
-        let clear = verb == "clear";
+        let clear = builtin == Some(Builtin::Clear);
         let order = clear.then(|| self.session_settings.order(&conversation));
         let order_guard = match order {
             Some(order) => Some(order.lock_owned().await),
@@ -121,7 +147,7 @@ impl AcpState {
         }
         // A reload finds new skills; a clear returns the thread to the
         // configured profile's.
-        if verb == "skills" || clear {
+        if builtin == Some(Builtin::Skills) || clear {
             let commands = self.refresh_commands(&conversation).await;
             self.advertise_commands(cx, sid, commands)?;
         }
@@ -142,38 +168,48 @@ impl AcpState {
         }
     }
 
-    /// `/profile [profile]` for the thread whose conversation is
+    /// `/profile [profile] [--save]` for the thread whose conversation is
     /// `conversation`: list the profiles with its current one, or switch it
-    /// for this session only (the next model request reads the new
-    /// profile's instruction files and skills, mid-turn included). Returns
-    /// the text and whether the profile changed.
+    /// for this session (the next model request reads the new profile's
+    /// instruction files and skills, mid-turn included); `--save` also
+    /// makes it the configured default, as the TUI's does. Returns the text
+    /// and whether the profile changed.
     pub(crate) async fn profile_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let current = self.session_profile(conversation);
-        if arg.trim().is_empty() {
-            return (format_profiles_markdown(current), false);
+        let (words, save) = split_save_flag(arg);
+        let profile = match words.as_slice() {
+            [] if !save => return (format_profiles_markdown(current), false),
+            [] => Some(current),
+            [word] => agent::config::Profile::parse(word),
+            _ => None,
+        };
+        let Some(profile) = profile else {
+            return (
+                command_failure(format!(
+                    "Unknown profile `{}` (add {SAVE_FLAG} to make it the default).\n\n{}",
+                    words.join(" "),
+                    format_profiles_markdown(current)
+                )),
+                false,
+            );
+        };
+        if let Err(error) = self.apply_profile(conversation, profile).await {
+            return (
+                command_failure(format!("Profile unchanged: {error}")),
+                false,
+            );
         }
-        if let Some(profile) = agent::config::Profile::parse(arg) {
-            return match self.apply_profile(conversation, profile).await {
-                Ok(()) => (
-                    format!(
-                        "{}\n\nFor this session.",
-                        format_profile_status_markdown(profile)
-                    ),
-                    true,
-                ),
-                Err(error) => (
-                    command_failure(format!("Profile unchanged: {error}")),
-                    false,
-                ),
-            };
-        }
+        let notice = if save {
+            self.save_default(conversation, |cfg| cfg.set_profile(profile))
+                .await;
+            present::saved_as_default(Setting::Profile, profile.as_str(), None)
+        } else {
+            present::for_this_session(Setting::Profile, profile.as_str())
+        };
+        // What the profile reads, as the TUI's notice says it.
         (
-            command_failure(format!(
-                "Unknown profile `{}`.\n\n{}",
-                arg.trim(),
-                format_profiles_markdown(current)
-            )),
-            false,
+            format!("{notice}; {}", present::profile_reads(profile)),
+            true,
         )
     }
 
@@ -185,28 +221,54 @@ impl AcpState {
         format_command_help(&commands)
     }
 
-    async fn run_local_command(&self, verb: &str, arg: &str) -> Option<String> {
-        match verb {
-            "browser" => Some(self.format_browser()),
-            "capabilities" => Some(self.format_capabilities()),
-            "copy" => Some(
+    /// The builtins ACP answers itself with text: the settings it can only
+    /// show (a sheet in the TUI), and `/model`.
+    async fn run_local_command(&self, builtin: Option<Builtin>, arg: &str) -> Option<String> {
+        match builtin? {
+            Builtin::Browser => Some(self.format_browser()),
+            Builtin::Capabilities => Some(self.format_capabilities()),
+            Builtin::Copy => Some(
                 "Copy is handled by the editor in ACP. Select response text and use the editor copy command."
                     .to_string(),
             ),
-            "exit" => Some(
+            Builtin::Exit => Some(
                 "ACP sessions are owned by the editor. Close the chat/session from the editor UI, or stop the lulu ACP process."
                     .to_string(),
             ),
-            "logger" => Some(self.format_logger()),
-            "mcp" => Some(
+            Builtin::Logger => Some(self.format_logger()),
+            Builtin::Mcp => Some(
                 "ACP uses the MCP capability when configured. Use the TUI MCP panel to add, reload, or inspect servers."
                     .to_string(),
             ),
-            "model" => Some(self.model_command(arg).await),
-            "telemetry" => Some(self.format_telemetry()),
-            "websearch" => Some(self.format_web_search()),
+            Builtin::Model => Some(self.model_command(arg).await),
+            Builtin::Telemetry => Some(self.format_telemetry()),
+            Builtin::Websearch => Some(self.format_web_search()),
             _ => None,
         }
+    }
+
+    /// `/settings`: the thread's settings as the `/status` table shows
+    /// facts, a row each: the model, the permission mode, the effort and
+    /// the profile.
+    fn settings_table(&self, conversation: &str) -> String {
+        let mut rows = vec![
+            vec!["Model".to_string(), self.current_model_label()],
+            vec![
+                Setting::Mode.label().to_string(),
+                self.session_mode(conversation).as_str().to_string(),
+            ],
+        ];
+        if let Some(model) = self.current_model() {
+            rows.push(vec![
+                Setting::Effort.label().to_string(),
+                self.session_effort(conversation, model.provider),
+            ]);
+        }
+        rows.push(vec![
+            Setting::Profile.label().to_string(),
+            self.session_profile(conversation).as_str().to_string(),
+        ]);
+        markdown_table(&["Setting", "Value"], &rows)
     }
 
     pub(crate) async fn model_command(&self, arg: &str) -> String {
@@ -247,32 +309,35 @@ impl AcpState {
         }
     }
 
-    /// `/permissions [mode|cycle]` for the thread whose conversation is
-    /// `conversation`: show its mode, or switch it for this session only.
-    /// Returns the text and whether the mode changed.
-    pub(crate) async fn permissions_command(
-        &self,
-        conversation: &str,
-        arg: &str,
-    ) -> (String, bool) {
-        let value = arg.trim();
+    /// `/mode [mode|cycle] [--save]` (alias `/permissions`) for the thread
+    /// whose conversation is `conversation`: show its mode, or switch it for
+    /// this session; `--save` also makes it the configured default, as the
+    /// TUI's does. Returns the text and whether the mode changed.
+    pub(crate) async fn mode_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let current = self.session_mode(conversation);
-        if value.is_empty() {
-            return (
-                format!(
-                    "{}\n\nUse `/permissions default|auto|bypass|cycle` or the ACP mode selector to change it for this session.",
-                    markdown_table(
-                        &["Field", "Value"],
-                        &[vec!["mode".to_string(), current.as_str().to_string()]]
-                    )
-                ),
-                false,
-            );
-        }
-        let Some(mode) = requested_permission_mode(value, current) else {
+        let (words, save) = split_save_flag(arg);
+        let mode = match words.as_slice() {
+            [] if !save => {
+                return (
+                    format!(
+                        "{}\n\nUse `/mode default|auto|bypass|cycle [{SAVE_FLAG}]` or the ACP mode selector to change it.",
+                        markdown_table(
+                            &["Field", "Value"],
+                            &[vec!["mode".to_string(), current.as_str().to_string()]]
+                        )
+                    ),
+                    false,
+                );
+            }
+            [] => Some(current),
+            [word] => requested_permission_mode(word, current),
+            _ => None,
+        };
+        let Some(mode) = mode else {
             return (
                 command_failure(format!(
-                    "Unknown permission mode `{value}`. Use one of: {}, cycle",
+                    "Unknown permission mode `{}`. Use one of: {}, cycle (add {SAVE_FLAG} to make it the default)",
+                    words.join(" "),
                     Mode::ALL
                         .iter()
                         .map(|mode| mode.as_str())
@@ -282,29 +347,35 @@ impl AcpState {
                 false,
             );
         };
-        match self.apply_permission_mode(conversation, mode).await {
-            Ok(()) => (
-                format!("Permission mode: `{}` for this session.", mode.as_str()),
-                true,
-            ),
-            Err(error) => (
+        if let Err(error) = self.apply_permission_mode(conversation, mode).await {
+            return (
                 command_failure(format!("Permission mode unchanged: {error}")),
                 false,
-            ),
+            );
         }
+        let text = if save {
+            self.save_default(conversation, |cfg| cfg.set_permission_mode(mode.as_str()))
+                .await;
+            present::saved_as_default(Setting::Mode, mode.as_str(), None)
+        } else {
+            present::for_this_session(Setting::Mode, mode.as_str())
+        };
+        (text, true)
     }
 
-    /// `/session list | load <id> | delete <id>`. Returns the text and
-    /// whether the active thread now runs in a conversation reset to the
-    /// configured defaults (a load, or a delete of its own conversation), so
-    /// the caller can tell the editor its mode.
-    pub(crate) async fn session_command(&self, arg: &str) -> (String, bool) {
+    /// `/resume` (aliases `/session`, `/sessions`): `list` (or nothing),
+    /// `load <id>` (or the id alone, as the TUI's `/resume <id>`), or
+    /// `delete <id>`, which asks first: the caller confirms, then
+    /// [`Self::delete_session`]. A finished command's text says whether the
+    /// active thread now runs in a conversation reset to the configured
+    /// defaults (a load), so the caller can tell the editor its mode.
+    pub(crate) async fn resume_command(&self, arg: &str) -> Resume {
         let (subcommand, value) = argument_parts(arg);
         match subcommand.as_str() {
             "" | "list" => {
                 let sessions = self.memory.list_sessions(20).await;
                 if sessions.is_empty() {
-                    return ("No saved sessions found.".to_string(), false);
+                    return Resume::Done("No saved sessions found.".to_string(), false);
                 }
                 let rows = sessions
                     .into_iter()
@@ -317,43 +388,112 @@ impl AcpState {
                         ]
                     })
                     .collect::<Vec<_>>();
-                (
+                Resume::Done(
                     markdown_table(&["Session", "Turns", "Saved", "Model"], &rows),
                     false,
                 )
             }
-            "load" if value.is_empty() => (command_failure("Usage: /session load <id>"), false),
-            "load" => match self.load_agent_session(&value).await {
-                Ok(()) => {
-                    self.switch_conversation(&value);
-                    (format!("Session loaded: `{value}`."), true)
-                }
-                Err(error) => (
-                    command_failure(format!("Session load failed: {error}")),
-                    false,
-                ),
-            },
-            "delete" if value.is_empty() => {
-                (command_failure("Usage: /session delete <id>"), false)
+            "load" if value.is_empty() => {
+                Resume::Done(command_failure("Usage: /resume load <id>"), false)
             }
-            "delete" => match self.memory.delete_session(&value).await {
-                Ok(true) if value == self.active_conversation() => {
-                    self.replace_active_conversation(&value).await
-                }
-                Ok(true) => (format!("Session deleted: `{value}`."), false),
-                Ok(false) => (
-                    command_failure(format!("Session not found: `{value}`.")),
-                    false,
-                ),
-                Err(error) => (
-                    command_failure(format!("Session delete failed: {error}")),
-                    false,
-                ),
-            },
-            _ => (
+            "delete" if value.is_empty() => {
+                Resume::Done(command_failure("Usage: /resume delete <id>"), false)
+            }
+            "delete" => Resume::ConfirmDelete(value),
+            "load" => self.load_session(&value).await,
+            // The id alone loads it, as the TUI's `/resume <id>` does.
+            _ if value.is_empty() => self.load_session(arg.trim()).await,
+            _ => Resume::Done(
                 command_failure(format!(
-                    "Unknown session subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
+                    "Unknown resume subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
                 )),
+                false,
+            ),
+        }
+    }
+
+    /// Point the active thread at the saved session `id`.
+    async fn load_session(&self, id: &str) -> Resume {
+        match self.load_agent_session(id).await {
+            Ok(()) => {
+                self.switch_conversation(id);
+                Resume::Done(format!("Session loaded: `{id}`."), true)
+            }
+            Err(error) => Resume::Done(
+                command_failure(format!("Session load failed: {error}")),
+                false,
+            ),
+        }
+    }
+
+    /// Ask the editor before deleting session `id`, as the TUI's
+    /// confirmation does (§9.11, `⊘ Delete session 3fa2c1?`): a permission
+    /// request with `Delete` and `Keep`. Only `Delete` deletes; `Keep`, a
+    /// cancel or any other answer keeps it.
+    async fn confirm_delete(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        id: &str,
+    ) -> Result<bool> {
+        let call_id = self.next_tool_call_id("delete");
+        let question = ToolCallUpdate::new(
+            call_id.clone(),
+            ToolCallUpdateFields::new()
+                .title(format!("{}?", present::delete_session(id)))
+                .kind(ToolKind::Delete)
+                .status(ToolCallStatus::Pending),
+        );
+        let options = vec![
+            PermissionOption::new(DELETE, "Delete", PermissionOptionKind::AllowOnce),
+            PermissionOption::new(KEEP, "Keep", PermissionOptionKind::RejectOnce),
+        ];
+        let answer = cx
+            .send_request(RequestPermissionRequest::new(
+                sid.clone(),
+                question,
+                options,
+            ))
+            .block_task()
+            .await?;
+        let delete = matches!(
+            answer.outcome,
+            RequestPermissionOutcome::Selected(choice) if choice.option_id.0.as_ref() == DELETE
+        );
+        // Settle the question's call, so the editor's entry does not stay
+        // pending: done on `Delete`, failed on `Keep` or a cancel, as a
+        // denied call is.
+        let status = if delete {
+            ToolCallStatus::Completed
+        } else {
+            ToolCallStatus::Failed
+        };
+        self.chunk(
+            cx,
+            sid,
+            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                call_id,
+                ToolCallUpdateFields::new().status(status),
+            )),
+        )?;
+        Ok(delete)
+    }
+
+    /// Delete session `id`, confirmed. Returns the text and whether the
+    /// active thread moved to a fresh conversation (it was the one
+    /// deleted).
+    pub(crate) async fn delete_session(&self, id: &str) -> (String, bool) {
+        match self.memory.delete_session(id).await {
+            Ok(true) if id == self.active_conversation() => {
+                self.replace_active_conversation(id).await
+            }
+            Ok(true) => (format!("Session deleted: `{id}`."), false),
+            Ok(false) => (
+                command_failure(format!("Session not found: `{id}`.")),
+                false,
+            ),
+            Err(error) => (
+                command_failure(format!("Session delete failed: {error}")),
                 false,
             ),
         }
@@ -390,69 +530,92 @@ impl AcpState {
         )
     }
 
-    /// `/thinking [level]` for the thread whose conversation is
-    /// `conversation`: show its reasoning effort for the active provider, or
-    /// switch it for this session only (the next model request carries it,
-    /// mid-turn included). Returns the text and whether the effort changed.
-    pub(crate) async fn thinking_command(&self, conversation: &str, arg: &str) -> (String, bool) {
+    /// `/effort [level] [--save]` (alias `/thinking`) for the thread whose
+    /// conversation is `conversation`: show its reasoning effort for the
+    /// active provider, or switch it for this session (the next model
+    /// request carries it, mid-turn included); `--save` also makes it the
+    /// provider's configured default, as the TUI's does. Returns the text
+    /// and whether the effort changed.
+    pub(crate) async fn effort_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let Some(model) = self.current_model() else {
             return (
-                command_failure(
-                    "Assign a model first with /model before setting a thinking effort.",
-                ),
+                command_failure("Assign a model first with /model before setting an effort."),
                 false,
             );
         };
         // The selection already carries its provider; nothing to parse.
         let provider = model.provider;
         let levels = agent::providers::effort_level_names(provider);
-        let value = arg.trim();
-        if value.is_empty() {
-            let text = format!(
-                "{}\n\nAvailable levels: {}\n\nUse `/thinking <level>` or the ACP reasoning-effort selector to change it for this session.",
-                markdown_table(
-                    &["Field", "Value"],
-                    &[
-                        vec![
-                            "current".to_string(),
-                            self.session_effort(conversation, provider),
-                        ],
-                        vec!["provider".to_string(), provider.as_str().to_string()],
-                    ]
-                ),
-                levels
-                    .iter()
-                    .map(|level| format!("`{level}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-            return (text, false);
-        }
+        let (words, save) = split_save_flag(arg);
+        let current = self.session_effort(conversation, provider);
+        let requested = match words.as_slice() {
+            [] if !save => {
+                let text = format!(
+                    "{}\n\nAvailable levels: {}\n\nUse `/effort <level> [{SAVE_FLAG}]` or the ACP reasoning-effort selector to change it.",
+                    markdown_table(
+                        &["Field", "Value"],
+                        &[
+                            vec!["current".to_string(), current],
+                            vec!["provider".to_string(), provider.as_str().to_string()],
+                        ]
+                    ),
+                    levels
+                        .iter()
+                        .map(|level| format!("`{level}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                return (text, false);
+            }
+            [] => current,
+            [word] => (*word).to_string(),
+            _ => words.join(" "),
+        };
         // Validated by `apply_effort` against the provider it holds under the
         // settings lock: a model switch in flight may change it.
-        match self.apply_effort(conversation, value).await {
-            Ok(level) => (format!("Thinking: `{level}` for this session."), true),
+        match self.apply_effort(conversation, &requested).await {
+            // The provider the agent filed the level under: a model switch in
+            // flight may have changed it since `current_model` above.
+            Ok((provider, level)) => {
+                let text = if save {
+                    self.save_default(conversation, |cfg| cfg.set_effort(provider, &level))
+                        .await;
+                    present::saved_as_default(Setting::Effort, &level, Some(provider.as_str()))
+                } else {
+                    present::for_this_session(Setting::Effort, &level)
+                };
+                (text, true)
+            }
             Err(EffortRefusal::NoModel) => (
-                command_failure(
-                    "Assign a model first with /model before setting a thinking effort.",
-                ),
+                command_failure("Assign a model first with /model before setting an effort."),
                 false,
             ),
             Err(EffortRefusal::Unknown { provider, levels }) => (
                 command_failure(format!(
-                    "Unknown thinking effort `{value}` for {}. Use one of: {}",
+                    "Unknown effort `{requested}` for {}. Use one of: {} (add {SAVE_FLAG} to make it the default)",
                     provider.as_str(),
                     levels.join(", ")
                 )),
                 false,
             ),
             Err(EffortRefusal::Agent(error)) => (
-                command_failure(format!("Thinking unchanged: {error}")),
+                command_failure(format!("Effort unchanged: {error}")),
                 false,
             ),
         }
     }
 }
+
+/// What `/resume` came to: done, with its text and whether the thread
+/// moved, or a delete to confirm first.
+pub(crate) enum Resume {
+    Done(String, bool),
+    ConfirmDelete(String),
+}
+
+/// The delete confirmation's option ids (`docs/design/acp.md` §10).
+const DELETE: &str = "delete";
+const KEEP: &str = "keep";
 
 pub(crate) fn argument_parts(arg: &str) -> (String, String) {
     let arg = arg.trim();
@@ -464,5 +627,5 @@ pub(crate) fn argument_parts(arg: &str) -> (String, String) {
 /// its words.
 fn command_failure(message: impl Into<String>) -> String {
     let message = message.into();
-    format!("{} {message}", agent::present::glyph::FAILED)
+    format!("{} {message}", present::glyph::FAILED)
 }
