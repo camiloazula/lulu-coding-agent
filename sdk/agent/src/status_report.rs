@@ -75,7 +75,7 @@ pub async fn status_report(
         .or_else(|| provider.map(default_endpoint))
         .unwrap_or_else(|| "n/a".to_string());
     let temp_label = temp.to_string();
-    let max_tokens = max_tokens_label(settings.max_tokens, provider, is_local);
+    let max_tokens = max_tokens_label(settings.max_tokens);
 
     let workspace_rows = vec![
         StatusRow::new(
@@ -221,14 +221,13 @@ fn markdown_cell(value: &str) -> String {
     value.replace('|', "\\|").replace('\n', "<br>")
 }
 
-fn max_tokens_label(max_tokens: Option<u32>, provider: Option<Provider>, is_local: bool) -> String {
-    match max_tokens {
-        Some(m) => m.to_string(),
-        None if provider == Some(Provider::OpenAi) && is_local => {
-            format!("{} (local floor)", providers::LOCAL_DEFAULT_MAX_TOKENS)
-        }
-        None => "provider default".to_string(),
-    }
+/// A configured `max_tokens`, or `auto`: each request asks for the reply the
+/// window has room for (`capabilities_core::budget::BudgetLadder`).
+fn max_tokens_label(max_tokens: Option<u32>) -> String {
+    max_tokens.map_or_else(
+        || "auto (sized to the window)".to_string(),
+        |m| m.to_string(),
+    )
 }
 
 // There is no `ModelProvider` enum any more. It existed to distinguish "no

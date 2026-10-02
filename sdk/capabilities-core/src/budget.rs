@@ -18,7 +18,7 @@
 //! reactive recovery and by the compaction capability's proactive shed — kept
 //! here (not in the agent) so both can use them without a dependency cycle.
 
-use model::{estimate, Message, Model, Part};
+use model::{estimate, Limit, LimitSource, Message, Model, ModelLimits, Part};
 
 mod request_count;
 pub use request_count::{Observed, RequestCount};
@@ -36,11 +36,22 @@ const PROACTIVE_FRACTION: f64 = 0.80;
 /// request-body shedding.
 const COMPACT_TRIGGER_FRACTION: f64 = 0.90;
 
-/// Output reserve kept out of post-hook request input budget.
-const OUTPUT_RESERVE_FRACTION: f64 = 0.20;
+/// The default reply's share of the window, when nobody configured
+/// `max_tokens`: the room held back for the model's answer.
+const REPLY_SHARE: f64 = 0.20;
 
-/// Minimum output reserve kept out of post-hook request input budget.
-const OUTPUT_RESERVE_MIN_TOKENS: usize = 512;
+/// The default reply never drops below this (a quarter of the window, if
+/// that is smaller), and it is the reply when the window is unknown.
+const DEFAULT_REPLY_TOKENS: usize = 8_192;
+
+/// The default reply never exceeds this: a cloud with a million-token window
+/// does not need a 200k-token answer, and most models cap output well below.
+const MAX_DEFAULT_REPLY_TOKENS: usize = 32_768;
+
+/// The least a request may ask the model to write. A prompt that leaves less
+/// room than this does not fit: the turn ends "context full" instead of a
+/// request the engine would reject or answer with a word.
+const MIN_REPLY_TOKENS: usize = 1_024;
 
 /// Fraction of the window the injected project guide may take, so a larger
 /// model reads more of a long guide while a small one keeps its room. At a
@@ -98,53 +109,133 @@ pub fn effective_window(model: &dyn Model) -> usize {
     model.limits().window_tokens()
 }
 
-/// All context-budget thresholds derived from one model window.
+/// All context-budget thresholds derived from a model's limits, and the
+/// reply every request holds back room for (`docs/design/engines.md`,
+/// "Holding back the reply").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BudgetLadder {
     pub window: usize,
+    /// The `max_tokens` a request asks for when the prompt leaves room: the
+    /// configured `max_tokens`, else a share of the window, clamped to the
+    /// model's output cap. The input budget is what the window has left.
+    pub reply: usize,
+    /// The reply when the model reasons first: its whole output cap (at most
+    /// half the window), since reasoning counts against `max_tokens` and a
+    /// default-sized reply could end before the answer starts. The plain
+    /// reply when the cap is unknown or `max_tokens` was configured.
+    pub reasoning_reply: usize,
     pub soft_input: usize,
     pub proactive: usize,
     pub compact_trigger: usize,
+    /// The input budget: the window (or a separate input limit) less the
+    /// reply. A prompt up to here gets the whole reply.
     pub usable_input: usize,
+    /// The largest prompt that still leaves `MIN_REPLY_TOKENS` (or the
+    /// whole reply, if smaller) to answer in; beyond it the turn cannot go on.
+    pub hard_input: usize,
     pub hard_window: usize,
 }
 
 impl BudgetLadder {
+    /// The ladder for a window alone: the default reply, no input limit, no
+    /// output cap. What a capability uses (compaction, the guide budget).
     pub fn new(window: usize) -> Self {
+        Self::build(window, None, None)
+    }
+
+    /// The ladder for a model's limits ([`model::ModelLimits`]): its window,
+    /// a separate input limit and its output cap shape the reply and the
+    /// input budget.
+    pub fn for_limits(limits: &ModelLimits) -> Self {
+        Self::build(
+            limits.window_tokens(),
+            limits.input.map(|input| input.tokens),
+            limits.output_cap,
+        )
+    }
+
+    fn build(window: usize, input: Option<usize>, output_cap: Option<Limit>) -> Self {
+        let reply = reply_tokens(window, output_cap);
+        let reasoning_reply = output_cap
+            .filter(|cap| cap.source != LimitSource::Configured)
+            .map_or(reply, |cap| {
+                let cap = if window == 0 {
+                    cap.tokens
+                } else {
+                    cap.tokens.min(window / 2)
+                };
+                cap.max(reply)
+            });
         if window == 0 {
             return Self {
                 window,
+                reply,
+                reasoning_reply,
                 soft_input: usize::MAX,
                 proactive: usize::MAX,
                 compact_trigger: usize::MAX,
                 usable_input: usize::MAX,
+                hard_input: usize::MAX,
                 hard_window: usize::MAX,
             };
         }
 
-        let reserve =
-            ((window as f64 * OUTPUT_RESERVE_FRACTION) as usize).max(OUTPUT_RESERVE_MIN_TOKENS);
-        let usable_input = window.saturating_sub(reserve);
+        // Budgeting never holds back more than half the window, so even a
+        // configured reply as large as the window leaves the prompt room.
+        let held_back = reply.min(window / 2);
+        let usable_input = window
+            .saturating_sub(held_back)
+            .min(input.unwrap_or(usize::MAX));
         let soft_input =
             ((window as f64 * POST_HOOK_SOFT_INPUT_FRACTION) as usize).min(usable_input);
-        let proactive = (window as f64 * PROACTIVE_FRACTION) as usize;
-        let compact_trigger = (window as f64 * COMPACT_TRIGGER_FRACTION) as usize;
+        let proactive = ((window as f64 * PROACTIVE_FRACTION) as usize).min(usable_input);
+        let hard_input = window
+            .saturating_sub(reply.min(MIN_REPLY_TOKENS))
+            .min(input.unwrap_or(usize::MAX))
+            .max(usable_input);
+        // Compaction fires before a turn would be refused "context full",
+        // even on a small window or under a separate input limit.
+        let compact_trigger = ((window as f64 * COMPACT_TRIGGER_FRACTION) as usize).min(hard_input);
         let hard_window = window;
 
         debug_assert!(soft_input <= usable_input);
         debug_assert!(soft_input <= proactive);
         debug_assert!(proactive <= compact_trigger);
         debug_assert!(compact_trigger <= hard_window);
-        debug_assert!(usable_input <= hard_window);
+        debug_assert!(usable_input <= hard_input);
+        debug_assert!(hard_input <= hard_window);
 
         Self {
             window,
+            reply,
+            reasoning_reply,
             soft_input,
             proactive,
             compact_trigger,
             usable_input,
+            hard_input,
             hard_window,
         }
+    }
+
+    /// The `max_tokens` for a request whose prompt counts `prompt` tokens:
+    /// the whole reply while the prompt leaves room for it, then whatever
+    /// the window has left, so a strict engine gets a smaller valid request
+    /// instead of a rejection. The caller has checked `prompt` against
+    /// `hard_input`, so the answer is never below the minimum reply (or the
+    /// whole reply, if that is smaller). With `reasoning`, the reasoning reply.
+    pub fn max_tokens_for(self, prompt: usize, reasoning: bool) -> u32 {
+        let reply = if reasoning {
+            self.reasoning_reply
+        } else {
+            self.reply
+        };
+        let room = if self.is_bounded() {
+            self.window.saturating_sub(prompt)
+        } else {
+            usize::MAX
+        };
+        u32::try_from(reply.min(room)).unwrap_or(u32::MAX)
     }
 
     pub fn is_bounded(self) -> bool {
@@ -167,7 +258,29 @@ impl BudgetLadder {
 }
 
 pub fn effective_ladder(model: &dyn Model) -> BudgetLadder {
-    BudgetLadder::new(effective_window(model))
+    BudgetLadder::for_limits(&model.limits())
+}
+
+/// The reply a request holds back room for: a configured `max_tokens`, else
+/// `REPLY_SHARE` of the window, never below `DEFAULT_REPLY_TOKENS` (or a
+/// quarter of the window, if smaller) nor above `MAX_DEFAULT_REPLY_TOKENS`,
+/// then clamped to any output cap the model has. An unknown window gets
+/// `DEFAULT_REPLY_TOKENS`.
+fn reply_tokens(window: usize, output_cap: Option<Limit>) -> usize {
+    if let Some(cap) = output_cap.filter(|cap| cap.source == LimitSource::Configured) {
+        return cap.tokens;
+    }
+    let default = if window == 0 {
+        DEFAULT_REPLY_TOKENS
+    } else {
+        let share = (window as f64 * REPLY_SHARE) as usize;
+        share
+            .max(DEFAULT_REPLY_TOKENS.min(window / 4))
+            .min(MAX_DEFAULT_REPLY_TOKENS)
+    };
+    output_cap
+        .map_or(default, |cap| default.min(cap.tokens))
+        .max(1)
 }
 
 /// Generous estimate of the tokens a request will cost: system prompt + every
@@ -272,7 +385,9 @@ mod tests {
         assert!(ladder.soft_input <= ladder.proactive, "{ladder:?}");
         assert!(ladder.proactive <= ladder.compact_trigger, "{ladder:?}");
         assert!(ladder.compact_trigger <= ladder.hard_window, "{ladder:?}");
-        assert!(ladder.usable_input <= ladder.hard_window, "{ladder:?}");
+        assert!(ladder.usable_input <= ladder.hard_input, "{ladder:?}");
+        assert!(ladder.compact_trigger <= ladder.hard_input, "{ladder:?}");
+        assert!(ladder.hard_input <= ladder.hard_window, "{ladder:?}");
     }
 
     fn tool_result(call_id: &str, body: &str) -> Message {
@@ -331,10 +446,12 @@ mod tests {
         assert_ordering(large);
 
         let small = BudgetLadder::new(1_000);
-        assert_eq!(small.soft_input, 488);
-        assert_eq!(small.usable_input, 488);
-        assert_eq!(small.proactive, 800);
-        assert_eq!(small.compact_trigger, 900);
+        assert_eq!(small.reply, 250, "a quarter of a tiny window");
+        assert_eq!(small.soft_input, 700);
+        assert_eq!(small.usable_input, 750);
+        assert_eq!(small.proactive, 750);
+        assert_eq!(small.compact_trigger, 750, "never above the refusal point");
+        assert_eq!(small.hard_input, 750);
         assert_eq!(small.hard_window, 1_000);
         assert_ordering(small);
 
@@ -349,6 +466,126 @@ mod tests {
         assert_eq!(unbounded.proactive, usize::MAX);
         assert_eq!(unbounded.compact_trigger, usize::MAX);
         assert_eq!(unbounded.hard_window, usize::MAX);
+    }
+
+    /// The reply held back is the `max_tokens` a request sends, and the
+    /// input budget is the rest of the window.
+    #[test]
+    fn the_reply_is_held_back_and_the_input_budget_is_the_rest() {
+        // 8k: a quarter of the window, not 8192 (which would not fit).
+        let eight = BudgetLadder::new(8_192);
+        assert_eq!(eight.reply, 2_048);
+        assert_eq!(eight.usable_input, 6_144);
+        assert_eq!(eight.hard_input, 7_168, "a 1024-token answer still fits");
+        // 32k: today's 8192.
+        let thirty_two = BudgetLadder::new(32_768);
+        assert_eq!(thirty_two.reply, 8_192);
+        assert_eq!(thirty_two.usable_input, 24_576);
+        // 262k: a fifth of the window, capped.
+        let large = BudgetLadder::new(262_144);
+        assert_eq!(large.reply, 32_768);
+        assert_eq!(large.usable_input, 229_376);
+        // Unknown window: the default reply, no thresholds.
+        let unknown = BudgetLadder::new(0);
+        assert_eq!(unknown.reply, 8_192);
+        assert_eq!(unknown.max_tokens_for(1_000_000, false), 8_192);
+        for ladder in [eight, thirty_two, large] {
+            assert_eq!(ladder.usable_input + ladder.reply, ladder.window);
+            assert_ordering(ladder);
+        }
+    }
+
+    /// A configured `max_tokens` is the reply; an output cap from elsewhere
+    /// only clamps the default; a separate input limit bounds the input
+    /// budget.
+    #[test]
+    fn configured_reply_cap_and_input_limit_shape_the_ladder() {
+        let configured = ModelLimits {
+            output_cap: Some(Limit::new(4_000, LimitSource::Configured)),
+            ..ModelLimits::with_window(32_768, LimitSource::Engine)
+        };
+        assert_eq!(BudgetLadder::for_limits(&configured).reply, 4_000);
+        let capped = ModelLimits {
+            output_cap: Some(Limit::new(16_384, LimitSource::CloudFacts)),
+            ..ModelLimits::with_window(128_000, LimitSource::CloudFacts)
+        };
+        assert_eq!(BudgetLadder::for_limits(&capped).reply, 16_384);
+        let input = ModelLimits {
+            input: Some(Limit::new(100_000, LimitSource::Engine)),
+            ..ModelLimits::with_window(262_144, LimitSource::Engine)
+        };
+        let ladder = BudgetLadder::for_limits(&input);
+        assert_eq!(ladder.usable_input, 100_000);
+        assert_eq!(ladder.hard_input, 100_000);
+        // A configured reply as large as the window still leaves the prompt
+        // half of it.
+        let huge = ModelLimits {
+            output_cap: Some(Limit::new(32_768, LimitSource::Configured)),
+            ..ModelLimits::with_window(32_768, LimitSource::Configured)
+        };
+        let ladder = BudgetLadder::for_limits(&huge);
+        assert_eq!(ladder.usable_input, 16_384);
+        assert_ordering(ladder);
+    }
+
+    /// Compaction fires before a turn would be refused, at any window size
+    /// and under a separate input limit.
+    #[test]
+    fn compaction_fires_before_context_full() {
+        for window in [1, 100, 1_024, 4_096, 8_192, 32_768, 262_144] {
+            let ladder = BudgetLadder::new(window);
+            assert!(ladder.compact_trigger <= ladder.hard_input, "{ladder:?}");
+            assert_ordering(ladder);
+        }
+        let input_limited = ModelLimits {
+            input: Some(Limit::new(922_000, LimitSource::CloudFacts)),
+            ..ModelLimits::with_window(1_050_000, LimitSource::CloudFacts)
+        };
+        let ladder = BudgetLadder::for_limits(&input_limited);
+        assert!(ladder.compact_trigger <= 922_000, "{ladder:?}");
+    }
+
+    /// A reasoning request asks for the model's whole output cap (at most
+    /// half the window): its thinking counts against `max_tokens`. Without a
+    /// known cap, or with a configured `max_tokens`, it asks for the reply.
+    #[test]
+    fn a_reasoning_request_asks_for_the_output_cap() {
+        let cloud = ModelLimits {
+            output_cap: Some(Limit::new(128_000, LimitSource::CloudFacts)),
+            ..ModelLimits::with_window(1_050_000, LimitSource::CloudFacts)
+        };
+        let ladder = BudgetLadder::for_limits(&cloud);
+        assert_eq!(ladder.max_tokens_for(10_000, false), 32_768);
+        assert_eq!(ladder.max_tokens_for(10_000, true), 128_000);
+        let small_cap_window = ModelLimits {
+            output_cap: Some(Limit::new(128_000, LimitSource::CloudFacts)),
+            ..ModelLimits::with_window(100_000, LimitSource::CloudFacts)
+        };
+        assert_eq!(
+            BudgetLadder::for_limits(&small_cap_window).max_tokens_for(1_000, true),
+            50_000,
+            "at most half the window"
+        );
+        let local = BudgetLadder::new(262_144);
+        assert_eq!(local.max_tokens_for(10_000, true), 32_768);
+        let configured = ModelLimits {
+            output_cap: Some(Limit::new(4_000, LimitSource::Configured)),
+            ..ModelLimits::with_window(1_050_000, LimitSource::Configured)
+        };
+        assert_eq!(
+            BudgetLadder::for_limits(&configured).max_tokens_for(10_000, true),
+            4_000
+        );
+    }
+
+    /// Near the end of the window the request asks for what is left.
+    #[test]
+    fn max_tokens_shrink_near_the_end_of_the_window() {
+        let ladder = BudgetLadder::new(32_768);
+        assert_eq!(ladder.max_tokens_for(10_000, false), 8_192);
+        assert_eq!(ladder.max_tokens_for(24_576, false), 8_192);
+        assert_eq!(ladder.max_tokens_for(30_000, false), 2_768);
+        assert_eq!(ladder.max_tokens_for(ladder.hard_input, false), 1_024);
     }
 
     #[test]

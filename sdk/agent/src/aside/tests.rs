@@ -177,7 +177,7 @@ async fn a_conversation_over_the_window_is_refused_before_the_model() {
     let answer = answer(&bundle, &history, "what?").await;
 
     let error = answer.expect_err("refused");
-    assert!(error.contains("context window too small"), "{error}");
+    assert!(error.contains("context full"), "{error}");
     assert!(requests
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

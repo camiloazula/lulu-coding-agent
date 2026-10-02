@@ -163,16 +163,26 @@ pub(super) fn chunk_usage(chunk: &Value) -> Option<&Value> {
 /// Single source of truth: only configured (`Some`) keys are written — an empty
 /// bag adds nothing. `top_k` is Anthropic-only and intentionally omitted.
 /// `req_max_tokens` (a per-request override, if any) wins over the bag's value.
+/// The official cloud takes it as `max_completion_tokens` (current models
+/// reject or deprecate `max_tokens`) and otherwise sends none, so the account
+/// default applies; a local server takes `max_tokens` (Ollama reads only that
+/// one), with [`crate::UNSET_MAX_TOKENS`] when nothing named a value.
 pub(super) fn apply_openai_settings(
     body: &mut Value,
     settings: &ModelSettings,
     req_max_tokens: Option<u32>,
+    official_cloud: bool,
 ) {
     if let Some(t) = settings.temperature {
         body["temperature"] = json!(t);
     }
-    if let Some(m) = req_max_tokens.or(settings.max_tokens) {
-        body["max_tokens"] = json!(m);
+    let named = req_max_tokens.or(settings.max_tokens);
+    if official_cloud {
+        if let Some(m) = named {
+            body["max_completion_tokens"] = json!(m);
+        }
+    } else {
+        body["max_tokens"] = json!(named.unwrap_or(crate::UNSET_MAX_TOKENS));
     }
     if let Some(p) = settings.top_p {
         body["top_p"] = json!(p);

@@ -150,9 +150,7 @@ async fn too_small_window_fails_fast_without_calling_model() {
     let mut saw_window_error = false;
     while let Some(ev) = rx.recv().await {
         if let RunEvent::Error(e) = ev {
-            if matches!(e, AgentError::Budget(_))
-                && e.to_string().contains("context window too small")
-            {
+            if matches!(e, AgentError::Budget(_)) && e.to_string().contains("context full") {
                 saw_window_error = true;
             }
         }
@@ -390,4 +388,62 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
         2,
         "noop runs before and after the mutation"
     );
+}
+
+/// One request with a question of `bytes` bytes to a scripted model with a
+/// 32k window: what it was sent, or `None` when the run refused it, and
+/// whether the run ended "context full".
+async fn ask_with_a_32k_window(bytes: usize) -> (Option<CompletionRequest>, bool) {
+    let model = ScriptedModel::new(vec![]).with_context_window(32_768);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<(), String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .max_iterations(4)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream((), &"q".repeat(bytes), vec![]);
+    let mut full = false;
+    while let Some(event) = rx.recv().await {
+        if let RunEvent::Error(error) = event {
+            full |= error.to_string().contains("context full");
+        }
+    }
+    let _ = handle.await;
+    let first = requests.lock().unwrap().first().cloned();
+    (first, full)
+}
+
+/// A request holds back room for the reply: the whole reply while the prompt
+/// leaves room, what the window has left near its end, and no request at all
+/// once even a minimal answer would not fit ("context full").
+#[tokio::test]
+async fn max_tokens_hold_the_reply_and_shrink_near_the_end_of_the_window() {
+    let ladder = capabilities_core::budget::BudgetLadder::new(32_768);
+
+    let (request, full) = ask_with_a_32k_window(30_000).await;
+    let request = request.expect("a prompt that fits is sent");
+    assert!(!full);
+    assert_eq!(request.max_tokens, Some(8_192), "the whole reply");
+
+    // About 28k tokens at 3 bytes a token: past the input budget, inside
+    // the hard limit.
+    let (request, full) = ask_with_a_32k_window(84_000).await;
+    let request = request.expect("a prompt that leaves a minimal answer is sent");
+    assert!(!full);
+    let prompt = request::post_hook_request_tokens(&request.messages, &request.tools);
+    assert!(
+        prompt > ladder.usable_input && prompt <= ladder.hard_input,
+        "{prompt}"
+    );
+    let max_tokens = request.max_tokens.expect("always named") as usize;
+    assert_eq!(max_tokens, 32_768 - prompt, "what the window has left");
+    assert!((1_024..8_192).contains(&max_tokens), "{max_tokens}");
+
+    // About 32k tokens: no room for a minimal answer.
+    let (request, full) = ask_with_a_32k_window(96_000).await;
+    assert!(request.is_none(), "never sent");
+    assert!(full, "the turn ends context full");
 }

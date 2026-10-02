@@ -26,7 +26,10 @@ struct BlockState {
 fn map_stop_reason(raw: &str) -> (StopReason, bool) {
     match raw {
         "end_turn" | "stop_sequence" => (StopReason::EndTurn, true),
-        "max_tokens" => (StopReason::MaxTokens, true),
+        // The window ended the reply rather than `max_tokens` (current models
+        // accept prompt + `max_tokens` over the window and stop at its end):
+        // the same unfinished reply, continued the same way.
+        "max_tokens" | "model_context_window_exceeded" => (StopReason::MaxTokens, true),
         "tool_use" => (StopReason::ToolUse, true),
         _ => (StopReason::EndTurn, false),
     }
@@ -254,6 +257,10 @@ mod tests {
             (StopReason::EndTurn, true)
         );
         assert_eq!(map_stop_reason("max_tokens"), (StopReason::MaxTokens, true));
+        assert_eq!(
+            map_stop_reason("model_context_window_exceeded"),
+            (StopReason::MaxTokens, true)
+        );
         assert_eq!(map_stop_reason("tool_use"), (StopReason::ToolUse, true));
         assert_eq!(map_stop_reason("pause_turn"), (StopReason::EndTurn, false));
     }

@@ -302,7 +302,9 @@ word, both in the mode's own token: `● default` in `mode_default`, `◆ auto`
 in `mode_auto`, `▲ bypass` in `mode_bypass`; every width tier keeps them,
 and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
 Mode row shows the mode the same way. The meter and its figure
-turn `warn` at `BudgetLadder`'s proactive threshold (80%). The meter follows the
+turn `warn` at `BudgetLadder`'s proactive threshold: 80% of the window, or the
+input budget (the window less the reply) when that is lower, 75% at a 32k
+window. The meter follows the
 turn: it moves after every model response, to the request that response
 answered as the server counted it (`docs/design/engines.md`, "Counting"),
 and between turns to the next request, corrected the same way. An armed

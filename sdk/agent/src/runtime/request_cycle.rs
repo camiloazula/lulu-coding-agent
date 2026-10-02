@@ -83,13 +83,8 @@ where
                     &messages,
                     tool_defs_tokens,
                 ));
-                if needed > budget_ladder.hard_window {
-                    let window = budget_ladder.hard_window;
-                    let message = format!(
-                        "context window too small: this turn needs ~{needed} tokens but \
-                 the window is {window}. Raise context_window from /model settings \
-                 or use a model with a larger context window."
-                    );
+                if needed > budget_ladder.hard_input {
+                    let message = context_full(needed, budget_ladder);
                     let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                     return Err(RequestBuildAbort {
                         history_event: None,
@@ -167,7 +162,7 @@ where
             }
         }
 
-        {
+        let needed = {
             let mut keep = PROACTIVE_KEEP_RECENT;
             while counted(post_hook_request_tokens(&req_messages, &req_tools))
                 > budget_ladder.soft_input
@@ -181,23 +176,18 @@ where
                 keep = keep.saturating_sub(1);
             }
             let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));
-            if needed > budget_ladder.usable_input {
-                let hard_budget = budget_ladder.usable_input;
-                let message = format!(
-                    "context window too small after request assembly: this request needs \
-             ~{needed} input tokens plus output reserve, but the usable input \
-             budget is {hard_budget}. Raise context_window from /model settings \
-             or use a model with a larger effective context."
-                );
+            if needed > budget_ladder.hard_input {
+                let message = context_full(needed, budget_ladder);
                 let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                 return Err(RequestBuildAbort {
                     history_event: Some((
                         history::HistoryKind::TurnErrored,
-                        "context window too small after request assembly".to_string(),
+                        "context full after request assembly".to_string(),
                     )),
                 });
             }
-        }
+            needed
+        };
 
         let redaction_hits = if let Some(context) = &request_context {
             redaction::scrub_messages_for_session(&mut req_messages, &context.session_state)
@@ -211,11 +201,14 @@ where
             );
         }
 
+        let reasoning = req_thinking.is_some();
         Ok(CompletionRequest {
             messages: req_messages,
             tools: req_tools,
             thinking: req_thinking,
-            max_tokens: None,
+            // What the window has room for: the whole reply, or less near its
+            // end (`BudgetLadder::max_tokens_for`).
+            max_tokens: Some(budget_ladder.max_tokens_for(needed, reasoning)),
             // `Required` for one request after an empty terminal turn, else
             // `Auto`. `take` resets to `Auto` so the force never persists.
             // Never forced once the gathering budget is spent: the tools
@@ -226,4 +219,15 @@ where
             },
         })
     }
+}
+
+/// Why a request cannot be sent: it does not leave room for an answer. The
+/// person can shrink the conversation or give the model a bigger window.
+fn context_full(needed: usize, ladder: capabilities_core::budget::BudgetLadder) -> String {
+    format!(
+        "context full: this request needs ~{needed} tokens, which leaves too little of the \
+         {window}-token window for an answer. Run /compact, or raise context_window from \
+         /model settings.",
+        window = ladder.window
+    )
 }

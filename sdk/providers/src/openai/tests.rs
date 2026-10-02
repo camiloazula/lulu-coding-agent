@@ -316,7 +316,7 @@ mod official_cloud_tests {
                 .model("gpt-5-mini");
         assert_eq!(
             official_without_old_substring.limits().window_tokens(),
-            1_000_000
+            1_050_000
         );
     }
 
@@ -466,9 +466,27 @@ mod strict_tools_tests {
 
     #[test]
     fn empty_settings_emit_no_sampling_keys() {
+        // The official cloud: nothing at all, so the account default applies.
         let mut body = serde_json::json!({});
-        apply_openai_settings(&mut body, &ModelSettings::default(), None);
+        apply_openai_settings(&mut body, &ModelSettings::default(), None, true);
         assert_eq!(body, serde_json::json!({}));
+        // A local server: only the fallback `max_tokens` (its own default
+        // may be tiny or unbounded).
+        let mut body = serde_json::json!({});
+        apply_openai_settings(&mut body, &ModelSettings::default(), None, false);
+        assert_eq!(
+            body,
+            serde_json::json!({ "max_tokens": crate::UNSET_MAX_TOKENS })
+        );
+    }
+
+    /// The official cloud takes `max_completion_tokens`: current models
+    /// reject or deprecate `max_tokens`.
+    #[test]
+    fn the_cloud_takes_max_completion_tokens() {
+        let mut body = serde_json::json!({});
+        apply_openai_settings(&mut body, &ModelSettings::default(), Some(4_096), true);
+        assert_eq!(body, serde_json::json!({ "max_completion_tokens": 4096 }));
     }
 
     #[test]
@@ -485,7 +503,7 @@ mod strict_tools_tests {
             context_window: Some(123), // config-only, never on the wire
         };
         let mut body = serde_json::json!({});
-        apply_openai_settings(&mut body, &s, None);
+        apply_openai_settings(&mut body, &s, None, false);
         assert_eq!(body["temperature"], serde_json::json!(0.3));
         assert_eq!(body["max_tokens"], serde_json::json!(1000));
         assert_eq!(body["top_p"], serde_json::json!(0.9));
@@ -507,7 +525,7 @@ mod strict_tools_tests {
             ..ModelSettings::default()
         };
         let mut body = serde_json::json!({});
-        apply_openai_settings(&mut body, &s, Some(500));
+        apply_openai_settings(&mut body, &s, Some(500), false);
         assert_eq!(body["max_tokens"], serde_json::json!(500));
     }
 

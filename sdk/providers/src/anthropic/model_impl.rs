@@ -33,20 +33,46 @@ impl model::Model for AnthropicModel {
         // for the 1M-token beta (Sonnet 4.5+ and Opus 4.7 expose it).
         // Everything else current is 200k; older 100k models are rare enough
         // we'd rather over-estimate and let the real overflow path catch it.
-        let cloud_window = self.official_cloud.then(|| {
+        // Output caps (`docs/design/engines/anthropic.md`): 128k for the
+        // current Opus, Sonnet and Fable models; 64k for Haiku, Sonnet 4 and
+        // 4.5 and Opus 4.5; 32,000 for Opus 4 and 4.1; 8192 for the Claude 3
+        // family. A reasoning request asks for all of it, since the
+        // thinking counts against `max_tokens`.
+        let cloud = if self.official_cloud {
             let name = self.model_name.to_lowercase();
-            if name.contains("[1m]") || name.contains("-1m") {
+            let window = if name.contains("[1m]") || name.contains("-1m") {
                 1_000_000
             } else {
                 200_000
+            };
+            model::ModelLimits {
+                output_cap: Some(model::Limit::new(
+                    if name.contains("claude-3") {
+                        8_192
+                    } else if name.contains("haiku")
+                        || name.contains("sonnet-4")
+                        || name.contains("opus-4-5")
+                    {
+                        64_000
+                    } else if name.contains("opus-4") {
+                        // Opus 4 and 4.1, still served.
+                        32_000
+                    } else {
+                        128_000
+                    },
+                    model::LimitSource::CloudFacts,
+                )),
+                ..model::ModelLimits::with_window(window, model::LimitSource::CloudFacts)
             }
-        });
+        } else {
+            model::ModelLimits::UNKNOWN
+        };
         crate::context_window::resolve_limits(
             Provider::Anthropic,
             &self.base_url,
             &self.model_name,
             &self.settings,
-            cloud_window,
+            cloud,
         )
     }
 
@@ -81,10 +107,12 @@ impl model::Model for AnthropicModel {
                 thinking.as_deref(),
                 ANTHROPIC_EFFORTS,
             )?;
-            // `max_tokens` is REQUIRED by the Anthropic wire API, so fall back to
-            // a protocol floor (8192) when neither the request nor config set it.
-            // This is the one unavoidable wire requirement, not a tunable default.
-            let max_tokens = req_max_tokens.or(settings.max_tokens).unwrap_or(8192);
+            // `max_tokens` is REQUIRED by the Anthropic wire API. The agent's
+            // requests always name one; a request that names none (a
+            // capability's own call) gets the shared fallback.
+            let max_tokens = req_max_tokens
+                .or(settings.max_tokens)
+                .unwrap_or(crate::UNSET_MAX_TOKENS);
             let mut body = json!({
                 "model": model_name,
                 "max_tokens": max_tokens,

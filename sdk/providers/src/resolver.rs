@@ -5,13 +5,14 @@ use secrecy::SecretString;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// `max_tokens` floor sent to a CUSTOM (local) `OpenAI`-compatible endpoint when
-/// the user configured none. Some local servers default to a tiny cap (every
-/// response truncates) or to none (a generation can run away); a generous floor
-/// avoids both. Cloud `OpenAI` is left unset so the account default applies, and
-/// any truncation at this cap is handled by the grounding capability's
-/// refuse-on-truncation check (R8). Reports (`/status`) read it from here.
-pub const LOCAL_DEFAULT_MAX_TOKENS: u32 = 8192;
+/// The `max_tokens` sent with a request that names none, where one must be
+/// sent: Anthropic requires it, and some local `OpenAI`-compatible servers
+/// default to a tiny cap (every response truncates) or to none (a generation
+/// can run away). The agent's own requests always name one, sized by
+/// `capabilities_core::budget::BudgetLadder`; this covers the rest (a
+/// capability's summary call, the side agent). Cloud `OpenAI` gets none, so
+/// the account default applies.
+pub const UNSET_MAX_TOKENS: u32 = 8192;
 
 /// Whether the `OpenAI` provider sends tools in strict schema mode when the
 /// user set no `constrain_tools`: on for the cloud endpoint, off for a custom
@@ -306,11 +307,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             let model =
                 OpenAIProvider::with_base_url_and_official_cloud(base_url, api_key, official_cloud)
                     .model(model_name);
-            let mut settings = with_agent_defaults(cfg.model_settings(reference));
-            // Floor max_tokens for an unconfigured LOCAL endpoint (see the const).
-            if is_local && settings.max_tokens.is_none() {
-                settings.max_tokens = Some(LOCAL_DEFAULT_MAX_TOKENS);
-            }
+            let settings = with_agent_defaults(cfg.model_settings(reference));
             wrap(
                 model
                     .with_strict_tools(strict)
@@ -375,10 +372,12 @@ mod tests {
         );
     }
 
-    /// A custom (local) `OpenAI` endpoint with no configured `max_tokens` gets
-    /// the floor; the cloud endpoint is left unset (account default applies).
+    /// No configured `max_tokens` stays unconfigured, local or cloud: the
+    /// agent sizes each request (`BudgetLadder`), and the provider falls back
+    /// to `UNSET_MAX_TOKENS` only for a request that names none. A floor
+    /// written here would read as configured and pin every reply.
     #[test]
-    fn local_openai_gets_max_tokens_floor() {
+    fn an_unconfigured_max_tokens_stays_unconfigured() {
         let mut cfg = Config::default();
         cfg.providers.insert(
             Provider::OpenAi,
@@ -391,7 +390,7 @@ mod tests {
             resolve_model(&"openai:m".parse().unwrap(), &cfg)
                 .settings()
                 .max_tokens,
-            Some(LOCAL_DEFAULT_MAX_TOKENS)
+            None
         );
         // cloud OpenAI (no base_url) leaves max_tokens unset
         assert_eq!(

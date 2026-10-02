@@ -210,6 +210,36 @@ llama.cpp unlimited, vLLM/SGLang/TGI the rest of the window, Ollama 10 ×
 `stop_reason: "model_context_window_exceeded"` means the window, not
 `max_tokens`, ended the reply.
 
+As built (`capabilities_core::budget::BudgetLadder`):
+
+- **The reply** is a configured `max_tokens`; else a fifth of the window,
+  never below 8192 (or a quarter of a small window) nor above 32,768, then
+  clamped to any known output cap. An unknown window gets 8192.
+- **The input budget** (`usable_input`) is the window, or a separate input
+  limit, less the reply. Budgeting never holds back more than half the window,
+  so even a configured reply as large as the window leaves the prompt room.
+- **Each request's `max_tokens`** (`max_tokens_for`) is the whole reply while
+  the prompt leaves room, then what the window has left. A prompt past
+  `hard_input`, which leaves less than a 1024-token answer (or the whole reply,
+  if that is smaller), is never sent: the turn ends "context full", pointing
+  at `/compact` and `/model` settings. Compaction triggers at 90% of the
+  window or `hard_input`, whichever is lower, so it fires first.
+- **A reasoning request** asks for the model's whole output cap, at most half
+  the window: its thinking counts against `max_tokens`, and a default-sized
+  reply could end before the answer starts.
+- **Requests that name no `max_tokens`** (a capability's own call) get
+  `providers::UNSET_MAX_TOKENS`, 8192, where one must be sent: Anthropic
+  requires it, and a local server's own default may be tiny or unbounded. The
+  official OpenAI cloud gets `max_completion_tokens` and otherwise none.
+- **The cloud tables carry output caps** where they sit below the default
+  reply, and every cap for a reasoning request: OpenAI's gpt-6 and gpt-5.6
+  (window 1,050,000, input 922,000, output 128,000), gpt-5.5 (128,000),
+  gpt-4.1 (32,768), the gpt-4o class (16,384); Anthropic's current Opus,
+  Sonnet and Fable 128k; Haiku, Sonnet 4/4.5 and Opus 4.5 64k; Opus 4/4.1
+  32,000; Claude 3 models 8192.
+- **Anthropic's `model_context_window_exceeded`** is read as `max_tokens`: an
+  unfinished reply, continued the same way.
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported
