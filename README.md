@@ -155,11 +155,21 @@ diffs in blue and orange. 24-bit colour is used when `COLORTERM` says so,
 ### Editors
 
 Configure an editor that speaks the Agent Client Protocol to launch
-`lulu acp`. LULU advertises its slash commands with descriptions and
-argument hints, exposes the permission mode, model, reasoning effort and profile as
-session settings, and reopens saved sessions from the editor's thread
+`lulu acp`. The editor reads a turn as the terminal does, in the same
+words: each step titled with what it did and its size and time (`Read
+src/main.rs · 112 lines · 12ms`), an edit or a new file as a diff, a
+failed run with its last lines of output, the turn's footer as its last
+thought, and a turn that stops early or fails as the same `▲` or `✗`
+notice, with the commands that fix it. A rejected permission request stops the turn,
+as the TUI's `Deny, and tell Lulu why` does. LULU advertises the TUI's
+commands, but `/expand`, under the same names (`/mode`, `/effort`,
+`/resume`, `/aside`, …; the old names stay aliases), with descriptions and
+argument hints; `--save` saves a default, and deleting a session asks first. It
+exposes the permission mode, model, reasoning effort and profile as
+session settings and reopens saved sessions from the editor's thread
 list. Commands that open a sheet in the TUI report their state in the
-editor instead.
+editor instead. `docs/design/acp.md` maps each part of a turn to what the
+editor receives.
 
 ### Providers and local models
 
