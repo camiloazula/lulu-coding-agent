@@ -53,6 +53,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // this turn had already resumed one.
         AgentEvent::TurnIncomplete { ending } => {
             app.flush_active();
+            app.release_running_steps();
             // `/copy` takes the last answer; the narration is not one.
             app.conversation.last_response.clear();
             app.turn.redo = (!ending.recovery_spent).then_some(Redo::Resume);
@@ -70,6 +71,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             args,
             call_id,
         } => {
+            // A step still running (calls in parallel) stays live.
+            app.park_running_step();
             app.flush_active();
             app.turn.started_tools.insert(
                 call_id.clone(),
@@ -116,9 +119,19 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                     handled = true;
                 }
             }
-            // The call already left the active area (an interim text delta
-            // opened a new block before its ToolEnd): it lands as a settled
-            // step of its own, in the words its `ToolStart` gave it.
+            // The call left the active block when text or reasoning opened
+            // one of its own, and waits running in the live area: it settles
+            // there and is printed once.
+            if !handled {
+                handled = app.settle_running_step(
+                    &call_id,
+                    tool_status_from_result(&result),
+                    result.clone(),
+                    elapsed_ms,
+                );
+            }
+            // Otherwise it lands as a settled step of its own, in the words
+            // its `ToolStart` gave it.
             if !handled {
                 app.flush_active();
                 if let Some(tool) = started {
@@ -155,6 +168,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             output_tokens,
         } => {
             app.flush_active();
+            // A step that never settled goes above the footer.
+            app.release_running_steps();
             let elapsed = app
                 .turn
                 .stream_start
@@ -174,6 +189,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 
         AgentEvent::Error { message, source } => {
             app.flush_active();
+            app.release_running_steps();
             // A user-initiated cancel arrives on this channel too, but it's not
             // a failure: it closes the turn with `⊘ Stopped by you after 12s`,
             // in place of the stats row, rather than an error or a system note.
@@ -655,12 +671,14 @@ mod tests {
     }
 
     /// A call whose block left the active area before its end (a text delta
-    /// opened a block of its own) still lands as a step in its `ToolStart`'s
-    /// words, never a blank row.
+    /// opened a block of its own) stays live, running, while the text
+    /// streams (§7), and is printed once when it settles, in its
+    /// `ToolStart`'s words: never a running row and then a settled one.
     #[tokio::test]
-    async fn a_tool_end_after_a_text_delta_keeps_its_words() {
+    async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
         let mut app = test_app();
         app.start_stream();
+        let mut printed = flush(&mut app);
         let args = serde_json::json!({ "path": "src/lib.rs" });
         handle_agent_event(
             &mut app,
@@ -672,7 +690,19 @@ mod tests {
             },
         )
         .await;
-        handle_agent_event(&mut app, text_delta("Reading it now.")).await;
+        printed.extend(flush(&mut app));
+        handle_agent_event(&mut app, text_delta("Reading it now.\n\n")).await;
+        printed.extend(flush(&mut app));
+        let running: Vec<String> = live(&app)
+            .into_iter()
+            .filter(|row| row.contains("Read    src/lib.rs"))
+            .collect();
+        assert_eq!(running.len(), 1, "the step is live: {:?}", live(&app));
+        assert!(
+            !printed.iter().any(|row| row.contains("src/lib.rs")),
+            "nothing of the step is printed while it runs: {printed:?}"
+        );
+
         handle_agent_event(
             &mut app,
             AgentEvent::ToolEnd {
@@ -681,26 +711,117 @@ mod tests {
             },
         )
         .await;
-
-        // The settled step: the call's running row went out when the text
-        // opened its block.
-        let Some(
-            step @ TurnBlock::ToolCall {
-                name, args: kept, ..
+        printed.extend(flush(&mut app));
+        // A settled read waits in the live area while the run may fold more
+        // reads into it (§9.6); the turn's end releases it.
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
             },
-        ) = app
-            .conversation
-            .pending_blocks
+        )
+        .await;
+        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+        printed.extend(flush(&mut app));
+
+        let steps: Vec<&String> = printed
             .iter()
-            .rfind(|block| matches!(block, TurnBlock::ToolCall { .. }))
-        else {
-            panic!("{:?}", app.conversation.pending_blocks);
-        };
-        assert_eq!(name, "read");
-        assert_eq!(*kept, args);
-        let row = &rendered(step)[0];
-        assert!(row.starts_with("  ✓ Read    src/lib.rs"), "{row}");
+            .filter(|row| row.contains("Read    src/lib.rs"))
+            .collect();
+        assert_eq!(steps.len(), 1, "printed once: {printed:?}");
+        assert!(
+            steps[0].starts_with("  ✓ Read    src/lib.rs"),
+            "{}",
+            steps[0]
+        );
+        assert!(
+            !live(&app).iter().any(|row| row.contains("src/lib.rs")),
+            "{:?}",
+            live(&app)
+        );
         assert!(app.turn.started_tools.is_empty(), "the call is settled");
+    }
+
+    /// Two calls running at once: the first stays live while the second
+    /// starts, and each is printed once, settled.
+    #[tokio::test]
+    async fn steps_in_parallel_are_each_printed_once() {
+        let mut app = test_app();
+        app.start_stream();
+        let mut printed = flush(&mut app);
+        for (call_id, command) in [("c1", "make one"), ("c2", "make two")] {
+            let args = serde_json::json!({ "command": command });
+            handle_agent_event(
+                &mut app,
+                AgentEvent::ToolStart {
+                    name: "bash".to_string(),
+                    label: crate::registration::label_of("bash", &args),
+                    args,
+                    call_id: call_id.to_string(),
+                },
+            )
+            .await;
+            printed.extend(flush(&mut app));
+        }
+        for call_id in ["c1", "c2"] {
+            handle_agent_event(
+                &mut app,
+                AgentEvent::ToolEnd {
+                    call_id: call_id.to_string(),
+                    result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+                },
+            )
+            .await;
+            printed.extend(flush(&mut app));
+        }
+        for command in ["make one", "make two"] {
+            let rows: Vec<&String> = printed.iter().filter(|row| row.contains(command)).collect();
+            assert_eq!(rows.len(), 1, "{command} printed once: {printed:?}");
+            assert!(rows[0].starts_with("  ✓ Run"), "{}", rows[0]);
+        }
+    }
+
+    /// A step pushed out of the active block that never settles (the turn
+    /// ends first) is printed as it stands when the turn ends, not lost.
+    #[tokio::test]
+    async fn a_step_that_never_settles_is_printed_when_the_turn_ends() {
+        let mut app = test_app();
+        app.start_stream();
+        let args = serde_json::json!({ "path": "src/lib.rs" });
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "read".to_string(),
+                label: crate::registration::label_of("read", &args),
+                args,
+                call_id: "c1".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("Reading.")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+        assert!(app.conversation.running_steps.is_empty());
+        let blocks = &app.conversation.pending_blocks;
+        let step = blocks
+            .iter()
+            .position(
+                |block| matches!(block, TurnBlock::ToolCall { call_id, .. } if call_id == "c1"),
+            )
+            .expect("the step is printed");
+        let footer = blocks
+            .iter()
+            .position(|block| matches!(block, TurnBlock::Stats { .. }))
+            .expect("the footer");
+        assert!(step < footer, "the step goes above the footer: {blocks:?}");
     }
 
     /// The TUI owns its session id: a save under another id leaves it.

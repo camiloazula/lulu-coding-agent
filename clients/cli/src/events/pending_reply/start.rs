@@ -157,6 +157,10 @@ pub(crate) async fn start_session_load(
         send_failed(app, generation, PendingAgentReplyKind::SessionLoad);
         return;
     }
+    app.pending_reply.loading = Some(crate::app::LoadingSession {
+        id: session_id.clone(),
+        settings: Vec::new(),
+    });
     let pending_tx = pending_tx.clone();
     let memory = app.settings.capabilities.memory.clone();
     tokio::spawn(async move {

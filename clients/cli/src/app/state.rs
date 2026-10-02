@@ -89,6 +89,8 @@ impl App {
     }
 
     pub(crate) fn invalidate_pending_agent_reply(&mut self) {
+        // A load whose reply no longer lands switches to nothing.
+        self.pending_reply.loading = None;
         self.pending_reply.generation = self.pending_reply.generation.saturating_add(1);
         if let Some(pending) = self.pending_reply.pending.as_mut() {
             pending.abandoned = true;
@@ -155,6 +157,7 @@ impl App {
         self.conversation.transcript_cells.clear();
         self.conversation.active_block = None;
         self.conversation.held_steps.clear();
+        self.conversation.running_steps.clear();
         self.turn.redo = None;
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
@@ -242,6 +245,7 @@ impl App {
 
     /// Tear down streaming state when a turn reaches `TurnIdle` or errors.
     pub(crate) fn finish_stream(&mut self) {
+        self.release_running_steps();
         self.turn.is_streaming = false;
         self.turn.started_tools.clear();
         self.turn.stream_start = None;

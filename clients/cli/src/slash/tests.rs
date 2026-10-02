@@ -1305,7 +1305,7 @@ async fn skills_subcommands_open_panel_without_mutating_config() {
         Vec::new(),
     );
 
-    handle_skills_cli(&mut app);
+    handle_skills_cli(&mut app, "");
 
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     assert!(app.settings.global_config.skills_trusted_pins().is_empty());

@@ -282,6 +282,7 @@ pub(crate) fn compute_chrome(
                 .conversation
                 .held_steps
                 .first()
+                .or(app.conversation.running_steps.first())
                 .or(app.conversation.active_block.as_ref())
                 .zip(app.conversation.last_pushed_kind)
                 .is_some_and(|(a, k)| a.kind() != k),

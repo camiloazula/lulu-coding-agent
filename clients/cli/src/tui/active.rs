@@ -14,7 +14,8 @@ use crate::turn::render::{active_block_to_lines, block_to_lines};
 use crate::turn::{ToolStatus, TurnBlock};
 
 /// Renderable rows for the live blocks: the reads or searches held back for
-/// folding (`scrollback::fold`), then the current block: the assistant text
+/// folding (`scrollback::fold`), the steps still running that streamed text
+/// pushed out of the active block, then the current block: the assistant text
 /// not yet printed (§9.8), the `◇ Thinking…` row, or a step. Viewport sizing
 /// and drawing share this, so the live area is exactly as tall as what it
 /// draws. A running step shows how long it has run (`running 4s`).
@@ -23,21 +24,31 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         .iter()
         .flat_map(|block| block_to_lines(block, width))
         .collect();
+    let running = |block: &TurnBlock| {
+        let mut running = block.clone();
+        if let TurnBlock::ToolCall {
+            call_id,
+            elapsed_ms,
+            ..
+        } = &mut running
+        {
+            let started = app.turn.started_tools.get(call_id.as_str());
+            *elapsed_ms = started.map(|tool| tool.at.elapsed().as_millis() as u64);
+        }
+        running
+    };
+    // Steps still running that streamed text pushed out of the active
+    // block (§7: the running step comes first).
+    for step in &app.conversation.running_steps {
+        lines.extend(active_block_to_lines(&running(step), width));
+    }
     match &app.conversation.active_block {
         Some(
             block @ TurnBlock::ToolCall {
-                call_id,
                 status: ToolStatus::Running,
                 ..
             },
-        ) => {
-            let started = app.turn.started_tools.get(call_id);
-            let mut running = block.clone();
-            if let TurnBlock::ToolCall { elapsed_ms, .. } = &mut running {
-                *elapsed_ms = started.map(|tool| tool.at.elapsed().as_millis() as u64);
-            }
-            lines.extend(active_block_to_lines(&running, width));
-        }
+        ) => lines.extend(active_block_to_lines(&running(block), width)),
         Some(active) => lines.extend(active_block_to_lines(active, width)),
         None => {}
     }

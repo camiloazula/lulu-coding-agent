@@ -63,6 +63,10 @@ pub(crate) struct ConversationState {
     /// Settled reads or searches in a row, held in the live area until the
     /// run ends: three or more are printed as one folded row (§9.6).
     pub(crate) held_steps: Vec<crate::turn::TurnBlock>,
+    /// Steps still running that streamed text or reasoning pushed out of the
+    /// active block: they stay in the live area (§7) until their `ToolEnd`
+    /// settles them, so each is printed once, settled.
+    pub(crate) running_steps: Vec<crate::turn::TurnBlock>,
     pub(crate) last_pushed_was_blank: bool,
     pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
     pub(crate) last_response: String,
@@ -201,6 +205,18 @@ pub(crate) struct ConfigState {
 pub(crate) struct PendingReplyState {
     pub(crate) pending: Option<PendingAgentReply>,
     pub(crate) generation: u64,
+    /// The session a `/resume` load is switching to, while it is pending:
+    /// a setting changed meanwhile names it (the agent applies it after the
+    /// load, in op order), and what the agent confirms for it is kept here
+    /// until the load lands. `None` when no load is pending.
+    pub(crate) loading: Option<LoadingSession>,
+}
+
+/// A session being loaded, and the live settings the agent confirmed for it
+/// before the load landed (`name`, `value`).
+pub(crate) struct LoadingSession {
+    pub(crate) id: String,
+    pub(crate) settings: Vec<(String, String)>,
 }
 
 /// Aggregate root for transient TUI state.
@@ -333,6 +349,7 @@ impl App {
                 transcript_cells: Vec::new(),
                 active_block: None,
                 held_steps: Vec::new(),
+                running_steps: Vec::new(),
                 last_pushed_was_blank: true,
                 last_pushed_kind: None,
                 last_response: String::new(),
@@ -388,6 +405,7 @@ impl App {
             pending_reply: PendingReplyState {
                 pending: None,
                 generation: 0,
+                loading: None,
             },
             session_id,
             panel: ActivePanel::None,

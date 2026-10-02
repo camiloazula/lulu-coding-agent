@@ -26,6 +26,19 @@ impl App {
     /// names that turn's empty id. If the agent cannot reserve one, the turn
     /// still runs under an empty id and is not saved.
     pub(crate) async fn session_for_turn(&mut self, op_tx: &mpsc::Sender<AgentOp>) -> String {
+        // A setting changed while a `/resume` load is pending, with no turn
+        // running, is for the session being loaded: the agent loads it at
+        // once and runs ops in order, so the setting lands after the load's
+        // boundary. Mid-turn the agent defers the load but applies a setting
+        // at once, so the setting stays with the running session.
+        if let Some(loading) = self
+            .pending_reply
+            .loading
+            .as_ref()
+            .filter(|_| !self.turn.is_streaming)
+        {
+            return loading.id.clone();
+        }
         if let Some(id) = &self.session_id {
             return id.clone();
         }

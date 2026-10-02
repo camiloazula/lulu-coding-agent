@@ -49,6 +49,14 @@ impl SkillsSheet {
         }
     }
 
+    /// The sheet with `text` typed into its filter, as `/skills <text>`
+    /// opens it: the list narrows to the rows it names (`reload`, a skill's
+    /// name), the first of them focused.
+    pub(crate) fn filtered(mut self, text: &str) -> Self {
+        self.sheet.paste(text);
+        self
+    }
+
     /// Discover the skills again, keeping the focus on its row.
     fn rebuild(&mut self, cfg: &Config) {
         self.found = discover(cfg, self.profile, &self.workspace_dirs);
@@ -269,6 +277,37 @@ mod tests {
             .any(|key| key.ends_with(":project")));
         assert!(matches!(panel.found[0].trust, SkillTrustState::Untrusted));
         std::fs::remove_file(path).ok();
+    }
+
+    /// `/skills <text>` opens the sheet with `text` in its filter: `reload`
+    /// lands on the Reload row, a skill's name on that skill's row.
+    #[test]
+    fn an_argument_filters_the_sheet_to_the_rows_it_names() {
+        let workspace = tempfile::tempdir().unwrap();
+        write_project_skill(workspace.path(), "one");
+        write_project_skill(workspace.path(), "two");
+        let workspace_dirs: Arc<[PathBuf]> = Arc::from(vec![workspace.path().to_path_buf()]);
+        let cfg = Config::default();
+
+        let reload = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs.clone())
+            .filtered("reload");
+        assert_eq!(reload.sheet.filter_text(), "reload");
+        assert_eq!(
+            reload.sheet.focused().map(|row| row.id.as_str()),
+            Some(RELOAD)
+        );
+
+        let two = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs.clone())
+            .filtered("two");
+        assert_eq!(
+            two.sheet.focused().map(|row| row.label.as_str()),
+            Some("two")
+        );
+
+        // No argument: the sheet as `/skills` opens it, unfiltered.
+        let plain =
+            SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs).filtered("");
+        assert_eq!(plain.sheet.filter_text(), "");
     }
 
     #[test]

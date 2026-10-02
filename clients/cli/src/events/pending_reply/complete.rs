@@ -37,6 +37,18 @@ pub(crate) async fn handle_pending_reply(
     };
     let resolution = app.finish_agent_reply(generation, kind);
     if matches!(resolution, PendingReplyResolution::Stale) {
+        // That load no longer lands: nothing is switching to it (a newer
+        // load keeps its own record).
+        if let PendingReplyPayload::SessionLoad { session_id, .. } = &payload {
+            if app
+                .pending_reply
+                .loading
+                .as_ref()
+                .is_some_and(|loading| &loading.id == session_id)
+            {
+                app.pending_reply.loading = None;
+            }
+        }
         sys_msg(app, format!("Ignored stale {} reply.", kind.label()));
         return;
     }
@@ -86,15 +98,34 @@ pub(crate) async fn handle_pending_reply(
             result,
         } => {
             let had_profile = app.settings.session_profile.is_some();
+            // What the agent confirmed for the session while it loaded.
+            let changed = app
+                .pending_reply
+                .loading
+                .take()
+                .map(|loading| loading.settings)
+                .unwrap_or_default();
+            let loaded = matches!(result, Ok(Ok(())));
             handle_command_result(app, resolution, "Session load", result, |app, ()| {
                 app.session_id = Some(session_id.clone());
-                // A loaded session starts at the configured default.
+                // A loaded session starts at the configured default, then
+                // takes what was changed for it while it loaded.
                 app.reset_session_settings();
+                for (name, value) in &changed {
+                    app.session_setting_changed(&session_id, name, value);
+                }
                 app.seed_input_history(prompts);
                 // An aside was about the conversation being left (§9.17).
                 app.dismiss_aside();
                 format!("Session loaded: {session_id}")
             });
+            if !loaded && !changed.is_empty() {
+                // Its notice said "for this session"; the session never came.
+                error_msg(
+                    app,
+                    "The settings changed while the session loaded did not apply.",
+                );
+            }
             let reset = app.settings.session_profile.is_none();
             crate::slash::profile::after_boundary(app, op_tx, had_profile && reset).await;
         }

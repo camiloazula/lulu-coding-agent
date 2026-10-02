@@ -202,7 +202,9 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 
 The live area, top to bottom, each part only when present:
 
-1. The running step (`⠋ Run …`) and held reads or searches (§9.6).
+1. The running step (`⠋ Run …`) and held reads or searches (§9.6). A step
+   that streamed text pushed out of the active block stays here, running,
+   and is printed once, when it settles.
 2. Assistant text being written (§9.8).
 3. The live line: `⠋ Working  14s · 3.1k tokens · esc stop` (`esc stop`
    only while `esc` would stop).
@@ -655,7 +657,7 @@ command naming one). An entry may name the key that does the same
 | `/websearch` | Settings › Integrations, the Web search section on the provider in use: `enter` chooses one, `ctrl+e` opens its settings |
 | `/logger`, `/telemetry` | Settings › Logs |
 | `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions` |
-| `/skills` | Skills sheet (trust a project skill, reload) |
+| `/skills [text]` | Skills sheet (trust a project skill, reload); `text` fills its filter, so `/skills reload` lands on Reload |
 | `/context`, `/status` | Read-only sheets |
 | `/aside <question>` | A side question on a card (§9.17); not saved |
 | `/keys` | Keys sheet, by context, then every command and skill; `?` on an empty input is its key; alias `/help` |

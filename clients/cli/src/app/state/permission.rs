@@ -64,6 +64,18 @@ impl App {
     /// reasoning effort or the profile. Only the current session's are shown;
     /// other sessions' changes are not ours.
     pub(crate) fn session_setting_changed(&mut self, session_id: &str, name: &str, value: &str) {
+        // The session a pending load switches to, named while no turn runs
+        // (`session_for_turn`): kept for when it lands.
+        let streaming = self.turn.is_streaming;
+        if let Some(loading) = self
+            .pending_reply
+            .loading
+            .as_mut()
+            .filter(|loading| !streaming && loading.id == session_id)
+        {
+            loading.settings.push((name.to_string(), value.to_string()));
+            return;
+        }
         if self.session_id.as_deref() != Some(session_id) {
             return;
         }
