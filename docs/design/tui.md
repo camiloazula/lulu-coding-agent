@@ -390,7 +390,9 @@ row.
 ### 9.9 Notice
 
 `→ ` and one line in muted: `→ Permission mode is bypass for this session`,
-`→ Compacted 42 messages → 6`, `→ Saved as default: effort high for
+`→ Compacted 42 messages → 6` (after a turn, or inside one when a request
+would otherwise be refused "context full": the saved conversation is
+compacted once and the turn goes on), `→ Saved as default: effort high for
 openai`. A server that read far less of a request than was sent
 (`PromptCut`, `present::prompt_cut`): `→ The server read 4k of 9.1k tokens
 and dropped the rest; old tool output was shed to fit`. Errors from a command take the problem shape without keys.

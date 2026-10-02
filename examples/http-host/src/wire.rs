@@ -93,6 +93,14 @@ pub enum Frame {
         reported: usize,
         notice: String,
     },
+    /// The saved conversation was compacted inside the turn, to make room for
+    /// a request that would otherwise be refused "context full". `notice` is
+    /// the line to show the user.
+    Compacted {
+        before: usize,
+        after: usize,
+        notice: String,
+    },
     /// A capability rejected the answer streamed since the last tool call and
     /// the model is taking another pass: that text was a draft.
     FinishRejected {
@@ -157,6 +165,11 @@ impl Frame {
                 expected,
                 reported,
                 notice: agent::present::prompt_cut(expected, reported),
+            }),
+            RunEvent::Compacted { before, after } => Some(Self::Compacted {
+                before,
+                after,
+                notice: agent::present::compacted(before, after),
             }),
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)

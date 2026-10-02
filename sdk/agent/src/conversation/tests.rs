@@ -550,3 +550,76 @@ fn stripped_markup_leaves_its_blank_lines_in_the_recorded_answer() {
     let clean = "Here are the options:\n\n- a\n- b";
     assert_eq!(filter_text(clean), clean, "plain text passes untouched");
 }
+
+/// Compacts the saved conversation to two messages, noting the label the
+/// pass was handed to save it with.
+#[derive(Clone, Default)]
+struct Summarises(Arc<Mutex<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl HistoryMaintainer for Summarises {
+    async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(ctx.model_label.to_string());
+        let before = ctx.memory.load_transcript(&ctx.session_id).await.unwrap();
+        let summary = [Message::user("summary"), Message::assistant_text("noted")];
+        ctx.memory
+            .save_transcript(&ctx.session_id, &summary, &ctx.model_label, &ctx.cwd)
+            .await
+            .unwrap();
+        HistoryMaintenanceOutcome::Replaced {
+            before: before.len(),
+            after: summary.len(),
+        }
+    }
+}
+
+impl Capability for Summarises {
+    fn name(&self) -> &'static str {
+        "test-summarising-maintainer"
+    }
+
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+        Some(Arc::new(self.clone()))
+    }
+}
+
+/// A turn that compacted the saved conversation inside itself is recorded
+/// onto the compacted one: the save keeps the summary, not the conversation
+/// it replaced. The in-turn pass saves under the label every save uses.
+#[tokio::test]
+async fn a_turn_compacted_inside_itself_saves_the_compacted_conversation() {
+    let summarises = Summarises::default();
+    let fixture = fixture("the answer", 16_384, vec![Arc::new(summarises.clone())]);
+    let session = "20261002-in-turn-save";
+    let long: Vec<Message> = (0..15)
+        .flat_map(|turn| {
+            [
+                Message::user(format!("question {turn}: {}", "word ".repeat(400))),
+                Message::assistant_text(format!("answer {turn}: {}", "word ".repeat(400))),
+            ]
+        })
+        .collect();
+    fixture
+        .store
+        .save_transcript(session, &long, "m", ".")
+        .await
+        .unwrap();
+
+    let settled = settle(&fixture.bundle, session, "question").await;
+    let record = fixture.bundle.record_turn(settled).await;
+    fixture.bundle.save_turn(record).await.unwrap().unwrap();
+
+    let stored = fixture.store.load_transcript(session).await.unwrap();
+    let texts: Vec<String> = stored.iter().map(Message::text_content).collect();
+    assert_eq!(texts, ["summary", "noted", "question", "the answer"]);
+    let labels = summarises
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(labels, [fixture.bundle.model_label()]);
+    assert_eq!(labels[0], "openai:text-test-model");
+}

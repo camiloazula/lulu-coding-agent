@@ -31,6 +31,7 @@ mod capability_set;
 mod context;
 pub(crate) mod exact_count;
 mod finish;
+mod in_turn_compaction;
 mod incomplete;
 mod iteration;
 mod lifecycle;
@@ -161,6 +162,14 @@ pub enum RunEvent<O> {
     PromptCut {
         expected: usize,
         reported: usize,
+    },
+    /// The conversation saved before this turn was compacted inside it,
+    /// rather than the turn refused "context full": `before` messages became
+    /// `after`. The session reports it as it reports a compaction after a
+    /// turn.
+    Compacted {
+        before: usize,
+        after: usize,
     },
     Done {
         usage: Usage,

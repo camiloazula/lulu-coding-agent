@@ -434,6 +434,7 @@ mod dispatch_order;
 mod finish_and_abort;
 mod gate_phases;
 mod hook_panics;
+mod in_turn_compaction;
 mod lifecycle_order;
 mod new_messages;
 mod recover;

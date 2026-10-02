@@ -49,25 +49,43 @@ where
             history.messages = history.len(),
             mlflow.spanType = "AGENT",
         );
-        let request = match self
-            .build_iteration_request(
-                deps,
-                state.iteration,
-                &state.total_usage,
-                &state.run_id,
-                history,
-                tool_defs,
-                tool_defs_tokens,
-                &state.work_ledger,
-                &mut state.next_tool_choice,
-                state.gathering.budget_spent(),
-                &state.request_count,
-                tx,
-            )
-            .await
-        {
-            Ok(request) => request,
-            Err(abort) => return IterationOutcome::Aborted(abort.history_event),
+        // A request too large to send may first compact the saved
+        // conversation, once a turn, and be built again.
+        let request = loop {
+            match self
+                .build_iteration_request(
+                    deps,
+                    state.iteration,
+                    &state.total_usage,
+                    &state.run_id,
+                    history,
+                    tool_defs,
+                    tool_defs_tokens,
+                    &state.work_ledger,
+                    &mut state.next_tool_choice,
+                    state.gathering.budget_spent(),
+                    &state.request_count,
+                    !state.compacted_in_turn,
+                    tx,
+                )
+                .await
+            {
+                Ok(request) => break request,
+                Err(abort) if abort.compact_first => {
+                    state.compacted_in_turn = true;
+                    let ctx =
+                        self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id);
+                    if let Some(ctx) = ctx {
+                        if let Some((before, after)) =
+                            super::in_turn_compaction::compact(&ctx, self.model.clone(), history)
+                                .await
+                        {
+                            let _ = tx.send(RunEvent::Compacted { before, after }).await;
+                        }
+                    }
+                }
+                Err(abort) => return IterationOutcome::Aborted(abort.history_event),
+            }
         };
         state.last_tool_choice = request.tool_choice;
         // What was sent, estimated the way the next request will be, so the

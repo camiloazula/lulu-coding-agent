@@ -84,15 +84,16 @@ message, so a copied answer carries no footer.
 
 A command's result is an `agent_message_chunk` with its text (often a
 markdown table). A compaction inside a turn (`Compacted`) is relayed as the
-TUI's notice, `→ Compacted 42 messages → 6`, an agent message chunk; the
-session layer compacts between `Done` and `TurnIdle`. A silent cut
+TUI's notice, `→ Compacted 42 messages → 6`, an agent message chunk: the
+session layer compacts between `Done` and `TurnIdle`, or before `Done` when
+a request would otherwise be refused "context full" (`in_turn`). A silent cut
 (`PromptCut`) is relayed the same way, as `→ The server read 4k of 9.1k
 tokens and dropped the rest; old tool output was shed to fit`, after the
 answer text held back so far. ACP has no context meter, so `ContextUsage`
 is not sent. A `/compact` between
 turns says the same words in its own reply (`present::compacted`), so its
-event, which reaches the next prompt before that turn's `Done`, is
-dropped. A command's error takes the problem shape
+event, which reaches the next prompt before that turn's `Done` and is not
+`in_turn`, is dropped. A command's error takes the problem shape
 without keys: `✗ <message>`.
 
 ## §9.10 Problem states

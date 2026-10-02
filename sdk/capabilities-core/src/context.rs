@@ -1,6 +1,6 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
-use crate::{DeferredApproval, SessionLayout, SessionMemory, SessionState};
+use crate::{DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState};
 use model::{ApprovalProvider, Decision, Model, Provider, StopReason, Usage};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -151,6 +151,14 @@ pub struct CapabilityContext {
     /// the run loop to find this session's files. `None` for detached contexts
     /// and bundles that load no memory capability.
     pub session_memory: Option<Arc<dyn SessionMemory>>,
+    /// The history maintainer of the active bundle (its compaction), for the
+    /// run loop to compact the saved conversation inside a turn rather than
+    /// refuse it. `None` for detached contexts and bundles with no maintainer.
+    pub history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
+    /// The `provider:model` label a transcript is saved with: the session's
+    /// model selection, the same one every save of the session writes. Empty
+    /// for detached contexts and bundles with no selection.
+    pub transcript_label: Arc<str>,
     /// True when the runtime is previewing the next request for accounting or
     /// display. Hooks should still edit the request copy, but skip publishing
     /// durable/live state.
@@ -180,6 +188,8 @@ impl CapabilityContext {
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),
             session_memory: None,
+            history_maintainer: None,
+            transcript_label: Arc::from(""),
             dry_run: false,
             cleanup_tracker: AsyncCleanupTracker::default(),
         }

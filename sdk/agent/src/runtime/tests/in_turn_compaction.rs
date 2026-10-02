@@ -1,0 +1,268 @@
+//! Compaction inside a turn (`ROADMAP.md`, PR 1): a request that would be
+//! refused "context full", whose carried conversation is the larger part,
+//! has the saved conversation compacted once and is sent.
+
+use std::sync::Arc;
+
+use capabilities_core::{
+    CapabilityContext, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
+    HistoryMaintenanceTrigger, SessionMemory,
+};
+
+use super::*;
+
+const SESSION: &str = "20261002-in-turn";
+
+/// A maintainer that rewrites the saved conversation as `summary_pairs`
+/// question/answer pairs of 400 words a message followed by its last two
+/// messages kept as they are (as the compactor keeps its recent turns), or
+/// declines with `None`, and notes each pass's trigger.
+struct Maintainer {
+    summary_pairs: Option<usize>,
+    passes: Mutex<Vec<HistoryMaintenanceTrigger>>,
+}
+
+#[async_trait::async_trait]
+impl HistoryMaintainer for Maintainer {
+    async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
+        self.passes.lock().unwrap().push(ctx.trigger);
+        let Some(pairs) = self.summary_pairs else {
+            return HistoryMaintenanceOutcome::Unchanged;
+        };
+        let saved = ctx.memory.load_transcript(&ctx.session_id).await.unwrap();
+        let before = saved.len();
+        let mut summary = conversation(pairs);
+        summary.extend_from_slice(&saved[before - 2..]);
+        ctx.memory
+            .save_transcript(&ctx.session_id, &summary, &ctx.model_label, &ctx.cwd)
+            .await
+            .unwrap();
+        HistoryMaintenanceOutcome::Replaced {
+            before,
+            after: summary.len(),
+        }
+    }
+}
+
+fn maintainer(summary_pairs: Option<usize>) -> Arc<Maintainer> {
+    Arc::new(Maintainer {
+        summary_pairs,
+        passes: Mutex::new(Vec::new()),
+    })
+}
+
+/// A one-pair summary, and one that leaves an eight-pair conversation as
+/// large as it was.
+const SHORT: Option<usize> = Some(1);
+const LONG: Option<usize> = Some(8);
+
+/// `pairs` question/answer pairs of 400 words a message.
+fn conversation(pairs: usize) -> Vec<Message> {
+    (0..pairs)
+        .flat_map(|turn| {
+            [
+                Message::user(format!("question {turn}: {}", "word ".repeat(400))),
+                Message::assistant_text(format!("answer {turn}: {}", "word ".repeat(400))),
+            ]
+        })
+        .collect()
+}
+
+/// A read-only tool whose result is `words` words long.
+fn large_tool(words: usize) -> Tool<CapabilityContext> {
+    Tool::from_def(
+        ToolDef::new(
+            "read_big",
+            "reads a large file",
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        move |_ctx: CapabilityContext, _args: serde_json::Value| async move {
+            Ok::<String, String>(format!("contents: {}", "line ".repeat(words)))
+        },
+    )
+    .read_only()
+}
+
+struct Outcome {
+    sent: usize,
+    full: bool,
+    compacted: Option<(usize, usize)>,
+    passes: Vec<HistoryMaintenanceTrigger>,
+    /// The text of every message the last request sent.
+    last_sent: String,
+}
+
+/// One turn over `carried` (with `saved` in the store) on a 16k window, with
+/// `maintainer` on the context. The model answers `script` in order; a
+/// `read_big` call returns `tool_words` words.
+async fn run_turn(
+    carried: Vec<Message>,
+    saved: &[Message],
+    maintainer: Option<Arc<Maintainer>>,
+    script: Vec<Vec<StreamEvent>>,
+    tool_words: usize,
+) -> Outcome {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let memory: Arc<dyn SessionMemory> = Arc::new(capability_memory::FileMemory::at(
+        dir.path().join("sessions"),
+    ));
+    memory
+        .save_transcript(SESSION, saved, "openai:scripted-mock", ".")
+        .await
+        .unwrap();
+    let model = ScriptedModel::new(script).with_context_window(16_384);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(Vec::new())
+            .tool(large_tool(tool_words))
+            .max_iterations(4)
+            .build()
+            .expect("test agent has a model"),
+    );
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = Arc::from(SESSION);
+    ctx.session_memory = Some(memory);
+    ctx.history_maintainer = maintainer
+        .clone()
+        .map(|maintainer| maintainer as Arc<dyn HistoryMaintainer>);
+    let (mut rx, handle) = agent.run_stream(ctx, "and now?", carried);
+    let (mut full, mut compacted) = (false, None);
+    while let Some(event) = rx.recv().await {
+        match event {
+            RunEvent::Error(error) => full |= error.to_string().contains("context full"),
+            RunEvent::Compacted { before, after } => {
+                assert!(compacted.is_none(), "one compaction a turn");
+                compacted = Some((before, after));
+            }
+            _ => {}
+        }
+    }
+    let _ = handle.await;
+    let (sent, last_sent) = {
+        let requests = requests.lock().unwrap();
+        let last_sent = requests.last().map_or_else(String::new, |request| {
+            request.messages.iter().map(Message::text_content).collect()
+        });
+        (requests.len(), last_sent)
+    };
+    Outcome {
+        sent,
+        full,
+        compacted,
+        passes: maintainer.map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
+        last_sent,
+    }
+}
+
+/// A turn whose first request fits and whose large tool result pushes the
+/// second over the limit: the saved conversation is compacted once, inside
+/// the turn, and the request is sent.
+#[tokio::test]
+async fn a_large_tool_result_compacts_the_saved_conversation_and_the_turn_goes_on() {
+    let saved = conversation(8);
+    let script = vec![call_turn("c1", "read_big", "{}"), text_turn("done")];
+    let outcome = run_turn(
+        saved.clone(),
+        &saved,
+        Some(maintainer(SHORT)),
+        script,
+        4_000,
+    )
+    .await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
+    assert_eq!(outcome.compacted, Some((16, 4)));
+    assert!(!outcome.full, "the turn is not refused");
+    assert_eq!(outcome.sent, 2, "the compacted request is sent");
+}
+
+/// A compaction that leaves the request over the limit: the turn ends
+/// "context full" on the second refusal, with no second compaction.
+#[tokio::test]
+async fn a_second_refusal_ends_the_turn_without_a_second_compaction() {
+    let saved = conversation(8);
+    let script = vec![call_turn("c1", "read_big", "{}"), text_turn("done")];
+    let outcome = run_turn(saved.clone(), &saved, Some(maintainer(LONG)), script, 4_000).await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
+    assert_eq!(outcome.compacted, Some((16, 18)));
+    assert!(outcome.full);
+    assert_eq!(outcome.sent, 1, "only the request before the tool result");
+}
+
+/// Over the window from the first request: compacted before anything is
+/// sent.
+#[tokio::test]
+async fn a_turn_too_large_from_the_start_compacts_and_goes_on() {
+    let saved = conversation(15);
+    let script = vec![text_turn("done")];
+    let outcome = run_turn(saved.clone(), &saved, Some(maintainer(SHORT)), script, 0).await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
+    assert_eq!(outcome.compacted, Some((30, 4)));
+    assert!(!outcome.full);
+    assert_eq!(outcome.sent, 1);
+}
+
+/// A maintainer that cannot shrink it: the turn is refused as before, after
+/// one pass, never two.
+#[tokio::test]
+async fn a_compaction_that_does_not_help_refuses_the_turn_once() {
+    let saved = conversation(15);
+    let script = vec![text_turn("done")];
+    let outcome = run_turn(saved.clone(), &saved, Some(maintainer(None)), script, 0).await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
+    assert!(outcome.full);
+    assert_eq!(outcome.compacted, None);
+    assert_eq!(outcome.sent, 0);
+}
+
+/// No maintainer, or a turn that carries a conversation of its own (neither
+/// the saved one nor a view of it): refused "context full" as before, the
+/// store untouched.
+#[tokio::test]
+async fn without_a_maintainer_or_the_saved_conversation_the_turn_is_refused() {
+    let saved = conversation(15);
+    let outcome = run_turn(saved.clone(), &saved, None, vec![text_turn("done")], 0).await;
+    assert!(outcome.full);
+    assert_eq!(outcome.sent, 0);
+
+    let mut view = saved.clone();
+    view.push(Message::user("a note only the resumed turn carries"));
+    let outcome = run_turn(
+        view,
+        &saved,
+        Some(maintainer(SHORT)),
+        vec![text_turn("done")],
+        0,
+    )
+    .await;
+    assert!(outcome.passes.is_empty(), "nothing safe to swap");
+    assert!(outcome.full);
+}
+
+/// A turn after a cancelled one carries the saved conversation without the
+/// cancelled run: it is compacted all the same, and the compacted one is
+/// carried without that run too.
+#[tokio::test]
+async fn a_resumed_turn_compacts_and_still_leaves_the_cancelled_run_out() {
+    let carried = conversation(15);
+    let cancelled: Arc<str> = Arc::from("run-cancelled");
+    let mut saved = carried.clone();
+    saved.push(Message::user("the cancelled question").stamped(Some(&cancelled), None));
+    saved.push(Message::assistant_text("[cancelled]").stamped(Some(&cancelled), None));
+    let script = vec![text_turn("done")];
+    let outcome = run_turn(carried, &saved, Some(maintainer(SHORT)), script, 0).await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
+    assert_eq!(outcome.compacted, Some((32, 4)));
+    assert!(!outcome.full);
+    assert_eq!(outcome.sent, 1);
+    assert!(
+        outcome.last_sent.contains("question 0"),
+        "the summary is sent"
+    );
+    assert!(
+        !outcome.last_sent.contains("the cancelled question"),
+        "the cancelled run stays out"
+    );
+}

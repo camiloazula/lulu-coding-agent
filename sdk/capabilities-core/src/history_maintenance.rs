@@ -31,9 +31,9 @@ use model::Model;
 use crate::SessionMemory;
 
 /// What prompted a history-maintenance pass. The maintainer keys its threshold
-/// policy off this: a [`Self::Manual`] request always attempts a pass, while
-/// [`Self::AutoAfterTurn`] is subject to the maintainer's own auto-threshold
-/// (it may decline with [`HistoryMaintenanceOutcome::Unchanged`]).
+/// policy off this: [`Self::Manual`] and [`Self::InTurn`] always attempt a
+/// pass, while [`Self::AutoAfterTurn`] is subject to the maintainer's own
+/// auto-threshold (it may decline with [`HistoryMaintenanceOutcome::Unchanged`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryMaintenanceTrigger {
     /// The user explicitly asked (e.g. `/compact`). Bypasses the auto-threshold
@@ -43,11 +43,12 @@ pub enum HistoryMaintenanceTrigger {
     /// auto-threshold: it decides whether the conversation has grown large
     /// enough to warrant a pass.
     AutoAfterTurn,
-    // A future `BeforeModelRequest` trigger would let a maintainer reshape
-    // durable history right before a model call. The run loop has no safe
-    // commit point there yet (durable history is only committed at turn
-    // boundaries), so that variant is intentionally omitted until one exists —
-    // request-only shaping already goes through `before_request`/`RequestEdit`.
+    /// A turn's next request would be refused "context full", and the
+    /// conversation saved before the turn is the larger part of it. Bypasses
+    /// the auto-threshold. Only the saved conversation is rewritten: it is
+    /// committed, while the turn in progress lives in the run and is saved
+    /// after it, as for any turn.
+    InTurn,
 }
 
 /// Run state the agent hands a [`HistoryMaintainer`]. It carries everything a
