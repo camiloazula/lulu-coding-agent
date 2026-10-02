@@ -1,6 +1,7 @@
 # Roadmap: engines, limits and token counts
 
-Status: proposed 2026-10-02.
+Status: finished 2026-10-02, as PRs #133–#144 (#132 proposed it). It stays
+here until the next roadmap replaces it.
 
 This file is a plan, not a description of the code; `GUIDELINES.md` remains
 the authority for how the code works today, and `docs/design/tui.md` and
@@ -571,7 +572,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   side. Dogfood: one run met oMLX's memory guard (shown as the server out
   of memory) and the retry passed 2/2.
 
-- [ ] **PR 11. `/model` shows the engine and its limits.** (M)
+- [x] **PR 11. `/model` shows the engine and its limits.** (M)
   `feat(tui)`
   - `/model` settings: the detected engine with an override picker
     (`auto` plus each `Engine`; presets fill an empty `base_url`), the
@@ -584,10 +585,21 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   *Accept:* goldens for a detected engine, a configured override and an
   unknown limit; the ACP wire test and the one-shot test show the same
   rows; changing the picker writes `engine` to the global config only.
+  *As built* (#143): `agent::model_facts::ModelFacts`, built from config
+  alone (`providers::model_limits` equals `Model::limits()`), in
+  `present::model_fact_rows`' words: `/model` › `Engine and limits` (a
+  read-only sheet, since the settings sheet has no row kind for a value it
+  cannot edit), `/status`'s `Limits` group, ACP's `/settings` and one-shot
+  `lulu -1 /status`, which is new. The engine picker lists the engines that
+  serve the provider's protocol; an empty base URL, by the merged config,
+  takes the engine's usual address. The knob row shows whenever the window
+  is the engine's own (no training maximum is carried beside it). The
+  engine registry keeps named and detected apart, so a named engine never
+  reads "detected" and `auto` detects again.
 
 ### Phase 7. Close
 
-- [ ] **PR 12. Close the roadmap.** (S) `docs`
+- [x] **PR 12. Close the roadmap.** (S) `docs`
   - Tick PR 11, write its *As built* note.
   - `README.md`: a short "Local engines" section (which engines are known,
     what `auto` does, how to cap the window by hand, `lulu engine check`).
@@ -598,6 +610,73 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   *Accept:* every box above is ticked; `just verify` green on `main`; a
   dogfood session on oMLX runs a long tool-heavy turn to compaction with
   no overflow error and the gauge moving throughout.
+  *As built* (#144): `README.md` has a "Local engines" section, this file
+  is marked finished with "Left for later" below, and the live-check list
+  gathers 113 open questions, one per line, per engine (oMLX's Messages
+  overflow body is answered, by #141's live run). Dogfood on oMLX
+  (Nemotron 30B-A3B, `context_window` capped at 24,576 in a throwaway home
+  and workspace). One turn read ten files, 84 KB, one call each, then
+  summarised them, and ended cleanly: its requests stayed at 16–19k
+  tokens, so the turn's tool output was shed as it went. Three exact
+  counts near a threshold came back 11–13% under lulu's estimate (19,333 →
+  17,175; 18,139 → 15,772; 21,051 → 18,641). A session of twelve
+  file-explaining turns ran clean too; its thirteenth refused itself
+  "context full" before sending (no server overflow), because one large
+  read outran the between-turns compaction trigger. That is in "Left for
+  later". One-shot shows no meter, so the moving gauge stays pinned by the
+  relay and TUI tests.
+
+## Left for later
+
+What the rows left out, each with its reason:
+
+- **A creeping cut is named only at the floor** (PR 3). A cut reached by
+  small steps shows only once a report falls under half of what was sent.
+  A growth rule called an honest oMLX server a cut in dogfood and was
+  removed. Until the floor, the budget runs at no less than half strength.
+- **The capability context still carries the window as a bare count** (PR 4).
+  Only the window matters to capabilities; a capability that needs a
+  limit's source would need `ModelLimits` there.
+- **The OpenAI cloud's count endpoint is not offered** (PR 8, PR 10). It
+  takes only the Responses shape; offering it means translating Chat
+  Completions messages to Responses input.
+- **An OpenRouter variant id with no endpoints list keeps the catalog's
+  advertised window** (PR 8). A 404 on `/models/{author}/{slug}/endpoints`
+  (some routing variants) leaves the `Advertised` number.
+- **Engines with no version endpoint record `version: unknown`** (PR 9).
+  oMLX and LM Studio name none that lulu reads; their sidecars need the
+  version added by hand.
+- **`LiteLLM`'s counts are not offered** (PR 8). They are cl100k estimates
+  without the upstream's template; lulu's own count is as good.
+- **oMLX model aliases are not matched** (PR 7). Its model list names a
+  model by id; an alias is read by the generic reading, not the adapter.
+- **mlx_lm's "generation thread died" stays a plain failure** (PR 7). The
+  research could not tie it to memory, so it is not read as out of memory.
+- **The compaction count cannot be cancelled** (PR 10). It runs before the
+  session's busy loop, bounded at two seconds, so Esc waits for it.
+- **`maintenance_size` repeats the breakdown's preview** (PR 10) rather than
+  sharing it with `breakdown_for`.
+- **A named engine with no base URL is not flagged** (PR 11). Naming an
+  engine that has no usual address for the protocol leaves the official
+  endpoint in place, and `/model` says so only through its base URL.
+- **An open `Engine and limits` sheet keeps its title** (PR 11) after a
+  reload that changes the model; its facts reread on each key.
+- **The knob row cannot say the window is below the training maximum**
+  (PR 11). No training maximum is carried beside an engine's window, so the
+  knob shows beside any window the engine reports.
+- **Tier 3 adapters** (PR 2). TGI, KoboldCpp, LocalAI and Jan are named and
+  read generically; an adapter follows only if someone uses one. TabbyAPI
+  is not named at all: it is a rolling release with no tags.
+- **Between-turns compaction can be outrun by one turn** (PR 12's
+  dogfood). The trigger is measured on the saved conversation after each
+  turn. A turn whose own tool output is large (one big read near the end of
+  a long session) can go from under the trigger to over the refusal limit
+  inside the turn. lulu then refuses it "context full" before sending: no
+  server overflow, but no compaction either until the next turn starts.
+  A pass before the turn, or a trigger that leaves room for a turn's work,
+  would close it.
+- **A moving gauge is pinned only by tests** (PR 3, PR 12). One-shot shows
+  no meter, so dogfood cannot watch it move; the relay and TUI tests pin it.
 
 ## Live checks (after this roadmap, by hand)
 
@@ -616,6 +695,174 @@ fixture, and the adapter changes until its tests pass on it.
 The open questions listed in each engine's section of `engines.md` are
 the checklist; an engine is done when its section has none left and its
 fixtures are `live`.
+
+### Open questions by engine
+
+Gathered from each engine file's "Open for the live check" (one
+question each, shortened; the file has the detail). One question applies to
+every engine: whether its reported prompt count includes a cached prefix
+(`engines.md`, "Open for the live check").
+
+#### oMLX (`docs/design/engines/omlx.md`)
+
+- [x] Does a Messages request over the window really return the OpenAI-shaped 400 body (not an Anthropic `{"type":"error"}`)? Yes: the live run in #141 recorded it (`omlx/error-overflow.json`).
+- [ ] How far does `count_tokens` drift from the prompt count the window check uses, with tools and thinking on (Qwen3.x templates)?
+- [ ] Is `tool_choice: "required"` or a named function honoured anywhere on Chat Completions (for example by the grammar or tool-parser path)?
+- [ ] When a reply runs past `max_model_len` (prompt near the window plus a large `max_tokens`), does generation fail, degrade, or keep going?
+- [ ] Does `max_model_len` change after a per-model `max_context_window` override is set in the admin UI, without a restart?
+
+#### Ollama (`docs/design/engines/ollama.md`)
+
+- [ ] Does `/api/ps` `context_length` equal the slot `n_ctx` llama-server really uses?
+- [ ] With the VRAM-tier default and 2+ parallel, does the OOM fallback show in `/api/ps` immediately after load?
+- [ ] Is `ErrLoadRequiredFull` ("unable to load full model on GPU") ever returned to an HTTP client, and with what status?
+- [ ] Mid-stream error on `/v1/chat/completions`: `ChatWriter.writeResponse` will try to parse `{"error":"..."}` as a ChatResponse once the status is 200. What does the client actually see?
+- [ ] Exact OOM text from a real load failure on Metal (the last llama-server stderr line).
+- [ ] Confirm `usage.prompt_tokens` < lulu's own count is a reliable sign that silent truncation happened.
+- [ ] With the KV cache reused across turns, does `prompt_eval_count` (and so `usage.prompt_tokens`) count the whole prompt, or only the tokens evaluated after the cached prefix?
+
+#### LM Studio (`docs/design/engines/lmstudio.md`)
+
+- [ ] Does `GET /api/v0/models` include `loaded_context_length` for a loaded model on 0.4.25, and does it equal `/api/v1/models` `loaded_instances[].config.context_length`?
+- [ ] Default Context Overflow policy on 0.4.25 for a freshly downloaded GGUF model and for MLX.
+- [ ] Over-window on `/v1/chat/completions` non-streaming: status code and exact body. Streaming: still 200 + `event: error`?
+- [ ] Same for `/v1/messages`: error shape (Anthropic or OpenAI style)?
+- [ ] `finish_reason` / `stop_reason` when generation stops with `contextLengthReached`.
+- [ ] Default output cap when `max_tokens` is omitted.
+- [ ] Does `/v1/models` still report `owned_by: "organization_owner"`, and is `X-Powered-By: Express` still sent?
+- [ ] Does `max_completion_tokens` work or is it ignored?
+- [ ] With `parallel` > 1 and unified KV, is `loaded_instances[].config.context_length` the whole shared pool or per request?
+- [ ] OOM at load through the API: status and body.
+
+#### llama.cpp server (`docs/design/engines/llamacpp.md`)
+
+- [ ] With default auto `-np` (4 slots, unified KV), does a single request near `n_ctx` succeed while the other slots are idle, and does an idle slot's cached prompt get evicted (`try_clear_idle_slots`) before failing?
+- [ ] Exact `n_ctx` after `--fit` on a 36 GB Mac for a 30B-A3B Q4 model: how far below `n_ctx_train`?
+- [ ] Does `/v1/messages/count_tokens` count `tools` and `system` the same way inference does (it goes through the same converter, so expected yes)?
+- [ ] Is `finish_reason: "length"` from a full window distinguishable in any OpenAI-route field (e.g. `timings`)?
+- [ ] Confirm the object-form `tool_choice` fallback is silent (200) rather than 400.
+
+#### mlx_lm.server (`docs/design/engines/mlx-lm.md`)
+
+- [ ] Does an MLX/Metal out-of-memory during prefill raise a Python exception (which kills the generation thread, as above) or abort the whole process?
+- [ ] Does `max_tokens: 0` really kill the generation thread on a batchable model?
+- [ ] Do models whose `make_cache` builds rotating caches for sliding-window layers (for example Gemma or Mistral variants) silently drop old context on a long prompt?
+- [ ] Is the `Server: BaseHTTP/0.6 Python/…` header present as expected (no proxy rewriting it)?
+
+#### vLLM (`docs/design/engines/vllm.md`)
+
+- [ ] Does an oversized chat prompt usually produce the "at least N" form (i.e. does the chat path tokenize with `max_length = max_input_tokens + 1`)?
+- [ ] Prompt exactly equal to `max_model_len` with no `max_tokens`: passes validation, then default `max_tokens` = 0 — does the request error or return empty?
+- [ ] Does `/v1/messages/count_tokens` return the overflow 400 for a prompt over the window (inferred), while `/tokenize` counts it?
+- [ ] Is `strict` in tool definitions accepted silently or rejected?
+- [ ] Exact `Server` header value on a default `vllm serve`.
+- [ ] Rust frontend (`VLLM_USE_RUST_FRONTEND=1`): error envelope and whether `/v1/models` still carries `max_model_len`.
+
+#### SGLang (`docs/design/engines/sglang.md`)
+
+- [ ] Exact JSON layout of `GET /server_info` (flat keys like `context_length`, `allow_auto_truncate`, or nested by arg group)?
+- [ ] Is `max_req_input_len` in `/server_info` the per-DP-rank-0 value and stable after startup?
+- [ ] Does `GET /` return the JSON-quoted string `"SGLang is running"`, and with what content type?
+- [ ] Streaming overflow from the scheduler: confirm the first SSE event is the error (HTTP 200), and whether any chunk sits between it and `data: [DONE]` (the fixture assumes none).
+- [ ] Typical gap between `/tokenize` `max_model_len` (tokenizer) and `/v1/models` `max_model_len` on a real model.
+- [ ] Real `Server` header.
+
+#### Anthropic cloud (`docs/design/engines/anthropic.md`)
+
+- [ ] Exact current `prompt is too long` message text and whether it still includes `<N> tokens > <limit> maximum`.
+- [ ] Exact integer `max_input_tokens` for 1M models (1,000,000?), and does any current model return `null`?
+- [ ] Exact 400 message when `max_tokens` exceeds the model's `max_tokens`.
+- [ ] Does `count_tokens` itself reject a prompt larger than the window, or count it?
+
+#### OpenAI cloud (`docs/design/engines/openai.md`)
+
+- [ ] Exact Chat Completions 400 body for an over-window request on a current model (`message` wording, `param`).
+- [ ] Does Chat Completions reject prompt + `max_completion_tokens` > window, or only prompt > "Maximum input tokens"?
+- [ ] Default output cap when `max_completion_tokens` is omitted (model max)?
+- [ ] `owned_by` values on current models (`"system"`, `"openai"`)?
+- [ ] Rate limit / cost of `/v1/responses/input_tokens`.
+
+#### OpenRouter (`docs/design/engines/openrouter.md`)
+
+- [ ] Does OpenRouter tokenize and pre-filter endpoints by prompt length, or forward and relay the provider's 400? This decides whether the enforced window is the smallest endpoint's or the largest's.
+- [ ] What is the exact `error.message` for an over-window request with compression disabled?
+- [ ] Is top-level `context_length` always ≥ every endpoint's `context_length`, or does it equal `top_provider.context_length`?
+- [ ] What is the default output cap when `max_tokens` is omitted: the endpoint's `max_completion_tokens`, the provider default, or OpenRouter's "fixed per-request cap"?
+- [ ] Does Chat Completions ever turn `context_length_exceeded` into a 200 with `finish_reason: "length"`, as the Responses API does?
+- [ ] Is `per_request_limits` ever non-null today, and is it enforced (and with what error)?
+- [ ] Does every chat response carry `id` = `gen-…`, a top-level `provider`, and the `X-Generation-Id` header?
+- [ ] Is mid-stream `error.code` a number (Errors page) or a string like `"server_error"` (Streaming page example)?
+- [ ] What does a request with `max_tokens` above every endpoint's `max_completion_tokens` return: 404 "No allowed providers…", 503, or 400?
+- [ ] Does `/api/v1/messages` behave like Anthropic for overflow (400 `invalid_request_error` + `error_type`) and accept omitted `max_tokens`?
+- [ ] Does `GET /api/v1/models` answer without an `Authorization` header?
+
+#### LiteLLM proxy (`docs/design/engines/litellm.md`)
+
+- [ ] Does `GET /v1/models` carry a `server` header and any `x-litellm-*` headers?
+- [ ] For a `hosted_vllm` deployment against vLLM, does `/v1/models` show the discovered `max_input_tokens` right after startup?
+- [ ] The exact overflow message tail with default proxy settings: are the `context_window_fallbacks=None…` and `Received Model Group=…` suffixes both present?
+- [ ] Does `/v1/messages` to a non-Anthropic upstream produce the same `litellm.ContextWindowExceededError` message chain inside the Anthropic envelope?
+- [ ] What does `/v1/messages` return when `max_tokens` is omitted: a 400 or a 500 (`TypeError`)?
+- [ ] For an `ollama_chat/<model>` deployment not in the static map, does `/v1/models` advertise the `/api/show` training maximum?
+- [ ] Do the lulu native probes (`<root>/api/tags`, `/api/v1/models`, `/api/v0/models`, `/props`) all 404 on the proxy?
+- [ ] Is the `/utils/token_counter` count for `"Hello, how are you?"` 13 (cl100k + ChatML overhead), as hand-computed in `count.json`?
+- [ ] Is the mid-stream error frame's `type` `null` or the string `"None"` for real upstream failures, and does a `[DONE]` follow in practice?
+- [ ] Does `max_completion_tokens` reach vLLM, llama.cpp and Ollama upstreams unchanged, or is it rewritten anywhere for `openai/` deployments?
+
+#### TGI (`docs/design/engines/tgi.md`)
+
+- [ ] Does a v3.3.7 image report `"version": "3.3.6-dev0"` in `/info` and `system_fingerprint` (workspace version not bumped at the tag)?
+- [ ] Does an OpenAI-style `response_format` (`json_schema`, or `json_object` with no `value`) give a 422 deserialization error, and with what body?
+- [ ] What exact text does a generation-time CUDA OOM produce on a current image, and does the shard really exit afterwards (the `RuntimeError` → `shutdown_callback` path)?
+- [ ] Does a request with `max_tokens` larger than the remaining window, which passes validation through the 1024-chunk check, end with `finish_reason: "length"` at the window and no error?
+- [ ] Is `owned_by` always the full model id (e.g. a local path when TGI was launched from a directory)?
+- [ ] Do the TGI llama.cpp, TRT-LLM, Neuron and Gaudi backends fill `/info` `max_total_tokens` the same way?
+- [ ] Is a `Server` response header added by any layer (axum/hyper, or the official image)?
+
+#### KoboldCpp (`docs/design/engines/koboldcpp.md`)
+
+- [ ] Does a real CUDA/Metal out-of-memory during decode reach the `Failed to predict` path (HTTP 500 generic body), or does ggml abort the whole process (connection reset)?
+- [ ] In legacy (non-GGUF) mode, `/api/extra/true_max_context_length` reports `maxctx` while the C++ clamps it to 16384.
+- [ ] Does `usage.prompt_tokens` on a truncated request equal `n_ctx − max_length` exactly, so it can serve as a reliable truncation signal, including when ContextShift and FastForward reuse the cache?
+- [ ] Does a `/api/extra/tokencount` count with `messages` match `usage.prompt_tokens` for the same untruncated chat request (BOS, generation prompt, no tools)?
+- [ ] Which `sanitize_string` characters change in the model id?
+- [ ] With `--jinja_tools`, can the native parser return more than one tool call in a turn, and are the ids unique (`call_<random 5 digits>`)?
+
+#### LocalAI (`docs/design/engines/localai.md`)
+
+- [ ] Does `POST /api/show` return `general.context_length` for a GGUF model whose YAML sets no `context_size`, meaning the guessed value is stored in the loader's config at startup?
+- [ ] Does the guessed `context_size` survive in `/api/models/config-json/<name>` the same way?
+- [ ] The exact non-streaming overflow body on a real `llama-cpp` model: confirm "request (N tokens) exceeds the available context size (M tokens), try increasing it" and HTTP 500.
+- [ ] With `max_tokens` omitted and a full window, confirm `finish_reason: "stop"`.
+- [ ] On Apple Silicon (Metal), what does a too-large `context_size` load failure body say?
+- [ ] `GET /version` on the official Docker images: is it `"v4.10.0 (<sha>)"` or something else (Dockerfile build args)?
+- [ ] Does a `Server` response header exist?
+- [ ] What do the non-llama.cpp LLM backends (vllm, sglang, transformers, mlx, ik-llama-cpp, turboquant, vllm-cpp) return on overflow, and does `context_size` mean anything to them?
+- [ ] Is `strict: true` on a tool enforced (grammar), or only parsed?
+- [ ] Does `/v1/tokenize` on a `use_tokenizer_template` model ever apply the template, or a BOS?
+- [ ] Does Ollama `options.num_ctx` below the configured size change anything for an already-loaded model?
+
+#### Jan (`docs/design/engines/jan.md`)
+
+- [ ] On a default desktop install (parallel=1 + reserved slot, `kv_unified` auto, ctx 8192), does an over-4096-token request get `exceed_context_size_error` with `"n_ctx":4096`?
+- [ ] Does a successful proxied response carry `Server: llama.cpp`, and does Jan's own `/v1/models` response carry no `Server` header?
+- [ ] Does the 600 s reqwest timeout cut a long SSE stream, or a slow cold autoload, with `502 Proxy request to model failed: ...`?
+- [ ] What exact body and status come back when a model OOMs during an autoload through the proxy?
+- [ ] For a `/v1/messages` overflow, what does the client finally receive (status, body), and how long does the double attempt take?
+- [ ] Is MLX's `code: null` emitted or omitted, what is its 404 body for `/v1/messages/count_tokens`, and does an over-long prompt to MLX fail or degrade?
+- [ ] Does `GET /props` with no prefix still 404, and do un-prefixed `/chat/completions` calls route like `/v1/chat/completions`?
+
+#### Others (Docker Model Runner, Lemonade, vllm-mlx, TabbyAPI, llamafile) (`docs/design/engines/others.md`)
+
+- [ ] **DMR:** with neither a runtime nor a packaged context size, DMR passes no `--ctx-size`: what window does the bundled llama-server load with, and do `dmr.context_window` or `/engines/_configure` ever show it?
+- [ ] **DMR:** what root will lulu derive from the documented base `http://localhost:12434/engines/v1`?
+- [ ] **DMR:** `dmr.context_window` is not read: confirm it is only the packaged default, not the runtime size.
+- [ ] **Lemonade:** is there an undocumented `/props` or bare `/tokenize` passthrough at the server root, and does `context_length` change when `/api/v1/load` passes another `ctx_size`?
+- [ ] **Lemonade:** for `ryzenai-llm` and `flm`, is `context_length` present and enforced the same way as for `llamacpp`?
+- [ ] **vllm-mlx:** is any context limit enforced at all?
+- [ ] **TabbyAPI:** does lulu's generic pass recurse into `meta` on `/v1/models` entries?
+- [ ] **TabbyAPI:** confirm detection settles it as generic (its `owned_by`) and never as llama.cpp, though it answers `/props`.
+- [ ] **llamafile:** confirm `owned_by: "llamacpp"` on a real 0.10.6 binary, and that `/props` answers in combined mode as well as in `--server` mode.
 
 ## Carried over from the ACP parity roadmap
 
