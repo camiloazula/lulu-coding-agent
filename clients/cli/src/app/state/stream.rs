@@ -37,6 +37,81 @@ impl App {
         // separator pushed here.
     }
 
+    /// A step still running when text, reasoning or another step opens a
+    /// block of its own leaves the active block for the live area's running
+    /// steps rather than being printed running: its `ToolEnd` prints it
+    /// once, settled.
+    pub(crate) fn park_running_step(&mut self) {
+        if matches!(
+            self.conversation.active_block,
+            Some(TurnBlock::ToolCall {
+                status: crate::turn::ToolStatus::Running,
+                ..
+            })
+        ) {
+            if let Some(step) = self.conversation.active_block.take() {
+                self.conversation.running_steps.push(step);
+            }
+        }
+    }
+
+    /// The step `call_id` settled with `result` after `elapsed_ms`, if it is
+    /// one the live area kept running: it leaves the live area to be
+    /// printed. `false` when no running step has that id.
+    pub(crate) fn settle_running_step(
+        &mut self,
+        call_id: &str,
+        status: crate::turn::ToolStatus,
+        result: String,
+        elapsed: Option<u64>,
+    ) -> bool {
+        let Some(at) = self.conversation.running_steps.iter().position(
+            |step| matches!(step, TurnBlock::ToolCall { call_id: id, .. } if id == call_id),
+        ) else {
+            return false;
+        };
+        let mut step = self.conversation.running_steps.remove(at);
+        if let TurnBlock::ToolCall {
+            status: s,
+            result: r,
+            elapsed_ms,
+            ..
+        } = &mut step
+        {
+            *s = status;
+            *r = Some(result);
+            *elapsed_ms = elapsed;
+        }
+        // Whatever is active closes first, so the step prints after it; a
+        // step still running there stays live too.
+        self.park_running_step();
+        self.flush_active();
+        self.conversation.pending_blocks.push(step);
+        true
+    }
+
+    /// The turn ended with steps that never settled: they are printed as
+    /// they stand, with how long they had run, as a step the active block
+    /// held would be.
+    pub(crate) fn release_running_steps(&mut self) {
+        let mut steps = std::mem::take(&mut self.conversation.running_steps);
+        for step in &mut steps {
+            if let TurnBlock::ToolCall {
+                call_id,
+                elapsed_ms,
+                ..
+            } = step
+            {
+                *elapsed_ms = self
+                    .turn
+                    .started_tools
+                    .get(call_id.as_str())
+                    .map(|tool| tool.at.elapsed().as_millis() as u64);
+            }
+        }
+        self.conversation.pending_blocks.extend(steps);
+    }
+
     /// Append `data` to the active block when it's already Text, or finalize
     /// whatever else was active and start a new Text block. The accumulated
     /// `text` is what has not reached scrollback yet: `collect_streaming_lines`
@@ -44,6 +119,7 @@ impl App {
     pub(crate) fn append_text(&mut self, data: &str) {
         let starting_new = !matches!(self.conversation.active_block, Some(TurnBlock::Text { .. }));
         if starting_new {
+            self.park_running_step();
             self.flush_active();
             self.conversation.active_block = Some(TurnBlock::Text {
                 text: String::new(),
@@ -115,6 +191,7 @@ impl App {
             self.conversation.active_block,
             Some(TurnBlock::Thinking { .. })
         ) {
+            self.park_running_step();
             self.flush_active();
             self.conversation.active_block = Some(TurnBlock::Thinking {
                 text: String::new(),

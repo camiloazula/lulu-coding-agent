@@ -57,12 +57,15 @@ pub(crate) async fn handle_slash(
     }
 }
 
-pub(super) fn handle_skills_cli(app: &mut App) {
-    app.panel = panels::ActivePanel::Skills(panels::SkillsSheet::new(
+/// `/skills [text]`: the Skills sheet, its filter holding `text` (§10), so
+/// `/skills reload` lands on Reload and a skill's name on its row.
+pub(super) fn handle_skills_cli(app: &mut App, arg: &str) {
+    let sheet = panels::SkillsSheet::new(
         &app.settings.config,
         app.profile(),
         app.settings.workspace_dirs.clone(),
-    ));
+    );
+    app.panel = panels::ActivePanel::Skills(sheet.filtered(arg.trim()));
 }
 
 async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &str, arg: &str) {
@@ -130,7 +133,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Keys => info::keys(app),
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => info::mcp(app),
-        BuiltinHandler::Skills => handle_skills_cli(app),
+        BuiltinHandler::Skills => handle_skills_cli(app, arg),
         BuiltinHandler::Model => {
             if arg.is_empty() {
                 info::open(app, SettingsTab::Model, None);

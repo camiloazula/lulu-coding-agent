@@ -381,7 +381,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 4. Aside and leftovers
 
-- [ ] **PR 7. `/aside` in both clients.** (M) Spec §9.17; `acp.md` §9.17.
+- [x] **PR 7. `/aside` in both clients.** (M) Spec §9.17; `acp.md` §9.17.
   Touches `sdk/agent`, `clients/cli`, `clients/acp`.
   - Move the side agent (`clients/cli/src/aside.rs`: the tool-less agent on
     the stateless path, its prompt, the sanitizer on the answer) into
@@ -395,6 +395,15 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   - `protocol_tests.rs`: `/aside why?` against a scripted model answers,
     and the session's transcript is unchanged afterwards.
   - The TUI's aside tests and the `aside` golden pass unchanged.
+  *As built* (#129): `sdk/agent` may not depend on a capability, so
+  `agent::aside::builder` takes no sanitizer and each client adds it. The
+  answering test is end to end in `acp_stdio.rs` (`lulu acp` against the
+  loopback fake model, which answers a request offering no tools): the
+  wire harness has no model, and a test-only model seam on `AcpState` was
+  avoided; `protocol_tests.rs` covers the no-model and empty-question
+  paths and that nothing reaches the op queue. A `session/cancel` drops an
+  aside in flight (`Cancelled`, no text). `present` holds the aside's
+  title, notice and empty-question words for both clients.
 
 - [ ] **PR 8. The TUI review's leftovers.** (S) Spec §7, §10. Touches
   `clients/cli`.

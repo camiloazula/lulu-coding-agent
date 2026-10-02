@@ -192,6 +192,176 @@ mod tests {
         assert!(app.aside.is_none());
     }
 
+    /// A setting changed while a `/resume` load is pending lands on the
+    /// session being loaded: the op names it (no fresh id is reserved),
+    /// what the agent confirms for it is kept, and the loaded session shows
+    /// it once the load lands, not the configured default.
+    #[tokio::test]
+    async fn a_setting_during_a_pending_load_lands_on_the_loaded_session() {
+        use capability_permission::Mode;
+
+        let mut app = test_app();
+        app.session_id = Some("old".to_string());
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+        assert!(matches!(
+            op_rx.recv().await,
+            Some(AgentOp::LoadSession { session_id, .. }) if session_id == "3fa2c1"
+        ));
+
+        assert!(app.request_permission_mode(&op_tx, Mode::Bypass).await);
+        let Some(AgentOp::SetSessionSetting {
+            session_id, value, ..
+        }) = op_rx.recv().await
+        else {
+            panic!("a setting op, and no reservation");
+        };
+        assert_eq!(session_id, "3fa2c1", "the session being loaded");
+        assert_eq!(value, "bypass");
+        // The agent confirms it for the loading session before the load's
+        // reply is handled; the old session's view is untouched.
+        app.session_setting_changed("3fa2c1", capability_permission::MODE_SETTING, "bypass");
+        assert_eq!(app.settings.session_permission_mode, None);
+
+        let generation = app
+            .pending_reply
+            .pending
+            .expect("the load waits")
+            .generation;
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "3fa2c1".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(Ok(())),
+                },
+            ),
+        )
+        .await;
+
+        assert_eq!(app.session_id.as_deref(), Some("3fa2c1"));
+        assert_eq!(app.settings.session_permission_mode, Some(Mode::Bypass));
+        assert!(app.pending_reply.loading.is_none());
+    }
+
+    /// Mid-turn the agent defers a load but applies a setting at once, so
+    /// a setting changed then stays with the running session.
+    #[tokio::test]
+    async fn a_setting_mid_turn_stays_with_the_running_session() {
+        use capability_permission::Mode;
+
+        let mut app = test_app();
+        app.session_id = Some("old".to_string());
+        app.start_stream();
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+        let _load = op_rx.recv().await;
+
+        assert!(app.request_permission_mode(&op_tx, Mode::Default).await);
+        let Some(AgentOp::SetSessionSetting { session_id, .. }) = op_rx.recv().await else {
+            panic!("a setting op");
+        };
+        assert_eq!(session_id, "old", "the running session");
+    }
+
+    /// `/resume` of the current session mid-turn, then a mode change: the
+    /// change is the running session's and shows at once; nothing is kept
+    /// for the load to replay.
+    #[tokio::test]
+    async fn a_mid_turn_change_shows_even_when_the_load_names_the_same_session() {
+        use capability_permission::Mode;
+
+        let mut app = test_app();
+        app.session_id = Some("same".to_string());
+        app.start_stream();
+        let (op_tx, _op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        start_session_load(&mut app, &op_tx, &pending_tx, "same".to_string()).await;
+        app.session_setting_changed("same", capability_permission::MODE_SETTING, "default");
+        assert_eq!(app.settings.session_permission_mode, Some(Mode::Default));
+        assert!(app
+            .pending_reply
+            .loading
+            .as_ref()
+            .is_some_and(|loading| loading.settings.is_empty()));
+    }
+
+    /// A load whose reply no longer lands switches to nothing: `/clear`
+    /// (an invalidated wait) forgets it, and a late reply for another load
+    /// leaves the pending one's record alone.
+    #[tokio::test]
+    async fn a_load_that_no_longer_lands_is_forgotten() {
+        let mut app = test_app();
+        let (op_tx, _op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        start_session_load(&mut app, &op_tx, &pending_tx, "a".to_string()).await;
+        let stale = app.pending_reply.pending.expect("pending").generation;
+        app.invalidate_pending_agent_reply();
+        assert!(app.pending_reply.loading.is_none());
+
+        // A second load, then the first's late reply.
+        app.finish_agent_reply(stale, PendingAgentReplyKind::SessionLoad);
+        start_session_load(&mut app, &op_tx, &pending_tx, "b".to_string()).await;
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                stale,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "a".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(Ok(())),
+                },
+            ),
+        )
+        .await;
+        assert_eq!(
+            app.pending_reply
+                .loading
+                .as_ref()
+                .map(|loading| loading.id.as_str()),
+            Some("b")
+        );
+    }
+
+    /// A load that fails after a setting was changed for it says the setting
+    /// did not apply: its notice had said "for this session".
+    #[tokio::test]
+    async fn a_failed_load_says_its_settings_did_not_apply() {
+        let mut app = test_app();
+        app.session_id = Some("old".to_string());
+        let (op_tx, _op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+        app.session_setting_changed("3fa2c1", capability_permission::MODE_SETTING, "bypass");
+        let generation = app.pending_reply.pending.expect("pending").generation;
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "3fa2c1".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(Err("no such session".to_string())),
+                },
+            ),
+        )
+        .await;
+        assert_eq!(app.session_id.as_deref(), Some("old"));
+        assert_eq!(app.settings.session_permission_mode, None);
+        assert!(
+            app.conversation.pending_blocks.iter().any(|block| matches!(
+                block,
+                crate::turn::TurnBlock::Error { text } if text.contains("did not apply")
+            )),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+    }
+
     #[tokio::test]
     async fn active_reply_applies_continuation() {
         let mut app = test_app();
