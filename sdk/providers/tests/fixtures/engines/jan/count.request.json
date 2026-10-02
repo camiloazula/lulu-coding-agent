@@ -1,0 +1,1 @@
+{"model":"janhq/Jan-code-4b-gguf","max_tokens":1024,"system":"You are a coding agent.","messages":[{"role":"user","content":"List the files in src/."}]}

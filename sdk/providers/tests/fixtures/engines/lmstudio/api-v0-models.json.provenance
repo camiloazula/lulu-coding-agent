@@ -1,0 +1,3 @@
+provenance: docs
+version: LM Studio 0.4.25 (Build 1, 2026-09-19)
+from: https://lmstudio.ai/docs/developer/rest/endpoints ("GET /api/v0/models" example, verbatim). No loaded model in the example, and the docs never show loaded_context_length.

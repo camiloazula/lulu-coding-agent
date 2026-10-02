@@ -1,0 +1,1 @@
+{"models":[{"name":"qwen3-coder-30b:latest","model":"qwen3-coder-30b:latest","modified_at":"2026-10-02T12:31:07.418563Z","size":0,"digest":"sha256:8440574ef1120166e2277115d3dbc1d794f8e806e74d062bac71cd0275b86202","details":{"format":"gguf","family":"llama-cpp","families":["llama-cpp"],"parameter_size":"30B","quantization_level":"Q4_K_M"},"capabilities":["completion"]}]}

@@ -1,0 +1,3 @@
+provenance: source
+version: v4.10.0
+from: core/http/endpoints/anthropic/messages.go@v4.10.0 (handleAnthropicNonStream lines 175-176, sendAnthropicError lines 843-852) + core/schema/anthropic.go@v4.10.0 (AnthropicErrorResponse lines 164-173); HTTP 500

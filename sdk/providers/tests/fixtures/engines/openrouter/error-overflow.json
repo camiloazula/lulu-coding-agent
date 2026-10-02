@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": 400,
+    "message": "The combined input and output tokens exceed the model's context window.",
+    "metadata": {
+      "error_type": "context_length_exceeded"
+    }
+  }
+}

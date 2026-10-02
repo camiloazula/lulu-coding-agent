@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "type": "model",
+      "id": "qwen3-coder",
+      "display_name": "qwen3-coder",
+      "created_at": "2023-02-28T18:56:42Z",
+      "max_input_tokens": 32768,
+      "max_tokens": 32768
+    }
+  ],
+  "has_more": false,
+  "first_id": "qwen3-coder",
+  "last_id": "qwen3-coder"
+}

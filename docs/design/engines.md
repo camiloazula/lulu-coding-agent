@@ -1,0 +1,297 @@
+# Engines, limits and token counts
+
+The spec for how lulu learns the size of the server behind a `base_url`,
+holds back room for the reply, and counts tokens. `ROADMAP.md` ("Roadmap:
+engines, limits and token counts") builds it row by row; each row updates
+the sections it changes.
+
+One file per engine, under `docs/design/engines/`, holds the research: what
+the engine serves, how to recognise it, where each limit lives, how it
+enforces them, how it counts, its exact error bodies, its request quirks and
+the questions only a live server can settle. Every claim there cites a docs
+URL or a source path at the release named at its top. This file is the
+summary and the design built on it.
+
+Researched 2026-10-02 from docs and source. Nothing was installed; the oMLX
+already running here was queried read-only for a few recordings. Each engine
+is supported at its **latest stable release** only; an adapter has no version
+branches.
+
+## The three numbers
+
+Lulu used one number, the "context window", for three different things:
+
+| Number | What it is | Where it comes from |
+|---|---|---|
+| **Training maximum** | What the model could take in principle | The model's config (`max_position_embeddings`, GGUF `<arch>.context_length`, `n_ctx_train`). Never the limit by itself. |
+| **Enforced window** | What the server accepts right now | The engine: a loaded context length, `--max-model-len`, `num_ctx`, a slot's `n_ctx`. Often far below the training maximum. |
+| **Practical limit** | What the machine can serve | RAM and the engine's memory guard. No engine reports it in tokens; the person caps it with `context_window`. |
+
+Beside them sits the **output cap**: the most one reply may generate, and its
+default when a request sends no `max_tokens`.
+
+## How engines enforce a window
+
+The window is shared by the prompt and the reply on every engine below. What
+an engine does when a request does not fit falls into these kinds, and lulu
+must handle all of them:
+
+| Kind | Engines | What lulu must do |
+|---|---|---|
+| **Rejects the prompt alone, up front** | oMLX, llama.cpp (and Jan, which relays it), LocalAI, Anthropic | Generation can then run past the window (oMLX never stops at it). Keep `prompt + max_tokens ≤ window` itself. |
+| **Rejects prompt + `max_tokens`, up front** | vLLM, SGLang, OpenRouter, TGI (with `max_tokens` capped at 1024 in the check) | Send a `max_tokens` that fits, or every request near the end fails. |
+| **Rejects up front, rule open** | OpenAI (whether `max_completion_tokens` counts is a live-check question) | As the strict kind. |
+| **Relays the upstream's** | LiteLLM (an opt-in pre-call check compares its own estimate of the prompt with `max_input_tokens`) | Whatever the upstream engine needs. |
+| **Cuts the prompt silently** | Ollama (drops oldest messages, then shifts), KoboldCpp (drops oldest tokens, system prompt first), OpenRouter (compresses on endpoints ≤ 8k unless opted out), LM Studio (per-model policy), SGLang with `--allow-auto-truncate` | Stay under the window with margin; compare the reported `usage.prompt_tokens` with lulu's own count to notice a cut. |
+| **No limit at all** | mlx_lm.server, vllm-mlx | The window is only what the person configures. |
+| **Stops generating at the window** | llama.cpp (context shift off), Anthropic (`stop_reason: "model_context_window_exceeded"`), TGI, LocalAI | A reply cut by the window looks like one cut by `max_tokens` — or, on LocalAI, like a normal end (`finish_reason: "stop"`). |
+
+## Engines and decisions
+
+The tiers from `ROADMAP.md`. "Adapter" means a module in
+`sdk/providers/src/engine/` that knows the engine; "detected, generic" means
+lulu names the engine in `/model` but handles it with the generic adapter.
+
+| Engine | Release read | Recognised by | Enforced window | Count endpoint (whole request; used only by an adapter) | Handling |
+|---|---|---|---|---|---|
+| [oMLX](engines/omlx.md) | 0.7.0 | `owned_by: "omlx"` | `/v1/models` → `max_model_len` (= `/v1/models/status` → `max_context_window`) | `POST /v1/messages/count_tokens` | Adapter (PR 7) |
+| [Ollama](engines/ollama.md) | 0.35.0 | `GET /` → `Ollama is running`, confirmed by the `/api/ps` shape (`owned_by: "library"` is only a hint) | `/api/ps` → `models[].context_length`, only once loaded | none | Adapter (PR 7) |
+| [LM Studio](engines/lmstudio.md) | 0.4.25 | `/api/v1/models` shape (`loaded_instances`) | `/api/v1/models` → `loaded_instances[].config.context_length` | none over HTTP | Adapter (PR 7) |
+| [llama.cpp server](engines/llamacpp.md) | v0.5.0 | `Server: llama.cpp`, `owned_by: "llamacpp"` | `/props` → `default_generation_settings.n_ctx` (per slot; `?model=` in router mode) | `POST /v1/messages/count_tokens`, `POST /v1/chat/completions/input_tokens` | Adapter (PR 7); also covers llamafile |
+| [mlx_lm.server](engines/mlx-lm.md) | 0.32.0 | `Server: BaseHTTP/…`, bare model items | none (no limit enforced) | none | Adapter (PR 7): `Unknown` unless configured |
+| [vLLM](engines/vllm.md) | v0.30.0 | `owned_by: "vllm"` | `/v1/models` → `max_model_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8) |
+| [SGLang](engines/sglang.md) | v0.5.21 | `owned_by: "sglang"`, `GET /` → `SGLang is running` | `/v1/models` → `max_model_len`, tightened by `/server_info` `max_req_input_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8) |
+| [Anthropic](engines/anthropic.md) | API, 2026-10-02 | the official endpoint | `/v1/models` → `max_input_tokens`, `max_tokens` | `POST /v1/messages/count_tokens` (an estimate) | Adapter (PR 8) |
+| [OpenAI](engines/openai.md) | API, 2026-10-02 | the official endpoint | not in the API: a built-in table | `POST /v1/responses/input_tokens` (Responses shape) | Adapter (PR 8), table moved |
+| [OpenRouter](engines/openrouter.md) | API v1, 2026-10-02 | model items with `canonical_slug` + `top_provider` | per routed endpoint: `/api/v1/models/{author}/{slug}/endpoints` → `context_length` | none | Adapter (PR 8) |
+| [LiteLLM proxy](engines/litellm.md) | v1.103.2 | `x-litellm-*` headers, `litellm.` error prefix | the upstream's; `/v1/models` → `max_input_tokens` is a mix of config, upstream and price map | estimates only, never exact | Adapter (PR 8) |
+| [TGI](engines/tgi.md) | v3.3.7 (archived) | `/info` → `router: "text-generation-router"` | `/info` → `max_total_tokens` (the generic adapter reads it, PR 6) | `POST /chat_tokenize` | Detected, generic |
+| [KoboldCpp](engines/koboldcpp.md) | v1.122.1 | `owned_by: "koboldcpp"` | `/props` → `n_ctx` (also `/api/extra/true_max_context_length`) | `POST /api/extra/tokencount` (`messages`) | Detected, generic |
+| [LocalAI](engines/localai.md) | v4.10.0 | `GET /.well-known/localai.json` | per model YAML; only via `/api/show` → `model_info["general.context_length"]` | raw text only | Detected, generic |
+| [Jan](engines/jan.md) | v0.8.4 | `owned_by: "llama.cpp"` (dot) or `"mlx"`, `created: 1` | hidden behind its proxy (llama.cpp slot `n_ctx`, ~4096 by default) | `POST /v1/messages/count_tokens` (passed through) | Detected, generic |
+| [Others](engines/others.md) | — | — | — | — | **llamafile**: llama.cpp's own server, so the llama.cpp adapter. **Lemonade**: generic already reads its `context_length`. **Docker Model Runner**: generic; its only number (`dmr.context_window`) is the packaged default, not the runtime size, so no window unless configured. **vllm-mlx**: generic; it has no window to read. **TabbyAPI**: generic, not named: a rolling release with no tags, so no stable API to build on |
+
+**Why the Tier 3 engines land where they do.** Each research file recommends
+an adapter; the roadmap's principles (the smaller change, latest version only,
+no investment in an engine on its way out) decide otherwise for four:
+
+- **OpenRouter and LiteLLM get thin adapters.** Both are widely used gateways
+  whose generic reading is *wrong*, not just missing: OpenRouter's catalog
+  window is not the routed endpoint's and it compresses small-window
+  prompts unless told not to; LiteLLM's `max_input_tokens` mixes config,
+  upstream and price-map values, its error `code` is the status as a string,
+  and its counts are estimates that must never be taken as exact.
+- **TGI is archived and in maintenance mode** (its README recommends vLLM,
+  SGLang, llama.cpp or MLX). It is detected and handled generically: the
+  generic probes add `/info`, its key list puts `max_total_tokens` ahead of
+  `max_input_tokens` (the window, not the input limit one below it), and the
+  shared overflow rule learns its prompt-only wording (all PR 6).
+- **KoboldCpp, LocalAI and Jan are fixed by two generic improvements**
+  rather than three adapters: discovery that prefers an entry carrying a
+  window (KoboldCpp's `/props` `n_ctx` is lost today behind its window-less
+  Ollama `/api/tags` item), and learning the window from an overflow error
+  that names it (Jan and LocalAI relay llama.cpp's). They are detected so
+  `/model` names them. An adapter follows only if someone uses one.
+
+## Design
+
+What the rows build, in the order they build it.
+
+### `ModelLimits` and `LimitSource` (PR 4)
+
+`Model::limits() -> ModelLimits` replaces `context_window_tokens() -> usize`
+and its `0` sentinel:
+
+```rust
+pub struct ModelLimits {
+    pub window: Option<usize>,     // prompt + reply, as enforced
+    pub input: Option<usize>,      // a separate prompt limit (Anthropic, TGI, SGLang's scheduler)
+    pub output_cap: Option<usize>, // the most one reply may generate
+    pub source: LimitSource,
+}
+
+pub enum LimitSource { Configured, Engine, CloudFacts, Advertised, TrainingMax, Unknown }
+```
+
+Precedence for each number: configured > engine-enforced > official-cloud
+facts > advertised > the generic adapter's guess (`TrainingMax`) > unknown.
+What each source means:
+
+- **`Engine`**: a limit the server itself enforces and reports — oMLX's
+  `max_model_len`, llama.cpp's slot `n_ctx`, vLLM's `max_model_len`,
+  Ollama's loaded `context_length`, an overflow error that names the window,
+  and Anthropic's `/v1/models` `max_input_tokens` (the API enforces it).
+  OpenRouter's smallest `context_length` among the model's live endpoints is
+  `Engine` too: it is the routed endpoint's own window.
+- **`CloudFacts`**: lulu's built-in table, for a cloud that publishes limits
+  only in its docs (OpenAI).
+- **`Advertised`**: a number a gateway publishes without enforcing it:
+  LiteLLM's `max_input_tokens` (config, upstream discovery, price map or a
+  training maximum, mixed) and OpenRouter's catalog `context_length`.
+  Shown as unverified, like `TrainingMax`.
+- **`TrainingMax`**: a model's training maximum, used only by the generic
+  adapter when nothing better exists. Never reported as `Engine`, even when
+  an engine enforces the same number (oMLX's window equals it by default;
+  that one is `Engine` because the engine reports it as its window).
+
+### `model::Engine` and the adapters (PR 6–8)
+
+`model::Engine` is the canonical identity of the server behind a `base_url`
+(`ALL`, `as_str`, like `model::Provider`): `Generic`, `Omlx`, `Ollama`,
+`LmStudio`, `LlamaCpp`, `MlxLm`, `Vllm`, `Sglang`, `Anthropic`, `OpenAi`,
+`OpenRouter`, `LiteLlm`, `Tgi`, `KoboldCpp`, `LocalAi`, `Jan`. Config:
+`engine: auto | <engine>` in each provider section, `auto` by default.
+
+An adapter, in `sdk/providers/src/engine/<engine>.rs`:
+
+- **recognises** the engine from answers it already has (the model list, its
+  headers) or one cheap, distinctive request;
+- **reports limits** for a model, with `LimitSource::Engine` only for an
+  enforced value;
+- **counts** a whole request when the engine can, applying its chat template
+  (raw-text tokenizers are never used for a request's size);
+- **classifies errors** ahead of the shared rule (oMLX's
+  `prefill_memory_exceeded`, OpenRouter's `metadata.error_type`, LiteLLM's
+  `litellm.ContextWindowExceededError`);
+- **adjusts requests** for the engine's quirks (OpenRouter's compression
+  opt-out, mlx_lm's `stream_options.include_usage`).
+
+### Detection (PR 6)
+
+`auto` detects once per endpoint, in the background with a short timeout,
+and caches the answer. A failure leaves the engine `Generic`. Rules the
+research forces:
+
+1. **Shape, never status.** LM Studio answers `200` to unknown paths;
+   KoboldCpp, LocalAI and SGLang emulate Ollama's `/api/tags` and `/api/show`;
+   TabbyAPI and KoboldCpp emulate llama.cpp's `/props`. A probe counts only
+   when its body has the engine's own shape.
+2. **The model list first.** `GET /v1/models` is fetched anyway; its
+   `owned_by` (`omlx`, `llamacpp`, `vllm`, `sglang`, `koboldcpp`, `library`,
+   `llama.cpp`) settles most engines without another request. Headers next
+   (`Server: llama.cpp`, `x-litellm-*`). Distinctive endpoints last
+   (`/.well-known/localai.json`, `/info`, `/api/v1/models`). Ollama's own
+   probe (`GET /` → `Ollama is running`, then `/api/ps`) runs only after the
+   engines that emulate it are ruled out: `owned_by` `koboldcpp`, `docker`
+   or `sglang`, and `/.well-known/localai.json`. An unloaded Ollama answers
+   `/api/ps` with an empty `models`, so that shape alone proves nothing.
+3. **Never a port or a model name.** The official clouds are known by their
+   official endpoint, as today (`official_cloud`).
+4. **Discovery prefers an entry that carries a window** over one that does
+   not, whatever order the probes answered in.
+5. Native probes go only to a loopback or private-network `base_url`, or to
+   an engine named in config.
+
+### Learning from errors (PR 6)
+
+An overflow error that names the window is a measurement: llama.cpp's
+`exceed_context_size_error` carries `n_ctx`; vLLM says "maximum context length
+is N"; SGLang "the model's context length (M tokens)"; oMLX "max context
+window of N"; LocalAI relays llama.cpp's text. The generic adapter records
+such a number as the endpoint's window (`LimitSource::Engine`), so the next
+request is budgeted correctly even where nothing advertised it (Jan, LocalAI).
+
+### Holding back the reply (PR 5)
+
+Room for the reply is the `max_tokens` lulu sends, never a fraction. Every
+engine needs it: the strict ones reject a request whose `max_tokens` does not
+fit, and the prompt-only ones let a reply run past the window. Defaults when
+a request sends none differ wildly (oMLX 32768, mlx_lm 512, KoboldCpp 2048,
+llama.cpp unlimited, vLLM/SGLang/TGI the rest of the window, Ollama 10 ×
+`num_ctx`), so lulu always sends one. Anthropic's
+`stop_reason: "model_context_window_exceeded"` means the window, not
+`max_tokens`, ended the reply.
+
+### Counting (PR 3, PR 10)
+
+After the first response, a request's count is the reported
+`usage.input_tokens` plus an estimate of what was appended since. Near a
+threshold the run asks for an exact count, and only an adapter answers: oMLX,
+llama.cpp, vLLM, SGLang and Anthropic, through the whole-request endpoints in
+the table. The generic adapter counts nothing, so the endpoints TGI,
+KoboldCpp and Jan have go unused until one of them gets an adapter.
+Anthropic's count is an estimate and LiteLLM's (cl100k, no chat template)
+is not offered at all: neither rebases the counter. A count call may load a
+model (oMLX), so it is made only near a threshold.
+
+### Silent truncation (PR 3, PR 5)
+
+Some engines cut the prompt instead of rejecting it (Ollama, KoboldCpp,
+OpenRouter, LM Studio, SGLang with auto-truncate). Neither defence needs to
+know the engine, so both live in the run, not in an adapter, and cover
+generic engines too:
+
+- **a margin**: the input budget stays below the window by the reserve the
+  ladder already keeps (PR 5), so a correctly counted request never reaches
+  the cut;
+- **a cut check**: a reported `usage.prompt_tokens` well below lulu's own
+  count of the request it just sent means the engine dropped part of the
+  conversation. The run says so (a notice, then compaction) instead of
+  letting the model answer without its system prompt (PR 3, which already
+  compares the two numbers).
+
+## Measurements
+
+Bytes per token on lulu's own kinds of text, counted by oMLX 0.7.0's
+`/v1/messages/count_tokens` on the installed models (one user message, the
+empty-message count subtracted):
+
+| Text | Nemotron 3.5 Lightning | Ornith 1.5 | Qwen 3.8 Distill |
+|---|---|---|---|
+| System prompt (`SYSTEM_INSTRUCTIONS.md`) | 4.32 | 4.23 | 4.23 |
+| Rust code (`run_loop.rs`) | 5.08 | 4.86 | 4.86 |
+| JSON (`cargo metadata`) | 3.54 | 3.79 | 3.79 |
+| Prose (`README.md`) | 3.93 | 3.95 | 3.95 |
+| Search output (`rg -n`) | 3.10 | 3.38 | 3.38 |
+
+The raw numbers (bytes; tokens with the empty-message count subtracted):
+
+| Text | Bytes | Nemotron tokens | Ornith / Qwen tokens |
+|---|---|---|---|
+| System prompt | 2,066 | 478 | 488 |
+| Rust code | 21,397 | 4,205 | 4,396 |
+| JSON | 60,000 | 16,918 | 15,815 |
+| Prose | 19,289 | 4,898 | 4,881 |
+| Search output | 37,465 | 12,073 | 11,076 |
+
+Ornith 1.5 and Qwen 3.8 Distill give identical counts: they share one
+tokenizer (the Qwen 3.5 MoE family's). Nemotron has its own.
+
+Each message adds about 8 tokens of chat-template framing: 7.5 on Nemotron
+and 8.0 on Ornith (one message against five, single-letter content).
+
+Tool schemas were not measured on their own; they are JSON, which the
+`cargo metadata` sample stands in for (3.5–3.8).
+
+`model::estimate` divides **bytes** (`str::len`) by 4 and charges 4 tokens a
+message. That **underestimates** the tool output that fills a long turn
+(search results and JSON run 3.1–3.8 bytes a token) and the framing. PR 3
+sets the estimate from these numbers: 3 bytes a token (below the lowest
+measured, 3.10) and 8 tokens a message (the highest measured), so a request
+with no reported base overestimates.
+
+## Fixtures
+
+`sdk/providers/tests/fixtures/engines/<engine>/` holds each engine's answers:
+its model list, its limits endpoint, its count endpoint, and its error bodies.
+Beside each file, `<file>.provenance` names where it came from:
+
+```
+provenance: docs | source | live
+version: <release>
+from: <docs URL, or source path@tag>
+```
+
+All are `docs` or `source` today, except oMLX's model list, status and count,
+recorded `live` from the running server. `sdk/providers/tests/engine_fixtures.rs`
+checks every fixture has its sidecar and every `.json` parses. An adapter's
+tests replay these files from a loopback server; `lulu engine check --record`
+(PR 9) replaces a fixture with a `live` recording without changing them.
+Paths named in an engine's file (`fixtures/<engine>/…`) are relative to that
+folder.
+
+## Open for the live check
+
+Each engine file ends with the questions its docs and source could not
+settle. They are the checklist for the live checks in `ROADMAP.md`; an
+engine is done when its list is empty and its fixtures are `live`.

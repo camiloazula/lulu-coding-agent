@@ -1,0 +1,22 @@
+{
+  "data": [
+    {
+      "id": "qwen3-coder",
+      "object": "model",
+      "created": 1677610602,
+      "owned_by": "openai",
+      "max_input_tokens": 32768,
+      "max_output_tokens": 32768
+    },
+    {
+      "id": "gpt-4o",
+      "object": "model",
+      "created": 1677610602,
+      "owned_by": "openai",
+      "mode": "chat",
+      "max_input_tokens": 128000,
+      "max_output_tokens": 16384
+    }
+  ],
+  "object": "list"
+}

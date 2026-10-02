@@ -1,0 +1,3 @@
+provenance: source
+version: v1.122.1
+from: koboldcpp.py@v1.122.1 get_capabilities() (lines 1520-1538), served by do_GET '/api/extra/version' (lines 6855-6857); KcppVersion = "1.122.1" (line 84)

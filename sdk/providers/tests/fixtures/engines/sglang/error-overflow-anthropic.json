@@ -1,0 +1,1 @@
+{"type":"error","error":{"type":"BadRequestError","message":"Requested token count exceeds the model's maximum context length of 40960 tokens. You requested a total of 42096 tokens: 38000 tokens from the input messages and 4096 tokens for the completion. Please reduce the number of tokens in the input messages or the completion to fit within the limit."}}

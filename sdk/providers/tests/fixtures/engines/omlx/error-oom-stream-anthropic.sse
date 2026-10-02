@@ -1,0 +1,6 @@
+event: error
+data: {"type": "error", "error": {"type": "invalid_request_error", "message": "oMLX memory guard aborted this request mid-prefill: Request aborted: process memory limit exceeded (usage 31.9 GB, abort threshold (hard watermark) 31.5 GB, static ceiling 32.2 GB). Raise memory_guard_tier (safe \u2192 balanced \u2192 aggressive), or reduce context length."}}
+
+event: message_stop
+data: {"type": "message_stop"}
+

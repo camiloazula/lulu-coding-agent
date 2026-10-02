@@ -1,0 +1,3 @@
+provenance: docs
+version: OpenRouter API v1 (openapi.json info.version 1.0.0; docs read 2026-10-02; changelog head 2026-08-19)
+from: https://openrouter.ai/docs/api_reference/errors-and-debugging#chat-completions-apiv1chatcompletions (non-streaming provider error embedded in a 200 response, verbatim)

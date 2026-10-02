@@ -1,0 +1,3 @@
+provenance: docs
+version: hosted API, docs read 2026-10-02
+from: https://developers.openai.com/api/reference/resources/models/methods/list (fields) + https://developers.openai.com/api/docs/models (ids); owned_by and created values illustrative, confirm live

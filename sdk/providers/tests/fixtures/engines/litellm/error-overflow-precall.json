@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: litellm._pre_call_checks: Context Window exceeded for given call. No models have context window large enough for this call.\nModel=hosted_vllm/Qwen/Qwen3-Coder-30B-A3B-Instruct, Max Input Tokens=32768, Got=40213\nmodel=qwen3-coder. context_window_fallbacks=None. fallbacks=None.\n\nSet 'context_window_fallback' - https://docs.litellm.ai/docs/routing#fallbacks. Received Model Group=qwen3-coder\nAvailable Model Group Fallbacks=None",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "400"
+  }
+}

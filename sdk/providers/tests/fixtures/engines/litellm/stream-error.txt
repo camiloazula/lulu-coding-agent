@@ -1,0 +1,2 @@
+data: {"error": {"message": "litellm.MidStreamFallbackError: litellm.InternalServerError: InternalServerError: Hosted_vllmException - out of memory", "type": null, "param": null, "code": "500"}}
+

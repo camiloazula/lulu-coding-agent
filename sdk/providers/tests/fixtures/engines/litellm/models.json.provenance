@@ -1,0 +1,3 @@
+provenance: source
+version: v1.103.2 (2026-10-01)
+from: litellm/proxy/proxy_server.py@v1.103.2 model_list() L10930-11155 + litellm/proxy/utils.py@v1.103.2 create_model_info_response() L8312-8390 + litellm/types/proxy/model_listing.py@v1.103.2 ModelInfoResponse. Entry 1: hosted_vllm deployment whose limits were discovered from upstream vLLM /v1/models max_model_len=32768 (litellm/llms/openai_like/model_info.py@v1.103.2 L37-51; mode omitted because it is only present when the cost map or config supplies it). Entry 2: openai/gpt-4o resolved from model_prices_and_context_window.json@v1.103.2 (max_input_tokens 128000, max_output_tokens 16384). created = DEFAULT_MODEL_CREATED_AT_TIME (litellm/constants.py@v1.103.2 L1824).

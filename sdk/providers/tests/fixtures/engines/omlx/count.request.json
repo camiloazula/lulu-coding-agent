@@ -1,0 +1,1 @@
+{"model":"Ornith-1.5-35B-A3B-MLX-4bit","system":"You are lulu, a local coding agent.","messages":[{"role":"user","content":"List the files in the current directory."}],"tools":[{"name":"shell","description":"Run a shell command and return its output.","input_schema":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}]}

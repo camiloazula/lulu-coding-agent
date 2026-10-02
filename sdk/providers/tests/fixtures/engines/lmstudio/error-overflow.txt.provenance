@@ -1,0 +1,3 @@
+provenance: docs (user report in the official bug tracker; not first-party documentation)
+version: LM Studio 0.4.21+2 as reported; not re-checked on 0.4.25
+from: https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/2322 (mitmweb capture: HTTP 200, Content-Type text/event-stream, X-Powered-By: Express, model set to Context Overflow = Stop at Limit, POST /v1/chat/completions stream:true)

@@ -1,0 +1,4 @@
+data: {"error": {"object": "error", "message": "Input length (40958 tokens) exceeds the maximum allowed length (40954 tokens). Use a shorter input or enable --allow-auto-truncate.", "type": "BAD_REQUEST", "param": null, "code": 400}}
+
+data: [DONE]
+

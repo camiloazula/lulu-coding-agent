@@ -1,0 +1,1 @@
+{"error":{"message":"llama-server process has terminated: exit status 1: ggml_backend_metal_buffer_type_alloc_buffer: error: failed to allocate buffer, size = 18432.00 MiB","type":"api_error","param":null,"code":null}}

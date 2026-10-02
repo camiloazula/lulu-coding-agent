@@ -1,0 +1,3 @@
+provenance: source
+version: v0.35.0
+from: HTTP 400 on POST /v1/chat/completions. llm/llama_server.go Chat (2049-2055) + statusErrorMessage (1888-1900) pass llama-server's raw body as the message; server/routes.go handleNativeChat (3137-3145) + writeChatResponse (2569-2581); middleware/openai.go writeError (65-79); openai/openai.go NewError (248-260)@v0.35.0. Inner body built by llama.cpp tools/server/server-common.cpp format_error_response + server-task.cpp server_task_result_error::to_json (llama.cpp b11081 pinned by Ollama; shape read at v0.5.0). Only reached when the newest message alone exceeds num_ctx; otherwise Ollama trims history silently.
