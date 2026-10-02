@@ -344,3 +344,31 @@ fn allow_insecure_http_is_off_unless_set_and_survives_a_round_trip() {
     let bare = serde_yaml::to_string(&Config::default()).expect("serializes");
     assert!(!bare.contains("allow_insecure_http"), "{bare}");
 }
+
+/// A provider section names its engine (`auto` when unset); an unknown name
+/// is refused with the engines it could have been.
+#[test]
+fn a_provider_names_its_engine_or_detects_it() {
+    let yaml = "providers:\n  openai:\n    base_url: http://localhost:8000/v1\n    engine: vllm\n  anthropic:\n    engine: auto\n";
+    let cfg: Config = serde_yaml::from_str(yaml).expect("engine config parses");
+    assert_eq!(
+        cfg.provider_engine(Provider::OpenAi),
+        model::EngineChoice::Named(model::Engine::Vllm)
+    );
+    assert_eq!(
+        cfg.provider_engine(Provider::Anthropic),
+        model::EngineChoice::Auto
+    );
+    assert_eq!(
+        Config::default().provider_engine(Provider::OpenAi),
+        model::EngineChoice::Auto,
+        "unset is auto"
+    );
+    let Err(error) = serde_yaml::from_str::<Config>("providers:\n  openai:\n    engine: vllm2\n")
+    else {
+        panic!("an unknown engine is refused");
+    };
+    let error = error.to_string();
+    assert!(error.contains("unknown engine `vllm2`"), "{error}");
+    assert!(error.contains("lmstudio"), "{error}");
+}

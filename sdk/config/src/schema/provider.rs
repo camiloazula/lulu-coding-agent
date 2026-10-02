@@ -23,6 +23,12 @@ pub struct ProviderConfig {
     /// deliberately cleartext proxy you control.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_insecure_http: Option<bool>,
+    /// The server behind `base_url` (`auto | <engine>`, see
+    /// `docs/design/engines.md`): `auto` (also when unset) detects it from
+    /// its answers; a named engine skips detection. Shapes how lulu reads the
+    /// server's limits, counts its tokens and words its errors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<model::EngineChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constrain_tools: Option<bool>,
     /// Extra JSON fields merged verbatim into each chat-completions request body
@@ -69,6 +75,7 @@ impl std::fmt::Debug for ProviderConfig {
             .field("api_key", &self.api_key.as_ref().map(|_| "***"))
             .field("base_url", &self.base_url)
             .field("allow_insecure_http", &self.allow_insecure_http)
+            .field("engine", &self.engine)
             .field("constrain_tools", &self.constrain_tools)
             .field("extra_body", &self.extra_body)
             .field("models", &self.models)

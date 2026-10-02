@@ -125,6 +125,15 @@ impl model::Model for OpenAIModel {
             // body. Empty by default → request shape unchanged.
             apply_extra_body(&mut body, &extra_body);
 
+            // An overflow that names the window teaches it for the next request.
+            let learn = |error: &ModelError| {
+                crate::engine::generic::learn_from_error(
+                    Provider::OpenAi,
+                    &base_url,
+                    &model_name,
+                    error,
+                );
+            };
             let url = format!("{base_url}/chat/completions");
             let resp = crate::http::send_with_retry(|| {
                 client
@@ -133,9 +142,12 @@ impl model::Model for OpenAIModel {
                     .json(&body)
                     .send()
             })
-            .await?;
+            .await
+            .inspect_err(|error| learn(error))?;
 
-            let resp = crate::http::ensure_success(resp).await?;
+            let resp = crate::http::ensure_success(resp)
+                .await
+                .inspect_err(|error| learn(error))?;
 
             let decoded = super::stream_decoder::decode(resp, thinking_active);
             let mut decoded = std::pin::pin!(decoded);

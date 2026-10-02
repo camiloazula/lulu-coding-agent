@@ -819,7 +819,7 @@ async fn a_server_out_of_memory_is_neither_shed_nor_sent_again() {
         }
     }
     fn overflow() -> model::ModelError {
-        model::ModelError::ContextOverflow
+        model::ModelError::ContextOverflow { window: None }
     }
     let script = || {
         vec![

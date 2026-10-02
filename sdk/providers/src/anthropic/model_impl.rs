@@ -147,6 +147,15 @@ impl model::Model for AnthropicModel {
                 body["output_config"] = json!({ "effort": effort });
             }
 
+            // An overflow that names the window teaches it for the next request.
+            let learn = |error: &ModelError| {
+                crate::engine::generic::learn_from_error(
+                    Provider::Anthropic,
+                    &base_url,
+                    &model_name,
+                    error,
+                );
+            };
             let url = format!("{base_url}/v1/messages");
             let resp = crate::http::send_with_retry(|| {
                 client
@@ -157,9 +166,12 @@ impl model::Model for AnthropicModel {
                     .json(&body)
                     .send()
             })
-            .await?;
+            .await
+            .inspect_err(|error| learn(error))?;
 
-            let resp = crate::http::ensure_success(resp).await?;
+            let resp = crate::http::ensure_success(resp)
+                .await
+                .inspect_err(|error| learn(error))?;
 
             let decoded = super::stream_decoder::decode(resp);
             let mut decoded = std::pin::pin!(decoded);

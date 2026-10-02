@@ -541,6 +541,14 @@ pub async fn preload_model_metadata(model: Option<&ModelRef>, cfg: &Config) -> O
     providers::preload_model_metadata(reference, cfg).await
 }
 
+/// Detect the engine behind `model`'s endpoint, or take the one config names
+/// (`docs/design/engines.md`). Background work: run it after
+/// [`preload_model_metadata`], never before a turn.
+pub async fn detect_model_engine(model: Option<&ModelRef>, cfg: &Config) -> Option<model::Engine> {
+    let reference = model.or(cfg.model.as_ref())?;
+    providers::detect_model_engine(reference, cfg).await
+}
+
 /// Build an agent: a single free-text (`O = String`) capability agent with
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.

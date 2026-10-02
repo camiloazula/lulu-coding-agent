@@ -96,7 +96,7 @@ fn sse_error_event_classifies_provider_errors() {
     });
     assert!(matches!(
         classify_sse_error_event(&overflow),
-        ModelError::ContextOverflow
+        ModelError::ContextOverflow { .. }
     ));
 
     let malformed = serde_json::json!({ "error": { "message": 42 } });
@@ -500,7 +500,7 @@ fn engine_overflow_bodies_stay_overflows() {
         assert!(
             matches!(
                 classify_http_error(400, &h, body),
-                ModelError::ContextOverflow
+                ModelError::ContextOverflow { .. }
             ),
             "not classified as an overflow: {body}"
         );
@@ -581,4 +581,29 @@ fn an_errors_cause_is_the_servers_message() {
         ModelError::Http { body, .. } => assert_eq!(body, "plain text down"),
         other => panic!("expected Http, got {other:?}"),
     }
+}
+
+/// TGI's prompt-only check reads as an overflow, and an overflow carries the
+/// window its wording names.
+#[test]
+fn tgi_input_check_is_an_overflow_and_an_overflow_names_its_window() {
+    let fixture = |path: &str| {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/engines")
+                .join(path),
+        )
+        .expect("read a fixture")
+    };
+    let h = HeaderMap::new();
+    assert!(matches!(
+        classify_http_error(422, &h, &fixture("tgi/error-overflow-input.json")),
+        ModelError::ContextOverflow { .. }
+    ));
+    assert!(matches!(
+        classify_http_error(400, &h, &fixture("vllm/error-overflow.json")),
+        ModelError::ContextOverflow {
+            window: Some(40_960)
+        }
+    ));
 }

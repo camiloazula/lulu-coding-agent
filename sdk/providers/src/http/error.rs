@@ -31,7 +31,9 @@ pub(crate) fn classify_http_error(status: u16, headers: &HeaderMap, body: &str) 
         };
     }
     if is_context_overflow(body) {
-        return ModelError::ContextOverflow;
+        return ModelError::ContextOverflow {
+            window: crate::engine::generic::overflow_window(body),
+        };
     }
     if is_auth_error(status, body) {
         return ModelError::Auth {
@@ -62,7 +64,9 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
         };
     }
     if is_context_overflow(&raw) {
-        return ModelError::ContextOverflow;
+        return ModelError::ContextOverflow {
+            window: crate::engine::generic::overflow_window(&raw),
+        };
     }
     ModelError::stream(
         StreamErrorKind::Provider,
@@ -81,7 +85,7 @@ pub(crate) fn is_context_overflow(body: &str) -> bool {
     };
     let error = value.get("error").unwrap_or(&value);
     let code = error.get("code").and_then(Value::as_str).unwrap_or("");
-    if code == "context_length_exceeded" || code == "string_above_max_length" {
+    if crate::engine::generic::OVERFLOW_CODES.contains(&code) {
         return true;
     }
     // llama.cpp names the overflow in its type: `exceed_context_size_error`.
@@ -107,34 +111,14 @@ pub(crate) fn is_context_overflow(body: &str) -> bool {
 /// length", which is advice, and once read as an overflow it hid the real
 /// problem behind "context overflow".
 fn message_is_overflow(message: &str) -> bool {
-    const STATEMENTS: [&str; 11] = [
-        // vLLM's prompt-only check, TGI's input validation.
-        "maximum model length",
-        "`max_new_tokens` must be <=",
-        "context_length_exceeded",
-        "exceed_context_size",
-        "maximum context",
-        "prompt is too long",
-        "prompt too long",
-        "too many tokens",
-        "maximum number of tokens",
-        "exceeds the maximum",
-        "exceeds the available context",
-    ];
-    const LIMITS: [&str; 3] = ["context length", "context window", "context size"];
-    // `overflow`: LM Studio's "…when context the overflows. However, the model
-    // is loaded with context length of only N tokens".
-    const EXCESS: [&str; 6] = [
-        "exceed",
-        "greater than",
-        "longer than",
-        "too long",
-        "too large",
-        "overflow",
-    ];
-    STATEMENTS.iter().any(|phrase| message.contains(phrase))
-        || (LIMITS.iter().any(|limit| message.contains(limit))
-            && EXCESS.iter().any(|excess| message.contains(excess)))
+    use crate::engine::generic::{OVERFLOW_EXCESS, OVERFLOW_LIMITS, OVERFLOW_STATEMENTS};
+    OVERFLOW_STATEMENTS
+        .iter()
+        .any(|phrase| message.contains(phrase))
+        || (OVERFLOW_LIMITS.iter().any(|limit| message.contains(limit))
+            && OVERFLOW_EXCESS
+                .iter()
+                .any(|excess| message.contains(excess)))
 }
 
 /// The server had no memory or capacity for the request: HTTP 507
@@ -142,18 +126,13 @@ fn message_is_overflow(message: &str) -> bool {
 /// (oMLX's prefill memory guard answers 400). `status` is `0` for an error
 /// that arrived inside a stream.
 pub(crate) fn is_out_of_memory(status: u16, body: &str) -> bool {
-    const PHRASES: [&str; 5] = [
-        "out of memory",
-        "memory guard",
-        "insufficient memory",
-        "not enough memory",
-        "does not fit under",
-    ];
     if status == 507 {
         return true;
     }
     let haystack = body.to_lowercase();
-    PHRASES.iter().any(|phrase| haystack.contains(phrase))
+    crate::engine::generic::OUT_OF_MEMORY
+        .iter()
+        .any(|phrase| haystack.contains(phrase))
 }
 
 /// The longest server message a problem carries: enough for any engine's

@@ -60,6 +60,15 @@ impl Config {
             .and_then(|config| config.base_url.clone())
     }
 
+    /// The provider section's `engine`: detect it (`auto`, also when unset) or
+    /// the one named (`docs/design/engines.md`).
+    pub fn provider_engine(&self, provider: Provider) -> model::EngineChoice {
+        self.providers
+            .get(&provider)
+            .and_then(|config| config.engine)
+            .unwrap_or_default()
+    }
+
     pub fn constrain_tools(&self, provider: Provider) -> Option<bool> {
         self.providers
             .get(&provider)

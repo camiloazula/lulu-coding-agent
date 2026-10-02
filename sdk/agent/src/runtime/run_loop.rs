@@ -234,7 +234,7 @@ where
             // irreducible — propagate it rather than spin.
             if matches!(
                 &stream_result,
-                Err(AgentError::Model(model::ModelError::ContextOverflow))
+                Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
             ) && history.shed_tail_tool_results(0)
             {
                 tracing::warn!(
