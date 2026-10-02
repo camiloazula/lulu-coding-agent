@@ -10,7 +10,10 @@ glyphs in `glyph.rs`, value formats in `format.rs`, keys and hint rows in
 `keymap.rs`, the one list component in `panels/sheet.rs`. Every screen of
 §11 has a golden render test (`panels/render_tests/screens_tests.rs`); a
 change to what the TUI draws changes this file, the code and those goldens
-together. Paths below are under `clients/cli/src/`.
+together. Paths below are under `clients/cli/src/`. How an editor sees the
+same turn over ACP is in `acp.md`; the words both clients say (durations,
+token counts, the footer, a step's size and failure rows, the problem
+titles) live in `agent::present`, which `format.rs` re-exports.
 
 ## 1. Goals
 

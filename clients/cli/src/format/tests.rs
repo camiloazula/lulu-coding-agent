@@ -1,31 +1,8 @@
 use std::path::Path;
 
 use super::{
-    above, ago, duration, home, is_label, label, more, path, since, tokens, whole_seconds, Unset,
-    FACT_SEPARATOR, SECRET_MASK,
+    above, ago, home, is_label, label, more, path, since, whole_seconds, Unset, SECRET_MASK,
 };
-
-#[test]
-fn durations_read_in_milliseconds_seconds_then_minutes() {
-    let cases = [
-        (0, "0ms"),
-        (12, "12ms"),
-        (999, "999ms"),
-        (1_000, "1s"),
-        (1_234, "1.2s"),
-        (1_299, "1.2s"),
-        (6_200, "6.2s"),
-        (14_000, "14s"),
-        (59_999, "59.9s"),
-        (60_000, "1m 00s"),
-        (125_000, "2m 05s"),
-        (125_999, "2m 05s"),
-        (3_600_000, "60m 00s"),
-    ];
-    for (ms, shown) in cases {
-        assert_eq!(duration(ms), shown, "{ms}ms");
-    }
-}
 
 /// A once-a-second counter stays in seconds from its first tick.
 #[test]
@@ -40,38 +17,6 @@ fn whole_seconds_start_at_zero_seconds_never_milliseconds() {
     for (secs, shown) in cases {
         assert_eq!(whole_seconds(secs), shown, "{secs}s");
     }
-}
-
-#[test]
-fn token_counts_read_as_units_then_thousands_then_millions() {
-    let cases = [
-        (0, "0"),
-        (312, "312"),
-        (999, "999"),
-        (1_000, "1k"),
-        (1_850, "1.8k"),
-        (9_999, "9.9k"),
-        (10_000, "10k"),
-        (38_400, "38k"),
-        (999_999, "999k"),
-        (1_000_000, "1M"),
-        (1_250_000, "1.2M"),
-        (38_000_000, "38M"),
-    ];
-    for (n, shown) in cases {
-        assert_eq!(tokens(n), shown, "{n}");
-    }
-}
-
-#[test]
-fn a_footer_joins_its_facts_with_the_fact_separator() {
-    let footer = [
-        duration(5_400),
-        format!("{} in", tokens(1_800)),
-        format!("{} out", tokens(312)),
-    ]
-    .join(FACT_SEPARATOR);
-    assert_eq!(footer, "5.4s · 1.8k in · 312 out");
 }
 
 /// A scrolled list's cues (§9.12) and the queue's overflow row (§7) take

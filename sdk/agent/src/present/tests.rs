@@ -1,0 +1,258 @@
+use capabilities_core::ToolIdentity;
+use serde_json::json;
+
+use super::{
+    duration, file_change, footer, output, size, tokens, FileChange, OutputRow, Problem, Step,
+};
+
+#[test]
+fn durations_read_in_milliseconds_seconds_then_minutes() {
+    let cases = [
+        (0, "0ms"),
+        (12, "12ms"),
+        (999, "999ms"),
+        (1_000, "1s"),
+        (1_234, "1.2s"),
+        (1_299, "1.2s"),
+        (6_200, "6.2s"),
+        (14_000, "14s"),
+        (59_999, "59.9s"),
+        (60_000, "1m 00s"),
+        (125_000, "2m 05s"),
+        (125_999, "2m 05s"),
+        (3_600_000, "60m 00s"),
+    ];
+    for (ms, shown) in cases {
+        assert_eq!(duration(ms), shown, "{ms}ms");
+    }
+}
+
+#[test]
+fn token_counts_read_as_units_then_thousands_then_millions() {
+    let cases = [
+        (0, "0"),
+        (312, "312"),
+        (999, "999"),
+        (1_000, "1k"),
+        (1_850, "1.8k"),
+        (9_999, "9.9k"),
+        (10_000, "10k"),
+        (38_400, "38k"),
+        (999_999, "999k"),
+        (1_000_000, "1M"),
+        (1_250_000, "1.2M"),
+        (38_000_000, "38M"),
+    ];
+    for (n, shown) in cases {
+        assert_eq!(tokens(n), shown, "{n}");
+    }
+}
+
+/// The footer is the time, then the tokens in and out (§8).
+#[test]
+fn the_footer_reads_time_then_tokens_in_and_out() {
+    assert_eq!(footer(5_400, 1_850, 312), "5.4s · 1.8k in · 312 out");
+    assert_eq!(footer(800, 0, 0), "800ms");
+}
+
+fn ok(data: serde_json::Value) -> String {
+    json!({ "code": "ok", "data": data }).to_string()
+}
+
+fn call(tool: ToolIdentity) -> Step {
+    Step::Call(Some(tool))
+}
+
+/// A step's size comes from its result's data; one of each is singular.
+#[test]
+fn a_steps_size_reads_its_results_data() {
+    let cases = [
+        (
+            call(ToolIdentity::Read),
+            false,
+            json!({ "lines": 112 }),
+            Some("112 lines"),
+        ),
+        (
+            call(ToolIdentity::Read),
+            false,
+            json!({ "lines": 1 }),
+            Some("1 line"),
+        ),
+        (
+            call(ToolIdentity::TextSearch),
+            false,
+            json!({ "count": 4 }),
+            Some("4 matches"),
+        ),
+        (
+            call(ToolIdentity::AstSearch),
+            false,
+            json!({ "count": 1 }),
+            Some("1 match"),
+        ),
+        (
+            call(ToolIdentity::TextSearch),
+            false,
+            json!({ "count": 1, "truncated": true }),
+            Some("1+ matches"),
+        ),
+        (
+            call(ToolIdentity::Bash),
+            true,
+            json!({ "exit": 101 }),
+            Some("exit 101"),
+        ),
+        (Step::Shell, true, json!({ "exit": 2 }), Some("exit 2")),
+        (call(ToolIdentity::Bash), false, json!({ "exit": 0 }), None),
+        (call(ToolIdentity::Read), true, json!({ "lines": 3 }), None),
+        (Step::Call(None), false, json!({ "lines": 3 }), None),
+    ];
+    for (step, failed, data, shown) in cases {
+        assert_eq!(size(step, failed, &ok(data)).as_deref(), shown, "{step:?}");
+    }
+    assert_eq!(size(call(ToolIdentity::Read), false, "not json"), None);
+}
+
+fn rows(texts: &[&str], error: bool) -> Vec<OutputRow> {
+    texts
+        .iter()
+        .map(|text| OutputRow {
+            text: (*text).to_string(),
+            error,
+        })
+        .collect()
+}
+
+/// Only a failure has rows: a run's last 3 lines of output, else its error.
+#[test]
+fn a_failures_rows_say_why() {
+    let run = json!({
+        "code": "error",
+        "error": "exit 101",
+        "data": { "exit": 101, "output": "one\ntwo\n\nthree\nfour\n" },
+    })
+    .to_string();
+    assert_eq!(
+        output(call(ToolIdentity::Bash), true, &run),
+        rows(&["two", "three", "four"], false)
+    );
+    assert_eq!(output(call(ToolIdentity::Bash), false, &run), []);
+
+    let silent = json!({ "code": "error", "error": "a\nb\nc\nd" }).to_string();
+    assert_eq!(
+        output(call(ToolIdentity::Bash), true, &silent),
+        rows(&["b", "c", "d"], true)
+    );
+    // Any other step shows its whole error; so does your own command.
+    assert_eq!(
+        output(call(ToolIdentity::Read), true, &silent),
+        rows(&["a", "b", "c", "d"], true)
+    );
+    assert_eq!(
+        output(Step::Shell, true, &silent),
+        rows(&["a", "b", "c", "d"], true)
+    );
+    assert_eq!(
+        output(Step::Call(None), true, "plain words"),
+        rows(&["plain words"], true)
+    );
+
+    // Your own command keeps what it printed, blank lines too.
+    let printed = json!({ "code": "ok", "summary": "x\n\ny" }).to_string();
+    assert_eq!(
+        output(Step::Shell, false, &printed),
+        rows(&["x", "", "y"], false)
+    );
+}
+
+#[test]
+fn an_edit_or_a_write_reports_its_file_change() {
+    let edited = ok(json!({ "path": "a.rs", "before": "1\n", "after": "2\n" }));
+    assert_eq!(
+        file_change(ToolIdentity::Edit, &edited),
+        Some(FileChange {
+            path: "a.rs".to_string(),
+            before: Some("1\n".to_string()),
+            after: "2\n".to_string(),
+        })
+    );
+    let created = ok(json!({ "path": "b.rs", "created": true, "after": "new\n" }));
+    assert_eq!(
+        file_change(ToolIdentity::Write, &created).map(|change| change.before),
+        Some(None)
+    );
+    let replaced = ok(json!({ "path": "b.rs", "before": "old\n", "after": "new\n" }));
+    assert_eq!(
+        file_change(ToolIdentity::Write, &replaced).and_then(|change| change.before),
+        Some("old\n".to_string())
+    );
+    let cut = ok(json!({ "path": "a.rs", "before": "1", "after": "2", "truncated": true }));
+    assert_eq!(file_change(ToolIdentity::Edit, &cut), None);
+    let failed =
+        json!({ "code": "error", "data": { "path": "a.rs", "before": "1", "after": "2" } });
+    assert_eq!(file_change(ToolIdentity::Edit, &failed.to_string()), None);
+    assert_eq!(file_change(ToolIdentity::Read, &edited), None);
+    // An edit without its before text has nothing to compare.
+    let blind = ok(json!({ "path": "a.rs", "after": "2" }));
+    assert_eq!(file_change(ToolIdentity::Edit, &blind), None);
+}
+
+/// The problem titles and their commands (§9.10), pinned: every frontend
+/// says these words.
+#[test]
+fn each_problem_has_its_title_and_commands() {
+    let shown: Vec<(&str, Vec<String>)> = Problem::ALL
+        .iter()
+        .map(|problem| {
+            let hints = problem
+                .hints()
+                .iter()
+                .map(|hint| format!("{} {}", hint.command, hint.words))
+                .collect();
+            (problem.title(), hints)
+        })
+        .collect();
+    let hints = |words: &[&str]| words.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        shown,
+        [
+            (
+                "Stopped before finishing",
+                hints(&["/retry start over", "/model try another model"])
+            ),
+            (
+                "Stopped again before finishing",
+                hints(&["/retry start over", "/model try another model"])
+            ),
+            ("The turn failed", hints(&["/model change provider"])),
+            (
+                "Lulu could not run the turn",
+                hints(&["/model change provider"])
+            ),
+            ("The agent stopped unexpectedly", hints(&["/exit quit"])),
+        ]
+    );
+}
+
+/// An incomplete turn's problem is its strike, with the title its notice
+/// starts with.
+#[test]
+fn an_incomplete_turn_is_its_strike() {
+    for recovery_spent in [false, true] {
+        let ending = crate::TurnIncomplete {
+            reason: crate::IncompleteReason::Stalled,
+            promised: String::new(),
+            recovery_spent,
+        };
+        let problem = Problem::incomplete(&ending);
+        assert_eq!(
+            problem,
+            Problem::Incomplete {
+                again: recovery_spent
+            }
+        );
+        assert_eq!(problem.title(), ending.title());
+        assert!(ending.notice().starts_with(problem.title()));
+    }
+}

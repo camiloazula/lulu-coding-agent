@@ -6,9 +6,9 @@
 use serde::Serialize;
 
 /// The title of an incomplete turn, the words its notice starts with.
-const TITLE: &str = "Stopped before finishing";
+pub(crate) const TITLE: &str = "Stopped before finishing";
 /// The title once recovery is spent (the second strike).
-const TITLE_AGAIN: &str = "Stopped again before finishing";
+pub(crate) const TITLE_AGAIN: &str = "Stopped again before finishing";
 
 /// Why a turn ended incomplete. Each cause had one retry inside the turn
 /// before the run gave up on it.

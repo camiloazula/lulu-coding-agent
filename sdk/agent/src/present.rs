@@ -1,0 +1,322 @@
+//! The words every frontend says about a turn (design spec §8, §9.6, §9.10):
+//! durations, token counts, the turn footer, a step's size and a failure's
+//! rows, the file change an edit reports, and the problem titles with the
+//! commands that fix them. Every frontend takes them from here (the TUI
+//! first; ACP and one-shot as they show these parts of a turn), so an
+//! editor and the terminal read a turn in the same words; how each lays
+//! them out (colours, keys, rows) stays in the frontend.
+
+use capabilities_core::ToolIdentity;
+use serde_json::Value;
+
+/// Between facts on one row: `5.4s · 1.8k in · 312 out`.
+pub const FACT_SEPARATOR: &str = " · ";
+
+/// A duration given in milliseconds: `12ms` under a second, `1.2s` under a
+/// minute (a whole second drops its `.0`: `14s`), `2m 05s` after. Rounds
+/// down, so a value never reads as the next unit early.
+#[must_use]
+pub fn duration(ms: u64) -> String {
+    if ms < 1_000 {
+        return format!("{ms}ms");
+    }
+    if ms < 60_000 {
+        let tenths = ms / 100;
+        return match tenths % 10 {
+            0 => format!("{}s", tenths / 10),
+            tenth => format!("{}.{tenth}s", tenths / 10),
+        };
+    }
+    let secs = ms / 1_000;
+    format!("{}m {:02}s", secs / 60, secs % 60)
+}
+
+/// A token count: `312`, `1.8k`, `38k`, `1.2M`. One decimal below ten of a
+/// unit, none above; rounds down, and a whole value drops its `.0`.
+#[must_use]
+pub fn tokens(n: u64) -> String {
+    fn scaled(n: u64, unit: u64, suffix: char) -> String {
+        if n < 10 * unit {
+            let tenths = n / (unit / 10);
+            match tenths % 10 {
+                0 => format!("{}{suffix}", tenths / 10),
+                tenth => format!("{}.{tenth}{suffix}", tenths / 10),
+            }
+        } else {
+            format!("{}{suffix}", n / unit)
+        }
+    }
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => scaled(n, 1_000, 'k'),
+        _ => scaled(n, 1_000_000, 'M'),
+    }
+}
+
+/// The turn footer (§8): `5.4s · 1.8k in · 312 out`, the time alone when
+/// the turn used no tokens.
+#[must_use]
+pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
+    let mut facts = vec![duration(elapsed_ms)];
+    if input > 0 || output > 0 {
+        facts.push(format!("{} in", tokens(input)));
+        facts.push(format!("{} out", tokens(output)));
+    }
+    facts.join(FACT_SEPARATOR)
+}
+
+/// What ran a step, which decides the words its result gives (§9.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The model's call to a tool: its canonical identity, `None` for a
+    /// tool with none (an MCP server's, a call to a missing tool).
+    Call(Option<ToolIdentity>),
+    /// The user's own command (`!cmd`): a run that keeps its whole output,
+    /// because the user asked to see it.
+    Shell,
+}
+
+/// The kind of step a size or a failure's rows depend on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Read,
+    Search,
+    Run,
+    Other,
+}
+
+impl Step {
+    const fn kind(self) -> Kind {
+        match self {
+            Self::Call(Some(ToolIdentity::Read)) => Kind::Read,
+            Self::Call(Some(
+                ToolIdentity::TextSearch | ToolIdentity::AstSearch | ToolIdentity::WebSearch,
+            )) => Kind::Search,
+            Self::Call(Some(ToolIdentity::Bash)) | Self::Shell => Kind::Run,
+            Self::Call(_) => Kind::Other,
+        }
+    }
+}
+
+/// The size a settled step reports, the first half of its meta: `112
+/// lines`, `4 matches` (`4+ matches` when the search was cut short), a
+/// failed run's `exit 101`. `None` when the result says no size.
+#[must_use]
+pub fn size(step: Step, failed: bool, result: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(result).ok()?;
+    let data = parsed.get("data")?;
+    let count = |key: &str| data.get(key).and_then(Value::as_u64);
+    match (step.kind(), failed) {
+        (Kind::Read, false) => count("lines").map(|n| plural(n, "line", "lines")),
+        (Kind::Search, false) => count("count").map(|n| {
+            let more = data.get("truncated").and_then(Value::as_bool) == Some(true);
+            let noun = if n == 1 && !more { "match" } else { "matches" };
+            format!("{n}{} {noun}", if more { "+" } else { "" })
+        }),
+        (Kind::Run, true) => data
+            .get("exit")
+            .and_then(Value::as_i64)
+            .map(|code| format!("exit {code}")),
+        _ => None,
+    }
+}
+
+fn plural(n: u64, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// One row under a step: a line of what it printed, or of its error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputRow {
+    pub text: String,
+    /// The row is the step's error, not its output.
+    pub error: bool,
+}
+
+/// The rows under a settled step (§9.6): only for a failure, where they say
+/// why. A failed run shows the last 3 lines of its output (else of its
+/// error), any other failed step its whole error. The user's own `!cmd`
+/// keeps its output: all of it when it worked, its whole error when it
+/// printed nothing.
+#[must_use]
+pub fn output(step: Step, failed: bool, result: &str) -> Vec<OutputRow> {
+    let parsed: Option<Value> = serde_json::from_str(result).ok();
+    let field = |key: &str| {
+        parsed
+            .as_ref()
+            .and_then(|value| value.get(key))
+            .and_then(Value::as_str)
+            .map(ToString::to_string)
+    };
+    let shell = step == Step::Shell;
+    if !failed {
+        if !shell {
+            return Vec::new();
+        }
+        // Every line, blank ones too: it is what the command printed.
+        return field("summary")
+            .unwrap_or_default()
+            .lines()
+            .map(|line| OutputRow {
+                text: line.to_string(),
+                error: false,
+            })
+            .collect();
+    }
+    let run = step.kind() == Kind::Run;
+    let run_output = parsed
+        .as_ref()
+        .and_then(|value| value.pointer("/data/output"))
+        .and_then(Value::as_str)
+        .filter(|output| run && !output.trim().is_empty());
+    if let Some(output) = run_output {
+        return last_lines(output, 3, false);
+    }
+    let error = field("error")
+        .or_else(|| field("summary"))
+        .unwrap_or_else(|| result.to_string());
+    last_lines(&error, if run && !shell { 3 } else { usize::MAX }, true)
+}
+
+/// The last `keep` non-blank lines of `text`.
+fn last_lines(text: &str, keep: usize, error: bool) -> Vec<OutputRow> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let skip = lines.len().saturating_sub(keep);
+    lines
+        .into_iter()
+        .skip(skip)
+        .map(|line| OutputRow {
+            text: line.to_string(),
+            error,
+        })
+        .collect()
+}
+
+/// The file an `edit` or `write` changed, as its result reports it (§9.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: String,
+    /// The file before the call; `None` for a file the call created.
+    pub before: Option<String>,
+    pub after: String,
+}
+
+/// The file change a successful `edit` or `write` result reports, or `None`
+/// when the call is neither, failed, or carries no text to compare (the
+/// sandbox gave up capturing a large file: no diff rather than a wrong one).
+#[must_use]
+pub fn file_change(tool: ToolIdentity, result: &str) -> Option<FileChange> {
+    if !matches!(tool, ToolIdentity::Edit | ToolIdentity::Write) {
+        return None;
+    }
+    let parsed: Value = serde_json::from_str(result).ok()?;
+    if parsed.get("code").and_then(Value::as_str) != Some("ok") {
+        return None;
+    }
+    let data = parsed.get("data")?;
+    if data.get("truncated").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
+    let created = data.get("created").and_then(Value::as_bool) == Some(true);
+    let before = match tool {
+        ToolIdentity::Edit => Some(text("before")?),
+        _ if created => None,
+        _ => text("before"),
+    };
+    Some(FileChange {
+        path: text("path")?,
+        before,
+        after: text("after")?,
+    })
+}
+
+/// A problem a turn ends in (§9.10), for its title and the commands that
+/// fix it. Each frontend adds the cause and its own way to redo the turn
+/// (the TUI's `enter`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// The model stopped before finishing; `again` on the second strike,
+    /// when nothing resumes the turn on its own any more.
+    Incomplete { again: bool },
+    /// The run failed.
+    Failed,
+    /// The session layer could not run the turn.
+    NotRun,
+    /// The agent itself stopped: nothing in the session can run again.
+    AgentGone,
+}
+
+/// A command that fixes a problem and what it does: `/retry start over`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub command: &'static str,
+    pub words: &'static str,
+}
+
+const RETRY_START_OVER: Hint = Hint {
+    command: "/retry",
+    words: "start over",
+};
+const MODEL_TRY_ANOTHER: Hint = Hint {
+    command: "/model",
+    words: "try another model",
+};
+const MODEL_CHANGE_PROVIDER: Hint = Hint {
+    command: "/model",
+    words: "change provider",
+};
+const EXIT_QUIT: Hint = Hint {
+    command: "/exit",
+    words: "quit",
+};
+
+impl Problem {
+    /// Every problem, the second strike included.
+    pub const ALL: [Self; 5] = [
+        Self::Incomplete { again: false },
+        Self::Incomplete { again: true },
+        Self::Failed,
+        Self::NotRun,
+        Self::AgentGone,
+    ];
+
+    /// The problem an incomplete turn is.
+    #[must_use]
+    pub const fn incomplete(ending: &crate::TurnIncomplete) -> Self {
+        Self::Incomplete {
+            again: ending.recovery_spent,
+        }
+    }
+
+    /// The title after the glyph: `Stopped before finishing`, `The turn
+    /// failed`, `Lulu could not run the turn`, `The agent stopped
+    /// unexpectedly`.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Incomplete { again: false } => crate::runtime::INCOMPLETE_TITLE,
+            Self::Incomplete { again: true } => crate::runtime::INCOMPLETE_TITLE_AGAIN,
+            Self::Failed => "The turn failed",
+            Self::NotRun => "Lulu could not run the turn",
+            Self::AgentGone => "The agent stopped unexpectedly",
+        }
+    }
+
+    /// The commands after the frontend's own redo, in order.
+    #[must_use]
+    pub const fn hints(self) -> &'static [Hint] {
+        match self {
+            Self::Incomplete { .. } => &[RETRY_START_OVER, MODEL_TRY_ANOTHER],
+            Self::Failed | Self::NotRun => &[MODEL_CHANGE_PROVIDER],
+            Self::AgentGone => &[EXIT_QUIT],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
