@@ -111,7 +111,7 @@ fn for_verb_finds_a_name_or_an_alias() {
     assert_eq!(Builtin::for_verb(""), None);
 }
 
-/// §10: `/aside` and `/expand` are the terminal's alone; `/mcp` and
+/// §10: `/expand` is the terminal's alone; `/mcp` and
 /// `/retry` wait for the turn in flight; every other runs at once, offered
 /// to every frontend.
 #[test]
@@ -121,7 +121,7 @@ fn scope_and_waits_mark_the_commands_the_spec_names() {
         .filter(|builtin| builtin.scope() == CommandScope::Tui)
         .map(|builtin| builtin.name())
         .collect();
-    assert_eq!(tui_only, ["aside", "expand"]);
+    assert_eq!(tui_only, ["expand"]);
     let waits: Vec<&str> = Builtin::ALL
         .iter()
         .filter(|builtin| builtin.waits())

@@ -17,6 +17,7 @@ futures = { workspace = true }
 agent-client-protocol = "2.2"
 agent = { path = "../../sdk/agent" }
 capability-permission = { path = "../../capabilities/permission" }
+capability-sanitizer = { path = "../../capabilities/sanitizer" }
 tokio = { workspace = true, features = ["io-std"] }
 serde_json = { workspace = true }
 tracing = { workspace = true }

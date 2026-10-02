@@ -339,7 +339,8 @@ impl CommandHelpSection {
     fn for_command(name: &str) -> Self {
         match Builtin::for_verb(name) {
             Some(
-                Builtin::Clear
+                Builtin::Aside
+                | Builtin::Clear
                 | Builtin::Compact
                 | Builtin::Context
                 | Builtin::Copy
@@ -361,7 +362,7 @@ impl CommandHelpSection {
             }
             Some(Builtin::Websearch) => Self::Web,
             Some(Builtin::Exit | Builtin::Resume) => Self::Sessions,
-            Some(Builtin::Aside | Builtin::Expand) | None => Self::Skills,
+            Some(Builtin::Expand) | None => Self::Skills,
         }
     }
 }

@@ -172,6 +172,9 @@ struct AcpState {
     /// Where [`Self::global_config`] is saved: the client's choice, the
     /// user's `~/.lulu/config.yaml` for `lulu acp`.
     config_file: std::path::PathBuf,
+    /// Woken by `session/cancel`: an `/aside` waiting on its side agent,
+    /// which the session agent's `Cancel` does not reach, stops too.
+    aside_cancel: tokio::sync::Notify,
     /// The permission mode and reasoning effort each conversation chose, as
     /// the agent confirmed them, shared with the event router. A boundary for
     /// one conversation drops its own only, as the agent does (see
@@ -223,6 +226,7 @@ impl AcpState {
             config: StdMutex::new((*config).clone()),
             global_config: StdMutex::new((*global_config.config).clone()),
             config_file: global_config.file,
+            aside_cancel: tokio::sync::Notify::new(),
             session_settings: session_settings.clone(),
         });
         tokio::spawn(route_agent_events(

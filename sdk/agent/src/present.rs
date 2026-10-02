@@ -522,6 +522,18 @@ pub fn profile_reads(profile: config::Profile) -> String {
     )
 }
 
+/// The aside card's title (§9.17).
+pub const ASIDE: &str = "Aside";
+
+/// What `/aside` with no question says (§9.17).
+pub const ASIDE_NEEDS_QUESTION: &str = "Ask a question after /aside.";
+
+/// The notice an aside's answer follows (§9.17): `Aside · <question>`.
+#[must_use]
+pub fn aside_notice(question: &str) -> String {
+    format!("{ASIDE}{FACT_SEPARATOR}{question}")
+}
+
 /// The question before a session is deleted (§9.11), without its `?`:
 /// `Delete session 3fa2c1`.
 #[must_use]

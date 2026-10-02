@@ -158,7 +158,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     let title = Line::from(vec![
         Span::raw(" "),
         Span::styled(
-            "Aside",
+            agent::present::ASIDE,
             Style::default().fg(t.text).add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),

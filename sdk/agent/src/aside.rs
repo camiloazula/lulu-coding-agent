@@ -1,0 +1,129 @@
+//! The side agent that answers `/aside` (design spec §9.17), for every
+//! frontend.
+//!
+//! An aside is a question about the conversation, asked while a turn may be
+//! running, whose answer must not enter the conversation. So it is not an op
+//! of the session's agent: it is a second, tool-less agent built for the one
+//! question on the SDK's stateless path ([`crate::Agent::builder`], then
+//! [`AgentBundle::runner`] over the saved transcript, as `examples/http-host`
+//! drives it). That path is the real request cycle, so the aside gets what a
+//! turn gets, for free: the context budget and its hard-window floor,
+//! redaction, the session's provider settings, and whatever capabilities the
+//! client adds (the sanitizer on the answer: `sdk/agent` depends on no
+//! capability, so the client adds it to [`builder`]). It never enters the
+//! session agent's op queue, so it cannot hold up an approval or a `Cancel`,
+//! and nothing it does is saved.
+//!
+//! It is built for each aside from the settings of the moment, so it always
+//! follows `/model` and a config reload, with nothing to keep in sync.
+
+use std::sync::Arc;
+
+use capabilities_core::{MemoryError, SessionMemory};
+
+use crate::{Agent, AgentBuilder, AgentBundle, Config, Message, ModelRef, RunEnd};
+
+/// The side agent's whole system prompt: the one-line definition, with the
+/// agent's instruction list (which is about calling tools) left out. A small
+/// model follows the prompt over the question, so the prompt says what the
+/// question will not have to.
+pub const PROMPT: &str = "\
+You are LULU, answering a side question about the conversation so far. The \
+conversation above is the user's work with a coding agent; the question is an \
+aside, asked while that work goes on. Answer it briefly and directly, from the \
+conversation and what you know. You have no tools: do not call any, and do not \
+offer to run, read or change anything. Your answer is shown once and is not \
+kept in the conversation.";
+
+/// Everything of the side agent but its model and the client's
+/// capabilities: `cfg`'s providers and settings with the aside's prompt, no
+/// tools. A client adds the sanitizer (`capability_sanitizer::register()`)
+/// so the answer is cleaned like a turn's.
+pub fn builder(cfg: &Config) -> AgentBuilder {
+    Agent::builder().config(aside_config(cfg))
+}
+
+/// `cfg` with the aside's prompt in place of the agent's definition and
+/// instructions (empty instructions leave the definition on its own); the
+/// providers and the model settings are the session's.
+fn aside_config(cfg: &Config) -> Config {
+    Config {
+        system_prompt: Some(PROMPT.to_string()),
+        instructions: Some(String::new()),
+        ..cfg.clone()
+    }
+}
+
+/// The side agent for one aside on `model`, from `side` ([`builder`] with
+/// the client's capabilities).
+///
+/// # Errors
+/// The bundle cannot be assembled (a provider the config does not describe).
+pub fn side_agent(side: AgentBuilder, model: ModelRef) -> Result<AgentBundle, String> {
+    side.model(model)
+        .build()
+        .map_err(|error| format!("The aside's agent could not be built: {error}"))
+}
+
+/// Ask `question` of `bundle` over `history`, and shut the agent down.
+///
+/// # Errors
+/// The run failed, stopped before answering, or answered nothing.
+pub async fn answer(
+    bundle: &AgentBundle,
+    history: &[Message],
+    question: &str,
+) -> Result<String, String> {
+    let run = bundle
+        .runner
+        .run(bundle.stateless_context(), question, history)
+        .await;
+    bundle.shutdown("aside").await;
+    let run = run.map_err(|error| format!("The aside could not be answered: {error}"))?;
+    match run.end {
+        RunEnd::Output(text) => {
+            let text = text.trim();
+            if text.is_empty() {
+                Err("The model gave no answer.".to_string())
+            } else {
+                Ok(text.to_string())
+            }
+        }
+        RunEnd::Incomplete(ending) => Err(ending.notice()),
+        // There are no tools to defer on.
+        RunEnd::Deferred(_) => {
+            Err("The model tried to call a tool instead of answering.".to_string())
+        }
+    }
+}
+
+/// `/aside`: the conversation saved under `session_id` (none yet: an empty
+/// one), the side agent from `side` on `model`, its answer.
+///
+/// # Errors
+/// No model is selected, the transcript cannot be read, or [`answer`] fails.
+pub async fn ask(
+    side: AgentBuilder,
+    model: Option<ModelRef>,
+    memory: Arc<dyn SessionMemory>,
+    session_id: &str,
+    question: &str,
+) -> Result<String, String> {
+    let Some(model) = model else {
+        return Err("No model is selected. Choose one with /model.".to_string());
+    };
+    let history = if session_id.is_empty() {
+        Vec::new()
+    } else {
+        match memory.load_transcript(session_id).await {
+            Ok(history) => history,
+            Err(MemoryError::NotFound(_)) => Vec::new(),
+            Err(error) => return Err(format!("The conversation could not be read: {error}")),
+        }
+    };
+    let bundle = side_agent(side, model)?;
+    answer(&bundle, &history, question).await
+}
+
+#[cfg(test)]
+mod tests;

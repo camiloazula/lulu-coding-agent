@@ -315,7 +315,7 @@ pub(crate) async fn serve_on(
         )
         .on_receive_notification(
             async move |_notif: CancelNotification, _cx: ConnectionTo<Client>| {
-                let _ = s_cancel.op_tx.send(AgentOp::Cancel).await;
+                s_cancel.cancel_prompt().await;
                 Ok(())
             },
             on_receive_notification!(),

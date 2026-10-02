@@ -344,7 +344,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   table too; its `/help` row stays for a host with no table of its own
   (ACP answers `/keys`, alias `/help`, itself since PR 6).
 
-- [ ] **PR 6. ACP speaks the command table.** (M) Spec §10; `acp.md` §10.
+- [x] **PR 6. ACP speaks the command table.** (M) Spec §10; `acp.md` §10.
   Touches `clients/acp`, `docs/design/tui.md` §10.
   - `clients/acp/src/commands/catalog.rs`: `ACP_LOCAL_COMMANDS` goes; the
     advertised list is `Builtin::ALL` without `CommandScope::Tui`, then the
@@ -367,6 +367,17 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     still works; `/resume delete <id>` sends a permission request and
     deletes only on `Delete`.
   - `slash/tests.rs`'s ACP scope test passes against the new list.
+  *As built* (#128): the setting notices, the profile's "it reads …" tail
+  and the delete question moved to `agent::present`, the save flag and
+  `Builtin::spec` to `agent::commands`; the TUI uses them too. ACP saved
+  the user config straight to `~/.lulu/config.yaml`, so its tests wrote
+  the developer's real config: the file is now part of `AcpState::new`'s
+  `GlobalConfig` argument (`lulu acp` passes `user_config_path()`, tests
+  their own folder). A save waits out a model switch in flight; `/effort
+  --save` saves under the provider the agent filed the level under.
+  `/resume <id>` alone loads, as the TUI's. The delete question's call is
+  settled after the answer. A cancelled confirmation is a keep; the wire
+  harness answers by option id, so the cancel itself is not exercised.
 
 ### Phase 4. Aside and leftovers
 

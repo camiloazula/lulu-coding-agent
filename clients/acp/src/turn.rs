@@ -16,6 +16,13 @@ use super::{
 };
 
 impl AcpState {
+    /// `session/cancel`: stop the turn in flight (the session agent's
+    /// `Cancel`) and an `/aside` waiting on its side agent.
+    pub(super) async fn cancel_prompt(&self) {
+        self.aside_cancel.notify_waiters();
+        let _ = self.op_tx.send(AgentOp::Cancel).await;
+    }
+
     pub(super) fn agent_gone() -> Error {
         util::internal_error("agent channel closed")
     }

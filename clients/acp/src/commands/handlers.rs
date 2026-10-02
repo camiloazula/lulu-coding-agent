@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use agent::commands::{split_save_flag, Builtin, SAVE_FLAG};
 use agent::present::{self, Setting};
 use capability_permission::PermissionConfigExt;
@@ -28,6 +30,14 @@ impl AcpState {
             // lists the commands.
             Some(Builtin::Keys) => {
                 self.emit_agent_text(cx, sid, self.command_help())?;
+                return Ok(StopReason::EndTurn);
+            }
+            Some(Builtin::Aside) => {
+                // A `session/cancel` drops the aside: no text, `Cancelled`.
+                let Some(text) = self.aside_command(&conversation, &arg).await else {
+                    return Ok(StopReason::Cancelled);
+                };
+                self.emit_agent_text(cx, sid, text)?;
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Settings) => {
@@ -245,6 +255,44 @@ impl AcpState {
             Builtin::Websearch => Some(self.format_web_search()),
             _ => None,
         }
+    }
+
+    /// `/aside <question>` (§9.17): the side agent's answer, after the
+    /// TUI's notice (`→ Aside · <question>`), as one message; a failure in
+    /// the problem shape without keys. The side agent is a second,
+    /// tool-less agent on the stateless path (`agent::aside`) over the
+    /// thread's saved conversation: it never enters the session's op queue
+    /// and records nothing. `None` when the editor cancelled the prompt
+    /// first (`session/cancel`): the answer is dropped, as the TUI's `esc`
+    /// drops the card.
+    pub(crate) async fn aside_command(&self, conversation: &str, question: &str) -> Option<String> {
+        let question = question.trim();
+        if question.is_empty() {
+            return Some(command_failure(present::ASIDE_NEEDS_QUESTION));
+        }
+        let cancelled = self.aside_cancel.notified();
+        tokio::pin!(cancelled);
+        cancelled.as_mut().enable();
+        let side = agent::aside::builder(&self.current_config())
+            .capability_arc(capability_sanitizer::register());
+        let ask = agent::aside::ask(
+            side,
+            self.current_model(),
+            Arc::clone(&self.memory),
+            conversation,
+            question,
+        );
+        let answer = tokio::select! {
+            answer = ask => answer,
+            () = &mut cancelled => return None,
+        };
+        Some(match answer {
+            Ok(answer) => format!(
+                "{}\n\n{answer}",
+                present::notice(&present::aside_notice(question))
+            ),
+            Err(reason) => command_failure(reason),
+        })
     }
 
     /// `/settings`: the thread's settings as the `/status` table shows

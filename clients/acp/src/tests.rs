@@ -1219,3 +1219,51 @@ async fn every_event_variant_has_its_place_in_the_router() {
         ]
     );
 }
+
+/// `session/cancel` stops an `/aside` waiting on its side agent: the
+/// answer is dropped (`None`), as the TUI's `esc` drops the card, and the
+/// prompt ends at once instead of when the model answers.
+#[tokio::test]
+async fn a_cancel_stops_an_aside_in_flight() {
+    // A provider that takes the request and never answers.
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let held = tokio::spawn(async move {
+        let mut sockets = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            sockets.push(socket);
+        }
+    });
+    let mut cfg = Config::default();
+    let provider = cfg.providers.entry(Provider::OpenAi).or_default();
+    provider.base_url = Some(base_url);
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some("openai:alpha".parse().unwrap()),
+        Arc::new(cfg.clone()),
+        GlobalConfig::new(Arc::new(cfg), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let asking = Arc::clone(&state);
+    let aside = tokio::spawn(async move { asking.aside_command("", "why?").await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!aside.is_finished(), "the provider never answers");
+
+    state.cancel_prompt().await;
+    let answer = tokio::time::timeout(Duration::from_secs(2), aside)
+        .await
+        .expect("the cancel stops the aside")
+        .unwrap();
+    assert_eq!(answer, None);
+    assert!(matches!(op_rx.recv().await, Some(AgentOp::Cancel)));
+    held.abort();
+}

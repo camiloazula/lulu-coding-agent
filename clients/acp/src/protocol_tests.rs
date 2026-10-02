@@ -2193,3 +2193,39 @@ async fn resume_delete_asks_and_deletes_only_on_delete() {
         );
     }
 }
+
+/// `/aside` is a second agent's, never the session's: with no model it
+/// answers with the side agent's problem, and with no question its usage;
+/// nothing reaches the session agent's op queue either way.
+#[tokio::test]
+async fn an_aside_never_reaches_the_sessions_agent() {
+    let (stops, harness) = run("allow", None, async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let mut stops = Vec::new();
+        for text in ["/aside why?", "/aside"] {
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid.clone(),
+                    vec![ContentBlock::Text(TextContent::new(text))],
+                ))
+                .block_task()
+                .await?;
+            stops.push(response.stop_reason);
+        }
+        Ok(stops)
+    })
+    .await;
+    assert_eq!(stops, [StopReason::EndTurn, StopReason::EndTurn]);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "✗ No model is selected. Choose one with /model.",
+            "✗ Ask a question after /aside."
+        ]
+    );
+    let seen = harness.seen.lock().unwrap();
+    assert!(seen.chats.is_empty(), "{:?}", seen.chats);
+    assert!(seen.slashes.is_empty(), "{:?}", seen.slashes);
+    assert!(seen.retries.is_empty(), "{:?}", seen.retries);
+}

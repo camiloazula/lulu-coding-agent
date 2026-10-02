@@ -26,6 +26,7 @@ dependencies = [
  "agent-client-protocol",
  "capability-memory",
  "capability-permission",
+ "capability-sanitizer",
  "futures",
  "serde_json",
  "tokio",
