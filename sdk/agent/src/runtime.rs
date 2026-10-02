@@ -144,6 +144,23 @@ pub enum RunEvent<O> {
         input: u32,
         output: u32,
     },
+    /// The request a response just answered, counted
+    /// ([`capabilities_core::budget::RequestCount`]): the server's reported
+    /// prompt size, or lulu's corrected estimate when it reported none.
+    /// `window` is the model's window (`0` when unknown). Sent after every
+    /// response, so a context gauge follows the turn as it grows.
+    RequestCounted {
+        tokens: usize,
+        window: usize,
+    },
+    /// The server read far less of the request than lulu sent
+    /// ([`capabilities_core::budget::Observed::Cut`]): it cut the
+    /// conversation without saying so. The run has shed old tool output to
+    /// fit. Sent once per run.
+    PromptCut {
+        expected: usize,
+        reported: usize,
+    },
     Done {
         usage: Usage,
     },

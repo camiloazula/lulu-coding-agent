@@ -1118,6 +1118,10 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             before: 4,
             after: 2,
         },
+        AgentEvent::PromptCut {
+            expected: 9,
+            reported: 4,
+        },
         AgentEvent::ContextUsage {
             used_tokens: 1,
             window_tokens: 2,
@@ -1157,6 +1161,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::TurnIdle => "TurnIdle",
                 AgentEvent::Error { .. } => "Error",
                 AgentEvent::Compacted { .. } => "Compacted",
+                AgentEvent::PromptCut { .. } => "PromptCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
@@ -1216,6 +1221,7 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "TurnIdle",
             "Error",
             "Compacted",
+            "PromptCut",
             "ApprovalRequest",
         ]
     );

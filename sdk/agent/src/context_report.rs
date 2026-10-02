@@ -71,6 +71,25 @@ pub(crate) fn build_breakdown_from_request(
 }
 
 impl ContextBreakdown {
+    /// The breakdown corrected by what the server last reported for `model`
+    /// ([`capabilities_core::budget::RequestCount`]), segment by segment, so
+    /// the gauge, `/context` and the compaction trigger read real tokens once
+    /// a response has come back. Unchanged until then.
+    pub(crate) fn counted(
+        mut self,
+        count: &capabilities_core::budget::RequestCount,
+        model: &str,
+    ) -> Self {
+        if count.ratio(model).is_none() {
+            return self;
+        }
+        for segment in &mut self.segments {
+            segment.tokens = count.count(model, segment.tokens);
+        }
+        self.used_tokens = self.segments.iter().map(|segment| segment.tokens).sum();
+        self
+    }
+
     /// The `/context` text a headless frontend shows in place of the TUI's
     /// gauge. An unknown window (`0`) is named as such, never as a fake
     /// percentage.
@@ -112,6 +131,39 @@ impl ContextBreakdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Once a response has reported a size, each segment is the server's
+    /// tokens and they still add up to the total; before that, the estimate.
+    #[test]
+    fn a_breakdown_is_counted_once_a_size_is_reported() {
+        let breakdown = || ContextBreakdown {
+            window_tokens: 32_768,
+            used_tokens: 1_500,
+            segments: vec![
+                ContextSegment {
+                    label: "Carried history".into(),
+                    tokens: 1_000,
+                },
+                ContextSegment {
+                    label: "Tool schemas".into(),
+                    tokens: 500,
+                },
+            ],
+        };
+        let count = capabilities_core::budget::RequestCount::default();
+        assert_eq!(breakdown().counted(&count, "m").used_tokens, 1_500);
+        count.observe("m", 1_000, 1_500);
+        let counted = breakdown().counted(&count, "m");
+        assert_eq!(
+            counted
+                .segments
+                .iter()
+                .map(|segment| segment.tokens)
+                .collect::<Vec<_>>(),
+            [1_500, 750]
+        );
+        assert_eq!(counted.used_tokens, 2_250);
+    }
 
     #[test]
     fn markdown_names_an_unknown_window_without_fake_percentage() {

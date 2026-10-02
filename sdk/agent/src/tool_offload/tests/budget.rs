@@ -5,8 +5,9 @@ use tempfile::TempDir;
 fn offload_budget_scales_with_window_and_clamps() {
     // Large window → capped at the default.
     assert_eq!(offload_budget(200_000), OFFLOAD_THRESHOLD);
-    // Small local window (4096 * 4 / 8 = 2048) → scaled below the cap.
-    assert_eq!(offload_budget(4096), 2048);
+    // Small local window (4096 tokens × 3 bytes / 8 = 1536) → scaled below the
+    // cap. Tool output is measured at the request rate, not the prose one.
+    assert_eq!(offload_budget(4096), 1536);
     // Unknown window → use the normal fixed cap, not the tiny-window floor.
     assert_eq!(offload_budget(0), OFFLOAD_THRESHOLD);
 }

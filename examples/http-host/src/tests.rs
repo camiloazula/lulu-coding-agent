@@ -314,7 +314,11 @@ async fn text_streams_before_the_terminal_frame() {
 
     let frames = post_turn(host, &json!({"message": "hi"})).await;
 
-    assert_eq!(kinds(&frames), ["text_delta", "text_delta", "output"]);
+    // The response's counted request follows its text.
+    assert_eq!(
+        kinds(&frames),
+        ["text_delta", "text_delta", "context", "output"]
+    );
     assert_eq!(frames[0]["text"], "Hel");
     assert_eq!(frames[1]["text"], "lo");
     let output = terminal(&frames);
@@ -556,4 +560,33 @@ async fn connections_past_the_bound_are_turned_away() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(status, 404);
+}
+
+/// Each response's counted request is a progress frame, and a silent cut
+/// carries the line every frontend shows.
+#[test]
+fn a_counted_request_and_a_cut_are_progress_frames() {
+    let frame = Frame::progress(agent::RunEvent::RequestCounted {
+        tokens: 1_200,
+        window: 32_768,
+    })
+    .expect("a client can follow the context size");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({"type": "context", "tokens": 1200, "window": 32768})
+    );
+    let frame = Frame::progress(agent::RunEvent::PromptCut {
+        expected: 9_100,
+        reported: 4_000,
+    })
+    .expect("a client learns the server cut the conversation");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({
+            "type": "prompt_cut",
+            "expected": 9100,
+            "reported": 4000,
+            "notice": "The server read 4k of 9.1k tokens and dropped the rest; old tool output was shed to fit"
+        })
+    );
 }

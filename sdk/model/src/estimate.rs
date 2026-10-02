@@ -1,24 +1,34 @@
-//! Generous char-based token estimation.
+//! Generous byte-based token estimation.
 //!
 //! Single estimator shared by every layer that budgets context — the
 //! agent's proactive-compaction trigger and `/context` report, and the
 //! agent run-loop's tool-result shedding — so their thresholds cannot
-//! drift apart silently.
+//! drift apart silently. Once a server has reported a request's real size,
+//! `capabilities_core::budget::RequestCount` corrects these numbers; they
+//! stand alone only for a request with nothing reported before it.
 //!
-//! Industry handwave is ~4 chars/token for English prose; code and JSON
-//! skew lower (more tokens per char). We deliberately err generous
-//! (estimate high) so any threshold derived from these numbers fires
-//! before the provider rejects for length.
+//! Measured on lulu's own text (`docs/design/engines.md`, "Measurements"):
+//! Rust code runs ~5 bytes a token, prose ~4, JSON 3.5–3.8 and search output
+//! 3.1–3.4, and each message adds ~8 tokens of chat-template framing. The
+//! constants sit at the generous end of those (estimate high), so any
+//! threshold derived from them fires before the provider rejects for length.
 
 use crate::{Message, Part, ToolDef};
 
-/// Rough char→token ratio. See module docs for why this errs generous.
-pub const CHARS_PER_TOKEN: usize = 4;
+/// Bytes a token, below the lowest measured (3.10, search output). It counts
+/// bytes (`str::len`), not chars. See module docs.
+pub const BYTES_PER_TOKEN: usize = 3;
+
+/// Bytes a token for prose and markdown (measured 3.9–4.3): the rate for
+/// turning a token share into a byte budget for injected guides, which are
+/// prose. Request sizes always use [`BYTES_PER_TOKEN`].
+pub const PROSE_BYTES_PER_TOKEN: usize = 4;
 
 /// Approximate chat-template framing cost per message (role marker, separators,
 /// and provider-specific envelope tokens). Charging this explicitly avoids the
-/// old estimator's pathological `0 tokens` result for short messages.
-const MESSAGE_OVERHEAD_TOKENS: usize = 4;
+/// old estimator's pathological `0 tokens` result for short messages. The
+/// highest measured (Ornith's template, 8.0).
+const MESSAGE_OVERHEAD_TOKENS: usize = 8;
 
 /// Flat charge for an image part — images cost hundreds to low thousands
 /// of tokens depending on resolution; this sits at the generous end.
@@ -26,7 +36,7 @@ const IMAGE_TOKENS: usize = 1500;
 
 /// Estimate for a plain string (system prompt, raw text).
 pub fn text_tokens(s: &str) -> usize {
-    s.len().div_ceil(CHARS_PER_TOKEN)
+    s.len().div_ceil(BYTES_PER_TOKEN)
 }
 
 /// Estimate for a single message part.
@@ -39,7 +49,7 @@ pub(crate) fn part_tokens(part: &Part) -> usize {
         Part::ToolResult { content, .. } => content.len(),
         Part::Image { .. } => return IMAGE_TOKENS,
     };
-    chars.div_ceil(CHARS_PER_TOKEN)
+    chars.div_ceil(BYTES_PER_TOKEN)
 }
 
 /// Estimate for one message (sum of its parts).
@@ -65,7 +75,7 @@ pub fn tooldefs_tokens(defs: &[ToolDef]) -> usize {
                 + serde_json::to_string(&d.parameters).map_or(0, |s| s.len())
         })
         .sum();
-    chars.div_ceil(CHARS_PER_TOKEN)
+    chars.div_ceil(BYTES_PER_TOKEN)
 }
 
 /// Generous estimate of everything a request costs: system prompt + full

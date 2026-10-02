@@ -4,9 +4,11 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
+use capabilities_core::budget::Observed;
 use capabilities_core::history;
 use model::ToolDef;
 
+use super::request::post_hook_request_tokens;
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
 use super::turn_history::TurnHistory;
@@ -59,6 +61,7 @@ where
                 &state.work_ledger,
                 &mut state.next_tool_choice,
                 state.gathering.budget_spent(),
+                &state.request_count,
                 tx,
             )
             .await
@@ -67,9 +70,14 @@ where
             Err(abort) => return IterationOutcome::Aborted(abort.history_event),
         };
         state.last_tool_choice = request.tool_choice;
+        // What was sent, estimated the way the next request will be, so the
+        // reported size can correct the estimate.
+        let sent = post_hook_request_tokens(&request.messages, &request.tools);
 
         let stream = self.consume_stream(request, &span, tx).await;
         state.record_usage(&stream.usage_delta);
+        self.count_request(state, history, sent, stream.usage_delta.input_tokens, tx)
+            .await;
         if let Err(error) = &stream.result {
             span.set_status(Status::error(error.to_string()));
         }
@@ -77,5 +85,46 @@ where
             span,
             stream: Box::new(stream),
         }
+    }
+}
+
+impl<D, O> Runner<D, O>
+where
+    D: Clone + Send + Sync + 'static,
+    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
+{
+    /// Learn the size of the request a response just answered and report it.
+    /// A silent cut (the server read far less than was sent) is named once a
+    /// run, and every stale tool-result body is shed so the next request fits
+    /// what the server will really read (`docs/design/engines.md`, "Silent
+    /// truncation").
+    async fn count_request(
+        &self,
+        state: &mut RunState,
+        history: &mut TurnHistory,
+        sent: usize,
+        reported: u32,
+        tx: &mpsc::Sender<RunEvent<O>>,
+    ) {
+        let model = self.model.name();
+        let window = capabilities_core::budget::effective_window(self.model.as_ref());
+        let tokens = match state.request_count.observe(model, sent, reported) {
+            Observed::Counted { tokens } => tokens,
+            Observed::Unreported => state.request_count.count(model, sent),
+            Observed::Cut { expected, reported } => {
+                tracing::warn!(
+                    expected,
+                    reported,
+                    "the server read far less of the request than was sent; shedding old tool output"
+                );
+                history.shed_tail_tool_results(0);
+                if !state.prompt_cut_named {
+                    state.prompt_cut_named = true;
+                    let _ = tx.send(RunEvent::PromptCut { expected, reported }).await;
+                }
+                expected
+            }
+        };
+        let _ = tx.send(RunEvent::RequestCounted { tokens, window }).await;
     }
 }

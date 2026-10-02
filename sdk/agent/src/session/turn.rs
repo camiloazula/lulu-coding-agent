@@ -116,6 +116,18 @@ async fn forward_agent_events(
                     })
                     .await;
             }
+            // The gauge follows the turn: each response's counted request.
+            RunEvent::RequestCounted { tokens, window } => {
+                let _ = tx
+                    .send(AgentEvent::ContextUsage {
+                        used_tokens: tokens,
+                        window_tokens: window,
+                    })
+                    .await;
+            }
+            RunEvent::PromptCut { expected, reported } => {
+                let _ = tx.send(AgentEvent::PromptCut { expected, reported }).await;
+            }
             RunEvent::FinishRejected { capability, reason } => {
                 // The filter may still hold the draft's tail; flush it so the
                 // draft is whole before the notice. A flush resets the

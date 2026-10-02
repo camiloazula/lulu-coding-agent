@@ -82,6 +82,7 @@ The `message` is llama-server's JSON body as a string. Lulu must parse it a seco
 4. Mid-stream error on `/v1/chat/completions`: `ChatWriter.writeResponse` will try to parse `{"error":"..."}` as a ChatResponse once the status is 200. What does the client actually see?
 5. Exact OOM text from a real load failure on Metal (the last llama-server stderr line).
 6. Confirm `usage.prompt_tokens` < lulu's own count is a reliable sign that silent truncation happened.
+7. With the KV cache reused across turns, does `prompt_eval_count` (and so `usage.prompt_tokens`) count the whole prompt, or only the tokens evaluated after the cached prefix? Lulu's cut rules assume the whole prompt.
 
 ## Draft fixtures
 In `fixtures/ollama/`:

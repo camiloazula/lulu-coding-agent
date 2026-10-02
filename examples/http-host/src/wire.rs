@@ -78,6 +78,21 @@ pub enum Frame {
         input: u32,
         output: u32,
     },
+    /// The request a response just answered, counted: the server's reported
+    /// prompt size, or lulu's corrected estimate. `window` is `0` when
+    /// unknown. One per response, so a client can show a context gauge.
+    Context {
+        tokens: usize,
+        window: usize,
+    },
+    /// The server read far less of a request than was sent: it cut the
+    /// conversation without an error, and old tool output was shed to fit.
+    /// `notice` is the line to show the user.
+    PromptCut {
+        expected: usize,
+        reported: usize,
+        notice: String,
+    },
     /// A capability rejected the answer streamed since the last tool call and
     /// the model is taking another pass: that text was a draft.
     FinishRejected {
@@ -137,6 +152,12 @@ impl Frame {
             RunEvent::FinishRejected { capability, reason } => {
                 Some(Self::FinishRejected { capability, reason })
             }
+            RunEvent::RequestCounted { tokens, window } => Some(Self::Context { tokens, window }),
+            RunEvent::PromptCut { expected, reported } => Some(Self::PromptCut {
+                expected,
+                reported,
+                notice: agent::present::prompt_cut(expected, reported),
+            }),
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::TurnIncomplete(_)

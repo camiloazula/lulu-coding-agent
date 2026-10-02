@@ -490,6 +490,19 @@ pub fn compacted(before: usize, after: usize) -> String {
     format!("Compacted {before} messages → {after}")
 }
 
+/// A silent cut's notice words (§9.9): `The server read 4k of 9.1k tokens
+/// and dropped the rest; old tool output was shed to fit`. The server cut the
+/// conversation without an error (some engines do), so the person
+/// learns the model answered without part of it.
+#[must_use]
+pub fn prompt_cut(expected: usize, reported: usize) -> String {
+    format!(
+        "The server read {} of {} tokens and dropped the rest; old tool output was shed to fit",
+        tokens(reported as u64),
+        tokens(expected as u64)
+    )
+}
+
 /// A notice as plain text (§9.9): `→ ` and its words.
 #[must_use]
 pub fn notice(words: &str) -> String {

@@ -38,9 +38,17 @@ where
         work_ledger: &WorkLedger,
         next_tool_choice: &mut ToolChoice,
         gathering_spent: bool,
+        request_count: &capabilities_core::budget::RequestCount,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
         let budget_ladder = capabilities_core::budget::effective_ladder(self.model.as_ref());
+        // Every size below is the estimate corrected by what the server last
+        // reported (`RequestCount`). The ratio was learned on a whole request
+        // as sent, so the post-hook checks act on real tokens; the pre-hook
+        // checks size history without the context the capabilities inject
+        // later, so they undercount by about that context, as before.
+        let model_name = self.model.name().to_string();
+        let counted = |estimate: usize| request_count.count(&model_name, estimate);
         // Keep this subagent turn under its context window. A deep
         // investigation accumulates tool results that are re-sent every
         // iteration; shed the oldest bodies (stubbed, tool-call pairing
@@ -51,11 +59,11 @@ where
             let mut keep = PROACTIVE_KEEP_RECENT;
             while {
                 let messages = history.to_vec();
-                model::estimate::request_tokens_with_tools_cost(
+                counted(model::estimate::request_tokens_with_tools_cost(
                     &self.system_prompt,
                     &messages,
                     tool_defs_tokens,
-                ) > budget_ladder.proactive
+                )) > budget_ladder.proactive
             } && history.shed_tail_tool_results(keep)
             {
                 keep = keep.saturating_sub(1);
@@ -70,11 +78,11 @@ where
             // with an actionable message instead of spinning to nothing.
             if budget_ladder.is_bounded() {
                 let messages = history.to_vec();
-                let needed = model::estimate::request_tokens_with_tools_cost(
+                let needed = counted(model::estimate::request_tokens_with_tools_cost(
                     &self.system_prompt,
                     &messages,
                     tool_defs_tokens,
-                );
+                ));
                 if needed > budget_ladder.hard_window {
                     let window = budget_ladder.hard_window;
                     let message = format!(
@@ -161,7 +169,8 @@ where
 
         {
             let mut keep = PROACTIVE_KEEP_RECENT;
-            while post_hook_request_tokens(&req_messages, &req_tools) > budget_ladder.soft_input
+            while counted(post_hook_request_tokens(&req_messages, &req_tools))
+                > budget_ladder.soft_input
                 && capabilities_core::budget::shed_stale_tool_results(
                     capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(
                         &mut req_messages,
@@ -171,7 +180,7 @@ where
             {
                 keep = keep.saturating_sub(1);
             }
-            let needed = post_hook_request_tokens(&req_messages, &req_tools);
+            let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));
             if needed > budget_ladder.usable_input {
                 let hard_budget = budget_ladder.usable_input;
                 let message = format!(

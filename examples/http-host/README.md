@@ -62,7 +62,11 @@ The response is `text/event-stream`, one JSON object per `data:` line.
   `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
   text streamed since the last tool call was a rejected draft, and the model
   is trying again. It also comes with `capability` = `lulu` when the stream
-  broke during a tool call and the request is being sent again.
+  broke during a tool call and the request is being sent again. `context`
+  (`tokens`, `window`) follows every model response: the request it answered,
+  counted, for a context gauge (`window` 0 = unknown). `prompt_cut`
+  (`expected`, `reported`, `notice`): the server read far less than was sent
+  and dropped the rest; `notice` is the line to show the user.
 - **Terminal frame:** the last frame is always one of these four:
   - `{"type": "output", "text": ..., "history": [...], "usage": {...}}`
   - `{"type": "incomplete", "reason": "stalled|max_tokens|truncated", "promised": ..., "notice": ..., "history": [...], "usage": {...}}`:

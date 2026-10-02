@@ -225,6 +225,11 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             // Same outcome as a manual `/compact`, so the same notice (§9.9).
             crate::slash::sys_msg(app, agent::present::compacted(before, after));
         }
+        // The server cut the conversation silently: a notice (§9.9).
+        AgentEvent::PromptCut { expected, reported } => {
+            app.flush_active();
+            crate::slash::sys_msg(app, agent::present::prompt_cut(expected, reported));
+        }
         AgentEvent::ContextUsage {
             used_tokens,
             window_tokens,
@@ -497,6 +502,51 @@ mod tests {
             app.conversation.pending_blocks.as_slice(),
             [TurnBlock::System { text }] if text == "Compacted 42 messages → 6"
         ));
+    }
+
+    /// The meter follows the turn (§9.3): a count mid-turn moves it, and the
+    /// turn keeps streaming.
+    #[tokio::test]
+    async fn a_count_mid_turn_moves_the_meter() {
+        let mut app = test_app();
+        app.start_stream();
+        for used in [1_200, 9_100] {
+            handle_agent_event(
+                &mut app,
+                AgentEvent::ContextUsage {
+                    used_tokens: used,
+                    window_tokens: 32_768,
+                },
+            )
+            .await;
+            assert_eq!(app.turn.context_used_tokens, used);
+        }
+        assert_eq!(app.turn.context_window_tokens, 32_768);
+        assert!(app.turn.is_streaming, "a count does not end the turn");
+    }
+
+    /// A silent cut is a notice (§9.9) in the turn, like a compaction.
+    #[tokio::test]
+    async fn a_silent_cut_is_a_notice() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(
+            &mut app,
+            AgentEvent::PromptCut {
+                expected: 9_100,
+                reported: 4_000,
+            },
+        )
+        .await;
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::System { text }] if text
+                    == "The server read 4k of 9.1k tokens and dropped the rest; old tool output was shed to fit"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
     }
 
     #[tokio::test]

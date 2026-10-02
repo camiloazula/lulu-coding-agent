@@ -75,6 +75,13 @@ pub enum AgentEvent {
         before: usize,
         after: usize,
     },
+    /// The server read far less of a request than lulu sent: it cut the
+    /// conversation without an error. The run shed old tool output to fit.
+    /// Every frontend shows [`crate::present::prompt_cut`] as a notice.
+    PromptCut {
+        expected: usize,
+        reported: usize,
+    },
     /// Estimated size of the next turn's request (carried history +
     /// system prompt + tool schemas) vs. the model's input context
     /// window. Emitted after `Compacted`, after each completed turn, after a
