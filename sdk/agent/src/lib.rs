@@ -100,6 +100,7 @@ pub use model;
 pub use providers;
 pub use telemetry;
 
+pub mod aside;
 pub mod at_expand;
 pub mod builder;
 pub mod bundle;

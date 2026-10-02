@@ -364,3 +364,13 @@ fn a_settings_notices_say_where_the_change_goes() {
     );
     assert_eq!(super::delete_session("3fa2c1"), "Delete session 3fa2c1");
 }
+
+/// The aside's notice is its title and the question (§9.17).
+#[test]
+fn an_asides_notice_is_its_title_and_the_question() {
+    assert_eq!(super::aside_notice("why?"), "Aside · why?");
+    assert_eq!(
+        super::notice(&super::aside_notice("why?")),
+        "→ Aside · why?"
+    );
+}

@@ -28,7 +28,7 @@ pub fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
 /// alternatives (web search) has one command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
-    /// `/aside`: a side question on a card (§9.17); not saved.
+    /// `/aside`: a side question (§9.17); not saved.
     Aside,
     /// `/browser`: Settings › Integrations, the browser row.
     Browser,
@@ -165,11 +165,11 @@ impl Builtin {
     /// The table: one row per variant, each the data of §10.
     const fn entry(self) -> Entry {
         match self {
-            // A card in the live area (§9.17), so no editor lists it.
+            // A card in the TUI's live area (§9.17), a notice and the
+            // answer in an editor; never saved.
             Self::Aside => Entry::new("aside", "Ask a side question; the answer is not saved")
                 .usage("question")
-                .keywords(&["btw", "question"])
-                .tui_only(),
+                .keywords(&["btw", "question"]),
             Self::Browser => Entry::new(
                 "browser",
                 "The browser: headless, window size, Chrome path (Integrations tab)",

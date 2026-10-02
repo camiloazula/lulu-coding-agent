@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use common::fake_openai::{home_for, FakeOpenAi, ANSWER};
+use common::fake_openai::{home_for, FakeOpenAi, ANSWER, ASIDE_ANSWER};
 
 /// Longest a scenario may take before it counts as hung.
 const DEADLINE: Duration = Duration::from_mins(1);
@@ -259,4 +259,65 @@ async fn a_mentioned_file_reaches_the_model_under_its_path() {
     let sent = first.to_string();
     assert!(sent.contains("the-mentioned-file-marker"), "{sent}");
     assert!(sent.contains("notes.txt"), "{sent}");
+}
+
+/// The text of every saved session under `home`.
+fn saved_sessions(home: &Path) -> Vec<String> {
+    let sessions = home.join(".lulu").join("sessions");
+    std::fs::read_dir(&sessions)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `/aside <question>` (§9.17) is answered by the side agent: one message,
+/// the TUI's notice then the answer, from a request with no tools; it saves
+/// nothing. A turn first proves where sessions are saved; afterwards no
+/// saved session holds the question.
+#[tokio::test]
+async fn an_aside_is_answered_and_saves_nothing() {
+    let fake = FakeOpenAi::start("echo hi").await;
+    let home = home_for(&fake.base_url, "default");
+    let turn = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "allow"))
+        .await
+        .expect("the turn finishes");
+    assert_eq!(turn.answer, ANSWER, "{turn:?}");
+    assert!(
+        saved_sessions(home.path())
+            .iter()
+            .any(|saved| saved.contains(ANSWER)),
+        "the turn is saved under ~/.lulu/sessions"
+    );
+    let before = fake.requests().len();
+
+    let question = "what does --no-verify do?";
+    let prompt = json!([{"type": "text", "text": format!("/aside {question}")}]);
+    let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), prompt, "allow"))
+        .await
+        .expect("the aside finishes");
+
+    assert_eq!(
+        seen.answer,
+        format!("→ Aside · {question}\n\n{ASIDE_ANSWER}"),
+        "{seen:?}"
+    );
+    assert_eq!(seen.stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
+    assert!(!seen.permission_requested, "{seen:?}");
+    let requests = fake.requests();
+    assert_eq!(requests.len(), before + 1, "one request, the side agent's");
+    let aside = &requests[before];
+    assert!(
+        aside["tools"].as_array().is_none_or(Vec::is_empty),
+        "the side agent offers no tools: {aside}"
+    );
+    assert!(
+        saved_sessions(home.path())
+            .iter()
+            .all(|saved| !saved.contains(question)),
+        "the aside is in a saved session"
+    );
 }

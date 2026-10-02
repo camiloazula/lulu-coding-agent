@@ -116,10 +116,10 @@ fn no_command_names_one_provider_of_a_slot() {
     assert!(acp::local_command_names().contains(&"websearch".to_string()));
 }
 
-/// `/aside` and `/expand` are the terminal's alone (`CommandScope::Tui`,
-/// §10): handed the whole TUI catalog, ACP's command list leaves out exactly
-/// the entries with that marker and keeps every other; the name itself
-/// filters nothing.
+/// `/expand` is the terminal's alone (`CommandScope::Tui`, §10; `/aside`
+/// is every frontend's since ACP answers it): handed the whole TUI
+/// catalog, ACP's command list leaves out exactly the entries with that
+/// marker and keeps every other; the name itself filters nothing.
 #[test]
 fn acp_leaves_out_the_terminal_only_commands_by_their_scope() {
     use agent::CommandScope;
@@ -128,7 +128,7 @@ fn acp_leaves_out_the_terminal_only_commands_by_their_scope() {
         .filter(|command| command.scope == CommandScope::Tui)
         .map(|command| command.name)
         .collect();
-    assert_eq!(tui_only, ["aside", "expand"]);
+    assert_eq!(tui_only, ["expand"]);
     let advertised =
         acp::advertised_command_names(COMMANDS.iter().map(|command| command.spec()).collect());
     for command in COMMANDS {

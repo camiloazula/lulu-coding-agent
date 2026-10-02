@@ -8,7 +8,7 @@ use super::feedback::error_msg;
 pub(crate) fn aside(app: &mut App, pending_tx: &PendingReplySender, question: &str) {
     let question = question.trim();
     if question.is_empty() {
-        error_msg(app, "Ask a question after /aside.");
+        error_msg(app, agent::present::ASIDE_NEEDS_QUESTION);
         return;
     }
     pending_reply::start_aside(app, pending_tx, question);

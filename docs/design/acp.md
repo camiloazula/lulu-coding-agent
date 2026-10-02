@@ -1,6 +1,6 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as of the ACP parity roadmap's PR 6
+Status: describes `clients/acp` as of the ACP parity roadmap's PR 7
 (2026-10). Each later row of that roadmap rewrites the sections it changes.
 
 The TUI is the source of truth for every lulu UI (`tui.md`, "the spec").
@@ -126,7 +126,19 @@ does.
 
 ## §9.17 Aside
 
-Not offered: `/aside` is a TUI command (`CommandScope::Tui`).
+`/aside <question>` is answered by the same side agent as the TUI's
+(`agent::aside`: a second, tool-less agent on the stateless path over the
+thread's saved conversation, with the sanitizer ACP adds), as one
+`agent_message_chunk`: the TUI's notice, `→ Aside · <question>`
+(`present::aside_notice`), a blank line, then the answer. A failure reads
+`✗ <reason>` (no question: `Ask a question after /aside.`, the TUI's
+words; no model selected; the conversation unreadable; the run failed). It
+records nothing and never enters the session agent's op queue; the prompt
+ends `EndTurn`. A `session/cancel` while it waits drops the answer and ends
+the prompt `Cancelled` with no text, as the TUI's `esc` drops the card. ACP has no card: the editor shows the message
+like any other, so it is the TUI's printed form (§9.17's `enter`). An
+editor sends one prompt at a time, so an aside waits for a running turn
+there, where the TUI's card answers during it.
 
 ## §10 Commands
 
@@ -147,9 +159,10 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/model [provider:id]` | Shows the models, or switches |
 | `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply |
 | `/retry` | Runs the thread's last question again, as a turn |
+| `/aside <question>` | The side agent's answer (§9.17) |
 | `/browser`, `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
 
-`/aside` and `/expand` are terminal-only and never advertised.
+`/expand` is terminal-only and never advertised.
 
 The words a setting's notice says come from `agent::present` (`Setting`,
 `for_this_session`, `saved_as_default`). Every destructive action asks:

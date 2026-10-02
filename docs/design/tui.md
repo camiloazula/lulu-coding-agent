@@ -593,7 +593,7 @@ printed into scrollback, so it leaves nothing behind when it closes.
 - **Border and focus**: `line`. The input keeps the keyboard, so you can go
   on typing or queue a message with the card open (§4 Focus); accent never
   borders a box.
-- **Title**: `Aside` bold on the left, `not saved` in `hint` on the right,
+- **Title**: `Aside` (`present::ASIDE`) bold on the left, `not saved` in `hint` on the right,
   so the card says what it is not.
 - **Body**: the question in `muted`, one line, then a blank row, then
   `⠋ Thinking` (`accent` spinner, `muted` word), or the answer as assistant
@@ -619,15 +619,16 @@ printed into scrollback, so it leaves nothing behind when it closes.
   and the blank rows and before the live line and the input (§7), and keeps
   its borders, its keys row and its question.
 - **A side agent, not the session's**: the answer comes from a second,
-  tool-less agent built for the one question (`cli/src/aside.rs`, on the
-  SDK's stateless path): the same provider and model as the session's, its
+  tool-less agent built for the one question (`agent::aside` in
+  `sdk/agent`, on the SDK's stateless path; `cli/src/aside.rs` adds the
+  sanitizer): the same provider and model as the session's, its
   own one-paragraph prompt in place of the agent's tool instructions, and
   the sanitizer on the answer. It runs the request cycle like a turn (the
   context budget and its floor, redaction, the model's settings) over the
   settled turns saved under the session, so the turn still running is not
   in what it reads, and it records nothing. It never enters the session
   agent's op queue, so it can hold up neither an approval nor a stop.
-  Frontends other than the TUI do not offer it yet.
+  An editor asks it over ACP too, with the same words (`acp.md` §9.17).
 
 ## 10. Commands
 

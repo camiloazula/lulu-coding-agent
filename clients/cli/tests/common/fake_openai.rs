@@ -11,6 +11,10 @@ use tokio::net::{TcpListener, TcpStream};
 /// The fake's answer once the tool result is in.
 pub(crate) const ANSWER: &str = "The command printed hi.";
 
+/// What the fake answers a request that offers no tools: the side agent's
+/// (`/aside`).
+pub(crate) const ASIDE_ANSWER: &str = "It skips the commit hooks.";
+
 /// A loopback OpenAI-compatible server. A request with no tool result gets a
 /// `bash` tool call running its command; one with a tool result gets
 /// [`ANSWER`]. Streaming and plain requests are both served, and every
@@ -98,7 +102,12 @@ fn completion(request: &Value, command: &str) -> (&'static str, String) {
     let has_tool_result = request["messages"]
         .as_array()
         .is_some_and(|messages| messages.iter().any(|m| m["role"] == "tool"));
-    let (delta, finish) = if has_tool_result {
+    let offers_tools = request["tools"]
+        .as_array()
+        .is_some_and(|tools| !tools.is_empty());
+    let (delta, finish) = if !offers_tools {
+        (json!({"content": ASIDE_ANSWER}), "stop")
+    } else if has_tool_result {
         (json!({"content": ANSWER}), "stop")
     } else {
         let call = json!({
