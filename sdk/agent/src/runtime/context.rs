@@ -121,6 +121,22 @@ where
         )
     }
 
+    /// The counter that sizes this run's requests: the session's, so what
+    /// one turn learned corrects the next, or a fresh one when the run has no
+    /// session (a generic runner).
+    pub(super) fn request_count_for(
+        &self,
+        deps: &D,
+    ) -> Arc<capabilities_core::budget::RequestCount> {
+        self.capability_adapter
+            .as_ref()
+            .map_or_else(Arc::default, |adapter| {
+                capabilities_core::budget::RequestCount::for_session(
+                    &(adapter.hook_context)(deps).session_state,
+                )
+            })
+    }
+
     pub(super) fn hook_ctx_with_window(
         &self,
         deps: &D,

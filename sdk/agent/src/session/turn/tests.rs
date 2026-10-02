@@ -375,3 +375,45 @@ async fn forwarder_flushes_the_narration_before_the_incomplete_notice() {
         Some((crate::IncompleteReason::Truncated, "read".to_string()))
     );
 }
+
+/// Each response's counted request moves the gauge during the turn, and a
+/// silent cut reaches the frontends as its own event.
+#[tokio::test]
+async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in [
+        RunEvent::RequestCounted {
+            tokens: 1_200,
+            window: 32_768,
+        },
+        RunEvent::PromptCut {
+            expected: 9_100,
+            reported: 4_000,
+        },
+        RunEvent::RequestCounted {
+            tokens: 9_100,
+            window: 32_768,
+        },
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut seen = Vec::new();
+    while let Some(event) = event_rx.recv().await {
+        seen.push(match event {
+            AgentEvent::ContextUsage {
+                used_tokens,
+                window_tokens,
+            } => format!("gauge {used_tokens}/{window_tokens}"),
+            AgentEvent::PromptCut { expected, reported } => format!("cut {reported}/{expected}"),
+            other => panic!("unexpected event: {other:?}"),
+        });
+    }
+    assert_eq!(
+        seen,
+        ["gauge 1200/32768", "cut 4000/9100", "gauge 9100/32768"]
+    );
+}

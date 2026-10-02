@@ -862,6 +862,15 @@ async fn run_one_shot_to(
                 pending.clear();
                 incomplete = Some(ending.notice());
             }
+            // The server cut the conversation silently: the answer may lack
+            // part of it, so the shared notice goes to `err`, never stdout.
+            Some(agent::AgentEvent::PromptCut { expected, reported }) => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    agent::present::notice(&agent::present::prompt_cut(expected, reported))
+                );
+            }
             Some(agent::AgentEvent::ToolStart { .. }) => {
                 wrote_text |= print_segment(out, &mut pending);
             }
@@ -1438,6 +1447,47 @@ mod cli_tests {
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 
+    /// A silent cut is the shared notice on stderr; stdout keeps only the
+    /// answer.
+    #[tokio::test]
+    async fn one_shot_names_a_silent_cut_on_stderr() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::PromptCut {
+                expected: 9_100,
+                reported: 4_000,
+            },
+            AgentEvent::TextDelta {
+                data: "answer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a cut is a notice, not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "→ The server read 4k of 9.1k tokens and dropped the rest; old tool output was shed to fit\n"
+        );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+    }
+
     /// One-shot shows no steps (§9.6 is the TUI's and the editor's): a tool
     /// call's raw id reaches neither stdout, which a script takes as the
     /// answer, nor stderr; the steps' words stay off both too.
@@ -1534,6 +1584,10 @@ mod cli_tests {
                 before: 4,
                 after: 2,
             },
+            AgentEvent::PromptCut {
+                expected: 9,
+                reported: 4,
+            },
             AgentEvent::ContextUsage {
                 used_tokens: 1,
                 window_tokens: 2,
@@ -1590,6 +1644,7 @@ mod cli_tests {
                 AgentEvent::TurnIdle => "TurnIdle",
                 AgentEvent::Error { .. } => "Error",
                 AgentEvent::Compacted { .. } => "Compacted",
+                AgentEvent::PromptCut { .. } => "PromptCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
@@ -1600,7 +1655,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 17, "one of each variant");
+        assert_eq!(names.len(), 18, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

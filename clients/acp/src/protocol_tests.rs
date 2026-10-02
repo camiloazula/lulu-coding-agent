@@ -106,6 +106,7 @@ fn scripted_steps() -> [(&'static str, serde_json::Value, serde_json::Value); 3]
 /// A prompt the scripted agent answers, then compacts the history, inside
 /// the turn, as the real agent's auto-compaction does.
 const COMPACTING_PROMPT: &str = "answer, then compact";
+const CUT_PROMPT: &str = "the server cuts the prompt";
 
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
@@ -276,6 +277,7 @@ fn scripted_agent(
                     let steps = text == STEPS_PROMPT;
                     let dies = text == DYING_PROMPT;
                     let compacts = text == COMPACTING_PROMPT;
+                    let cut = text == CUT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -294,6 +296,28 @@ fn scripted_agent(
                     }
                     if dies {
                         return;
+                    }
+                    if cut {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "Reading.".to_string(),
+                            },
+                            AgentEvent::PromptCut {
+                                expected: 9_100,
+                                reported: 4_000,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Answered.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if compacts {
                         for event in [
@@ -2280,5 +2304,33 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
         ["✗ The server ran out of memory\n\
           Model does not fit under the dynamic memory ceiling.\n\
           /retry try again · /compact shrink the conversation · /model cap the context window"]
+    );
+}
+
+/// A silent cut mid-turn reaches the editor as the TUI's notice (§9.9),
+/// after the text held back so far and before the rest of the answer.
+#[tokio::test]
+async fn a_silent_cut_reaches_the_editor_as_its_notice() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(CUT_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "Reading.",
+            "→ The server read 4k of 9.1k tokens and dropped the rest; old tool output was shed to fit",
+            "Answered."
+        ]
     );
 }

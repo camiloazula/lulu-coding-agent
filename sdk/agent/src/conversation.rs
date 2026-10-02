@@ -508,7 +508,16 @@ impl AgentBundle {
 
     async fn breakdown_for(&self, session_id: &str, history: &[Message]) -> ContextBreakdown {
         let (messages, tools) = self.preview_next_request(session_id, history).await;
-        build_breakdown_from_request(&messages, &tools, self.context_window())
+        let breakdown = build_breakdown_from_request(&messages, &tools, self.context_window());
+        // No session (the startup gauge asks for `""`): nothing has been
+        // reported yet, and `session_context("")` would keep a state forever.
+        if session_id.is_empty() {
+            return breakdown;
+        }
+        let count = capabilities_core::budget::RequestCount::for_session(
+            &self.session_context(session_id).session_state,
+        );
+        breakdown.counted(&count, self.runner.model().name())
     }
 
     /// Dry-run the agent's own request assembly

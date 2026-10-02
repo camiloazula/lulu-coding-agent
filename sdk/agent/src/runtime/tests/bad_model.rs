@@ -6,6 +6,8 @@
 //! returns.
 
 use super::*;
+use std::fmt::Write as _;
+
 use capability_io::LocalIo;
 use capability_permission::{Mode, PermissionCapability};
 use model::ToolChoice;
@@ -854,4 +856,181 @@ async fn a_server_out_of_memory_is_neither_shed_nor_sent_again() {
         .expect("an overflow sheds and recovers");
     assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
     assert_eq!(requests.lock().unwrap().len(), 3, "shed, then sent again");
+}
+
+/// Four 2 KB notes to read, one per call, then an answer.
+fn four_reads() -> (Vec<(String, String)>, Vec<Vec<StreamEvent>>) {
+    let files: Vec<(String, String)> = (1..=4)
+        .map(|n| {
+            let mut body = String::new();
+            for line in 0..64 {
+                let _ = writeln!(body, "note {n} line {line:02}: {}", "x".repeat(16));
+            }
+            (format!("note{n}.md"), body)
+        })
+        .collect();
+    let mut turns: Vec<Vec<StreamEvent>> = files
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| call_turn(&format!("r{i}"), "read", &read_args(name)))
+        .collect();
+    turns.push(text_turn("Read them all."));
+    (files, turns)
+}
+
+fn workspace_of(files: &[(String, String)]) -> (tempfile::TempDir, CapabilityContext) {
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, body)| (name.as_str(), body.as_str()))
+        .collect();
+    workspace(&refs)
+}
+
+/// The estimate of each request a scripted model received.
+fn estimates(requests: &Arc<Mutex<Vec<CompletionRequest>>>) -> Vec<usize> {
+    requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|sent| request::post_hook_request_tokens(&sent.messages, &sent.tools))
+        .collect()
+}
+
+fn stubbed(request: &CompletionRequest) -> bool {
+    request
+        .messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .any(|part| {
+            matches!(part, Part::ToolResult { content, .. }
+                if content.starts_with("[earlier tool output elided"))
+        })
+}
+
+/// After one response reports its size, the next request counts as the
+/// reported size plus its growth, scaled the same way: the server's tokens,
+/// not the estimate's.
+#[tokio::test]
+async fn a_reported_size_counts_the_next_request() {
+    let (files, turns) = four_reads();
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns).reporting(&[(0, 2.0)]);
+    let requests = model.requests.clone();
+    let (events_tx, mut events_rx) = mpsc::channel(256);
+    runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+
+    let estimates = estimates(&requests);
+    let mut counted = Vec::new();
+    while let Ok(event) = events_rx.try_recv() {
+        if let RunEvent::RequestCounted { tokens, .. } = event {
+            counted.push(tokens);
+        }
+    }
+    assert_eq!(counted.len(), estimates.len(), "one count per response");
+    let reported = (estimates[0] as f64 * 2.0).ceil() as usize;
+    assert_eq!(counted[0], reported, "the first is what the server said");
+    let ratio = reported as f64 / estimates[0] as f64;
+    let expected = (estimates[1] as f64 * ratio).ceil() as usize;
+    assert_eq!(
+        counted[1], expected,
+        "the second: reported + growth, scaled"
+    );
+    let growth = (estimates[1] - estimates[0]) as f64 * ratio;
+    assert!(
+        (counted[1] as f64 - (reported as f64 + growth)).abs() <= 1.0,
+        "{counted:?} {estimates:?}"
+    );
+}
+
+/// The budget acts on the counted size: a server whose tokens run larger than
+/// the estimate gets its oldest tool output shed where the bare estimate
+/// would have sent everything.
+#[tokio::test]
+async fn the_shed_fires_on_the_counted_size_not_the_estimate() {
+    let (files, turns) = four_reads();
+
+    // Measure the requests once, with room to spare.
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns.clone()).with_context_window(1_000_000);
+    let requests = model.requests.clone();
+    runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], None)
+        .await
+        .expect("the run ends");
+    let measured = estimates(&requests);
+    let (fourth, fifth) = (measured[3], measured[4]);
+
+    // A window whose post-request soft limit sits between the fourth and the
+    // fifth request once counted, and above the fifth by the estimate.
+    let middle = (fourth + fifth) as f64 / 2.0;
+    let factor = 1.2 * fifth as f64 / middle;
+    let soft = (factor * middle).ceil() as usize;
+    let mut window = soft;
+    while capabilities_core::budget::BudgetLadder::new(window).soft_input < soft {
+        window += 1 + soft / 100;
+    }
+    let all_calls: Vec<(u32, f64)> = (0..5).map(|call| (call, factor)).collect();
+
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns.clone())
+        .with_context_window(window)
+        .reporting(&all_calls);
+    let counted = model.requests.clone();
+    runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], None)
+        .await
+        .expect("the run ends");
+    let counted = counted.lock().unwrap().clone();
+    assert!(!stubbed(&counted[3]), "the fourth fits once counted");
+    assert!(
+        stubbed(&counted[4]),
+        "the fifth is over once counted: window {window}, factor {factor:.2}, {measured:?}"
+    );
+
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns).with_context_window(window);
+    let bare = model.requests.clone();
+    runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], None)
+        .await
+        .expect("the run ends");
+    assert!(
+        !stubbed(&bare.lock().unwrap()[4]),
+        "by the estimate alone the fifth fits"
+    );
+    // The window did not change what was sent (no tool output spilled at
+    // the smaller window), so the measurement holds for it.
+    assert_eq!(estimates(&bare), measured);
+}
+
+/// A server that reads far less than was sent cut the conversation: the run
+/// names it once and sheds every stale tool result, so the next request is
+/// one the server will read whole.
+#[tokio::test]
+async fn a_silent_cut_is_named_once_and_old_tool_output_shed() {
+    let (files, turns) = four_reads();
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns).reporting(&[(0, 1.0), (1, 0.3), (2, 0.3)]);
+    let requests = model.requests.clone();
+    let (events_tx, mut events_rx) = mpsc::channel(256);
+    runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+
+    let mut cuts = Vec::new();
+    while let Ok(event) = events_rx.try_recv() {
+        if let RunEvent::PromptCut { expected, reported } = event {
+            cuts.push((expected, reported));
+        }
+    }
+    assert_eq!(cuts.len(), 1, "named once: {cuts:?}");
+    let (expected, reported) = cuts[0];
+    assert!(reported < expected, "{cuts:?}");
+    let requests = requests.lock().unwrap();
+    assert!(!stubbed(&requests[1]), "before the cut nothing is shed");
+    assert!(stubbed(&requests[2]), "after it the old tool output is");
 }

@@ -84,6 +84,10 @@ struct ScriptedModel {
     /// The calls (0-based) that fail at once with the error the paired
     /// function builds (`ModelError` is not `Clone`).
     erroring_calls: Vec<(u32, fn() -> model::ModelError)>,
+    /// The calls (0-based) whose `Done` reports a prompt size: the paired
+    /// factor times lulu's own estimate of the request, as a server whose
+    /// tokens run larger (or smaller) than the estimate would.
+    reporting_calls: Vec<(u32, f64)>,
     /// The calls (0-based) whose stream never yields: the run waits until
     /// it is cancelled.
     hanging_calls: Vec<u32>,
@@ -99,6 +103,7 @@ impl ScriptedModel {
             truncated_calls: Vec::new(),
             failing_calls: Vec::new(),
             erroring_calls: Vec::new(),
+            reporting_calls: Vec::new(),
             hanging_calls: Vec::new(),
         }
     }
@@ -124,6 +129,13 @@ impl ScriptedModel {
     /// Fail call `call` (0-based) with the error `error` builds.
     fn erroring(mut self, call: u32, error: fn() -> model::ModelError) -> Self {
         self.erroring_calls.push((call, error));
+        self
+    }
+
+    /// Report a prompt size on each `(call, factor)`: `factor` times the
+    /// estimate of the request that call received.
+    fn reporting(mut self, calls: &[(u32, f64)]) -> Self {
+        self.reporting_calls = calls.to_vec();
         self
     }
 
@@ -155,6 +167,14 @@ impl Model for ScriptedModel {
     }
     fn stream(&self, req: CompletionRequest) -> model::BoxStream {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let reported =
+            self.reporting_calls
+                .iter()
+                .find(|(at, _)| *at == call)
+                .map(|(_, factor)| {
+                    let estimate = request::post_hook_request_tokens(&req.messages, &req.tools);
+                    (estimate as f64 * factor).ceil() as u32
+                });
         #[allow(
             clippy::expect_used,
             reason = "test-only mock; lock can't be poisoned here"
@@ -195,6 +215,13 @@ impl Model for ScriptedModel {
         let mut events: Vec<Result<StreamEvent, model::ModelError>> = frames
             .into_iter()
             .filter(|frame| !(truncated && matches!(frame, StreamEvent::Done { .. })))
+            .map(|frame| match (frame, reported) {
+                (StreamEvent::Done { mut usage, stop }, Some(input)) => {
+                    usage.input_tokens = input;
+                    StreamEvent::Done { usage, stop }
+                }
+                (frame, _) => frame,
+            })
             .map(Ok)
             .collect();
         if truncated {

@@ -339,6 +339,19 @@ impl AcpState {
                     )
                     .await?;
                 }
+                // A silent cut, mid-turn: the TUI's notice (§9.9), after the
+                // text held back so far.
+                AgentEvent::PromptCut { expected, reported } => {
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    let notice = present::notice(&present::prompt_cut(expected, reported));
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentMessageChunk(text_chunk(notice)),
+                        &mut rx,
+                    )
+                    .await?;
+                }
                 AgentEvent::TurnIdle => {
                     if !output_done {
                         tracing::warn!("agent reported TurnIdle before Done");
@@ -759,6 +772,8 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::ToolEnd { .. }
         // A compaction inside the turn is relayed as its notice.
         | AgentEvent::Compacted { .. }
+        // So is a silent cut.
+        | AgentEvent::PromptCut { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }
         | AgentEvent::TurnIdle

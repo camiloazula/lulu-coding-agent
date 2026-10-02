@@ -20,6 +20,9 @@
 
 use model::{estimate, Message, Model, Part};
 
+mod request_count;
+pub use request_count::{Observed, RequestCount};
+
 /// Post-hook request soft limit. Request-working-copy shedding starts here so
 /// capability-injected context leaves room for the model's reply.
 const POST_HOOK_SOFT_INPUT_FRACTION: f64 = 0.70;
@@ -150,7 +153,7 @@ impl BudgetLadder {
     }
 
     /// Bytes of project guide injected per request: `GUIDE_FRACTION` of the
-    /// window at the estimator's char/token ratio, never below
+    /// window at the measured prose rate (guides are prose), never below
     /// `GUIDE_FLOOR_BYTES`. An unknown window (`0`) gets
     /// `GUIDE_UNKNOWN_BYTES`. The cap covers the guide text, truncation marker
     /// included; the few lines of framing around each guide are outside it.
@@ -158,8 +161,8 @@ impl BudgetLadder {
         if !self.is_bounded() {
             return GUIDE_UNKNOWN_BYTES;
         }
-        let scaled = (self.window.saturating_mul(estimate::CHARS_PER_TOKEN) as f64 * GUIDE_FRACTION)
-            as usize;
+        let scaled = (self.window.saturating_mul(estimate::PROSE_BYTES_PER_TOKEN) as f64
+            * GUIDE_FRACTION) as usize;
         scaled.max(GUIDE_FLOOR_BYTES)
     }
 }

@@ -95,7 +95,7 @@ pub const TAIL_CHARS: usize = OFFLOAD_THRESHOLD / 4;
 /// The offload threshold scaled to a model's context window: a single tool
 /// result shouldn't be allowed to occupy more than ~1/8 of the window, but is
 /// never larger than [`OFFLOAD_THRESHOLD`] (the big-window cap) nor smaller
-/// than `MIN_OFFLOAD_THRESHOLD` (1000 chars). So a 4k-token local model offloads far
+/// than `MIN_OFFLOAD_THRESHOLD` (1000 bytes). So a 4k-token local model offloads far
 /// sooner than a 200k cloud model, keeping a small window from being swamped by
 /// one large result. An unknown window (`0`) uses the normal fixed cap: unknown
 /// must not be treated as a near-zero window and aggressively offload output.
@@ -104,7 +104,7 @@ pub fn offload_budget(context_window_tokens: usize) -> usize {
     if context_window_tokens == 0 {
         return OFFLOAD_THRESHOLD;
     }
-    let eighth = context_window_tokens.saturating_mul(model::estimate::CHARS_PER_TOKEN) / 8;
+    let eighth = context_window_tokens.saturating_mul(model::estimate::BYTES_PER_TOKEN) / 8;
     eighth.clamp(MIN_OFFLOAD_THRESHOLD, OFFLOAD_THRESHOLD)
 }
 

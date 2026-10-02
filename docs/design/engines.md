@@ -205,7 +205,16 @@ llama.cpp unlimited, vLLM/SGLang/TGI the rest of the window, Ollama 10 ×
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported
-`usage.input_tokens` plus an estimate of what was appended since. Near a
+`usage.input_tokens` plus an estimate of what was appended since. As built
+(`capabilities_core::budget::RequestCount`), that is one ratio per model,
+reported ÷ estimated, kept in the session's state and applied to every
+estimate: to the request just sent it gives back the reported size, to a
+grown one the reported size plus its growth, scaled. Only a plausible report
+is learned from (see "Silent truncation"); one far above the estimate is
+clamped at four times.
+The run sizes every budget check with it, and the conversation layer
+corrects the between-turns breakdown the same way, so the gauge, `/context`
+and the compaction trigger read the same tokens. Near a
 threshold the run asks for an exact count, and only an adapter answers: oMLX,
 llama.cpp, vLLM, SGLang and Anthropic, through the whole-request endpoints in
 the table. The generic adapter counts nothing, so the endpoints TGI,
@@ -226,9 +235,21 @@ generic engines too:
   the cut;
 - **a cut check**: a reported `usage.prompt_tokens` well below lulu's own
   count of the request it just sent means the engine dropped part of the
-  conversation. The run says so (a notice, then compaction) instead of
-  letting the model answer without its system prompt (PR 3, which already
-  compares the two numbers).
+  conversation. The sign, with or without history: a report under half of
+  what was sent (the estimate overcounts by at most ~1.7x, so no honest
+  tokenizer runs that low). The run names it once (`PromptCut`, a notice in every frontend, on stderr
+  in one-shot) and sheds every stale tool result in the turn, so the next
+  request is one the server reads whole. A cut teaches the ratio nothing, so
+  the budget never shrinks to hide one.
+- **its limit**: shedding reaches only the turn's own tool output. A cut
+  inside the carried history repeats every response until the engine's
+  window is known (its adapter, PR 7 and PR 8) and compaction can act on it.
+  And an engine that cuts at a fixed size while the request grows a little
+  each step reports a slowly falling ratio, learned until it crosses the
+  floor: the budget runs at no less than half strength until the cut is
+  named. Judging each step's growth was tried and named an honest oMLX
+  server a cut in dogfood: a chat template that drops earlier reasoning makes
+  a request grow in the estimate far more than in the server's count.
 
 ## Measurements
 
@@ -263,12 +284,15 @@ and 8.0 on Ornith (one message against five, single-letter content).
 Tool schemas were not measured on their own; they are JSON, which the
 `cargo metadata` sample stands in for (3.5–3.8).
 
-`model::estimate` divides **bytes** (`str::len`) by 4 and charges 4 tokens a
-message. That **underestimates** the tool output that fills a long turn
-(search results and JSON run 3.1–3.8 bytes a token) and the framing. PR 3
-sets the estimate from these numbers: 3 bytes a token (below the lowest
+`model::estimate` used to divide **bytes** (`str::len`) by 4 and charge 4
+tokens a message, which **underestimated** the tool output that fills a long
+turn (search results and JSON run 3.1–3.8 bytes a token) and the framing.
+Since PR 3 it uses 3 bytes a token (`BYTES_PER_TOKEN`, below the lowest
 measured, 3.10) and 8 tokens a message (the highest measured), so a request
-with no reported base overestimates.
+with no reported base overestimates. A token share turned into a byte budget
+for an injected guide, which is prose, uses the prose rate
+(`PROSE_BYTES_PER_TOKEN`, 4).
+
 
 ## Fixtures
 
@@ -293,5 +317,10 @@ folder.
 ## Open for the live check
 
 Each engine file ends with the questions its docs and source could not
-settle. They are the checklist for the live checks in `ROADMAP.md`; an
+settle. One question applies to every engine: whether its reported prompt
+count includes a cached prefix. The cut rules (`RequestCount`, "Silent
+truncation") assume it does; an engine that reports only the tokens it
+evaluated would have every cached turn named a cut. Anthropic adds cache
+tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt;
+the rest are to confirm. They are the checklist for the live checks in `ROADMAP.md`; an
 engine is done when its list is empty and its fixtures are `live`.

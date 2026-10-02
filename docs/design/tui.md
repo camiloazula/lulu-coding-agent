@@ -302,7 +302,10 @@ word, both in the mode's own token: `● default` in `mode_default`, `◆ auto`
 in `mode_auto`, `▲ bypass` in `mode_bypass`; every width tier keeps them,
 and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
 Mode row shows the mode the same way. The meter and its figure
-turn `warn` at `BudgetLadder`'s proactive threshold (80%). An armed
+turn `warn` at `BudgetLadder`'s proactive threshold (80%). The meter follows the
+turn: it moves after every model response, to the request that response
+answered as the server counted it (`docs/design/engines.md`, "Counting"),
+and between turns to the next request, corrected the same way. An armed
 `ctrl+c` borrows the left half.
 
 ### 9.4 Your message
@@ -386,7 +389,9 @@ row.
 
 `→ ` and one line in muted: `→ Permission mode is bypass for this session`,
 `→ Compacted 42 messages → 6`, `→ Saved as default: effort high for
-openai`. Errors from a command take the problem shape without keys.
+openai`. A server that read far less of a request than was sent
+(`PromptCut`, `present::prompt_cut`): `→ The server read 4k of 9.1k tokens
+and dropped the rest; old tool output was shed to fit`. Errors from a command take the problem shape without keys.
 
 ### 9.10 Problem states
 

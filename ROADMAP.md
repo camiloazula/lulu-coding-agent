@@ -269,7 +269,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 2. Know the engines
 
-- [ ] **PR 2. The engines, researched from their specs.** (M)
+- [x] **PR 2. The engines, researched from their specs.** (M)
   `docs(design)`
   - `docs/design/engines.md`, one section per engine in the three tiers
     of the decisions table. Add any engine of comparable use the research
@@ -304,6 +304,16 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   dropped; every claim cites a doc URL or a source path at a version;
   every Tier 1 and Tier 2 engine has fixtures; every section has its open
   questions listed (or "none").
+  *As built* (#134): `engines.md` holds the summary, the design and one
+  row per engine; each engine's research is its own file under
+  `docs/design/engines/` (about 2,000 lines in all). 15 engines plus five
+  "others"; 130 fixtures, checked by `engine_fixtures.rs`. Tier 3 as decided
+  there: OpenRouter and LiteLLM get adapters; TGI (archived), KoboldCpp,
+  LocalAI and Jan are detected and generic, covered by two generic fixes
+  (discovery prefers an entry with a window; the window is learned from an
+  overflow error). New `LimitSource::Advertised` for a gateway's numbers.
+  Silent truncation is handled in the run, not in adapters. Measured: 3.1–5.1
+  bytes a token, ~8 tokens a message.
 
 ### Phase 3. Counting
 

@@ -118,7 +118,9 @@ fn completion(request: &Value, command: &str) -> (&'static str, String) {
         });
         (json!({"tool_calls": [call]}), "tool_calls")
     };
-    let usage = json!({"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15});
+    // No prompt count: a fake server has no tokenizer, and a made-up size far
+    // below what was sent reads as a silent cut (`RequestCount`).
+    let usage = json!({"prompt_tokens": 0, "completion_tokens": 5, "total_tokens": 5});
     if request["stream"] == true {
         let chunk = |delta: Value, finish: Value| {
             json!({
