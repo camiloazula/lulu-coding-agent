@@ -126,12 +126,21 @@ pub(crate) enum TurnBlock {
     Error { text: String },
 }
 
-/// Where a failed turn failed: the run (worth running again) or the session
-/// layer around it (it would fail the same way).
+/// Where a failed turn failed: the run or its server running out of memory
+/// (both worth running again), or the session layer around it (it would fail
+/// the same way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     Run,
+    OutOfMemory,
     Session,
+}
+
+impl Failure {
+    /// Whether running the question again could go differently.
+    pub(crate) const fn worth_retrying(self) -> bool {
+        matches!(self, Self::Run | Self::OutOfMemory)
+    }
 }
 
 impl TurnBlock {

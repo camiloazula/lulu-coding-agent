@@ -905,11 +905,9 @@ async fn run_one_shot_to(
                 if wrote_text && !output_done {
                     let _ = writeln!(out);
                 }
-                let problem = if source == agent::AgentErrorSource::Agent {
-                    Problem::NotRun
-                } else {
-                    Problem::Failed
-                };
+                // One-shot has no user to cancel, so a cancel reads as a
+                // failed run, as it always has.
+                let problem = Problem::of_error(source).unwrap_or(Problem::Failed);
                 break Err(anyhow!("{}: {message}", problem.title()));
             }
             None => {
@@ -1254,6 +1252,24 @@ mod cli_tests {
         assert!(error
             .to_string()
             .starts_with(&format!("{}: ", Problem::NotRun.title())));
+
+        // A server out of memory is `The server ran out of memory`, then the
+        // server's words.
+        let (event_tx, mut event_rx) = mpsc::channel(4);
+        event_tx
+            .send(AgentEvent::Error {
+                message: "Model does not fit under the dynamic memory ceiling".to_string(),
+                source: AgentErrorSource::OutOfMemory,
+            })
+            .await
+            .unwrap();
+        let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
+            .await
+            .expect_err("a server out of memory must make one-shot fail");
+        assert_eq!(
+            error.to_string(),
+            "The server ran out of memory: Model does not fit under the dynamic memory ceiling"
+        );
     }
 
     /// One-shot has nobody to ask: it denies every approval, even one that

@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use agent::capabilities_core::SessionRule;
 use agent::model::{Message, Part, Role};
+use agent::AgentErrorSource;
 use agent_client_protocol::schema::v1::{
     EmbeddedResource, EmbeddedResourceResource, InitializeRequest, ListSessionsRequest,
     LoadSessionRequest, NewSessionRequest, PromptRequest, RequestPermissionOutcome,
@@ -67,6 +68,7 @@ struct Seen {
 
 /// A prompt the scripted agent answers with some text and then a run error.
 const FAILING_PROMPT: &str = "fail the run";
+const OUT_OF_MEMORY_PROMPT: &str = "run out of memory";
 
 /// A prompt the scripted agent answers with three settled steps (a read, an
 /// edit and a failing run, no approval asked) and a sentence.
@@ -270,6 +272,7 @@ fn scripted_agent(
                     session_id, text, ..
                 } => {
                     let fail = text == FAILING_PROMPT;
+                    let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
                     let steps = text == STEPS_PROMPT;
                     let dies = text == DYING_PROMPT;
                     let compacts = text == COMPACTING_PROMPT;
@@ -338,6 +341,17 @@ fn scripted_agent(
                             .send(AgentEvent::Done {
                                 input_tokens: 1,
                                 output_tokens: 1,
+                            })
+                            .await;
+                        let _ = event_tx.send(AgentEvent::TurnIdle).await;
+                        continue;
+                    }
+                    if out_of_memory {
+                        let _ = event_tx
+                            .send(AgentEvent::Error {
+                                source: AgentErrorSource::OutOfMemory,
+                                message: "Model does not fit under the dynamic memory ceiling"
+                                    .to_string(),
                             })
                             .await;
                         let _ = event_tx.send(AgentEvent::TurnIdle).await;
@@ -2228,4 +2242,43 @@ async fn an_aside_never_reaches_the_sessions_agent() {
     assert!(seen.chats.is_empty(), "{:?}", seen.chats);
     assert!(seen.slashes.is_empty(), "{:?}", seen.slashes);
     assert!(seen.retries.is_empty(), "{:?}", seen.retries);
+}
+
+/// A server out of memory reaches the editor as the TUI's problem block
+/// (§9.10): its own title, the server's words, and the way forward.
+#[tokio::test]
+async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    OUT_OF_MEMORY_PROMPT.to_string(),
+                ))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    let messages: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|u| match u {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        messages,
+        ["✗ The server ran out of memory\n\
+          Model does not fit under the dynamic memory ceiling.\n\
+          /retry try again · /compact shrink the conversation · /model cap the context window"]
+    );
 }

@@ -51,16 +51,18 @@ pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Li
     )
 }
 
-/// `✗ The turn failed` (err, bold), the error as its cause, and the keys:
-/// `enter try again` (runs the question again; a failed run only, as the
-/// input's `redo`) and `/model`.
+/// `✗ The turn failed` (or `✗ The server ran out of memory`; err, bold), the
+/// error as its cause, and the keys: `enter try again` (runs the question
+/// again; a failed run only, as the input's `redo`), then the problem's
+/// commands.
 pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Vec<Line<'static>> {
     let shape = match failure {
         Failure::Run => Problem::Failed,
+        Failure::OutOfMemory => Problem::OutOfMemory,
         Failure::Session => Problem::NotRun,
     };
     let keys = Keys {
-        redo: (failure == Failure::Run).then_some(Redo::TryAgain),
+        redo: failure.worth_retrying().then_some(Redo::TryAgain),
         commands: shape.hints(),
     };
     problem(

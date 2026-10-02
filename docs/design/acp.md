@@ -103,6 +103,7 @@ reads `/retry try again`.
 |---|---|
 | Incomplete turn | The narration as a thought, then `▲ Stopped before finishing`, the cause, `send a message to resume · /retry start over · /model try another model` (a second stall: `▲ Stopped again before finishing`, no resume); `StopReason::MaxTokens` for a reply cut off at the length limit, else `EndTurn` |
 | Error | `✗ The turn failed` (`✗ Lulu could not run the turn` from the session layer), the error, `/retry try again · /model change provider` (the session layer's: `/model change provider` alone); `StopReason::EndTurn` |
+| Server out of memory | `✗ The server ran out of memory`, the server's own words, `/retry try again · /compact shrink the conversation · /model cap the context window`; `StopReason::EndTurn` |
 | Stopped by you | No text; `StopReason::Cancelled` |
 | Draft rejected | See §9.8 |
 | Agent stopped | `✗ The agent stopped unexpectedly`, then ACP's own cause, `Restart the agent from your editor.` (the editor starts the agent), and no commands; `StopReason::EndTurn`. The same for a prompt or an agent command sent once it is gone |

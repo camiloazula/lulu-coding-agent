@@ -22,29 +22,45 @@ pub(crate) fn classify_http_error(status: u16, headers: &HeaderMap, body: &str) 
             retry_after_secs: retry_after_secs(headers),
         };
     }
+    // Before overflow: a memory rejection often *advises* reducing the
+    // context, which is not a statement that the context overflowed.
+    if is_out_of_memory(status, body) {
+        return ModelError::ServerOutOfMemory {
+            status,
+            message: server_message(body),
+        };
+    }
     if is_context_overflow(body) {
         return ModelError::ContextOverflow;
     }
     if is_auth_error(status, body) {
         return ModelError::Auth {
             status,
-            body: body.to_string(),
+            body: server_message(body),
         };
     }
     if is_invalid_request(status, body) {
         return ModelError::InvalidRequest {
             status,
-            body: body.to_string(),
+            body: server_message(body),
         };
     }
+    // Every cause a frontend shows is the server's own words, trimmed: an
+    // error object's message, not its JSON, and never a whole HTML page.
     ModelError::Http {
         status,
-        body: body.to_string(),
+        body: server_message(body),
     }
 }
 
 pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
     let raw = value.to_string();
+    if is_out_of_memory(0, &raw) {
+        return ModelError::ServerOutOfMemory {
+            status: 0,
+            message: server_message(&raw),
+        };
+    }
     if is_context_overflow(&raw) {
         return ModelError::ContextOverflow;
     }
@@ -55,34 +71,116 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
     )
 }
 
+/// A JSON body is judged field by field (its code, its type, each message), so
+/// words from different fields never add up to an overflow: oMLX's memory
+/// guard has `exceed` in its code and `context length` in its advice. Only a
+/// body that is not JSON is read whole.
 pub(crate) fn is_context_overflow(body: &str) -> bool {
-    if let Ok(value) = serde_json::from_str::<Value>(body) {
-        let error = value.get("error").unwrap_or(&value);
-        let code = error.get("code").and_then(Value::as_str).unwrap_or("");
-        if code == "context_length_exceeded" || code == "string_above_max_length" {
-            return true;
-        }
-        let message = error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_lowercase();
-        if message_is_overflow(&message) {
+    let Ok(value) = serde_json::from_str::<Value>(body) else {
+        return message_is_overflow(&body.to_lowercase());
+    };
+    let error = value.get("error").unwrap_or(&value);
+    let code = error.get("code").and_then(Value::as_str).unwrap_or("");
+    if code == "context_length_exceeded" || code == "string_above_max_length" {
+        return true;
+    }
+    // llama.cpp names the overflow in its type: `exceed_context_size_error`.
+    let kind = error.get("type").and_then(Value::as_str).unwrap_or("");
+    let fields = [
+        Some(kind),
+        error.get("message").and_then(Value::as_str),
+        value.get("message").and_then(Value::as_str),
+        value.get("detail").and_then(Value::as_str),
+        // A bare string error (LM Studio, TGI).
+        value.get("error").and_then(Value::as_str),
+    ];
+    for field in fields.into_iter().flatten() {
+        if message_is_overflow(&field.to_lowercase()) {
             return true;
         }
     }
-    message_is_overflow(&body.to_lowercase())
+    false
 }
 
+/// An overflow is a statement that the request is over a limit. Naming the
+/// context alone is not one: oMLX's memory guard ends "…or reduce context
+/// length", which is advice, and once read as an overflow it hid the real
+/// problem behind "context overflow".
 fn message_is_overflow(message: &str) -> bool {
-    message.contains("context_length_exceeded")
-        || message.contains("context length")
-        || message.contains("maximum context")
-        || message.contains("context window")
-        || message.contains("prompt is too long")
-        || message.contains("too many tokens")
-        || message.contains("maximum number of tokens")
-        || message.contains("exceeds the maximum")
+    const STATEMENTS: [&str; 11] = [
+        // vLLM's prompt-only check, TGI's input validation.
+        "maximum model length",
+        "`max_new_tokens` must be <=",
+        "context_length_exceeded",
+        "exceed_context_size",
+        "maximum context",
+        "prompt is too long",
+        "prompt too long",
+        "too many tokens",
+        "maximum number of tokens",
+        "exceeds the maximum",
+        "exceeds the available context",
+    ];
+    const LIMITS: [&str; 3] = ["context length", "context window", "context size"];
+    // `overflow`: LM Studio's "…when context the overflows. However, the model
+    // is loaded with context length of only N tokens".
+    const EXCESS: [&str; 6] = [
+        "exceed",
+        "greater than",
+        "longer than",
+        "too long",
+        "too large",
+        "overflow",
+    ];
+    STATEMENTS.iter().any(|phrase| message.contains(phrase))
+        || (LIMITS.iter().any(|limit| message.contains(limit))
+            && EXCESS.iter().any(|excess| message.contains(excess)))
+}
+
+/// The server had no memory or capacity for the request: HTTP 507
+/// (Insufficient Storage, oMLX's "model does not fit"), or a body saying so
+/// (oMLX's prefill memory guard answers 400). `status` is `0` for an error
+/// that arrived inside a stream.
+pub(crate) fn is_out_of_memory(status: u16, body: &str) -> bool {
+    const PHRASES: [&str; 5] = [
+        "out of memory",
+        "memory guard",
+        "insufficient memory",
+        "not enough memory",
+        "does not fit under",
+    ];
+    if status == 507 {
+        return true;
+    }
+    let haystack = body.to_lowercase();
+    PHRASES.iter().any(|phrase| haystack.contains(phrase))
+}
+
+/// The longest server message a problem carries: enough for any engine's
+/// advice, short enough that a pasted HTML error page cannot flood the turn.
+const MAX_SERVER_MESSAGE_CHARS: usize = 600;
+
+/// The server's own words from an error body: `error.message`, a bare
+/// `message`, `FastAPI`'s `detail`, else the body itself, trimmed.
+fn server_message(body: &str) -> String {
+    let from_json = serde_json::from_str::<Value>(body).ok().and_then(|value| {
+        let error = value.get("error").unwrap_or(&value);
+        [
+            error.get("message"),
+            value.get("message"),
+            value.get("detail"),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(Value::as_str)
+        .map(str::to_string)
+    });
+    let message = from_json.unwrap_or_else(|| body.to_string());
+    let message = message.trim();
+    match message.char_indices().nth(MAX_SERVER_MESSAGE_CHARS) {
+        Some((end, _)) => format!("{}…", &message[..end]),
+        None => message.to_string(),
+    }
 }
 
 pub(crate) fn is_transient_overload(body: &str) -> bool {

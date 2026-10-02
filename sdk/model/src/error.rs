@@ -12,6 +12,9 @@ pub enum StreamErrorKind {
 
 #[derive(Debug, Error)]
 pub enum ModelError {
+    /// `body` on `Http`, `Auth` and `InvalidRequest` is the server's own
+    /// words, trimmed: its error object's message when it sent one, else the
+    /// body itself.
     #[error("HTTP {status}: {body}")]
     Http { status: u16, body: String },
     #[error("auth error HTTP {status}: {body}")]
@@ -26,6 +29,12 @@ pub enum ModelError {
     },
     #[error("context overflow")]
     ContextOverflow,
+    /// The server had no memory (or capacity) for the request: a local
+    /// engine's prefill memory guard, an HTTP 507. Not an overflow — the
+    /// window has room, the machine does not — so it is neither shed nor
+    /// retried. `message` is the server's own words.
+    #[error("the server ran out of memory: {message}")]
+    ServerOutOfMemory { status: u16, message: String },
     /// HTTP 429 (or a provider's explicit rate-limit signal). Carries the
     /// server-advertised back-off when present (parsed from `Retry-After`)
     /// so callers can wait the right amount before retrying.

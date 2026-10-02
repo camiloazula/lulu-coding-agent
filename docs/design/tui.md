@@ -396,6 +396,7 @@ Each a block of its own (`turn/render/problem.rs`):
 |---|---|
 | Incomplete turn | `▲ Stopped before finishing` (warn, bold) · cause · `enter resume · /retry start over · /model try another model` (a second stall: `Stopped again…`, no `enter resume`) |
 | Error | `✗ The turn failed` (err, bold; `Lulu could not run the turn` from the session layer) · cause · `enter try again · /model change provider` |
+| Server out of memory | `✗ The server ran out of memory` (err, bold) · the server's own words · `enter try again · /compact shrink the conversation · /model cap the context window`. A memory or capacity rejection (oMLX's prefill guard, an HTTP 507) is never read as a context overflow, never shed and resent |
 | Stopped by you | `⊘ Stopped by you after 12s` (hint) |
 | Draft rejected | `↻ Draft rejected by grounding: <reason>  ▸` (hint), beside the step before it |
 | Agent stopped | `✗ The agent stopped unexpectedly` (err, bold) · cause · `/exit` |

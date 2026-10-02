@@ -301,6 +301,8 @@ pub enum Problem {
     Incomplete { again: bool },
     /// The run failed.
     Failed,
+    /// The model's server ran out of memory for the request.
+    OutOfMemory,
     /// The session layer could not run the turn.
     NotRun,
     /// The agent itself stopped: nothing in the session can run again.
@@ -326,6 +328,14 @@ const MODEL_CHANGE_PROVIDER: Hint = Hint {
     command: "/model",
     words: "change provider",
 };
+const COMPACT_SHRINK: Hint = Hint {
+    command: "/compact",
+    words: "shrink the conversation",
+};
+const MODEL_CAP_WINDOW: Hint = Hint {
+    command: "/model",
+    words: "cap the context window",
+};
 const EXIT_QUIT: Hint = Hint {
     command: "/exit",
     words: "quit",
@@ -333,13 +343,26 @@ const EXIT_QUIT: Hint = Hint {
 
 impl Problem {
     /// Every problem, the second strike included.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Incomplete { again: false },
         Self::Incomplete { again: true },
         Self::Failed,
+        Self::OutOfMemory,
         Self::NotRun,
         Self::AgentGone,
     ];
+
+    /// The problem a turn's [`crate::AgentEvent::Error`] is, by its source;
+    /// `None` for a cancel, which is a stop, not a problem.
+    #[must_use]
+    pub const fn of_error(source: crate::AgentErrorSource) -> Option<Self> {
+        match source {
+            crate::AgentErrorSource::Run => Some(Self::Failed),
+            crate::AgentErrorSource::OutOfMemory => Some(Self::OutOfMemory),
+            crate::AgentErrorSource::Agent => Some(Self::NotRun),
+            crate::AgentErrorSource::Cancel => None,
+        }
+    }
 
     /// The problem an incomplete turn is.
     #[must_use]
@@ -350,25 +373,29 @@ impl Problem {
     }
 
     /// The title after the glyph: `Stopped before finishing`, `The turn
-    /// failed`, `Lulu could not run the turn`, `The agent stopped
-    /// unexpectedly`.
+    /// failed`, `The server ran out of memory`, `Lulu could not run the
+    /// turn`, `The agent stopped unexpectedly`.
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
             Self::Incomplete { again: false } => crate::runtime::INCOMPLETE_TITLE,
             Self::Incomplete { again: true } => crate::runtime::INCOMPLETE_TITLE_AGAIN,
             Self::Failed => "The turn failed",
+            Self::OutOfMemory => "The server ran out of memory",
             Self::NotRun => "Lulu could not run the turn",
             Self::AgentGone => "The agent stopped unexpectedly",
         }
     }
 
-    /// The commands after the frontend's own redo, in order.
+    /// The commands after the frontend's own redo, in order. A server out of
+    /// memory needs a smaller prompt: shrink the conversation now, or cap the
+    /// window so lulu keeps it smaller from here on.
     #[must_use]
     pub const fn hints(self) -> &'static [Hint] {
         match self {
             Self::Incomplete { .. } => &[RETRY_START_OVER, MODEL_TRY_ANOTHER],
             Self::Failed | Self::NotRun => &[MODEL_CHANGE_PROVIDER],
+            Self::OutOfMemory => &[COMPACT_SHRINK, MODEL_CAP_WINDOW],
             Self::AgentGone => &[EXIT_QUIT],
         }
     }
@@ -379,7 +406,7 @@ impl Problem {
     pub const fn glyph(self) -> &'static str {
         match self {
             Self::Incomplete { .. } => glyph::INCOMPLETE,
-            Self::Failed | Self::NotRun | Self::AgentGone => glyph::FAILED,
+            Self::Failed | Self::OutOfMemory | Self::NotRun | Self::AgentGone => glyph::FAILED,
         }
     }
 
@@ -391,7 +418,7 @@ impl Problem {
     pub const fn redo(self) -> Option<&'static str> {
         match self {
             Self::Incomplete { again: false } => Some("send a message to resume"),
-            Self::Failed => Some("/retry try again"),
+            Self::Failed | Self::OutOfMemory => Some("/retry try again"),
             Self::Incomplete { again: true } | Self::NotRun | Self::AgentGone => None,
         }
     }
@@ -433,7 +460,8 @@ impl Problem {
 }
 
 /// `text` as a sentence (§8's one line of cause): its whitespace folded,
-/// its first letter upper case, a full stop at the end.
+/// its first letter upper case (a mixed-case first word, a name like `oMLX`,
+/// keeps its spelling), a full stop at the end.
 #[must_use]
 pub fn sentence(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -441,7 +469,15 @@ pub fn sentence(text: &str) -> String {
     let Some(first) = chars.next() else {
         return String::new();
     };
-    let mut out: String = first.to_uppercase().chain(chars).collect();
+    // A first word already in mixed case is a name (`oMLX`, `iOS`, `macOS`)
+    // and keeps its spelling.
+    let first_word = text.split(' ').next().unwrap_or("");
+    let named = first_word.chars().skip(1).any(char::is_uppercase);
+    let mut out: String = if named {
+        text.clone()
+    } else {
+        first.to_uppercase().chain(chars).collect()
+    };
     if !out.ends_with(['.', '!', '?']) {
         out.push('.');
     }
