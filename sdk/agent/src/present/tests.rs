@@ -2,8 +2,8 @@ use capabilities_core::ToolIdentity;
 use serde_json::json;
 
 use super::{
-    allow_for_session, duration, file_change, footer, meta, output, size, tokens, with_meta,
-    FileChange, OutputRow, Problem, Step,
+    allow_for_session, duration, exact_tokens, file_change, footer, meta, model_fact_rows,
+    model_fact_summary, output, size, tokens, with_meta, FileChange, OutputRow, Problem, Step,
 };
 
 #[test]
@@ -399,4 +399,59 @@ fn each_error_source_is_its_problem() {
         Some(Problem::NotRun)
     );
     assert_eq!(Problem::of_error(AgentErrorSource::Cancel), None);
+}
+
+#[test]
+fn exact_tokens_group_their_thousands() {
+    assert_eq!(exact_tokens(0), "0");
+    assert_eq!(exact_tokens(999), "999");
+    assert_eq!(exact_tokens(1_000), "1,000");
+    assert_eq!(exact_tokens(262_144), "262,144");
+    assert_eq!(exact_tokens(1_050_000), "1,050,000");
+}
+
+/// The facts read the same everywhere: the engine and how it was known,
+/// each limit with its source, the budget, and the engine's own knob only
+/// beside a window it reports.
+#[test]
+fn model_facts_read_as_rows() {
+    use crate::model_facts::{EngineFound, ModelFacts};
+    use model::{Engine, Limit, LimitSource, ModelLimits};
+    let facts = ModelFacts {
+        engine: EngineFound::Detected(Engine::Ollama),
+        limits: ModelLimits {
+            output_cap: Some(Limit::new(4_096, LimitSource::Configured)),
+            ..ModelLimits::with_window(32_768, LimitSource::Engine)
+        },
+        input_budget: Some(26_214),
+        knob: Some("num_ctx"),
+    };
+    let rows: Vec<(String, String)> = model_fact_rows(&facts)
+        .into_iter()
+        .map(|row| (row.field, row.value))
+        .collect();
+    let row = |field: &str, value: &str| (field.to_string(), value.to_string());
+    assert_eq!(
+        rows,
+        vec![
+            row("Engine", "Ollama, detected"),
+            row("Window", "32,768 tokens, reported by the engine"),
+            row("Input limit", "unknown"),
+            row("Output cap", "4,096 tokens, set in config"),
+            row("Input budget", "26,214 tokens"),
+            row("To raise the window", "num_ctx"),
+        ]
+    );
+    let unknown = ModelFacts {
+        engine: EngineFound::NotDetected,
+        limits: ModelLimits::UNKNOWN,
+        input_budget: None,
+        knob: None,
+    };
+    let rows = model_fact_rows(&unknown);
+    assert_eq!(rows.len(), 5, "no knob without an engine window");
+    assert_eq!(rows[0].value, "not detected yet");
+    assert_eq!(rows[4].value, "no limit while the window is unknown");
+    assert_eq!(model_fact_summary(&facts), "Ollama · 32,768 tokens");
+    assert_eq!(model_fact_summary(&unknown), "not detected yet · unknown");
 }

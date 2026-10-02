@@ -142,6 +142,35 @@ What each source means:
   an engine enforces the same number (oMLX's window equals it by default;
   that one is `Engine` because the engine reports it as its window).
 
+As built (PR 11, `agent::model_facts` and `present::model_fact_rows`). What
+`/model` shows is built from config alone: `providers::model_limits` gives
+the limits the live model reports. The engine is one of four:
+
+- named in config;
+- the official cloud's own;
+- detected (`providers::detected_engine`);
+- not detected yet.
+
+Each limit carries its source in words: set in config, reported by the
+engine, published by the provider, advertised (not enforced), or the model's
+training maximum. The input budget is `BudgetLadder::usable_input`. Beside a
+window the engine itself reports comes the engine's own setting for it
+(`providers::engine::window_knob`). The TUI shows these rows under
+`/model` › `Engine and limits`, `/status` under a `Limits` group, ACP's
+`/settings` after its settings table, and one-shot `lulu -1 /status` in the
+Markdown report. A provider's details end with an `Engine` picker (`auto`
+plus every engine), saved to the global config. Naming an engine fills an
+empty base URL with its usual address (`providers::engine::preset_base_url`).
+Lulu never changes an engine's settings: the knob row only says where the
+window is set. It shows whenever the window is the engine's own: the row
+asked for it only below the model's training maximum, but no training
+maximum is carried beside an engine's window. The picker lists the engines
+that serve the provider's protocol (`providers::engine::serves`). An
+engine named in config is used but never shown as detected, and back on
+`auto` the endpoint is detected again. An open `Engine and limits` sheet
+rereads its facts on each key, but keeps the title of the model it opened
+for.
+
 ### `model::Engine` and the adapters (PR 6–8)
 
 `model::Engine` is the canonical identity of the server behind a `base_url`

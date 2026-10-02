@@ -1,8 +1,10 @@
 //! The model page of the settings sheet (§10 `/model`, Settings › Model):
 //! each provider is a group listing its models, one choose-one list across
-//! them, and two sub-screens: a provider's details (`ctrl+e` on any of its
-//! rows: API key, base URL, strict tool calls) and the sampling settings of
-//! the model in use (the `Model settings` link).
+//! them, and its sub-screens: a provider's details (`ctrl+e` on any of its
+//! rows: API key, base URL, strict tool calls, the engine), the engine
+//! picker under them, the sampling settings of the model in use (the
+//! `Model settings` link), and what is known of its engine and limits (the
+//! `Engine and limits` link, read-only).
 //!
 //! The providers are groups, not tabs: on the settings sheet `←` `→`
 //! switch its tabs (§6.1), and a sheet has one row of them (§9.12).
@@ -17,6 +19,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use agent::config::{Config, ModelRef, Provider};
+use agent::model::{Engine, EngineChoice};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
@@ -35,6 +38,12 @@ const SETTINGS: &str = "settings";
 const API_KEY: &str = "api-key";
 const BASE_URL: &str = "base-url";
 const STRICT_TOOLS: &str = "strict-tools";
+const ENGINE: &str = "engine";
+/// An engine picker row's id starts with this, then `auto` or the engine.
+const ENGINE_CHOICE: &str = "engine:";
+const AUTO: &str = "auto";
+/// The link to what is known of the model in use's engine and limits.
+const LIMITS: &str = "limits";
 
 #[derive(Debug)]
 enum ModelListState {
@@ -68,6 +77,11 @@ enum Sub {
     Provider(Provider, Sheet),
     /// The sampling settings of this model.
     Settings(ModelRef, Sheet),
+    /// A provider's engine picker, over its details.
+    Engine(Provider, Sheet),
+    /// What is known of the model in use's engine and limits (read-only):
+    /// read from config on each refresh, unless the facts were given.
+    Limits(Sheet, Option<agent::model_facts::ModelFacts>),
 }
 
 #[derive(Debug)]
@@ -198,6 +212,13 @@ impl ModelSheet {
                                     "Temperature, max tokens and the rest, for the model in use.",
                                 ),
                         );
+                        rows.push(
+                            Row::link(LIMITS, "Engine and limits", &limits_summary(model, cfg))
+                                .in_group(group)
+                                .detail(
+                                    "The server behind the model and its limits, each with where it came from.",
+                                ),
+                        );
                     }
                     continue;
                 }
@@ -291,6 +312,73 @@ impl ModelSheet {
         let title = format!("{} provider", provider_name(provider));
         let sheet = Sheet::new(&title, Scope::Saved, provider_rows(provider, cfg)).going_back();
         self.sub = Some(Sub::Provider(provider, sheet));
+    }
+
+    /// Open `provider`'s engine picker over its details.
+    fn open_engine(&mut self, provider: Provider, cfg: &Config) {
+        let title = format!("{} engine", provider_name(provider));
+        let mut sheet = Sheet::new(&title, Scope::Saved, engine_rows(provider, cfg)).going_back();
+        sheet.set_focus(&engine_choice_id(cfg.provider_engine(provider)));
+        self.sub = Some(Sub::Engine(provider, sheet));
+    }
+
+    /// Open what is known of the model in use's engine and limits.
+    fn open_limits(&mut self, cfg: &Config) {
+        if let Some(model) = &cfg.model {
+            let facts = agent::model_facts::ModelFacts::for_model(model, cfg);
+            self.sub = Some(Sub::Limits(limits_sheet(model, &facts), None));
+        }
+    }
+
+    /// The sheet with `facts` open for the model in use: for the goldens,
+    /// which show facts no endpoint here could report.
+    #[cfg(test)]
+    pub(crate) fn showing_limits(cfg: &Config, facts: &agent::model_facts::ModelFacts) -> Self {
+        let mut sheet = Self::with_loaded_models(cfg, &[]);
+        if let Some(model) = &cfg.model {
+            sheet.sub = Some(Sub::Limits(limits_sheet(model, facts), Some(*facts)));
+        }
+        sheet
+    }
+
+    /// Choose `row` in `provider`'s engine picker: save it to the provider
+    /// section, and an empty base URL takes the engine's usual address.
+    fn save_engine(
+        &mut self,
+        provider: Provider,
+        row: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let Some(name) = row.strip_prefix(ENGINE_CHOICE) else {
+            return PanelAction::None;
+        };
+        let engine = if name == AUTO {
+            None
+        } else {
+            match name.parse::<Engine>() {
+                Ok(engine) => Some(engine),
+                Err(_) => return PanelAction::None,
+            }
+        };
+        // Whether the base URL is empty is the merged config's answer, the
+        // one the person sees: a project's base URL is not overwritten in the
+        // global file behind it.
+        let preset = engine
+            .filter(|_| cfg.provider_base_url(provider).is_none())
+            .and_then(|engine| agent::providers::engine::preset_base_url(engine, provider));
+        super::apply_config_change(cfg, global_cfg, writer, |c| {
+            let section = c.providers.entry(provider).or_default();
+            section.engine = engine.map(EngineChoice::Named);
+            if let Some(url) = preset {
+                section.base_url = Some(url.to_string());
+            }
+        });
+        self.refetch(provider, cfg);
+        self.open_provider(provider, cfg);
+        self.sheet_mut().set_focus(ENGINE);
+        PanelAction::ReloadConfig
     }
 
     /// Restart one provider's model-list fetch after its details changed: a
@@ -432,20 +520,109 @@ fn provider_rows(provider: Provider, cfg: &Config) -> Vec<Row> {
             .detail("Constrain each tool call to its schema; off sends native tool calls."),
         );
     }
+    rows.push(
+        Row::link(ENGINE, "Engine", &engine_words(cfg.provider_engine(provider))).detail(
+            "The server behind the base URL: auto detects it from its answers; naming one skips detection.",
+        ),
+    );
     rows
+}
+
+/// A provider's engine as the picker names it: `auto`, or the engine.
+fn engine_words(choice: EngineChoice) -> String {
+    choice
+        .named()
+        .map_or_else(|| AUTO.to_string(), |engine| engine.label().to_string())
+}
+
+/// The picker row id of `choice`.
+fn engine_choice_id(choice: EngineChoice) -> String {
+    let name = choice.named().map_or(AUTO, Engine::as_str);
+    format!("{ENGINE_CHOICE}{name}")
+}
+
+/// The engine picker's rows: `auto`, then every engine lulu knows, each with
+/// the address it is usually on when this provider's protocol is its own.
+fn engine_rows(provider: Provider, cfg: &Config) -> Vec<Row> {
+    let chosen = cfg.provider_engine(provider);
+    let mut rows = vec![Row::choice(
+        &engine_choice_id(EngineChoice::Auto),
+        AUTO,
+        chosen == EngineChoice::Auto,
+    )
+    .detail("Detect the engine from the server's own answers when the model loads.")];
+    // Only the engines that serve this provider's protocol.
+    for engine in Engine::ALL
+        .into_iter()
+        .filter(|engine| agent::providers::engine::serves(*engine, provider))
+    {
+        let choice = EngineChoice::Named(engine);
+        let row = Row::choice(&engine_choice_id(choice), engine.label(), chosen == choice);
+        let row = match agent::providers::engine::preset_base_url(engine, provider) {
+            Some(url) => row
+                .aside(url)
+                .detail(&format!("Skip detection; an empty base URL takes {url}.")),
+            None => row.detail("Skip detection."),
+        };
+        rows.push(row);
+    }
+    rows
+}
+
+/// What is known of `model`'s engine and limits, a fact each, in the words
+/// `/status` and ACP's `/settings` use.
+fn limits_rows(model: &ModelRef, cfg: &Config) -> Vec<Row> {
+    fact_rows(&agent::model_facts::ModelFacts::for_model(model, cfg))
+}
+
+/// The read-only sheet of `facts` about `model`.
+fn limits_sheet(model: &ModelRef, facts: &agent::model_facts::ModelFacts) -> Sheet {
+    let title = format!("{} engine and limits", model.id);
+    Sheet::new(&title, Scope::ReadOnly, fact_rows(facts))
+        .read_only()
+        .going_back()
+}
+
+/// `facts`, a row each, in the shared words.
+fn fact_rows(facts: &agent::model_facts::ModelFacts) -> Vec<Row> {
+    agent::present::model_fact_rows(facts)
+        .into_iter()
+        .map(|fact| {
+            Row::fact(
+                &format!("{LIMITS}/{}", fact.field),
+                &fact.field,
+                Some(&fact.value),
+            )
+        })
+        .collect()
+}
+
+/// The `Engine and limits` link's value: the engine and the window.
+fn limits_summary(model: &ModelRef, cfg: &Config) -> String {
+    agent::present::model_fact_summary(&agent::model_facts::ModelFacts::for_model(model, cfg))
 }
 
 impl SheetOwner for ModelSheet {
     fn sheet(&self) -> &Sheet {
         match &self.sub {
-            Some(Sub::Provider(_, sheet) | Sub::Settings(_, sheet)) => sheet,
+            Some(
+                Sub::Provider(_, sheet)
+                | Sub::Settings(_, sheet)
+                | Sub::Engine(_, sheet)
+                | Sub::Limits(sheet, _),
+            ) => sheet,
             None => &self.list,
         }
     }
 
     fn sheet_mut(&mut self) -> &mut Sheet {
         match &mut self.sub {
-            Some(Sub::Provider(_, sheet) | Sub::Settings(_, sheet)) => sheet,
+            Some(
+                Sub::Provider(_, sheet)
+                | Sub::Settings(_, sheet)
+                | Sub::Engine(_, sheet)
+                | Sub::Limits(sheet, _),
+            ) => sheet,
             None => &mut self.list,
         }
     }
@@ -455,7 +632,13 @@ impl SheetOwner for ModelSheet {
         match &mut self.sub {
             Some(Sub::Provider(provider, sheet)) => sheet.set_rows(provider_rows(*provider, cfg)),
             Some(Sub::Settings(model, sheet)) => sheet.set_rows(settings::rows(model, cfg)),
-            None => {}
+            Some(Sub::Engine(provider, sheet)) => sheet.set_rows(engine_rows(*provider, cfg)),
+            Some(Sub::Limits(sheet, None)) => {
+                if let Some(model) = &cfg.model {
+                    sheet.set_rows(limits_rows(model, cfg));
+                }
+            }
+            Some(Sub::Limits(_, Some(_))) | None => {}
         }
     }
 
@@ -468,9 +651,25 @@ impl SheetOwner for ModelSheet {
     ) -> PanelAction {
         let action = match (&self.sub, event) {
             (_, SheetEvent::Close) => return PanelAction::Close,
+            // The engine picker sits over its provider's details.
+            (Some(Sub::Engine(provider, _)), SheetEvent::Back) => {
+                let provider = *provider;
+                self.open_provider(provider, cfg);
+                self.sheet_mut().set_focus(ENGINE);
+                PanelAction::None
+            }
             (Some(_), SheetEvent::Back) => {
                 self.sub = None;
                 PanelAction::None
+            }
+            (Some(Sub::Provider(provider, _)), SheetEvent::Open(row)) if row == ENGINE => {
+                let provider = *provider;
+                self.open_engine(provider, cfg);
+                PanelAction::None
+            }
+            (Some(Sub::Engine(provider, _)), SheetEvent::Choose(row)) => {
+                let provider = *provider;
+                self.save_engine(provider, &row, cfg, global_cfg, writer)
             }
             (Some(Sub::Provider(provider, _)), SheetEvent::Save { row, value }) => {
                 let provider = *provider;
@@ -495,6 +694,10 @@ impl SheetOwner for ModelSheet {
             }
             (None, SheetEvent::Open(row)) if row == SETTINGS => {
                 self.open_settings(cfg);
+                PanelAction::None
+            }
+            (None, SheetEvent::Open(row)) if row == LIMITS => {
+                self.open_limits(cfg);
                 PanelAction::None
             }
             (None, SheetEvent::Open(row)) => {

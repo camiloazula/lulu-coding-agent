@@ -15,6 +15,9 @@ use model::{ModelRef, Provider};
 pub struct StatusReport {
     pub workspace: Vec<StatusRow>,
     pub model: Vec<StatusRow>,
+    /// The model's engine and limits, each with its source
+    /// ([`crate::present::model_fact_rows`]); empty with no model.
+    pub limits: Vec<StatusRow>,
     pub openai: Vec<StatusRow>,
     /// Rows the loaded capabilities contribute through
     /// `Capability::status_rows`, in registration order, after the SDK's
@@ -134,6 +137,10 @@ pub async fn status_report(
         Vec::new()
     };
 
+    let limits_rows = selected.map_or_else(Vec::new, |reference| {
+        crate::present::model_fact_rows(&crate::model_facts::ModelFacts::for_model(reference, cfg))
+    });
+
     let checks_rows = vec![StatusRow::new(
         "grounding",
         if grounding_on { "on" } else { "off" },
@@ -144,6 +151,7 @@ pub async fn status_report(
     StatusReport {
         workspace: workspace_rows,
         model: model_rows,
+        limits: limits_rows,
         openai: openai_rows,
         capabilities: capability_rows,
         checks: checks_rows,
@@ -168,6 +176,15 @@ impl StatusReport {
             lines.extend([
                 String::new(),
                 markdown_rows(&["OpenAI setting", "Value"], &self.openai),
+            ]);
+        }
+
+        if !self.limits.is_empty() {
+            lines.extend([
+                String::new(),
+                "## Limits".to_string(),
+                String::new(),
+                markdown_rows(&["Field", "Value"], &self.limits),
             ]);
         }
 

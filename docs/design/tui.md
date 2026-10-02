@@ -655,7 +655,7 @@ command naming one). An entry may name the key that does the same
 
 | Command | Opens or does |
 |---|---|
-| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice) |
+| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of `~/.lulu/config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
 | `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
 | `/effort [level] [--save]` | Settings › Effort; alias `/thinking` |
 | `/profile [name] [--save]` | Settings › Profile |
@@ -666,7 +666,7 @@ command naming one). An entry may name the key that does the same
 | `/logger`, `/telemetry` | Settings › Logs |
 | `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions` |
 | `/skills [text]` | Skills sheet (trust a project skill, reload); `text` fills its filter, so `/skills reload` lands on Reload |
-| `/context`, `/status` | Read-only sheets |
+| `/context`, `/status` | Read-only sheets; `/status` has a `Limits` group, the same facts as `/model`'s `Engine and limits`. One-shot `lulu -1 /status` prints the same report as Markdown |
 | `/aside <question>` | A side question on a card (§9.17); not saved |
 | `/keys` | Keys sheet, by context, then every command and skill; `?` on an empty input is its key; alias `/help` |
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
@@ -703,13 +703,16 @@ when the redesign landed (they, the spec they illustrated and its
 | `approval` | A question card |
 | `aside` | An aside card answered above the input while a turn runs |
 | `palette` | The palette over `/mo` |
-| `model` | Settings › Model, providers as groups |
+| `model` | Settings › Model, providers as groups, the model in use's two links |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |
 | `detail` | The `ctrl+o` detail view |
 | `states` | Problem states, notices, a delete confirmation, bypass |
 | `narrow` | 80 × 24 |
+| `limits-detected` | Model › Engine and limits: an engine that reported its window, its own setting for it |
+| `limits-configured` | The same with an engine named in config and a configured window and cap |
+| `limits-unknown` | The same before anything is known |
 
 To update them after an intended change, run `cargo test -p lulu
 --all-features -- --ignored bless_the_golden_screens` and read the diff.

@@ -108,6 +108,7 @@ pub mod commands;
 pub mod context_report;
 pub mod conversation;
 pub mod effort;
+pub mod model_facts;
 pub mod present;
 pub mod runtime;
 pub mod session;

@@ -238,6 +238,32 @@ pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Opt
         .map(|window| window.tokens)
 }
 
+/// `reference`'s limits as its model reports them ([`model::Model::limits`]),
+/// from config alone: what the person configured, then what lulu has
+/// learned of the endpoint (its engine's reading, an overflow), then the
+/// official cloud's published facts. For a frontend that shows the limits
+/// without holding the live model (`/model`, ACP's `/settings`).
+#[must_use]
+pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
+    let provider = reference.provider;
+    let base_url = resolved_base_url(provider, cfg);
+    let cloud = if cfg.provider_base_url(provider).is_none() {
+        match provider {
+            Provider::Anthropic => crate::engine::cloud::anthropic_facts(&reference.id),
+            Provider::OpenAi => crate::engine::cloud::openai_facts(&reference.id),
+        }
+    } else {
+        model::ModelLimits::UNKNOWN
+    };
+    crate::context_window::resolve_limits(
+        provider,
+        &base_url,
+        &reference.id,
+        &cfg.model_settings(reference),
+        cloud,
+    )
+}
+
 /// Check the server behind `reference`'s provider (`lulu engine check`):
 /// detect its engine afresh, read its limits, try its count endpoint and, on a
 /// local server, send one request over its window. The provider section's
@@ -464,6 +490,57 @@ mod tests {
         assert_eq!(
             detect_model_engine(&"openai:m".parse().unwrap(), &cfg).await,
             Some(Engine::Sglang)
+        );
+    }
+
+    /// What a frontend shows from config alone is what the live model
+    /// reports: the official cloud's facts, a custom endpoint's learned
+    /// window, and a configured window over both.
+    #[test]
+    fn model_limits_match_the_live_models() {
+        use model::Model;
+        let cloud = Config::default();
+        let opus: ModelRef = "anthropic:claude-opus-5-5".parse().unwrap();
+        assert_eq!(
+            model_limits(&opus, &cloud),
+            AnthropicProvider::anthropic("k")
+                .model("claude-opus-5-5")
+                .limits()
+        );
+        let gpt: ModelRef = "openai:gpt-4o".parse().unwrap();
+        assert_eq!(
+            model_limits(&gpt, &cloud),
+            OpenAIProvider::openai("k").model("gpt-4o").limits()
+        );
+
+        let endpoint = "http://model-limits.test/v1";
+        let mut local = Config::default();
+        local.providers.insert(
+            Provider::OpenAi,
+            config::schema::ProviderConfig {
+                base_url: Some(endpoint.into()),
+                ..Default::default()
+            },
+        );
+        let qwen: ModelRef = "openai:qwen".parse().unwrap();
+        assert_eq!(model_limits(&qwen, &local), model::ModelLimits::UNKNOWN);
+        crate::context_window::remember_context_window(Provider::OpenAi, endpoint, "qwen", 32_768);
+        let live = OpenAIProvider::with_base_url(endpoint, "k").model("qwen");
+        assert_eq!(model_limits(&qwen, &local), live.limits());
+        assert_eq!(
+            model_limits(&qwen, &local).window,
+            Some(model::Limit::new(32_768, model::LimitSource::Engine))
+        );
+        local.set_model_settings(
+            &qwen,
+            ModelSettings {
+                context_window: Some(16_384),
+                ..ModelSettings::default()
+            },
+        );
+        assert_eq!(
+            model_limits(&qwen, &local).window,
+            Some(model::Limit::new(16_384, model::LimitSource::Configured))
         );
     }
 

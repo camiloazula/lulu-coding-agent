@@ -19,18 +19,22 @@ pub(crate) mod cloud;
 pub(crate) mod detect;
 pub(crate) mod gateway;
 pub(crate) mod generic;
+mod settings;
 #[cfg(test)]
 pub(crate) mod tier1_tests;
 #[cfg(test)]
 pub(crate) mod tier2_tests;
 
 pub use adapter::Exchange;
+pub use settings::{preset_base_url, serves, window_knob};
 
 type EndpointKey = (Provider, String);
 
-static ENGINES: OnceLock<RwLock<HashMap<EndpointKey, Engine>>> = OnceLock::new();
+/// The engine each endpoint runs, and whether lulu detected it (rather than
+/// config naming it, or the endpoint being the official cloud's).
+static ENGINES: OnceLock<RwLock<HashMap<EndpointKey, (Engine, bool)>>> = OnceLock::new();
 
-fn engines() -> &'static RwLock<HashMap<EndpointKey, Engine>> {
+fn engines() -> &'static RwLock<HashMap<EndpointKey, (Engine, bool)>> {
     ENGINES.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
@@ -38,22 +42,45 @@ fn key(provider: Provider, endpoint: &str) -> EndpointKey {
     (provider, endpoint.trim_end_matches('/').to_string())
 }
 
-/// The engine detected (or configured) for an endpoint, once known.
+/// The engine detected for an endpoint from the server's own answers, once
+/// detection has run. An engine named in config is not one: switching the
+/// config back to `auto` detects again.
 #[must_use]
 pub fn detected_engine(provider: Provider, endpoint: &str) -> Option<Engine> {
     engines()
         .read()
         .ok()
         .and_then(|guard| guard.get(&key(provider, endpoint)).copied())
+        .and_then(|(engine, detected)| detected.then_some(engine))
 }
 
-/// Remember the engine an endpoint runs, detected or named in config. A
-/// session may have read the model list before it knew the engine; a
+/// The engine an endpoint runs, however it is known: detected, named in
+/// config, or the official cloud's. What the adapters go by.
+pub(crate) fn known_engine(provider: Provider, endpoint: &str) -> Option<Engine> {
+    engines()
+        .read()
+        .ok()
+        .and_then(|guard| guard.get(&key(provider, endpoint)).copied())
+        .map(|(engine, _)| engine)
+}
+
+/// Remember the engine an endpoint runs as named in config or the official
+/// cloud's ([`remember_detected`] for one detected).
+pub(crate) fn remember_engine(provider: Provider, endpoint: &str, engine: Engine) {
+    remember(provider, endpoint, engine, false);
+}
+
+/// Remember the engine detected for an endpoint.
+pub(crate) fn remember_detected(provider: Provider, endpoint: &str, engine: Engine) {
+    remember(provider, endpoint, engine, true);
+}
+
+/// A session may have read the model list before it knew the engine; a
 /// gateway's windows read then were taken as enforced, and are only
 /// advertised.
-pub(crate) fn remember_engine(provider: Provider, endpoint: &str, engine: Engine) {
+fn remember(provider: Provider, endpoint: &str, engine: Engine, detected: bool) {
     if let Ok(mut guard) = engines().write() {
-        guard.insert(key(provider, endpoint), engine);
+        guard.insert(key(provider, endpoint), (engine, detected));
     }
     if gateway::lists_advertised_windows(engine) {
         crate::context_window::relabel_listed_windows(
@@ -76,7 +103,7 @@ pub async fn read_engine_limits(
     api_key: &SecretString,
     model: &str,
 ) -> Option<model::ModelLimits> {
-    let engine = detected_engine(provider, base_url)?;
+    let engine = known_engine(provider, base_url)?;
     let server = adapter::Server::new(provider, base_url, api_key);
     let limits = adapter::limits(engine, &server, model, may_probe(base_url)).await?;
     crate::context_window::remember_limits(provider, base_url, model, limits);
@@ -112,7 +139,7 @@ pub async fn count_request_tokens(
     api_key: &SecretString,
     body: &serde_json::Value,
 ) -> Option<usize> {
-    let engine = detected_engine(provider, base_url)?;
+    let engine = known_engine(provider, base_url)?;
     let endpoint = adapter::count_endpoint(engine, provider)?;
     let mut body = body.clone();
     if let Some(object) = body.as_object_mut() {
@@ -129,7 +156,7 @@ pub async fn count_request_tokens(
 /// is told not to compress a prompt that does not fit, so an overflow is an
 /// error lulu can see rather than a silent cut.
 pub(crate) fn adjust_request(provider: Provider, base_url: &str, body: &mut serde_json::Value) {
-    if detected_engine(provider, base_url) == Some(Engine::OpenRouter) {
+    if known_engine(provider, base_url) == Some(Engine::OpenRouter) {
         gateway::openrouter_disable_compression(body);
     }
 }
@@ -142,7 +169,7 @@ pub(crate) fn listed_source(
     endpoint: &str,
     found: model::LimitSource,
 ) -> model::LimitSource {
-    match detected_engine(provider, endpoint) {
+    match known_engine(provider, endpoint) {
         Some(engine)
             if gateway::lists_advertised_windows(engine) && found == model::LimitSource::Engine =>
         {
@@ -207,6 +234,11 @@ pub async fn ensure_detected(
     if let Some(engine) = detected_engine(provider, base_url) {
         return engine;
     }
+    // An engine named before (config now says `auto`) no longer holds: the
+    // adapters read the endpoint generically until detection succeeds.
+    if let Ok(mut guard) = engines().write() {
+        guard.remove(&key(provider, base_url));
+    }
     // A server that did not answer is generic for now but not remembered as
     // such: it may be asleep or not started yet, and the next model switch
     // tries again.
@@ -214,7 +246,7 @@ pub async fn ensure_detected(
         return Engine::Generic;
     };
     tracing::info!(%provider, endpoint = base_url, engine = engine.as_str(), "detected the engine");
-    remember_engine(provider, base_url, engine);
+    remember_detected(provider, base_url, engine);
     engine
 }
 
@@ -410,7 +442,7 @@ mod tests {
             Engine::Vllm
         );
         assert_eq!(
-            detected_engine(Provider::OpenAi, unreachable),
+            known_engine(Provider::OpenAi, unreachable),
             Some(Engine::Vllm)
         );
         assert_eq!(
@@ -424,6 +456,47 @@ mod tests {
             .await,
             Engine::Anthropic
         );
+    }
+
+    /// An engine named in config is used, but never reported as detected:
+    /// back on `auto`, the endpoint is detected again.
+    #[tokio::test]
+    async fn a_named_engine_is_not_a_detected_one() {
+        let key = SecretString::from("k");
+        let omlx = serve_routes(
+            vec![("/v1/models", fixture("omlx/models.json"))],
+            (404, String::new()),
+        )
+        .await;
+        ensure_detected(
+            Provider::OpenAi,
+            &omlx,
+            &key,
+            EngineChoice::Named(Engine::Ollama),
+            false,
+        )
+        .await;
+        assert_eq!(known_engine(Provider::OpenAi, &omlx), Some(Engine::Ollama));
+        assert_eq!(detected_engine(Provider::OpenAi, &omlx), None);
+        // Back on `auto`, a server that does not answer leaves no engine at
+        // all, not the one named before.
+        let asleep = "http://127.0.0.1:9/named-then-auto/v1";
+        ensure_detected(
+            Provider::OpenAi,
+            asleep,
+            &key,
+            EngineChoice::Named(Engine::Ollama),
+            false,
+        )
+        .await;
+        ensure_detected(Provider::OpenAi, asleep, &key, EngineChoice::Auto, false).await;
+        assert_eq!(known_engine(Provider::OpenAi, asleep), None);
+        assert_eq!(
+            ensure_detected(Provider::OpenAi, &omlx, &key, EngineChoice::Auto, false).await,
+            Engine::Omlx,
+            "auto detects again"
+        );
+        assert_eq!(detected_engine(Provider::OpenAi, &omlx), Some(Engine::Omlx));
     }
 
     /// A server that does not answer is generic for now, and not remembered:

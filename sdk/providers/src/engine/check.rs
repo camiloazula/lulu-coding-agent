@@ -14,7 +14,7 @@ use secrecy::SecretString;
 use serde_json::{json, Value};
 
 use super::adapter::{self, Exchange, Server};
-use super::{detect_with, gateway, generic, may_probe, remember_engine};
+use super::{detect_with, gateway, generic, may_probe, remember_detected, remember_engine};
 
 /// How long the check's count and oversized request may take: the server
 /// may load the model first, or tokenize the whole prompt before it refuses
@@ -144,7 +144,11 @@ pub async fn check_engine(
         let engine = detect_with(&server, local).await.unwrap_or(Engine::Generic);
         (engine, EngineFound::Detected)
     };
-    remember_engine(provider, base_url, engine);
+    if how == EngineFound::Detected {
+        remember_detected(provider, base_url, engine);
+    } else {
+        remember_engine(provider, base_url, engine);
+    }
     let names = Names::new(engine, provider);
     let version = version(engine, &server, local).await;
     let adapter_limits = adapter::limits(engine, &server, model, local).await;

@@ -776,6 +776,7 @@ async fn status_slash_dispatch_opens_result_panel() {
                     value: "workspace".to_string(),
                 }],
                 model: Vec::new(),
+                limits: Vec::new(),
                 openai: Vec::new(),
                 capabilities: Vec::new(),
                 checks: Vec::new(),

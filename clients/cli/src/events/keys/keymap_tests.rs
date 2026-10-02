@@ -818,6 +818,7 @@ fn states() -> Vec<Setup> {
             let report = agent::StatusReport {
                 workspace: vec![agent::StatusRow::new("git", "main")],
                 model: vec![agent::StatusRow::new("model", "test")],
+                limits: Vec::new(),
                 openai: Vec::new(),
                 capabilities: Vec::new(),
                 checks: Vec::new(),

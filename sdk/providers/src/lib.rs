@@ -30,8 +30,8 @@ pub use http::{set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};
 pub use openai::OpenAIProvider;
 pub use resolver::{
-    check_model_engine, detect_model_engine, preload_model_metadata, read_model_engine_limits,
-    resolve_model, strict_tools_default, UNSET_MAX_TOKENS,
+    check_model_engine, detect_model_engine, model_limits, preload_model_metadata,
+    read_model_engine_limits, resolve_model, strict_tools_default, UNSET_MAX_TOKENS,
 };
 pub use unconfigured::unconfigured_model;
 

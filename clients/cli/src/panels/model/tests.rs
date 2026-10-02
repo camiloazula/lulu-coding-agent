@@ -85,7 +85,8 @@ fn each_provider_is_a_group_with_the_model_in_use_chosen() {
             "model:anthropic:claude-test",
             "model:openai:gpt-a",
             "model:openai:gpt-test",
-            SETTINGS
+            SETTINGS,
+            LIMITS
         ]
     );
     assert_eq!(focused(&sheet), "model:openai:gpt-test");
@@ -95,6 +96,7 @@ fn each_provider_is_a_group_with_the_model_in_use_chosen() {
         groups,
         [
             Some("Anthropic"),
+            Some("OpenAI"),
             Some("OpenAI"),
             Some("OpenAI"),
             Some("OpenAI")
@@ -141,13 +143,20 @@ fn the_arrows_move_across_providers_and_keep_the_model() {
 
     let action = press(&mut sheet, KeyCode::Down, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::None));
-    assert_eq!(focused(&sheet), SETTINGS, "the link under the model in use");
+    assert_eq!(
+        focused(&sheet),
+        SETTINGS,
+        "the links under the model in use"
+    );
+    press(&mut sheet, KeyCode::Down, &mut cfg, &mut global, &writer);
+    assert_eq!(focused(&sheet), LIMITS);
     press(&mut sheet, KeyCode::Down, &mut cfg, &mut global, &writer);
     assert_eq!(focused(&sheet), "model:openai:gpt-a", "into the next group");
     press(&mut sheet, KeyCode::Right, &mut cfg, &mut global, &writer);
     assert_eq!(focused(&sheet), "model:openai:gpt-a");
-    press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
-    press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
+    for _ in 0..3 {
+        press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
+    }
     assert_eq!(focused(&sheet), "model:anthropic:claude-test");
     assert_eq!(cfg.model, Some("anthropic:claude-test".parse().unwrap()));
 }
@@ -206,7 +215,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
     assert_eq!(
         ids(&sheet),
-        [API_KEY, BASE_URL],
+        [API_KEY, BASE_URL, ENGINE],
         "no strict tools for Anthropic"
     );
     assert_eq!(focused(&sheet), API_KEY);
@@ -283,7 +292,7 @@ fn enter_switches_strict_tool_calls_for_openai() {
         &mut global,
         &writer,
     );
-    assert_eq!(ids(&sheet), [API_KEY, BASE_URL, STRICT_TOOLS]);
+    assert_eq!(ids(&sheet), [API_KEY, BASE_URL, STRICT_TOOLS, ENGINE]);
     assert_eq!(sheet.sheet().title(), "OpenAI provider");
     sheet.sheet_mut().set_focus(STRICT_TOOLS);
     assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: true });
@@ -317,6 +326,162 @@ fn the_settings_link_edits_the_model_in_use() {
         &sheet.sheet().rows()[2].kind,
         RowKind::Value { value: Some(value), .. } if value == "2048"
     ));
+}
+
+/// The provider's `Engine` row opens the picker: `auto`, then every engine
+/// with its usual address. Choosing one names it in the provider section of
+/// the global config, fills an empty base URL with that address, and goes
+/// back to the provider; `auto` clears the name and keeps the base URL.
+#[test]
+fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
+    let mut cfg = Arc::new(in_use("openai:gpt-test"));
+    let mut global = Arc::new(Config::default());
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    press_with(
+        &mut sheet,
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL,
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    sheet.sheet_mut().set_focus(ENGINE);
+    assert_eq!(
+        sheet.sheet().focused().map(|row| row.kind.clone()),
+        Some(RowKind::Link {
+            value: "auto".to_string()
+        })
+    );
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert_eq!(sheet.sheet().title(), "OpenAI engine");
+    assert_eq!(focused(&sheet), "engine:auto", "opens on the choice in use");
+    let serving = Engine::ALL
+        .into_iter()
+        .filter(|engine| agent::providers::engine::serves(*engine, Provider::OpenAi))
+        .count();
+    assert_eq!(ids(&sheet).len(), 1 + serving);
+    assert!(
+        !ids(&sheet).contains(&"engine:anthropic".to_string()),
+        "only the engines that speak this protocol"
+    );
+    let ollama = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == "engine:ollama")
+        .expect("Ollama is offered");
+    assert_eq!(ollama.label, "Ollama");
+    assert_eq!(ollama.aside, "http://localhost:11434/v1");
+
+    sheet.sheet_mut().set_focus("engine:ollama");
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    for config in [&cfg, &global] {
+        assert_eq!(
+            config.provider_engine(Provider::OpenAi),
+            EngineChoice::Named(Engine::Ollama)
+        );
+        assert_eq!(
+            config.provider_base_url(Provider::OpenAi).as_deref(),
+            Some("http://localhost:11434/v1")
+        );
+    }
+    assert_eq!(
+        sheet.sheet().title(),
+        "OpenAI provider",
+        "back to the provider"
+    );
+    assert_eq!(focused(&sheet), ENGINE);
+    assert_eq!(
+        sheet.sheet().focused().map(|row| row.kind.clone()),
+        Some(RowKind::Link {
+            value: "Ollama".to_string()
+        })
+    );
+
+    // `auto` clears the name; the base URL stays what it now is.
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    sheet.sheet_mut().set_focus("engine:auto");
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert_eq!(global.provider_engine(Provider::OpenAi), EngineChoice::Auto);
+    assert_eq!(
+        global.provider_base_url(Provider::OpenAi).as_deref(),
+        Some("http://localhost:11434/v1")
+    );
+    // Esc in the picker goes back to the provider, not the list.
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
+    assert_eq!(sheet.sheet().title(), "OpenAI provider");
+}
+
+/// An engine picked under a project's base URL keeps it: the global file
+/// gains the engine, never a preset that would apply in every other project.
+#[test]
+fn the_engine_picker_leaves_a_project_base_url_alone() {
+    let mut merged = in_use("openai:gpt-test");
+    merged
+        .providers
+        .entry(Provider::OpenAi)
+        .or_default()
+        .base_url = Some("http://box:8000/v1".to_string());
+    let mut cfg = Arc::new(merged);
+    let mut global = Arc::new(Config::default());
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    sheet.open_engine(Provider::OpenAi, &cfg);
+    sheet.sheet_mut().set_focus("engine:ollama");
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert_eq!(
+        global.provider_engine(Provider::OpenAi),
+        EngineChoice::Named(Engine::Ollama)
+    );
+    assert_eq!(global.provider_base_url(Provider::OpenAi), None);
+    assert_eq!(
+        cfg.provider_base_url(Provider::OpenAi).as_deref(),
+        Some("http://box:8000/v1")
+    );
+}
+
+/// The `Engine and limits` link opens a read-only sheet of what is known
+/// of the model in use, in the words `/status` and ACP's `/settings` use.
+#[test]
+fn the_limits_link_shows_the_shared_facts() {
+    let mut cfg = Arc::new(in_use("openai:gpt-test"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    let link = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == LIMITS)
+        .map(|row| row.kind.clone());
+    assert_eq!(
+        link,
+        Some(RowKind::Link {
+            value: "OpenAI · 128,000 tokens".to_string()
+        })
+    );
+    sheet.sheet_mut().set_focus(LIMITS);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert_eq!(sheet.sheet().title(), "gpt-test engine and limits");
+    let model: ModelRef = "openai:gpt-test".parse().unwrap();
+    let facts = agent::model_facts::ModelFacts::for_model(&model, &cfg);
+    let expected: Vec<(String, Option<String>)> = agent::present::model_fact_rows(&facts)
+        .into_iter()
+        .map(|row| (row.field, Some(row.value)))
+        .collect();
+    let shown: Vec<(String, Option<String>)> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| match &row.kind {
+            RowKind::Value { value, .. } => (row.label.clone(), value.clone()),
+            other => panic!("a fact, not {other:?}"),
+        })
+        .collect();
+    assert_eq!(shown, expected);
 }
 
 /// While a provider's list loads or after it failed, its group says so on

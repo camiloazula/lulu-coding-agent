@@ -346,6 +346,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let report = agent::StatusReport {
         workspace: vec![agent::StatusRow::new("git", "main")],
         model: Vec::new(),
+        limits: Vec::new(),
         openai: Vec::new(),
         capabilities: Vec::new(),
         checks: Vec::new(),

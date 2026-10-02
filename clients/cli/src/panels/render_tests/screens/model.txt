@@ -21,13 +21,13 @@
 │  › ○ qwen2.5-coder:14b                                                                                               │
 │    ○ gemma3:12b                                                                                                      │
 │      Model settings                                                                        nemotron-3.5-lightning ▸  │
+│      Engine and limits                                                                 not detected yet · unknown ▸  │
 │                                                                                                                      │
 │ Provider  base URL http://localhost:8000/v1 · no API key · native tool calls                                         │
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  enter use  ·  ctrl+e edit provider  ·  esc close                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
-
 
 
 
