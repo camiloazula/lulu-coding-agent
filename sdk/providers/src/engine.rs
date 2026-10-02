@@ -251,7 +251,9 @@ pub async fn ensure_detected(
 }
 
 /// The engine the server's answers name, `Generic` when it answered but named
-/// none, `None` when it did not answer at all.
+/// none, `None` when it did not answer at all or answered its model list with
+/// a server error (a server still starting, or a proxy in front of one that
+/// is not up).
 async fn detect_now(provider: Provider, base_url: &str, api_key: &SecretString) -> Option<Engine> {
     let server = adapter::Server::new(provider, base_url, api_key);
     detect_with(&server, may_probe(base_url)).await
@@ -261,6 +263,9 @@ async fn detect_now(provider: Provider, base_url: &str, api_key: &SecretString) 
 /// server (`local`), the probes.
 pub(crate) async fn detect_with(server: &adapter::Server<'_>, local: bool) -> Option<Engine> {
     let (status, headers, body) = server.get("v1/models", &[]).await?;
+    if status >= 500 {
+        return None;
+    }
     if status == 200 {
         if let Ok(models) = serde_json::from_str(&body) {
             if let Some(engine) = detect::from_models(&models, &headers) {
@@ -510,5 +515,18 @@ mod tests {
             Engine::Generic
         );
         assert_eq!(detected_engine(Provider::OpenAi, endpoint), None);
+    }
+
+    /// A server that answers its model list with a server error is not up
+    /// yet: generic for now, not remembered, so a later reading detects it.
+    #[tokio::test]
+    async fn a_server_error_at_detection_is_not_remembered() {
+        let key = SecretString::from("k");
+        let endpoint = serve_routes(Vec::new(), (503, String::new())).await;
+        assert_eq!(
+            ensure_detected(Provider::OpenAi, &endpoint, &key, EngineChoice::Auto, false).await,
+            Engine::Generic
+        );
+        assert_eq!(detected_engine(Provider::OpenAi, &endpoint), None);
     }
 }

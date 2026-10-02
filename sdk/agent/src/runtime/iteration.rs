@@ -127,7 +127,14 @@ where
         let model = self.model.name();
         let window = capabilities_core::budget::effective_window(self.model.as_ref());
         let tokens = match state.request_count.observe(model, sent, reported) {
-            Observed::Counted { tokens } => tokens,
+            Observed::Counted { tokens } => {
+                // The server serves more than lulu thought: the session
+                // reads the limits again after the turn.
+                if window > 0 && tokens > window {
+                    state.request_count.note_beyond_window(model);
+                }
+                tokens
+            }
             Observed::Unreported => state.request_count.count(model, sent),
             Observed::Cut { expected, reported } => {
                 tracing::warn!(

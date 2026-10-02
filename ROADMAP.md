@@ -103,7 +103,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 1. Compaction inside a turn
 
-- [ ] **PR 1. Compact the history before refusing a turn.** (M)
+- [x] **PR 1. Compact the history before refusing a turn.** (M)
   `feat(agent)` *Dogfood*
   - Where the request cycle would refuse "context full" after shedding
     (`runtime/request_cycle.rs`, the pre-hook floor and the post-hook
@@ -124,6 +124,34 @@ Size: S under a day, M a few days, each including tests.
   compaction capability loaded the turn ends "context full" as today;
   dogfood: the 13-turn session (24,576-token window, one file explained
   per turn) finishes its thirteenth turn.
+
+  *As built* (#146):
+  - **The pass:** `runtime/in_turn_compaction.rs`. The request cycle
+    returns `compact_first` instead of refusing; the iteration compacts
+    once (`compacted_in_turn`) and rebuilds with compaction off.
+  - **Context:** `CapabilityContext` carries the bundle's
+    `history_maintainer` and `transcript_label`, so an in-turn save writes
+    the same model label as every other save.
+  - **Resumed turns:** a resumed or retried turn carries a view with the
+    unfinished runs left out. It compacts too, and carries the compacted
+    conversation with the same runs left out.
+  - **Saving:** `AgentBundle::run_turn` records the turn onto the
+    conversation saved after the run. Without this the save wrote the old
+    conversation back (review round 1).
+  - **Frontends:** `AgentEvent::Compacted` gains `in_turn`. ACP shows it
+    before `Done` only then; one-shot prints it on stderr; http-host gets a
+    `compacted` frame.
+  - **Differs from the row:**
+    - Esc during the summary cancels the turn (Esc is the turn's abort and
+      the summary runs inside it). The store holds either conversation
+      whole.
+    - Nothing is shown while the summary runs.
+  - **Dogfood:** 15 turns, all green. Turn 9 compacted inside the turn
+    (16 messages → 6), and later turns grew from the compacted size.
+  - **Left for later:** a server `ContextOverflow` on a request lulu's
+    estimate said fits still ends the turn without a compaction.
+  - **CI:** a flaky ACP test it ran into was a real ordering race,
+    fixed in #147.
 
 ### Phase 2. Limits that follow the server
 

@@ -195,55 +195,62 @@ impl Agent {
             let _ = task.await;
         }
         self.metadata_generation = self.metadata_generation.wrapping_add(1).max(1);
-        let generation = self.metadata_generation;
-        // The bundle's own selection wins; fall back to config when the agent
-        // started without one.
-        let Some(model) = self
-            .bundle
-            .model
-            .clone()
-            .or_else(|| self.bundle.config.model.clone())
-        else {
+        let Some(reading) = self.limits_reading(session_id) else {
             return;
         };
-        let Some(op_tx) = self.internal_op_tx.clone() else {
-            return;
-        };
-        let cfg = (*self.bundle.config).clone();
-        let session_id = session_id.to_string();
         self.metadata_task = Some(tokio::spawn(async move {
-            if crate::preload_model_metadata(Some(&model), &cfg)
+            if crate::preload_model_metadata(Some(&reading.model), &reading.cfg)
                 .await
                 .is_some()
             {
-                if let Some(op_tx) = op_tx.upgrade() {
-                    let _ = op_tx
-                        .send(AgentOp::ModelMetadataReady {
-                            generation,
-                            session_id: session_id.clone(),
-                        })
-                        .await;
-                }
+                reading.report().await;
             }
             // The window first (it sizes the next turn); then the engine,
             // in the same tracked task, so a model switch cancels both.
-            let _ = crate::detect_model_engine(Some(&model), &cfg).await;
-            // The engine's own reading of the window, where it has one: the
-            // gauge and the budget refresh when it names one.
-            if crate::read_model_engine_limits(Some(&model), &cfg)
-                .await
-                .is_some()
-            {
-                if let Some(op_tx) = op_tx.upgrade() {
-                    let _ = op_tx
-                        .send(AgentOp::ModelMetadataReady {
-                            generation,
-                            session_id,
-                        })
-                        .await;
-                }
-            }
+            reading.read_engine().await;
         }));
+    }
+
+    /// After a turn in `session_id`, read the engine's limits again when they
+    /// are still unsettled ([`AgentBundle::limits_worth_reading_again`]), in
+    /// the background as at load: an engine that loads a model on its first
+    /// request knows its window only then. Skipped while the load's own
+    /// reading still runs. A window learned this way refreshes the gauge.
+    pub(super) fn reread_limits_after_turn(&mut self, session_id: &str) {
+        if self
+            .metadata_task
+            .as_ref()
+            .is_some_and(|task| !task.is_finished())
+        {
+            return;
+        }
+        if !self.bundle.limits_worth_reading_again(session_id) {
+            return;
+        }
+        let Some(reading) = self.limits_reading(session_id) else {
+            return;
+        };
+        self.metadata_task = Some(tokio::spawn(reading.read_engine()));
+    }
+
+    /// What a background reading of the limits needs, under the current
+    /// generation (a model switch bumps it and aborts the task). `None`
+    /// without a model selection or once the agent's op queue is gone.
+    fn limits_reading(&self, session_id: &str) -> Option<LimitsReading> {
+        // The bundle's own selection wins; fall back to config when the agent
+        // started without one.
+        let model = self
+            .bundle
+            .model
+            .clone()
+            .or_else(|| self.bundle.config.model.clone())?;
+        Some(LimitsReading {
+            model,
+            cfg: (*self.bundle.config).clone(),
+            op_tx: self.internal_op_tx.clone()?,
+            generation: self.metadata_generation,
+            session_id: session_id.to_string(),
+        })
     }
 
     async fn stop_model_metadata_preload(&mut self) {
@@ -694,6 +701,43 @@ async fn shutdown_requested(shutdown_rx: &mut watch::Receiver<bool>) {
         }
     }
     std::future::pending::<()>().await;
+}
+
+/// One background reading of the session's limits: the selection, its
+/// config, and where to report a window learned.
+struct LimitsReading {
+    model: ModelRef,
+    cfg: config::Config,
+    op_tx: mpsc::WeakSender<AgentOp>,
+    generation: u64,
+    session_id: String,
+}
+
+impl LimitsReading {
+    /// Detect the endpoint's engine (remembered once known, so a server that
+    /// was not up at load is found here), read the window it enforces, and
+    /// report one it names.
+    async fn read_engine(self) {
+        let _ = crate::detect_model_engine(Some(&self.model), &self.cfg).await;
+        if crate::read_model_engine_limits(Some(&self.model), &self.cfg)
+            .await
+            .is_some()
+        {
+            self.report().await;
+        }
+    }
+
+    /// Tell the agent a window was learned: the gauge and the budget follow.
+    async fn report(&self) {
+        if let Some(op_tx) = self.op_tx.upgrade() {
+            let _ = op_tx
+                .send(AgentOp::ModelMetadataReady {
+                    generation: self.generation,
+                    session_id: self.session_id.clone(),
+                })
+                .await;
+        }
+    }
 }
 
 #[cfg(test)]
