@@ -179,7 +179,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 1. Shared words
 
-- [ ] **PR 1. One home for the words both clients say.** (M) Spec §8, §9.6,
+- [x] **PR 1. One home for the words both clients say.** (M) Spec §8, §9.6,
   §9.10; new `docs/design/acp.md`. Touches `sdk/agent`, `clients/cli`.
   No visible change.
   - New `sdk/agent/src/present.rs` (`agent::present`) with the bodies of:
@@ -212,6 +212,15 @@ Size: S under a day, M a few days, each including tests. Paths are as of
   - A source scan (as the glyph test does) fails if `clients/acp` or
     `clients/cli` production code holds a string literal equal to a
     `present` problem title.
+  *As built* (#123): `present::size` and `output` take a `present::Step`
+  (`Call(Option<ToolIdentity>)`, or `Shell` for the user's own `!cmd`,
+  whose "keeps its whole output" rule is §9.6's) rather than a bare
+  `ToolIdentity`. `Problem` (`Incomplete { again }`, `Failed`, `NotRun`,
+  `AgentGone`) carries `title()` and `hints()`; the incomplete titles are
+  the runtime's own constants. `format.rs` also re-exports `footer`. The
+  scan (`clients/cli/tests/shared_words.rs`) flags any literal that
+  *contains* a title, and the footer's `{} in` / `{} out`; the duration,
+  token and footer tests moved to `present/tests.rs` with their bodies.
 
 ### Phase 2. A turn reads the same
 

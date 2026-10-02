@@ -166,16 +166,10 @@ pub(crate) async fn dispatch_key_action(
 
 /// What an approval's answer sends the agent: the answer, and after a deny
 /// a stop (`Deny, and tell Lulu why`, §9.11): the input is the user's, and
-/// their next message resumes the turn.
+/// their next message resumes the turn. ACP sends the same
+/// (`AgentOp::answer_approval`).
 fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp> {
-    let mut ops = vec![AgentOp::ApprovalResponse {
-        approval_id,
-        answer,
-    }];
-    if answer == agent::ApprovalAnswer::Deny {
-        ops.push(AgentOp::Cancel);
-    }
-    ops
+    AgentOp::answer_approval(approval_id, answer)
 }
 
 /// Carry out a panel-driven op. `route_panel_key` already handled the panel

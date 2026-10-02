@@ -17,6 +17,7 @@
 //! deletes, in `muted`) and its keys, `enter delete · esc keep`, inside the
 //! card. The card owns one blank row above and one below.
 
+use agent::present;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -304,16 +305,17 @@ fn choice_line(
         Span::raw("   ")
     }];
     match choice {
-        Choice::AllowOnce => left.push(Span::styled("Allow once", label_style)),
+        Choice::AllowOnce => left.push(Span::styled(present::ALLOW_ONCE, label_style)),
         Choice::AllowForSession => {
             let rule = prompt.session_rule.clone().unwrap_or_default();
+            let [before, after] = present::ALLOW_FOR_SESSION;
             left.extend([
-                Span::styled("Allow ", label_style),
+                Span::styled(before, label_style),
                 Span::styled(rule, label_style.fg(t.accent).bg(t.accent_soft)),
-                Span::styled(" for this session", label_style),
+                Span::styled(after, label_style),
             ]);
         }
-        Choice::Deny => left.push(Span::styled("Deny, and tell Lulu why", label_style)),
+        Choice::Deny => left.push(Span::styled(present::DENY_AND_SAY_WHY, label_style)),
     }
     let right = vec![
         Span::styled(

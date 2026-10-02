@@ -1,6 +1,6 @@
 # ACP: how a turn reaches an editor
 
-Status: describes `clients/acp` as of the ACP parity roadmap's PR 1
+Status: describes `clients/acp` as of the ACP parity roadmap's PR 2
 (2026-10). Each later row of that roadmap rewrites the sections it changes.
 
 The TUI is the source of truth for every lulu UI (`tui.md`, "the spec").
@@ -74,10 +74,20 @@ A command's error reads `⚠ <message>`.
 ## §9.11 Question card
 
 An `ApprovalRequest` is a `session/request_permission` on the call's own id,
-titled as its `tool_call`, with the options `Allow` (`allow`, allow once),
-`Allow <rule> for this session` (`allow_session`, only when the call has a
-session rule) and `Reject` (`reject`). Anything but an allow, a cancelled
-request included, is a deny; a deny does not stop the turn.
+titled as its `tool_call`, with the card's choices in its words
+(`agent::present`): `Allow once` (`allow`, allow once), `Allow <rule> for
+this session` (`allow_session`, only when the call has a session rule) and
+`Deny, and tell Lulu why` (`reject`). Anything but an allow, a cancelled
+request included, is a deny. A deny stops the turn, as the card's does:
+ACP sends the deny, then `AgentOp::Cancel` (`AgentOp::answer_approval`,
+the TUI's ops too), marks the call `failed` (the stop can land before the
+call's end; a `ToolEnd` that still arrives repeats it), relays what the
+turn still sends up to its `TurnIdle`, and ends the prompt
+`StopReason::Cancelled`, normally with no answer text (a turn that
+finishes before the stop lands keeps its answer; the stray stop is a
+no-op when idle). The
+next prompt is the reason, and resumes the turn as the TUI's next message
+does.
 
 ## §9.17 Aside
 

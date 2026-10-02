@@ -58,6 +58,8 @@ struct Seen {
     command_sessions: Vec<String>,
     /// `ReloadConfig`s: a new config the adapter handed the agent.
     config_reloads: usize,
+    /// `Cancel`s that came right after a denied approval, stopping the turn.
+    stops_after_deny: usize,
 }
 
 /// A prompt the scripted agent answers with some text and then a run error.
@@ -297,6 +299,26 @@ fn scripted_agent(
                             }
                         };
                         record.lock().unwrap().approvals.push(answer);
+                        // A deny is followed by a stop, as the TUI sends
+                        // it: the turn ends cancelled, as the real agent
+                        // ends it, with an error and then `TurnIdle`.
+                        if answer == ApprovalAnswer::Deny {
+                            // Without the stop the test fails here, at once.
+                            let next =
+                                tokio::time::timeout(Duration::from_millis(500), op_rx.recv())
+                                    .await;
+                            if let Ok(Some(AgentOp::Cancel)) = next {
+                                record.lock().unwrap().stops_after_deny += 1;
+                                let _ = event_tx
+                                    .send(AgentEvent::Error {
+                                        source: AgentErrorSource::Cancel,
+                                        message: "Cancelled".to_string(),
+                                    })
+                                    .await;
+                                let _ = event_tx.send(AgentEvent::TurnIdle).await;
+                                continue;
+                            }
+                        }
                         answer != ApprovalAnswer::Deny
                     };
                     let _ = event_tx
@@ -551,7 +573,6 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             ApprovalAnswer::AllowForSession,
             "completed",
         ),
-        ("reject", ApprovalAnswer::Deny, "failed"),
     ] {
         let (stop, harness) = run(decision, Some("openai:alpha"), async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -574,32 +595,12 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             [allowed],
             "{decision}: the agent got the client's decision"
         );
+        assert_eq!(seen.stops_after_deny, 0, "{decision}: an allow runs on");
         let client = harness.client.lock().unwrap();
         assert_eq!(client.permission_requests.len(), 1, "{decision}");
-        // The TUI's three choices: once, this session (the rule the request
-        // named), or no.
-        let options: Vec<(String, String, serde_json::Value)> = client.permission_requests[0]
-            .options
-            .iter()
-            .map(|option| {
-                (
-                    option.option_id.0.to_string(),
-                    option.name.clone(),
-                    serde_json::to_value(option.kind).unwrap(),
-                )
-            })
-            .collect();
         assert_eq!(
-            options,
-            [
-                ("allow".into(), "Allow".into(), json!("allow_once")),
-                (
-                    "allow_session".into(),
-                    "Allow echo hi for this session".into(),
-                    json!("allow_always")
-                ),
-                ("reject".into(), "Reject".into(), json!("reject_once")),
-            ],
+            permission_options(&client.permission_requests[0]),
+            card_choices(),
             "{decision}"
         );
         let kinds = update_kinds(&client.updates);
@@ -672,6 +673,107 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "{decision}"
         );
     }
+}
+
+/// The options a permission request offers: id, label, kind.
+fn permission_options(
+    request: &RequestPermissionRequest,
+) -> Vec<(String, String, serde_json::Value)> {
+    request
+        .options
+        .iter()
+        .map(|option| {
+            (
+                option.option_id.0.to_string(),
+                option.name.clone(),
+                serde_json::to_value(option.kind).unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// The question card's three choices (§9.11), in its words: once, this
+/// session (the rule the request named), or deny and say why.
+fn card_choices() -> Vec<(String, String, serde_json::Value)> {
+    vec![
+        ("allow".into(), "Allow once".into(), json!("allow_once")),
+        (
+            "allow_session".into(),
+            "Allow echo hi for this session".into(),
+            json!("allow_always"),
+        ),
+        (
+            "reject".into(),
+            "Deny, and tell Lulu why".into(),
+            json!("reject_once"),
+        ),
+    ]
+}
+
+/// A reject is the card's `Deny, and tell Lulu why`: the agent gets the
+/// deny, then a stop, and the prompt ends cancelled with no answer, so the
+/// user says why next. That next prompt runs a turn of its own.
+#[tokio::test]
+async fn a_reject_denies_the_call_and_stops_the_turn() {
+    let ((first, next), harness) = run("reject", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let first = cx
+            .send_request(PromptRequest::new(
+                sid.clone(),
+                vec![ContentBlock::Text(TextContent::new("run echo hi"))],
+            ))
+            .block_task()
+            .await?;
+        let next = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new("/retry"))],
+            ))
+            .block_task()
+            .await?;
+        Ok((first.stop_reason, next.stop_reason))
+    })
+    .await;
+    assert_eq!(first, StopReason::Cancelled);
+    assert_eq!(next, StopReason::EndTurn);
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.approvals, [ApprovalAnswer::Deny]);
+    assert_eq!(seen.stops_after_deny, 1, "the deny is followed by a stop");
+    assert_eq!(seen.retries.len(), 1);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        permission_options(&client.permission_requests[0]),
+        card_choices()
+    );
+    let messages: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        messages,
+        ["Let me run it.", "Answered on the retry."],
+        "the stopped turn sends no answer, and the next prompt gets its own"
+    );
+    // The denied call is settled, so the editor's entry does not stay
+    // pending.
+    let statuses: Vec<serde_json::Value> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::ToolCallUpdate(update) if update.tool_call_id.0.as_ref() == "call_1" => {
+                Some(serde_json::to_value(update.fields.status).unwrap())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(statuses, [json!("failed")]);
 }
 
 /// A call no session rule covers (a compound command) is offered once or

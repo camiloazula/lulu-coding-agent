@@ -1,8 +1,8 @@
 //! The words both clients say live in `agent::present` (design spec §8,
-//! §9.10): no production code in `clients/cli` or `clients/acp` keeps its
-//! own copy of a problem title or of the turn footer's format. A copy would
-//! drift, and an editor and the terminal would read a turn in different
-//! words.
+//! §9.10, §9.11): no production code in `clients/cli` or `clients/acp`
+//! keeps its own copy of a problem title, an approval choice or the turn
+//! footer's format. A copy would drift, and an editor and the terminal
+//! would read a turn in different words.
 
 #![allow(
     clippy::expect_used,
@@ -12,7 +12,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use agent::present::Problem;
+use agent::present::{self, Problem};
 
 /// The clients' source folders.
 fn client_roots() -> Vec<PathBuf> {
@@ -90,13 +90,20 @@ fn literals(code: &str) -> Vec<String> {
 }
 
 /// Why a literal is a copy of a shared word: it holds a problem title
-/// (`✗ The turn failed` too), or it is the footer's `… in` / `… out` facts.
+/// (`✗ The turn failed` too) or an approval choice, or it is the footer's
+/// `… in` / `… out` facts.
 fn copied_word(literal: &str) -> Option<&'static str> {
     if Problem::ALL
         .iter()
         .any(|problem| literal.contains(problem.title()))
     {
         return Some("a problem title (agent::present::Problem)");
+    }
+    if [present::ALLOW_ONCE, present::DENY_AND_SAY_WHY]
+        .iter()
+        .any(|choice| literal.contains(choice))
+    {
+        return Some("an approval choice (agent::present)");
     }
     if literal.ends_with("} in") || literal.ends_with("} out") {
         return Some("the turn footer's format (agent::present::footer)");
