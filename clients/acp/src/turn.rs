@@ -7,9 +7,9 @@ use agent::{first_line, present, IncompleteReason};
 
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, step,
-    text_chunk, translate, util, AcpState, ActiveSession, AgentErrorSource, AgentEvent, AgentOp,
-    ApprovalAnswer, AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error,
-    Mode, PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
+    text_chunk, translate, util, AcpState, ActiveSession, AgentEvent, AgentOp, ApprovalAnswer,
+    AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error, Mode,
+    PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
     RequestPermissionRequest, Result, SessionId, SessionNotification, SessionSettings,
     SessionUpdate, SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent,
     ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
@@ -448,25 +448,24 @@ impl AcpState {
     ) -> Result<StopReason> {
         match event {
             AgentEvent::TurnIdle => Ok(StopReason::EndTurn),
-            AgentEvent::Error { source, message } => Ok(match source {
-                AgentErrorSource::Cancel => StopReason::Cancelled,
-                // No ACP "failed" stop reason: the TUI's problem block
-                // (§9.10) as visible agent text, then the turn ends with
-                // history preserved.
-                AgentErrorSource::Run | AgentErrorSource::Agent => {
-                    let problem = if *source == AgentErrorSource::Run {
-                        present::Problem::Failed
-                    } else {
-                        present::Problem::NotRun
-                    };
-                    self.chunk(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(problem.text(message, true))),
-                    )?;
-                    StopReason::EndTurn
-                }
-            }),
+            AgentEvent::Error { source, message } => {
+                Ok(match present::Problem::of_error(*source) {
+                    None => StopReason::Cancelled,
+                    // No ACP "failed" stop reason: the TUI's problem block
+                    // (§9.10) as visible agent text, then the turn ends with
+                    // history preserved.
+                    Some(problem) => {
+                        self.chunk(
+                            cx,
+                            sid,
+                            SessionUpdate::AgentMessageChunk(text_chunk(
+                                problem.text(message, true),
+                            )),
+                        )?;
+                        StopReason::EndTurn
+                    }
+                })
+            }
             _ => Err(util::internal_error("expected a terminal agent event")),
         }
     }

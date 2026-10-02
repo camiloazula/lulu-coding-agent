@@ -408,20 +408,25 @@ impl Agent {
         let settled = match disposition {
             TurnDisposition::Completed(settled) => settled,
             TurnDisposition::Failed(error) => {
-                let source = match error {
-                    TurnError::Load(_) => AgentErrorSource::Agent,
-                    TurnError::Agent(_) => AgentErrorSource::Run,
+                // A server out of memory names its own problem, with the
+                // server's words as the cause (they say what to free).
+                let (source, message) = match &error {
+                    TurnError::Load(_) => (AgentErrorSource::Agent, error.to_string()),
+                    TurnError::Agent(crate::AgentError::Model(
+                        model::ModelError::ServerOutOfMemory { message, .. },
+                    )) => (AgentErrorSource::OutOfMemory, message.clone()),
+                    TurnError::Agent(_) => (AgentErrorSource::Run, error.to_string()),
                 };
                 // A run that failed is recorded like a cancelled one, so the
                 // next message resumes it. A conversation that could not be
                 // loaded cannot be saved over.
-                if source == AgentErrorSource::Run {
+                if source != AgentErrorSource::Agent {
                     self.record_unfinished_turn(
                         false, session_id, &run_id, input, &turn_span, event_tx,
                     )
                     .await;
                 }
-                return Self::fail_turn(event_tx, source, error.to_string()).await;
+                return Self::fail_turn(event_tx, source, message).await;
             }
             // User pressed Esc: the turn task was aborted on purpose. By the time
             // we get here the task is fully cancelled and its events are drained,

@@ -205,6 +205,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                     None
                 }
                 AgentErrorSource::Run => Some(Failure::Run),
+                AgentErrorSource::OutOfMemory => Some(Failure::OutOfMemory),
                 AgentErrorSource::Agent => Some(Failure::Session),
             };
             if let Some(failure) = failure {
@@ -214,7 +215,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
                 // Only a failed run is worth running again: a session-layer
                 // failure (nothing to retry, a conversation that will not
                 // load) would fail the same way.
-                app.turn.redo = (failure == Failure::Run).then_some(Redo::TryAgain);
+                app.turn.redo = failure.worth_retrying().then_some(Redo::TryAgain);
             }
             app.finish_stream();
         }
@@ -1023,6 +1024,33 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    /// A server out of memory is a failed run worth running again: its own
+    /// failure, with `enter try again` offered.
+    #[tokio::test]
+    async fn a_server_out_of_memory_offers_try_again() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Error {
+                message: "Model does not fit under the dynamic memory ceiling".to_string(),
+                source: AgentErrorSource::OutOfMemory,
+            },
+        )
+        .await;
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::Failed { failure: Failure::OutOfMemory, message }]
+                    if message == "Model does not fit under the dynamic memory ceiling"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+        assert_eq!(app.turn.redo, Some(Redo::TryAgain));
+        assert!(!app.turn.is_streaming);
     }
 
     /// A failed run is a `✗` problem state whose `enter` tries it again; a

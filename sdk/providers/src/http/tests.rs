@@ -1,6 +1,7 @@
 use super::{
     classify_http_error, classify_sse_error_event, complete_from_stream, is_context_overflow,
-    is_permanent_request_error, is_transient_overload, retry_wait, MAX_RETRY_AFTER_SECS,
+    is_out_of_memory, is_permanent_request_error, is_transient_overload, retry_wait,
+    MAX_RETRY_AFTER_SECS,
 };
 use model::{ModelError, Part, StopReason, StreamErrorKind, StreamEvent, Usage};
 use reqwest::header::HeaderMap;
@@ -431,4 +432,153 @@ async fn a_connect_failure_is_retried_to_the_attempt_cap() {
         3,
         "connect failures retry to MAX_ATTEMPTS"
     );
+}
+
+/// oMLX's prefill memory guard (400), verbatim from oMLX 0.7.0's
+/// `_prefill_memory_openai_error_body`. Its advice ends "…or reduce context
+/// length", which the old bare-phrase rule read as an overflow.
+const OMLX_PREFILL_GUARD_400: &str = r#"{"type":"error","error":{"message":"oMLX prefill memory guard rejected this prompt: Prefill would require ~19.47 GB peak (current 19.08 GB + KV+SDPA 402.89 MB) but dynamic ceiling is 19.24 GB. Close other apps to free RAM (static cap is 38.40 GB but only 2.30 GB is reclaimable right now), raise memory_guard_tier (safe → balanced → aggressive), or reduce context length. To continue, set Memory Guard to aggressive, raise the custom memory guard ceiling, free system memory, or compact/reduce context.","type":"invalid_request_error","param":null,"code":"prefill_memory_exceeded","omlx_code":"prefill_memory_exceeded"}}"#;
+
+/// oMLX's "model does not fit" (507), as its `HTTPException` handler builds it.
+const OMLX_MODEL_DOES_NOT_FIT_507: &str = r#"{"error":{"message":"Model 'Ornith-1.5-35B-A3B-MLX-4bit' (19.08GB) does not fit under the dynamic memory ceiling (17.29GB). Close other apps to free RAM (static cap is 38.40GB but only 16.58GB is reclaimable right now), raise memory_guard_tier (safe → balanced → aggressive), or use a smaller model.","type":"server_error","param":null,"code":null}}"#;
+
+#[test]
+fn a_memory_guard_rejection_is_out_of_memory_with_the_servers_words() {
+    let h = HeaderMap::new();
+    match classify_http_error(400, &h, OMLX_PREFILL_GUARD_400) {
+        ModelError::ServerOutOfMemory { status, message } => {
+            assert_eq!(status, 400);
+            assert!(
+                message.starts_with("oMLX prefill memory guard rejected this prompt"),
+                "the cause is the server's message, not the JSON: {message}"
+            );
+        }
+        other => panic!("expected ServerOutOfMemory, got {other:?}"),
+    }
+    match classify_http_error(507, &h, OMLX_MODEL_DOES_NOT_FIT_507) {
+        ModelError::ServerOutOfMemory { status, message } => {
+            assert_eq!(status, 507);
+            assert!(message.contains("does not fit under the dynamic memory ceiling"));
+        }
+        other => panic!("expected ServerOutOfMemory, got {other:?}"),
+    }
+    // Any 507 is out of memory, whatever its body says.
+    assert!(is_out_of_memory(507, "Insufficient Storage"));
+}
+
+#[test]
+fn a_memory_guard_rejection_inside_a_stream_is_out_of_memory() {
+    let event: serde_json::Value =
+        serde_json::from_str(OMLX_PREFILL_GUARD_400).expect("fixture is JSON");
+    assert!(matches!(
+        classify_sse_error_event(&event),
+        ModelError::ServerOutOfMemory { status: 0, .. }
+    ));
+}
+
+/// Each engine's real overflow wording still reads as an overflow.
+#[test]
+fn engine_overflow_bodies_stay_overflows() {
+    let bodies = [
+        // OpenAI.
+        r#"{"error":{"message":"This model's maximum context length is 128000 tokens. However, your messages resulted in 130000 tokens. Please reduce the length of the messages.","type":"invalid_request_error","param":"messages","code":"context_length_exceeded"}}"#,
+        // vLLM.
+        r#"{"object":"error","message":"This model's maximum context length is 32768 tokens. However, you requested 33000 tokens (32000 in the messages, 1000 in the completion). Please reduce the length of the messages or completion.","type":"BadRequestError","param":null,"code":400}"#,
+        // llama.cpp server.
+        r#"{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error","n_prompt_tokens":5000,"n_ctx":4096}}"#,
+        // LM Studio.
+        r#"{"error":"Trying to keep the first 5000 tokens when context the overflows. However, the model is loaded with context length of only 4096 tokens, which is not enough. Try to load the model with a larger context length, or provide a shorter input"}"#,
+        // vLLM's prompt-only check.
+        r#"{"object":"error","message":"The prompt (total length 40000) is longer than the maximum model length of 32768.","type":"BadRequestError","param":null,"code":400}"#,
+        // TGI.
+        r#"{"error":"Input validation error: `inputs` tokens + `max_new_tokens` must be <= 4096. Given: 4000 `inputs` tokens and 200 `max_new_tokens`","error_type":"validation"}"#,
+        // oMLX's own window check.
+        r#"{"error":{"message":"Prompt too long: 40000 tokens exceeds max context window of 32768 tokens","type":"invalid_request_error","param":null,"code":null}}"#,
+    ];
+    let h = HeaderMap::new();
+    for body in bodies {
+        assert!(
+            matches!(
+                classify_http_error(400, &h, body),
+                ModelError::ContextOverflow
+            ),
+            "not classified as an overflow: {body}"
+        );
+    }
+}
+
+/// Advice to reduce the context is not a statement that it overflowed.
+#[test]
+fn advice_about_the_context_is_not_an_overflow() {
+    assert!(!is_context_overflow(
+        r#"{"error":{"message":"Server busy. Try a smaller model or reduce context length."}}"#
+    ));
+    assert!(!is_context_overflow("consider lowering the context window"));
+    // oMLX's guard has `exceed` in its code and `context length` in its
+    // advice: judged field by field, it is no overflow even on its own.
+    assert!(!is_context_overflow(OMLX_PREFILL_GUARD_400));
+}
+
+#[test]
+fn a_long_server_message_is_cut_short() {
+    let long = format!(
+        r#"{{"error":{{"message":"out of memory: {}"}}}}"#,
+        "x".repeat(5000)
+    );
+    match classify_http_error(500, &HeaderMap::new(), &long) {
+        ModelError::ServerOutOfMemory { message, .. } => {
+            assert!(
+                message.chars().count() <= 601,
+                "{} chars",
+                message.chars().count()
+            );
+            assert!(message.ends_with('…'));
+        }
+        other => panic!("expected ServerOutOfMemory, got {other:?}"),
+    }
+}
+
+/// A server out of memory is sent once: resending the same prompt moments
+/// later meets the same memory. oMLX's log showed each 507 three times.
+#[tokio::test]
+async fn out_of_memory_is_not_retried() {
+    for (status, body) in [
+        (507, OMLX_MODEL_DOES_NOT_FIT_507),
+        (400, OMLX_PREFILL_GUARD_400),
+    ] {
+        let (base_url, hits) = crate::http::serve_status_counting(status, body).await;
+        let client = reqwest::Client::new();
+        let result = crate::http::send_with_retry(|| client.get(&base_url).send()).await;
+        assert!(
+            matches!(result, Err(ModelError::ServerOutOfMemory { .. })),
+            "{status}: {result:?}"
+        );
+        assert_eq!(
+            hits.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "{status} must be sent once"
+        );
+    }
+}
+
+/// An error's cause is the server's words, not its JSON envelope.
+#[test]
+fn an_errors_cause_is_the_servers_message() {
+    let h = HeaderMap::new();
+    match classify_http_error(
+        400,
+        &h,
+        r#"{"error":{"type":"invalid_request_error","message":"tools[0] is not valid"}}"#,
+    ) {
+        ModelError::InvalidRequest { body, .. } => assert_eq!(body, "tools[0] is not valid"),
+        other => panic!("expected InvalidRequest, got {other:?}"),
+    }
+    match classify_http_error(502, &h, r#"{"detail":"upstream unavailable"}"#) {
+        ModelError::Http { body, .. } => assert_eq!(body, "upstream unavailable"),
+        other => panic!("expected Http, got {other:?}"),
+    }
+    match classify_http_error(503, &h, "  plain text down  ") {
+        ModelError::Http { body, .. } => assert_eq!(body, "plain text down"),
+        other => panic!("expected Http, got {other:?}"),
+    }
 }

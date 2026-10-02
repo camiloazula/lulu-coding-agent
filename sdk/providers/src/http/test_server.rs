@@ -110,3 +110,32 @@ pub(crate) async fn unbound_addr() -> String {
     drop(listener);
     format!("http://{addr}")
 }
+
+/// A listener that answers every request with `status` and `body`, counting
+/// the requests it got — for asserting how often `send_with_retry` sends.
+pub(crate) async fn serve_status_counting(
+    status: u16,
+    body: impl Into<String>,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let body = body.into();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind counting listener");
+    let addr = listener.local_addr().expect("listener addr");
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = std::sync::Arc::clone(&hits);
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut buf = [0_u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            let response = format!(
+                "HTTP/1.1 {status} Error\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    (format!("http://{addr}"), hits)
+}

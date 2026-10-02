@@ -4,8 +4,8 @@ use model::ModelError;
 use reqwest::header::HeaderMap;
 
 use super::error::{
-    classify_http_error, is_context_overflow, is_permanent_request_error, is_transient_overload,
-    request_error, retry_after_secs,
+    classify_http_error, is_context_overflow, is_out_of_memory, is_permanent_request_error,
+    is_transient_overload, request_error, retry_after_secs,
 };
 
 const MAX_ATTEMPTS: usize = 3;
@@ -33,7 +33,8 @@ where
                 // 4xx, so it wins; a deterministic request-shape or auth
                 // rejection is permanent even when dressed as a 5xx, so it
                 // short-circuits the status rule below it.
-                let retryable = if is_context_overflow(&body) {
+                let retryable = if is_out_of_memory(status, &body) || is_context_overflow(&body) {
+                    // Neither shakes off by resending the same bytes moments later.
                     false
                 } else if is_transient_overload(&body) {
                     true

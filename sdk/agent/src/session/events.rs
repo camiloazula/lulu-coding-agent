@@ -145,6 +145,10 @@ pub enum AgentEvent {
 pub enum AgentErrorSource {
     /// The run loop failed: the model, a tool, or a capability errored.
     Run,
+    /// The run failed because the model's server ran out of memory for the
+    /// request ([`model::ModelError::ServerOutOfMemory`]); the event's message
+    /// is the server's own words.
+    OutOfMemory,
     /// The user cancelled the turn.
     Cancel,
     /// The session layer failed around the run: the conversation could not be

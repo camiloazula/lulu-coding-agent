@@ -81,6 +81,9 @@ struct ScriptedModel {
     /// The calls (0-based) that fail at once with a provider error the run
     /// does not retry.
     failing_calls: Vec<u32>,
+    /// The calls (0-based) that fail at once with the error the paired
+    /// function builds (`ModelError` is not `Clone`).
+    erroring_calls: Vec<(u32, fn() -> model::ModelError)>,
     /// The calls (0-based) whose stream never yields: the run waits until
     /// it is cancelled.
     hanging_calls: Vec<u32>,
@@ -95,6 +98,7 @@ impl ScriptedModel {
             context_window: 128_000,
             truncated_calls: Vec::new(),
             failing_calls: Vec::new(),
+            erroring_calls: Vec::new(),
             hanging_calls: Vec::new(),
         }
     }
@@ -114,6 +118,12 @@ impl ScriptedModel {
     /// Fail each call in `calls` (0-based) with a provider error.
     fn failing(mut self, calls: &[u32]) -> Self {
         self.failing_calls = calls.to_vec();
+        self
+    }
+
+    /// Fail call `call` (0-based) with the error `error` builds.
+    fn erroring(mut self, call: u32, error: fn() -> model::ModelError) -> Self {
+        self.erroring_calls.push((call, error));
         self
     }
 
@@ -170,6 +180,9 @@ impl Model for ScriptedModel {
             });
         if self.hanging_calls.contains(&call) {
             return Box::pin(futures::stream::pending());
+        }
+        if let Some((_, error)) = self.erroring_calls.iter().find(|(at, _)| *at == call) {
+            return Box::pin(futures::stream::iter(vec![Err(error())]));
         }
         if self.failing_calls.contains(&call) {
             return Box::pin(futures::stream::iter(vec![Err(model::ModelError::stream(

@@ -803,3 +803,55 @@ async fn a_tool_use_stop_with_no_call_is_nudged() {
 }
 
 mod recovery;
+
+/// A server out of memory is not an overflow: the run does not shed tool
+/// results and send again (the machine, not the window, is full), it ends
+/// with the server's error. An overflow at the same point does shed and
+/// recover — the contrast pins which error takes which path.
+#[tokio::test]
+async fn a_server_out_of_memory_is_neither_shed_nor_sent_again() {
+    fn out_of_memory() -> model::ModelError {
+        model::ModelError::ServerOutOfMemory {
+            status: 400,
+            message: "oMLX prefill memory guard rejected this prompt".into(),
+        }
+    }
+    fn overflow() -> model::ModelError {
+        model::ModelError::ContextOverflow
+    }
+    let script = || {
+        vec![
+            call_turn("r1", "read", &read_args("notes.md")),
+            text_turn("unused: the failing call consumes this turn"),
+            text_turn("It says alpha-marker."),
+        ]
+    };
+
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(script()).erroring(1, out_of_memory);
+    let requests = model.requests.clone();
+    let Err(error) = runner(model, &dir)
+        .run_with_events(ctx, "what is in notes.md?", &[], None)
+        .await
+    else {
+        panic!("the run fails");
+    };
+    assert!(
+        matches!(
+            error,
+            AgentError::Model(model::ModelError::ServerOutOfMemory { .. })
+        ),
+        "{error:?}"
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2, "sent once, never again");
+
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(script()).erroring(1, overflow);
+    let requests = model.requests.clone();
+    let result = runner(model, &dir)
+        .run_with_events(ctx, "what is in notes.md?", &[], None)
+        .await
+        .expect("an overflow sheds and recovers");
+    assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
+    assert_eq!(requests.lock().unwrap().len(), 3, "shed, then sent again");
+}

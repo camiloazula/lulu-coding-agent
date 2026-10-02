@@ -1,5 +1,6 @@
 use super::*;
 use agent::capabilities_core::{Capability, CapabilitySetting};
+use agent::AgentErrorSource;
 use agent::Provider;
 use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOptions};
 

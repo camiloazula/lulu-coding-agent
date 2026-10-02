@@ -228,6 +228,13 @@ fn each_problem_has_its_title_and_commands() {
             ),
             ("The turn failed", hints(&["/model change provider"])),
             (
+                "The server ran out of memory",
+                hints(&[
+                    "/compact shrink the conversation",
+                    "/model cap the context window"
+                ])
+            ),
+            (
                 "Lulu could not run the turn",
                 hints(&["/model change provider"])
             ),
@@ -373,4 +380,23 @@ fn an_asides_notice_is_its_title_and_the_question() {
         super::notice(&super::aside_notice("why?")),
         "→ Aside · why?"
     );
+}
+
+/// Each error source is its problem; a cancel is a stop, not a problem.
+#[test]
+fn each_error_source_is_its_problem() {
+    use crate::AgentErrorSource;
+    assert_eq!(
+        Problem::of_error(AgentErrorSource::Run),
+        Some(Problem::Failed)
+    );
+    assert_eq!(
+        Problem::of_error(AgentErrorSource::OutOfMemory),
+        Some(Problem::OutOfMemory)
+    );
+    assert_eq!(
+        Problem::of_error(AgentErrorSource::Agent),
+        Some(Problem::NotRun)
+    );
+    assert_eq!(Problem::of_error(AgentErrorSource::Cancel), None);
 }

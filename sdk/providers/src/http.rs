@@ -20,8 +20,8 @@ pub use capture::{set_raw_stream_sink, RawStreamSink};
 pub(crate) use client::build_client;
 #[cfg(test)]
 use error::{
-    classify_http_error, is_context_overflow, is_permanent_request_error, is_transient_overload,
-    MAX_RETRY_AFTER_SECS,
+    classify_http_error, is_context_overflow, is_out_of_memory, is_permanent_request_error,
+    is_transient_overload, MAX_RETRY_AFTER_SECS,
 };
 pub(crate) use error::{classify_sse_error_event, request_error};
 #[cfg(test)]
@@ -34,5 +34,6 @@ pub(crate) use sse::{sse_data_capped, SSE_MAX_LINE_BYTES};
 pub(crate) use stream::{complete_from_stream, u64_to_u32, StreamAccumulator};
 #[cfg(test)]
 pub(crate) use test_server::{
-    serve_accept_then_stall, serve_sse_once, serve_sse_once_capturing_request, unbound_addr,
+    serve_accept_then_stall, serve_sse_once, serve_sse_once_capturing_request,
+    serve_status_counting, unbound_addr,
 };
