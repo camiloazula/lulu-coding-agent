@@ -87,7 +87,7 @@ Variants:
 ## Draft fixtures
 - `fixtures/vllm/models.json` — source: `vllm/entrypoints/serve/engine/protocol.py:90-118` + `vllm/entrypoints/openai/models/serving.py:64-77` @v0.30.0
 - `fixtures/vllm/tokenize.json` (count endpoint, chat form) — source: `vllm/entrypoints/serve/tokenize/protocol.py:157-161` @v0.30.0
-- `fixtures/vllm/count.json` (Anthropic count_tokens) — source: `vllm/entrypoints/anthropic/protocol.py:261-297` + `serving.py:1043-1048` @v0.30.0
+- `fixtures/vllm/count-anthropic.json` (Anthropic count_tokens) — source: `vllm/entrypoints/anthropic/protocol.py:261-297` + `serving.py:1043-1048` @v0.30.0
 - `fixtures/vllm/error-overflow.json` — source: `vllm/renderers/params.py:494-517` + `error_response.py` @v0.30.0
 - `fixtures/vllm/error-overflow-max-tokens.json` — source: `vllm/renderers/params.py:237-249` @v0.30.0
 - `fixtures/vllm/error-overflow-anthropic.json` — source: `vllm/entrypoints/anthropic/api_router.py:39-48` @v0.30.0

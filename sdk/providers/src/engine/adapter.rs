@@ -7,19 +7,33 @@
 //! leaves the generic reading in place. The official clouds and the gateways
 //! keep their knowledge in [`super::cloud`] and [`super::gateway`].
 
+use std::sync::Mutex;
 use std::time::Duration;
 
 use model::{Engine, LimitSource, ModelLimits, Provider};
+use reqwest::header::HeaderMap;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
 
 use super::{cloud, gateway};
 
-/// How long one adapter request may take: adapters run in the background.
+/// How long one adapter or detection request may take: both run in the
+/// background and never hold up a turn.
 const ADAPTER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The most pages of an Anthropic-shaped model list read to find one model.
 const MAX_LIST_PAGES: usize = 5;
+
+/// One request lulu sent to a server and what came back, kept when the
+/// server records (`lulu engine check --record`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exchange {
+    pub method: &'static str,
+    /// The path under the server's root, with its query.
+    pub path: String,
+    pub status: u16,
+    pub body: String,
+}
 
 /// A server's root (its `base_url` without `/v1`), the protocol lulu speaks
 /// to it, and the key to reach it.
@@ -28,6 +42,7 @@ pub(crate) struct Server<'a> {
     provider: Provider,
     api_key: &'a SecretString,
     client: reqwest::Client,
+    log: Option<Mutex<Vec<Exchange>>>,
 }
 
 impl<'a> Server<'a> {
@@ -42,7 +57,30 @@ impl<'a> Server<'a> {
             provider,
             api_key,
             client: crate::http::build_client(),
+            log: None,
         }
+    }
+
+    /// The same server, keeping every exchange ([`Server::exchanges`]).
+    pub(crate) fn recording(mut self) -> Self {
+        self.log = Some(Mutex::default());
+        self
+    }
+
+    /// Every exchange so far, in order, when recording.
+    pub(crate) fn exchanges(&self) -> Vec<Exchange> {
+        self.log
+            .as_ref()
+            .map(|log| {
+                log.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn provider(&self) -> Provider {
+        self.provider
     }
 
     /// The key the way the provider's protocol sends it.
@@ -56,38 +94,81 @@ impl<'a> Server<'a> {
         }
     }
 
-    /// `GET {root}/{path}?{query}` as JSON, when it answers 200 with JSON.
-    pub(crate) async fn get_json(&self, path: &str, query: &[(&str, &str)]) -> Option<Value> {
+    /// Send `request` (to `path` under the root) and read the whole answer:
+    /// its status, headers and body. `None` when nothing answered.
+    async fn exchange(
+        &self,
+        method: &'static str,
+        path: String,
+        request: reqwest::RequestBuilder,
+    ) -> Option<(u16, HeaderMap, String)> {
+        let response = self.authorized(request).send().await.ok()?;
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        let body = response.text().await.ok()?;
+        if let Some(log) = &self.log {
+            log.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(Exchange {
+                    method,
+                    path,
+                    status,
+                    body: body.clone(),
+                });
+        }
+        Some((status, headers, body))
+    }
+
+    /// `GET {root}/{path}?{query}`: its status, headers and body.
+    pub(crate) async fn get(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Option<(u16, HeaderMap, String)> {
         let mut url = reqwest::Url::parse(&format!("{}/{path}", self.root)).ok()?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let response = self
-            .authorized(self.client.get(url))
-            .timeout(ADAPTER_TIMEOUT)
-            .send()
-            .await
-            .ok()?;
-        if response.status().as_u16() != 200 {
+        let logged = match url.query() {
+            Some(query) => format!("{path}?{query}"),
+            None => path.to_string(),
+        };
+        let request = self.client.get(url).timeout(ADAPTER_TIMEOUT);
+        self.exchange("GET", logged, request).await
+    }
+
+    /// `GET {root}/{path}?{query}` as JSON, when it answers 200 with JSON.
+    pub(crate) async fn get_json(&self, path: &str, query: &[(&str, &str)]) -> Option<Value> {
+        let (status, _, body) = self.get(path, query).await?;
+        if status != 200 {
             return None;
         }
-        response.json().await.ok()
+        serde_json::from_str(&body).ok()
+    }
+
+    /// `POST {root}/{path}` with `body`, waiting up to `timeout`: its status,
+    /// headers and body.
+    pub(crate) async fn post(
+        &self,
+        path: &str,
+        body: &Value,
+        timeout: Duration,
+    ) -> Option<(u16, HeaderMap, String)> {
+        let request = self
+            .client
+            .post(format!("{}/{path}", self.root))
+            .json(body)
+            .timeout(timeout);
+        self.exchange("POST", path.to_string(), request).await
     }
 
     /// `POST {root}/{path}` with `body`; the count the answer names.
     pub(crate) async fn count(&self, endpoint: CountEndpoint, body: &Value) -> Option<usize> {
-        let response = self
-            .authorized(self.client.post(format!("{}/{}", self.root, endpoint.path)))
-            .json(body)
-            .timeout(ADAPTER_TIMEOUT)
-            .send()
-            .await
-            .ok()?;
-        if response.status().as_u16() != 200 {
+        let (status, _, answer) = self.post(endpoint.path, body, ADAPTER_TIMEOUT).await?;
+        if status != 200 {
             return None;
         }
-        let answer: Value = response.json().await.ok()?;
-        counted(&answer, endpoint.field)
+        counted(&serde_json::from_str(&answer).ok()?, endpoint.field)
     }
 }
 
@@ -154,7 +235,7 @@ pub(crate) async fn limits(
             gateway::openrouter_limits(&endpoints)
         }
         // LiteLLM: what its model list advertises, in either protocol's shape.
-        Engine::LiteLlm => match server.provider {
+        Engine::LiteLlm => match server.provider() {
             Provider::OpenAi => {
                 let models = server.get_json("v1/models", &[]).await?;
                 gateway::litellm_limits(&models, model)

@@ -94,7 +94,7 @@ OpenAI routes: `create_error_response` → `ORJSONResponse({"object":"error","me
 - `fixtures/sglang/models.json` — source: `entrypoints/openai/protocol.py:81-97` + `entrypoints/http_server.py:1898-1927` @v0.5.21
 - `fixtures/sglang/model-info.json` — source: `entrypoints/http_server.py:790-828` @v0.5.21
 - `fixtures/sglang/tokenize.json` — source: `entrypoints/openai/protocol.py:1668-1673` + `serving_tokenize.py:46-81` @v0.5.21
-- `fixtures/sglang/count.json` (Anthropic count_tokens) — source: `entrypoints/anthropic/protocol.py:354-357` @v0.5.21
+- `fixtures/sglang/count-anthropic.json` (Anthropic count_tokens) — source: `entrypoints/anthropic/protocol.py:354-357` @v0.5.21
 - `fixtures/sglang/error-overflow.json` (prompt + max_tokens) — source: `managers/tokenizer_manager.py:1323-1331` + `serving_base.py:195-211` @v0.5.21
 - `fixtures/sglang/error-overflow-prompt.json` (prompt alone) — source: `managers/tokenizer_manager.py:1301-1304` @v0.5.21
 - `fixtures/sglang/error-overflow-scheduler.sse` (KV-limited, streaming) — source: `managers/utils.py:268-273` + `serving_chat.py:2031-2040` + `serving_base.py:213-227` @v0.5.21
