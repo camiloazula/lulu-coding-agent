@@ -137,15 +137,20 @@ fn present_step(name: &str) -> present::Step {
     }
 }
 
-/// The size a settled step reports, the first half of its meta: `112
-/// lines`, `4 matches`, a failed run's `exit 1` (`agent::present::size`).
-pub(crate) fn size(name: &str, status: &ToolStatus, result: Option<&str>) -> Option<String> {
-    match status {
-        ToolStatus::Running => None,
-        ToolStatus::Done | ToolStatus::Error => {
-            present::size(present_step(name), *status == ToolStatus::Error, result?)
-        }
-    }
+/// A settled step's meta: its size, then its time (`112 lines · 12ms`,
+/// `agent::present::meta`).
+pub(crate) fn meta(
+    name: &str,
+    status: &ToolStatus,
+    result: Option<&str>,
+    elapsed_ms: Option<u64>,
+) -> String {
+    present::meta(
+        present_step(name),
+        *status == ToolStatus::Error,
+        result.unwrap_or_default(),
+        elapsed_ms,
+    )
 }
 
 /// The rows under a step (§9.6, `agent::present::output`): only for a

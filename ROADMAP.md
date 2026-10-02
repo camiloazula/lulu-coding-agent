@@ -224,7 +224,7 @@ Size: S under a day, M a few days, each including tests. Paths are as of
 
 ### Phase 2. A turn reads the same
 
-- [ ] **PR 2. A reject stops the turn.** (S) Spec §9.11; `acp.md` §9.11.
+- [x] **PR 2. A reject stops the turn.** (S) Spec §9.11; `acp.md` §9.11.
   Touches `clients/acp`.
   - `clients/acp/src/turn.rs` `request_permission`: options `Allow once`,
     `Allow <rule> for this session`, `Deny, and tell Lulu why` (ids
@@ -238,6 +238,15 @@ Size: S under a day, M a few days, each including tests. Paths are as of
     option sends `Deny` then `Cancel` and ends `Cancelled`; an allow still
     lets the turn run on; the option labels are the three above.
   - The TUI's and one-shot's tests are unchanged and pass.
+  *As built* (#124): the card's choice words live in `agent::present`
+  (`ALLOW_ONCE`, `ALLOW_FOR_SESSION`, `DENY_AND_SAY_WHY`) and the deny's
+  ops in `AgentOp::answer_approval`, which the TUI's `approval_ops` calls
+  too. ACP also marks the denied call `failed` at once (the real agent
+  asks before `ToolStart`, and the stop lands before the call's end, so
+  the editor's entry stayed pending), and now reads past a turn's error
+  to its `TurnIdle`: left unread, it ended the next prompt at once, which
+  broke "the next prompt resumes the turn". `acp_stdio.rs`'s reject test
+  now expects the stop.
 
 - [ ] **PR 3. A step carries its meta, its diff and its failure.** (M) Spec
   §9.6, §9.7; `acp.md` §9.6, §9.7. Touches `clients/acp`.

@@ -2,8 +2,8 @@ use capabilities_core::ToolIdentity;
 use serde_json::json;
 
 use super::{
-    allow_for_session, duration, file_change, footer, output, size, tokens, FileChange, OutputRow,
-    Problem, Step,
+    allow_for_session, duration, file_change, footer, meta, output, size, tokens, with_meta,
+    FileChange, OutputRow, Problem, Step,
 };
 
 #[test]
@@ -267,4 +267,26 @@ fn an_approvals_choices_are_the_question_cards_words() {
         "Allow cargo test for this session"
     );
     assert_eq!(super::DENY_AND_SAY_WHY, "Deny, and tell Lulu why");
+}
+
+/// A step's meta is its size, then its time; a title carries it after the
+/// step's words.
+#[test]
+fn a_steps_meta_is_its_size_then_its_time() {
+    let read = ok(json!({ "lines": 112 }));
+    assert_eq!(
+        meta(call(ToolIdentity::Read), false, &read, Some(12)),
+        "112 lines · 12ms"
+    );
+    assert_eq!(
+        meta(call(ToolIdentity::Read), false, &read, None),
+        "112 lines"
+    );
+    assert_eq!(meta(Step::Call(None), false, &read, Some(2_100)), "2.1s");
+    assert_eq!(meta(Step::Call(None), false, "{}", None), "");
+    assert_eq!(
+        with_meta("Read src/main.rs", "112 lines · 12ms"),
+        "Read src/main.rs · 112 lines · 12ms"
+    );
+    assert_eq!(with_meta("Map workspace", ""), "Map workspace");
 }

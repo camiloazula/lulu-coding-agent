@@ -125,6 +125,28 @@ fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// A settled step's meta (§9.6): its size, then its time, `112 lines ·
+/// 12ms`, a failed run's `exit 101 · 2.1s`; either alone when the other is
+/// unknown (a replayed step has no time), empty when both are.
+#[must_use]
+pub fn meta(step: Step, failed: bool, result: &str, elapsed_ms: Option<u64>) -> String {
+    let mut facts: Vec<String> = size(step, failed, result).into_iter().collect();
+    facts.extend(elapsed_ms.map(duration));
+    facts.join(FACT_SEPARATOR)
+}
+
+/// A settled step's words and its meta on one line, as a title carries
+/// them where there is no column for the meta: `Read src/main.rs · 112
+/// lines · 12ms`.
+#[must_use]
+pub fn with_meta(words: &str, meta: &str) -> String {
+    if meta.is_empty() {
+        words.to_string()
+    } else {
+        format!("{words}{FACT_SEPARATOR}{meta}")
+    }
+}
+
 /// One row under a step: a line of what it printed, or of its error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputRow {
