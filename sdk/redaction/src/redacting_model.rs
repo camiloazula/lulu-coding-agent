@@ -75,6 +75,10 @@ impl Model for RedactingModel {
     fn effort_levels(&self) -> &'static [&'static str] {
         self.inner.effort_levels()
     }
+    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+        // A count request leaves the machine too.
+        self.inner.count_tokens(&Self::scrubbed(req.clone())).await
+    }
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
         self.inner.complete(Self::scrubbed(req)).await
     }

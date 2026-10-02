@@ -243,6 +243,10 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.effort_levels()
     }
 
+    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+        self.inner.count_tokens(req).await
+    }
+
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
         let span = self.make_span(&req);
         let result = self.inner.complete(req).instrument(span.clone()).await;

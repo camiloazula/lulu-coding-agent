@@ -49,6 +49,9 @@ where
         // later, so they undercount by about that context, as before.
         let model_name = self.model.name().to_string();
         let counted = |estimate: usize| request_count.count(&model_name, estimate);
+        let request_context =
+            self.hook_ctx_with_window(deps, iteration_n, total_usage, run_id, budget_ladder.window);
+        let session_state = request_context.as_ref().map(|ctx| &ctx.session_state);
         // Keep this subagent turn under its context window. A deep
         // investigation accumulates tool results that are re-sent every
         // iteration; shed the oldest bodies (stubbed, tool-call pairing
@@ -78,11 +81,33 @@ where
             // with an actionable message instead of spinning to nothing.
             if budget_ladder.is_bounded() {
                 let messages = history.to_vec();
-                let needed = counted(model::estimate::request_tokens_with_tools_cost(
+                let estimate = model::estimate::request_tokens_with_tools_cost(
                     &self.system_prompt,
                     &messages,
                     tool_defs_tokens,
-                ));
+                );
+                let mut needed = counted(estimate);
+                // Close to the limit, the engine's own count decides.
+                if needed > budget_ladder.hard_input
+                    && budget_ladder.near(needed, budget_ladder.hard_input)
+                {
+                    if let Some(exact) = super::exact_count::exact_count(
+                        self.model.as_ref(),
+                        request_count,
+                        history.request_messages(&self.system_prompt),
+                        tool_defs.to_vec(),
+                        self.effort.as_ref().and_then(|setting| {
+                            let fresh = capabilities_core::SessionState::default();
+                            crate::effort::request_effort(setting, session_state.unwrap_or(&fresh))
+                        }),
+                        estimate,
+                        session_state,
+                    )
+                    .await
+                    {
+                        needed = exact;
+                    }
+                }
                 if needed > budget_ladder.hard_input {
                     let message = context_full(needed, budget_ladder);
                     let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
@@ -103,8 +128,6 @@ where
             append_transient_user_context(&mut req_messages, &ledger);
         }
         let mut req_tools = tool_defs.to_vec();
-        let request_context =
-            self.hook_ctx_with_window(deps, iteration_n, total_usage, run_id, budget_ladder.window);
         // Reasoning effort for this request: the level the session holds now,
         // so a change mid-turn reaches the very next request. With no session
         // (a generic runner) the configured default applies.
@@ -162,6 +185,25 @@ where
             }
         }
 
+        // Close to the shed or the refusal threshold, the engine's own count
+        // of the request as assembled decides; it rebases the counter, so
+        // every check below uses it.
+        let estimate = post_hook_request_tokens(&req_messages, &req_tools);
+        let size = counted(estimate);
+        if budget_ladder.near(size, budget_ladder.soft_input)
+            || budget_ladder.near(size, budget_ladder.hard_input)
+        {
+            super::exact_count::exact_count(
+                self.model.as_ref(),
+                request_count,
+                req_messages.clone(),
+                req_tools.clone(),
+                req_thinking.clone(),
+                estimate,
+                session_state,
+            )
+            .await;
+        }
         let needed = {
             let mut keep = PROACTIVE_KEEP_RECENT;
             while counted(post_hook_request_tokens(&req_messages, &req_tools))

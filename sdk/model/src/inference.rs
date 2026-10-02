@@ -140,6 +140,17 @@ pub trait Model: Send + Sync + 'static {
         &["low", "medium", "high"]
     }
 
+    /// The size of `req`'s prompt in tokens, counted by the server itself
+    /// (its tokenizer and chat template), where its engine offers a count
+    /// endpoint (`docs/design/engines.md`, "Counting"). `None` where it offers
+    /// none or the count fails: the caller keeps its own count. The run asks
+    /// only near a context-budget threshold, where the estimate could fall on
+    /// the wrong side of it.
+    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+        let _ = req;
+        None
+    }
+
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError>;
 
     fn stream(&self, req: CompletionRequest) -> BoxStream;

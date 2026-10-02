@@ -343,9 +343,32 @@ threshold the run asks for an exact count, and only an adapter answers: oMLX,
 llama.cpp, vLLM, SGLang and Anthropic, through the whole-request endpoints in
 the table. The generic adapter counts nothing, so the endpoints TGI,
 KoboldCpp and Jan have go unused until one of them gets an adapter.
-Anthropic's count is an estimate and LiteLLM's (cl100k, no chat template)
-is not offered at all: neither rebases the counter. A count call may load a
-model (oMLX), so it is made only near a threshold.
+LiteLLM's count (cl100k, no chat template) is not offered at all. A count
+call may load a model (oMLX), so it is made only near a threshold.
+
+As built (PR 10). `Model::count_tokens` returns `None` by default. Both
+providers build the prompt as they would send it (messages and tools, plus
+Anthropic's system block) and pass it to `engine::count_request_tokens`.
+The decorators forward it, and the redacting one scrubs it first. The run
+asks for a count when a counted request lies within 10% of a threshold, on
+either side (`BudgetLadder::near`, `EXACT_COUNT_MARGIN`):
+
+- the request as assembled, near the shed or the refusal threshold;
+- the history, when its estimate would refuse it;
+- the conversation's next request, near the compaction trigger
+  (`AgentBundle::history_maintenance`).
+
+The count waits at most two seconds (`EXACT_COUNT_TIMEOUT`) and goes out
+scrubbed, carrying the request's reasoning effort. A count that fails, is
+late or answers zero is ignored, and after two such failures in a row the
+session stops asking for that model (`RequestCount::exact_counts_available`),
+so a slow engine never costs every request the wait; a response that
+reports its size (the server is awake) starts the asking again. The compaction check
+uses the ladder the maintainer decides on (the window alone). Its answer rebases the session's counter outright
+(`RequestCount::rebase`: an exact count cannot be a cut), so every check
+after it uses it. The Anthropic cloud's count is used after all: it is
+Anthropic's own estimate of what it bills, and it errs high, which is the
+safe side near a threshold.
 
 ### Silent truncation (PR 3, PR 5)
 

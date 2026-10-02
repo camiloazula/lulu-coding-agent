@@ -91,6 +91,10 @@ struct ScriptedModel {
     /// The calls (0-based) whose stream never yields: the run waits until
     /// it is cancelled.
     hanging_calls: Vec<u32>,
+    /// With a factor, the model counts a request as an engine would: that
+    /// factor times lulu's estimate, each count noted in `counts`.
+    count_factor: Option<f64>,
+    counts: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl ScriptedModel {
@@ -105,7 +109,15 @@ impl ScriptedModel {
             erroring_calls: Vec::new(),
             reporting_calls: Vec::new(),
             hanging_calls: Vec::new(),
+            count_factor: None,
+            counts: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         }
+    }
+
+    /// Count each request as `factor` times lulu's estimate of it.
+    fn counting(mut self, factor: f64) -> Self {
+        self.count_factor = Some(factor);
+        self
     }
 
     fn with_context_window(mut self, context_window: usize) -> Self {
@@ -154,6 +166,13 @@ impl Model for ScriptedModel {
     }
     fn limits(&self) -> model::ModelLimits {
         model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine)
+    }
+    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+        let factor = self.count_factor?;
+        self.counts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let estimate = request::post_hook_request_tokens(&req.messages, &req.tools);
+        Some((estimate as f64 * factor).ceil() as usize)
     }
     async fn complete(
         &self,

@@ -557,9 +557,44 @@ impl AgentBundle {
             cwd: Arc::from(cwd.to_string_lossy().as_ref()),
             model: self.runner.model().clone(),
             context_window: self.context_window(),
-            used_tokens: self.context_breakdown(session_id).await.used_tokens,
+            used_tokens: self.maintenance_size(session_id).await,
         };
         Ok(HistoryMaintenancePass { maintainer, ctx })
+    }
+
+    /// The size the maintainer measures its auto-threshold against: the
+    /// counted next request, or, close to the compaction trigger, the
+    /// engine's own count of it, which rebases the session's counter.
+    async fn maintenance_size(&self, session_id: &str) -> usize {
+        let history = self.load_history(session_id).await.unwrap_or_else(|error| {
+            warn!(session.id = session_id, %error, "could not read the conversation for the context estimate");
+            Vec::new()
+        });
+        let (messages, tools) = self.preview_next_request(session_id, &history).await;
+        let estimate = build_breakdown_from_request(&messages, &tools, self.context_window());
+        if session_id.is_empty() {
+            return estimate.used_tokens;
+        }
+        let session = self.session_context(session_id);
+        let count = capabilities_core::budget::RequestCount::for_session(&session.session_state);
+        let model = self.runner.model();
+        let counted = estimate.clone().counted(&count, model.name()).used_tokens;
+        // The ladder the compaction maintainer decides on (the window alone).
+        let ladder = capabilities_core::budget::BudgetLadder::new(self.context_window());
+        if !ladder.near(counted, ladder.compact_trigger) {
+            return counted;
+        }
+        crate::runtime::exact_count::exact_count(
+            model.as_ref(),
+            &count,
+            messages,
+            tools,
+            None,
+            estimate.used_tokens,
+            Some(&session.session_state),
+        )
+        .await
+        .unwrap_or(counted)
     }
 }
 

@@ -29,6 +29,7 @@ mod api;
 mod builder;
 mod capability_set;
 mod context;
+pub(crate) mod exact_count;
 mod finish;
 mod incomplete;
 mod iteration;

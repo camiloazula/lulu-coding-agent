@@ -32,6 +32,8 @@ use crate::SessionState;
 #[derive(Debug, Default)]
 pub struct RequestCount {
     ratios: RwLock<HashMap<String, f64>>,
+    /// Exact counts that failed in a row, per model.
+    failed_counts: RwLock<HashMap<String, u32>>,
 }
 
 /// What a response's reported prompt size said about the request it answered.
@@ -107,7 +109,59 @@ impl RequestCount {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(model.to_string(), ratio.min(Self::RATIO_CEILING));
+        // A server that reported a size is awake: its count may answer now
+        // (a cold oMLX fails its first counts while the model loads).
+        self.failed_counts
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(model);
         Observed::Counted { tokens: reported }
+    }
+}
+
+impl RequestCount {
+    /// How many exact counts in a row may fail (no count endpoint, an
+    /// error, a timeout) before the session stops asking for `model`'s: a
+    /// slow engine must not cost every request the wait.
+    const MAX_FAILED_COUNTS: u32 = 2;
+
+    /// Whether an exact count is still worth asking `model`'s engine for.
+    #[must_use]
+    pub fn exact_counts_available(&self, model: &str) -> bool {
+        self.failed_counts
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(model)
+            .is_none_or(|failed| *failed < Self::MAX_FAILED_COUNTS)
+    }
+
+    /// Note that an exact count for `model` failed.
+    pub fn exact_count_failed(&self, model: &str) {
+        *self
+            .failed_counts
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(model.to_string())
+            .or_insert(0) += 1;
+    }
+
+    /// Rebase `model`'s correction on an exact count: `exact` is the size the
+    /// engine's own count endpoint gave the request whose estimate was
+    /// `estimate`. Unlike a reported size it cannot be a cut, so any ratio
+    /// is taken, up to the ceiling.
+    pub fn rebase(&self, model: &str, estimate: usize, exact: usize) {
+        if estimate == 0 || exact == 0 {
+            return;
+        }
+        let ratio = exact as f64 / estimate as f64;
+        self.ratios
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(model.to_string(), ratio.min(Self::RATIO_CEILING));
+        self.failed_counts
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(model);
     }
 }
 
@@ -217,5 +271,40 @@ mod tests {
         let state = SessionState::default();
         RequestCount::for_session(&state).observe("m", 1_000, 2_000);
         assert_eq!(RequestCount::for_session(&state).ratio("m"), Some(2.0));
+    }
+
+    /// An exact count replaces the correction outright, even one far below
+    /// the estimate that a reported size would have called a cut.
+    #[test]
+    fn an_exact_count_rebases_the_correction() {
+        let count = RequestCount::default();
+        count.observe("m", 1_000, 1_200);
+        count.rebase("m", 1_000, 400);
+        assert_eq!(count.ratio("m"), Some(0.4));
+        assert_eq!(count.count("m", 2_000), 800);
+        count.rebase("m", 0, 400);
+        count.rebase("m", 1_000, 0);
+        assert_eq!(count.ratio("m"), Some(0.4), "nothing to learn from a zero");
+        count.rebase("m", 100, 10_000);
+        assert_eq!(count.ratio("m"), Some(4.0), "capped");
+    }
+
+    /// Two failed counts in a row stop the asking for that model; a response
+    /// that reports its size, or a count that answers, starts it again.
+    #[test]
+    fn failed_counts_stop_the_asking() {
+        let count = RequestCount::default();
+        assert!(count.exact_counts_available("m"));
+        count.exact_count_failed("m");
+        assert!(count.exact_counts_available("m"));
+        count.exact_count_failed("m");
+        assert!(!count.exact_counts_available("m"));
+        assert!(count.exact_counts_available("other"));
+        count.observe("m", 1_000, 900);
+        assert!(count.exact_counts_available("m"), "the server is awake");
+        count.exact_count_failed("m");
+        count.exact_count_failed("m");
+        count.rebase("m", 1_000, 900);
+        assert!(count.exact_counts_available("m"));
     }
 }
