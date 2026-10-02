@@ -761,6 +761,7 @@ async fn agent_cancel_interrupts_and_drops_an_outstanding_permission_request() {
             dropped: Arc::clone(&dropped),
         },
         &mut event_rx,
+        &mut std::collections::VecDeque::new(),
     )
     .await;
 
@@ -775,6 +776,42 @@ async fn agent_cancel_interrupts_and_drops_an_outstanding_permission_request() {
         dropped.load(Ordering::SeqCst),
         "dropping the ACP request future auto-cancels the client permission dialog"
     );
+}
+
+/// An event that arrives while the permission request is open (the call's
+/// own start, which travels apart from the request) is kept for after the
+/// answer, in order, never dropped.
+#[tokio::test]
+async fn events_during_a_permission_request_are_held_for_after_it() {
+    let (event_tx, mut event_rx) = mpsc::channel(4);
+    for data in ["one", "two"] {
+        event_tx
+            .send(AgentEvent::ThinkingDelta {
+                data: data.to_string(),
+            })
+            .await
+            .unwrap();
+    }
+    let answer = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        Ok(ApprovalAnswer::AllowOnce)
+    };
+    let mut held = std::collections::VecDeque::new();
+
+    let resolution = wait_for_permission_or_terminal(answer, &mut event_rx, &mut held).await;
+
+    assert!(matches!(
+        resolution,
+        PermissionResolution::Client(Ok(ApprovalAnswer::AllowOnce))
+    ));
+    let held: Vec<_> = held
+        .into_iter()
+        .map(|event| match event {
+            AgentEvent::ThinkingDelta { data } => data,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(held, ["one", "two"]);
 }
 
 #[tokio::test]
