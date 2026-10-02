@@ -1,0 +1,347 @@
+//! The limits read again after a turn (`ROADMAP.md`, PR 2), against a
+//! loopback Ollama that loads its model on the first chat: `/api/ps` lists
+//! nothing at load and the model with its `num_ctx` after. One test starts
+//! it down, as a server started after lulu is.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
+
+use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::*;
+
+const MODEL: &str = "openai:qwen3-coder:30b";
+/// The `num_ctx` the fake's `/api/ps` names once the model is loaded.
+const LOADED_WINDOW: usize = 32_768;
+/// How long a gauge refresh may take to come.
+const LONG: Duration = Duration::from_secs(5);
+/// A gap with no request that ends the load's reading: longer than the
+/// longest retry backoff (1.5 s), so a reading still retrying is not taken
+/// for one that ended.
+const QUIET: Duration = Duration::from_secs(2);
+
+/// A loopback Ollama: its model list, `/api/ps` (empty until a chat loaded
+/// the model), and a streamed chat answer reporting `prompt_tokens`. While
+/// not `up` it closes every connection unanswered, as a server not started
+/// yet gives nothing to read.
+struct FakeOllama {
+    base_url: String,
+    up: Arc<AtomicBool>,
+    requests: Arc<AtomicU32>,
+    ps_reads: Arc<AtomicU32>,
+    prompt_tokens: Arc<AtomicU32>,
+    /// Chat requests fail (500) after loading the model.
+    chat_fails: Arc<AtomicBool>,
+}
+
+impl FakeOllama {
+    async fn start() -> Self {
+        Self::start_up(true).await
+    }
+
+    async fn start_up(up: bool) -> Self {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind the fake Ollama");
+        let base_url = format!("http://{}/v1", listener.local_addr().expect("its address"));
+        let ps_reads = Arc::new(AtomicU32::new(0));
+        let prompt_tokens = Arc::new(AtomicU32::new(0));
+        let loaded = Arc::new(AtomicBool::new(false));
+        let up = Arc::new(AtomicBool::new(up));
+        let requests = Arc::new(AtomicU32::new(0));
+        let (reads, tokens) = (ps_reads.clone(), prompt_tokens.clone());
+        let (is_up, count) = (up.clone(), requests.clone());
+        let chat_fails = Arc::new(AtomicBool::new(false));
+        let fails = chat_fails.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let (reads, tokens, loaded) = (reads.clone(), tokens.clone(), loaded.clone());
+                let (is_up, count) = (is_up.clone(), count.clone());
+                let fails = fails.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0_u8; 256 * 1024];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = request.split_whitespace().nth(1).unwrap_or("/");
+                    let path = path.split('?').next().unwrap_or("/");
+                    count.fetch_add(1, Ordering::SeqCst);
+                    if !is_up.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let (status, kind, body) = match path {
+                        "/v1/models" => (200, "application/json", fixture("models.json")),
+                        "/api/ps" => {
+                            reads.fetch_add(1, Ordering::SeqCst);
+                            let ps = if loaded.load(Ordering::SeqCst) {
+                                fixture("api-ps.json")
+                            } else {
+                                json!({"models": []}).to_string()
+                            };
+                            (200, "application/json", ps)
+                        }
+                        "/v1/chat/completions" => {
+                            loaded.store(true, Ordering::SeqCst);
+                            if fails.load(Ordering::SeqCst) {
+                                return answer(&mut socket, 500, "application/json", "{}").await;
+                            }
+                            let usage = json!({
+                                "prompt_tokens": tokens.load(Ordering::SeqCst),
+                                "completion_tokens": 1,
+                            });
+                            let chunk = |delta: serde_json::Value, finish: serde_json::Value| {
+                                json!({
+                                    "id": "c",
+                                    "object": "chat.completion.chunk",
+                                    "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+                                })
+                            };
+                            let mut end = chunk(json!({}), json!("stop"));
+                            end["usage"] = usage;
+                            let body = format!(
+                                "data: {}\n\ndata: {end}\n\ndata: [DONE]\n\n",
+                                chunk(json!({"content": "ok"}), serde_json::Value::Null)
+                            );
+                            (200, "text/event-stream", body)
+                        }
+                        _ => (404, "application/json", String::new()),
+                    };
+                    answer(&mut socket, status, kind, &body).await;
+                });
+            }
+        });
+        Self {
+            base_url,
+            up,
+            requests,
+            ps_reads,
+            prompt_tokens,
+            chat_fails,
+        }
+    }
+
+    /// Wait until no request has come for a while, after at least one: the
+    /// load's reading is over.
+    async fn quiet(&self) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let seen = self.requests.load(Ordering::SeqCst);
+                tokio::time::sleep(QUIET).await;
+                if seen > 0 && self.requests.load(Ordering::SeqCst) == seen {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the load's reading ends");
+    }
+
+    fn ps_reads(&self) -> u32 {
+        self.ps_reads.load(Ordering::SeqCst)
+    }
+
+    /// Wait until `/api/ps` was read `count` times.
+    async fn ps_read(&self, count: u32) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while self.ps_reads() < count {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("/api/ps read {count} times, not {}", self.ps_reads()));
+    }
+}
+
+/// Write one HTTP response and close.
+async fn answer(socket: &mut tokio::net::TcpStream, status: u16, kind: &str, body: &str) {
+    let response = format!(
+        "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = socket.write_all(response.as_bytes()).await;
+}
+
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../providers/tests/fixtures/engines/ollama")
+            .join(name),
+    )
+    .unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+/// An agent on `fake`'s model, its window configured when `configured`.
+fn agent_on(fake: &FakeOllama, configured: Option<usize>) -> Agent {
+    let model: ModelRef = MODEL.parse().unwrap();
+    let mut cfg = config::Config::default();
+    let provider = cfg.providers.entry(Provider::OpenAi).or_default();
+    provider.base_url = Some(fake.base_url.clone());
+    cfg.set_model_settings(
+        &model,
+        model::ModelSettings {
+            context_window: configured,
+            ..model::ModelSettings::default()
+        },
+    );
+    Agent::new(build_agent(build_main_agent_options(Some(model), cfg, None)).expect("bundle"))
+}
+
+/// One `Chat` and the gauge's windows until its `TurnIdle`.
+async fn chat(
+    op_tx: &mpsc::Sender<AgentOp>,
+    event_rx: &mut mpsc::Receiver<AgentEvent>,
+) -> Vec<usize> {
+    op_tx
+        .send(AgentOp::Chat {
+            session_id: String::new(),
+            text: "hello".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let mut windows = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match event_rx.recv().await.expect("the agent runs") {
+                AgentEvent::ContextUsage { window_tokens, .. } => windows.push(window_tokens),
+                AgentEvent::TurnIdle => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the turn ends");
+    windows
+}
+
+/// The next gauge refresh's window, if one comes within `wait`.
+async fn next_window(event_rx: &mut mpsc::Receiver<AgentEvent>, wait: Duration) -> Option<usize> {
+    tokio::time::timeout(wait, async {
+        loop {
+            if let AgentEvent::ContextUsage { window_tokens, .. } = event_rx.recv().await? {
+                return Some(window_tokens);
+            }
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Nothing at load, the engine's window after the first turn: it is read
+/// again then, the gauge shows it, and a window read from the engine is not
+/// read again after the next turn.
+#[tokio::test]
+async fn a_window_the_engine_names_only_once_loaded_is_learned_after_the_first_turn() {
+    let fake = FakeOllama::start().await;
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
+    fake.ps_read(1).await;
+
+    let during = chat(&op_tx, &mut event_rx).await;
+    assert!(during.iter().all(|window| *window == 0), "{during:?}");
+    assert_eq!(next_window(&mut event_rx, LONG).await, Some(LOADED_WINDOW));
+    assert_eq!(fake.ps_reads(), 2, "read once at load, once after the turn");
+
+    let after = chat(&op_tx, &mut event_rx).await;
+    assert!(
+        after.iter().all(|window| *window == LOADED_WINDOW),
+        "{after:?}"
+    );
+    // One more turn: a reading wrongly spawned after the last one would
+    // have reached the server by the end of this one.
+    chat(&op_tx, &mut event_rx).await;
+    assert_eq!(fake.ps_reads(), 2, "the engine's window is not read again");
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// A response that reports a prompt larger than the engine's window reads
+/// the limits again: the server serves more than lulu thought.
+#[tokio::test]
+async fn a_prompt_beyond_the_window_reads_the_limits_again() {
+    let fake = FakeOllama::start().await;
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
+    fake.ps_read(1).await;
+    chat(&op_tx, &mut event_rx).await;
+    assert_eq!(next_window(&mut event_rx, LONG).await, Some(LOADED_WINDOW));
+
+    fake.prompt_tokens
+        .store(u32::try_from(LOADED_WINDOW * 2).unwrap(), Ordering::SeqCst);
+    chat(&op_tx, &mut event_rx).await;
+    fake.ps_read(3).await;
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// A configured window is never replaced, nor read again after a turn.
+#[tokio::test]
+async fn a_configured_window_is_never_read_again() {
+    let fake = FakeOllama::start().await;
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, Some(16_384)).start();
+    fake.ps_read(1).await;
+
+    let windows = chat(&op_tx, &mut event_rx).await;
+    assert!(
+        windows.iter().all(|window| *window == 16_384),
+        "{windows:?}"
+    );
+    chat(&op_tx, &mut event_rx).await;
+    assert_eq!(fake.ps_reads(), 1, "only the load's reading");
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// A server that was not up at load (started after lulu) is detected after
+/// the first turn, and its window learned then. The load's reading is over
+/// before the server comes up, so only the reading after the turn can find
+/// it.
+#[tokio::test]
+async fn an_engine_down_at_load_is_found_after_the_first_turn() {
+    let fake = FakeOllama::start_up(false).await;
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
+    fake.quiet().await;
+    assert_eq!(fake.ps_reads(), 0, "nothing detected at load");
+
+    fake.up.store(true, Ordering::SeqCst);
+    chat(&op_tx, &mut event_rx).await;
+    assert_eq!(next_window(&mut event_rx, LONG).await, Some(LOADED_WINDOW));
+    assert_eq!(fake.ps_reads(), 1, "read once, after the turn");
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// A turn that failed after its request reached the server may still have
+/// loaded the model: the limits are read again after it too.
+#[tokio::test]
+async fn a_failed_turn_reads_the_limits_again() {
+    let fake = FakeOllama::start().await;
+    fake.chat_fails.store(true, Ordering::SeqCst);
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
+    fake.ps_read(1).await;
+
+    op_tx
+        .send(AgentOp::Chat {
+            session_id: String::new(),
+            text: "hello".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    // The failed turn's own refresh comes first, with no window yet.
+    // The failed chat is retried (0.5 s, then 1 s) before the turn fails.
+    let learned = tokio::time::timeout(Duration::from_secs(10), async {
+        while next_window(&mut event_rx, LONG).await != Some(LOADED_WINDOW) {}
+    })
+    .await;
+    assert!(
+        learned.is_ok(),
+        "the gauge shows the window learned after the failed turn"
+    );
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}

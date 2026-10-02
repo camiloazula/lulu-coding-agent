@@ -23,7 +23,7 @@
 //! earlier reasoning makes a request grow in the estimate far more than in the
 //! server's count.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use crate::SessionState;
@@ -34,6 +34,9 @@ pub struct RequestCount {
     ratios: RwLock<HashMap<String, f64>>,
     /// Exact counts that failed in a row, per model.
     failed_counts: RwLock<HashMap<String, u32>>,
+    /// The models a server reported a prompt larger than their known
+    /// window for, until the session reads their limits again.
+    beyond_window: RwLock<HashSet<String>>,
 }
 
 /// What a response's reported prompt size said about the request it answered.
@@ -165,6 +168,27 @@ impl RequestCount {
     }
 }
 
+impl RequestCount {
+    /// Note that the server reported a prompt larger than `model`'s known
+    /// window: it serves more than lulu thought, so its limits are worth
+    /// reading again.
+    pub fn note_beyond_window(&self, model: &str) {
+        self.beyond_window
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(model.to_string());
+    }
+
+    /// Whether a server reported a prompt beyond `model`'s window since
+    /// the last time this was asked.
+    pub fn take_beyond_window(&self, model: &str) -> bool {
+        self.beyond_window
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(model)
+    }
+}
+
 fn scale(estimate: usize, ratio: f64) -> usize {
     (estimate as f64 * ratio).ceil() as usize
 }
@@ -172,6 +196,16 @@ fn scale(estimate: usize, ratio: f64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prompt_beyond_the_window_is_noted_once_per_model() {
+        let count = RequestCount::default();
+        assert!(!count.take_beyond_window("m"));
+        count.note_beyond_window("m");
+        assert!(!count.take_beyond_window("other"));
+        assert!(count.take_beyond_window("m"));
+        assert!(!count.take_beyond_window("m"), "taken, until noted again");
+    }
 
     #[test]
     fn the_estimate_stands_until_a_size_is_reported() {

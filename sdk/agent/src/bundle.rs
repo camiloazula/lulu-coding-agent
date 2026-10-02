@@ -402,6 +402,32 @@ impl AgentBundle {
         self.code_intelligence.clone()
     }
 
+    /// Whether the model's limits are worth reading from its engine again
+    /// after a turn in `session_id`: its window is unknown or a training
+    /// maximum (an engine may know better once the model is loaded), or a
+    /// response reported a prompt larger than the window. Never for a
+    /// configured window, which nothing replaces. An advertised window comes
+    /// from a gateway's list, which loading changes nothing in: read again
+    /// only on a prompt beyond it. Takes the session's
+    /// beyond-the-window note, so one report asks once.
+    #[must_use]
+    pub fn limits_worth_reading_again(&self, session_id: &str) -> bool {
+        let model = self.runner.model();
+        let window = model.limits().window;
+        let state = self.session_context(session_id).session_state;
+        let beyond = capabilities_core::budget::RequestCount::for_session(&state)
+            .take_beyond_window(model.name());
+        match window.map(|window| window.source) {
+            Some(model::LimitSource::Configured) => false,
+            None | Some(model::LimitSource::TrainingMax) => true,
+            Some(
+                model::LimitSource::Engine
+                | model::LimitSource::CloudFacts
+                | model::LimitSource::Advertised,
+            ) => beyond,
+        }
+    }
+
     /// History maintainer resolved and validated during bundle construction.
     pub fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
         self.history_maintainer.clone()
