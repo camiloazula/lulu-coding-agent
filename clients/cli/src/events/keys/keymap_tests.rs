@@ -811,7 +811,11 @@ fn states() -> Vec<Setup> {
                 used_tokens: 0,
                 segments: Vec::new(),
             };
-            let panel = ContextSheet::new("test".to_string(), &breakdown);
+            let panel = ContextSheet::new(
+                "test".to_string(),
+                &breakdown,
+                agent::capabilities_core::budget::BudgetLadder::new(0),
+            );
             with_panel(ActivePanel::Context(panel), &[])
         }),
         ("sheet: status", || {

@@ -57,7 +57,7 @@ impl Capability for WorkspaceContextCapability {
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
         let project = self.state.project_for(ctx);
-        let guide_bytes = BudgetLadder::new(ctx.context_window).guide_bytes();
+        let guide_bytes = BudgetLadder::for_limits(&ctx.limits).guide_bytes();
         let block = render_context(&workspace_dirs, &project, guide_bytes).await;
         edit.append_tail_context(&block);
     }

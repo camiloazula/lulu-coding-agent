@@ -1,7 +1,7 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
 use crate::{DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState};
-use model::{ApprovalProvider, Decision, Model, Provider, StopReason, Usage};
+use model::{ApprovalProvider, Decision, Model, ModelLimits, Provider, StopReason, Usage};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -107,10 +107,15 @@ pub struct CapabilityContext {
     /// dry-run contexts — a capability must degrade (for the permission gate,
     /// degrade to ASKING), never buffer work until a model appears.
     pub model: Option<Arc<dyn Model>>,
-    /// The effective context window (tokens) for this run — the model's window
-    /// (which already incorporates its per-model `context_window` config). `0`
-    /// when the window is unknown, including detached/out-of-turn contexts.
-    pub context_window: usize,
+    /// The model's limits for this run: its window (already incorporating
+    /// its per-model `context_window` config), a separate input limit (an
+    /// engine's, or one learned from an out-of-memory refusal) and its output
+    /// cap, each with its source. A capability sizes its thresholds with
+    /// `BudgetLadder::for_limits(&ctx.limits)`; a size of one thing (a
+    /// result, a recall block) may stay on [`Self::context_window`]. Every
+    /// context the bundle builds carries them; a bare
+    /// [`Self::detached`] knows none.
+    pub limits: ModelLimits,
     /// Cumulative token usage so far this run (a snapshot, refreshed per fire).
     pub usage: Usage,
     /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
@@ -178,7 +183,7 @@ impl CapabilityContext {
             model_name: Arc::from(""),
             provider: None,
             model: None,
-            context_window: 0,
+            limits: ModelLimits::UNKNOWN,
             usage: Usage::default(),
             step: 0,
             stop_reason: None,
@@ -193,6 +198,12 @@ impl CapabilityContext {
             dry_run: false,
             cleanup_tracker: AsyncCleanupTracker::default(),
         }
+    }
+
+    /// The window in tokens, `0` when unknown ([`ModelLimits::window_tokens`]).
+    #[must_use]
+    pub fn context_window(&self) -> usize {
+        self.limits.window_tokens()
     }
 
     /// Where this session's workspace-local state lives. `None` without a

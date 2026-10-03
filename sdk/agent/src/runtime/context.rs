@@ -112,13 +112,25 @@ where
         usage: &Usage,
         run_id: &str,
     ) -> Option<CapabilityContext> {
-        self.hook_ctx_with_window(
-            deps,
-            step,
-            usage,
-            run_id,
-            capabilities_core::budget::effective_window(self.model.as_ref()),
-        )
+        let adapter = self.capability_adapter.as_ref()?;
+        let mut ctx = (adapter.hook_context)(deps);
+        ctx.run_id = Arc::from(run_id);
+        ctx.step = step;
+        ctx.usage = usage.clone();
+        ctx.model_name = Arc::from(self.model.name().to_string());
+        ctx.provider = self.model.provider();
+        // The handle a capability gets is the redaction pass wrapped around
+        // the live client, not the client itself. The agent's own requests are
+        // scrubbed in the request cycle; a request a capability builds and
+        // sends through this handle never passes that point, so the pass rides
+        // on the handle instead — every auxiliary caller is covered without
+        // knowing it. Metadata (provider, settings, effort levels) is forwarded,
+        // so the wrapped handle answers exactly as the client would.
+        ctx.model = Some(Arc::new(redaction::RedactingModel::new(self.model.clone())));
+        // The limits as the model reports them now: a window read again or a
+        // limit learned mid-session reaches the next hook.
+        ctx.limits = self.model.limits();
+        Some(ctx)
     }
 
     /// The counter that sizes this run's requests: the session's, so what
@@ -135,33 +147,6 @@ where
                     &(adapter.hook_context)(deps).session_state,
                 )
             })
-    }
-
-    pub(super) fn hook_ctx_with_window(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        run_id: &str,
-        context_window: usize,
-    ) -> Option<CapabilityContext> {
-        let adapter = self.capability_adapter.as_ref()?;
-        let mut ctx = (adapter.hook_context)(deps);
-        ctx.run_id = Arc::from(run_id);
-        ctx.step = step;
-        ctx.usage = usage.clone();
-        ctx.model_name = Arc::from(self.model.name().to_string());
-        ctx.provider = self.model.provider();
-        // The handle a capability gets is the redaction pass wrapped around
-        // the live client, not the client itself. The agent's own requests are
-        // scrubbed in the request cycle; a request a capability builds and
-        // sends through this handle never passes that point, so the pass rides
-        // on the handle instead — every auxiliary caller is covered without
-        // knowing it. Metadata (provider, settings, effort levels) is forwarded,
-        // so the wrapped handle answers exactly as the client would.
-        ctx.model = Some(Arc::new(redaction::RedactingModel::new(self.model.clone())));
-        ctx.context_window = context_window;
-        Some(ctx)
     }
 
     /// Fire `before_finish` over every capability for a terminal answer and
