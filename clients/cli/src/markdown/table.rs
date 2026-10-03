@@ -150,9 +150,11 @@ impl TableBuilder {
 }
 
 /// Assign each column a width. Start at "max natural content width per
-/// column", shrink proportionally if the total exceeds the available
-/// viewport budget. Every column gets at least 4 cells so text remains
-/// readable instead of single-character columns on extreme overflow.
+/// column"; while the total exceeds the viewport budget, take a cell from
+/// the widest column, so narrow columns keep their text and the table never
+/// grows wider than the budget (a wider row would wrap and break its
+/// borders). No column goes under 4 cells while the budget has room for
+/// that, so text stays readable instead of single-character columns.
 fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usize> {
     let mut widths: Vec<usize> = (0..num_cols)
         .map(|i| {
@@ -169,20 +171,18 @@ fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usiz
                 .max(4)
         })
         .collect();
-    let total: usize = widths.iter().sum();
-    if total <= budget {
-        return widths;
-    }
-
-    let min_per_col = 4usize;
-    let min_total = min_per_col * num_cols;
-    let target = budget.max(min_total);
-    let scale = target as f64 / total as f64;
-    for w in &mut widths {
-        *w = ((*w as f64) * scale).floor() as usize;
-        if *w < min_per_col {
-            *w = min_per_col;
-        }
+    let min_per_col = (budget / num_cols.max(1)).clamp(1, 4);
+    let mut total: usize = widths.iter().sum();
+    while total > budget {
+        let Some(widest) = widths
+            .iter_mut()
+            .filter(|w| **w > min_per_col)
+            .max_by_key(|w| **w)
+        else {
+            break;
+        };
+        *widest -= 1;
+        total -= 1;
     }
     widths
 }
