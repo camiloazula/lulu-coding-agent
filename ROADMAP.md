@@ -176,7 +176,7 @@ Size: S under a day, M a few days, each including tests.
   - **Left for later:** under a binding input limit the trigger is the limit
     itself, with no headroom fraction as on a plain window.
 
-- [ ] **PR 4. The floor measures the request as it would be sent.** (M)
+- [x] **PR 4. The floor measures the request as it would be sent.** (M)
   `fix(agent)` *Dogfood*
   - The pre-hook floor (`runtime/request_cycle.rs`) counts carried tool
     output in full, though the working copy sheds it: a carried history
@@ -188,6 +188,21 @@ Size: S under a day, M a few days, each including tests.
     old tool output is sent after shedding, no refusal and no compaction;
     one that is still over after shedding compacts (PR 1 of the session
     limits roadmap) or refuses as before; the dogfood finishes.
+
+  *As built* (#155):
+  - **The floor** measures a copy shed the way the working copy's shedding
+    reaches: every body once there are more than the three it keeps, none
+    of a few. Many old reads are shed and sent; a few large ones are kept
+    and compacted as before.
+  - **Differs from the row:** not "every body shed". Shedding down to none
+    would also shed the result the model just asked for, so the floor
+    mirrors the loop instead (review round 1).
+  - **Real sessions:** the memory store spills large results to a file
+    before they are carried, so the gap bites mostly on SDK runners without
+    the memory capability, or near the limit.
+  - **Dogfood:** 15 turns green; turn 12 compacted inside the turn.
+  - **Left for later:** "carried is larger" is measured on the unshed
+    history, so a turn may spend a summary that frees little (once a turn).
 
 - [ ] **PR 5. A server overflow compacts before it gives up.** (M)
   `fix(agent)`
