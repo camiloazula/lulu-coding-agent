@@ -92,6 +92,8 @@ struct Outcome {
     order: Vec<&'static str>,
     /// The text of every message the last request sent.
     last_sent: String,
+    /// The body of every tool result the last request sent.
+    last_results: Vec<String>,
 }
 
 /// One turn over `carried` (with `saved` in the store) on a 16k window, with
@@ -150,12 +152,23 @@ async fn run_turn(
         }
     }
     let _ = handle.await;
-    let (sent, last_sent) = {
+    let (sent, last_sent, last_results) = {
         let requests = requests.lock().unwrap();
         let last_sent = requests.last().map_or_else(String::new, |request| {
             request.messages.iter().map(Message::text_content).collect()
         });
-        (requests.len(), last_sent)
+        let last_results = requests.last().map_or_else(Vec::new, |request| {
+            request
+                .messages
+                .iter()
+                .flat_map(|message| &message.parts)
+                .filter_map(|part| match part {
+                    Part::ToolResult { content, .. } => Some(content.to_string()),
+                    _ => None,
+                })
+                .collect()
+        });
+        (requests.len(), last_sent, last_results)
     };
     Outcome {
         sent,
@@ -164,6 +177,7 @@ async fn run_turn(
         order,
         passes: maintainer.map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
         last_sent,
+        last_results,
     }
 }
 
@@ -296,4 +310,69 @@ async fn a_resumed_turn_compacts_and_still_leaves_the_cancelled_run_out() {
         !outcome.last_sent.contains("the cancelled question"),
         "the cancelled run stays out"
     );
+}
+
+/// A carried conversation of `reads` file reads of `words` words each: the
+/// old tool output a request may shed.
+fn reads(reads: usize, words: usize) -> Vec<Message> {
+    (0..reads)
+        .flat_map(|read| {
+            let call_id = format!("old-{read}");
+            [
+                Message::user(format!("read file {read}")),
+                Message::new(
+                    Role::Assistant,
+                    vec![Part::ToolCall {
+                        id: call_id.clone(),
+                        name: "read".into(),
+                        args: serde_json::json!({ "path": format!("{read}.rs") }),
+                    }],
+                ),
+                Message::new(
+                    Role::User,
+                    vec![Part::ToolResult {
+                        call_id,
+                        content: format!("{read}: {}", format!("{read} ").repeat(words)).into(),
+                    }],
+                ),
+                Message::assistant_text(format!("File {read} is long.")),
+            ]
+        })
+        .collect()
+}
+
+/// A carried conversation over the limit only because of many old reads
+/// (`ROADMAP.md` loose ends, PR 4): the floor measures the request as the
+/// working copy will send it, shed, so it is sent with the old output
+/// stubbed; without a maintainer it is not refused, with one it is not
+/// compacted.
+#[tokio::test]
+async fn carried_tool_output_is_shed_rather_than_refused() {
+    let saved = reads(6, 8_000);
+    for maintainer in [None, Some(maintainer(SHORT))] {
+        let with = maintainer.is_some();
+        let outcome = run_turn(
+            saved.clone(),
+            &saved,
+            maintainer,
+            vec![text_turn("done")],
+            0,
+        )
+        .await;
+        assert!(!outcome.full, "not refused (maintainer: {with})");
+        assert!(outcome.passes.is_empty(), "no compaction");
+        assert_eq!(outcome.sent, 1);
+        assert_eq!(outcome.last_results.len(), 6);
+        // The oldest first, only as far as the request needs.
+        let shed = |body: &String| body.starts_with("[earlier tool output elided");
+        assert!(
+            shed(&outcome.last_results[0]) && !shed(&outcome.last_results[5]),
+            "the oldest output was shed, the newest kept: {:?}",
+            outcome
+                .last_results
+                .iter()
+                .map(String::len)
+                .collect::<Vec<_>>()
+        );
+    }
 }
