@@ -1,5 +1,5 @@
 //! The key grammar on the real handler (design spec §6): the esc ladder,
-//! `ctrl+u`, `?`, `shift+tab`, `ctrl+c`, and hint rows that show exactly the
+//! `esc esc`, `?`, `shift+tab`, `ctrl+c`, and hint rows that show exactly the
 //! keys each context answers to.
 
 use std::sync::Arc;
@@ -199,11 +199,13 @@ fn esc_walks_the_ladder_in_order() {
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
     assert_eq!(app.composer.input_buf, "/he");
 
-    // 5. Nothing, once the turn has stopped: esc never clears the input.
+    // 5. Once the turn has stopped, the first press of the clear: the text
+    // stays until a second one.
     app.turn.is_streaming = false;
-    assert_eq!(escape_step(&app), Escape::Nothing);
+    assert_eq!(escape_step(&app), Escape::Clear);
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert_eq!(app.composer.input_buf, "/he");
+    assert!(app.composer.esc_armed_at.is_some());
     assert!(
         cmd_matches(&app).is_empty(),
         "still closed at the same text"
@@ -284,21 +286,63 @@ fn esc_closes_the_file_picker_until_the_text_changes() {
     assert!(!app.composer.fp_entries.is_empty(), "typing reopens it");
 }
 
-/// `esc` with text in the input keeps the text; `ctrl+u` clears it.
+/// One `esc` with text in the input keeps the text, and a second in a row
+/// clears it; a key between them disarms it. While a turn runs, `esc` stops
+/// it and keeps the text.
 #[test]
-fn esc_keeps_the_typed_text_and_ctrl_u_clears_it() {
+fn esc_twice_clears_the_typed_text() {
     let mut app = test_app();
     type_text(&mut app, "draft");
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert_eq!(app.composer.input_buf, "draft");
 
-    app.start_stream();
-    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+    // A key between the presses starts the count again.
+    press(&mut app, KeyCode::Left);
+    assert!(app.composer.esc_armed_at.is_none());
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert_eq!(app.composer.input_buf, "draft");
 
-    assert!(matches!(handle_key(&mut app, ctrl('u')), KeyAction::None));
+    // A first press older than the window arms again rather than clears.
+    app.composer.esc_armed_at = std::time::Instant::now()
+        .checked_sub(crate::app::DOUBLE_PRESS_WINDOW + std::time::Duration::from_millis(1));
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "draft");
+
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert_eq!(app.composer.input_buf, "");
     assert_eq!(app.composer.cursor_pos, 0);
+    assert!(app.composer.esc_armed_at.is_none());
+    // Nothing left to clear.
+    assert_eq!(escape_step(&app), Escape::Nothing);
+
+    type_text(&mut app, "draft");
+    app.start_stream();
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+    assert_eq!(app.composer.input_buf, "draft");
+}
+
+/// `ctrl+c` clears the input in one press, idle or while a turn runs; the
+/// turn goes on. `ctrl+u` no longer clears it.
+#[test]
+fn ctrl_c_clears_the_typed_text() {
+    let mut app = test_app();
+    type_text(&mut app, "draft");
+    assert!(matches!(handle_key(&mut app, ctrl('u')), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "draft");
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "");
+    assert_eq!(app.composer.cursor_pos, 0);
+    assert!(
+        app.turn.ctrl_c_armed_at.is_none(),
+        "clearing never arms quit"
+    );
+
+    type_text(&mut app, "next");
+    app.start_stream();
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "");
+    assert!(app.turn.is_streaming, "the turn goes on");
 }
 
 /// The problem states' `enter` (§9.10): after a turn stopped before
@@ -375,12 +419,15 @@ fn ctrl_c_stops_a_turn_and_quits_only_from_an_idle_empty_input() {
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
 
+    // With text, the first press clears it; quitting takes two more.
     let mut app = test_app();
     type_text(&mut app, "draft");
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "");
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
-    assert_eq!(app.composer.input_buf, "draft");
+    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
 
+    let mut app = test_app();
     app.start_stream();
     assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
 }
@@ -1273,8 +1320,8 @@ fn esc_closes_the_aside_before_it_stops_the_turn() {
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
 }
 
-/// An idle session has nothing for `esc` after the card: it never clears the
-/// input.
+/// In an idle session `esc` closes the card first; only the next press
+/// starts clearing the input.
 #[test]
 fn esc_closes_an_aside_when_no_turn_runs() {
     let mut app = test_app();
@@ -1285,7 +1332,8 @@ fn esc_closes_an_aside_when_no_turn_runs() {
 
     assert!(app.aside.is_none());
     assert_eq!(app.composer.input_buf, "draft");
-    assert_eq!(escape_step(&app), Escape::Nothing);
+    assert!(app.composer.esc_armed_at.is_none(), "closing never arms");
+    assert_eq!(escape_step(&app), Escape::Clear);
 }
 
 /// A question holds the keyboard, so it answers `esc` before the card does.
@@ -1358,5 +1406,56 @@ fn keeping_an_answer_comes_before_resuming_a_stopped_turn() {
         keymap(&app).binding(Action::Resume).map(Binding::label),
         Some("enter".to_string()),
         "resume is back once the card is gone"
+    );
+}
+
+/// `ctrl+c` in the `@` file picker clears the input like anywhere else it
+/// has text, which closes the picker; a running turn goes on.
+#[test]
+fn ctrl_c_in_the_file_picker_clears_the_input() {
+    for running in [false, true] {
+        let mut app = test_app();
+        index_files(&mut app);
+        if running {
+            app.start_stream();
+        }
+        type_text(&mut app, "look at @");
+        assert_eq!(keymap(&app).context(), Context::FilePicker);
+        assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+        assert_eq!(app.composer.input_buf, "", "running: {running}");
+        assert_eq!(keymap(&app).context(), Context::Input);
+        assert_eq!(app.turn.is_streaming, running);
+    }
+}
+
+/// A double press is two presses in a row: a paste, or a turn starting,
+/// between them disarms the first; so does an `esc` that does something
+/// else on the ladder.
+#[test]
+fn a_paste_or_a_turn_between_two_presses_disarms_them() {
+    let mut app = test_app();
+    type_text(&mut app, "draft");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.composer.esc_armed_at.is_some());
+    app.insert_str(" and more");
+    assert!(app.composer.esc_armed_at.is_none());
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.composer.input_buf, "draft and more", "armed again only");
+
+    app.start_stream();
+    assert!(app.composer.esc_armed_at.is_none());
+    // Stopping the turn is the ladder's step; it arms nothing.
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+    assert!(app.composer.esc_armed_at.is_none());
+
+    let mut app = test_app();
+    handle_key(&mut app, ctrl('c'));
+    assert!(app.turn.ctrl_c_armed_at.is_some());
+    app.insert_str("pasted");
+    assert!(app.turn.ctrl_c_armed_at.is_none());
+    handle_key(&mut app, ctrl('c'));
+    assert!(
+        !matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit),
+        "the clear does not count toward quitting"
     );
 }

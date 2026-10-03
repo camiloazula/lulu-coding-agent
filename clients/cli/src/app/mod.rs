@@ -50,10 +50,11 @@ pub(crate) mod state;
 
 use reflow::ReflowState;
 
-/// How long an armed Ctrl+C quit stays live before it disarms. Long enough
-/// for a deliberate double-press, short enough that a forgotten first press
-/// can't quit the session minutes later.
-pub(crate) const CTRL_C_QUIT_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long an armed double press (`ctrl+c` to quit, `esc` to clear the
+/// input) stays live before it disarms. Long enough for a deliberate
+/// double-press, short enough that a forgotten first press can't act
+/// minutes later.
+pub(crate) const DOUBLE_PRESS_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Durable conversation and scrollback state.
 pub(crate) struct ConversationState {
@@ -94,6 +95,9 @@ pub(crate) struct ComposerState {
     /// The input text `esc` closed the command list or the file picker at:
     /// both stay closed until the text changes (the esc ladder, spec §6.2).
     pub(crate) closed_for: Option<String>,
+    /// When a first `esc` on an idle input with text armed the clear the
+    /// second one does (the esc ladder's last step, spec §6.2).
+    pub(crate) esc_armed_at: Option<Instant>,
 }
 
 /// A tool call as its `ToolStart` named it (design spec §9.6).
@@ -375,6 +379,7 @@ impl App {
                 fp_at_char: None,
                 fp_last_query: String::new(),
                 closed_for: None,
+                esc_armed_at: None,
             },
             turn: TurnState {
                 is_streaming: false,

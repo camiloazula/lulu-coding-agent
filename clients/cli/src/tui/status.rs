@@ -102,11 +102,7 @@ pub(crate) fn render_status_bar(
     frame: &mut crate::runtime::terminal::Frame,
     status_area: Rect,
 ) {
-    let ctrl_c_armed = app
-        .turn
-        .ctrl_c_armed_at
-        .is_some_and(|t| t.elapsed() <= crate::app::CTRL_C_QUIT_WINDOW);
-    let (left, right) = status_content(app, status_area.width as usize, ctrl_c_armed);
+    let (left, right) = status_content(app, status_area.width as usize, armed_notice(app));
     let left_width = crate::ui_text::line_width(&left).min(status_area.width as usize) as u16;
     let right_width = crate::ui_text::line_width(&right).min(status_area.width as usize) as u16;
     let right_x = status_area.right().saturating_sub(right_width);
@@ -121,19 +117,38 @@ pub(crate) fn render_status_bar(
     frame.render_widget(Paragraph::new(right), right_area);
 }
 
+/// What a first press armed and the second would do, while it is live:
+/// quit (`ctrl+c`) before clearing the input (`esc`).
+fn armed_notice(app: &App) -> Option<&'static str> {
+    let live = |armed: Option<std::time::Instant>| {
+        armed.is_some_and(|t| t.elapsed() <= crate::app::DOUBLE_PRESS_WINDOW)
+    };
+    if live(app.turn.ctrl_c_armed_at) {
+        Some("press ctrl+c again to exit")
+    } else if live(app.composer.esc_armed_at) {
+        Some("press esc again to clear")
+    } else {
+        None
+    }
+}
+
 /// The two halves of the status line at `width`: the facts on the left, the
 /// meter (ending two columns before the edge) on the right, at least one
-/// cell apart.
-fn status_content(app: &App, width: usize, ctrl_c_armed: bool) -> (Line<'static>, Line<'static>) {
+/// cell apart. An `armed` second press takes the facts' place.
+fn status_content(
+    app: &App,
+    width: usize,
+    armed: Option<&'static str>,
+) -> (Line<'static>, Line<'static>) {
     let mut meter = context_usage_spans(app);
     meter.push(Span::raw(GUTTER));
     let right = Line::from(meter);
     let left_budget = width.saturating_sub(crate::ui_text::line_width(&right) + 1);
-    let left = if ctrl_c_armed {
+    let left = if let Some(armed) = armed {
         Line::from(vec![
             Span::raw(GUTTER),
             Span::styled(
-                "press ctrl+c again to exit",
+                armed,
                 Style::default()
                     .fg(theme().accent)
                     .add_modifier(Modifier::BOLD),
@@ -322,9 +337,27 @@ mod tests {
         assert_eq!(spans[3].style.fg, Some(theme().muted), "never warns");
     }
 
+    /// A first `esc` on an idle input with text says what the second does;
+    /// an armed quit says its own first, and a stale press says nothing.
+    #[test]
+    fn an_armed_second_press_takes_the_facts_place() {
+        let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+        assert_eq!(armed_notice(&app), None);
+        app.composer.esc_armed_at = Some(std::time::Instant::now());
+        assert_eq!(armed_notice(&app), Some("press esc again to clear"));
+        let (left, _) = status_content(&app, 120, armed_notice(&app));
+        assert_eq!(left.spans[1].content, "press esc again to clear");
+        app.turn.ctrl_c_armed_at = Some(std::time::Instant::now());
+        assert_eq!(armed_notice(&app), Some("press ctrl+c again to exit"));
+        app.turn.ctrl_c_armed_at = None;
+        app.composer.esc_armed_at = std::time::Instant::now()
+            .checked_sub(crate::app::DOUBLE_PRESS_WINDOW + std::time::Duration::from_millis(1));
+        assert_eq!(armed_notice(&app), None);
+    }
+
     /// The mode word the status line shows.
     fn shown_mode(app: &App) -> String {
-        let (left, _) = status_content(app, 120, false);
+        let (left, _) = status_content(app, 120, None);
         left.spans[2].content.trim().to_string()
     }
 
@@ -385,7 +418,7 @@ mod tests {
     fn each_width_tier_keeps_its_facts() {
         let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
         let effort = status_thinking_level_label(&app);
-        let left = |width| text(&status_content(&app, width, false).0);
+        let left = |width| text(&status_content(&app, width, None).0);
         assert_eq!(
             left(100),
             format!("  ● default  ·  gpt-5-codex  ·  effort {effort}  ·  profile agents")
@@ -401,7 +434,7 @@ mod tests {
         assert_eq!(left(59), "  ● default  ·  gpt");
         for width in [120, 80, 50] {
             assert_eq!(
-                text(&status_content(&app, width, false).1),
+                text(&status_content(&app, width, None).1),
                 "▰▰▰▰▰▰▰▰▰▰   0%  ",
                 "the meter at {width}"
             );
@@ -422,7 +455,7 @@ mod tests {
         ] {
             app.session_setting_changed("s-1", "mode", mode);
             for width in [120, 80, 50] {
-                let (left, _) = status_content(&app, width, false);
+                let (left, _) = status_content(&app, width, None);
                 assert_eq!(left.spans[1].content, glyph, "{mode} at {width}");
                 assert_eq!(left.spans[1].style.fg, Some(token), "{mode} at {width}");
                 assert_eq!(left.spans[2].content, format!(" {mode}"));
@@ -438,7 +471,7 @@ mod tests {
         ));
 
         for width in [40, 50, 80, 120] {
-            let (left, right) = status_content(&app, width, false);
+            let (left, right) = status_content(&app, width, None);
             let left_text = text(&left);
             let right_text = text(&right);
             assert!(

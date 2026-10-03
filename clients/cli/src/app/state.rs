@@ -234,6 +234,8 @@ impl App {
     pub(crate) fn start_stream(&mut self) {
         self.conversation.active_block = None;
         self.turn.is_streaming = true;
+        // A press armed before the turn means nothing once it runs.
+        self.disarm_double_presses();
         self.turn.stream_start = Some(std::time::Instant::now());
         self.turn.stream_out_tokens = 0;
         self.turn.started_tools.clear();

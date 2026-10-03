@@ -187,14 +187,20 @@ fn every_bound_key_is_shown_or_an_app_key() {
             }
         }
     }
-    // The app keys themselves: quit and stop everywhere (§6.1); clear the
-    // screen and the detail view only where the input has the keyboard.
+    // The app keys themselves: quit and stop everywhere (§6.1), bar an
+    // input with text, where `ctrl+c` clears it; clear the screen and the
+    // detail view only where the input has the keyboard.
     let quit = press(Key::ctrl('q'));
     let stop = press(Key::ctrl('c'));
     let clear = press(Key::ctrl('l'));
     for (name, keymap) in every_keymap() {
         assert_eq!(keymap.resolve(quit), Some(Action::Quit), "{name}");
-        assert_eq!(keymap.resolve(stop), Some(Action::Interrupt), "{name}");
+        let expected = if keymap.binding(Action::ClearInput).is_some() {
+            Action::ClearInput
+        } else {
+            Action::Interrupt
+        };
+        assert_eq!(keymap.resolve(stop), Some(expected), "{name}");
     }
     assert_eq!(
         Keymap::input(InputState::default()).resolve(clear),
@@ -230,7 +236,11 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
         })
         .resolve(esc)
     };
-    assert_eq!(input(false, false), None, "an idle input: nothing");
+    assert_eq!(
+        input(false, false),
+        Some(Action::ClearInput),
+        "an idle input: clear, on the second press"
+    );
     assert_eq!(input(true, false), Some(Action::Stop));
     assert_eq!(input(false, true), Some(Action::Close));
     assert_eq!(input(true, true), Some(Action::Close), "close before stop");
@@ -247,17 +257,43 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
         crate::panels::sheet::field_keymap().resolve(esc),
         Some(Action::CancelEdit)
     );
+    // `esc` clears only the last step of the ladder: an idle input with
+    // text and nothing open over it.
+    for state in input_states() {
+        let clears = !state.empty && !state.running && !state.commands_open && !state.aside;
+        let keymap = Keymap::input(state);
+        assert_eq!(
+            keymap.resolve(esc) == Some(Action::ClearInput),
+            clears,
+            "{state:?}"
+        );
+        if clears {
+            let row = text(&keymap.hint_line(1_000));
+            assert!(row.ends_with("esc esc/ctrl+c clear"), "{row}");
+        }
+    }
     for (name, keymap) in every_keymap() {
-        assert_ne!(keymap.resolve(esc), Some(Action::ClearInput), "{name}");
+        if keymap.context() != Context::Input {
+            assert_ne!(keymap.resolve(esc), Some(Action::ClearInput), "{name}");
+        }
     }
 }
 
+/// `ctrl+c` clears an input with text, running or not; on an empty input it
+/// is the app key that stops or quits. `ctrl+u` no longer touches the input.
 #[test]
-fn ctrl_u_clears_an_input_that_has_something_to_clear() {
+fn ctrl_c_clears_an_input_that_has_something_to_clear() {
+    let ctrl_c = press(Key::ctrl('c'));
     let ctrl_u = press(Key::ctrl('u'));
     for state in input_states() {
-        let expected = (!state.empty).then_some(Action::ClearInput);
-        assert_eq!(Keymap::input(state).resolve(ctrl_u), expected, "{state:?}");
+        let expected = if state.empty {
+            Action::Interrupt
+        } else {
+            Action::ClearInput
+        };
+        let keymap = Keymap::input(state);
+        assert_eq!(keymap.resolve(ctrl_c), Some(expected), "{state:?}");
+        assert_eq!(keymap.resolve(ctrl_u), None, "{state:?}");
     }
 }
 
@@ -346,7 +382,7 @@ fn ctrl_o_expand_sits_before_the_history_and_the_mode() {
             ..InputState::default()
         }),
         "enter queue for after this turn  ·  shift+enter new line  ·  ctrl+o expand  ·  \
-         ↑↓ history  ·  shift+tab mode  ·  ctrl+u clear  ·  esc stop"
+         ↑↓ history  ·  shift+tab mode  ·  ctrl+c clear  ·  esc stop"
     );
     assert_eq!(
         row(InputState {
@@ -355,7 +391,7 @@ fn ctrl_o_expand_sits_before_the_history_and_the_mode() {
             ..InputState::default()
         }),
         "↑↓ move  ·  enter run  ·  tab complete  ·  ctrl+o expand  ·  shift+tab mode  ·  \
-         ctrl+u clear  ·  esc close"
+         ctrl+c clear  ·  esc close"
     );
     for state in input_states().into_iter().filter(|state| state.step) {
         let keymap = Keymap::input(state);
@@ -376,8 +412,9 @@ fn ctrl_o_expand_sits_before_the_history_and_the_mode() {
 /// key, then its first, then the others that fit, in order. On a terminal
 /// `columns` wide the row has `columns - 4` cells (the content column), so
 /// `ctrl+o expand` shows on the empty input from 108 columns (the full
-/// tier, its history dropped first), and while typing down to the compact
-/// tier (74 columns), never in the minimal one.
+/// tier, its history dropped first), and while typing from 82 columns (the
+/// `esc esc/ctrl+c clear` way out is long), or where `shift+enter new line`
+/// no longer fits but it does (57 to 63 columns).
 #[test]
 fn a_narrow_input_row_keeps_its_ends_and_ctrl_o_expand_where_it_fits() {
     let empty = Keymap::input(InputState {
@@ -396,15 +433,18 @@ fn a_narrow_input_row_keeps_its_ends_and_ctrl_o_expand_where_it_fits() {
         (108, true, true),
         (107, false, true),
         (100, false, true),
-        (80, false, true),
-        (74, false, true),
-        (73, false, false),
-        (59, false, false),
+        (82, false, true),
+        (81, false, false),
+        (64, false, false),
+        // Too narrow for `shift+enter new line`, room for `ctrl+o expand`.
+        (63, false, true),
+        (57, false, true),
+        (56, false, false),
     ] {
         let width = columns - 4;
         for (keymap, shown, first, last) in [
             (&empty, on_empty, "/ commands", "shift+tab mode"),
-            (&typing, on_typing, "enter send", "ctrl+u clear"),
+            (&typing, on_typing, "enter send", "esc esc/ctrl+c clear"),
         ] {
             let row = text(&keymap.hint_line(width));
             assert!(crate::ui_text::display_width(&row) <= width, "{row}");
@@ -419,7 +459,8 @@ fn a_narrow_input_row_keeps_its_ends_and_ctrl_o_expand_where_it_fits() {
 fn the_rows_read_as_the_spec_writes_them() {
     assert_eq!(
         text(&Keymap::file_picker().hint_line(200)),
-        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close"
+        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  ctrl+c clear  ·  \
+         esc close"
     );
     assert_eq!(
         text(&Keymap::approval(Action::Deny, true).hint_line(200)),
@@ -455,7 +496,7 @@ fn the_rows_read_as_the_spec_writes_them() {
     assert_eq!(
         text(&running.hint_line(200)),
         "enter queue for after this turn  ·  shift+enter new line  ·  ↑↓ history  ·  \
-         shift+tab mode  ·  ctrl+u clear  ·  esc stop"
+         shift+tab mode  ·  ctrl+c clear  ·  esc stop"
     );
     let idle = Keymap::input(InputState {
         empty: true,
@@ -471,7 +512,7 @@ fn the_rows_read_as_the_spec_writes_them() {
     });
     assert_eq!(
         text(&commands.hint_line(200)),
-        "↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+u clear  ·  \
+        "↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+c clear  ·  \
          esc close"
     );
 }
@@ -567,5 +608,46 @@ fn clear_the_screen_is_ctrl_l_alone() {
     assert_eq!(
         input.resolve(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL)),
         Some(Action::ClearScreen)
+    );
+}
+
+/// A letter typed with caps lock on arrives as the key's own lowercase code
+/// with `CAPS_LOCK` in its state: it is typed uppercase. Shift with it is
+/// already the character the terminal means, and a chord stays a chord.
+#[test]
+fn caps_lock_types_uppercase_letters() {
+    let caps = |code, modifiers| {
+        let mut event = KeyEvent::new(code, modifiers);
+        event.state = KeyEventState::CAPS_LOCK;
+        with_caps_lock(event).code
+    };
+    assert_eq!(
+        caps(KeyCode::Char('a'), KeyModifiers::NONE),
+        KeyCode::Char('A')
+    );
+    assert_eq!(
+        caps(KeyCode::Char('é'), KeyModifiers::NONE),
+        KeyCode::Char('É')
+    );
+    assert_eq!(
+        caps(KeyCode::Char('A'), KeyModifiers::SHIFT),
+        KeyCode::Char('A')
+    );
+    assert_eq!(
+        caps(KeyCode::Char('1'), KeyModifiers::NONE),
+        KeyCode::Char('1')
+    );
+    assert_eq!(
+        caps(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        KeyCode::Char('c')
+    );
+    assert_eq!(caps(KeyCode::Enter, KeyModifiers::NONE), KeyCode::Enter);
+    // Without caps lock nothing changes.
+    let plain = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    assert_eq!(with_caps_lock(plain), plain);
+    // `ß` has no one-character uppercase: it is typed as it is.
+    assert_eq!(
+        caps(KeyCode::Char('ß'), KeyModifiers::NONE),
+        KeyCode::Char('ß')
     );
 }

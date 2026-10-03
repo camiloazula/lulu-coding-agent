@@ -10,7 +10,7 @@
 //! spec's own hint rows leave out; the keys sheet lists them. The input shows
 //! `ctrl+o expand` instead, while there is a step to open.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventState, KeyModifiers};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -51,6 +51,9 @@ impl Context {
 pub(crate) struct Key {
     code: KeyCode,
     modifiers: KeyModifiers,
+    /// The action needs a second press: the key matches each press, and
+    /// its handler counts them. The label names it twice (`esc esc`).
+    twice: bool,
 }
 
 /// Modifiers that must match exactly. Shift is compared only for keys that
@@ -70,11 +73,25 @@ impl Key {
     pub(crate) const ENTER: Self = Self::plain(KeyCode::Enter);
     pub(crate) const SHIFT_ENTER: Self = Self::new(KeyCode::Enter, KeyModifiers::SHIFT);
     pub(crate) const ESC: Self = Self::plain(KeyCode::Esc);
+    /// `esc` pressed twice: clear the input (§6.2).
+    pub(crate) const ESC_TWICE: Self = Self::ESC.twice();
     pub(crate) const TAB: Self = Self::plain(KeyCode::Tab);
     pub(crate) const SHIFT_TAB: Self = Self::plain(KeyCode::BackTab);
 
     pub(crate) const fn new(code: KeyCode, modifiers: KeyModifiers) -> Self {
-        Self { code, modifiers }
+        Self {
+            code,
+            modifiers,
+            twice: false,
+        }
+    }
+
+    /// The same key, pressed twice.
+    pub(crate) const fn twice(self) -> Self {
+        Self {
+            twice: true,
+            ..self
+        }
     }
 
     pub(crate) const fn plain(code: KeyCode) -> Self {
@@ -151,6 +168,9 @@ impl Key {
             label.push_str("shift+");
         }
         label.push_str(&name);
+        if self.twice {
+            label = format!("{label} {label}");
+        }
         label
     }
 
@@ -362,7 +382,33 @@ pub(crate) const CARET_KEYS: [(Key, &str); 2] = [
     (Key::ctrl('a'), "start of line"),
     (Key::ctrl('e'), "end of line"),
 ];
+/// A letter typed with caps lock on, as the terminal reports it under the
+/// keyboard enhancement flags: the key's own (lowercase) code, with
+/// `CAPS_LOCK` in its state and no shift. The shifted code comes only with
+/// shift, so the letter is uppercased here. With shift held too, the
+/// shifted code is left as sent (caps and shift type a capital, as on
+/// macOS).
+pub(crate) fn with_caps_lock(mut event: KeyEvent) -> KeyEvent {
+    if let KeyCode::Char(ch) = event.code {
+        if event.state.contains(KeyEventState::CAPS_LOCK)
+            && !event.modifiers.intersects(CHORD | KeyModifiers::SHIFT)
+            && ch.is_lowercase()
+        {
+            let mut upper = ch.to_uppercase();
+            if let (Some(upper), None) = (upper.next(), upper.next()) {
+                event.code = KeyCode::Char(upper);
+            }
+        }
+    }
+    event
+}
+
 const MOVE_KEYS: &[Key] = &[Key::UP, Key::DOWN];
+/// `ctrl+c` on an input with text: clear it (§6.1). On an empty input it is
+/// the app key, [`INTERRUPT`].
+const CLEAR_KEYS: &[Key] = &[Key::ctrl('c')];
+/// The same, where `esc` clears too: an idle input (§6.2's last step).
+const CLEAR_KEYS_WITH_ESC: &[Key] = &[Key::ESC_TWICE, Key::ctrl('c')];
 const QUIT: Binding = Binding::new(&[Key::ctrl('q')], Action::Quit);
 const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
 /// `ctrl+k`, the palette, from the input (§6.1, §9.13) and the file picker
@@ -472,7 +518,9 @@ pub(crate) struct Keymap {
 
 impl Keymap {
     /// The input box. `esc` is bound only when the esc ladder (§6.2) gives it
-    /// something to do here: close the command list, or stop the turn.
+    /// something to do here: close the command list, stop the turn, or clear
+    /// the text on a second press. `ctrl+c` clears the text whenever there is
+    /// some, and stops the turn (or quits) only on an empty input.
     /// `ctrl+o expand` is bound only while there is a step to open, shown
     /// after `ctrl+k everything` (where that is shown) and before the
     /// history and `shift+tab mode`.
@@ -521,22 +569,30 @@ impl Keymap {
                 bindings.push(Binding::new(MOVE_KEYS, Action::History));
             }
             // The ladder's order (§6.2): the aside card closes before the
-            // turn stops.
+            // turn stops, and the turn stops before the text clears.
             if state.aside {
                 Some(Action::Dismiss)
+            } else if state.running {
+                Some(Action::Stop)
             } else {
-                state.running.then_some(Action::Stop)
+                (!state.empty).then_some(Action::ClearInput)
             }
         };
         bindings.push(Binding::new(&[Key::SHIFT_TAB], Action::CycleMode));
-        if !state.empty {
-            bindings.push(Binding::new(
-                const { &[Key::ctrl('u')] },
-                Action::ClearInput,
-            ));
-        }
-        if let Some(action) = esc {
-            bindings.push(Binding::new(&[Key::ESC], action));
+        // `ctrl+c clear` with the way out last; `esc esc` joins it where
+        // `esc` clears too.
+        match esc {
+            Some(Action::ClearInput) => {
+                bindings.push(Binding::new(CLEAR_KEYS_WITH_ESC, Action::ClearInput));
+            }
+            esc => {
+                if !state.empty {
+                    bindings.push(Binding::new(CLEAR_KEYS, Action::ClearInput));
+                }
+                if let Some(action) = esc {
+                    bindings.push(Binding::new(&[Key::ESC], action));
+                }
+            }
         }
         Self {
             context: Context::Input,
@@ -555,6 +611,8 @@ impl Keymap {
                 Binding::new(MOVE_KEYS, Action::Move),
                 Binding::new(&[Key::TAB], Action::Insert),
                 Binding::new(&[Key::ENTER], Action::InsertAndType),
+                // The input under it always holds text: at least the `@`.
+                Binding::new(CLEAR_KEYS, Action::ClearInput),
                 Binding::new(&[Key::ESC], Action::Close),
             ],
             choices: Vec::new(),

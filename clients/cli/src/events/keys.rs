@@ -79,7 +79,10 @@ pub(crate) enum Escape {
     Aside,
     /// Step 5: stop the running turn. The typed text stays.
     Stop,
-    /// Step 6: nothing. `esc` never clears the input (`ctrl+u` does).
+    /// Step 6: clear the input on the second press in a row; the first
+    /// arms it.
+    Clear,
+    /// Step 7: nothing.
     Nothing,
 }
 
@@ -123,9 +126,16 @@ pub(crate) fn escape_step(app: &App) -> Escape {
         Escape::Aside
     } else if app.turn.is_streaming {
         Escape::Stop
+    } else if !input_empty(app) {
+        Escape::Clear
     } else {
         Escape::Nothing
     }
+}
+
+/// The input holds no text and no attachment.
+fn input_empty(app: &App) -> bool {
+    app.composer.input_buf.is_empty() && app.composer.attachments.is_empty()
 }
 
 /// Whether the `/` palette is open under the input.
@@ -180,7 +190,7 @@ fn question_esc(app: &App, safe: Action) -> Action {
 pub(crate) fn input_keymap(app: &App) -> Keymap {
     Keymap::input(InputState {
         running: app.turn.is_streaming,
-        empty: app.composer.input_buf.is_empty() && app.composer.attachments.is_empty(),
+        empty: input_empty(app),
         commands_open: commands_open(app),
         history: !app.composer.input_history.is_empty(),
         aside: app.aside.is_some(),
@@ -198,6 +208,10 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // second press must be consecutive, not merely within the time window.
     if !Key::ctrl('c').matches(key) {
         app.turn.ctrl_c_armed_at = None;
+    }
+    // The same for a pending double-esc clear.
+    if !Key::ESC.matches(key) {
+        app.composer.esc_armed_at = None;
     }
     let action = handle_key_inner(app, key);
     // A list `esc` closed stays closed only while the text it closed at does.
@@ -249,7 +263,7 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
         Action::Quit => KeyAction::Quit,
         Action::Interrupt => interrupt(app),
         // The screen only (§6.1): the typed text, its attachments and any
-        // open list stay; `ctrl+u` clears the input.
+        // open list stay; `ctrl+c` clears the input.
         Action::ClearScreen => KeyAction::ClearScreen,
         Action::Detail => {
             app.open_detail();
@@ -264,9 +278,14 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     }
 }
 
-/// `esc`: the first step of the ladder that applies.
+/// `esc`: the first step of the ladder that applies. Only the clear's own
+/// first press arms it.
 fn escape(app: &mut App) -> KeyAction {
-    match escape_step(app) {
+    let step = escape_step(app);
+    if step != Escape::Clear {
+        app.composer.esc_armed_at = None;
+    }
+    match step {
         Escape::Detail => {
             if let Some(view) = app.detail.as_mut() {
                 if view.search.take().is_none() {
@@ -290,6 +309,19 @@ fn escape(app: &mut App) -> KeyAction {
             KeyAction::None
         }
         Escape::Stop => KeyAction::Cancel,
+        Escape::Clear => {
+            if app
+                .composer
+                .esc_armed_at
+                .take()
+                .is_some_and(|time| time.elapsed() <= crate::app::DOUBLE_PRESS_WINDOW)
+            {
+                app.clear_input();
+            } else {
+                app.composer.esc_armed_at = Some(std::time::Instant::now());
+            }
+            KeyAction::None
+        }
         Escape::Nothing => KeyAction::None,
     }
 }
@@ -382,13 +414,13 @@ fn interrupt(app: &mut App) -> KeyAction {
         }
         return KeyAction::Cancel;
     }
-    if !app.composer.input_buf.is_empty() || !app.composer.attachments.is_empty() {
+    if !input_empty(app) {
         return KeyAction::None;
     }
     if app
         .turn
         .ctrl_c_armed_at
-        .is_some_and(|time| time.elapsed() <= crate::app::CTRL_C_QUIT_WINDOW)
+        .is_some_and(|time| time.elapsed() <= crate::app::DOUBLE_PRESS_WINDOW)
     {
         return KeyAction::Quit;
     }
@@ -506,6 +538,8 @@ fn pick_file(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
                 app.complete_at_mention(&entry, action == Action::InsertAndType);
             }
         }
+        // The picker closes with the text it was narrowing on.
+        Action::ClearInput => app.clear_input(),
         _ => {}
     }
     KeyAction::None

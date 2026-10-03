@@ -12,7 +12,7 @@
 │    clients/cli/src/turn/                                                                                     folder  │
 │    clients/cli/src/setup.rs                                                                                          │
 │                                                                                                                      │
-│ ↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close                                                │
+│ ↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  ctrl+c clear  ·  esc close                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
 
