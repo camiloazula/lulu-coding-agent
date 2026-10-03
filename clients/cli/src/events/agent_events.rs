@@ -71,6 +71,11 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             args,
             call_id,
         } => {
+            // A call settled already (denied before its start arrived: the
+            // start travels apart from the request) starts nothing.
+            if app.turn.settled_calls.contains(&call_id) {
+                return;
+            }
             // A step still running (calls in parallel) stays live.
             app.park_running_step();
             app.flush_active();
@@ -94,6 +99,10 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             });
         }
         AgentEvent::ToolEnd { call_id, result } => {
+            // Its step settled already, from a deny or a stop.
+            if app.turn.settled_calls.contains(&call_id) {
+                return;
+            }
             // What the call's `ToolStart` said, taken BEFORE borrowing
             // `active_block` mutably below.
             let started = app.turn.started_tools.remove(&call_id);
@@ -188,6 +197,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         }
 
         AgentEvent::Error { message, source } => {
+            app.stop_running_steps();
             app.flush_active();
             app.release_running_steps();
             // A user-initiated cancel arrives on this channel too, but it's not
@@ -299,7 +309,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             if let Some(label) = label {
                 prompt = prompt.with_label(label);
             }
-            app.turn.approval_prompt = Some(prompt);
+            app.turn.approval_prompt = Some(prompt.with_call_id(call_id));
         }
     }
 }
@@ -309,6 +319,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 /// one typed failure instead of an endless Working row (or a hot loop on
 /// `recv() -> None`).
 pub(crate) fn handle_agent_disconnect(app: &mut App) {
+    app.stop_running_steps();
     app.flush_active();
     app.turn.suppress_agent_events_until_session_cleared = false;
     app.turn.approval_prompt = None;
@@ -1394,5 +1405,124 @@ mod tests {
         printed.extend(flush(&mut app));
         assert_eq!(live(&app), ["  There are 3."]);
         assert!(!printed.iter().any(|row| row.contains("12 crates")));
+    }
+
+    fn start_bash(call_id: &str) -> AgentEvent {
+        let args = serde_json::json!({ "command": "echo hi" });
+        AgentEvent::ToolStart {
+            name: "bash".to_string(),
+            label: agent::capabilities_core::tool_label("bash", &args),
+            args,
+            call_id: call_id.to_string(),
+        }
+    }
+
+    fn ask_bash(call_id: &str) -> AgentEvent {
+        AgentEvent::ApprovalRequest {
+            approval_id: 7,
+            call_id: call_id.to_string(),
+            tool_name: "bash".to_string(),
+            args: serde_json::json!({ "command": "echo hi" }),
+            session_rule: None,
+        }
+    }
+
+    fn stopped() -> AgentEvent {
+        AgentEvent::Error {
+            source: AgentErrorSource::Cancel,
+            message: "Cancelled".to_string(),
+        }
+    }
+
+    /// The steps the turn left: each call's status and the words under it.
+    fn steps(app: &App) -> Vec<(String, ToolStatus, Option<String>)> {
+        app.conversation
+            .pending_blocks
+            .iter()
+            .chain(app.conversation.active_block.iter())
+            .chain(app.conversation.running_steps.iter())
+            .filter_map(|block| match block {
+                TurnBlock::ToolCall {
+                    call_id,
+                    status,
+                    result,
+                    ..
+                } => Some((call_id.clone(), status.clone(), result.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A deny settles the call's step at once, whether its start arrived
+    /// before the permission request or after it (the start travels apart
+    /// from the request): one failed step that says why, none running,
+    /// whatever arrives for it after the deny.
+    #[tokio::test]
+    async fn a_denied_call_settles_in_either_order() {
+        for start_first in [true, false] {
+            let mut app = test_app();
+            app.start_stream();
+            if start_first {
+                handle_agent_event(&mut app, start_bash("c1")).await;
+            }
+            handle_agent_event(&mut app, ask_bash("c1")).await;
+            let action = crate::events::keys::handle_key(
+                &mut app,
+                crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
+            );
+            assert!(
+                matches!(
+                    action,
+                    crate::events::keys::KeyAction::RespondApproval { .. }
+                ),
+                "esc on the card denies"
+            );
+            if !start_first {
+                handle_agent_event(&mut app, start_bash("c1")).await;
+            }
+            handle_agent_event(
+                &mut app,
+                AgentEvent::ToolEnd {
+                    call_id: "c1".to_string(),
+                    result: r#"{"error":"denied"}"#.to_string(),
+                },
+            )
+            .await;
+            handle_agent_event(&mut app, stopped()).await;
+            handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+
+            let steps = steps(&app);
+            assert_eq!(steps.len(), 1, "start first: {start_first}: {steps:?}");
+            assert_eq!(steps[0].1, ToolStatus::Error);
+            assert_eq!(
+                steps[0].2.as_deref(),
+                Some(agent::present::unfinished_step(agent::present::STEP_DENIED).as_str())
+            );
+        }
+    }
+
+    /// A stop settles every step still running, the active one and those
+    /// parked running beside it, as stopped: none reads `running` under the
+    /// stop.
+    #[tokio::test]
+    async fn a_stop_settles_every_running_step() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, start_bash("c1")).await;
+        handle_agent_event(&mut app, start_bash("c2")).await;
+        handle_agent_event(&mut app, stopped()).await;
+        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+
+        let steps = steps(&app);
+        assert_eq!(steps.len(), 2, "{steps:?}");
+        let stopped_result = agent::present::unfinished_step(agent::present::STEP_STOPPED);
+        for (call_id, status, result) in steps {
+            assert_eq!(status, ToolStatus::Error, "{call_id}");
+            assert_eq!(
+                result.as_deref(),
+                Some(stopped_result.as_str()),
+                "{call_id}"
+            );
+        }
     }
 }

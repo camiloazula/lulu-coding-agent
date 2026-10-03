@@ -169,6 +169,22 @@ pub struct OutputRow {
     pub error: bool,
 }
 
+/// Why a step settled without its own end (§9.6, §9.11): the user denied
+/// the call.
+pub const STEP_DENIED: &str = "Denied by you";
+
+/// Why a step settled without its own end: the turn stopped (Esc, a deny's
+/// stop, a failed run) while it ran.
+pub const STEP_STOPPED: &str = "Stopped before it finished";
+
+/// The result a step settled without its own end carries: a failure whose
+/// error is `why` ([`STEP_DENIED`], [`STEP_STOPPED`]), so its `└` row reads
+/// it the way a failed call's does, in every frontend.
+#[must_use]
+pub fn unfinished_step(why: &str) -> String {
+    serde_json::json!({ "error": why }).to_string()
+}
+
 /// The rows under a settled step (§9.6): only for a failure, where they say
 /// why. A failed run shows the last 3 lines of its output (else of its
 /// error), any other failed step its whole error. The user's own `!cmd`

@@ -342,10 +342,28 @@ fn answer(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
 /// Close the approval card with `choice` as its answer.
 fn answer_approval(app: &mut App, choice: Choice) -> KeyAction {
     match app.turn.approval_prompt.take() {
-        Some(prompt) => KeyAction::RespondApproval {
-            approval_id: prompt.approval_id,
-            answer: choice.answer(),
-        },
+        Some(prompt) => {
+            let answer = choice.answer();
+            // A deny settles the call's step now: the stop that follows
+            // usually ends the turn before the call's own end arrives.
+            if answer == agent::ApprovalAnswer::Deny {
+                if let Some(call_id) = &prompt.call_id {
+                    app.settle_unfinished(
+                        call_id,
+                        agent::present::STEP_DENIED,
+                        Some((
+                            prompt.tool_name.clone(),
+                            prompt.label.clone(),
+                            prompt.args.clone(),
+                        )),
+                    );
+                }
+            }
+            KeyAction::RespondApproval {
+                approval_id: prompt.approval_id,
+                answer,
+            }
+        }
         None => KeyAction::None,
     }
 }

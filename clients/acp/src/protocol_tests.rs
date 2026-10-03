@@ -109,10 +109,14 @@ const COMPACTING_PROMPT: &str = "answer, then compact";
 /// A prompt at which the scripted agent compacts the saved conversation
 /// inside the turn, before it answers, as a turn too large to send does.
 const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
+/// A prompt whose call is still running when the turn stops.
+const STOPPED_MID_CALL_PROMPT: &str = "stop while it runs";
 const CUT_PROMPT: &str = "the server cuts the prompt";
 
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
+/// A prompt whose agent dies with a call running.
+const DYING_MID_CALL_PROMPT: &str = "stop the agent mid call";
 
 /// A prompt whose call is a compound command, which no session rule covers.
 const COMPOUND_PROMPT: &str = "run two commands";
@@ -280,8 +284,10 @@ fn scripted_agent(
                     let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
                     let steps = text == STEPS_PROMPT;
                     let dies = text == DYING_PROMPT;
+                    let dies_mid_call = text == DYING_MID_CALL_PROMPT;
                     let compacts = text == COMPACTING_PROMPT;
                     let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
+                    let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
                     let cut = text == CUT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
@@ -302,6 +308,18 @@ fn scripted_agent(
                     if dies {
                         return;
                     }
+                    if dies_mid_call {
+                        let args = json!({ "command": "sleep 60" });
+                        let _ = event_tx
+                            .send(AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label("bash", &args),
+                                name: "bash".to_string(),
+                                args,
+                                call_id: "call_8".to_string(),
+                            })
+                            .await;
+                        return;
+                    }
                     if cut {
                         for event in [
                             AgentEvent::TextDelta {
@@ -317,6 +335,25 @@ fn scripted_agent(
                             AgentEvent::Done {
                                 input_tokens: 1,
                                 output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if stops_mid_call {
+                        let args = json!({ "command": "sleep 60" });
+                        for event in [
+                            AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label("bash", &args),
+                                name: "bash".to_string(),
+                                args,
+                                call_id: "call_9".to_string(),
+                            },
+                            AgentEvent::Error {
+                                source: AgentErrorSource::Cancel,
+                                message: "Cancelled".to_string(),
                             },
                             AgentEvent::TurnIdle,
                         ] {
@@ -1002,6 +1039,13 @@ async fn a_reject_denies_the_call_and_stops_the_turn() {
         call_statuses(&client.updates, "call_1"),
         [json!("pending"), json!("failed")]
     );
+    let denied = client.updates.iter().any(|update| {
+        matches!(update, SessionUpdate::ToolCallUpdate(update)
+            if update.tool_call_id.0.as_ref() == "call_1"
+                && serde_json::to_string(&update.fields)
+                    .is_ok_and(|fields| fields.contains(agent::present::STEP_DENIED)))
+    });
+    assert!(denied, "the deny says why, as the TUI's step does");
 }
 
 /// A call no session rule covers (a compound command) is offered once or
@@ -2476,5 +2520,61 @@ async fn settings_show_a_learned_memory_limit() {
     assert!(
         text.contains("| Input limit | 13,000 tokens, learned from an out-of-memory refusal |"),
         "{text}"
+    );
+}
+
+/// A turn that stops with a call still running settles it in the editor,
+/// in the TUI's words, so no call stays in progress after the turn.
+#[tokio::test]
+async fn a_stop_settles_the_call_still_running() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    STOPPED_MID_CALL_PROMPT,
+                ))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::Cancelled);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        call_statuses(&client.updates, "call_9"),
+        [json!("in_progress"), json!("failed")]
+    );
+    let stopped = client.updates.iter().any(|update| {
+        matches!(update, SessionUpdate::ToolCallUpdate(update)
+            if update.tool_call_id.0.as_ref() == "call_9"
+                && serde_json::to_string(&update.fields)
+                    .is_ok_and(|fields| fields.contains(agent::present::STEP_STOPPED)))
+    });
+    assert!(stopped, "the stop says why: {:?}", client.updates);
+}
+
+/// The agent gone with a call running settles the call, as a stop does:
+/// nothing will end it, and the editor must not keep it in progress.
+#[tokio::test]
+async fn a_gone_agent_settles_the_call_still_running() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let _ = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(DYING_MID_CALL_PROMPT))],
+            ))
+            .block_task()
+            .await;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        call_statuses(&client.updates, "call_8"),
+        [json!("in_progress"), json!("failed")]
     );
 }

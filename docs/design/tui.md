@@ -354,6 +354,11 @@ run's `exit 101`); running, `running 4s`. Short of room the meta goes.
   3 files  ▸   31ms`; they wait in the live area while the run may add to
   them (`scrollback/fold.rs`).
 - `└` rows only under a failure: a run's last 3 lines, else the error.
+- A step settles without its own end when the user denies its call
+  (`└ Denied by you`, at once, whichever of its start and its request
+  arrived first) or when the turn stops while it runs (`└ Stopped before it
+  finished`); a start or an end that arrives for it later changes nothing.
+  No step reads `running` under a stop.
   `!cmd` keeps its whole output.
 - Slash-command results are notices (§9.9), never steps.
 

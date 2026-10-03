@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
@@ -114,14 +114,20 @@ impl AcpState {
         // Events that arrived while a permission request was open, handled
         // after its answer in the order they came.
         let mut held: VecDeque<AgentEvent> = VecDeque::new();
+        // The calls settled without their own end (a deny): a start or an
+        // end that arrives for one later changes nothing.
+        let mut settled: HashSet<String> = HashSet::new();
         let cwd = self.active_cwd();
         loop {
-            let event = match held.pop_front() {
-                Some(event) => event,
-                None => match rx.recv().await {
-                    Some(event) => event,
-                    None => return self.agent_gone_turn(cx, sid),
-                },
+            let event = if let Some(event) = held.pop_front() {
+                event
+            } else {
+                let Some(event) = rx.recv().await else {
+                    // Nothing will end the calls still running.
+                    self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
+                    return self.agent_gone_turn(cx, sid);
+                };
+                event
             };
             match event {
                 AgentEvent::TextDelta { data } => pending.push_str(&data),
@@ -193,7 +199,7 @@ impl AcpState {
                     // A call that asked for permission was announced with its
                     // request; its start, before or after the answer, adds
                     // nothing (see `ApprovalRequest`).
-                    if started.contains_key(&call_id) {
+                    if started.contains_key(&call_id) || settled.contains(&call_id) {
                         continue;
                     }
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
@@ -216,6 +222,10 @@ impl AcpState {
                         .await?;
                 }
                 AgentEvent::ToolEnd { call_id, result } => {
+                    // Its call settled already, from a deny.
+                    if settled.contains(&call_id) {
+                        continue;
+                    }
                     // The step settles as the TUI's row does (§9.6, §9.7):
                     // its words and meta, its diff or its failure's rows.
                     let raw = serde_json::from_str::<serde_json::Value>(&result).ok();
@@ -297,22 +307,33 @@ impl AcpState {
                                 self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
                             }
                             // The answer settles the pending call: it runs,
-                            // or it failed. The stop after a deny can land
-                            // before the call's end, so the editor's call
-                            // must not wait for it.
-                            let status = if answer == ApprovalAnswer::Deny {
+                            // or it failed, in the TUI's words (§9.11). The
+                            // stop after a deny can land before the call's
+                            // end, so the editor's call must not wait for it.
+                            let fields = if answer == ApprovalAnswer::Deny {
                                 stop_reason = StopReason::Cancelled;
-                                ToolCallStatus::Failed
+                                settled.insert(call_id.clone());
+                                // Announced above with its request, so it is
+                                // among the started calls.
+                                started.remove(&call_id).map_or_else(
+                                    || ToolCallUpdateFields::new().status(ToolCallStatus::Failed),
+                                    |call| {
+                                        step::settled(
+                                            &call.name,
+                                            &call.label,
+                                            &present::unfinished_step(present::STEP_DENIED),
+                                            Some(elapsed_ms(call.at)),
+                                            cwd.as_deref(),
+                                        )
+                                    },
+                                )
                             } else {
-                                ToolCallStatus::InProgress
+                                ToolCallUpdateFields::new().status(ToolCallStatus::InProgress)
                             };
                             self.chunk_or_cancel_turn(
                                 cx,
                                 sid,
-                                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
-                                    call_id,
-                                    ToolCallUpdateFields::new().status(status),
-                                )),
+                                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields)),
                                 &mut rx,
                             )
                             .await?;
@@ -330,11 +351,13 @@ impl AcpState {
                             // the editor's permission request is still open.
                             // Returning drops that request future; the ACP SDK
                             // auto-sends `$/cancel_request` to close its UI.
+                            self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
                             let stop = self.finish_terminal_event(cx, sid, &event);
                             await_idle(event, &mut rx).await;
                             return stop;
                         }
                         PermissionResolution::ChannelClosed => {
+                            self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
                             return Err(Self::agent_gone());
                         }
                     }
@@ -409,6 +432,7 @@ impl AcpState {
                     // Text streamed before an error or a cancel is kept, as
                     // it was when it streamed live.
                     self.send_message(cx, sid, &mut pending)?;
+                    self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
                     let stop = self.finish_terminal_event(cx, sid, &terminal);
                     // The `TurnIdle` after the error is this turn's; left
                     // unread, it would end the next prompt before it ran.
@@ -495,6 +519,35 @@ impl AcpState {
                 Err(error)
             }
         }
+    }
+
+    /// The turn stopped (a cancel, a deny's stop, a failed run) with calls
+    /// still running: each settles as stopped, in the TUI's words (§9.6), so
+    /// the editor shows none in progress after the turn.
+    fn settle_stopped(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        started: &mut HashMap<String, Started>,
+        cwd: Option<&std::path::Path>,
+    ) -> Result<()> {
+        let mut running: Vec<(String, Started)> = started.drain().collect();
+        running.sort_by_key(|(_, call)| call.at);
+        for (call_id, call) in running {
+            let fields = step::settled(
+                &call.name,
+                &call.label,
+                &present::unfinished_step(present::STEP_STOPPED),
+                Some(elapsed_ms(call.at)),
+                cwd,
+            );
+            self.chunk(
+                cx,
+                sid,
+                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields)),
+            )?;
+        }
+        Ok(())
     }
 
     pub(super) fn finish_terminal_event(

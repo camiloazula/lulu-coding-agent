@@ -90,6 +90,91 @@ impl App {
         true
     }
 
+    /// Settle `call_id`'s step without its own end, as a failure that says
+    /// `why` ([`agent::present::STEP_DENIED`]): in the active block, among
+    /// the running steps, or, when its start has not arrived yet, as a new
+    /// step drawn from `unstarted` (its tool, label and arguments). A
+    /// `ToolStart` or `ToolEnd` that arrives for it later changes nothing.
+    pub(crate) fn settle_unfinished(
+        &mut self,
+        call_id: &str,
+        why: &str,
+        unstarted: Option<(String, agent::ToolLabel, serde_json::Value)>,
+    ) {
+        if !self.turn.settled_calls.insert(call_id.to_string()) {
+            return;
+        }
+        let result = agent::present::unfinished_step(why);
+        let elapsed = self
+            .turn
+            .started_tools
+            .remove(call_id)
+            .map(|tool| tool.at.elapsed().as_millis() as u64);
+        if let Some(TurnBlock::ToolCall {
+            call_id: active,
+            status,
+            result: settled,
+            elapsed_ms,
+            ..
+        }) = self.conversation.active_block.as_mut()
+        {
+            if active == call_id {
+                *status = crate::turn::ToolStatus::Error;
+                *settled = Some(result);
+                *elapsed_ms = elapsed;
+                self.flush_active();
+                return;
+            }
+        }
+        if self.settle_running_step(
+            call_id,
+            crate::turn::ToolStatus::Error,
+            result.clone(),
+            elapsed,
+        ) {
+            return;
+        }
+        if let Some((name, label, args)) = unstarted {
+            self.park_running_step();
+            self.flush_active();
+            self.conversation.pending_blocks.push(TurnBlock::ToolCall {
+                call_id: call_id.to_string(),
+                name,
+                label,
+                args,
+                status: crate::turn::ToolStatus::Error,
+                result: Some(result),
+                elapsed_ms: None,
+            });
+        }
+    }
+
+    /// The turn stopped (Esc, a deny's stop, a failed run): every step still
+    /// running settles as stopped ([`agent::present::STEP_STOPPED`]), so none
+    /// reads `running` under the stop.
+    pub(crate) fn stop_running_steps(&mut self) {
+        let mut running: Vec<String> = self
+            .conversation
+            .running_steps
+            .iter()
+            .filter_map(|step| match step {
+                TurnBlock::ToolCall { call_id, .. } => Some(call_id.clone()),
+                _ => None,
+            })
+            .collect();
+        if let Some(TurnBlock::ToolCall {
+            call_id,
+            status: crate::turn::ToolStatus::Running,
+            ..
+        }) = &self.conversation.active_block
+        {
+            running.push(call_id.clone());
+        }
+        for call_id in running {
+            self.settle_unfinished(&call_id, agent::present::STEP_STOPPED, None);
+        }
+    }
+
     /// The turn ended with steps that never settled: they are printed as
     /// they stand, with how long they had run, as a step the active block
     /// held would be.

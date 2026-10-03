@@ -89,6 +89,12 @@ pub(crate) struct ApprovalPrompt {
     /// on `ToolStart` when the TUI has it ([`Self::with_label`]), else a
     /// canonical tool's own or the name made readable.
     pub(crate) label: ToolLabel,
+    /// The call's arguments, as the agent sent them: a step settled from
+    /// the card (a deny before the call's start arrived) is drawn from them.
+    pub(crate) args: Value,
+    /// The call this card gates (`ApprovalRequest::call_id`): a deny settles
+    /// its step at once ([`Self::with_call_id`]).
+    pub(crate) call_id: Option<String>,
     pub(crate) preview: Preview,
     preview_rows: usize,
     /// The focused choice's index in [`Self::choices`].
@@ -117,9 +123,18 @@ impl ApprovalPrompt {
             session_rule,
             preview_rows: rows_of(&preview),
             preview,
+            args,
+            call_id: None,
             focus: 0,
             diff: RefCell::new(None),
         }
+    }
+
+    /// The same approval, for the call `call_id`.
+    #[must_use]
+    pub(crate) fn with_call_id(mut self, call_id: String) -> Self {
+        self.call_id = Some(call_id);
+        self
     }
 
     /// The same approval, its call named by the label its step row shows.

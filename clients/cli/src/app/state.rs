@@ -213,6 +213,7 @@ impl App {
         self.turn.stream_start = Some(std::time::Instant::now());
         self.turn.stream_out_tokens = 0;
         self.turn.started_tools.clear();
+        self.turn.settled_calls.clear();
         // A new turn answers the last one's problem, whatever it was.
         self.turn.redo = None;
     }
@@ -248,6 +249,7 @@ impl App {
         self.release_running_steps();
         self.turn.is_streaming = false;
         self.turn.started_tools.clear();
+        self.turn.settled_calls.clear();
         self.turn.stream_start = None;
     }
 }

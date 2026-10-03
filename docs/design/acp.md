@@ -35,6 +35,13 @@ words from the tool's label (`Read src/main.rs`, never a tool id), its kind
 from `translate::tool_kind`, status `in_progress`, the arguments as raw
 input. ACP keeps each call's tool, words and start instant.
 
+A call's `ToolStart` travels apart from its `ApprovalRequest` (through the
+run's relay) and usually lands after it: a gated call is announced with its
+request (`pending`), and the answer settles it (`in_progress`, or `failed`
+on a deny). A turn that stops (a cancel, a deny's stop, a failed run) with
+a call still running settles it `failed`, `└ Stopped before it finished`
+(`present::STEP_STOPPED`), so no call stays in progress after the turn.
+
 `ToolEnd` is a `tool_call_update` (`step::settled`): `completed` or
 `failed`, the parsed result as raw output, and a title that is the step's
 words and meta joined by ` · ` (`present::meta`: the size, then the time
@@ -122,9 +129,10 @@ this session` (`allow_session`, only when the call has a session rule) and
 `Deny, and tell Lulu why` (`reject`). Anything but an allow, a cancelled
 request included, is a deny. A deny stops the turn, as the card's does:
 ACP sends the deny, then `AgentOp::Cancel` (`AgentOp::answer_approval`,
-the TUI's ops too), marks the call `failed` (the stop can land before the
-call's end; a `ToolEnd` that still arrives repeats it), relays what the
-turn still sends up to its `TurnIdle`, and ends the prompt
+the TUI's ops too), settles the call `failed` with the step's words and
+`└ Denied by you` (`present::STEP_DENIED`; the stop can land before the
+call's end, and a `ToolStart` or `ToolEnd` that still arrives for it changes
+nothing), relays what the turn still sends up to its `TurnIdle`, and ends the prompt
 `StopReason::Cancelled`, normally with no answer text (a turn that
 finishes before the stop lands keeps its answer; the stray stop is a
 no-op when idle). The
