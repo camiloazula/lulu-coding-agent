@@ -140,7 +140,7 @@ fn the_transcript_matches_the_working_mockup() {
     app.turn.stream_out_tokens = 3_100;
     set_input(&mut app, "also mention it in --help");
     let rows = draw_live_area(&mut app, WIDTH);
-    let run = step_row("  ⠋ Run     cargo test -p lulu status", "running 4s");
+    let run = step_row("  ✻ Run     cargo test -p lulu status", "running 4s");
     let at = rows
         .iter()
         .position(|row| *row == run)

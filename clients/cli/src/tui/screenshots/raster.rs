@@ -2,8 +2,8 @@
 //! background rectangle plus one glyph from the vendored `JetBrains Mono`
 //! (Regular, or Bold for `Modifier::BOLD`), honouring fg/bg colours, dim and
 //! reversed video. The symbols the TUI uses that the font lacks (the
-//! braille spinner, `↻`, `▰`, `⏵`, `↳`, `↵`) are drawn from primitives so no frame
-//! ever shows a tofu box.
+//! braille spinner, `✻`, `↻`, `▰`, `⏵`, `↳`, `↵`) are drawn from primitives
+//! so no frame ever shows a tofu box.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -216,6 +216,17 @@ impl Rasterizer {
                     }
                 }
             }
+            '✻' => {
+                // Six spokes with round tips: three lines through the centre.
+                let (cx, cy) = at(0.5, 0.5);
+                let r = w * 0.5;
+                for deg in [90.0_f32, 30.0, 150.0] {
+                    let (dx, dy) = (r * deg.to_radians().cos(), r * deg.to_radians().sin());
+                    line(img, cx - dx, cy + dy, cx + dx, cy - dy, 1.4, fg);
+                    fill_disc(img, cx - dx, cy + dy, 1.6, fg);
+                    fill_disc(img, cx + dx, cy - dy, 1.6, fg);
+                }
+            }
             '↻' => {
                 // Three quarters of a circle, clockwise from the top, and
                 // an arrowhead where it ends.
@@ -280,7 +291,10 @@ impl Rasterizer {
 }
 
 fn has_fallback(ch: char) -> bool {
-    matches!(ch, '\u{2800}'..='\u{28FF}' | '↻' | '▰' | '↳' | '↵' | '⏵')
+    matches!(
+        ch,
+        '\u{2800}'..='\u{28FF}' | '✻' | '↻' | '▰' | '↳' | '↵' | '⏵'
+    )
 }
 
 /// Resolve a cell's (fg, bg) to concrete pixels: terminal defaults for
