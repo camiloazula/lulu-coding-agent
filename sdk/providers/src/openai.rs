@@ -17,7 +17,7 @@ pub(crate) mod thinking_split;
 
 use request::{
     apply_extra_body, apply_openai_settings, apply_tool_choice, buffer_tool_call_delta,
-    chunk_usage, TcState,
+    cached_prompt_tokens, chunk_usage, TcState,
 };
 use strict_schema::strictify_schema;
 use thinking_split::ThinkingSplit;

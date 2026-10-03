@@ -36,6 +36,13 @@
 //! - `mlflow.spanOutputs` — assistant `role/content/thinking/tool_calls` JSON
 //! - `mlflow.spanType = "LLM"`
 //!
+//! Each finished request also writes one `info` line to the daily log
+//! (target `model::request`): the model, the prompt tokens, how many of them
+//! the server answered from its cache, the output tokens, and the time to the
+//! first token and in total. It holds no prompt text. It is how a person, or the
+//! prompt bench, sees whether a change kept the request's prefix. A request
+//! that errors or is cancelled before it completes writes none.
+//!
 //! The MLflow-prefixed attributes are how `MLflow`'s renderer surfaces
 //! the prompt and response in its UI; they're harmless to anything
 //! else that consumes `OTel` spans (Logfire renders OTel-GenAI natively
@@ -44,6 +51,7 @@
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::Stream;
@@ -51,7 +59,7 @@ use tracing::{Instrument, Span};
 
 use model::{
     BoxStream, CompletionRequest, CompletionResponse, Message, Model, ModelError, Part, Role,
-    StreamEvent, ToolDef,
+    StreamEvent, ToolDef, Usage,
 };
 
 /// Runtime toggle for attaching raw prompt/completion text to
@@ -159,6 +167,36 @@ fn request_to_json(messages: &[Message], tools: &[ToolDef]) -> String {
     serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string())
 }
 
+/// Write the finished request's one log line (see the module docs). The first
+/// token is unknown for a response that was not streamed, and then left out.
+/// It is written as a root event, outside the request's span, so the span's
+/// recorded prompt (opt-in payload tracing) never rides along with it.
+fn log_request(model: &str, usage: &Usage, first_token: Option<Duration>, total: Duration) {
+    let millis = |elapsed: Duration| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+    tracing::info!(
+        target: "model::request",
+        parent: None,
+        model,
+        input_tokens = usage.input_tokens,
+        cached_tokens = usage.cache_read_tokens,
+        output_tokens = usage.output_tokens,
+        first_token_ms = first_token.map(millis),
+        total_ms = millis(total),
+        "model request finished"
+    );
+}
+
+/// Whether `event` is the model starting to answer (text, reasoning or a
+/// tool call), as opposed to bookkeeping such as a usage update.
+fn is_first_output(event: &StreamEvent) -> bool {
+    matches!(
+        event,
+        StreamEvent::TextDelta(_)
+            | StreamEvent::ThinkingDelta(_)
+            | StreamEvent::ToolCallStart { .. }
+    )
+}
+
 impl<M: Model> InstrumentedModel<M> {
     /// Construct the `gen_ai.call` span with all OTel-GenAI semantic
     /// fields populated and (when payloads are enabled) the full request
@@ -253,8 +291,10 @@ impl<M: Model> Model for InstrumentedModel<M> {
 
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
         let span = self.make_span(&req);
+        let started = Instant::now();
         let result = self.inner.complete(req).instrument(span.clone()).await;
         if let Ok(ref resp) = result {
+            log_request(self.inner.name(), &resp.usage, None, started.elapsed());
             span.record(
                 "gen_ai.usage.input_tokens",
                 i64::from(resp.usage.input_tokens),
@@ -290,6 +330,9 @@ impl<M: Model> Model for InstrumentedModel<M> {
             span,
             recorded: false,
             acc: crate::http::StreamAccumulator::default(),
+            model: self.inner.name().to_string(),
+            started: Instant::now(),
+            first_token: None,
         })
     }
 }
@@ -307,6 +350,10 @@ struct InstrumentedStream {
     /// emits multiple `Done` events for some reason.
     recorded: bool,
     acc: crate::http::StreamAccumulator,
+    model: String,
+    started: Instant,
+    /// How long after `started` the first output arrived.
+    first_token: Option<Duration>,
 }
 
 impl Stream for InstrumentedStream {
@@ -321,9 +368,13 @@ impl Stream for InstrumentedStream {
 
         if let Poll::Ready(Some(Ok(ref event))) = polled {
             this.acc.push(event.clone());
+            if this.first_token.is_none() && is_first_output(event) {
+                this.first_token = Some(this.started.elapsed());
+            }
             match event {
                 StreamEvent::Done { usage, stop } if !this.recorded => {
                     this.recorded = true;
+                    log_request(&this.model, usage, this.first_token, this.started.elapsed());
                     this.span
                         .record(MAPPED_STOP_FIELD, stop_label(stop.as_ref()));
                     this.span
@@ -442,6 +493,74 @@ mod tests {
         assert_eq!(collected.len(), 2);
         assert!(matches!(collected[0], Ok(StreamEvent::TextDelta(_))));
         assert!(matches!(collected[1], Ok(StreamEvent::Done { .. })));
+    }
+
+    /// One `info` line per finished request, with what the server reused and
+    /// the time to the first output, and no prompt text.
+    #[tokio::test]
+    async fn a_finished_stream_writes_one_request_line() {
+        let (captured, _guard) = crate::test_log::Captured::install();
+        let events: Vec<Result<StreamEvent, ModelError>> = vec![
+            Ok(StreamEvent::UsageUpdate {
+                input: 40,
+                output: 0,
+            }),
+            Ok(StreamEvent::TextDelta("hello".into())),
+            Ok(StreamEvent::Done {
+                usage: Usage {
+                    input_tokens: 40,
+                    output_tokens: 2,
+                    cache_read_tokens: 32,
+                    ..Usage::default()
+                },
+                stop: None,
+            }),
+        ];
+        let im = InstrumentedModel::new(Echo { events });
+        let _: Vec<_> = im.stream(req()).collect().await;
+
+        let lines = captured.infos();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line = &lines[0];
+        assert_eq!(line.get("model").map(String::as_str), Some("echo"));
+        assert_eq!(line.get("input_tokens").map(String::as_str), Some("40"));
+        assert_eq!(line.get("cached_tokens").map(String::as_str), Some("32"));
+        assert_eq!(line.get("output_tokens").map(String::as_str), Some("2"));
+        assert!(line.contains_key("first_token_ms"), "{line:?}");
+        assert!(line.contains_key("total_ms"), "{line:?}");
+        assert!(
+            !line.values().any(|value| value.contains("hello")),
+            "no reply text in the line: {line:?}"
+        );
+    }
+
+    /// A response that was not streamed has no first token to time.
+    #[tokio::test]
+    async fn a_whole_response_writes_a_line_without_a_first_token() {
+        let (captured, _guard) = crate::test_log::Captured::install();
+        let im = InstrumentedModel::new(Echo { events: vec![] });
+        im.complete(req()).await.unwrap();
+
+        let lines = captured.infos();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].get("input_tokens").map(String::as_str), Some("3"));
+        assert!(!lines[0].contains_key("first_token_ms"), "{:?}", lines[0]);
+    }
+
+    /// Usage bookkeeping is not the model answering: the first token is the
+    /// first text, reasoning or tool call.
+    #[test]
+    fn only_text_reasoning_and_tool_calls_count_as_the_first_output() {
+        assert!(!is_first_output(&StreamEvent::UsageUpdate {
+            input: 1,
+            output: 0
+        }));
+        assert!(is_first_output(&StreamEvent::TextDelta("a".into())));
+        assert!(is_first_output(&StreamEvent::ThinkingDelta("a".into())));
+        assert!(is_first_output(&StreamEvent::ToolCallStart {
+            id: "c".into(),
+            name: "read".into()
+        }));
     }
 
     #[test]

@@ -159,6 +159,19 @@ pub(super) fn chunk_usage(chunk: &Value) -> Option<&Value> {
     chunk.get("usage").filter(|u| !u.is_null())
 }
 
+/// The part of the prompt the server answered from its cache, from the
+/// OpenAI-standard `usage.prompt_tokens_details.cached_tokens` (oMLX, vLLM and
+/// the cloud send it; a server that does not reports none). It is part of
+/// `prompt_tokens`, never more than it.
+pub(super) fn cached_prompt_tokens(usage: &Value, prompt_tokens: u32) -> u32 {
+    let cached = usage
+        .get("prompt_tokens_details")
+        .and_then(|details| details.get("cached_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    crate::http::u64_to_u32(cached).min(prompt_tokens)
+}
+
 /// Write the OpenAI-supported subset of [`ModelSettings`] onto a request body.
 /// Single source of truth: only configured (`Some`) keys are written — an empty
 /// bag adds nothing. `top_k` is Anthropic-only and intentionally omitted.

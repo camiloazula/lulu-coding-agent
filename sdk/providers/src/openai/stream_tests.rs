@@ -170,3 +170,72 @@ async fn an_omlx_abort_mid_prefill_is_out_of_memory() {
         "{events:?}"
     );
 }
+
+/// A one-token reply followed by `usage_chunk`, decoded to its response.
+async fn complete_with_usage(usage_chunk: &str) -> model::CompletionResponse {
+    let body = format!(
+        "data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"hi\"}}}}]}}\n\n\
+         data: {{\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n\
+         data: {usage_chunk}\n\n\
+         data: [DONE]\n\n"
+    );
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    model.complete(request()).await.expect("the stream decodes")
+}
+
+/// oMLX's end-of-stream usage chunk (recorded 2026-10-03 on a repeated
+/// 3,024-token request): `prompt_tokens` counts the whole prompt and
+/// `prompt_tokens_details.cached_tokens` is the part it did not evaluate again.
+#[tokio::test]
+async fn the_servers_cached_prompt_count_is_read_from_the_usage_chunk() {
+    let response = complete_with_usage(
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":3024,\"completion_tokens\":8,\"total_tokens\":3032,\"prompt_tokens_details\":{\"cached_tokens\":3018},\"time_to_first_token\":0.11}}",
+    )
+    .await;
+    assert_eq!(response.usage.input_tokens, 3024, "the total is unchanged");
+    assert_eq!(response.usage.cache_read_tokens, 3018);
+    assert_eq!(response.usage.output_tokens, 8);
+}
+
+#[tokio::test]
+async fn a_server_that_reports_no_cached_count_reads_as_none_cached() {
+    let response = complete_with_usage(
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":3}}",
+    )
+    .await;
+    assert_eq!(response.usage.cache_read_tokens, 0);
+    let response = complete_with_usage(
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":3,\"prompt_tokens_details\":null}}",
+    )
+    .await;
+    assert_eq!(response.usage.cache_read_tokens, 0);
+}
+
+/// The cached part is part of the prompt: a count above it is a server's
+/// mistake and never makes the cache larger than the request.
+#[tokio::test]
+async fn a_cached_count_above_the_prompt_is_clamped_to_it() {
+    let response = complete_with_usage(
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":3,\"prompt_tokens_details\":{\"cached_tokens\":99}}}",
+    )
+    .await;
+    assert_eq!(response.usage.cache_read_tokens, 40);
+}
+
+/// Some local servers attach a cumulative usage object to every content chunk
+/// (see the decoder); the last one is the request's, cached count included.
+#[tokio::test]
+async fn the_last_of_several_cumulative_usage_objects_is_the_requests() {
+    let body = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\"}}],\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":10}}}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"b\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":48}}}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let response = model.complete(request()).await.expect("the stream decodes");
+    assert_eq!(response.message.text_content(), "ab");
+    assert_eq!(response.usage.cache_read_tokens, 48);
+    assert_eq!(response.usage.output_tokens, 2);
+}

@@ -626,6 +626,10 @@ settle. One question applies to every engine: whether its reported prompt
 count includes a cached prefix. The cut rules (`RequestCount`, "Silent
 truncation") assume it does; an engine that reports only the tokens it
 evaluated would have every cached turn named a cut. Anthropic adds cache
-tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt;
-the rest are to confirm. They are the checklist for the live checks in `ROADMAP.md`; an
+tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt
+(oMLX confirmed live on 2026-10-03: a repeated request reported
+`prompt_tokens` 3,024 with `prompt_tokens_details.cached_tokens` 3,018); the
+rest are to confirm. lulu reads that cached count into
+`Usage::cache_read_tokens` and writes it to the daily log, one line per
+request. The questions are the checklist for the live checks in `ROADMAP.md`; an
 engine is done when its list is empty and its fixtures are `live`.
