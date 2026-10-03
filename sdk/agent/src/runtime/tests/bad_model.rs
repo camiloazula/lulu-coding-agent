@@ -805,6 +805,7 @@ async fn a_tool_use_stop_with_no_call_is_nudged() {
 }
 
 mod recovery;
+mod stable_prefix;
 
 /// A server out of memory is not an overflow: the run does not shed tool
 /// results and send again (the machine, not the window, is full), it ends

@@ -1,5 +1,5 @@
 use super::*;
-use crate::hooks::render_reminder;
+use crate::hooks::render_reads;
 use serde_json::json;
 
 #[tokio::test]
@@ -160,8 +160,9 @@ fn test_path_heuristics() {
 }
 
 #[test]
-fn reminder_lists_reads_when_present() {
-    assert!(!render_reminder(&[]).contains("Files you have read"));
-    let r = render_reminder(&["a.rs".into(), "b.rs".into()]);
+fn the_reads_are_listed_only_when_there_are_some() {
+    assert_eq!(render_reads(&[]), None);
+    let r = render_reads(&["a.rs".into(), "b.rs".into()]).expect("a list");
+    assert!(r.contains("Files you have read this turn"));
     assert!(r.contains("a.rs, b.rs"));
 }

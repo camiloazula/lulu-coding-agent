@@ -158,8 +158,16 @@ impl Capability for GroundingCapability {
         }
     }
 
-    /// Re-inject the grounding reminder + the running read-set every iteration.
+    /// Re-inject the grounding reminder every iteration, and the running read-set
+    /// with it. The reminder is the same sentence all turn and rides in the system
+    /// message; the read-set grows, so it goes at the end of the request. A local
+    /// engine reuses the evaluated start of the last request, and a system message
+    /// that changes after each `read` drops all of it.
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        if !edit.system_suffix.is_empty() {
+            edit.system_suffix.push_str("\n\n");
+        }
+        edit.system_suffix.push_str(REMINDER);
         let reads: Vec<String> = {
             let ledger = self.lock();
             ledger
@@ -169,11 +177,9 @@ impl Capability for GroundingCapability {
                 .map(str::to_string)
                 .collect()
         };
-        let block = render_reminder(&reads);
-        if !edit.system_suffix.is_empty() {
-            edit.system_suffix.push_str("\n\n");
+        if let Some(block) = render_reads(&reads) {
+            edit.append_tail_context(&block);
         }
-        edit.system_suffix.push_str(&block);
     }
 
     /// R8 + R5 + R6: gate the final answer against truncation, fabricated edits,
@@ -375,19 +381,19 @@ impl Capability for GroundingCapability {
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
 
-/// The terse per-turn reminder appended in `before_request`, plus the running
-/// list of files read so far this turn.
-pub(super) fn render_reminder(reads: &[String]) -> String {
-    let mut block = String::from(
-        "# Grounding reminder\nBase every claim on a tool result from THIS turn; a \
-         zero result is not proof of absence; read a file before editing it; do not \
-         claim tests pass or code works without running it.",
-    );
-    if !reads.is_empty() {
-        block.push_str("\nFiles you have read this turn (safe to cite/edit): ");
-        block.push_str(&reads.join(", "));
+/// The terse per-turn reminder added to the system message in `before_request`.
+pub(super) const REMINDER: &str = "# Grounding reminder\nBase every claim on a tool result from THIS turn; a zero result is not proof of absence; read a file before editing it; do not claim tests pass or code works without running it.";
+
+/// The running list of files read so far this turn, for the end of the request;
+/// `None` before the first read.
+pub(super) fn render_reads(reads: &[String]) -> Option<String> {
+    if reads.is_empty() {
+        return None;
     }
-    block
+    Some(format!(
+        "Files you have read this turn (safe to cite/edit): {}",
+        reads.join(", ")
+    ))
 }
 
 /// The call's primary subject by tool, for the ledger. PATH targets are stored
