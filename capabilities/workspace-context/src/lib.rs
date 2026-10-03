@@ -1,7 +1,7 @@
 //! Workspace-context capability — injects live workspace facts into the prompt.
 //!
-//! Uses the `before_request` lifecycle hook to append a small transient block to
-//! *this request's* tail context (never the durable history) with: the current
+//! Uses the `before_request` lifecycle hook to add a transient block to
+//! *this request's* system prompt (never the durable history) with: the current
 //! date, working directory, and git branch; the repo's language/ecosystem
 //! identity (supplied by the active I/O backend); and the project guide of the
 //! session's profile (`AGENTS.md`, `CLAUDE.md`, etc.). Models otherwise have
@@ -17,7 +17,10 @@
 //! guide. The cap covers the text of both files, truncation marker included.
 //!
 //! Every fact here is a property of the workspace, so the block is the same for
-//! any conversation running in it with the same profile.
+//! any conversation running in it with the same profile. That is why it rides in
+//! the system prompt and not at the end of the last message: a local engine
+//! reuses the evaluated start of the last request, and a block that moves to
+//! each new last message is evaluated again on every request of every turn.
 //!
 //! `Open` capability (toggleable). Re-evaluated every request, so the values
 //! stay current across a long session.

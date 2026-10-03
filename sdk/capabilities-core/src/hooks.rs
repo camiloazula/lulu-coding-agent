@@ -25,8 +25,13 @@ use serde_json::Value;
 pub struct RequestEdit<'a> {
     /// The messages for this request (a working copy). Trim or redact in place.
     pub messages: &'a mut Vec<Message>,
-    /// Text appended to this request's system prompt. Use for per-turn context
-    /// (today's date, a working-set summary) that should not live in history.
+    /// Text appended to this request's system prompt. Use for context that
+    /// does not change within a turn (today's date, the project guide) and
+    /// should not live in history; add it with [`RequestEdit::append_system_context`].
+    /// What grows or changes as the turn goes on belongs at the end instead
+    /// ([`RequestEdit::append_tail_context`]): a local engine reuses the
+    /// evaluated start of the last request, and a system prompt that changes
+    /// drops all of it.
     pub system_suffix: &'a mut String,
     /// The tool schemas advertised for this request (a working copy). Filter to
     /// hide tools for this step.
@@ -37,6 +42,20 @@ pub struct RequestEdit<'a> {
 pub const TAIL_CONTEXT_HEADER: &str = "Context for this request:";
 
 impl RequestEdit<'_> {
+    /// Append `block` to this request's system prompt, after what other
+    /// capabilities added (registration order), separated by a blank line.
+    /// For text that is the same on every request of a turn. A blank block is
+    /// ignored.
+    pub fn append_system_context(&mut self, block: &str) {
+        if block.trim().is_empty() {
+            return;
+        }
+        if !self.system_suffix.is_empty() {
+            self.system_suffix.push_str("\n\n");
+        }
+        self.system_suffix.push_str(block);
+    }
+
     /// Append `block` to this request's tail context: text attached to the
     /// last user message under one [`TAIL_CONTEXT_HEADER`], or a new user
     /// message when the request does not end with one. Several capabilities

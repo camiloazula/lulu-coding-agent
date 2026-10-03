@@ -52,6 +52,7 @@ dependencies = [
  "capability-permission",
  "capability-redaction",
  "capability-sanitizer",
+ "capability-workspace-context",
  "config",
  "futures",
  "model",

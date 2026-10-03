@@ -388,6 +388,28 @@ fn locked_slot_capability_survives_disable() {
 }
 
 #[test]
+fn system_context_blocks_join_in_order_and_ignore_a_blank_one() {
+    let mut messages = vec![model::Message::user("question")];
+    let mut system_suffix = String::from("# Earlier");
+    let mut tool_defs = Vec::new();
+    let mut edit = RequestEdit {
+        messages: &mut messages,
+        system_suffix: &mut system_suffix,
+        tool_defs: &mut tool_defs,
+    };
+    edit.append_system_context("# Workspace context");
+    edit.append_system_context(" \n ");
+    edit.append_system_context("# Grounding reminder");
+
+    assert_eq!(
+        system_suffix,
+        "# Earlier\n\n# Workspace context\n\n# Grounding reminder"
+    );
+    assert_eq!(messages.len(), 1, "the conversation is untouched");
+    assert_eq!(messages[0].text_content(), "question");
+}
+
+#[test]
 fn tail_context_blocks_share_one_header() {
     let mut messages = vec![model::Message::user("question")];
     let mut system_suffix = String::new();

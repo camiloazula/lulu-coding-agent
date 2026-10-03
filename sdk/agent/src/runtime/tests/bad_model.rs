@@ -28,6 +28,16 @@ fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
 /// grounding and permission capabilities. Bash runs only when the test sets
 /// [`Mode::Bypass`]; the default mode defers it with nobody to ask.
 fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<CapabilityContext, String>> {
+    runner_with(model, dir, Vec::new())
+}
+
+/// [`runner`] with `extra` capabilities registered between the sanitizer and
+/// grounding, where `lulu` registers the ones that add context to a request.
+fn runner_with(
+    model: ScriptedModel,
+    dir: &tempfile::TempDir,
+    extra: Vec<Arc<dyn Capability>>,
+) -> Arc<Runner<CapabilityContext, String>> {
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
     let mut builder = Runner::<CapabilityContext, String>::builder()
         .model_arc(Arc::new(model))
@@ -36,14 +46,14 @@ fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<Capabilit
     for tool in io.tools() {
         builder = builder.tool(tool);
     }
+    let mut capabilities: Vec<Arc<dyn Capability>> =
+        vec![Arc::new(io), capability_sanitizer::register()];
+    capabilities.extend(extra);
+    capabilities.push(capability_grounding::register());
+    capabilities.push(Arc::new(PermissionCapability::default()));
     Arc::new(
         builder
-            .capabilities(vec![
-                Arc::new(io) as Arc<dyn Capability>,
-                capability_sanitizer::register(),
-                capability_grounding::register(),
-                Arc::new(PermissionCapability::default()),
-            ])
+            .capabilities(capabilities)
             .build()
             .expect("test agent has a model"),
     )

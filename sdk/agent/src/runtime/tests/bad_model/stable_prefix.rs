@@ -1,14 +1,16 @@
 //! A request keeps its prefix. A local engine answers fast by reusing the
 //! evaluated start of the last request, so what comes before a turn's newest
 //! messages must be byte for byte the same from one request to the next. Every
-//! test runs the real `io` and grounding capabilities behind a scripted model
-//! and compares the requests it was sent.
+//! test runs the real `io` and grounding capabilities (and, where it says so,
+//! workspace-context) behind a scripted model and compares the requests it was
+//! sent.
 
 use super::*;
 
-/// A message as the wire carries it.
+/// A message as the model sees it: its role and parts. The run and
+/// conversation ids a run stamps on it are bookkeeping no provider sends.
 fn wire(message: &Message) -> String {
-    serde_json::to_string(message).expect("a message serializes")
+    serde_json::to_string(&(&message.role, &message.parts)).expect("a message serializes")
 }
 
 /// How many leading messages two requests share byte for byte.
@@ -100,5 +102,129 @@ async fn the_files_read_still_reach_the_model_at_the_end_of_the_request() {
     assert!(
         !last.messages[0].text_content().contains("a.md"),
         "and not in the system message"
+    );
+}
+
+/// A workspace with a project guide, and the real workspace-context capability
+/// configured over it, as `lulu` runs it.
+fn workspace_with_a_guide() -> (tempfile::TempDir, CapabilityContext, Arc<dyn Capability>) {
+    let (dir, ctx) = workspace(&[
+        (
+            "CLAUDE.md",
+            "Guide-marker: run cargo test before you finish.\n",
+        ),
+        ("a.md", "alpha\n"),
+    ]);
+    let cap = capability_workspace_context::register();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Claude);
+    cap.configure(&cfg);
+    (dir, ctx, cap)
+}
+
+async fn requests_of_a_question(
+    dir: &tempfile::TempDir,
+    ctx: &CapabilityContext,
+    cap: &Arc<dyn Capability>,
+    question: &str,
+    history: &[Message],
+) -> Vec<CompletionRequest> {
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("a.md")),
+        text_turn("It says alpha."),
+    ]);
+    let requests = model.requests.clone();
+    runner_with(model, dir, vec![cap.clone()])
+        .run(ctx.clone(), question, history)
+        .await
+        .expect("the run ends");
+    let sent = requests.lock().expect("requests").clone();
+    sent
+}
+
+#[tokio::test]
+async fn the_workspace_block_rides_in_the_system_message_and_never_moves() {
+    let (dir, ctx, cap) = workspace_with_a_guide();
+    let requests = requests_of_a_question(&dir, &ctx, &cap, "what does a.md say?", &[]).await;
+    assert_eq!(requests.len(), 2);
+    let system = requests[0].messages[0].text_content();
+    assert!(system.contains("# Workspace context"), "{system}");
+    assert!(
+        system.contains("Guide-marker"),
+        "the guide is in the block: {system}"
+    );
+    for request in &requests {
+        assert_eq!(wire(&request.messages[0]), wire(&requests[0].messages[0]));
+        for message in request.messages.iter().skip(1) {
+            let text = message.text_content();
+            assert!(
+                !text.contains("# Workspace context") && !text.contains("Guide-marker"),
+                "the block is not repeated at the end of the request: {text}"
+            );
+        }
+    }
+}
+
+/// The next turn starts with what the last one started with: the system
+/// message, which holds the guide, and the first question are the same bytes, so
+/// the server answers the start of the second turn from its cache. Turn 2 is
+/// given turn 1's durable history (the question and its answer), as a session
+/// carries it.
+#[tokio::test]
+async fn the_next_turn_starts_with_the_start_of_the_last_one() {
+    let (dir, ctx, cap) = workspace_with_a_guide();
+    let question = "what does a.md say?";
+    let first = requests_of_a_question(&dir, &ctx, &cap, question, &[]).await;
+    let history = [
+        Message::user(question),
+        Message::assistant_text("It says alpha."),
+    ];
+    let second = requests_of_a_question(&dir, &ctx, &cap, "and what else?", &history).await;
+
+    // The system message and the first question: the start of both turns.
+    assert!(
+        shared_messages(&first[0], &second[0]) >= 2,
+        "turn 2 repeats the system message and the first question"
+    );
+    assert_eq!(tool_wire(&second[0]), tool_wire(&first[0]));
+    assert!(
+        first[0].messages[0].text_content().contains("Guide-marker"),
+        "the shared start holds the guide, not only the fixed prompt"
+    );
+}
+
+/// `/context` counts the workspace block where it now is, under the system
+/// prompt, and leaves the carried history alone.
+#[tokio::test]
+async fn the_context_report_counts_the_workspace_block_as_system_prompt() {
+    let (dir, ctx, cap) = workspace_with_a_guide();
+    let history = [Message::user("hello"), Message::assistant_text("hi")];
+    let plain = runner(ScriptedModel::new(Vec::new()), &dir);
+    let with_block = runner_with(ScriptedModel::new(Vec::new()), &dir, vec![cap]);
+
+    let segment = |messages: &[Message], tools: &[ToolDef], label: &str| {
+        crate::context_report::build_breakdown_from_request(messages, tools, 0)
+            .segments
+            .iter()
+            .find(|segment| segment.label == label)
+            .map(|segment| segment.tokens)
+            .expect("the breakdown has the segment")
+    };
+    let (plain_messages, plain_tools) = plain.preview_request(&ctx, &history).await;
+    let (block_messages, block_tools) = with_block.preview_request(&ctx, &history).await;
+
+    assert!(
+        segment(&block_messages, &block_tools, "System prompt")
+            > segment(&plain_messages, &plain_tools, "System prompt"),
+        "the block counts as system prompt"
+    );
+    assert_eq!(
+        segment(&block_messages, &block_tools, "Carried history"),
+        segment(&plain_messages, &plain_tools, "Carried history"),
+        "and not as carried history"
     );
 }
