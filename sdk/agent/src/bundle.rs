@@ -409,17 +409,23 @@ impl AgentBundle {
     /// configured window, which nothing replaces. An advertised window comes
     /// from a gateway's list, which loading changes nothing in: read again
     /// only on a prompt beyond it. Takes the session's
-    /// beyond-the-window note, so one report asks once.
+    /// beyond-the-window note, so one report asks once. `None` when not worth
+    /// it, else why.
     #[must_use]
-    pub fn limits_worth_reading_again(&self, session_id: &str) -> bool {
+    pub fn limits_worth_reading_again(&self, session_id: &str) -> Option<RereadWhy> {
         let model = self.runner.model();
         let window = model.limits().window;
         let state = self.session_context(session_id).session_state;
         let beyond = capabilities_core::budget::RequestCount::for_session(&state)
             .take_beyond_window(model.name());
+        let configured =
+            window.is_some_and(|window| window.source == model::LimitSource::Configured);
+        if beyond && !configured {
+            return Some(RereadWhy::BeyondWindow);
+        }
         match window.map(|window| window.source) {
-            Some(model::LimitSource::Configured) => false,
-            None | Some(model::LimitSource::TrainingMax) => true,
+            Some(model::LimitSource::Configured) => None,
+            None | Some(model::LimitSource::TrainingMax) => Some(RereadWhy::Unsettled),
             // Memory limits only the input, never the window; listed so the
             // match stays whole.
             Some(
@@ -427,7 +433,7 @@ impl AgentBundle {
                 | model::LimitSource::CloudFacts
                 | model::LimitSource::Advertised
                 | model::LimitSource::Memory,
-            ) => beyond,
+            ) => None,
         }
     }
 
@@ -790,6 +796,18 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         session_memory,
         session_states,
     })
+}
+
+/// Why the model's limits are worth reading from its engine again after a
+/// turn ([`AgentBundle::limits_worth_reading_again`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RereadWhy {
+    /// The window is unknown or a training maximum: an engine may name it
+    /// once the model is loaded.
+    Unsettled,
+    /// A response reported a prompt larger than the window: the server
+    /// serves more than lulu thought.
+    BeyondWindow,
 }
 
 #[cfg(test)]

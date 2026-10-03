@@ -290,7 +290,7 @@ impl Agent {
             .save_and_report(record, turn_span, event_tx, "saving the transcript failed")
             .await;
         // The engine may know the window better now that it served a request.
-        self.reread_limits_after_turn(session_id);
+        self.reread_limits_after_turn(session_id, true);
 
         // Proactive auto-maintenance: at this idle boundary (turn done), hand
         // the saved conversation to the compaction capability, which decides
@@ -451,7 +451,7 @@ impl Agent {
                     )
                     .await;
                     // The request may still have loaded the model.
-                    self.reread_limits_after_turn(session_id);
+                    self.reread_limits_after_turn(session_id, false);
                 }
                 return Self::fail_turn(event_tx, source, message).await;
             }
@@ -463,7 +463,7 @@ impl Agent {
             TurnDisposition::Cancelled => {
                 self.record_unfinished_turn(true, session_id, &run_id, input, &turn_span, event_tx)
                     .await;
-                self.reread_limits_after_turn(session_id);
+                self.reread_limits_after_turn(session_id, false);
                 return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
             }
             TurnDisposition::Panicked(join_err) => {

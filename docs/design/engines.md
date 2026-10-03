@@ -223,7 +223,10 @@ response reported a prompt larger than it: Ollama and LM Studio name the
 window only once the first request loaded the model, and a server that was
 not up at load (no answer, or a server error on its model list) is detected
 then. Never for a configured window; an
-advertised one (a gateway's list) only on a prompt beyond it. Tier 1:
+advertised one (a gateway's list) only on a prompt beyond it. Three
+answered turns that learn no window leave it alone until the model or its
+settings change, or a response reports a prompt beyond it (loose ends
+PR 6). Tier 1:
 
 - **oMLX**: `/v1/models` → `max_model_len`; counts on the Anthropic path
   (`/v1/messages/count_tokens`).
