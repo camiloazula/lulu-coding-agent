@@ -93,7 +93,7 @@ pub(super) fn render_tool_call_block(
     }
     let glyph = match status {
         ToolStatus::Done => Glyph::Done.span(),
-        ToolStatus::Running => Glyph::Running.span(),
+        ToolStatus::Running => Glyph::StepRunning.span(),
         ToolStatus::Error => Glyph::Failed.span(),
     };
     let meta = if matches!(status, ToolStatus::Running) {

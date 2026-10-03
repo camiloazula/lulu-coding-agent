@@ -98,7 +98,7 @@ async fn three_reads_in_a_row_print_as_one_row() {
     );
     let rows = live(&app);
     assert_eq!(rows.len(), 3, "{rows:?}");
-    assert!(rows[2].starts_with("  ⠋ Read    c.rs"), "{rows:?}");
+    assert!(rows[2].starts_with("  ✻ Read    c.rs"), "{rows:?}");
 
     end(&mut app, "c.rs").await;
     assert!(printed(&mut app).is_empty());
@@ -116,7 +116,7 @@ async fn three_reads_in_a_row_print_as_one_row() {
         Some(TurnBlock::Steps { steps }) if steps.len() == 3
     ));
     assert!(
-        live(&app)[0].starts_with("  ⠋ Edit    d.rs"),
+        live(&app)[0].starts_with("  ✻ Edit    d.rs"),
         "{:?}",
         live(&app)
     );

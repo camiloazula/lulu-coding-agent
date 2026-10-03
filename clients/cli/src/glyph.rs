@@ -25,8 +25,8 @@ pub(crate) enum Glyph {
     Reasoning,
     /// `✓` A step done.
     Done,
-    /// `⠋` A step or turn running: the braille spinner (see [`SPINNER`]).
-    Running,
+    /// `✻` A step running: still, so the spinner is the one thing that moves.
+    StepRunning,
     /// `✗` Failed; always followed by a cause.
     Failed,
     /// `⊘` A question waiting on you, or a turn stopped by you.
@@ -62,7 +62,9 @@ pub(crate) enum Glyph {
     ModeBypass,
 }
 
-/// The spinner's frames, in order; the first is [`Glyph::Running`].
+/// The braille spinner's frames, in order: the glyph of a turn working, which
+/// the live line draws (design spec §5). Not a [`Glyph`], since it moves; a step
+/// running is the still [`Glyph::StepRunning`].
 pub(crate) const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 impl Glyph {
@@ -72,7 +74,7 @@ impl Glyph {
         Glyph::YourMessage,
         Glyph::Reasoning,
         Glyph::Done,
-        Glyph::Running,
+        Glyph::StepRunning,
         Glyph::Failed,
         Glyph::Halted,
         Glyph::Incomplete,
@@ -98,7 +100,7 @@ impl Glyph {
             Glyph::YourMessage => "▌",
             Glyph::Reasoning => "◇",
             Glyph::Done => "✓",
-            Glyph::Running => SPINNER[0],
+            Glyph::StepRunning => "✻",
             Glyph::Failed => agent::present::glyph::FAILED,
             Glyph::Halted => "⊘",
             Glyph::Incomplete => agent::present::glyph::INCOMPLETE,
@@ -132,7 +134,7 @@ impl Glyph {
         match self {
             Glyph::Prompt
             | Glyph::YourMessage
-            | Glyph::Running
+            | Glyph::StepRunning
             | Glyph::Focus
             | Glyph::Chosen
             | Glyph::Meter => Token::Accent,
