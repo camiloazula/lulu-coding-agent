@@ -72,7 +72,7 @@ fn session_user_prompts(messages: &[Message]) -> Vec<String> {
         .collect()
 }
 
-fn can_dispatch_queued_turn(app: &App) -> bool {
+pub(crate) fn can_dispatch_queued_turn(app: &App) -> bool {
     !app.turn.is_streaming
         && app.turn.approval_prompt.is_none()
         && app.pending_reply.pending.is_none()

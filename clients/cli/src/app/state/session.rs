@@ -11,6 +11,34 @@ use tokio::sync::{mpsc, oneshot};
 use crate::app::App;
 
 impl App {
+    /// The session's own value for the setting `name`, `None` when it chose
+    /// none (the configured default then holds). While a `/resume` load is
+    /// pending and no turn runs, the session the agent will use is the one
+    /// being loaded: the value `name` was given while it loaded, parsed, or
+    /// none, since a loaded session starts at the default. Otherwise the
+    /// current session's own value, `own`.
+    pub(crate) fn session_value<T>(
+        &self,
+        name: &str,
+        parse: impl Fn(&str) -> Option<T>,
+        own: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        match self
+            .pending_reply
+            .loading
+            .as_ref()
+            .filter(|_| !self.turn.is_streaming)
+        {
+            Some(loading) => loading
+                .settings
+                .iter()
+                .rev()
+                .find(|(setting, _)| setting == name)
+                .and_then(|(_, value)| parse(value)),
+            None => own(),
+        }
+    }
+
     /// The session id an agent op names: the current conversation, or empty
     /// before its first turn (an op then covers no saved history).
     pub(crate) fn conversation_id(&self) -> String {

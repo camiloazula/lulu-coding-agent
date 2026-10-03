@@ -280,7 +280,7 @@ caret and the text's colours stay). The caret is the terminal cursor, a
 blinking `accent` block (§4 Cursor). `❯ ` in accent, continuation rows
 indented 2; placeholder `Ask Lulu anything` in hint. A known `/command` at
 the start is accent bold; an `@path` (an `@` starting a word) accent. While
-a turn runs, `enter` queues. A question disables it: placeholder `Answer
+a turn runs or a `/resume` load is pending, `enter` queues. A question disables it: placeholder `Answer
 the question above to continue`, all `hint`, no caret, typed text kept.
 Under a sheet the empty input shows no placeholder: typing goes to the sheet.
 
@@ -674,7 +674,7 @@ command naming one). An entry may name the key that does the same
 | `/mcp`, `/browser` | Settings › Integrations, that row's sheet |
 | `/websearch` | Settings › Integrations, the Web search section on the provider in use: `enter` chooses one, `ctrl+e` opens its settings |
 | `/logger`, `/telemetry` | Settings › Logs |
-| `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions` |
+| `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions`. Until the load lands the status bar shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, with an error. `/clear` drops them, as it drops messages queued behind a turn |
 | `/skills [text]` | Skills sheet (trust a project skill, reload); `text` fills its filter, so `/skills reload` lands on Reload |
 | `/context`, `/status` | Read-only sheets; `/status` has a `Limits` group, the same facts as `/model`'s `Engine and limits`. One-shot `lulu -1 /status` prints the same report as Markdown |
 | `/aside <question>` | A side question on a card (§9.17); not saved |

@@ -16,9 +16,10 @@ impl App {
     /// The mode the current session runs in: its own choice, else the
     /// configured default.
     pub(crate) fn permission_mode(&self) -> Mode {
-        self.settings
-            .session_permission_mode
-            .unwrap_or_else(|| self.settings.config.default_permission_mode())
+        self.session_value(MODE_SETTING, Mode::parse, || {
+            self.settings.session_permission_mode
+        })
+        .unwrap_or_else(|| self.settings.config.default_permission_mode())
     }
 
     /// Ask the agent to switch the current session to `mode`. It applies at

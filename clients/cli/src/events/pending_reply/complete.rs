@@ -5,7 +5,7 @@ use std::sync::Arc;
 use agent::AgentOp;
 use tokio::sync::mpsc;
 
-use crate::app::{App, PendingAgentReplyKind, PendingReplyResolution};
+use crate::app::{App, Attachment, PendingAgentReplyKind, PendingReplyResolution};
 use crate::events::agent_reply;
 use crate::panels::{ActivePanel, ContextSheet};
 use crate::slash::{error_msg, sys_msg};
@@ -126,6 +126,9 @@ pub(crate) async fn handle_pending_reply(
                     "The settings changed while the session loaded did not apply.",
                 );
             }
+            if !loaded {
+                return_queued_messages(app);
+            }
             let reset = app.settings.session_profile.is_none();
             crate::slash::profile::after_boundary(app, op_tx, had_profile && reset).await;
         }
@@ -155,6 +158,76 @@ pub(crate) async fn handle_pending_reply(
         // Both returned above.
         PendingReplyPayload::McpDiscovery { .. } | PendingReplyPayload::Aside { .. } => {}
     }
+}
+
+/// A load that never came takes back the messages queued for it: sent now,
+/// they would run under the session it was leaving, which the screen no
+/// longer named. Their text goes back in an empty input, each image under
+/// its chip again, so nothing typed or attached is lost; the transcript says
+/// they were not sent. With text in the input they stay in its history
+/// (`↑`), and their images are dropped, which the error says.
+fn return_queued_messages(app: &mut App) {
+    let queued: Vec<_> = app.turn.pending_user_msgs.drain(..).collect();
+    if queued.is_empty() {
+        return;
+    }
+    let restored = app.composer.input_buf.is_empty();
+    let mut dropped = false;
+    if restored {
+        // An empty input shows no chip, so no attachment left is reachable.
+        app.composer.attachments.clear();
+        for msg in &queued {
+            let ids = chip_ids(&msg.text);
+            if ids.len() == msg.images.len() {
+                // A submit keeps the images whose chip it shows, in
+                // attachment order, and ids only grow.
+                for (id, part) in ids.into_iter().zip(msg.images.iter().cloned()) {
+                    app.composer.attachments.push(Attachment { id, part });
+                }
+            } else {
+                dropped = true;
+            }
+        }
+        let text = queued
+            .iter()
+            .map(|msg| msg.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        app.composer.cursor_pos = text.chars().count();
+        app.composer.input_buf = text;
+    } else {
+        dropped = queued.iter().any(|msg| !msg.images.is_empty());
+    }
+    let (messages, back, its) = match queued.len() {
+        1 => ("The queued message was".to_string(), "it is", "its"),
+        n => (format!("The {n} queued messages were"), "they are", "their"),
+    };
+    let input = if restored {
+        format!("; {back} back in the input")
+    } else {
+        String::new()
+    };
+    let images = if dropped {
+        format!(", without {its} images")
+    } else {
+        String::new()
+    };
+    error_msg(
+        app,
+        format!("{messages} not sent: the session did not load{input}{images}."),
+    );
+}
+
+/// The ids of the `[Image #id]` chips in `text`, ascending, each once.
+fn chip_ids(text: &str) -> Vec<usize> {
+    let mut ids: Vec<usize> = text
+        .split("[Image #")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(']')?.0.parse().ok())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 async fn handle_mcp_discovery(

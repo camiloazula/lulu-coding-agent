@@ -22,15 +22,18 @@ impl App {
         let Some(provider) = self.settings.model.as_ref().map(|model| model.provider) else {
             return crate::format::Unset::NotSet.render();
         };
-        self.settings
-            .session_effort
-            .get(&provider)
-            .cloned()
-            .unwrap_or_else(|| {
-                agent::effort_setting(&self.settings.config, provider)
-                    .default
-                    .to_string()
-            })
+        // A loading session's effort is for the selected provider: `/model`
+        // and a config reload wait while a load is pending.
+        self.session_value(
+            EFFORT_SETTING,
+            |value| Some(value.to_string()),
+            || self.settings.session_effort.get(&provider).cloned(),
+        )
+        .unwrap_or_else(|| {
+            agent::effort_setting(&self.settings.config, provider)
+                .default
+                .to_string()
+        })
     }
 
     /// Ask the agent to switch the current session's effort to `level`, a
