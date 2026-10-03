@@ -126,7 +126,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 1. Measure what the server reuses
 
-- [ ] **PR 1. The server's cached-prompt count is read and logged.** (S)
+- [x] **PR 1. The server's cached-prompt count is read and logged.** (S)
   `feat(providers)`
   - The OpenAI decoder fills `Usage::cache_read_tokens` from
     `usage.prompt_tokens_details.cached_tokens` (absent means zero), in the
@@ -141,8 +141,21 @@ Size: S under a day, M a few days, each including tests.
     `prompt_tokens_details`) and one over a server that reports none; a
     telemetry test for the log line; the question is answered in the docs.
 
+  *As built* (#166):
+  - **Decoder:** `cached_prompt_tokens` in `openai/request.rs`, clamped to the
+    prompt count. The non-streaming path folds the same stream, so one place.
+  - **Log line:** target `model::request`, fields `model`, `input_tokens`,
+    `cached_tokens`, `output_tokens`, `first_token_ms` (left out when not
+    streamed) and `total_ms`, written by `InstrumentedModel` as a root event
+    (`parent: None`) so an opt-in span prompt never rides along. A request
+    that errors or is cancelled writes none.
+  - **Docs:** oMLX confirmed live in `engines.md` and `engines/omlx.md`.
+  - **Left for later:** llama.cpp's own `timings.cache_n` is not read (no
+    server to record it from yet). A config with `logger.level: warn` hides
+    the line.
+
 - [ ] **PR 2. A prompt bench.** (M) `test(cli)`
-  - A manual gate, `just promptbench` (`clients/cli/tests/promptbench.rs`,
+  - A manual gate, `just promptbench` (`clients/cli/tests/promptbench/`,
     `#[ignore]`d, like the dogfood): it writes a small fixture workspace (a
     tiny Rust crate of three files) into a temporary directory, and runs
     four tasks one-shot in `bypass`, `PROMPTBENCH_RUNS` times each (three by
