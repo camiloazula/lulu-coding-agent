@@ -470,7 +470,10 @@ working copy can send it, the carried conversation's tool output included
 (loose ends PR 4): shedding goes down to every body once there are more
 than the three it keeps, so a conversation over the limit only because of
 many old reads is shed and sent, not compacted; a few large ones are kept
-and compacted as before.
+and compacted as before. A server overflow on a request lulu thought fits
+(`ContextOverflow`) sheds first too; with nothing left to shed, it takes
+the turn's one compaction and retries, and a second overflow ends the turn
+(loose ends PR 5).
 
 - **How:** the session's history maintainer compacts the saved
   conversation in the store (`HistoryMaintenanceTrigger::InTurn`). The run

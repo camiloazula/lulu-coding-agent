@@ -230,17 +230,34 @@ where
             // Reactive overflow recovery: the server rejected the request for
             // length (our window estimate was too high, or proactive shedding
             // didn't fire). Shed every stale tool-result body and retry this
-            // iteration. If there's nothing left to shed, the overflow is
-            // irreducible — propagate it rather than spin.
+            // iteration. With nothing left to shed, compact the saved
+            // conversation once, as a refusal before sending would (`ROADMAP.md`
+            // loose ends, PR 5), and retry; past that the overflow is
+            // irreducible: propagate it rather than spin.
             if matches!(
                 &stream_result,
                 Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
-            ) && history.shed_tail_tool_results(0)
-            {
-                tracing::warn!(
-                    "subagent context overflow; shed stale tool results and retrying iteration"
-                );
-                continue;
+            ) {
+                // The refused request took its tool choice: the retry asks the
+                // same (a recovering turn's `Required`, say).
+                state.next_tool_choice = state.last_tool_choice;
+                if history.shed_tail_tool_results(0) {
+                    tracing::warn!(
+                        "subagent context overflow; shed stale tool results and retrying iteration"
+                    );
+                    continue;
+                }
+                if !state.compacted_in_turn
+                    && history.carried_is_larger()
+                    && self
+                        .compact_in_turn(&deps, &mut state, &mut history, &tx)
+                        .await
+                {
+                    tracing::warn!(
+                        "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"
+                    );
+                    continue;
+                }
             }
 
             // The stream broke in the middle of a tool call, so the call's

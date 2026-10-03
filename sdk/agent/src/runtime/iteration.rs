@@ -72,23 +72,7 @@ where
             {
                 Ok(request) => break request,
                 Err(abort) if abort.compact_first => {
-                    state.compacted_in_turn = true;
-                    let ctx =
-                        self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id);
-                    let pass = match ctx {
-                        Some(ctx) => {
-                            super::in_turn_compaction::prepare(&ctx, self.model.clone(), history)
-                                .await
-                        }
-                        None => None,
-                    };
-                    if let Some(pass) = pass {
-                        // The summary takes a model call: say so before it.
-                        let _ = tx.send(RunEvent::Compacting).await;
-                        if let Some((before, after)) = pass.run(history).await {
-                            let _ = tx.send(RunEvent::Compacted { before, after }).await;
-                        }
-                    }
+                    self.compact_in_turn(deps, state, history, tx).await;
                 }
                 Err(abort) => return IterationOutcome::Aborted(abort.history_event),
             }
@@ -130,6 +114,37 @@ where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
+    /// Compact the saved conversation inside the turn, once a turn (see
+    /// `in_turn_compaction`): the notice, the pass, and its result. `true`
+    /// when the conversation was compacted. Spends the turn's one pass
+    /// whether or not it helped.
+    pub(super) async fn compact_in_turn(
+        &self,
+        deps: &D,
+        state: &mut RunState,
+        history: &mut TurnHistory,
+        tx: &mpsc::Sender<RunEvent<O>>,
+    ) -> bool {
+        state.compacted_in_turn = true;
+        let ctx = self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id);
+        let pass = match ctx {
+            Some(ctx) => {
+                super::in_turn_compaction::prepare(&ctx, self.model.clone(), history).await
+            }
+            None => None,
+        };
+        let Some(pass) = pass else {
+            return false;
+        };
+        // The summary takes a model call: say so before it.
+        let _ = tx.send(RunEvent::Compacting).await;
+        let Some((before, after)) = pass.run(history).await else {
+            return false;
+        };
+        let _ = tx.send(RunEvent::Compacted { before, after }).await;
+        true
+    }
+
     /// Learn the size of the request a response just answered and report it.
     /// Returns the size the server itself reported reading, when it did and
     /// read it whole (`None` for an unreported size or a cut).

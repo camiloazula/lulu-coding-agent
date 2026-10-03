@@ -90,6 +90,8 @@ struct Outcome {
     passes: Vec<HistoryMaintenanceTrigger>,
     /// The compaction events and the refusal, in the order they came.
     order: Vec<&'static str>,
+    /// The last error the run ended with, if any.
+    error: Option<String>,
     /// The text of every message the last request sent.
     last_sent: String,
     /// The body of every tool result the last request sent.
@@ -106,6 +108,19 @@ async fn run_turn(
     script: Vec<Vec<StreamEvent>>,
     tool_words: usize,
 ) -> Outcome {
+    let model = ScriptedModel::new(script).with_context_window(16_384);
+    run_turn_on(model, carried, saved, maintainer, tool_words).await
+}
+
+/// [`run_turn`] on a scripted model the test prepared (one that overflows,
+/// say).
+async fn run_turn_on(
+    model: ScriptedModel,
+    carried: Vec<Message>,
+    saved: &[Message],
+    maintainer: Option<Arc<Maintainer>>,
+    tool_words: usize,
+) -> Outcome {
     let dir = tempfile::tempdir().expect("a temp dir");
     let memory: Arc<dyn SessionMemory> = Arc::new(capability_memory::FileMemory::at(
         dir.path().join("sessions"),
@@ -114,7 +129,6 @@ async fn run_turn(
         .save_transcript(SESSION, saved, "openai:scripted-mock", ".")
         .await
         .unwrap();
-    let model = ScriptedModel::new(script).with_context_window(16_384);
     let requests = model.requests.clone();
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
@@ -133,10 +147,11 @@ async fn run_turn(
         .clone()
         .map(|maintainer| maintainer as Arc<dyn HistoryMaintainer>);
     let (mut rx, handle) = agent.run_stream(ctx, "and now?", carried);
-    let (mut full, mut compacted, mut order) = (false, None, Vec::new());
+    let (mut full, mut compacted, mut order, mut last_error) = (false, None, Vec::new(), None);
     while let Some(event) = rx.recv().await {
         match event {
             RunEvent::Error(error) => {
+                last_error = Some(error.to_string());
                 if error.to_string().contains("context full") {
                     full = true;
                     order.push("refused");
@@ -151,7 +166,9 @@ async fn run_turn(
             _ => {}
         }
     }
-    let _ = handle.await;
+    if let Ok(Err(failed)) = handle.await {
+        last_error = Some(failed.to_string());
+    }
     let (sent, last_sent, last_results) = {
         let requests = requests.lock().unwrap();
         let last_sent = requests.last().map_or_else(String::new, |request| {
@@ -175,6 +192,7 @@ async fn run_turn(
         full,
         compacted,
         order,
+        error: last_error,
         passes: maintainer.map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
         last_sent,
         last_results,
@@ -375,4 +393,62 @@ async fn carried_tool_output_is_shed_rather_than_refused() {
                 .collect::<Vec<_>>()
         );
     }
+}
+
+/// The server refuses a request lulu thought fits, with nothing left to
+/// shed (`ROADMAP.md` loose ends, PR 5): the saved conversation is compacted
+/// once and the request sent again, and the turn finishes.
+#[tokio::test]
+async fn a_server_overflow_compacts_and_retries_once() {
+    let saved = conversation(8);
+    let model = ScriptedModel::new(vec![text_turn("unused"), text_turn("done")])
+        .with_context_window(16_384)
+        .erroring(0, || model::ModelError::ContextOverflow { window: None });
+    let outcome = run_turn_on(model, saved.clone(), &saved, Some(maintainer(SHORT)), 0).await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
+    assert_eq!(outcome.order, ["compacting", "compacted"]);
+    assert_eq!(outcome.error, None, "the turn finishes");
+    assert_eq!(
+        outcome.sent, 2,
+        "the refused request, then the compacted one"
+    );
+    assert_eq!(outcome.compacted, Some((16, 4)));
+    assert!(
+        !outcome.last_sent.contains("question 3:"),
+        "the retry carries the compacted conversation"
+    );
+}
+
+/// A second overflow after the compaction ends the turn, with no second
+/// compaction; without a maintainer the first one ends it, as before.
+#[tokio::test]
+async fn a_second_server_overflow_or_no_maintainer_ends_the_turn() {
+    let saved = conversation(8);
+    let overflowing = |calls: &[u32]| {
+        let mut model =
+            ScriptedModel::new(vec![text_turn("unused"); 3]).with_context_window(16_384);
+        for call in calls {
+            model = model.erroring(*call, || model::ModelError::ContextOverflow {
+                window: None,
+            });
+        }
+        model
+    };
+
+    let outcome = run_turn_on(
+        overflowing(&[0, 1]),
+        saved.clone(),
+        &saved,
+        Some(maintainer(SHORT)),
+        0,
+    )
+    .await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn], "once");
+    assert!(outcome.error.is_some(), "the second overflow ends it");
+    assert_eq!(outcome.sent, 2);
+
+    let outcome = run_turn_on(overflowing(&[0]), saved.clone(), &saved, None, 0).await;
+    assert!(outcome.passes.is_empty());
+    assert!(outcome.error.is_some(), "ends as before");
+    assert_eq!(outcome.sent, 1);
 }
