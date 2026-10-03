@@ -186,6 +186,10 @@ impl SessionMemory for MemoryHandle {
         self.backend().list_sessions(limit).await
     }
 
+    async fn session_meta(&self, session_id: &str) -> Option<SessionMeta> {
+        self.backend().session_meta(session_id).await
+    }
+
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         self.backend().load_transcript(session_id).await
     }

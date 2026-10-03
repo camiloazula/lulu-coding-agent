@@ -163,6 +163,15 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// Saved sessions, most recently saved first, at most `limit`.
     async fn list_sessions(&self, limit: usize) -> Vec<SessionMeta>;
 
+    /// What is saved about `session_id` (its folder, its model), or `None`
+    /// when nothing is. The default looks it up in [`Self::list_sessions`].
+    async fn session_meta(&self, session_id: &str) -> Option<SessionMeta> {
+        self.list_sessions(usize::MAX)
+            .await
+            .into_iter()
+            .find(|meta| meta.id == session_id)
+    }
+
     /// The durable transcript saved under `session_id`.
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError>;
 
@@ -255,5 +264,62 @@ mod tests {
             "invalid session id: ../x"
         );
         assert_eq!(MemoryError::Backend("io".into()).to_string(), "io");
+    }
+
+    /// A memory that only lists: the sessions it was given, newest first.
+    struct Listed(Vec<SessionMeta>);
+
+    #[async_trait]
+    impl SessionMemory for Listed {
+        async fn reserve_session_id(&self, _cwd: &Path) -> Result<String, MemoryError> {
+            Err(MemoryError::Backend("lists only".into()))
+        }
+
+        async fn save_transcript(
+            &self,
+            _session_id: &str,
+            _messages: &[Message],
+            _model: &str,
+            _cwd: &str,
+        ) -> Result<(), MemoryError> {
+            Err(MemoryError::Backend("lists only".into()))
+        }
+
+        async fn list_sessions(&self, limit: usize) -> Vec<SessionMeta> {
+            self.0.iter().take(limit).cloned().collect()
+        }
+
+        async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
+            Err(MemoryError::NotFound(session_id.into()))
+        }
+
+        async fn delete_session(&self, _session_id: &str) -> Result<bool, MemoryError> {
+            Ok(false)
+        }
+
+        fn layout(&self, _session_id: &str) -> Option<SessionLayout> {
+            None
+        }
+    }
+
+    fn meta(id: &str, cwd: &str) -> SessionMeta {
+        SessionMeta {
+            id: id.into(),
+            timestamp: "2026-10-03T00:00:00Z".into(),
+            model: "m".into(),
+            cwd: cwd.into(),
+            turns: 1,
+            title: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn session_meta_defaults_to_the_listed_session_of_that_id() {
+        let memory = Listed(vec![meta("newer", "/b"), meta("older", "/a")]);
+        assert_eq!(
+            memory.session_meta("older").await,
+            Some(meta("older", "/a"))
+        );
+        assert_eq!(memory.session_meta("gone").await, None);
     }
 }

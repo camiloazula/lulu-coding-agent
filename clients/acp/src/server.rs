@@ -192,8 +192,17 @@ pub(crate) async fn serve_on(
                             return responder.respond_with_error(util::internal_error(error));
                         }
                     }
+                    // The folder the session ran in: its diffs name paths there.
+                    // A relative one (a save whose working directory was
+                    // unknown) names none, so the request's folder holds.
+                    let saved_cwd = state
+                        .memory
+                        .session_meta(&id)
+                        .await
+                        .map(|meta| PathBuf::from(meta.cwd))
+                        .filter(|cwd| cwd.is_absolute());
                     state.activate_session(sid.clone(), cwd, cx.clone());
-                    state.replay_history(&cx, &sid, &messages)?;
+                    state.replay_history(&cx, &sid, &messages, saved_cwd.as_deref())?;
                     let commands = state.refresh_commands(&id).await;
                     state.advertise_commands(&cx, &sid, commands)?;
                     state.refresh_live_models().await;

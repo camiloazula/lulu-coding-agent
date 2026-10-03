@@ -720,11 +720,13 @@ async fn run_in<R: Send + 'static>(
             .on_receive_request(
                 async move |req: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
                     requests_sink.lock().unwrap().permission_requests.push(req);
-                    responder.respond(RequestPermissionResponse::new(
-                        RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
-                            decision,
-                        )),
-                    ))
+                    // `cancelled` is the editor closing the question unanswered.
+                    let outcome = if decision == "cancelled" {
+                        RequestPermissionOutcome::Cancelled
+                    } else {
+                        RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(decision))
+                    };
+                    responder.respond(RequestPermissionResponse::new(outcome))
                 },
                 on_receive_request!(),
             )
@@ -2341,10 +2343,12 @@ async fn effort_and_profile_take_save() {
 }
 
 /// `/resume delete <id>` asks first (§9.11): a permission request titled
-/// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes.
+/// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes,
+/// and a question closed unanswered keeps the session, over the wire.
 #[tokio::test]
 async fn resume_delete_asks_and_deletes_only_on_delete() {
-    for (answer, deleted) in [("delete", true), ("keep", false)] {
+    // A question the editor closes unanswered keeps the session too.
+    for (answer, deleted) in [("delete", true), ("keep", false), ("cancelled", false)] {
         let ((), harness) = run(answer, Some("openai:alpha"), async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             harness
@@ -2593,4 +2597,83 @@ async fn a_gone_agent_settles_the_call_still_running() {
         call_statuses(&client.updates, "call_8"),
         [json!("in_progress"), json!("failed")]
     );
+}
+
+/// A session reopened from another folder replays its diffs under the folder
+/// it ran in, the one its paths are relative to, not the load request's.
+#[tokio::test]
+async fn a_loaded_sessions_diff_names_the_folder_it_ran_in() {
+    let (paths, _) = loaded_diff_paths("/elsewhere/project").await;
+    assert_eq!(paths, [PathBuf::from("/elsewhere/project/src/a.rs")]);
+}
+
+/// A session saved under a relative folder (its working directory was
+/// unknown) replays its diffs under the load request's folder: a diff path
+/// is always absolute.
+#[tokio::test]
+async fn a_loaded_session_saved_under_no_known_folder_uses_the_requests() {
+    let (paths, cwd) = loaded_diff_paths(".").await;
+    assert_eq!(paths, [cwd.join("src/a.rs")]);
+}
+
+/// The diff paths a load replays for a session saved under `saved_in` that
+/// edited `src/a.rs`, and the folder the load request named.
+async fn loaded_diff_paths(saved_in: &'static str) -> (Vec<PathBuf>, PathBuf) {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let cwd = harness.dir.0.clone();
+        let call = Part::ToolCall {
+            id: "c1".into(),
+            name: "edit".into(),
+            args: json!({ "path": "src/a.rs" }),
+        };
+        let result = Part::ToolResult {
+            call_id: "c1".into(),
+            content: json!({
+                "code": "ok",
+                "summary": "EDITED src/a.rs",
+                "data": { "path": "src/a.rs", "before": "let a = 1;\n", "after": "let a = 2;\n" },
+            })
+            .to_string()
+            .into(),
+        };
+        let messages = vec![
+            Message::user("bump a"),
+            Message::new(Role::Assistant, vec![call]),
+            Message::new(Role::User, vec![result]),
+            Message::assistant_text("Done."),
+        ];
+        let id = harness
+            .store
+            .reserve_session_id(Path::new(saved_in))
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        harness
+            .store
+            .save_transcript(&id, &messages, "openai:alpha", saved_in)
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        cx.send_request(LoadSessionRequest::new(id, cwd))
+            .block_task()
+            .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let paths: Vec<PathBuf> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::ToolCallUpdate(update) => update.fields.content.as_ref(),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|content| match content {
+            ToolCallContent::Diff(diff) => Some(diff.path.clone()),
+            _ => None,
+        })
+        .collect();
+    (paths, harness.dir.0.clone())
 }

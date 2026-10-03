@@ -75,8 +75,7 @@ impl Scripted {
 /// A side agent on `model`, as [`side_agent`] builds one but with the
 /// caller's model in place of a resolved provider client.
 fn scripted_agent(model: Arc<Scripted>) -> AgentBundle {
-    builder(&Config::default())
-        .capability_arc(capability_sanitizer::register())
+    builder(&Config::default(), capability_sanitizer::register())
         .model_impl(model)
         .build()
         .expect("the side agent builds")
@@ -133,7 +132,7 @@ fn the_side_agent_is_the_sessions_model_with_no_tools() {
     let model: ModelRef = "openai:test-model".parse().unwrap();
 
     let bundle = side_agent(
-        builder(&cfg).capability_arc(capability_sanitizer::register()),
+        builder(&cfg, capability_sanitizer::register()),
         model.clone(),
     )
     .expect("builds offline");
@@ -206,11 +205,8 @@ async fn an_empty_answer_is_an_error() {
 async fn aside_live_answers_from_the_configured_model() {
     let cfg = config::load_config();
     let model = cfg.model.clone().expect("a model in ~/.lulu/config.yaml");
-    let bundle = side_agent(
-        builder(&cfg).capability_arc(capability_sanitizer::register()),
-        model,
-    )
-    .expect("the side agent builds");
+    let bundle = side_agent(builder(&cfg, capability_sanitizer::register()), model)
+        .expect("the side agent builds");
     let history = vec![
         Message::user("Add a --json flag to the status command."),
         Message::assistant_text(
@@ -246,7 +242,14 @@ async fn ask_refuses_without_a_model_and_reads_a_missing_session_as_empty() {
     let store: Arc<dyn SessionMemory> = memory.handle();
     let cfg = Config::default();
 
-    let refused = ask(builder(&cfg), None, Arc::clone(&store), "s-1", "why?").await;
+    let refused = ask(
+        builder(&cfg, capability_sanitizer::register()),
+        None,
+        Arc::clone(&store),
+        "s-1",
+        "why?",
+    )
+    .await;
     assert_eq!(
         refused,
         Err("No model is selected. Choose one with /model.".to_string())
@@ -255,7 +258,7 @@ async fn ask_refuses_without_a_model_and_reads_a_missing_session_as_empty() {
     // An id nothing was saved under is an empty conversation; the
     // unconfigured provider then refuses the request, not the read.
     let unsaved = ask(
-        builder(&cfg),
+        builder(&cfg, capability_sanitizer::register()),
         Some("openai:test-model".parse().unwrap()),
         store,
         "never-saved",

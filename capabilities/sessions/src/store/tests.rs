@@ -215,6 +215,26 @@ async fn list_reports_titles_and_turns_newest_first() {
 }
 
 #[tokio::test]
+async fn meta_reads_the_one_session_asked_for() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("first")], "m", "/a", "one", None)
+        .await
+        .unwrap();
+    store
+        .save(&[Message::user("second")], "n", "/b", "two", None)
+        .await
+        .unwrap();
+
+    let meta = store.meta("one").await.expect("was saved");
+    assert_eq!((meta.id.as_str(), meta.cwd.as_str()), ("one", "/a"));
+    assert_eq!(meta.title.as_deref(), Some("first"));
+    assert!(store.meta("gone").await.is_none());
+    assert!(store.meta("../one").await.is_none());
+}
+
+#[tokio::test]
 async fn delete_reports_the_recorded_workspace_and_removes_only_the_transcript() {
     let records = tempfile::TempDir::new().unwrap();
     let store = SessionStore::new(records.path().to_path_buf());

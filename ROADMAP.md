@@ -247,7 +247,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 3. Words and wiring
 
-- [ ] **PR 7. One set of words for the remaining problems and hints.** (S)
+- [x] **PR 7. One set of words for the remaining problems and hints.** (S)
   `refactor`
   - The unknown-value errors of `/mode`, `/effort` and `/profile` come
     from `present` in both clients. One-shot's incomplete error uses the
@@ -258,6 +258,17 @@ Size: S under a day, M a few days, each including tests.
     instead of repeating them.
   - *Accept:* `shared_words.rs` covers each moved message; the client
     tests read them from `present`.
+
+  *As built* (#158):
+  - **Unknown values:** `present::unknown_setting` takes a typed `Setting`,
+    not a free string.
+  - **Differs from the row:** `/skills`'s usage hint is in the TUI only.
+    ACP's `/skills` takes no text, so a hint there would promise what it
+    does not do (review round 1).
+  - **One-shot:** the incomplete error is the problem's title and detail on
+    one line.
+  - **Scan helpers:** one `source_scan` module, shared by the glyph and
+    theme tests and `shared_words.rs`.
 
 - [ ] **PR 8. The side agent and resumed sessions are wired once.** (S)
   `refactor`
