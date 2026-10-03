@@ -219,6 +219,13 @@ impl SessionStore {
         list_sessions_in(&self.dir, limit).await
     }
 
+    /// What the transcript saved under `session_id` says about it, reading
+    /// that one file. `None` when none is saved or it cannot be read.
+    pub async fn meta(&self, session_id: &str) -> Option<SessionMeta> {
+        let path = session_file_path_in(&self.dir, session_id).ok()?;
+        read_session_meta(&path).await
+    }
+
     // `level = "debug"`: load runs at startup / on session-switch, outside any
     // `session.turn` span, so at info it would surface as its own orphan root
     // trace in the OTLP backend.
@@ -439,22 +446,28 @@ async fn list_sessions_in(dir: &Path, limit: usize) -> Vec<SessionMeta> {
 
     let mut out = Vec::new();
     for (path, _) in files {
-        if let Ok(content) = tokio::fs::read_to_string(&path).await {
-            if let Ok(file) = serde_json::from_str::<SessionHeader>(&content) {
-                let turns = file.messages.iter().filter(|m| m.role == "user").count();
-                let title = session_title(&file.messages);
-                out.push(SessionMeta {
-                    id: file.id,
-                    timestamp: file.timestamp,
-                    model: file.model,
-                    cwd: file.cwd,
-                    turns,
-                    title,
-                });
-            }
+        if let Some(meta) = read_session_meta(&path).await {
+            out.push(meta);
         }
     }
     out
+}
+
+/// What one saved transcript says about its session, or `None` when it
+/// cannot be read or parsed.
+async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
+    let content = tokio::fs::read_to_string(path).await.ok()?;
+    let file = serde_json::from_str::<SessionHeader>(&content).ok()?;
+    let turns = file.messages.iter().filter(|m| m.role == "user").count();
+    let title = session_title(&file.messages);
+    Some(SessionMeta {
+        id: file.id,
+        timestamp: file.timestamp,
+        model: file.model,
+        cwd: file.cwd,
+        turns,
+        title,
+    })
 }
 
 async fn load_session_in(dir: &Path, session_id: &str) -> Result<Vec<Message>, SessionError> {

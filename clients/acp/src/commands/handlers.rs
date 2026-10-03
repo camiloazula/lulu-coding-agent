@@ -281,8 +281,7 @@ impl AcpState {
         let cancelled = self.aside_cancel.notified();
         tokio::pin!(cancelled);
         cancelled.as_mut().enable();
-        let side = agent::aside::builder(&self.current_config())
-            .capability_arc(capability_sanitizer::register());
+        let side = agent::aside::builder(&self.current_config(), capability_sanitizer::register());
         let ask = agent::aside::ask(
             side,
             self.current_model(),

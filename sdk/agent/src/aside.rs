@@ -10,7 +10,7 @@
 //! turn gets, for free: the context budget and its "context full" floor,
 //! redaction, the session's provider settings, and whatever capabilities the
 //! client adds (the sanitizer on the answer: `sdk/agent` depends on no
-//! capability, so the client adds it to [`builder`]). It never enters the
+//! capability, so the client hands it to [`builder`]). It never enters the
 //! session agent's op queue, so it cannot hold up an approval or a `Cancel`,
 //! and nothing it does is saved.
 //!
@@ -35,12 +35,16 @@ conversation and what you know. You have no tools: do not call any, and do not \
 offer to run, read or change anything. Your answer is shown once and is not \
 kept in the conversation.";
 
-/// Everything of the side agent but its model and the client's
-/// capabilities: `cfg`'s providers and settings with the aside's prompt, no
-/// tools. A client adds the sanitizer (`capability_sanitizer::register()`)
-/// so the answer is cleaned like a turn's.
-pub fn builder(cfg: &Config) -> AgentBuilder {
-    Agent::builder().config(aside_config(cfg))
+/// Everything of the side agent but its model: `cfg`'s providers and settings
+/// with the aside's prompt, no tools, and the client's `sanitizer`
+/// (`capability_sanitizer::register()`) so the answer is cleaned like a
+/// turn's. The sanitizer is a capability, which the SDK may not depend on, so
+/// each client hands it in; taking it here means no aside is built without
+/// one.
+pub fn builder(cfg: &Config, sanitizer: Arc<dyn capabilities_core::Capability>) -> AgentBuilder {
+    Agent::builder()
+        .config(aside_config(cfg))
+        .capability_arc(sanitizer)
 }
 
 /// `cfg` with the aside's prompt in place of the agent's definition and

@@ -9,7 +9,7 @@ use agent::{AgentBuilder, Config, ModelRef};
 /// The side agent's builder for `cfg`: the aside's prompt, no tools, and
 /// the sanitizer, so the answer is cleaned like a turn's.
 fn side_agent(cfg: &Config) -> AgentBuilder {
-    agent::aside::builder(cfg).capability_arc(capability_sanitizer::register())
+    agent::aside::builder(cfg, capability_sanitizer::register())
 }
 
 /// `/aside`: the conversation saved under `session_id`, a side agent on

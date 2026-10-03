@@ -74,8 +74,8 @@ titled `Edit`, as its card asked; a new file stays `Create`. The editor
 draws the diff and its counts itself, so the title carries no `+N −M`. A
 result the sandbox cut short carries its summary instead, as the TUI then
 draws a plain step row. On `session/load` the path is made absolute against
-the folder the editor reopens the session from (the load request's, which
-`session/list` filtered it under).
+the folder the session was saved from (its record's `cwd`), else, when that
+is not an absolute path, the load request's.
 
 ## §9.8 Assistant text
 
@@ -145,7 +145,7 @@ does.
 
 `/aside <question>` is answered by the same side agent as the TUI's
 (`agent::aside`: a second, tool-less agent on the stateless path over the
-thread's saved conversation, with the sanitizer ACP adds), as one
+thread's saved conversation, with the sanitizer ACP hands it), as one
 `agent_message_chunk`: the TUI's notice, `→ Aside · <question>`
 (`present::aside_notice`), a blank line, then the answer. A failure reads
 `✗ <reason>` (no question: `Ask a question after /aside.`, the TUI's

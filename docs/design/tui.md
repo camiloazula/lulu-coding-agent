@@ -640,8 +640,8 @@ printed into scrollback, so it leaves nothing behind when it closes.
   its borders, its keys row and its question.
 - **A side agent, not the session's**: the answer comes from a second,
   tool-less agent built for the one question (`agent::aside` in
-  `sdk/agent`, on the SDK's stateless path; `cli/src/aside.rs` adds the
-  sanitizer): the same provider and model as the session's, its
+  `sdk/agent`, on the SDK's stateless path; `cli/src/aside.rs` hands it
+  the sanitizer): the same provider and model as the session's, its
   own one-paragraph prompt in place of the agent's tool instructions, and
   the sanitizer on the answer. It runs the request cycle like a turn (the
   context budget and its floor, redaction, the model's settings) over the

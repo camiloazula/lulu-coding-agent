@@ -76,14 +76,19 @@ pub(super) fn history_updates(messages: &[Message], cwd: Option<&Path>) -> Vec<S
 }
 
 impl AcpState {
-    /// Send the reopened session's transcript to the client.
+    /// Send the reopened session's transcript to the client. Its diffs'
+    /// paths are made absolute against `saved_cwd`, the folder the session ran
+    /// in, when it is known; else against the active one.
     pub(super) fn replay_history(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
         messages: &[Message],
+        saved_cwd: Option<&Path>,
     ) -> Result<()> {
-        let cwd = self.active_cwd();
+        let cwd = saved_cwd
+            .map(Path::to_path_buf)
+            .or_else(|| self.active_cwd());
         for update in history_updates(messages, cwd.as_deref()) {
             self.chunk(cx, sid, update)?;
         }
