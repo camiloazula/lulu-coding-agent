@@ -60,6 +60,16 @@ impl Captured {
             .collect()
     }
 
+    /// Every `info` event's fields, `message` included.
+    pub(crate) fn infos(&self) -> Vec<Fields> {
+        self.lock()
+            .events
+            .iter()
+            .filter(|(level, _)| *level == Level::INFO)
+            .map(|(_, fields)| fields.clone())
+            .collect()
+    }
+
     /// The running count on the last skip warning for `kind`, if any.
     pub(crate) fn skip_count(&self, kind: &str) -> Option<String> {
         self.warnings()

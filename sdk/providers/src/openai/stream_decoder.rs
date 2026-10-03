@@ -4,7 +4,7 @@ use futures::StreamExt;
 use model::{ModelError, StopReason, StreamErrorKind, StreamEvent, Usage};
 use serde_json::Value;
 
-use super::{buffer_tool_call_delta, chunk_usage, TcState, ThinkingSplit};
+use super::{buffer_tool_call_delta, cached_prompt_tokens, chunk_usage, TcState, ThinkingSplit};
 use crate::http::Skipped;
 
 const PROVIDER: &str = "openai";
@@ -116,6 +116,7 @@ pub(super) fn decode(
                 final_usage = Usage {
                     input_tokens: input,
                     output_tokens: output,
+                    cache_read_tokens: cached_prompt_tokens(usage, input),
                     ..Usage::default()
                 };
                 yield StreamEvent::UsageUpdate { input, output };
