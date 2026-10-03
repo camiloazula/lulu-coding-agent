@@ -82,7 +82,7 @@ fn status_glyphs_are_distinct_per_tool_state() {
             .to_string()
     };
     assert_eq!(glyph(ToolStatus::Done, Some(40)), "✓ ");
-    assert_eq!(glyph(ToolStatus::Running, None), "✻ ");
+    assert_eq!(glyph(ToolStatus::Running, None), "⊙ ");
     assert_eq!(glyph(ToolStatus::Error, Some(12)), "✗ ");
 }
 
@@ -150,7 +150,7 @@ fn long_header_drops_elapsed_instead_of_overflowing() {
 fn a_running_row_says_how_long_it_has_run() {
     let args = serde_json::json!({ "command": "cargo test -p lulu status" });
     let line = step_rows("bash", &args, &ToolStatus::Running, None, None, 80).remove(0);
-    assert_eq!(line_text(&line), "  ✻ Run     cargo test -p lulu status");
+    assert_eq!(line_text(&line), "  ⊙ Run     cargo test -p lulu status");
     let line = step_rows("bash", &args, &ToolStatus::Running, None, Some(4_200), 80).remove(0);
     assert!(
         line_text(&line).ends_with("   running 4s"),

@@ -5,7 +5,7 @@
 
   run always calls print_table, so I'll branch on a new json flag.
 
-  ✻ Run     cargo test -p lulu status                                                                       running 4s
+  ⊙ Run     cargo test -p lulu status                                                                       running 4s
 
   ⠋ Working  14s · 3.1k tokens
 

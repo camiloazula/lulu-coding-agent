@@ -12,7 +12,7 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
         (Glyph::YourMessage, "▌", "your message", Accent),
         (Glyph::Reasoning, "◇", "the model's reasoning", Hint),
         (Glyph::Done, "✓", "a step done", Ok),
-        (Glyph::StepRunning, "✻", "a step running", Accent),
+        (Glyph::StepRunning, "⊙", "a step running", Accent),
         (Glyph::Failed, "✗", "failed", Err),
         (
             Glyph::Halted,
@@ -92,7 +92,7 @@ fn the_helpers_pick_the_glyph_for_the_state() {
     assert_eq!(Glyph::choice(true), Glyph::Chosen);
     assert_eq!(Glyph::choice(false), Glyph::Unchosen);
     assert_eq!(Glyph::spinner(0), "⠋", "the turn working");
-    assert_eq!(Glyph::StepRunning.as_str(), "✻", "a step running is still");
+    assert_eq!(Glyph::StepRunning.as_str(), "⊙", "a step running is still");
     assert_eq!(Glyph::spinner(1), "⠙");
     assert_eq!(Glyph::spinner(SPINNER.len() + 2), "⠹");
 }
