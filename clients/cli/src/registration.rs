@@ -157,6 +157,96 @@ pub(crate) fn label_of(name: &str, args: &serde_json::Value) -> agent::ToolLabel
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every key in `schema` (at any depth) that a model has no use for.
+    fn rust_metadata_in(schema: &serde_json::Value, path: &str, found: &mut Vec<String>) {
+        match schema {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    let here = format!("{path}/{key}");
+                    // Below the root a `title` names a Rust type; a property named
+                    // `title` is a name in `properties`, never reached here.
+                    if key == "title" && !path.is_empty() {
+                        found.push(format!("{path}/title"));
+                    }
+                    let numeric_format = key == "format"
+                        && value.as_str().is_some_and(|format| {
+                            format.starts_with("int")
+                                || format.starts_with("uint")
+                                || format == "float"
+                                || format == "double"
+                        });
+                    let optional_union = key == "type"
+                        && value.as_array().is_some_and(|types| {
+                            types.len() == 2 && types.iter().any(|t| t == "null")
+                        });
+                    if numeric_format || optional_union {
+                        found.push(here.clone());
+                    }
+                    // A property may be named anything, `title` included: only
+                    // the keywords of a schema node are checked, not its names.
+                    if key == "properties" {
+                        if let serde_json::Value::Object(named) = value {
+                            for (name, property) in named {
+                                rust_metadata_in(property, &format!("{here}/{name}"), found);
+                            }
+                        }
+                    } else {
+                        rust_metadata_in(value, &here, found);
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for (at, item) in items.iter().enumerate() {
+                    rust_metadata_in(item, &format!("{path}/{at}"), found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The model is sent no Rust metadata: no `$schema`, struct-name `title` or
+    /// struct doc comment at the root of a tool's schema, no numeric `format`,
+    /// no `["T", "null"]` type for an optional field.
+    #[test]
+    fn no_registered_tool_sends_rust_metadata() {
+        let mut found = Vec::new();
+        for def in registered_tool_defs() {
+            let root = &def.parameters;
+            for key in ["$schema", "title", "description"] {
+                if root.get(key).is_some() {
+                    found.push(format!("{}: root {key}", def.name));
+                }
+            }
+            let mut inner = Vec::new();
+            rust_metadata_in(root, "", &mut inner);
+            found.extend(inner.into_iter().map(|at| format!("{}: {at}", def.name)));
+        }
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    /// A ratchet on what every request pays for tools: the tools that are not
+    /// deferred, and all of them. Measured 2026-10-03 after the schemas were
+    /// slimmed: 2,208 and 4,762 estimated tokens (2,540 and 6,016 before).
+    #[test]
+    fn the_tool_block_stays_within_its_budget() {
+        let advertised: Vec<agent::ToolDef> = registered_tool_defs()
+            .iter()
+            .filter(|def| !def.deferred)
+            .cloned()
+            .collect();
+        let advertised_tokens = agent::model::estimate::tooldefs_tokens(&advertised);
+        let all_tokens = agent::model::estimate::tooldefs_tokens(registered_tool_defs());
+        assert!(
+            advertised_tokens <= 2_300,
+            "the advertised tools cost {advertised_tokens} tokens a request"
+        );
+        assert!(
+            all_tokens <= 4_900,
+            "the registered tools cost {all_tokens} tokens"
+        );
+    }
+
     use agent::capabilities_core::{capability_statuses_from, instantiate_all, CapabilityKind};
 
     /// Every capability the binary registers, in registration order: the

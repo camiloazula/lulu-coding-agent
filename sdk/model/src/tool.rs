@@ -173,6 +173,75 @@ impl<D: Clone + Send + 'static> Tool<D> {
     }
 }
 
+/// Drop from a generated JSON schema what a model never reads, and what only
+/// costs it tokens on every request: the `$schema` URL, the Rust struct's name
+/// as `title`, the struct's doc comment as the root `description`, numeric
+/// `format`s (`int64`, `uint32`, `double`), and the `null` arm of an optional
+/// field's `type` (a field missing from `required` is already optional). Applied
+/// where lulu writes a schema (the `#[tool]` macro), never to a schema a remote
+/// server supplies. A property that is itself named `title` is kept: only
+/// schema nodes are touched, not the names of properties.
+#[must_use]
+pub fn slim_schema(mut schema: serde_json::Value) -> serde_json::Value {
+    slim_node(&mut schema, true);
+    schema
+}
+
+fn slim_node(node: &mut serde_json::Value, root: bool) {
+    use serde_json::Value;
+    let Some(map) = node.as_object_mut() else {
+        return;
+    };
+    map.remove("$schema");
+    map.remove("title");
+    if root {
+        map.remove("description");
+    }
+    if map
+        .get("format")
+        .and_then(Value::as_str)
+        .is_some_and(|format| {
+            format.starts_with("int")
+                || format.starts_with("uint")
+                || format == "float"
+                || format == "double"
+        })
+    {
+        map.remove("format");
+    }
+    let plain = match map.get("type") {
+        Some(Value::Array(types)) if types.len() == 2 && types.iter().any(|t| t == "null") => {
+            types.iter().find(|t| *t != "null").cloned()
+        }
+        _ => None,
+    };
+    if let Some(plain) = plain {
+        map.insert("type".to_string(), plain);
+        if let Some(Value::Array(members)) = map.get_mut("enum") {
+            members.retain(|member| !member.is_null());
+        }
+    }
+    for key in ["properties", "$defs", "definitions"] {
+        if let Some(Value::Object(named)) = map.get_mut(key) {
+            for schema in named.values_mut() {
+                slim_node(schema, false);
+            }
+        }
+    }
+    for key in ["items", "additionalProperties", "contains"] {
+        if let Some(schema) = map.get_mut(key) {
+            slim_node(schema, false);
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf", "prefixItems"] {
+        if let Some(Value::Array(branches)) = map.get_mut(key) {
+            for schema in branches {
+                slim_node(schema, false);
+            }
+        }
+    }
+}
+
 /// Coerce loose, weak-model-style literal arguments to the types the tool's
 /// JSON schema declares, so a small model that sends the STRING `"false"` /
 /// `"None"` for a boolean / optional field — or a JSON-encoded STRING
@@ -208,13 +277,17 @@ pub fn coerce_loose_args(
     // arg like repo_map's `languages` with null); dropping the key lets the
     // field's `#[serde(default)]` apply instead. Nullable fields (`Option<T>`,
     // whose type includes "null") keep their `null` so it decodes to `None`.
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|names| names.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     let drop_null_keys: Vec<String> = obj
         .iter()
         .filter(|(k, v)| {
             v.is_null()
                 && props.get(k.as_str()).is_some_and(|f| {
-                    let types = schema_type_names(f);
-                    !types.is_empty() && !types.iter().any(|t| t == "null")
+                    !schema_type_names(f).is_empty() && !is_nullable(f, k, &required)
                 })
         })
         .map(|(k, _)| k.clone())
@@ -227,7 +300,10 @@ pub fn coerce_loose_args(
         let Some(field) = props.get(key) else {
             continue;
         };
-        let types = schema_type_names(field);
+        let mut types = schema_type_names(field);
+        if is_nullable(field, key, &required) && !types.iter().any(|t| t == "null") {
+            types.push("null".to_string());
+        }
         if let Some(coerced) = coerce_one(val, &types) {
             *val = coerced;
         }
@@ -241,6 +317,18 @@ pub fn coerce_loose_args(
 /// argument whose value happens to be `"None"`/`"false"` untouched. Cases are
 /// tried in order — null literal, boolean, integer-then-number, array/object —
 /// so the documented integer-before-number ordering is preserved.
+/// Whether the property `name` takes `null`: its type says so, or it is an
+/// optional field (not in `required`) with no concrete default, which is how an
+/// `Option<T>` reads once its schema is slimmed ([`slim_schema`]). A field with a
+/// concrete serde default (a `Vec`, a `bool`) does not take `null`.
+fn is_nullable(field: &serde_json::Value, name: &str, required: &[&str]) -> bool {
+    let types = schema_type_names(field);
+    if types.iter().any(|t| t == "null") {
+        return true;
+    }
+    !required.contains(&name) && field.get("default").is_none_or(serde_json::Value::is_null)
+}
+
 fn coerce_one(val: &serde_json::Value, types: &[String]) -> Option<serde_json::Value> {
     use serde_json::Value;
     // Only string values are coercion candidates; take an owned, trimmed copy.
@@ -346,8 +434,9 @@ mod coerce_tests {
                 "limit": { "type": ["integer", "null"] },
                 "score": { "type": ["number", "null"] },
                 // Non-nullable Vec with #[serde(default)] — mirrors repo_map's
-                // `languages: Vec<String>` (the field that broke in practice).
-                "tags": { "type": "array", "items": { "type": "string" } },
+                // `languages: Vec<String>` (the field that broke in practice),
+                // which schemars gives a concrete `default`.
+                "tags": { "type": "array", "items": { "type": "string" }, "default": [] },
             },
             "required": ["pattern"],
         })
@@ -450,5 +539,158 @@ mod coerce_tests {
             &schema(),
         );
         assert_eq!(out["languages"], json!("rust, go"));
+    }
+}
+
+#[cfg(test)]
+mod slim_tests {
+    use super::slim_schema;
+    use serde_json::json;
+
+    /// A schemars 1 schema for `struct ReadArgs { path: String, start_line:
+    /// Option<i64> }`, as printed on 2026-10-03.
+    fn read_args() -> serde_json::Value {
+        json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "description": "Arguments for `read`.",
+            "properties": {
+                "path": { "description": "File path.", "type": "string" },
+                "start_line": {
+                    "description": "First line.",
+                    "format": "int64",
+                    "type": ["integer", "null"]
+                }
+            },
+            "required": ["path"],
+            "title": "ReadArgs",
+            "type": "object"
+        })
+    }
+
+    #[test]
+    fn rust_metadata_goes_and_what_the_model_reads_stays() {
+        assert_eq!(
+            slim_schema(read_args()),
+            json!({
+                "properties": {
+                    "path": { "description": "File path.", "type": "string" },
+                    "start_line": { "description": "First line.", "type": "integer" }
+                },
+                "required": ["path"],
+                "type": "object"
+            })
+        );
+    }
+
+    #[test]
+    fn a_property_named_title_is_kept_and_nested_definitions_are_slimmed() {
+        let slim = slim_schema(json!({
+            "title": "Args",
+            "properties": {
+                "title": { "type": "string", "title": "Title" },
+                "limit": { "type": ["number", "null"], "format": "double" },
+                "kind": { "$ref": "#/$defs/Kind" },
+                "tags": { "type": "array", "items": { "type": "string", "title": "Tag" } }
+            },
+            "$defs": { "Kind": { "title": "Kind", "type": "string", "enum": ["a", "b"] } },
+            "type": "object"
+        }));
+        assert!(slim["properties"].get("title").is_some(), "{slim}");
+        assert!(slim["properties"]["title"].get("title").is_none(), "{slim}");
+        assert_eq!(slim["properties"]["limit"], json!({ "type": "number" }));
+        assert!(slim["properties"]["tags"]["items"].get("title").is_none());
+        assert_eq!(
+            slim["$defs"]["Kind"],
+            json!({ "type": "string", "enum": ["a", "b"] })
+        );
+        assert_eq!(
+            slim["properties"]["kind"],
+            json!({ "$ref": "#/$defs/Kind" })
+        );
+    }
+
+    #[test]
+    fn a_union_that_is_more_than_optional_is_left_alone() {
+        let kept = json!({ "type": ["string", "integer", "null"] });
+        assert_eq!(slim_schema(kept.clone()), kept);
+        let branches = json!({ "anyOf": [ { "type": "string" }, { "type": "null" } ] });
+        assert_eq!(slim_schema(branches.clone()), branches);
+    }
+
+    #[test]
+    fn defaults_survive_because_strict_mode_reads_them() {
+        let slim = slim_schema(json!({
+            "properties": {
+                "prompt": { "type": ["string", "null"], "default": null },
+                "regex": { "type": "boolean", "default": false }
+            },
+            "type": "object"
+        }));
+        assert_eq!(slim["properties"]["prompt"]["default"], json!(null));
+        assert_eq!(slim["properties"]["regex"]["default"], json!(false));
+    }
+
+    #[test]
+    fn an_optional_enum_loses_its_null_member_with_its_null_type() {
+        let slim = slim_schema(json!({
+            "type": ["string", "null"],
+            "enum": ["a", "b", null]
+        }));
+        assert_eq!(slim, json!({ "type": "string", "enum": ["a", "b"] }));
+    }
+}
+
+#[cfg(test)]
+mod slim_coercion_tests {
+    use super::{coerce_loose_args, slim_schema};
+    use serde_json::json;
+
+    /// The schema of `struct { path: String, limit: Option<i64>, prompt:
+    /// #[serde(default)] Option<String>, tags: #[serde(default)] Vec<String> }`
+    /// after slimming.
+    fn slimmed() -> serde_json::Value {
+        slim_schema(json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "Args",
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "limit": { "type": ["integer", "null"], "format": "int64" },
+                "prompt": { "type": ["string", "null"], "default": null },
+                "tags": { "type": "array", "items": { "type": "string" }, "default": [] }
+            },
+            "required": ["path"]
+        }))
+    }
+
+    /// The repair a weak model needs: it writes the word for "nothing" where an
+    /// optional argument goes. It must still work on the slimmed schema, where an
+    /// `Option` no longer says `null` in its type.
+    #[test]
+    fn a_string_none_for_an_optional_field_still_becomes_null() {
+        let args = coerce_loose_args(
+            json!({ "path": "a", "limit": "None", "prompt": "null" }),
+            &slimmed(),
+        );
+        assert_eq!(args["limit"], json!(null));
+        assert_eq!(args["prompt"], json!(null));
+        assert_eq!(args["path"], "a");
+    }
+
+    /// A required field never takes the word, and a field with a concrete
+    /// default has its stray `null` dropped so the default applies.
+    #[test]
+    fn a_required_field_and_a_concrete_default_are_not_nullable() {
+        let args = coerce_loose_args(json!({ "path": "None", "tags": null }), &slimmed());
+        assert_eq!(args["path"], "None");
+        assert!(args.get("tags").is_none(), "{args}");
+    }
+
+    /// An explicit null for an `Option` stays a null (or is dropped, which
+    /// decodes the same); a number written as text is still a number.
+    #[test]
+    fn an_optional_number_written_as_text_is_still_a_number() {
+        let args = coerce_loose_args(json!({ "path": "a", "limit": "30" }), &slimmed());
+        assert_eq!(args["limit"], 30);
     }
 }

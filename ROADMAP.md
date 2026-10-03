@@ -232,7 +232,7 @@ Size: S under a day, M a few days, each including tests.
   - **Left for later:** tool-search's and skills' notes are still in the
     system suffix and change when a tool is loaded or a skill is added mid-turn.
 
-- [ ] **PR 4. The workspace block does not move.** (M)
+- [x] **PR 4. The workspace block does not move.** (M)
   `refactor(workspace-context)` *Bench*
   - The workspace block (date, directory, branch, project summary and the
     framed guides) is contributed to the stable region (the system message)
@@ -247,6 +247,28 @@ Size: S under a day, M a few days, each including tests.
     before the new user message is byte for byte the previous request); the
     workspace-context, sessions and `/context` tests updated; the bench table
     before and after in the PR.
+
+  *As built* (#169):
+  - **Mechanism:** `RequestEdit::append_system_context` (capabilities-core),
+    used by workspace-context and by grounding's reminder. `system_suffix`'s
+    doc now says what belongs there (the same every request of a turn) and what
+    belongs at the end.
+  - **Bench**, #168 → this PR: cached share 64% → 71% (rename 74%); mean first
+    token 2,463 → 1,858 ms; wall 78 → 56 s per run; 10/12 → 11/12. Against the
+    baseline: 57% → 71%, 2,945 → 1,858 ms, 81 → 56 s.
+  - **`rename`:** an alternating A/B against #168 gave 2/4 and 1/4. Across the
+    stack it has passed 10 of 20 runs (PRs 3 and 4) against 7 of 9 at baseline,
+    which is not significant but is open: PR 8 runs a baseline-against-final A/B.
+  - **Hardening the review asked for:** the guide, now workspace text in the
+    system role, is framed as untrusted and not from lulu, a body line that
+    repeats its end marker is quoted, `.git/HEAD` is read for its first line;
+    a system suffix with no system message becomes one instead of being
+    dropped.
+  - **Tests:** the system message holds the block and no later message does;
+    turn 2, given turn 1's history, repeats the system message and the first
+    question; `/context` counts the block under "System prompt".
+  - **Differs from the row:** the bench ran before the framing grew by about 30
+    tokens; not rerun.
 
 ### Phase 3. Fewer tokens
 

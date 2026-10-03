@@ -32,5 +32,5 @@ pub use messages::{Message, Part, Role};
 pub use provider::{ModelRef, ModelRefParseError, Provider, ProviderParseError};
 pub use settings::ModelSettings;
 pub use stream::{StreamEvent, Usage};
-pub use tool::{coerce_loose_args, Tool, ToolDef};
+pub use tool::{coerce_loose_args, slim_schema, Tool, ToolDef};
 pub use tool_display::{humanize, LabelTarget, ToolDisplay, ToolLabel, ToolTarget};

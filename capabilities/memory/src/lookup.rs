@@ -27,8 +27,10 @@ pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityCon
     let def = ToolDef::new(
         "history_lookup",
         "Look up exact prior session facts from lulu's execution journal: failed commands, files touched, or literal event text. This is for recovery, not broad semantic search.",
-        serde_json::to_value(schemars::schema_for!(HistoryLookupArgs))
-            .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
+        model::slim_schema(
+            serde_json::to_value(schemars::schema_for!(HistoryLookupArgs))
+                .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
+        ),
     )
     .with_display(ToolDisplay::new("Recall", ToolTarget::Text("{query}")));
     Tool::typed(

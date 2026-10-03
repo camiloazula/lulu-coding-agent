@@ -202,8 +202,10 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             let def = model::ToolDef::new(
                 #name,
                 #description,
-                serde_json::to_value(schemars::schema_for!(#arg_ty))
-                    .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
+                model::slim_schema(
+                    serde_json::to_value(schemars::schema_for!(#arg_ty))
+                        .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
+                ),
             )#deferred_call #display_call;
             #canonical_display
             model::Tool::typed(
