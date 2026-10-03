@@ -220,3 +220,38 @@ async fn a_clean_answer_is_untouched_and_nothing_is_logged() {
     assert_eq!(out, answer);
     assert!(events.is_empty(), "{events:?}");
 }
+
+/// lulu's own turn markers, which a small model echoes, go from the final
+/// answer: a whole block with its attributes, a stray tag, every listed name;
+/// but not when written as inline code.
+#[tokio::test]
+async fn turn_markers_an_answer_echoes_are_removed() {
+    let answer = "Done.\n\n<turn_incomplete reason=\"stalled\">\nThe turn stopped.\n</turn_incomplete>\n\nSee `<turn_cancelled>` for how a cancelled turn reads.</unfinished_turn>";
+    let (out, events) = after_finish(answer).await;
+    assert_eq!(
+        out,
+        "Done.\n\nSee `<turn_cancelled>` for how a cancelled turn reads."
+    );
+    assert_eq!(events[0]["markup"], "2", "{events:?}");
+
+    for tag in capabilities_core::TURN_MARKER_TAGS {
+        let (out, _) = after_finish(&format!("A <{tag}>x</{tag}> B")).await;
+        assert_eq!(out, "A  B", "{tag}");
+        let (out, _) = after_finish(&format!("A </{tag}> B")).await;
+        assert_eq!(out, "A  B", "{tag}");
+    }
+}
+
+/// Quoting a marker in a fenced code block (as an answer about lulu's own
+/// source does) keeps it, and a stray mention never takes the text after it.
+#[tokio::test]
+async fn a_marker_quoted_in_code_is_kept_and_a_stray_one_takes_nothing_with_it() {
+    let answer = "The cancelled marker:\n\n```rust\nconst M: &str = \"<turn_cancelled>\\nstop\\n</turn_cancelled>\";\n```\n\nIt opens with <turn_cancelled and then the answer goes on.";
+    let (out, _) = after_finish(answer).await;
+    assert!(
+        out.contains("```rust\nconst M: &str = \"<turn_cancelled>"),
+        "{out}"
+    );
+    assert!(out.contains("</turn_cancelled>\";\n```"), "{out}");
+    assert!(out.contains("and then the answer goes on."), "{out}");
+}

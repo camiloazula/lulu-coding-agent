@@ -220,6 +220,21 @@ mod tests {
         }
     }
 
+    /// The preamble's tag is one the filters remove from an answer.
+    #[test]
+    fn the_preamble_uses_a_listed_tag() {
+        let note = recovery_preamble(&turn(&["r1"], TurnEnding::Cancelled, &[]), "q");
+        let tag = note
+            .strip_prefix('<')
+            .and_then(|rest| rest.split('>').next())
+            .expect("the preamble opens with a tag");
+        assert!(
+            capabilities_core::TURN_MARKER_TAGS.contains(&tag),
+            "{tag} is not a listed turn marker"
+        );
+        assert!(note.contains(&format!("</{tag}>")));
+    }
+
     #[test]
     fn the_note_says_how_the_turn_ended_and_what_it_read() {
         let stalled = turn(

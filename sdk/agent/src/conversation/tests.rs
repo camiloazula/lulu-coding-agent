@@ -623,3 +623,41 @@ async fn a_turn_compacted_inside_itself_saves_the_compacted_conversation() {
     assert_eq!(labels, [fixture.bundle.model_label()]);
     assert_eq!(labels[0], "openai:text-test-model");
 }
+
+/// The tag names in `text`, opening or closing.
+fn tag_names(text: &str) -> std::collections::BTreeSet<String> {
+    text.split('<')
+        .skip(1)
+        .map(|rest| {
+            rest.trim_start_matches('/')
+                .chars()
+                .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                .collect::<String>()
+        })
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// The filters remove `TURN_MARKER_TAGS`; the markers the conversation layer
+/// leaves behind must use only those, or a new one would reach an answer.
+#[test]
+fn the_markers_a_turn_leaves_behind_use_only_the_listed_tags() {
+    let listed: std::collections::BTreeSet<String> = capabilities_core::TURN_MARKER_TAGS
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let incomplete = incomplete_turn_marker(&TurnIncomplete {
+        reason: crate::runtime::IncompleteReason::Stalled,
+        promised: String::new(),
+        recovery_spent: false,
+    });
+    for marker in [
+        CANCELLED_TURN_MARKER,
+        ERRORED_TURN_MARKER,
+        incomplete.as_str(),
+    ] {
+        let names = tag_names(marker);
+        assert!(!names.is_empty(), "{marker}");
+        assert!(names.is_subset(&listed), "{names:?} not in {listed:?}");
+    }
+}
