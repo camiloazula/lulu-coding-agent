@@ -150,9 +150,11 @@ impl TableBuilder {
 }
 
 /// Assign each column a width. Start at "max natural content width per
-/// column", shrink proportionally if the total exceeds the available
-/// viewport budget. Every column gets at least 4 cells so text remains
-/// readable instead of single-character columns on extreme overflow.
+/// column"; while the total exceeds the viewport budget, take a cell from
+/// the widest column, so narrow columns keep their text and the table never
+/// grows wider than the budget (a wider row would wrap and break its
+/// borders). No column goes under 4 cells while the budget has room for
+/// that, so text stays readable instead of single-character columns.
 fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usize> {
     let mut widths: Vec<usize> = (0..num_cols)
         .map(|i| {
@@ -169,20 +171,18 @@ fn compute_col_widths(rows: &[&Row], num_cols: usize, budget: usize) -> Vec<usiz
                 .max(4)
         })
         .collect();
-    let total: usize = widths.iter().sum();
-    if total <= budget {
-        return widths;
-    }
-
-    let min_per_col = 4usize;
-    let min_total = min_per_col * num_cols;
-    let target = budget.max(min_total);
-    let scale = target as f64 / total as f64;
-    for w in &mut widths {
-        *w = ((*w as f64) * scale).floor() as usize;
-        if *w < min_per_col {
-            *w = min_per_col;
-        }
+    let min_per_col = (budget / num_cols.max(1)).clamp(1, 4);
+    let mut total: usize = widths.iter().sum();
+    while total > budget {
+        let Some(widest) = widths
+            .iter_mut()
+            .filter(|w| **w > min_per_col)
+            .max_by_key(|w| **w)
+        else {
+            break;
+        };
+        *widest -= 1;
+        total -= 1;
     }
     widths
 }
@@ -202,10 +202,7 @@ fn render_row(row: &Row, col_widths: &[usize]) -> Vec<Line<'static>> {
             if collapsed.is_empty() {
                 vec![String::new()]
             } else {
-                textwrap::wrap(&collapsed, w)
-                    .into_iter()
-                    .map(std::borrow::Cow::into_owned)
-                    .collect()
+                wrap_to_fit(&collapsed, w)
             }
         })
         .collect();
@@ -237,6 +234,28 @@ fn render_row(row: &Row, col_widths: &[usize]) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// `text` wrapped so every line is at most `width` cells as the padding
+/// and the terminal measure it. textwrap counts by character, so a
+/// grapheme like `⚠️` (2 cells) counts 1 and a line can come back a cell
+/// too wide; it is wrapped narrower until every line fits.
+fn wrap_to_fit(text: &str, width: usize) -> Vec<String> {
+    let mut wrap_at = width;
+    loop {
+        let lines: Vec<String> = textwrap::wrap(text, wrap_at)
+            .into_iter()
+            .map(std::borrow::Cow::into_owned)
+            .collect();
+        if wrap_at == 1
+            || lines
+                .iter()
+                .all(|line| UnicodeWidthStr::width(line.as_str()) <= width)
+        {
+            return lines;
+        }
+        wrap_at -= 1;
+    }
+}
+
 #[derive(Copy, Clone)]
 enum BorderRow {
     /// `┌─┬─┐`
@@ -264,4 +283,26 @@ fn border_row(col_widths: &[usize], kind: BorderRow) -> Line<'static> {
     }
     s.push(right);
     Line::from(Span::styled(s, Style::default().fg(theme().hint)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// textwrap counts `⚠️` (a character and a variation selector, 2 cells)
+    /// as 1, so at some widths its lines came back a cell too wide for
+    /// their column; every line fits now.
+    #[test]
+    fn a_wrapped_cell_fits_its_column_as_the_terminal_measures_it() {
+        let text = "⚠️ maybe ⚠️ maybe ⚠️ maybe";
+        for width in 2..30 {
+            for line in wrap_to_fit(text, width) {
+                assert!(
+                    UnicodeWidthStr::width(line.as_str()) <= width,
+                    "{width}: {line}"
+                );
+            }
+        }
+        assert_eq!(wrap_to_fit("plain words", 20), ["plain words"]);
+    }
 }

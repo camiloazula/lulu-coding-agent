@@ -13,7 +13,7 @@ use crate::markdown::render_markdown_block;
 use crate::sanitize::sanitize_lines;
 use crate::theme::theme;
 use ratatui::{
-    buffer::Buffer,
+    buffer::{Buffer, CellWidth},
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span, Text},
@@ -211,9 +211,11 @@ pub(crate) fn render_text_block(text: &str, width: usize) -> Vec<Line<'static>> 
         return Vec::new();
     }
     let inner_w = (width as u16).saturating_sub(HORIZ_MARGIN).max(1);
-    let logical = render_markdown_block(text, inner_w);
-    // Sanitised here as well as in `block_to_lines`: the streaming peel in
-    // `scrollback` calls this directly for stable text.
+    // Sanitised before layout, so a table measures what is printed (a
+    // stripped joiner turns one wide emoji into two), and again after, as
+    // in `block_to_lines`: the streaming peel in `scrollback` calls this
+    // directly for stable text.
+    let logical = render_markdown_block(&crate::sanitize::sanitize_text(text), inner_w);
     sanitize_lines(pre_wrap_with_gutter(logical, inner_w))
 }
 
@@ -250,23 +252,33 @@ fn wrap_logical_lines(lines: Vec<Line<'static>>, inner_w: u16) -> Vec<Line<'stat
 
 /// Read each row of `buf` back as a styled `Line<'static>`. Each cell
 /// becomes its own `Span` carrying that cell's style; trailing whitespace
-/// on each row is dropped. Shared with `scrollback`, which already depends
-/// on this module.
+/// on each row is dropped. A wide character (an emoji, CJK) fills the cells
+/// after its own with blanks the terminal never sees: they are skipped, or
+/// every one would push the rest of its row a cell right (a table's right
+/// border out of line). Shared with `scrollback`, which already depends on
+/// this module.
 pub(crate) fn buffer_rows_to_lines(buf: &Buffer) -> Vec<Line<'static>> {
     let area = buf.area;
     let mut out = Vec::with_capacity(area.height as usize);
     for y in 0..area.height {
         let mut spans: Vec<Span<'static>> = Vec::with_capacity(area.width as usize);
         let mut last_nonblank = 0usize;
+        let mut hidden = 0usize;
         for x in 0..area.width {
+            if hidden > 0 {
+                hidden -= 1;
+                continue;
+            }
             let cell = &buf[(x, y)];
+            // The width ratatui laid the cell out at, not the text's own.
+            hidden = usize::from(cell.cell_width()).saturating_sub(1);
             let style = Style::default()
                 .fg(cell.fg)
                 .bg(cell.bg)
                 .add_modifier(cell.modifier);
             spans.push(Span::styled(cell.symbol().to_string(), style));
             if cell.symbol() != " " || cell.bg != Color::Reset {
-                last_nonblank = (x as usize) + 1;
+                last_nonblank = spans.len();
             }
         }
         spans.truncate(last_nonblank);
