@@ -389,7 +389,7 @@ impl HistoryMaintainer for Captured {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Seen {
             trigger: ctx.trigger,
             session_id: ctx.session_id.to_string(),
-            context_window: ctx.context_window,
+            context_window: ctx.context_window(),
             used_tokens: ctx.used_tokens,
         });
         HistoryMaintenanceOutcome::Unchanged

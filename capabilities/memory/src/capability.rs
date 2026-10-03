@@ -199,7 +199,7 @@ impl Capability for MemoryCapability {
             return;
         };
         let workspace_dirs = self.inner.workspace_dirs_for(ctx);
-        if let Some(block) = recall_block(&workspace_dirs, &layout, ctx.context_window).await {
+        if let Some(block) = recall_block(&workspace_dirs, &layout, ctx.context_window()).await {
             edit.append_tail_context(&block);
         }
     }

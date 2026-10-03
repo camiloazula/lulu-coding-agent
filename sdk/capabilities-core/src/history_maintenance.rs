@@ -77,16 +77,25 @@ pub struct HistoryMaintenanceContext {
     /// The active model — used for LLM summarization. Supplied per call so the
     /// maintainer holds no model and needs no rebuild on a `/model` swap.
     pub model: Arc<dyn Model>,
-    /// The effective context window (tokens) the agent budgets against — the
-    /// model's window, already incorporating any per-model `context_window`
-    /// config. `0` when unbounded/unknown; the maintainer must treat that as
-    /// "no auto-threshold" (never fire on an unbounded window).
-    pub context_window: usize,
+    /// The model's limits the agent budgets against: its window (already
+    /// incorporating any per-model `context_window` config), a separate
+    /// input limit (an engine's, or one learned from an out-of-memory
+    /// refusal) and its output cap. An unknown window means "no
+    /// auto-threshold": the maintainer never fires on an unbounded window.
+    pub limits: model::ModelLimits,
     /// The agent's request-shaped estimate of what the next turn will consume
     /// (carried history + system prompt + tool schemas) — the same number the
     /// `/context` gauge shows. An [`HistoryMaintenanceTrigger::AutoAfterTurn`]
     /// threshold is measured against this, not against the raw history size.
     pub used_tokens: usize,
+}
+
+impl HistoryMaintenanceContext {
+    /// The window in tokens, `0` when unknown.
+    #[must_use]
+    pub fn context_window(&self) -> usize {
+        self.limits.window_tokens()
+    }
 }
 
 /// The result of a [`HistoryMaintainer::maintain`] pass. Only

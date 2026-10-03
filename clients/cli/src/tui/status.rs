@@ -2,7 +2,6 @@
 //! the model, the effort and the profile on the left, the context meter on
 //! the right. It is drawn on every frame, whatever else is open (§7).
 
-use agent::capabilities_core::budget::BudgetLadder;
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -64,7 +63,7 @@ fn context_usage_fraction(app: &App) -> f64 {
 /// unknown window never warns.
 fn context_near_full(app: &App) -> bool {
     let window = app.turn.context_window_tokens;
-    window > 0 && app.turn.context_used_tokens >= BudgetLadder::new(window).proactive
+    window > 0 && app.turn.context_used_tokens >= app.budget_ladder(window).proactive
 }
 
 /// The used share in whole percent, rounded down so the figure never reads
@@ -224,6 +223,23 @@ mod tests {
         assert_eq!(status_thinking_level_label(&app), "not set");
         let app = test_app(Some("openai:gpt".parse().unwrap()));
         assert_eq!(status_model_label(&app), "gpt");
+    }
+
+    /// A limit learned from an out-of-memory refusal moves the meter's
+    /// warning, as it moves the budget and the compaction: a conversation far
+    /// below the window's threshold but near the limit reads `warn`.
+    #[test]
+    fn a_learned_memory_limit_moves_the_meters_warning() {
+        let model: agent::ModelRef = "openai:meter-memory".parse().unwrap();
+        let mut app = test_app(Some(model.clone()));
+        app.turn.context_window_tokens = 100_000;
+        app.turn.context_used_tokens = 18_500;
+        assert!(!context_near_full(&app), "far below the window's threshold");
+
+        agent::providers::resolve_model(&model, &agent::Config::default())
+            .memory_limit(Some(18_000));
+        assert!(context_near_full(&app), "near the learned limit");
+        assert_eq!(app.budget_ladder(100_000).compact_trigger, 18_000);
     }
 
     #[test]

@@ -25,7 +25,11 @@ pub(crate) struct ContextSheet {
 impl ContextSheet {
     /// `model_label` is display-only, never parsed back (see
     /// `agent::ModelRef` for why a model id is not a decidable string).
-    pub(crate) fn new(model_label: String, breakdown: &ContextBreakdown) -> Self {
+    pub(crate) fn new(
+        model_label: String,
+        breakdown: &ContextBreakdown,
+        ladder: BudgetLadder,
+    ) -> Self {
         let used: Vec<(String, usize)> = breakdown
             .segments
             .iter()
@@ -36,6 +40,7 @@ impl ContextSheet {
             breakdown.used_tokens,
             &used,
             breakdown.window_tokens,
+            ladder,
         );
         Self {
             sheet: Sheet::new("Context", Scope::ReadOnly, rows)
@@ -49,7 +54,13 @@ impl ContextSheet {
 /// The model and its use of the window first, then one row per part of
 /// it: its tokens and its share of the window. Without a known window
 /// (`0`) no share is made up, and there is no buffer or free space to show.
-fn rows(model: &str, used_tokens: usize, used: &[(String, usize)], window: usize) -> Vec<Row> {
+fn rows(
+    model: &str,
+    used_tokens: usize,
+    used: &[(String, usize)],
+    window: usize,
+    ladder: BudgetLadder,
+) -> Vec<Row> {
     let usage = if window == 0 {
         format!("{} used{FACT_SEPARATOR}window unknown", count(used_tokens))
     } else {
@@ -68,7 +79,7 @@ fn rows(model: &str, used_tokens: usize, used: &[(String, usize)], window: usize
     if window != 0 {
         // The buffer is the compaction headroom kept free; free space is
         // what remains.
-        let reserve = window.saturating_sub(BudgetLadder::new(window).compact_trigger);
+        let reserve = window.saturating_sub(ladder.compact_trigger);
         let free = window.saturating_sub(used_tokens).saturating_sub(reserve);
         parts.push(("Autocompact buffer".to_string(), reserve));
         parts.push(("Free space".to_string(), free));
@@ -145,6 +156,7 @@ mod tests {
             4_371,
             &[("Messages".to_string(), 4_000)],
             0,
+            BudgetLadder::new(0),
         );
         let text = text(&rows);
 
@@ -163,6 +175,7 @@ mod tests {
             50_000,
             &[("Messages".to_string(), 40_000)],
             100_000,
+            BudgetLadder::new(100_000),
         );
         let text = text(&rows);
 

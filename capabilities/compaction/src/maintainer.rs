@@ -100,12 +100,12 @@ impl HistoryMaintainer for CompactionMaintainer {
 }
 
 /// Whether an auto pass is warranted: the agent's request-shaped estimate has
-/// crossed the compaction-trigger fraction of the (bounded) window. Sized off
-/// the same [`BudgetLadder`] the `/context` gauge uses, so the trigger is
-/// exactly the gauge's "Autocompact buffer" boundary. An unbounded window
-/// (`0`) never triggers.
+/// crossed the compaction trigger of the model's limits. Sized off the same
+/// [`BudgetLadder`] the request cycle uses, so an input limit below the
+/// window (an engine's, or one learned from an out-of-memory refusal) moves
+/// the trigger under it. An unbounded window never triggers.
 fn over_threshold(ctx: &HistoryMaintenanceContext) -> bool {
-    let ladder = BudgetLadder::new(ctx.context_window);
+    let ladder = BudgetLadder::for_limits(&ctx.limits);
     ladder.is_bounded() && ctx.used_tokens > ladder.compact_trigger
 }
 
@@ -251,7 +251,7 @@ mod tests {
             model_label: Arc::from("test-model"),
             cwd: Arc::from("."),
             model,
-            context_window,
+            limits: model::ModelLimits::with_window(context_window, model::LimitSource::Engine),
             used_tokens,
         }
     }
@@ -306,6 +306,23 @@ mod tests {
                 ]
             })
             .collect()
+    }
+
+    /// An input limit below the window (an engine's, or one learned from an
+    /// out-of-memory refusal) moves the trigger under it: a conversation
+    /// far below the window's trigger but over the limit compacts.
+    #[test]
+    fn an_input_limit_below_the_window_moves_the_trigger() {
+        let mut limited = ctx(
+            HistoryMaintenanceTrigger::AutoAfterTurn,
+            100_000,
+            19_000,
+            Arc::new(NeverCalledModel),
+            Arc::new(FakeMemory::default()),
+        );
+        assert!(!over_threshold(&limited), "far below the window's trigger");
+        limited.limits.input = Some(model::Limit::new(18_000, model::LimitSource::Memory));
+        assert!(over_threshold(&limited), "over the learned limit");
     }
 
     #[test]

@@ -53,8 +53,7 @@ where
         // later, so they undercount by about that context, as before.
         let model_name = self.model.name().to_string();
         let counted = |estimate: usize| request_count.count(&model_name, estimate);
-        let request_context =
-            self.hook_ctx_with_window(deps, iteration_n, total_usage, run_id, budget_ladder.window);
+        let request_context = self.hook_ctx(deps, iteration_n, total_usage, run_id);
         let session_state = request_context.as_ref().map(|ctx| &ctx.session_state);
         // Before refusing for size, compaction of the saved conversation may
         // make room, once, when that conversation is the larger part.

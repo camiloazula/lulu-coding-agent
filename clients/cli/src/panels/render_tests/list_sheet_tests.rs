@@ -189,7 +189,11 @@ fn the_context_sheet_shows_the_window_and_its_parts() {
             tokens: 40_000,
         }],
     };
-    let sheet = ContextSheet::new("openai:gpt".to_string(), &breakdown);
+    let sheet = ContextSheet::new(
+        "openai:gpt".to_string(),
+        &breakdown,
+        agent::capabilities_core::budget::BudgetLadder::new(breakdown.window_tokens),
+    );
     let (_, rows) = inner(&sheet);
     let (_, title) = line(&rows, "Context");
     assert!(title.starts_with(" Context   read-only"), "{title}");

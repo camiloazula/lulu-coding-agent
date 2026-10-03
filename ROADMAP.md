@@ -125,7 +125,7 @@ Size: S under a day, M a few days, each including tests.
     request counts from the announcement; `Done` or `TurnIncomplete` with a
     lost `ToolEnd` still prints a frozen `running` row.
 
-- [ ] **PR 2. A notice while an in-turn summary runs.** (S) `feat(agent)`
+- [x] **PR 2. A notice while an in-turn summary runs.** (S) `feat(agent)`
   - When the run starts compacting inside a turn it emits an event
     (`RunEvent::Compacting`), relayed as a notice in every frontend in
     `present`'s words ("Compacting the conversation to make room"): the
@@ -133,6 +133,19 @@ Size: S under a day, M a few days, each including tests.
     frame. The `Compacted` notice follows as today.
   - *Accept:* run-loop test for the order (Compacting, then Compacted or
     the refusal); a test in each frontend.
+
+  *As built* (#153):
+  - **Event:** `RunEvent::Compacting`, sent right before the pass runs. The
+    pass is split into `in_turn_compaction::prepare` (`None` when nothing
+    can run) and `Pass::run`, so the notice comes only when a compaction
+    will run.
+  - **Relay and words:** `AgentEvent::Compacting`, with
+    `present::COMPACTING` ("Compacting the conversation to make room").
+  - **Frontends:** the TUI's notice row, ACP's thought (the `Compacted`
+    message follows it), one-shot's stderr, http-host's `compacting` frame.
+  - **Left for later:** a failed or unchanged in-turn pass is only a log
+    line, so the person reads "Compacting…" and then a refusal that still
+    says "Run /compact".
 
 ### Phase 2. The budget measures what it enforces
 

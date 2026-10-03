@@ -47,13 +47,7 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
         .expect("test agent has a model");
 
     let ctx = agent
-        .hook_ctx_with_window(
-            &CapabilityContext::detached(),
-            1,
-            &Usage::default(),
-            "run",
-            0,
-        )
+        .hook_ctx(&CapabilityContext::detached(), 1, &Usage::default(), "run")
         .expect("a production adapter yields a context");
     let handle = ctx.model.expect("the run's model is on the context");
     assert_eq!(

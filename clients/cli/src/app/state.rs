@@ -126,6 +126,30 @@ impl App {
         }
     }
 
+    /// The ladder the gauge draws against a `window` the agent reported: the
+    /// selected model's other limits (an engine's input limit, one learned
+    /// from an out-of-memory refusal) shape it as they shape the budget, so
+    /// the gauge's compaction point is where compaction fires.
+    pub(crate) fn budget_ladder(
+        &self,
+        window: usize,
+    ) -> agent::capabilities_core::budget::BudgetLadder {
+        let mut limits = self
+            .settings
+            .model
+            .as_ref()
+            .map_or(agent::model::ModelLimits::UNKNOWN, |model| {
+                agent::providers::model_limits(model, &self.settings.config)
+            });
+        limits.window = (window > 0).then(|| {
+            let source = limits
+                .window
+                .map_or(agent::model::LimitSource::Engine, |limit| limit.source);
+            agent::model::Limit::new(window, source)
+        });
+        agent::capabilities_core::budget::BudgetLadder::for_limits(&limits)
+    }
+
     /// The selection rendered for display — `not set` when nothing is
     /// selected. Never parsed back; read `settings.model` for logic.
     pub(crate) fn model_label(&self) -> String {

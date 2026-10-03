@@ -141,7 +141,7 @@ impl HistoryMaintainer for CapturingMaintainer {
             session_id: ctx.session_id.clone(),
             model_label: ctx.model_label.clone(),
             stored_messages,
-            context_window: ctx.context_window,
+            context_window: ctx.context_window(),
             used_tokens: ctx.used_tokens,
         });
         HistoryMaintenanceOutcome::Unchanged

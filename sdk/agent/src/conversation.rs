@@ -568,7 +568,7 @@ impl AgentBundle {
             model_label: Arc::from(self.model_label()),
             cwd: Arc::from(cwd.to_string_lossy().as_ref()),
             model: self.runner.model().clone(),
-            context_window: self.context_window(),
+            limits: self.runner.model().limits(),
             used_tokens: self.maintenance_size(session_id).await,
         };
         Ok(HistoryMaintenancePass { maintainer, ctx })
@@ -591,8 +591,8 @@ impl AgentBundle {
         let count = capabilities_core::budget::RequestCount::for_session(&session.session_state);
         let model = self.runner.model();
         let counted = estimate.clone().counted(&count, model.name()).used_tokens;
-        // The ladder the compaction maintainer decides on (the window alone).
-        let ladder = capabilities_core::budget::BudgetLadder::new(self.context_window());
+        // The ladder the compaction maintainer decides on: the model's limits.
+        let ladder = capabilities_core::budget::BudgetLadder::for_limits(&model.limits());
         if !ladder.near(counted, ladder.compact_trigger) {
             return counted;
         }

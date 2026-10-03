@@ -67,7 +67,7 @@ pub(super) async fn prepare(
         model_label: Arc::clone(&ctx.transcript_label),
         cwd: Arc::from(cwd),
         model,
-        context_window: ctx.context_window,
+        limits: ctx.limits,
         // The in-turn trigger has no threshold to measure against.
         used_tokens: 0,
     };

@@ -328,7 +328,7 @@ async fn after_tool_records_shell_views_the_model_saw_whole() {
     let cap = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
     // A tiny window: the offload budget clamps to its 1000-char floor.
-    ctx.context_window = 1;
+    ctx.limits = model::ModelLimits::with_window(1, model::LimitSource::Engine);
     // A command longer than the ledger's 200-char target cap: the view keeps
     // it whole, so a spill path at its end still matches.
     let command = format!("cd {} && head -5 call-r11.txt", "d/".repeat(120));
