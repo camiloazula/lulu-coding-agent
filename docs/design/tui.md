@@ -686,7 +686,9 @@ Settings tabs: Model · Permissions · Effort · Profile · Capabilities ·
 Integrations · Logs; `←→` switch them from any level but a field or a
 confirmation. The old names are aliases in every frontend: an editor
 runs `/permissions`, `/thinking` and `/session` as `/mode`, `/effort` and
-`/resume` (`acp.md` §10).
+`/resume` (`acp.md` §10). A value `/mode`, `/effort` or `/profile` does not
+know is an error in `present::unknown_setting`'s words, the same in ACP:
+the value, the choices, and `--save` to make one the default.
 
 ## 11. Screens
 

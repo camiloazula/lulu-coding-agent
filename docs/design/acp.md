@@ -182,7 +182,9 @@ under the canonical names with the old ones as aliases, as the TUI does:
 `/expand` is terminal-only and never advertised.
 
 The words a setting's notice says come from `agent::present` (`Setting`,
-`for_this_session`, `saved_as_default`). Every destructive action asks:
+`for_this_session`, `saved_as_default`), and so does the error for a value
+`/mode`, `/effort` or `/profile` does not know (`present::unknown_setting`,
+the TUI's). Every destructive action asks:
 `/resume delete <id>` sends `session/request_permission` titled `Delete
 session <id>?` (`present::delete_session`, the TUI's confirmation) with the
 options `Delete` (`delete`) and `Keep` (`keep`), ACP's own words for the

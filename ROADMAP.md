@@ -1,6 +1,6 @@
 # Roadmap: loose ends
 
-Status: proposed 2026-10-03.
+Status: finished 2026-10-03 (#152–#160).
 
 This file is a plan, not a description of the code. `GUIDELINES.md`
 remains the authority for how the code works today; `docs/design/engines.md`,
@@ -294,7 +294,7 @@ Size: S under a day, M a few days, each including tests.
     `lulu acp` runs in, so a later load names that one; fixing it needs a
     folder per message.
 
-- [ ] **PR 9. A message during a pending /resume runs where it says.** (M)
+- [x] **PR 9. A message during a pending /resume runs where it says.** (M)
   `fix(tui)`
   - A message submitted while an idle `/resume` load is pending runs under
     the session being loaded, while the TUI names the old one (for a
@@ -304,9 +304,23 @@ Size: S under a day, M a few days, each including tests.
   - *Accept:* a TUI test that submits during a pending load and checks the
     op's session id and the names shown before and after the reply.
 
+  *As built* (#160):
+  - **Routing:** `submit_route` decides where a message goes (`Run`,
+    `Queue`, `QueueFull`, `Refuse`). It holds while `pending_reply.loading`
+    is set, so a load `/clear` let go of holds nothing; the queue cap
+    covers both kinds of queueing.
+  - **Names:** `App::session_value` gives the loading session's mode,
+    effort and profile until the load lands.
+  - **A failed load** sends none of the queued messages: their text, with
+    its images, goes back in an empty input, with an error (review rounds
+    1 and 2).
+  - **Left for later:** with text already in the input, the returned
+    messages stay only in its history and their images are dropped (the
+    error says so).
+
 ### Phase 4. Close
 
-- [ ] **PR 10. Close the roadmap.** (S) `docs`
+- [x] **PR 10. Close the roadmap.** (S) `docs`
   - Tick PR 9, write its *As built* note.
   - The design docs say what each row changed (`tui.md`, `acp.md`,
     `engines.md`).
@@ -314,6 +328,43 @@ Size: S under a day, M a few days, each including tests.
     out under "Left for later".
   *Accept:* every box above is ticked; `just verify` green on `main`; the
   15-turn dogfood runs again on `main`.
+
+  *As built*:
+  - **`main` at #160:** `just verify` green (2,181 tests). The 15-turn
+    oMLX session finished, every turn exit 0; turn 13 showed the
+    compacting notice and compacted inside the turn (24 messages → 6).
+  - **Docs:** `tui.md` and `acp.md` name `present::unknown_setting` (PR 7
+    changed no design doc); the other rows updated theirs in their PRs.
+
+## Left for later
+
+What this roadmap's rows left out, each with its reason. The next roadmap
+takes them with the list below.
+
+- **After a deny with calls in parallel, rows read in the order they
+  settled** (PR 1), not the order they started.
+- **ACP's meta for a call announced from its permission request counts
+  from the announcement** (PR 1), not from the call's start.
+- **A `Done` or `TurnIncomplete` that lost a `ToolEnd` still prints a
+  frozen `running` row** (PR 1). Only an error, a stop or a disconnect
+  settles running steps.
+- **A failed or unchanged in-turn summary is only a log line** (PR 2). The
+  person reads "Compacting…", then a refusal that still says "Run
+  /compact".
+- **Under a binding input limit the compaction trigger is the limit
+  itself** (PR 3), with no headroom fraction as on a plain window.
+- **"The carried conversation is the larger part" is measured unshed**
+  (PR 4), so a turn may spend its one summary where it frees little.
+- **An overflow retry spends an iteration against the cap** (PR 5), as the
+  shed and truncation retries do.
+- **A loaded session saved again records the folder `lulu acp` runs in**
+  (PR 8), so a later load replays its old diffs under that folder. Fixing
+  it needs a folder per message.
+- **`/resume`'s `ctrl+d` can delete the session being loaded** (PR 9's
+  review). Only the current session counts as in use; it was so before.
+- **A failed load's queued messages lose their images when the input has
+  text** (PR 9). The text stays in the input's history; the error says the
+  images were dropped.
 
 ## Carried over
 
