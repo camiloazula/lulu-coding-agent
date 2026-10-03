@@ -230,6 +230,12 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.finish_stream();
         }
 
+        // The turn compacts to make room for its next request: a notice
+        // (§9.9); `Compacted` follows.
+        AgentEvent::Compacting => {
+            app.flush_active();
+            crate::slash::sys_msg(app, agent::present::COMPACTING);
+        }
         AgentEvent::Compacted { before, after, .. } => {
             app.flush_active();
             // Same outcome as a manual `/compact`, so the same notice (§9.9).
@@ -491,6 +497,19 @@ mod tests {
 
         handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
         assert!(!app.turn.is_streaming);
+    }
+
+    /// A turn that starts compacting to make room says so (§9.9) before the
+    /// summary's model call.
+    #[tokio::test]
+    async fn compacting_renders_as_a_notice() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, AgentEvent::Compacting).await;
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::System { text }] if text == agent::present::COMPACTING
+        ));
     }
 
     /// An automatic compaction, after a turn or inside one, reads as the

@@ -93,6 +93,12 @@ pub enum Frame {
         reported: usize,
         notice: String,
     },
+    /// The run started compacting the saved conversation inside the turn, to
+    /// make room for a request (`compacted`, or the error, follows).
+    /// `notice` is the line to show the user.
+    Compacting {
+        notice: String,
+    },
     /// The saved conversation was compacted inside the turn, to make room for
     /// a request that would otherwise be refused "context full". `notice` is
     /// the line to show the user.
@@ -165,6 +171,9 @@ impl Frame {
                 expected,
                 reported,
                 notice: agent::present::prompt_cut(expected, reported),
+            }),
+            RunEvent::Compacting => Some(Self::Compacting {
+                notice: agent::present::COMPACTING.to_string(),
             }),
             RunEvent::Compacted { before, after } => Some(Self::Compacted {
                 before,

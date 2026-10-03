@@ -88,6 +88,8 @@ struct Outcome {
     full: bool,
     compacted: Option<(usize, usize)>,
     passes: Vec<HistoryMaintenanceTrigger>,
+    /// The compaction events and the refusal, in the order they came.
+    order: Vec<&'static str>,
     /// The text of every message the last request sent.
     last_sent: String,
 }
@@ -129,13 +131,20 @@ async fn run_turn(
         .clone()
         .map(|maintainer| maintainer as Arc<dyn HistoryMaintainer>);
     let (mut rx, handle) = agent.run_stream(ctx, "and now?", carried);
-    let (mut full, mut compacted) = (false, None);
+    let (mut full, mut compacted, mut order) = (false, None, Vec::new());
     while let Some(event) = rx.recv().await {
         match event {
-            RunEvent::Error(error) => full |= error.to_string().contains("context full"),
+            RunEvent::Error(error) => {
+                if error.to_string().contains("context full") {
+                    full = true;
+                    order.push("refused");
+                }
+            }
+            RunEvent::Compacting => order.push("compacting"),
             RunEvent::Compacted { before, after } => {
                 assert!(compacted.is_none(), "one compaction a turn");
                 compacted = Some((before, after));
+                order.push("compacted");
             }
             _ => {}
         }
@@ -152,6 +161,7 @@ async fn run_turn(
         sent,
         full,
         compacted,
+        order,
         passes: maintainer.map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
         last_sent,
     }
@@ -175,6 +185,11 @@ async fn a_large_tool_result_compacts_the_saved_conversation_and_the_turn_goes_o
     assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
     assert_eq!(outcome.compacted, Some((16, 4)));
     assert!(!outcome.full, "the turn is not refused");
+    assert_eq!(
+        outcome.order,
+        ["compacting", "compacted"],
+        "the notice first"
+    );
     assert_eq!(outcome.sent, 2, "the compacted request is sent");
 }
 
@@ -188,6 +203,7 @@ async fn a_second_refusal_ends_the_turn_without_a_second_compaction() {
     assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
     assert_eq!(outcome.compacted, Some((16, 18)));
     assert!(outcome.full);
+    assert_eq!(outcome.order, ["compacting", "compacted", "refused"]);
     assert_eq!(outcome.sent, 1, "only the request before the tool result");
 }
 
@@ -214,6 +230,11 @@ async fn a_compaction_that_does_not_help_refuses_the_turn_once() {
     assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
     assert!(outcome.full);
     assert_eq!(outcome.compacted, None);
+    assert_eq!(
+        outcome.order,
+        ["compacting", "refused"],
+        "the notice, then the refusal"
+    );
     assert_eq!(outcome.sent, 0);
 }
 
@@ -225,6 +246,11 @@ async fn without_a_maintainer_or_the_saved_conversation_the_turn_is_refused() {
     let saved = conversation(15);
     let outcome = run_turn(saved.clone(), &saved, None, vec![text_turn("done")], 0).await;
     assert!(outcome.full);
+    assert_eq!(
+        outcome.order,
+        ["refused"],
+        "no notice without a pass to run"
+    );
     assert_eq!(outcome.sent, 0);
 
     let mut view = saved.clone();
@@ -239,6 +265,11 @@ async fn without_a_maintainer_or_the_saved_conversation_the_turn_is_refused() {
     .await;
     assert!(outcome.passes.is_empty(), "nothing safe to swap");
     assert!(outcome.full);
+    assert_eq!(
+        outcome.order,
+        ["refused"],
+        "no notice when nothing can be swapped"
+    );
 }
 
 /// A turn after a cancelled one carries the saved conversation without the

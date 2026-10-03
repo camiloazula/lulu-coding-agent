@@ -425,6 +425,10 @@ async fn forwarder_relays_an_in_turn_compaction() {
     let (run_tx, run_rx) = mpsc::channel(4);
     let (event_tx, mut event_rx) = mpsc::channel(4);
     run_tx
+        .send(RunEvent::Compacting)
+        .await
+        .expect("forwarder input is open");
+    run_tx
         .send(RunEvent::Compacted {
             before: 30,
             after: 2,
@@ -433,6 +437,10 @@ async fn forwarder_relays_an_in_turn_compaction() {
         .expect("forwarder input is open");
     drop(run_tx);
     forward_agent_events(run_rx, event_tx).await;
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(AgentEvent::Compacting)
+    ));
     assert!(matches!(
         event_rx.recv().await,
         Some(AgentEvent::Compacted {

@@ -500,6 +500,10 @@ pub fn sentence(text: &str) -> String {
     out
 }
 
+/// The notice words while a turn compacts the conversation to make room
+/// for its next request (§9.9); `Compacted …` follows.
+pub const COMPACTING: &str = "Compacting the conversation to make room";
+
 /// A compaction's notice words (§9.9): `Compacted 42 messages → 6`.
 #[must_use]
 pub fn compacted(before: usize, after: usize) -> String {

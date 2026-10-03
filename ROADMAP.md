@@ -95,7 +95,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 1. Steps and notices
 
-- [ ] **PR 1. A stopped turn leaves no step running.** (M) `fix(tui)`
+- [x] **PR 1. A stopped turn leaves no step running.** (M) `fix(tui)`
   - The approval prompt keeps the call's id. A deny settles that call's
     step as failed, in the active block or among the running steps, with
     the words a denied call's end shows (`docs/design/tui.md` §9.6,
@@ -108,6 +108,22 @@ Size: S under a day, M a few days, each including tests.
     permission request, with a deny and with Esc, end with no running
     row; ACP's protocol test for a stop mid-call ends the call settled;
     the golden screens show it.
+
+  *As built* (#152):
+  - **Words:** `present::STEP_DENIED` ("Denied by you"), `STEP_STOPPED`
+    ("Stopped before it finished") and `unfinished_step(why)`, a failure
+    result whose `└` row reads it.
+  - **TUI:** the card keeps the call's id and arguments; a deny settles
+    the step at once, drawn from the card when its start has not arrived.
+    `settled_calls` makes a later start or end change nothing. Every
+    `Error` and an agent disconnect settle the running steps as stopped.
+  - **ACP:** a deny settles the call with the same words; a stop, a stop
+    while a request is open, and the agent gone settle every call still
+    running.
+  - **Left for later:** after a deny with calls in parallel, rows read in
+    the order they settled; ACP's meta for a call announced from its
+    request counts from the announcement; `Done` or `TurnIncomplete` with a
+    lost `ToolEnd` still prints a frozen `running` row.
 
 - [ ] **PR 2. A notice while an in-turn summary runs.** (S) `feat(agent)`
   - When the run starts compacting inside a turn it emits an event

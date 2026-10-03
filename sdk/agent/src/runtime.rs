@@ -163,6 +163,11 @@ pub enum RunEvent<O> {
         expected: usize,
         reported: usize,
     },
+    /// The run starts compacting the conversation saved before this turn,
+    /// rather than refuse a request "context full": the summary is a model
+    /// call, so the person learns what the turn waits on. `Compacted`, or the
+    /// refusal, follows.
+    Compacting,
     /// The conversation saved before this turn was compacted inside it,
     /// rather than the turn refused "context full": `before` messages became
     /// `after`. The session reports it as it reports a compaction after a

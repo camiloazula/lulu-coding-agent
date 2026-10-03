@@ -75,11 +75,17 @@ where
                     state.compacted_in_turn = true;
                     let ctx =
                         self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id);
-                    if let Some(ctx) = ctx {
-                        if let Some((before, after)) =
-                            super::in_turn_compaction::compact(&ctx, self.model.clone(), history)
+                    let pass = match ctx {
+                        Some(ctx) => {
+                            super::in_turn_compaction::prepare(&ctx, self.model.clone(), history)
                                 .await
-                        {
+                        }
+                        None => None,
+                    };
+                    if let Some(pass) = pass {
+                        // The summary takes a model call: say so before it.
+                        let _ = tx.send(RunEvent::Compacting).await;
+                        if let Some((before, after)) = pass.run(history).await {
                             let _ = tx.send(RunEvent::Compacted { before, after }).await;
                         }
                     }

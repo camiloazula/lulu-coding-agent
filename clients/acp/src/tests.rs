@@ -1156,6 +1156,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             after: 2,
             in_turn: false,
         },
+        AgentEvent::Compacting,
         AgentEvent::PromptCut {
             expected: 9,
             reported: 4,
@@ -1199,6 +1200,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::TurnIdle => "TurnIdle",
                 AgentEvent::Error { .. } => "Error",
                 AgentEvent::Compacted { .. } => "Compacted",
+                AgentEvent::Compacting => "Compacting",
                 AgentEvent::PromptCut { .. } => "PromptCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
@@ -1259,6 +1261,7 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "TurnIdle",
             "Error",
             "Compacted",
+            "Compacting",
             "PromptCut",
             "ApprovalRequest",
         ]

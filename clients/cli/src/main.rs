@@ -985,6 +985,14 @@ async fn run_one_shot_to(
             Some(
                 agent::AgentEvent::UsageUpdate { .. } | agent::AgentEvent::ContextUsage { .. },
             ) => {}
+            // The turn compacts to make room: the shared notice, on `err`.
+            Some(agent::AgentEvent::Compacting) => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    agent::present::notice(agent::present::COMPACTING)
+                );
+            }
             // The saved conversation was compacted inside the turn to make room:
             // the shared notice, on `err`, never stdout.
             Some(agent::AgentEvent::Compacted {
@@ -1675,6 +1683,7 @@ mod cli_tests {
                 after: 2,
                 in_turn: false,
             },
+            AgentEvent::Compacting,
             AgentEvent::PromptCut {
                 expected: 9,
                 reported: 4,
@@ -1735,6 +1744,7 @@ mod cli_tests {
                 AgentEvent::TurnIdle => "TurnIdle",
                 AgentEvent::Error { .. } => "Error",
                 AgentEvent::Compacted { .. } => "Compacted",
+                AgentEvent::Compacting => "Compacting",
                 AgentEvent::PromptCut { .. } => "PromptCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
@@ -1746,7 +1756,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 18, "one of each variant");
+        assert_eq!(names.len(), 19, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());
@@ -1959,6 +1969,7 @@ mod cli_tests {
         let (op_tx, _op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(8);
         for event in [
+            AgentEvent::Compacting,
             AgentEvent::Compacted {
                 before: 30,
                 after: 2,
@@ -1993,6 +2004,13 @@ mod cli_tests {
         .expect("a compaction is not a failure");
         assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
         let err = String::from_utf8(err).unwrap();
+        let notice = err
+            .find(agent::present::COMPACTING)
+            .expect("the notice on stderr");
+        let compacted = err
+            .find("Compacted 30 messages → 2")
+            .expect("the result on stderr");
+        assert!(notice < compacted, "the notice first: {err}");
         assert!(err.contains("Compacted 30 messages → 2"), "{err}");
         assert!(!err.contains("Compacted 9"), "{err}");
     }

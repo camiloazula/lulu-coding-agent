@@ -71,6 +71,10 @@ pub enum AgentEvent {
         message: String,
         source: AgentErrorSource,
     },
+    /// The run started compacting the saved conversation inside a turn, to
+    /// make room for a request (`Compacted { in_turn: true }`, or the refusal,
+    /// follows).
+    Compacting,
     /// The saved conversation was compacted: `before` messages became `after`.
     /// `in_turn` when it happened inside a turn, to make room for a request
     /// that would otherwise be refused "context full" (it arrives before the

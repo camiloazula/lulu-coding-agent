@@ -363,6 +363,7 @@ fn scripted_agent(
                     }
                     if compacts_in_turn {
                         for event in [
+                            AgentEvent::Compacting,
                             AgentEvent::Compacted {
                                 before: 30,
                                 after: 2,
@@ -2158,6 +2159,21 @@ async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
         agent_messages(&client),
         ["→ Compacted 30 messages → 2", "Answered."]
     );
+    // The notice while it runs is a thought, and the result follows it.
+    let at = |wanted: &dyn Fn(&SessionUpdate) -> bool| client.updates.iter().position(wanted);
+    let compacting = at(&|update| {
+        matches!(update, SessionUpdate::AgentThoughtChunk(chunk)
+            if matches!(&chunk.content, ContentBlock::Text(text)
+                if text.text == agent::present::notice(agent::present::COMPACTING)))
+    })
+    .expect("the notice, as a thought");
+    let compacted = at(&|update| {
+        matches!(update, SessionUpdate::AgentMessageChunk(chunk)
+            if matches!(&chunk.content, ContentBlock::Text(text)
+                if text.text.contains("Compacted 30 messages")))
+    })
+    .expect("the result");
+    assert!(compacting < compacted, "the notice first");
 }
 
 /// The agent gone mid-prompt is the TUI's `✗ The agent stopped

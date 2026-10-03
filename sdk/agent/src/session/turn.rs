@@ -128,6 +128,9 @@ async fn forward_agent_events(
             RunEvent::PromptCut { expected, reported } => {
                 let _ = tx.send(AgentEvent::PromptCut { expected, reported }).await;
             }
+            RunEvent::Compacting => {
+                let _ = tx.send(AgentEvent::Compacting).await;
+            }
             // Compacted inside the turn: reported as a compaction after one
             // is, so every frontend says it the same way.
             RunEvent::Compacted { before, after } => {
