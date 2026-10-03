@@ -4,7 +4,7 @@ use agent::config::DiffPalette;
 
 use super::palette::swatch;
 use super::{theme, with_theme, Depth, Mode, Theme, Token};
-use crate::glyph::tests::production_lines;
+use crate::source_scan::{production_lines, rust_files};
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -27,17 +27,6 @@ fn the_accent_is_lulu_orange() {
 }
 
 /// Every `.rs` file under the workspace's source folders.
-fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            rust_files(&path, found);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            found.push(path);
-        }
-    }
-}
-
 /// The colours ratatui names: a terminal's palette, not lulu's (§4).
 const NAMED: [&str; 16] = [
     "Black",

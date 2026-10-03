@@ -15,6 +15,10 @@ use std::path::{Path, PathBuf};
 
 use agent::present::{self, Problem};
 
+#[path = "../src/source_scan.rs"]
+mod source_scan;
+use source_scan::{production_lines, rust_files};
+
 /// The clients' source folders.
 fn client_roots() -> Vec<PathBuf> {
     let clients = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -24,42 +28,12 @@ fn client_roots() -> Vec<PathBuf> {
     vec![clients.join("cli/src"), clients.join("acp/src")]
 }
 
-fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("a source folder") {
-        let path = entry.expect("a folder entry").path();
-        if path.is_dir() {
-            rust_files(&path, found);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            found.push(path);
-        }
-    }
-}
-
 /// A test file: `tests.rs`, `*_tests.rs`, or under a `tests` folder.
 fn is_test_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
         || path.components().any(|part| part.as_os_str() == "tests")
-}
-
-/// The production lines of a source file: comments are skipped, and the
-/// file ends at its inline `#[cfg(test)] mod … {` block.
-fn production_lines(source: &str) -> Vec<(usize, &str)> {
-    let lines: Vec<&str> = source.lines().collect();
-    let mut out = Vec::new();
-    for (at, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        let next = lines.get(at + 1).map_or("", |next| next.trim());
-        if trimmed == "#[cfg(test)]" && next.starts_with("mod ") && next.ends_with('{') {
-            break;
-        }
-        if trimmed.starts_with("//") {
-            continue;
-        }
-        out.push((at + 1, line.split(" // ").next().unwrap_or(line)));
-    }
-    out
 }
 
 /// The string literals on a line of code, escapes kept as written.
@@ -108,6 +82,18 @@ fn copied_word(literal: &str) -> Option<&'static str> {
     }
     if literal.contains(" messages → ") {
         return Some("the compaction notice (agent::present::compacted)");
+    }
+    if literal.contains(present::COMPACTING) {
+        return Some("the in-turn compaction notice (agent::present::COMPACTING)");
+    }
+    if literal.contains(". Use one of: ") {
+        return Some("an unknown setting's words (agent::present::unknown_setting)");
+    }
+    if [present::STEP_DENIED, present::STEP_STOPPED]
+        .iter()
+        .any(|why| literal.contains(why))
+    {
+        return Some("why a step settled (agent::present::unfinished_step)");
     }
     if literal.ends_with("} in") || literal.ends_with("} out") {
         return Some("the turn footer's format (agent::present::footer)");

@@ -1,5 +1,6 @@
 use super::*;
 use agent::capabilities_core::{Capability, CapabilitySetting};
+use agent::present;
 use agent::AgentErrorSource;
 use agent::Provider;
 use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOptions};
@@ -473,7 +474,14 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .profile_command("", agent::config::Profile::ALL[0].as_str())
         .await;
     assert!(!profile_info.starts_with('✗'));
-    assert!(profile_error.starts_with("✗ Unknown profile"));
+    let profiles: Vec<&str> = agent::config::Profile::ALL
+        .iter()
+        .map(|profile| profile.as_str())
+        .collect();
+    assert!(profile_error.starts_with(&format!(
+        "✗ {}",
+        present::unknown_setting(present::Setting::Profile, "not-a-profile", None, &profiles)
+    )));
     assert!(profile_failure.starts_with("✗ Profile unchanged"));
     assert!(!changed);
 
@@ -488,7 +496,15 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .mode_command("", "unsafe")
         .await
         .0
-        .starts_with("✗ Unknown permission mode"));
+        .starts_with(&format!(
+            "✗ {}",
+            present::unknown_setting(
+                present::Setting::Mode,
+                "unsafe",
+                None,
+                &["default", "auto", "bypass", "cycle"]
+            )
+        )));
 
     assert!(state
         .effort_command("", "")
@@ -501,7 +517,15 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .effort_command("", "impossible")
         .await
         .0
-        .starts_with("✗ Unknown effort"));
+        .starts_with(&format!(
+            "✗ {}",
+            present::unknown_setting(
+                present::Setting::Effort,
+                "impossible",
+                Some("openai"),
+                &agent::providers::effort_level_names(Provider::OpenAi)
+            )
+        )));
     let (failed, changed) = state.effort_command("", "low").await;
     assert!(failed.starts_with("✗ Effort unchanged"), "{failed}");
     assert!(!changed);
@@ -644,7 +668,18 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         "`none` is not an Anthropic level"
     );
     let (text, changed) = command.await;
-    assert!(text.starts_with("✗ Unknown effort"), "{text}");
+    assert_eq!(
+        text,
+        format!(
+            "✗ {}",
+            present::unknown_setting(
+                present::Setting::Effort,
+                "none",
+                Some("anthropic"),
+                &agent::providers::effort_level_names(Provider::Anthropic)
+            )
+        )
+    );
     assert!(!changed);
     assert!(op_rx.try_recv().is_err());
 

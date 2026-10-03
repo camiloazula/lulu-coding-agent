@@ -9,7 +9,7 @@ use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
 
-pub(super) use agent::commands::{split_save_flag, SAVE_FLAG};
+pub(super) use agent::commands::split_save_flag;
 use agent::present::{self, Setting};
 
 /// `/effort`: open Settings › Effort. `/effort <level>` switches the current
@@ -51,11 +51,11 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
     let Some(&level) = level else {
         error_msg(
             app,
-            format!(
-                "Unknown effort '{arg}' for {}. Use one of: {} \
-                 (add {SAVE_FLAG} to make it the default)",
-                provider.as_str(),
-                levels.join(", ")
+            present::unknown_setting(
+                Setting::Effort,
+                &words.join(" "),
+                Some(provider.as_str()),
+                &levels,
             ),
         );
         return;
@@ -84,11 +84,7 @@ pub(crate) async fn set_thinking(
     if !levels.contains(&level) {
         error_msg(
             app,
-            format!(
-                "Unknown effort '{level}' for {}. Use one of: {}",
-                provider.as_str(),
-                levels.join(", ")
-            ),
+            present::unknown_setting(Setting::Effort, level, Some(provider.as_str()), &levels),
         );
         return;
     }
@@ -147,17 +143,11 @@ pub(crate) async fn mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str
         _ => None,
     };
     let Some(mode) = mode else {
-        let names = Mode::ALL
-            .iter()
-            .map(|m| m.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let mut names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
+        names.push("cycle");
         error_msg(
             app,
-            format!(
-                "Unknown permission mode: {arg}. Use one of: {names}, cycle \
-                 (add {SAVE_FLAG} to make it the default)"
-            ),
+            present::unknown_setting(Setting::Mode, &words.join(" "), None, &names),
         );
         return;
     };

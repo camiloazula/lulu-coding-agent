@@ -484,3 +484,17 @@ fn a_learned_memory_limit_reads_as_the_input_limit() {
         "lulu will keep requests under about 13k tokens for this model; set context_window in /model settings to keep it"
     );
 }
+
+/// `/mode`, `/effort` and `/profile` answer a value they do not know in one
+/// sentence, the same in both clients.
+#[test]
+fn an_unknown_setting_names_its_choices_and_how_to_save() {
+    assert_eq!(
+        super::unknown_setting(super::Setting::Effort, "max", Some("openai"), &["low", "medium", "high"]),
+        "Unknown effort 'max' for openai. Use one of: low, medium, high (add --save to make it the default)"
+    );
+    assert_eq!(
+        super::unknown_setting(super::Setting::Profile, "x", None, &["agents", "claude"]),
+        "Unknown profile 'x'. Use one of: agents, claude (add --save to make it the default)"
+    );
+}
