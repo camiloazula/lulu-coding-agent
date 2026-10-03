@@ -33,6 +33,8 @@ struct FakeOllama {
     prompt_tokens: Arc<AtomicU32>,
     /// Chat requests fail (500) after loading the model.
     chat_fails: Arc<AtomicBool>,
+    /// Chat requests never load the model: `/api/ps` stays empty.
+    never_loads: Arc<AtomicBool>,
 }
 
 impl FakeOllama {
@@ -54,11 +56,14 @@ impl FakeOllama {
         let (is_up, count) = (up.clone(), requests.clone());
         let chat_fails = Arc::new(AtomicBool::new(false));
         let fails = chat_fails.clone();
+        let never_loads = Arc::new(AtomicBool::new(false));
+        let stays_empty = never_loads.clone();
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
                 let (reads, tokens, loaded) = (reads.clone(), tokens.clone(), loaded.clone());
                 let (is_up, count) = (is_up.clone(), count.clone());
                 let fails = fails.clone();
+                let stays_empty = stays_empty.clone();
                 tokio::spawn(async move {
                     let mut buf = vec![0_u8; 256 * 1024];
                     let n = socket.read(&mut buf).await.unwrap_or(0);
@@ -81,7 +86,7 @@ impl FakeOllama {
                             (200, "application/json", ps)
                         }
                         "/v1/chat/completions" => {
-                            loaded.store(true, Ordering::SeqCst);
+                            loaded.store(!stays_empty.load(Ordering::SeqCst), Ordering::SeqCst);
                             if fails.load(Ordering::SeqCst) {
                                 return answer(&mut socket, 500, "application/json", "{}").await;
                             }
@@ -117,6 +122,7 @@ impl FakeOllama {
             ps_reads,
             prompt_tokens,
             chat_fails,
+            never_loads,
         }
     }
 
@@ -341,6 +347,67 @@ async fn a_failed_turn_reads_the_limits_again() {
         learned.is_ok(),
         "the gauge shows the window learned after the failed turn"
     );
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// An engine that never names a window is read again after three turns at
+/// most, then left alone (`ROADMAP.md` loose ends, PR 6); a model switch
+/// reads it again.
+#[tokio::test]
+async fn an_unknown_window_is_read_again_three_times_then_left() {
+    let fake = FakeOllama::start().await;
+    fake.never_loads.store(true, Ordering::SeqCst);
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
+    fake.ps_read(1).await;
+
+    for _ in 0..3 {
+        chat(&op_tx, &mut event_rx).await;
+    }
+    fake.ps_read(1 + 3).await;
+    // Then no more, however many turns follow.
+    for _ in 0..3 {
+        chat(&op_tx, &mut event_rx).await;
+    }
+    assert_eq!(fake.ps_reads(), 1 + 3, "the load's, then three after turns");
+
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::SetModel {
+            session_id: String::new(),
+            model: "openai:nemotron-3.5-lightning:30b-a3b-q4_K_M"
+                .parse()
+                .unwrap(),
+            cfg: None,
+            reply: reply_tx,
+        })
+        .await
+        .unwrap();
+    reply_rx.await.unwrap().expect("the switch succeeds");
+    fake.ps_read(5).await;
+    chat(&op_tx, &mut event_rx).await;
+    fake.ps_read(6).await;
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// A turn that failed before the server answered proves nothing about the
+/// window: its reading does not count toward the three, so a server that
+/// comes up later is still read.
+#[tokio::test]
+async fn failed_turns_do_not_spend_the_reads() {
+    let fake = FakeOllama::start().await;
+    fake.never_loads.store(true, Ordering::SeqCst);
+    fake.chat_fails.store(true, Ordering::SeqCst);
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
+    fake.ps_read(1).await;
+
+    for read in 0..5 {
+        chat(&op_tx, &mut event_rx).await;
+        fake.ps_read(2 + read).await;
+    }
 
     op_tx.send(AgentOp::Shutdown).await.ok();
     agent_task.await.unwrap();

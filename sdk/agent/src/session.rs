@@ -147,6 +147,11 @@ pub struct Agent {
     /// normal op queue so only the live bundle may refresh context accounting.
     metadata_generation: u64,
     metadata_task: Option<tokio::task::JoinHandle<()>>,
+    /// Re-reads in a row made only because the window is still unknown or
+    /// a training maximum (`ROADMAP.md` loose ends, PR 6): after
+    /// [`UNSETTLED_REREADS`] of them the window is left alone until the
+    /// model or its settings change.
+    unsettled_rereads: u32,
     internal_op_tx: Option<mpsc::WeakSender<AgentOp>>,
     /// A bundle build remains agent-owned while its blocking task runs. Tokio
     /// cannot abort a `spawn_blocking` closure once it starts; retaining the
@@ -179,6 +184,7 @@ impl Agent {
             deferred: VecDeque::new(),
             metadata_generation: 0,
             metadata_task: None,
+            unsettled_rereads: 0,
             internal_op_tx: None,
             pending_build: None,
             pending_candidate: None,
@@ -216,7 +222,10 @@ impl Agent {
     /// the background as at load: an engine that loads a model on its first
     /// request knows its window only then. Skipped while the load's own
     /// reading still runs. A window learned this way refreshes the gauge.
-    pub(super) fn reread_limits_after_turn(&mut self, session_id: &str) {
+    /// Only a turn the server `answered` counts toward the reads an unknown
+    /// window gets: one that failed before it (a server not up yet) proves
+    /// nothing about the window.
+    pub(super) fn reread_limits_after_turn(&mut self, session_id: &str, answered: bool) {
         if self
             .metadata_task
             .as_ref()
@@ -224,12 +233,23 @@ impl Agent {
         {
             return;
         }
-        if !self.bundle.limits_worth_reading_again(session_id) {
-            return;
-        }
+        let counted = match self.bundle.limits_worth_reading_again(session_id) {
+            None => return,
+            // A window that stays unknown would cost a request every turn.
+            Some(crate::RereadWhy::Unsettled) => {
+                if self.unsettled_rereads >= UNSETTLED_REREADS {
+                    return;
+                }
+                answered
+            }
+            Some(crate::RereadWhy::BeyondWindow) => false,
+        };
         let Some(reading) = self.limits_reading(session_id) else {
             return;
         };
+        if counted {
+            self.unsettled_rereads += 1;
+        }
         self.metadata_task = Some(tokio::spawn(reading.read_engine()));
     }
 
@@ -333,6 +353,8 @@ impl Agent {
                 if model_identity(replaced.as_ref()) != model_identity(adopted.as_ref()) {
                     replaced.memory_limit(None);
                     adopted.memory_limit(None);
+                    // Its window may be read again, too.
+                    self.unsettled_rereads = 0;
                 }
                 self.schedule_model_metadata_preload(session_id).await;
                 Ok(resolved)
@@ -713,6 +735,13 @@ async fn shutdown_requested(shutdown_rx: &mut watch::Receiver<bool>) {
     }
     std::future::pending::<()>().await;
 }
+
+/// How many turns in a row the limits are read again while the window stays
+/// unknown or a training maximum, before they are left alone until the model
+/// or its settings change: an engine that loads a model on its first request
+/// names the window by then, and one that never does would cost a request
+/// every turn.
+const UNSETTLED_REREADS: u32 = 3;
 
 /// What a learned memory limit belongs to: the server and model a request
 /// goes to, and the settings it goes with.
