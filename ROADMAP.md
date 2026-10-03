@@ -2,6 +2,9 @@
 
 Status: finished 2026-10-03 (#152–#160).
 
+What this roadmap and the earlier ones left behind is kept in
+`docs/backlog.md`, which outlives this file; the next roadmap starts there.
+
 This file is a plan, not a description of the code. `GUIDELINES.md`
 remains the authority for how the code works today; `docs/design/engines.md`,
 `docs/design/tui.md` and `docs/design/acp.md` for what each part does and

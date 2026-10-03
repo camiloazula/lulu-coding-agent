@@ -1,0 +1,198 @@
+# Backlog
+
+What the finished roadmaps left behind, kept in one place so any of it can
+be picked up later. `ROADMAP.md` is replaced by each new roadmap; this file
+stays. When an item is done, delete it here in the same PR. When a roadmap
+leaves something behind, add it here when the roadmap closes.
+
+Each item says where it came from, why it was left, where it lives, and how
+to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
+remain the authority for how the code works today.
+
+Last updated 2026-10-03, after the loose ends roadmap (#151–#161).
+
+## 1. Ready to build
+
+Small, testable here with no network. They could make the next roadmap
+on their own.
+
+### Steps and their rows
+
+- **After a deny with calls in parallel, rows read in the order they
+  settled**, not the order they started. *From:* loose ends PR 1 (#152).
+  *Where:* the TUI's step settling (`clients/cli/src/app/state/stream.rs`,
+  `settled_calls`). *Done when:* a TUI test with two parallel calls and a
+  deny draws them in start order.
+- **ACP's meta for a call announced from its permission request counts
+  from the announcement**, not from the call's start. *From:* loose ends
+  PR 1 (#152). *Where:* `clients/acp/src/step.rs`. *Done when:* a protocol
+  test shows the elapsed time from the `ToolStart`.
+- **A `Done` or `TurnIncomplete` that lost a `ToolEnd` leaves a frozen
+  `running` row.** Only an error, a stop or a disconnect settles running
+  steps today. *From:* loose ends PR 1 (#152). *Where:*
+  `clients/cli/src/events/agent_events.rs`; ACP's turn end in
+  `clients/acp/src/turn.rs`. *Done when:* a test ending a turn with a step
+  still running shows it settled, in both frontends.
+
+### Compaction and the budget
+
+- **A failed or unchanged in-turn summary is only a log line.** The person
+  reads "Compacting the conversation to make room", then a refusal that
+  still says "Run /compact". *From:* loose ends PR 2 (#153). *Where:*
+  `sdk/agent/src/runtime/in_turn_compaction.rs` (the `warn!` on failure)
+  and the refusal words in `sdk/agent/src/runtime/request_cycle.rs`.
+  *Done when:* the refusal after a failed pass says it was tried, in
+  `present`'s words, in every frontend.
+- **Under a binding input limit the compaction trigger is the limit
+  itself**, with no headroom fraction as on a plain window. *From:* loose
+  ends PR 3 (#154). *Where:* `BudgetLadder::for_limits`
+  (`sdk/capabilities-core/src/budget.rs`), used by
+  `capabilities/compaction/src/maintainer.rs`. *Done when:* a maintainer
+  test with an input limit below the window trips before the limit.
+- **"The carried conversation is the larger part" is measured unshed**, so
+  a turn may spend its one in-turn summary where shedding alone would have
+  freed most of the room. *From:* loose ends PR 4 (#155). *Where:*
+  `carried_is_larger` in `sdk/agent/src/runtime/turn_history.rs`.
+  *Done when:* it measures the shed copy the floor already builds, with a
+  run-loop test.
+- **An overflow retry spends an iteration against the turn's cap**, as the
+  shed and truncation retries do. *From:* loose ends PR 5 (#157). *Where:*
+  `sdk/agent/src/runtime/run_loop.rs`. *Done when:* a decision is recorded
+  (count it or not) and every retry follows it.
+
+### Sessions
+
+- **A loaded session saved again records the folder `lulu acp` runs in**,
+  so a later `session/load` replays its old diffs under that folder.
+  *From:* loose ends PR 8 (#159). *Where:* `save_turn`
+  (`sdk/agent/src/conversation.rs`) saves one `cwd` per session. *Done
+  when:* each saved turn keeps the folder it ran in (a folder per message),
+  and the ACP load test with two folders shows each diff under its own.
+- **`/resume`'s `ctrl+d` can delete the session being loaded.** Only the
+  current session counts as in use. It was so before #160. *From:* loose
+  ends PR 9's review. *Where:* `delete_session` in
+  `clients/cli/src/slash/session.rs` and `App::session_in_use`. *Done
+  when:* deleting the loading session is refused like the active one, with
+  a TUI test.
+- **A failed load's queued messages lose their images when the input has
+  text.** The text stays in the input's history (`↑`); the error says the
+  images were dropped. *From:* loose ends PR 9 (#160). *Where:*
+  `return_queued_messages` in `clients/cli/src/events/pending_reply/complete.rs`.
+  *Done when:* the images survive, for example by keeping them with the
+  history entry.
+
+### `/model` and the settings sheets
+
+Small; best done next to any `/model` work. *From:* engines PR 11.
+
+- **A named engine with no base URL is not flagged** in the provider's
+  details.
+- **An open `Engine and limits` sheet keeps its title** after a config
+  reload.
+- **The knob row cannot say the window is below the training maximum.**
+  No training maximum is carried beside an engine's window, so this needs
+  that carried first.
+
+## 2. Needs live answers or the cloud
+
+Each needs an engine running (or a cloud account), so it waits for the live
+checks in section 3. Record the answer as a fixture, then build.
+
+- **The memory-guard dogfood.** Nemotron on the 48 GB Mac stays under
+  oMLX's memory guard up to its window, so learning the memory limit from a
+  refusal (#149) is covered by recorded fixtures, not a live session. It
+  needs another model or guard tier, which lulu never changes. *From:*
+  session limits PR 3.
+- **A creeping cut is named only at the floor.** A cut reached by small
+  steps shows only once a report falls under half of what was sent. A
+  growth rule called an honest oMLX server a cut in dogfood and was
+  removed; a better rule needs live measurements. *From:* engines PR 3.
+- **The OpenAI cloud's count endpoint is not offered.** It takes only the
+  Responses shape; offering it means translating Chat Completions messages
+  to Responses input, and checking it against the cloud. *From:* engines
+  PR 8, PR 10.
+- **An OpenRouter variant id with no endpoints list keeps the catalog's
+  advertised window** (a 404 on `/models/{author}/{slug}/endpoints`).
+  Needs live OpenRouter answers. *From:* engines PR 8.
+- **Engines with no version endpoint record `version: unknown`** (oMLX, LM
+  Studio). By hand, with the live checks. *From:* engines PR 9.
+- **oMLX model aliases are not matched.** Needs oMLX's alias answers
+  recorded live. *From:* engines PR 7.
+
+## 3. Live checks, by hand
+
+`lulu engine check --record` against each engine's latest release, one at
+a time, with a tiny model and a small window, then a short lulu session on
+each. A difference from the docs-built fixture is a fix PR: the live
+recording replaces the fixture, and the adapter changes until its tests
+pass on it. An engine is done when its file has no open question left and
+its fixtures are `live`.
+
+| Machine | Engines |
+|---|---|
+| macOS | oMLX, Ollama, LM Studio, llama.cpp server, mlx_lm.server, LiteLLM proxy (in front of oMLX) |
+| Linux | vLLM, SGLang (an NVIDIA GPU or their CPU builds), llama.cpp server, Ollama, TGI |
+| Windows | LM Studio, Ollama, KoboldCpp, Jan |
+
+The questions live in each engine's file, under "Open for the live check"
+(`docs/design/engines/<engine>.md`). One applies to every engine: whether
+its reported prompt count includes a cached prefix (`engines.md`).
+
+| Engine | File | Open |
+|---|---|---|
+| oMLX | `omlx.md` | 4 (1 answered in #141) |
+| Ollama | `ollama.md` | 7 |
+| LM Studio | `lmstudio.md` | 10 |
+| llama.cpp server | `llamacpp.md` | 5 |
+| mlx_lm.server | `mlx-lm.md` | 4 |
+| vLLM | `vllm.md` | 6 |
+| SGLang | `sglang.md` | 6 |
+| Anthropic cloud | `anthropic.md` | 4 |
+| OpenAI cloud | `openai.md` | 5 |
+| OpenRouter | `openrouter.md` | 11 |
+| LiteLLM proxy | `litellm.md` | 10 |
+| TGI | `tgi.md` | 7 |
+| KoboldCpp | `koboldcpp.md` | 6 |
+| LocalAI | `localai.md` | 11 |
+| Jan | `jan.md` | 7 |
+| Others (DMR, Lemonade, vllm-mlx, TabbyAPI, llamafile) | `others.md` | 9 |
+
+## 4. Parked, with the reason
+
+Not planned. Each reopens only if its reason changes.
+
+- **Esc during an in-turn summary cancels the turn**, rather than ending it
+  "context full". Esc is the turn's abort; another ending needs a second
+  cancel path for one case. *From:* session limits PR 1.
+- **ACP's `/aside` waits for a running turn.** Answering mid-turn needs a
+  second model call beside the run, which the side agent's design rules
+  out. *From:* ACP parity.
+- **LiteLLM's counts are not offered.** They are cl100k estimates; lulu's
+  own count is as good. *From:* engines PR 8.
+- **mlx_lm's "generation thread died" stays a plain failure.** Its source
+  does not tie it to memory. *From:* engines PR 7.
+- **The compaction count cannot be cancelled.** Bounded at two seconds; a
+  cancel path is more than it saves. *From:* engines PR 10.
+- **`maintenance_size` repeats the breakdown's preview.** Two callers, one
+  shape; left until a third. *From:* engines PR 10.
+- **Tier 3 adapters.** Only if someone uses one. *From:* engines PR 2.
+- **A moving gauge is pinned only by tests.** One-shot shows no meter.
+  *From:* engines PR 3, PR 12.
+
+## Not planned at all
+
+Decided against; listed so they are not proposed again.
+
+- Detecting the memory limit before a refusal. Engines do not publish it in
+  tokens; lulu learns it from the first refusal, and `context_window` is
+  the lasting cap.
+- Changing an engine's settings (Ollama's `num_ctx`, oMLX's memory guard).
+  Lulu reports them; the person changes them.
+- A provider per engine, or Ollama's native `/api/chat`.
+- Bundled tokenizers.
+- Several endpoints per provider. If ever needed, the fix is named
+  endpoints, each with its protocol, URL and engine.
+- ACP usage updates. ACP keeps ignoring `ContextUsage`.
+- In-process engines (Foundry, mistral.rs): removed 2026-09-09; local
+  models run through the OpenAI provider with a `base_url`.
+- Any release: no tags, no crates.io, no public packages.
