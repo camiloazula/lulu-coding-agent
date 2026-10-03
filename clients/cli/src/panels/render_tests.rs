@@ -1254,7 +1254,7 @@ fn typing_shows_a_known_command_and_an_at_path_in_accent() {
     assert_eq!(cursor, Some(position(4 + 25, y)));
     assert_eq!(
         row_at(&buffer, top + 3),
-        "  enter send  ·  shift+enter new line  ·  shift+tab mode  ·  ctrl+u clear"
+        "  enter send  ·  shift+enter new line  ·  esc esc/ctrl+c clear"
     );
 
     // A command that is not known yet, and an address, stay plain.

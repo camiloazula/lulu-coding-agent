@@ -54,7 +54,7 @@ fn the_slash_palette_lists_the_commands_the_word_matches() {
         if width == 120 {
             assert_eq!(
                 keys,
-                "↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+u clear  ·  \
+                "↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+c clear  ·  \
                  esc close"
             );
         } else {

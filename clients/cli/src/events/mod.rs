@@ -106,7 +106,7 @@ pub(crate) async fn run_loop(
                     // Windows consoles) fire each handler twice, which makes
                     // Esc immediately re-clear what we just cleared, etc.
                     if (k.kind == KeyEventKind::Press || k.kind == KeyEventKind::Repeat)
-                        && key_tx.send(k).is_err()
+                        && key_tx.send(crate::keymap::with_caps_lock(k)).is_err()
                     {
                         break;
                     }

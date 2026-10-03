@@ -254,8 +254,9 @@ fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
     );
 }
 
-/// The keys sheet names the keys that changed: `ctrl+u` clears, `esc`
-/// stops or closes and never clears, `?` opens this sheet, `ctrl+c` stops.
+/// The keys sheet names the keys that changed: `ctrl+c` and `esc esc`
+/// clear the input, one `esc` stops or closes, `?` opens this sheet,
+/// `ctrl+c` stops; `ctrl+u` clears only a field.
 /// Filtered, a command shows its syntax on the detail line and runs.
 #[test]
 fn the_keys_sheet_names_the_clear_and_esc_keys() {
@@ -285,7 +286,8 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
             .iter()
             .any(|fact| fact == &(group.to_string(), key.to_string(), words.to_string()))
     };
-    assert!(has("Input", "ctrl+u", "clear"), "{facts:#?}");
+    assert!(has("Input", "esc esc/ctrl+c", "clear"), "{facts:#?}");
+    assert!(has("Input", "ctrl+c", "clear"), "{facts:#?}");
     assert!(has("Input", "esc", "stop"), "{facts:#?}");
     assert!(has("Input", "?", "keys"), "{facts:#?}");
     assert!(has("Sheets", "esc", "close"), "{facts:#?}");
@@ -299,7 +301,13 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
         !facts
             .iter()
             .any(|(_, key, words)| key == "esc" && words.contains("clear")),
-        "esc never clears: {facts:#?}"
+        "one esc never clears: {facts:#?}"
+    );
+    assert!(
+        !facts
+            .iter()
+            .any(|(group, key, _)| group == "Input" && key.contains("ctrl+u")),
+        "ctrl+u leaves the input alone: {facts:#?}"
     );
 
     // The first row, drawn: its group, the key, what it does.
@@ -307,18 +315,21 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
     assert!(rows[1].starts_with(" Keys   read-only"), "{rows:#?}");
     assert_eq!(line(&rows, "Input").1, " Input");
 
-    for ch in "ctrl+u".chars() {
+    for ch in "esc esc".chars() {
         press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
     }
     let (_, rows) = inner(&sheet);
-    // The input's `ctrl+u` first, focused; a field's after it.
-    let (_, row) = line(&rows, "› ctrl+u");
-    assert!(row.starts_with("  › ctrl+u"), "{row}");
+    // The input's clear, focused.
+    let (_, row) = line(&rows, "› esc esc/ctrl+c");
+    assert!(row.starts_with("  › esc esc/ctrl+c"), "{row}");
     assert!(row.contains("clear"), "{row}");
-    assert!(line(&rows, "    ctrl+u").1.contains("clear the field"));
-    assert_eq!(rows[rows.len() - 2], " ↑↓ move  ·  esc close");
+    assert_eq!(
+        rows[rows.len() - 2],
+        " esc close",
+        "one row: nothing to move to"
+    );
 
-    for _ in 0.."ctrl+u".len() {
+    for _ in 0.."esc esc".len() {
         press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
     }
 
@@ -360,10 +371,10 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
     }
     let (_, rows) = inner(&sheet);
     let (_, row) = line(&rows, "› /status");
-    // At 80 columns the description and its alias fit beside the keys'
-    // label column (`ctrl+l` alone, its widest label gone).
+    // At 80 columns the description fits beside the keys' label column
+    // (as wide as `esc esc/ctrl+c`); its alias is cut.
     assert!(
-        row.ends_with("Show workspace, model, and configuration status · alias: /st"),
+        row.ends_with("Show workspace, model, and configuration status · alias:…"),
         "{row}"
     );
     assert_eq!(line(&rows, "Commands").1, " Commands");

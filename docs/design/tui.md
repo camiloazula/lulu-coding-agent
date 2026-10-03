@@ -153,9 +153,9 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `ctrl+s` | Save as default (sheets whose changes are session-only) |
 | `ctrl+e` | Edit the focused item's details (a provider) |
 | `ctrl+d` | Delete the focused item, always after a question |
-| `ctrl+u` | Clear the input, or the field being edited |
+| `ctrl+u` | Clear the field being edited |
 | `ctrl+o` | The detail view of the last step (`/expand`); offered on the input's hint row as `ctrl+o expand` when there is a step, unbound there when there is none |
-| `ctrl+c` | Stop the running turn; on an idle, empty input, twice to quit |
+| `ctrl+c` | Clear the input when it holds text (the turn goes on); else stop the running turn; on an idle, empty input, twice to quit |
 | `ctrl+l` | Clear the screen and nothing else: the typed text and its attachments stay (input and file picker) |
 | `ctrl+q` | Quit |
 
@@ -184,7 +184,10 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 3. Answer an open question with its safe choice.
 4. Close the aside card (§9.17). The turn goes on.
 5. Stop the running turn. Your typed text stays.
-6. Nothing. `esc` never clears the input (`ctrl+u` does).
+6. Clear the input, on the second press in a row within two seconds: the
+   first only arms it (the status line says `press esc again to clear`),
+   and any other key disarms it. The hint row shows `esc esc/ctrl+c clear`.
+7. Nothing.
 
 ### 6.3 Rules
 
@@ -291,7 +294,7 @@ Under a sheet the empty input shows no placeholder: typing goes to the sheet.
 expand` while there is a step to open, after `ctrl+k everything` and before
 `↑↓ history` and `shift+tab mode`; too narrow, it goes before the row's
 first and last keys (on the empty input it shows from 108 columns, while
-typing from 74).
+typing from 82).
 
 ### 9.3 Status line
 

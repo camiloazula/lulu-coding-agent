@@ -75,13 +75,15 @@ impl App {
         self.refresh_file_picker();
     }
 
-    /// Empty the input: text, attachments, caret and history walk (`ctrl+u`).
+    /// Empty the input: text, attachments, caret and history walk (`ctrl+c`,
+    /// or `esc` twice).
     pub(crate) fn clear_input(&mut self) {
         self.composer.input_buf.clear();
         self.composer.attachments.clear();
         self.composer.cursor_pos = 0;
         self.composer.palette_idx = 0;
         self.composer.history_idx = -1;
+        self.composer.esc_armed_at = None;
     }
 
     /// Replace the active `@…` fragment with the selected entry's path. Adds
