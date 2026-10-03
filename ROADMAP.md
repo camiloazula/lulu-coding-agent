@@ -149,7 +149,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 2. The budget measures what it enforces
 
-- [ ] **PR 3. Capabilities see the model's limits.** (M) `refactor`
+- [x] **PR 3. Capabilities see the model's limits.** (M) `refactor`
   *Dogfood*
   - `CapabilityContext` carries `ModelLimits` (window, input, output cap,
     each with its source) instead of a bare window; `context_window()`
@@ -159,6 +159,22 @@ Size: S under a day, M a few days, each including tests.
   - *Accept:* a maintainer test where an input limit below the window
     trips the after-turn pass; every capability that sized from the
     window still passes its tests; the 15-turn dogfood finishes.
+
+  *As built* (#154):
+  - **Contexts:** `CapabilityContext::limits` and
+    `HistoryMaintenanceContext::limits`, with a `context_window()` helper on
+    each. `hook_ctx` sets the model's current limits.
+  - **Compaction:** its trigger and `maintenance_size` use
+    `BudgetLadder::for_limits`.
+  - **TUI:** the meter's warning and `/context`'s autocompact buffer come
+    from the same ladder (`App::budget_ladder`), so the gauge shows
+    compaction where it fires (review round 1).
+  - **Differs from the row:** memory recall and grounding's offload budget
+    size one thing each and stay on the window; the guide budget reads only
+    the window.
+  - **Dogfood:** 15 turns green; turn 13 showed the new notice and compacted.
+  - **Left for later:** under a binding input limit the trigger is the limit
+    itself, with no headroom fraction as on a plain window.
 
 - [ ] **PR 4. The floor measures the request as it would be sent.** (M)
   `fix(agent)` *Dogfood*

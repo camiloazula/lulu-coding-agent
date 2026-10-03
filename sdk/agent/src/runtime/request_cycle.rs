@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::{history, RequestEdit, ToolIdentity};
-use model::{CompletionRequest, ToolChoice, ToolDef, Usage};
+use model::{CompletionRequest, Message, ToolChoice, ToolDef, Usage};
 
 use super::request::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
@@ -92,7 +92,28 @@ where
             // (surfacing as the opaque "node produced no output"). Fail fast
             // with an actionable message instead of spinning to nothing.
             if budget_ladder.is_bounded() {
-                let messages = history.to_vec();
+                // Measured as the working copy can be sent (`ROADMAP.md` loose
+                // ends, PR 4): the shedding below goes down to every body once
+                // there are more than it keeps, and sheds none of a few, so
+                // they are shed here the same way, the carried conversation's
+                // included.
+                let shed = |mut messages: Vec<Message>| {
+                    let results = messages
+                        .iter()
+                        .flat_map(|message| &message.parts)
+                        .filter(|part| matches!(part, model::Part::ToolResult { .. }))
+                        .count();
+                    if results > PROACTIVE_KEEP_RECENT {
+                        capabilities_core::budget::shed_stale_tool_results(
+                            capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(
+                                &mut messages,
+                            ),
+                            0,
+                        );
+                    }
+                    messages
+                };
+                let messages = shed(history.to_vec());
                 let estimate = model::estimate::request_tokens_with_tools_cost(
                     &self.system_prompt,
                     &messages,
@@ -106,7 +127,7 @@ where
                     if let Some(exact) = super::exact_count::exact_count(
                         self.model.as_ref(),
                         request_count,
-                        history.request_messages(&self.system_prompt),
+                        shed(history.request_messages(&self.system_prompt)),
                         tool_defs.to_vec(),
                         self.effort.as_ref().and_then(|setting| {
                             let fresh = capabilities_core::SessionState::default();

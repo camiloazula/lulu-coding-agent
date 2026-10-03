@@ -462,7 +462,12 @@ Three things keep a session going.
 **Compaction inside a turn (#146).** Where the request cycle would refuse a
 request "context full" after shedding, and the carried conversation is the
 larger part of the request, it compacts once instead. This applies at the
-pre-hook floor and the post-hook check.
+pre-hook floor and the post-hook check. The floor measures the request as the
+working copy can send it, the carried conversation's tool output included
+(loose ends PR 4): shedding goes down to every body once there are more
+than the three it keeps, so a conversation over the limit only because of
+many old reads is shed and sent, not compacted; a few large ones are kept
+and compacted as before.
 
 - **How:** the session's history maintainer compacts the saved
   conversation in the store (`HistoryMaintenanceTrigger::InTurn`). The run
