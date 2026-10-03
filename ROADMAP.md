@@ -1,6 +1,6 @@
 # Roadmap: limits that follow the session
 
-Status: proposed 2026-10-02.
+Status: finished 2026-10-03 (#146, #148, #149; #147 fixed a race CI met on the way).
 
 This file is a plan, not a description of the code. `GUIDELINES.md`
 remains the authority for how the code works today; `docs/design/engines.md`,
@@ -67,9 +67,9 @@ where the strategy still lets a session hit a wall:
 | Compaction inside a turn reuses the compaction capability and its store contract: the saved conversation is compacted in the store, then the run reloads it as its carried history. No second summariser | PR 1 |
 | It runs at most once per turn, only when the request is still over the refusal limit after shedding and the carried history is the larger part of it. Otherwise the turn ends "context full" as today | PR 1 |
 | A limit read after a response replaces one from the same source, as reads at load do; it never replaces a configured value | PR 2 |
-| A re-read happens only while the window is unknown, a training maximum or advertised, and at most once per turn | PR 2 |
-| A learned memory limit is a new `LimitSource` (`Memory`), kept in the session's state, never written to config. It is an input limit set a margin below the counted size of the refused request | PR 3 |
-| It is forgotten on a model switch, a config change, and when a larger request succeeds | PR 3 |
+| A re-read happens only while the window is unknown, a training maximum or advertised, and at most once per turn. As built: advertised only on a prompt beyond it (PR 2 note) | PR 2 |
+| A learned memory limit is a new `LimitSource` (`Memory`), kept in the session's state, never written to config. It is an input limit set a margin below the counted size of the refused request. As built: kept per endpoint and model in the process (PR 3 note) | PR 3 |
+| It is forgotten on a model switch, a config change, and when a larger request succeeds. As built: on a change of the model or its settings (PR 3 note) | PR 3 |
 
 ## How the roadmap runs
 
@@ -193,7 +193,7 @@ Size: S under a day, M a few days, each including tests.
     generic server with no window anywhere) costs one model-list GET per
     turn.
 
-- [ ] **PR 3. Learn the memory limit from a refusal.** (M) `feat(agent)`
+- [x] **PR 3. Learn the memory limit from a refusal.** (M) `feat(agent)`
   *Dogfood*
   - A `ServerOutOfMemory` refusal of a request counted at N tokens leaves
     a learned input limit for the session, a margin below N
@@ -214,9 +214,43 @@ Size: S under a day, M a few days, each including tests.
   frontends show it in the same words; dogfood on oMLX with a session
   that met the memory guard continues instead of failing again.
 
+  *As built* (#149):
+  - **The model's limit:** `LimitSource::Memory` and
+    `Model::memory_limit(Option<usize>)`. The OpenAI and Anthropic models
+    keep the limit in a providers map beside the limits cache, and
+    `resolve_limits` caps the input with it by size. So `limits()`, the
+    budget, `/model`, `/status` and ACP's `/settings` all see it.
+  - **The run** learns `N - N/10` from the refused request's counted size,
+    never above a limit already learned. It forgets the limit when a
+    request the server reads whole succeeds and is larger than the refused
+    size; a cut or an unreported size never forgets.
+  - **Words:** the out-of-memory cause adds "lulu will keep requests under
+    about N tokens for this model; set context_window in /model settings
+    to keep it", only while the window is known. "context full" names the
+    limit when it binds.
+  - **Differs from the row:**
+    - The limit is kept per endpoint and model in the process, not in the
+      session's state: the memory is the machine's, and ACP's sessions on
+      one model share it. The words say "for this model".
+    - It is forgotten when the model or its settings change, not on any
+      config change: a mode or effort change must not undo it.
+    - It does nothing while the window is unknown.
+  - **Dogfood:** the memory guard could not be met. Nemotron (hybrid, small
+    KV) on this 48 GB machine prefilled a 216,017-token prompt in 332 s,
+    and past its 262,144 window oMLX refuses for length. In its place:
+    - a 3-turn session on the build;
+    - oMLX's two recorded mid-prefill aborts through both stream decoders;
+    - run-loop and session tests.
+  - **Left for later:**
+    - The after-turn compaction measures against the window alone, not the
+      learned limit.
+    - The pre-hook floor counts a carried history's old tool output in
+      full, so a carried history over the limit is refused or compacted,
+      never shed.
+
 ### Phase 3. Close
 
-- [ ] **PR 4. Close the roadmap.** (S) `docs`
+- [x] **PR 4. Close the roadmap.** (S) `docs`
   - Tick PR 3, write its *As built* note.
   - `docs/design/engines.md`: a section "Limits during a session" with
     what each row built.
@@ -224,6 +258,36 @@ Size: S under a day, M a few days, each including tests.
     out under "Left for later".
   *Accept:* every box above is ticked; `just verify` green on `main`; the
   dogfood sessions of PR 1 and PR 3 run again on `main`.
+
+## Left for later
+
+What this roadmap's rows left out, each with its reason. The next roadmap
+takes them with the lists below.
+
+- **Nothing is shown while an in-turn summary runs** (PR 1). The notice
+  comes when the compaction ends; on a slow local model the turn sits
+  quiet meanwhile.
+- **A server overflow on a request lulu thought fits does not compact**
+  (PR 1). The reactive path sheds and retries, then ends the turn; only
+  lulu's own refusals compact first.
+- **Esc during an in-turn summary cancels the turn** (PR 1), as Esc cancels
+  any request, rather than ending it "context full" as the row said.
+- **A window that stays unknown costs a model-list GET per turn** (PR 2):
+  a generic server that names no window anywhere is read again after every
+  turn.
+- **The memory-guard dogfood could not be met** (PR 3). Nemotron on this
+  48 GB machine stays under oMLX's guard up to its window. The PR 3 path
+  is covered by recorded fixtures and tests, not a live session.
+- **The after-turn compaction ignores a learned memory limit** (PR 3). It
+  measures against the window alone; shedding and the in-turn pass keep
+  requests under the limit.
+- **The pre-hook floor counts carried tool output in full** (PR 3). A
+  carried history over the limit is refused or compacted, never shed,
+  though the request's working copy could shed it.
+- **The TUI leaves a denied or stopped step "running"** (#147's review).
+  ACP now announces a gated call with its permission request and settles
+  it from the answer; the TUI keeps a running row under "Stopped by you".
+  Filed as its own task.
 
 ## Carried over from the engines roadmap
 

@@ -452,6 +452,56 @@ generic engines too:
   server a cut in dogfood: a chat template that drops earlier reasoning makes
   a request grow in the estimate far more than in the server's count.
 
+### Limits during a session (session limits roadmap, #146–#149)
+
+The limits read at load can be wrong later in a session: the conversation
+outgrows the window inside one turn, the server names the window only once
+a model is loaded, or the machine holds less than the window promises.
+Three things keep a session going.
+
+**Compaction inside a turn (#146).** Where the request cycle would refuse a
+request "context full" after shedding, and the carried conversation is the
+larger part of the request, it compacts once instead. This applies at the
+pre-hook floor and the post-hook check.
+
+- **How:** the session's history maintainer compacts the saved
+  conversation in the store (`HistoryMaintenanceTrigger::InTurn`). The run
+  then carries the compacted conversation, keeps the turn's own messages,
+  and builds the request again.
+- **Limits:** at most once a turn. A second refusal ends "context full".
+- **Resumed or retried turns:** they carry a view with the unfinished runs
+  left out, and keep leaving them out of the compacted conversation.
+- **Saving:** the turn is recorded onto the conversation saved after the
+  run.
+- **Frontends:** they say it as an after-turn compaction
+  (`AgentEvent::Compacted { in_turn: true }`). One-shot prints it on
+  stderr.
+
+**Reading the limits again after a turn (#148).** After a turn that
+reached the server, the session reads the limits again in the background,
+as at load. It does so while the window is unknown or a training maximum,
+or when a response reported a prompt larger than the window
+(`RequestCount`'s note).
+
+- **Reading:** it detects first, so a server that was not up at load is
+  found. A server that answers its model list with a 5xx is not remembered
+  as generic.
+- **Never:** for a configured window. An advertised one (a gateway's list)
+  is read again only on a prompt beyond it.
+- **Display:** the gauge and `/model` follow what is learned.
+
+**The memory limit learned from a refusal (#149).** A request the server
+refuses for memory leaves an input limit a tenth under its counted size
+(`LimitSource::Memory`), described under "The three numbers".
+
+- **Scope:** kept per endpoint and model in the process.
+- **Lowered** by a second refusal.
+- **Forgotten** when the model or its settings change, or when a larger
+  request the server reads whole succeeds.
+- **Display:** the out-of-memory cause says what lulu will keep requests
+  under. "context full" names the limit when it binds. `/model`, `/status`
+  and ACP's `/settings` show it as the input limit.
+
 ## Measurements
 
 Bytes per token on lulu's own kinds of text, counted by oMLX 0.7.0's
