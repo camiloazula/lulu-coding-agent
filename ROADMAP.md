@@ -63,7 +63,7 @@ it found wrong is what the requests *cost* on a local engine:
 | Nothing a capability injects before the newest messages changes within a turn, unless it must | Run-loop prefix-reuse test; the prompt bench's cached share |
 | The model is sent no Rust metadata | Test over every tool the binary registers |
 | An echoed turn marker never reaches an answer | Sanitizer tests, streamed and whole |
-| No change makes the model worse | The prompt bench: pass rate no lower than the baseline, on the Nemotron model, three runs a task |
+| No change makes the model worse | The prompt bench: `edit`, `fix` and `question` still pass every run; `rename` judged by an alternating A/B of 6 runs a side (the Decisions table) |
 
 ## Ground rules
 
@@ -93,6 +93,7 @@ it found wrong is what the requests *cost* on a local engine:
 | The workspace block moves to the system message only if the bench passes as often as the baseline and the cached share rises. If the pass rate drops, it stays at the end, and the result is written in the PR and here | PR 4 |
 | A schema is slimmed where lulu writes it (the `#[tool]` macro), not where it is sent: an MCP server's own schemas are its own | PR 5 |
 | The worked `edit` example is adopted only if the bench's pass rate or its tool-call count improves over the baseline on three runs; otherwise the result is recorded and the prompt is left alone | PR 6 |
+| "No change makes the model worse" is judged on the tasks that pass reliably (`edit`, `fix`, `question`: all of them must still pass) and, for `rename`, which fails about one run in four at baseline, by an alternating A/B of at least 6 runs a side: a gap of one or two runs is noise and is recorded, not a verdict | PR 3, PR 4, PR 5, PR 6 |
 
 ## How the roadmap runs
 
@@ -154,7 +155,7 @@ Size: S under a day, M a few days, each including tests.
     server to record it from yet). A config with `logger.level: warn` hides
     the line.
 
-- [ ] **PR 2. A prompt bench.** (M) `test(cli)`
+- [x] **PR 2. A prompt bench.** (M) `test(cli)`
   - A manual gate, `just promptbench` (`clients/cli/tests/promptbench/`,
     `#[ignore]`d, like the dogfood): it writes a small fixture workspace (a
     tiny Rust crate of three files) into a temporary directory, and runs
@@ -171,6 +172,34 @@ Size: S under a day, M a few days, each including tests.
   - *Accept:* unit tests for the task checks and the log reader; a
     successful run on oMLX whose table is in the PR.
 
+  *As built* (#167):
+  - **Where:** `clients/cli/tests/promptbench/` (a directory target: `main.rs`
+    the runner, `fixture.rs` the crate and the four checks, `log.rs`, `report.rs`,
+    `conventions.md` the fixture's ~4.8 KB guide). `just promptbench`.
+  - **Runs:** each run in a fresh workspace and `HOME` (`RUSTUP_HOME` and
+    `CARGO_HOME` kept), in its own process group that is killed when the run
+    ends. A run with no logged request is a failed run, not an aborted bench.
+  - **Baseline** (Nemotron 3.5, `context_window` 24576, 3 runs a task, means per
+    run, before any change of this roadmap):
+
+    | task | passed | requests | input tokens | cached tokens | cached share | first token ms | wall s |
+    |---|---|---|---|---|---|---|---|
+    | edit | 3/3 | 8 | 71976 | 33450 | 46% | 3526 | 74 |
+    | fix | 3/3 | 8 | 79540 | 39594 | 49% | 2268 | 42 |
+    | rename | 2/3 | 19 | 261336 | 166570 | 63% | 3162 | 193 |
+    | question | 3/3 | 3 | 19381 | 8192 | 42% | 1869 | 13 |
+    | **all** | 11/12 | 9 | 108058 | 61952 | 57% | 2945 | 81 |
+
+  - **Read from it:** requests of a turn share a prefix of only 4,096 tokens
+    (two 2,048-token blocks) of about 6,000; the request after the first `read`
+    reused nothing (first token 3.6–8.2 s against about 1 s).
+  - **Noise:** `rename` is the task that discriminates, and it fails about one
+    run in four at baseline (context full after 26 requests; a refused call
+    repeated three turns in a row; a reply cut off twice). Three runs a task
+    cannot show a one-run difference.
+  - **The server's cache outlives a run**, so the first run of a table is
+    colder; compare tables taken in the same order.
+
 ### Phase 2. Stable requests
 
 - [ ] **PR 3. The system message is the same all turn.** (S) `fix(grounding)`
@@ -179,7 +208,7 @@ Size: S under a day, M a few days, each including tests.
     system message. The list of files read moves to the end of the request
     (the tail context), after the stable blocks.
   - A run-loop helper measures the byte-identical prefix two consecutive
-    requests share; it is used here and by PR 4.
+    requests share (`bad_model/stable_prefix.rs`, which PR 4 extends).
   - *Accept:* a run-loop test, with the real grounding capability and a
     scripted model that reads three files, where the system message and the
     tool list are identical in every request of the turn; with the change
