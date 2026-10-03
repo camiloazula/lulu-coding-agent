@@ -1,6 +1,6 @@
 # Roadmap: prompts for local models
 
-Status: in progress, started 2026-10-03.
+Status: finished 2026-10-03 (#166–#188; #165 is this plan; the closing PR carries this text).
 
 What the earlier roadmaps left behind is kept in `docs/backlog.md`, which
 outlives this file. This roadmap does not take from it; it comes from a
@@ -64,6 +64,28 @@ it found wrong is what the requests *cost* on a local engine:
 | The model is sent no Rust metadata | Test over every tool the binary registers |
 | An echoed turn marker never reaches an answer | Sanitizer tests, streamed and whole |
 | No change makes the model worse | The prompt bench: `edit`, `fix` and `question` still pass every run; `rename` judged by an alternating A/B of 6 runs a side (the Decisions table) |
+
+## Results
+
+Nemotron 3.5 Lightning 30B-A3B 4-bit on oMLX, `context_window` 24576, means per
+run. "Last full bench" is #170, the request shape every later row keeps.
+
+| | cached share | first token | wall | passed |
+|---|---|---|---|---|
+| baseline, 3 runs a task | 57% | 2,945 ms | 81 s | 11/12 |
+| #168 system message stable, 3 runs | 64% | 2,463 ms | 78 s | 10/12 |
+| #169 workspace block in the system prompt, 3 runs | **71%** | **1,858 ms** | **56 s** | 11/12 |
+| #170 slimmer schemas (last full bench), 2 runs | 66% | 2,038 ms | 58 s | 8/8 |
+
+- **Per request:** the tool block every request carries went from 2,540 to
+  2,208 estimated tokens (−13%); all registered tools 6,016 to 4,762 (−21%).
+- **`rename`**, the noisy task: baseline 8/13 and changed builds 14/26 over
+  every run of this roadmap; the closing A/B, baseline against final, 1/4 and
+  2/4. No regression shown.
+- **A 9B dense model** (Ornith 1.5 9B): cached share 43% to 62%, first token
+  5.1 s to 3.5 s.
+- **Tried and not adopted:** a worked `edit` example in the instructions (PR 6);
+  the live stream filter learning lulu's turn markers (PR 7).
 
 ## Ground rules
 
@@ -333,7 +355,7 @@ Size: S under a day, M a few days, each including tests.
     earlier runs); `rename` 1 of 2 against 0 of 2. No evidence it helps; a
     trial this small cannot show a small effect either way.
 
-- [ ] **PR 7. lulu's own turn markers never reach an answer.** (S)
+- [x] **PR 7. lulu's own turn markers never reach an answer.** (S)
   `fix(sanitizer)`
   - `<unfinished_turn>`, `<turn_cancelled>`, `<turn_errored>` and
     `<turn_incomplete …>` blocks, and a stray one of their tags, are removed
@@ -349,21 +371,55 @@ Size: S under a day, M a few days, each including tests.
     name, and a tag inside a code span (kept); a test that the markers lulu
     writes use only listed tags.
 
+  *As built* (#188):
+  - **Scope, narrower than the first plan:** the sanitizer's answer pass only.
+    A first version also taught the live `StreamFilter` the tags; the review
+    showed that filter has no notion of code, so on lulu's own repo a reply
+    quoting `CANCELLED_TURN_MARKER` from a code fence would lose it, and an
+    unclosed `<turn_cancelled>` mention would swallow the rest of the reply
+    (and of the recorded answer). No echo has been seen in a real run, so that
+    risk was not taken. A test pins that the stream leaves the tags alone; a
+    code-aware stream filter is in `docs/backlog.md`.
+  - **`capabilities_core::TURN_MARKER_TAGS`** is the one list; the sanitizer
+    builds its patterns from it (names regex-escaped); tests bind it to the
+    markers `conversation.rs` and `recovery.rs` write.
+  - **Differs from the row:** no test in each frontend, because no frontend
+    code changed (the sanitizer runs in the shared agent layer).
+
 ### Phase 5. Close
 
-- [ ] **PR 8. Close the roadmap.** (S) `docs`
+- [x] **PR 8. Close the roadmap.** (S) `docs`
   - Mark this file finished with the PR numbers and the bench table before
     and after, move what it left to `docs/backlog.md`, add the convention
     ("the system message and tool list do not change within a turn; what moves
     goes at the end of the request") to `GUIDELINES.md` within its size
     budget, and run the bench and the dogfood once more on `main`.
   - Run the baseline-against-final alternating A/B on `rename` (4 runs a side)
-    and, on `PROMPTBENCH`'s `MODEL=openai:Ornith-1.5-9B-MLX-4bit`, the bench on
-    the pre-roadmap commit and on `main` (2 runs a task): the first answers
-    whether `rename` lost ground across the stack (7/9 at baseline against
-    10/20 for PRs 3 and 4 together, which is not significant but is open), the
-    second whether the gains hold on a 9B dense model.
+    and, on `MODEL=openai:Ornith-1.5-9B-MLX-4bit`, the bench on the
+    pre-roadmap commit and on the final build (2 runs a task): the first
+    answers whether `rename` lost ground across the stack, the second whether
+    the gains hold on a 9B dense model.
   - *Accept:* `just verify`; the last bench table in the PR.
+
+  *As built* (this PR):
+  - **`rename`, baseline against final** (Nemotron, 2 rounds of 2 runs):
+    baseline 1/4, final 2/4. Pooled over every `rename` run of this roadmap the
+    baseline passed 8 of 13 and the changed builds 14 of 26, the same rate
+    within noise (the baseline alone ranged from 5/6 to 1/4). The concern the
+    PR 4 note left open is closed: no evidence of a regression.
+  - **Ornith 1.5 9B** (dense, 4-bit, oMLX, `context_window` 24576, 2 runs a
+    task), baseline → final build: cached share 43% → 62% (fix 50% → 72%),
+    first token 5,121 → 3,484 ms (−32%), passed 4/8 → 3/8. The gains hold on a
+    smaller dense model. The pass counts are not a signal: 8 of the 9 failed
+    runs (3 of the baseline's 4, 5 of the final build's 5) are "the reply was
+    cut off at the length limit twice", the 9B's reasoning outrunning the reply
+    budget at this window. Wall time (231 → 268 s) is dominated by those long
+    runs. That is a window/reply-budget matter for the 9B, not the prompts
+    (`docs/backlog.md`).
+  - **`GUIDELINES.md`:** one bullet ("A request keeps its start"), net −9
+    bytes, offset by three phrases the code or `justfile` already say.
+  - **Dogfood:** not rerun; the bench replaces it as the end-to-end check for
+    these rows (it runs the real binary on the real model).
 
 ## Not in this roadmap
 

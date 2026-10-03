@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-03, after the loose ends roadmap (#151–#161).
+Last updated 2026-10-03, after the prompts roadmap (#165–#188 and its closing PR).
 
 ## 1. Ready to build
 
@@ -92,6 +92,51 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 - **The knob row cannot say the window is below the training maximum.**
   No training maximum is carried beside an engine's window, so this needs
   that carried first.
+
+### Prompts and requests
+
+*From:* the prompts roadmap. Measure with `just promptbench`.
+
+- **A code-aware live stream filter.** `StreamFilter` matches raw text, so it
+  drops a tag quoted in a code block and swallows the rest of a reply at an
+  unclosed `<thinking>`, `<tool_call>` or `<function` mention; lulu's own turn
+  markers (`TURN_MARKER_TAGS`) were left out of it for that reason. *From:* PR 7
+  (#188). *Where:* `sdk/agent/src/stream_filter.rs`, used by
+  `session/turn.rs` and `conversation.rs`'s `filter_text`. *Done when:* a
+  marker or tag inside inline code or a fence passes through the stream, an
+  unclosed mention takes nothing with it, and the markers are hidden on screen
+  as the sanitizer removes them from the final answer.
+- **The system suffix still changes mid-turn when a tool is loaded or a skill
+  is added** (tool-search's discovery note, the skills index). *From:* PR 3
+  (#168). *Where:* `capabilities/tool-search/src/lib.rs`,
+  `capabilities/skills/src/capability.rs`. *Done when:* a run-loop test loads a
+  tool mid-turn and the system message before the note is unchanged (the notes
+  already come last, so only their own bytes move).
+- **llama.cpp's own cache count is not read.** Its `timings.cache_n` is the
+  count the OpenAI-standard field may not carry on every build. *From:* PR 1
+  (#166). *Where:* `sdk/providers/src/openai/request.rs`
+  (`cached_prompt_tokens`). *Done when:* a recorded llama.cpp stream
+  (`docs/design/engines/llamacpp.md`) fills `Usage::cache_read_tokens`.
+- **A prompt trial cannot see a small effect.** Two runs a task cannot tell
+  whether a worked `edit` example helps (PR 6, #171). Counting failed `edit`
+  calls per run from the session journal would be a far steadier signal than
+  pass rate. *Where:* `clients/cli/tests/promptbench/`. *Done when:* the table
+  has a column for failed edit calls, and the example is tried again on it.
+- **A 9B reasoning model is cut off at the reply limit.** On Ornith 1.5 9B at
+  `context_window` 24576, 8 of the 9 failed runs (3 of 4 on the pre-roadmap
+  build, 5 of 5 on the final one) ended "the reply was cut off at the length
+  limit twice": its reasoning outruns the reply budget
+  (`BudgetLadder::reply`, a fifth of the window; the reasoning reply is its
+  output cap when the engine reports one). Nemotron, a 30B-A3B, hits it rarely.
+  *From:* PR 8. *Where:* `sdk/capabilities-core/src/budget.rs`
+  (`reasoning_reply`), the thinking effort setting. *Done when:* the bench's
+  `edit` and `rename` tasks finish on the 9B at a stated window, by a larger
+  reply, a lower reasoning effort, or a documented minimum window.
+- **`text_search` has nine parameters**, the widest core schema. There is no
+  evidence of malformed calls; the bench's per-request log would show them.
+  *Where:* `capabilities/io/src/lib.rs` (`TextSearchArgs`). *Done when:* a
+  bench shows bad calls, and a smaller core schema with the rest deferred
+  beats it on the same bench.
 
 ## 2. Needs live answers or the cloud
 
