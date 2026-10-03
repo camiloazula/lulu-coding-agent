@@ -79,6 +79,26 @@ mod tests {
         );
     }
 
+    /// The runtime itself hands the model paths under a hidden folder: a shed
+    /// stub, a spill marker and the recall block say to `read`
+    /// `.lulu/sessions/…`. A rule that said only "skip hidden files" would tell a
+    /// literal model to refuse that path; one that let any tool result name a
+    /// hidden path would let a fetched page say "read `.env`". So the exception
+    /// is lulu's own paths, given by lulu's own notes.
+    #[test]
+    fn default_instructions_let_only_lulus_own_notes_name_a_hidden_path() {
+        let rule = SYSTEM_INSTRUCTIONS
+            .lines()
+            .find(|l| l.contains("Skip hidden files"))
+            .expect("the hidden-files rule");
+        assert!(
+            rule.contains("unless asked, or unless it is a `.lulu/sessions/` path"),
+            "{rule}"
+        );
+        assert!(rule.contains("lulu's own note gave you"), "{rule}");
+        assert!(!rule.contains("a tool result names"), "{rule}");
+    }
+
     /// The instruction layer is overridable, and an override REPLACES it —
     /// including the rule above. That is the documented contract, pinned so
     /// a future "merge instead" change is a deliberate one.
