@@ -95,6 +95,11 @@ struct ScriptedModel {
     /// factor times lulu's estimate, each count noted in `counts`.
     count_factor: Option<f64>,
     counts: Arc<std::sync::atomic::AtomicU32>,
+    /// A request estimated above this many tokens fails as a server out of
+    /// memory does.
+    out_of_memory_above: Option<usize>,
+    /// The input limit the run taught the model ([`Model::memory_limit`]).
+    memory_limit: Arc<Mutex<Option<usize>>>,
 }
 
 impl ScriptedModel {
@@ -111,7 +116,15 @@ impl ScriptedModel {
             hanging_calls: Vec::new(),
             count_factor: None,
             counts: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            out_of_memory_above: None,
+            memory_limit: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Fail each request estimated above `tokens` as a server out of memory.
+    fn out_of_memory_above(mut self, tokens: usize) -> Self {
+        self.out_of_memory_above = Some(tokens);
+        self
     }
 
     /// Count each request as `factor` times lulu's estimate of it.
@@ -165,7 +178,24 @@ impl Model for ScriptedModel {
         "scripted-mock"
     }
     fn limits(&self) -> model::ModelLimits {
-        model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine)
+        let mut limits =
+            model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine);
+        #[allow(
+            clippy::expect_used,
+            reason = "test-only mock; lock can't be poisoned here"
+        )]
+        if let Some(tokens) = *self.memory_limit.lock().expect("memory lock") {
+            limits.input = Some(model::Limit::new(tokens, model::LimitSource::Memory));
+        }
+        limits
+    }
+    fn memory_limit(&self, tokens: Option<usize>) {
+        #[allow(
+            clippy::expect_used,
+            reason = "test-only mock; lock can't be poisoned here"
+        )]
+        let mut limit = self.memory_limit.lock().expect("memory lock");
+        *limit = tokens;
     }
     async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
         let factor = self.count_factor?;
@@ -194,11 +224,22 @@ impl Model for ScriptedModel {
                     let estimate = request::post_hook_request_tokens(&req.messages, &req.tools);
                     (estimate as f64 * factor).ceil() as u32
                 });
+        let out_of_memory = self.out_of_memory_above.is_some_and(|limit| {
+            request::post_hook_request_tokens(&req.messages, &req.tools) > limit
+        });
         #[allow(
             clippy::expect_used,
             reason = "test-only mock; lock can't be poisoned here"
         )]
         self.requests.lock().expect("requests lock").push(req);
+        if out_of_memory {
+            return Box::pin(futures::stream::iter(vec![Err(
+                model::ModelError::ServerOutOfMemory {
+                    status: 500,
+                    message: "failed to allocate memory for the KV cache".to_string(),
+                },
+            )]));
+        }
         #[allow(
             clippy::expect_used,
             reason = "test-only mock; lock can't be poisoned here"
@@ -436,6 +477,7 @@ mod gate_phases;
 mod hook_panics;
 mod in_turn_compaction;
 mod lifecycle_order;
+mod memory_limit;
 mod new_messages;
 mod recover;
 mod redaction_order;

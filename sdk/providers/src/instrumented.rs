@@ -235,6 +235,10 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.limits()
     }
 
+    fn memory_limit(&self, tokens: Option<usize>) {
+        self.inner.memory_limit(tokens);
+    }
+
     fn settings(&self) -> model::ModelSettings {
         self.inner.settings()
     }

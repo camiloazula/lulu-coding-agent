@@ -12,6 +12,11 @@
 pub enum LimitSource {
     /// Set by the person (`/model` settings, `context_window` / `max_tokens`).
     Configured,
+    /// Learned from the server refusing a request for memory: it held less
+    /// than its window promised. An input limit, applied by size rather than
+    /// by precedence (a smaller limit the server names stays), and forgotten
+    /// when the model or its settings change or a larger request succeeds.
+    Memory,
     /// Reported by the server as a limit it enforces.
     Engine,
     /// Lulu's built-in table, for a cloud that publishes limits only in its
@@ -25,8 +30,9 @@ pub enum LimitSource {
 
 impl LimitSource {
     /// Every source, in precedence order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Configured,
+        Self::Memory,
         Self::Engine,
         Self::CloudFacts,
         Self::Advertised,
@@ -46,6 +52,7 @@ impl LimitSource {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Configured => "configured",
+            Self::Memory => "memory",
             Self::Engine => "engine",
             Self::CloudFacts => "cloud facts",
             Self::Advertised => "advertised",

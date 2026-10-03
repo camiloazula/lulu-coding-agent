@@ -503,6 +503,18 @@ pub fn prompt_cut(expected: usize, reported: usize) -> String {
     )
 }
 
+/// What lulu did after the server ran out of memory, and how to make it
+/// last, after the server's own words: `lulu will keep requests under about
+/// 13k tokens for this model; set context_window in /model settings to keep
+/// it`. The limit holds until the model or its settings change.
+#[must_use]
+pub fn memory_limit_learned(limit: usize) -> String {
+    format!(
+        "lulu will keep requests under about {} tokens for this model; set context_window in /model settings to keep it",
+        tokens(limit as u64)
+    )
+}
+
 /// A notice as plain text (§9.9): `→ ` and its words.
 #[must_use]
 pub fn notice(words: &str) -> String {
@@ -611,6 +623,7 @@ pub fn exact_tokens(n: usize) -> String {
 pub const fn limit_source(source: model::LimitSource) -> &'static str {
     match source {
         model::LimitSource::Configured => "set in config",
+        model::LimitSource::Memory => "learned from an out-of-memory refusal",
         model::LimitSource::Engine => "reported by the engine",
         model::LimitSource::CloudFacts => "published by the provider",
         model::LimitSource::Advertised => "advertised, not enforced",

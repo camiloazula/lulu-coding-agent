@@ -230,6 +230,26 @@ impl Agent {
         }
     }
 
+    /// The cause an out-of-memory problem shows: the server's own words (they
+    /// say what to free), then, when the run learned a limit from the refusal
+    /// and the budget can hold requests under it (the window is known), what
+    /// lulu will do and how to make it last.
+    fn out_of_memory_cause(&self, message: &str) -> String {
+        let limits = self.bundle.runner.model().limits();
+        let bounded = capabilities_core::budget::BudgetLadder::for_limits(&limits).is_bounded();
+        let learned = limits
+            .input
+            .filter(|input| bounded && input.source == model::LimitSource::Memory);
+        match learned {
+            Some(input) => format!(
+                "{}; {}",
+                message.trim_end_matches(['.', ' ']),
+                crate::present::memory_limit_learned(input.tokens)
+            ),
+            None => message.to_string(),
+        }
+    }
+
     /// Record a settled turn: the bundle appends its durable pair to the
     /// conversation, then the agent refreshes the context gauge, emits
     /// output-complete `Done`, saves through the bundle, runs the proactive
@@ -416,7 +436,10 @@ impl Agent {
                     TurnError::Load(_) => (AgentErrorSource::Agent, error.to_string()),
                     TurnError::Agent(crate::AgentError::Model(
                         model::ModelError::ServerOutOfMemory { message, .. },
-                    )) => (AgentErrorSource::OutOfMemory, message.clone()),
+                    )) => (
+                        AgentErrorSource::OutOfMemory,
+                        self.out_of_memory_cause(message),
+                    ),
                     TurnError::Agent(_) => (AgentErrorSource::Run, error.to_string()),
                 };
                 // A run that failed is recorded like a cancelled one, so the

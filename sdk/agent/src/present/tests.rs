@@ -455,3 +455,32 @@ fn model_facts_read_as_rows() {
     assert_eq!(model_fact_summary(&facts), "Ollama · 32,768 tokens");
     assert_eq!(model_fact_summary(&unknown), "not detected yet · unknown");
 }
+
+/// A limit learned from a refusal for memory reads as the input limit with
+/// its source, and the problem's cause says what lulu does with it.
+#[test]
+fn a_learned_memory_limit_reads_as_the_input_limit() {
+    use crate::model_facts::{EngineFound, ModelFacts};
+    use model::{Engine, Limit, LimitSource, ModelLimits};
+    let facts = ModelFacts {
+        engine: EngineFound::Detected(Engine::Omlx),
+        limits: ModelLimits {
+            input: Some(Limit::new(13_000, LimitSource::Memory)),
+            ..ModelLimits::with_window(24_576, LimitSource::Configured)
+        },
+        input_budget: Some(13_000),
+        knob: None,
+    };
+    let input = model_fact_rows(&facts)
+        .into_iter()
+        .find(|row| row.field == "Input limit")
+        .map(|row| row.value);
+    assert_eq!(
+        input.as_deref(),
+        Some("13,000 tokens, learned from an out-of-memory refusal")
+    );
+    assert_eq!(
+        super::memory_limit_learned(13_000),
+        "lulu will keep requests under about 13k tokens for this model; set context_window in /model settings to keep it"
+    );
+}

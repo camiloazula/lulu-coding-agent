@@ -121,6 +121,16 @@ pub trait Model: Send + Sync + 'static {
         crate::ModelLimits::UNKNOWN
     }
 
+    /// Learn an input limit from the server refusing a request for memory
+    /// (`Some(tokens)`), or forget it (`None`): from then on [`Self::limits`]
+    /// reports an input limit no larger, from
+    /// [`LimitSource::Memory`](crate::LimitSource::Memory). Providers keep it
+    /// beside the limits they discovered for the endpoint and model; the
+    /// default has nothing to keep it in and ignores it.
+    fn memory_limit(&self, tokens: Option<usize>) {
+        let _ = tokens;
+    }
+
     /// The model's configured [`ModelSettings`](crate::settings::ModelSettings)
     /// (temperature, `max_tokens`, …).
     /// Default is an empty bag (nothing sent); providers carry the per

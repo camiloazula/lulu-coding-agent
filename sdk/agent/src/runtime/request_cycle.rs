@@ -128,7 +128,7 @@ where
                             compact_first: true,
                         });
                     }
-                    let message = context_full(needed, budget_ladder);
+                    let message = context_full(needed, budget_ladder, &self.model.limits());
                     let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                     return Err(RequestBuildAbort {
                         history_event: None,
@@ -246,7 +246,7 @@ where
                         compact_first: true,
                     });
                 }
-                let message = context_full(needed, budget_ladder);
+                let message = context_full(needed, budget_ladder, &self.model.limits());
                 let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                 return Err(RequestBuildAbort {
                     compact_first: false,
@@ -293,7 +293,25 @@ where
 
 /// Why a request cannot be sent: it does not leave room for an answer. The
 /// person can shrink the conversation or give the model a bigger window.
-fn context_full(needed: usize, ladder: capabilities_core::budget::BudgetLadder) -> String {
+/// Why a request is refused for size, and what makes room. A limit learned
+/// from the server running out of memory (`ROADMAP.md`, PR 3) is named when it
+/// is what binds: raising the window would not help, setting it drops that
+/// limit.
+fn context_full(
+    needed: usize,
+    ladder: capabilities_core::budget::BudgetLadder,
+    limits: &model::ModelLimits,
+) -> String {
+    if let Some(learned) = limits.input.filter(|input| {
+        input.source == model::LimitSource::Memory && ladder.hard_input >= input.tokens
+    }) {
+        return format!(
+            "context full: this request needs ~{needed} tokens, over the ~{} lulu keeps requests \
+             under since the server ran out of memory. Run /compact, or set context_window from \
+             /model settings, which drops that limit.",
+            learned.tokens
+        );
+    }
     format!(
         "context full: this request needs ~{needed} tokens, which leaves too little of the \
          {window}-token window for an answer. Run /compact, or raise context_window from \

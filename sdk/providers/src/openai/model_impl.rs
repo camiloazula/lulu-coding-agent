@@ -47,6 +47,15 @@ impl model::Model for OpenAIModel {
         )
     }
 
+    fn memory_limit(&self, tokens: Option<usize>) {
+        crate::context_window::remember_memory_limit(
+            Provider::OpenAi,
+            &self.base_url,
+            &self.model_name,
+            tokens,
+        );
+    }
+
     fn settings(&self) -> ModelSettings {
         self.settings.clone()
     }

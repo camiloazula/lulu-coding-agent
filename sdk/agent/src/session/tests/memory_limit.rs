@@ -1,0 +1,264 @@
+//! The input limit learned from a server out of memory, at the session
+//! (`ROADMAP.md`, PR 3): the problem says what lulu will do and how to make
+//! it last, and a model switch forgets the limit.
+
+use std::time::Duration;
+
+use model::{Limit, LimitSource, Model as _};
+
+use super::*;
+
+/// A server that runs out of memory on every request, keeping the input
+/// limit the run teaches it.
+struct OutOfMemory {
+    learned: Mutex<Option<usize>>,
+}
+
+#[async_trait::async_trait]
+impl model::Model for OutOfMemory {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "out-of-memory"
+    }
+
+    fn limits(&self) -> model::ModelLimits {
+        let mut limits = model::ModelLimits::with_window(32_768, LimitSource::Engine);
+        limits.input = self
+            .learned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map(|tokens| Limit::new(tokens, LimitSource::Memory));
+        limits
+    }
+
+    fn memory_limit(&self, tokens: Option<usize>) {
+        *self.learned.lock().unwrap_or_else(PoisonError::into_inner) = tokens;
+    }
+
+    async fn complete(
+        &self,
+        _req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        Err(Self::refusal())
+    }
+
+    fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        Box::pin(futures::stream::iter(vec![Err(Self::refusal())]))
+    }
+}
+
+impl OutOfMemory {
+    fn refusal() -> model::ModelError {
+        model::ModelError::ServerOutOfMemory {
+            status: 500,
+            message: "Insufficient memory for the KV cache.".to_string(),
+        }
+    }
+}
+
+/// The problem's cause is the server's words, then what lulu learned from
+/// them and how to make it last, the same for every frontend.
+#[tokio::test]
+async fn an_out_of_memory_problem_says_the_limit_lulu_keeps() {
+    let model = Arc::new(OutOfMemory {
+        learned: Mutex::new(None),
+    });
+    let agent =
+        test_agent_with_model_and_capabilities(model.clone(), test_workspace_dirs(), Vec::new());
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    op_tx
+        .send(AgentOp::Chat {
+            session_id: String::new(),
+            text: "hello".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(AgentEvent::Error {
+                source: AgentErrorSource::OutOfMemory,
+                message,
+            }) = event_rx.recv().await
+            {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("the turn fails out of memory");
+    let learned = model.limits().input.expect("a limit is learned").tokens;
+    assert_eq!(
+        message,
+        format!(
+            "Insufficient memory for the KV cache; {}",
+            crate::present::memory_limit_learned(learned)
+        )
+    );
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// A model switch forgets the limit learned for the model it replaces.
+#[tokio::test]
+async fn a_model_switch_forgets_the_learned_limit() {
+    let before: ModelRef = "openai:memory-switch-before".parse().unwrap();
+    let cfg = config::Config::default();
+    let agent = Agent::new(
+        build_agent(build_main_agent_options(
+            Some(before.clone()),
+            cfg.clone(),
+            None,
+        ))
+        .expect("bundle"),
+    );
+    let learned = || providers::model_limits(&before, &cfg).input;
+    providers::resolve_model(&before, &cfg).memory_limit(Some(9_000));
+    assert_eq!(learned(), Some(Limit::new(9_000, LimitSource::Memory)));
+
+    let (op_tx, _event_rx, agent_task) = agent.start();
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::SetModel {
+            session_id: String::new(),
+            model: "openai:memory-switch-after".parse().unwrap(),
+            cfg: None,
+            reply: reply_tx,
+        })
+        .await
+        .unwrap();
+    reply_rx.await.unwrap().expect("the switch succeeds");
+    assert_eq!(
+        learned(),
+        None,
+        "forgotten with the model it was learned for"
+    );
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// A rebuild that changes neither the model nor its settings (a mode, an
+/// effort, a profile: the config reloaded as is) keeps the learned limit;
+/// one that sets the model's window drops it, as the hint says.
+#[tokio::test]
+async fn a_rebuild_keeps_the_limit_unless_the_model_settings_change() {
+    let model: ModelRef = "openai:memory-reload".parse().unwrap();
+    let cfg = config::Config {
+        model: Some(model.clone()),
+        ..config::Config::default()
+    };
+    let agent = Agent::new(
+        build_agent(build_main_agent_options(
+            Some(model.clone()),
+            cfg.clone(),
+            None,
+        ))
+        .expect("bundle"),
+    );
+    providers::resolve_model(&model, &cfg).memory_limit(Some(9_000));
+    let (op_tx, _event_rx, agent_task) = agent.start();
+    let reload = |cfg: config::Config| {
+        let op_tx = op_tx.clone();
+        async move {
+            let (reply, reply_rx) = tokio::sync::oneshot::channel();
+            op_tx
+                .send(AgentOp::ReloadConfig {
+                    cfg,
+                    session_id: String::new(),
+                    reply,
+                })
+                .await
+                .unwrap();
+            reply_rx.await.unwrap().expect("the reload succeeds");
+        }
+    };
+
+    reload(cfg.clone()).await;
+    let learned = |cfg: &config::Config| providers::model_limits(&model, cfg).input;
+    assert_eq!(
+        learned(&cfg),
+        Some(Limit::new(9_000, LimitSource::Memory)),
+        "kept"
+    );
+
+    let mut windowed = cfg.clone();
+    windowed.set_model_settings(
+        &model,
+        model::ModelSettings {
+            context_window: Some(16_384),
+            ..model::ModelSettings::default()
+        },
+    );
+    reload(windowed.clone()).await;
+    assert_eq!(learned(&windowed), None, "the window set drops it");
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
+/// While the window is unknown the budget cannot hold requests under a
+/// learned limit, so the problem does not promise it.
+#[tokio::test]
+async fn an_unknown_window_makes_no_promise() {
+    struct Unbounded(OutOfMemory);
+    #[async_trait::async_trait]
+    impl model::Model for Unbounded {
+        #[allow(clippy::unnecessary_literal_bound)]
+        fn name(&self) -> &str {
+            "out-of-memory-unbounded"
+        }
+        fn limits(&self) -> model::ModelLimits {
+            model::ModelLimits {
+                window: None,
+                ..self.0.limits()
+            }
+        }
+        fn memory_limit(&self, tokens: Option<usize>) {
+            self.0.memory_limit(tokens);
+        }
+        async fn complete(
+            &self,
+            req: model::CompletionRequest,
+        ) -> Result<model::CompletionResponse, model::ModelError> {
+            self.0.complete(req).await
+        }
+        fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
+            self.0.stream(req)
+        }
+    }
+    let agent = test_agent_with_model_and_capabilities(
+        Arc::new(Unbounded(OutOfMemory {
+            learned: Mutex::new(None),
+        })),
+        test_workspace_dirs(),
+        Vec::new(),
+    );
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    op_tx
+        .send(AgentOp::Chat {
+            session_id: String::new(),
+            text: "hello".to_string(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(AgentEvent::Error {
+                source: AgentErrorSource::OutOfMemory,
+                message,
+            }) = event_rx.recv().await
+            {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("the turn fails out of memory");
+    assert_eq!(message, "Insufficient memory for the KV cache.");
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}

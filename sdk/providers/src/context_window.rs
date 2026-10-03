@@ -205,7 +205,63 @@ pub(crate) fn resolve_limits(
             .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
     };
     let discovered = cached_limits(provider, endpoint, model_id).unwrap_or(ModelLimits::UNKNOWN);
-    configured.merged(discovered).merged(cloud)
+    with_memory_limit(
+        configured.merged(discovered).merged(cloud),
+        memory_limit(provider, endpoint, model_id),
+    )
+}
+
+/// The input limits learned from the server refusing a request for memory
+/// ([`model::Model::memory_limit`]), by provider, endpoint and model id. Kept
+/// apart from [`LIMITS`]: it caps the input whatever the other sources say,
+/// and is forgotten on its own.
+static MEMORY: OnceLock<RwLock<HashMap<CacheKey, usize>>> = OnceLock::new();
+
+fn memory() -> &'static RwLock<HashMap<CacheKey, usize>> {
+    MEMORY.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+/// Learn (`Some`) or forget (`None`) a model's input limit from a refusal
+/// for memory.
+pub(crate) fn remember_memory_limit(
+    provider: Provider,
+    endpoint: &str,
+    model_id: &str,
+    tokens: Option<usize>,
+) {
+    if let Ok(mut guard) = memory().write() {
+        let key = key(provider, endpoint, model_id);
+        match tokens.filter(|tokens| *tokens > 0) {
+            Some(tokens) => {
+                guard.insert(key, tokens);
+            }
+            None => {
+                guard.remove(&key);
+            }
+        }
+    }
+}
+
+fn memory_limit(provider: Provider, endpoint: &str, model_id: &str) -> Option<usize> {
+    memory()
+        .read()
+        .ok()
+        .and_then(|guard| guard.get(&key(provider, endpoint, model_id)).copied())
+}
+
+/// `limits` with a learned memory limit as its input limit, where that is
+/// the smaller one.
+fn with_memory_limit(limits: ModelLimits, learned: Option<usize>) -> ModelLimits {
+    let Some(learned) = learned else {
+        return limits;
+    };
+    if limits.input.is_some_and(|input| input.tokens <= learned) {
+        return limits;
+    }
+    ModelLimits {
+        input: Some(Limit::new(learned, LimitSource::Memory)),
+        ..limits
+    }
 }
 
 #[cfg(test)]
@@ -353,5 +409,51 @@ mod tests {
         assert_eq!(plausible_context_window(100_000_001), None);
         assert_eq!(plausible_context_window(100_000_000_000), None);
         assert_eq!(plausible_context_window(1_000_000_000_000_000), None);
+    }
+
+    /// A limit learned from a refusal for memory caps the input whatever the
+    /// window's source, a configured one included; a smaller input limit
+    /// the server named stays; forgetting it restores what was known.
+    #[test]
+    fn a_learned_memory_limit_caps_the_input_until_forgotten() {
+        let endpoint = "http://memory-limit/v1";
+        let configured = model::ModelSettings {
+            context_window: Some(24_576),
+            ..model::ModelSettings::default()
+        };
+        let resolve = || {
+            resolve_limits(
+                Provider::OpenAi,
+                endpoint,
+                "m",
+                &configured,
+                ModelLimits::UNKNOWN,
+            )
+        };
+        assert_eq!(resolve().input, None);
+
+        remember_memory_limit(Provider::OpenAi, endpoint, "m", Some(13_000));
+        let limits = resolve();
+        assert_eq!(limits.input, Some(Limit::new(13_000, LimitSource::Memory)));
+        assert_eq!(
+            limits.window,
+            Some(Limit::new(24_576, LimitSource::Configured)),
+            "the window stays what config says"
+        );
+        assert_eq!(
+            with_memory_limit(
+                ModelLimits {
+                    input: Some(Limit::new(8_000, LimitSource::Engine)),
+                    ..ModelLimits::UNKNOWN
+                },
+                Some(13_000)
+            )
+            .input,
+            Some(Limit::new(8_000, LimitSource::Engine)),
+            "a smaller limit the server named stays"
+        );
+
+        remember_memory_limit(Provider::OpenAi, endpoint, "m", None);
+        assert_eq!(resolve().input, None, "forgotten");
     }
 }
