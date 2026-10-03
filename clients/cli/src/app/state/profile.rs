@@ -19,9 +19,10 @@ impl App {
     /// The profile the current session uses: its own choice, else the
     /// configured default.
     pub(crate) fn profile(&self) -> Profile {
-        self.settings
-            .session_profile
-            .unwrap_or_else(|| self.settings.config.profile())
+        self.session_value(PROFILE_SETTING, Profile::parse, || {
+            self.settings.session_profile
+        })
+        .unwrap_or_else(|| self.settings.config.profile())
     }
 
     /// Ask the agent to switch the current session to `profile`. Before the

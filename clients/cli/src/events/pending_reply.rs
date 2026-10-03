@@ -101,6 +101,7 @@ impl PendingReplyEvent {
 mod tests {
     use super::*;
     use crate::app::App;
+    use crate::events::key_action::{submit_route, SubmitRoute};
     use agent::AgentOp;
     use std::sync::Arc;
 
@@ -223,6 +224,8 @@ mod tests {
         // reply is handled; the old session's view is untouched.
         app.session_setting_changed("3fa2c1", capability_permission::MODE_SETTING, "bypass");
         assert_eq!(app.settings.session_permission_mode, None);
+        // What the screen shows follows the session the agent will use.
+        assert_eq!(app.permission_mode(), Mode::Bypass);
 
         let generation = app
             .pending_reply
@@ -245,6 +248,177 @@ mod tests {
         assert_eq!(app.session_id.as_deref(), Some("3fa2c1"));
         assert_eq!(app.settings.session_permission_mode, Some(Mode::Bypass));
         assert!(app.pending_reply.loading.is_none());
+    }
+
+    /// A session in bypass, a `/resume` load of `3fa2c1` started from it, and
+    /// the mode and the profile (not the default one) given to the loading
+    /// session while it loads.
+    async fn loading_from_a_bypass_session(
+        op_tx: &mpsc::Sender<AgentOp>,
+        pending_tx: &PendingReplySender,
+    ) -> App {
+        use capability_permission::{Mode, MODE_SETTING};
+
+        let mut app = test_app();
+        app.session_id = Some("old".to_string());
+        app.settings.session_permission_mode = Some(Mode::Bypass);
+        let other = agent::config::Profile::ALL
+            .into_iter()
+            .find(|profile| *profile != app.profile())
+            .expect("two profiles");
+        start_session_load(&mut app, op_tx, pending_tx, "3fa2c1".to_string()).await;
+        app.session_setting_changed("3fa2c1", MODE_SETTING, "auto");
+        app.session_setting_changed("3fa2c1", agent::PROFILE_SETTING, other.as_str());
+        app
+    }
+
+    /// Submit `text` as `enter` does: through the route a message takes.
+    fn submit_text(app: &mut App, text: &str) -> SubmitRoute {
+        let route = submit_route(app, false);
+        if route == SubmitRoute::Queue {
+            app.turn
+                .pending_user_msgs
+                .push_back(crate::app::PendingMsg {
+                    text: text.to_string(),
+                    images: Vec::new(),
+                });
+        }
+        route
+    }
+
+    async fn deliver_load(app: &mut App, result: Result<(), String>) {
+        let generation = app
+            .pending_reply
+            .pending
+            .expect("the load waits")
+            .generation;
+        deliver(
+            app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "3fa2c1".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(result),
+                },
+            ),
+        )
+        .await;
+    }
+
+    /// A message submitted while a `/resume` load is pending is queued, not
+    /// sent, and goes out under the session it loaded once the load lands;
+    /// meanwhile the screen shows that session's settings, not the old one's.
+    #[tokio::test]
+    async fn a_message_during_a_pending_load_is_sent_under_the_loaded_session() {
+        use capability_permission::Mode;
+
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut app = loading_from_a_bypass_session(&op_tx, &pending_tx).await;
+        let _load = op_rx.recv().await;
+        let default_profile = test_app().profile();
+
+        assert_eq!(submit_text(&mut app, "hello"), SubmitRoute::Queue);
+        assert!(!crate::events::can_dispatch_queued_turn(&app), "held");
+        assert_eq!(app.permission_mode(), Mode::Auto, "the loading session's");
+        assert_ne!(app.profile(), default_profile, "the loading session's");
+
+        deliver_load(&mut app, Ok(())).await;
+        assert!(crate::events::can_dispatch_queued_turn(&app));
+        assert_eq!(app.permission_mode(), Mode::Auto);
+        assert_ne!(app.profile(), default_profile);
+
+        let msg = app.turn.pending_user_msgs.pop_front().expect("queued");
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        crate::events::submit::handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            msg.text,
+            msg.images,
+        )
+        .await;
+        assert!(matches!(
+            op_rx.recv().await,
+            Some(AgentOp::Chat { session_id, .. }) if session_id == "3fa2c1"
+        ));
+    }
+
+    /// A load that fails sends none of the messages queued for it: they
+    /// would run under the old session, which the screen no longer named.
+    /// Their text goes back in the input, and the old session's settings
+    /// show again.
+    #[tokio::test]
+    async fn a_failed_load_sends_none_of_its_queued_messages() {
+        use capability_permission::Mode;
+
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut app = loading_from_a_bypass_session(&op_tx, &pending_tx).await;
+        let _load = op_rx.recv().await;
+        submit_text(&mut app, "delete the build dir");
+        submit_text(&mut app, "then rebuild");
+
+        deliver_load(&mut app, Err("no such session".to_string())).await;
+        assert!(app.turn.pending_user_msgs.is_empty(), "nothing to send");
+        assert_eq!(
+            app.composer.input_buf,
+            "delete the build dir\n\nthen rebuild"
+        );
+        assert!(app.conversation.pending_blocks.iter().any(|block| matches!(
+            block,
+            crate::turn::TurnBlock::Error { text }
+                if text == "The 2 queued messages were not sent: the session did not load; they are back in the input."
+        )));
+        assert_eq!(app.session_id.as_deref(), Some("old"));
+        assert_eq!(app.permission_mode(), Mode::Bypass);
+        assert_eq!(app.profile(), test_app().profile(), "the old session's");
+        assert!(op_rx.try_recv().is_err(), "no turn was sent");
+    }
+
+    /// A queued message returned by a failed load keeps its image: the chip
+    /// in the input names it again, so the next submit sends it.
+    #[tokio::test]
+    async fn a_failed_load_returns_a_queued_messages_image() {
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut app = loading_from_a_bypass_session(&op_tx, &pending_tx).await;
+        let _load = op_rx.recv().await;
+        let image = agent::Part::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        };
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: "what is wrong here [Image #3]".to_string(),
+                images: vec![image.clone()],
+            });
+
+        deliver_load(&mut app, Err("no such session".to_string())).await;
+        let text = app.composer.input_buf.clone();
+        assert_eq!(text, "what is wrong here [Image #3]");
+        assert!(matches!(
+            app.take_attachments_for(&text).as_slice(),
+            [agent::Part::Image { data, .. }] if &**data == "AAAA"
+        ));
+    }
+
+    /// A load the screen let go of (`/clear` while it was pending) holds
+    /// nothing: a message waits for its reply as for any other operation.
+    #[tokio::test]
+    async fn a_load_let_go_of_holds_no_message() {
+        let (op_tx, _op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut app = loading_from_a_bypass_session(&op_tx, &pending_tx).await;
+        app.invalidate_pending_agent_reply();
+        assert_eq!(
+            submit_text(&mut app, "hello"),
+            SubmitRoute::Refuse(PendingAgentReplyKind::SessionLoad)
+        );
+        assert!(app.turn.pending_user_msgs.is_empty());
     }
 
     /// Mid-turn the agent defers a load but applies a setting at once, so

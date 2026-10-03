@@ -270,7 +270,7 @@ Size: S under a day, M a few days, each including tests.
   - **Scan helpers:** one `source_scan` module, shared by the glyph and
     theme tests and `shared_words.rs`.
 
-- [ ] **PR 8. The side agent and resumed sessions are wired once.** (S)
+- [x] **PR 8. The side agent and resumed sessions are wired once.** (S)
   `refactor`
   - `agent::aside::builder` adds the sanitizer itself; the clients stop
     adding it.
@@ -280,6 +280,19 @@ Size: S under a day, M a few days, each including tests.
     (ACP protocol test).
   - *Accept:* a test for each; ACP's load test with a session saved in
     another folder shows the diff under that folder.
+
+  *As built* (#159):
+  - **Differs from the row:** `builder` takes the sanitizer as a required
+    argument instead of adding it. `sdk/agent` may not depend on a
+    capability (architecture test); a required argument is the strongest
+    "wired once" within that rule.
+  - **The saved folder:** `SessionMemory::session_meta`, which reads the one
+    transcript (`SessionStore::meta`, forwarded by the memory handle). A
+    saved folder that is not absolute (`"."` when the working directory was
+    unknown) falls back to the request's (review round 1).
+  - **Left for later:** a loaded session saved again records the folder
+    `lulu acp` runs in, so a later load names that one; fixing it needs a
+    folder per message.
 
 - [ ] **PR 9. A message during a pending /resume runs where it says.** (M)
   `fix(tui)`

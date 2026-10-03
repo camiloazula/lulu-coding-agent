@@ -11,7 +11,7 @@ use anyhow::Result;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
-use crate::app::{App, PendingMsg};
+use crate::app::{App, PendingAgentReplyKind, PendingMsg};
 use crate::panels::PanelAction;
 use crate::runtime::terminal::Terminal;
 use crate::slash::{outcome, sys_msg, SlashAction};
@@ -21,10 +21,11 @@ use super::keys::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
 use super::submit::{handle_submit, is_local_submission};
 
-/// Cap on parked user messages while a turn is streaming. Without a bound a
-/// user (or a paste loop / held Enter) can enqueue unboundedly, growing memory
-/// and rendering a runaway dim stack above the input. Beyond this we drop the
-/// newest submission and tell the user, rather than queue without limit (M15).
+/// Cap on parked user messages, behind a turn or a `/resume` load. Without a
+/// bound a user (or a paste loop / held Enter) can enqueue unboundedly, growing
+/// memory and rendering a runaway dim stack above the input. Beyond this we
+/// drop the newest submission and tell the user, rather than queue without
+/// limit (M15).
 const MAX_PENDING_USER_MSGS: usize = 100;
 
 /// Dispatch one decoded keyboard action. Returns [`ControlFlow::Break`] to
@@ -47,10 +48,18 @@ pub(crate) async fn dispatch_key_action(
         }
         KeyAction::Cancel => {
             if let Some(kind) = app.abandon_agent_reply_wait() {
+                // Messages queued for a load still follow it when it lands.
+                let queued = if app.pending_reply.loading.is_some()
+                    && !app.turn.pending_user_msgs.is_empty()
+                {
+                    " Queued messages are sent once it lands."
+                } else {
+                    ""
+                };
                 sys_msg(
                     app,
                     format!(
-                        "Stopped waiting for {}; the operation is still running.",
+                        "Stopped waiting for {}; the operation is still running.{queued}",
                         kind.label()
                     ),
                 );
@@ -74,36 +83,28 @@ pub(crate) async fn dispatch_key_action(
             // survive in `text` (the user kept them) into real content parts.
             let images = app.take_attachments_for(&text);
             let is_local = is_local_submission(app, &text, !images.is_empty());
-            if app.turn.is_streaming && !is_local {
-                // Turn in flight — park the message (with its images) in the
-                // FIFO queue. It will dispatch when the
-                // current turn (and any earlier queued
-                // messages) finish. The dim row above the
-                // input gives the user visual confirmation.
-                if app.turn.pending_user_msgs.len() >= MAX_PENDING_USER_MSGS {
-                    sys_msg(
-                        app,
-                        format!(
-                            "Queue full ({MAX_PENDING_USER_MSGS} messages pending) — message not queued."
-                        ),
-                    );
-                } else {
-                    app.turn
-                        .pending_user_msgs
-                        .push_back(PendingMsg { text, images });
-                }
-            } else if app.pending_reply.pending.is_some() && !is_local {
-                if let Some(kind) = app.pending_reply.pending.map(|pending| pending.kind) {
-                    sys_msg(
-                        app,
-                        format!(
-                            "Still waiting for {}; cannot start a new turn yet.",
-                            kind.label()
-                        ),
-                    );
-                }
-            } else {
-                match handle_submit(app, op_tx, local_tx, pending_tx, text, images).await {
+            match submit_route(app, is_local) {
+                // The dim row above the input confirms it; it dispatches
+                // when the turn (and earlier queued messages) finish, or
+                // once the load lands, under the session it loaded.
+                SubmitRoute::Queue => app
+                    .turn
+                    .pending_user_msgs
+                    .push_back(PendingMsg { text, images }),
+                SubmitRoute::QueueFull => sys_msg(
+                    app,
+                    format!(
+                        "Queue full ({MAX_PENDING_USER_MSGS} messages pending) — message not queued."
+                    ),
+                ),
+                SubmitRoute::Refuse(kind) => sys_msg(
+                    app,
+                    format!(
+                        "Still waiting for {}; cannot start a new turn yet.",
+                        kind.label()
+                    ),
+                ),
+                SubmitRoute::Run => match handle_submit(app, op_tx, local_tx, pending_tx, text, images).await {
                     SlashAction::Continue => {}
                     SlashAction::ClearScreen => {
                         terminal.clear_and_anchor_top()?;
@@ -162,6 +163,41 @@ pub(crate) async fn dispatch_key_action(
         KeyAction::None => {}
     }
     Ok(ControlFlow::Continue(()))
+}
+
+/// Where a message submitted now goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SubmitRoute {
+    /// Sent (or, a local command, run) at once.
+    Run,
+    /// Queued behind the running turn or a pending `/resume` load.
+    Queue,
+    /// Not queued: the queue holds [`MAX_PENDING_USER_MSGS`] already.
+    QueueFull,
+    /// Not sent: another agent operation must answer first.
+    Refuse(PendingAgentReplyKind),
+}
+
+/// Where a message submitted now goes. A local command always runs. While a
+/// turn runs it is queued; so it is while a `/resume` load is pending, to be
+/// sent once the load lands, under the session it loaded, never under the
+/// one the screen still names (`tui.md` §10, `/resume`).
+pub(crate) fn submit_route(app: &App, is_local: bool) -> SubmitRoute {
+    if is_local {
+        return SubmitRoute::Run;
+    }
+    let loading = app.pending_reply.loading.is_some();
+    if app.turn.is_streaming || loading {
+        if app.turn.pending_user_msgs.len() >= MAX_PENDING_USER_MSGS {
+            SubmitRoute::QueueFull
+        } else {
+            SubmitRoute::Queue
+        }
+    } else if let Some(pending) = app.pending_reply.pending {
+        SubmitRoute::Refuse(pending.kind)
+    } else {
+        SubmitRoute::Run
+    }
 }
 
 /// What an approval's answer sends the agent: the answer, and after a deny
