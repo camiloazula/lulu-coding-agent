@@ -202,7 +202,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 2. Stable requests
 
-- [ ] **PR 3. The system message is the same all turn.** (S) `fix(grounding)`
+- [x] **PR 3. The system message is the same all turn.** (S) `fix(grounding)`
   *Bench*
   - Grounding's `before_request` adds only its reminder sentence to the
     system message. The list of files read moves to the end of the request
@@ -213,6 +213,24 @@ Size: S under a day, M a few days, each including tests.
     scripted model that reads three files, where the system message and the
     tool list are identical in every request of the turn; with the change
     removed it fails at the second request. The bench's cached share rises.
+
+  *As built* (#168):
+  - **Grounding:** `REMINDER` (one fixed sentence) goes to the system message;
+    `render_reads` (the files read so far) goes to the end of the request. The
+    list keeps its wording and has no heading of its own.
+  - **Tests:** `bad_model/stable_prefix.rs`: the system message and tool list
+    are identical in all four requests of a turn that reads three files; each
+    request repeats all but the previous one's last message; the list reaches
+    the model at the end and not in the system message.
+  - **Bench**, baseline → this PR: cached share 57% → 64% (edit 46 → 63%, fix
+    49 → 64%, question 42 → 62%); mean first token 2,945 → 2,463 ms (edit 3,526
+    → 1,800 ms); wall 81 → 78 s; passed 11/12 → 10/12.
+  - **The pass count:** both lost runs were `rename`. An alternating A/B of
+    that task against the baseline (2 runs a side, 3 rounds) gave 5/6 and 4/6;
+    pooled with the table, 7/9 and 5/9. The failure kinds were the same on
+    both sides, so the gap is noise (see the Decisions table).
+  - **Left for later:** tool-search's and skills' notes are still in the
+    system suffix and change when a tool is loaded or a skill is added mid-turn.
 
 - [ ] **PR 4. The workspace block does not move.** (M)
   `refactor(workspace-context)` *Bench*
@@ -278,6 +296,12 @@ Size: S under a day, M a few days, each including tests.
     ("the system message and tool list do not change within a turn; what moves
     goes at the end of the request") to `GUIDELINES.md` within its size
     budget, and run the bench and the dogfood once more on `main`.
+  - Run the baseline-against-final alternating A/B on `rename` (4 runs a side)
+    and, on `PROMPTBENCH`'s `MODEL=openai:Ornith-1.5-9B-MLX-4bit`, the bench on
+    the pre-roadmap commit and on `main` (2 runs a task): the first answers
+    whether `rename` lost ground across the stack (7/9 at baseline against
+    10/20 for PRs 3 and 4 together, which is not significant but is open), the
+    second whether the gains hold on a 9B dense model.
   - *Accept:* `just verify`; the last bench table in the PR.
 
 ## Not in this roadmap

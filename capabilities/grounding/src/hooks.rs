@@ -164,10 +164,7 @@ impl Capability for GroundingCapability {
     /// engine reuses the evaluated start of the last request, and a system message
     /// that changes after each `read` drops all of it.
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        if !edit.system_suffix.is_empty() {
-            edit.system_suffix.push_str("\n\n");
-        }
-        edit.system_suffix.push_str(REMINDER);
+        edit.append_system_context(REMINDER);
         let reads: Vec<String> = {
             let ledger = self.lock();
             ledger

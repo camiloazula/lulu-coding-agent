@@ -2,15 +2,14 @@ use model::{Message, Part, Role, ToolDef};
 
 /// Append a capability-contributed `before_request` system suffix to the working
 /// copy's system message (always at index 0; see [`request_messages`]). The
-/// durable history is never touched. A no-op if there is no leading system
-/// message.
-pub(super) fn fold_system_suffix(messages: &mut [Message], suffix: &str) {
-    let Some(first) = messages.first_mut() else {
+/// durable history is never touched. With no leading system message (an empty
+/// system prompt) the suffix becomes one, so context a capability put there is
+/// never dropped.
+pub(super) fn fold_system_suffix(messages: &mut Vec<Message>, suffix: &str) {
+    let Some(first) = messages.first_mut().filter(|m| m.role == Role::System) else {
+        messages.insert(0, Message::system(suffix));
         return;
     };
-    if first.role != Role::System {
-        return;
-    }
     for part in &mut first.parts {
         if let Part::Text { content } = part {
             *content = format!("{content}\n\n{suffix}").into();
@@ -194,4 +193,29 @@ pub(super) fn request_messages(
     out.extend_from_slice(prefix);
     out.extend_from_slice(tail);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_suffix_joins_the_system_message_after_a_blank_line() {
+        let mut messages = vec![Message::system("base"), Message::user("hi")];
+        fold_system_suffix(&mut messages, "# Extra");
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].text_content(), "base\n\n# Extra");
+    }
+
+    /// A request with no system prompt still gets what capabilities added to
+    /// it, as a system message of its own.
+    #[test]
+    fn a_suffix_with_no_system_message_becomes_one() {
+        let mut messages = vec![Message::user("hi")];
+        fold_system_suffix(&mut messages, "# Extra");
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].role, Role::System);
+        assert_eq!(messages[0].text_content(), "# Extra");
+        assert_eq!(messages[1].text_content(), "hi");
+    }
 }

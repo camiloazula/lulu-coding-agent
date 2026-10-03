@@ -59,6 +59,6 @@ impl Capability for WorkspaceContextCapability {
         let project = self.state.project_for(ctx);
         let guide_bytes = BudgetLadder::for_limits(&ctx.limits).guide_bytes();
         let block = render_context(&workspace_dirs, &project, guide_bytes).await;
-        edit.append_tail_context(&block);
+        edit.append_system_context(&block);
     }
 }

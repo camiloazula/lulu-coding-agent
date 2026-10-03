@@ -221,15 +221,23 @@ async fn the_example_runs_a_turn_through_its_own_tool() {
     }
     // The tool kept its total from one call to the next.
     assert_eq!(tool_results(&requests[2]), ["2.0", "5.0"]);
-    // The prompt, with the workspace context a default capability adds.
-    let asked = requests[0]["messages"]
-        .as_array()
-        .and_then(|messages| messages.iter().find(|m| m["role"] == "user"))
-        .and_then(|message| message["content"].as_str())
-        .unwrap_or_default();
+    // The prompt as asked, and the workspace context a default capability adds
+    // to the system message, where it stays the same from request to request.
+    let role_text = |request: &Value, role: &str| {
+        request["messages"]
+            .as_array()
+            .and_then(|messages| messages.iter().find(|m| m["role"] == role))
+            .and_then(|message| message["content"].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let asked = role_text(&requests[0], "user");
     assert!(
         asked.starts_with("Add 2 and then 3 to the tally."),
         "{asked}"
     );
-    assert!(asked.contains("# Workspace context"), "{asked}");
+    assert!(!asked.contains("# Workspace context"), "{asked}");
+    let system = role_text(&requests[0], "system");
+    assert!(system.contains("# Workspace context"), "{system}");
+    assert_eq!(role_text(&requests[2], "system"), system);
 }
