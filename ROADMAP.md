@@ -272,7 +272,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 3. Fewer tokens
 
-- [ ] **PR 5. Tool schemas carry only what the model reads.** (S)
+- [x] **PR 5. Tool schemas carry only what the model reads.** (S)
   `fix(model)` *Bench*
   - The `#[tool]` macro slims the schema it generates: it drops the root
     `$schema`, `title` and `description` (the struct's doc comment), integer
@@ -284,6 +284,26 @@ Size: S under a day, M a few days, each including tests.
     or `title`, no `format`, no `null` arm outside strict mode; the
     strict-mode tests pass unchanged; the request's tool tokens before and
     after are in the PR.
+
+  *As built* (#170):
+  - **`model::slim_schema`**, applied by the `#[tool]` macro (exported through
+    `lulu_sdk`'s macro paths) and by `history_lookup`: drops `$schema`, every
+    `title`, the root `description`, numeric `format`s and the `null` arm of an
+    optional field's type (and that `null` from an inlined enum). A property
+    named `title` is kept; `default` is kept.
+  - **Size** (estimated tokens): advertised tools 2,540 → 2,208 (−13%), all
+    registered 6,016 → 4,762 (−21%); a ratchet test fails above 2,300 / 4,900.
+  - **Two regressions the review found, fixed:** coercion read "optional" from
+    the `null` in a type, so a model's string `None` was no longer repaired (a
+    field absent from `required` without a concrete `default` is now optional);
+    and strict mode made a `#[serde(default)] Option` (`default: null`) a
+    required concrete value (a `null` default now reads as nullable).
+  - **Bench** (2 runs a task): 8/8 passed; input per request about 100 tokens
+    lower.
+  - **Differs from the row:** every nested `title` goes, not only the root's
+    (a `$ref` target keeps its `type` and `enum`); `float` and `double`
+    formats go with the integer ones; the `null` arm is dropped from strict
+    mode's input too, because strict mode adds it back itself.
 
 ### Phase 4. Words
 
