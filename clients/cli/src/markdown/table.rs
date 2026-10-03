@@ -202,10 +202,7 @@ fn render_row(row: &Row, col_widths: &[usize]) -> Vec<Line<'static>> {
             if collapsed.is_empty() {
                 vec![String::new()]
             } else {
-                textwrap::wrap(&collapsed, w)
-                    .into_iter()
-                    .map(std::borrow::Cow::into_owned)
-                    .collect()
+                wrap_to_fit(&collapsed, w)
             }
         })
         .collect();
@@ -237,6 +234,28 @@ fn render_row(row: &Row, col_widths: &[usize]) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// `text` wrapped so every line is at most `width` cells as the padding
+/// and the terminal measure it. textwrap counts by character, so a
+/// grapheme like `⚠️` (2 cells) counts 1 and a line can come back a cell
+/// too wide; it is wrapped narrower until every line fits.
+fn wrap_to_fit(text: &str, width: usize) -> Vec<String> {
+    let mut wrap_at = width;
+    loop {
+        let lines: Vec<String> = textwrap::wrap(text, wrap_at)
+            .into_iter()
+            .map(std::borrow::Cow::into_owned)
+            .collect();
+        if wrap_at == 1
+            || lines
+                .iter()
+                .all(|line| UnicodeWidthStr::width(line.as_str()) <= width)
+        {
+            return lines;
+        }
+        wrap_at -= 1;
+    }
+}
+
 #[derive(Copy, Clone)]
 enum BorderRow {
     /// `┌─┬─┐`
@@ -264,4 +283,26 @@ fn border_row(col_widths: &[usize], kind: BorderRow) -> Line<'static> {
     }
     s.push(right);
     Line::from(Span::styled(s, Style::default().fg(theme().hint)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// textwrap counts `⚠️` (a character and a variation selector, 2 cells)
+    /// as 1, so at some widths its lines came back a cell too wide for
+    /// their column; every line fits now.
+    #[test]
+    fn a_wrapped_cell_fits_its_column_as_the_terminal_measures_it() {
+        let text = "⚠️ maybe ⚠️ maybe ⚠️ maybe";
+        for width in 2..30 {
+            for line in wrap_to_fit(text, width) {
+                assert!(
+                    UnicodeWidthStr::width(line.as_str()) <= width,
+                    "{width}: {line}"
+                );
+            }
+        }
+        assert_eq!(wrap_to_fit("plain words", 20), ["plain words"]);
+    }
 }

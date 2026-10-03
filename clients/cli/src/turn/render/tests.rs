@@ -921,3 +921,41 @@ fn a_narrow_table_fits_the_terminal() {
         }
     }
 }
+
+/// A narrow column beside a long one: shrunk in proportion, the narrow one
+/// fell under its 4-cell floor and was bumped back, so the table came out
+/// wider than the terminal and its rows wrapped.
+#[test]
+fn a_tiny_column_beside_a_long_one_still_fits() {
+    let table = "| id | what it says |\n|---|---|\n\
+        | 1 | a sentence long enough to need the whole terminal and then some more |\n";
+    for width in 20..=80 {
+        let rows = drawn(&render_text_block(table, width));
+        let table_width = rows[0].1;
+        assert!(table_width <= width, "{width}: {rows:#?}");
+        assert!(
+            rows.iter().all(|(_, cells)| *cells == table_width),
+            "{width}: {rows:#?}"
+        );
+    }
+}
+
+/// Graphemes whose width is not the sum of their characters' (`⚠️`, an
+/// emoji with a variation selector) and emoji joined by a joiner, which the
+/// sanitiser strips before the table is laid out: at every width, every row
+/// is as wide as the borders.
+#[test]
+fn a_table_lines_up_at_every_width_with_emoji_sequences() {
+    let table = "| who | note |\n|---|---|\n\
+        | 👨‍💻 coder | ⚠️ maybe ⚠️ maybe ⚠️ maybe |\n\
+        | ✅ done | ❌ no 漢字 ⚠️ |\n";
+    for width in 16..=70 {
+        let rows = drawn(&render_text_block(table, width));
+        let table_width = rows[0].1;
+        assert!(table_width <= width, "{width}: {rows:#?}");
+        assert!(
+            rows.iter().all(|(_, cells)| *cells == table_width),
+            "{width}: {rows:#?}"
+        );
+    }
+}

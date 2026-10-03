@@ -13,7 +13,7 @@ use crate::markdown::render_markdown_block;
 use crate::sanitize::sanitize_lines;
 use crate::theme::theme;
 use ratatui::{
-    buffer::Buffer,
+    buffer::{Buffer, CellWidth},
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span, Text},
@@ -211,9 +211,11 @@ pub(crate) fn render_text_block(text: &str, width: usize) -> Vec<Line<'static>> 
         return Vec::new();
     }
     let inner_w = (width as u16).saturating_sub(HORIZ_MARGIN).max(1);
-    let logical = render_markdown_block(text, inner_w);
-    // Sanitised here as well as in `block_to_lines`: the streaming peel in
-    // `scrollback` calls this directly for stable text.
+    // Sanitised before layout, so a table measures what is printed (a
+    // stripped joiner turns one wide emoji into two), and again after, as
+    // in `block_to_lines`: the streaming peel in `scrollback` calls this
+    // directly for stable text.
+    let logical = render_markdown_block(&crate::sanitize::sanitize_text(text), inner_w);
     sanitize_lines(pre_wrap_with_gutter(logical, inner_w))
 }
 
@@ -268,7 +270,8 @@ pub(crate) fn buffer_rows_to_lines(buf: &Buffer) -> Vec<Line<'static>> {
                 continue;
             }
             let cell = &buf[(x, y)];
-            hidden = crate::ui_text::display_width(cell.symbol()).saturating_sub(1);
+            // The width ratatui laid the cell out at, not the text's own.
+            hidden = usize::from(cell.cell_width()).saturating_sub(1);
             let style = Style::default()
                 .fg(cell.fg)
                 .bg(cell.bg)
