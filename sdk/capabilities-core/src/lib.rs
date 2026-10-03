@@ -22,6 +22,7 @@ pub mod spill;
 mod status;
 mod tool_identity;
 mod tool_response;
+mod turn_markers;
 pub mod workspace_fs;
 
 pub use capability::{
@@ -56,6 +57,7 @@ pub use tool_identity::{
     SHELL_INSPECTION_COMMANDS,
 };
 pub use tool_response::{is_error_result, ToolCode, ToolResponse};
+pub use turn_markers::TURN_MARKER_TAGS;
 
 #[cfg(test)]
 mod tests;

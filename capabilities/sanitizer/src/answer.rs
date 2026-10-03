@@ -8,6 +8,8 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use capabilities_core::TURN_MARKER_TAGS;
+
 use crate::clean::strip_escapes;
 
 /// A run of blank lines at least this long collapses into one blank line.
@@ -25,7 +27,8 @@ pub(crate) struct AnswerCleaned {
     pub control_chars: usize,
     /// Invisible zero-width characters removed.
     pub zero_width: usize,
-    /// Pieces of tool-call or reasoning markup the model wrote as text.
+    /// Pieces of tool-call, reasoning or lulu turn-marker markup the model wrote
+    /// as text.
     pub markup: usize,
 }
 
@@ -281,20 +284,36 @@ fn close_blank_run(lines: &mut Vec<&str>, blank_run: &mut usize, cleaned: &mut A
 /// inline code spans masked: a block that holds a span still goes whole,
 /// while a tag written inside a span, such as `` `<invoke>` ``, neither opens
 /// nor closes a block. Matching is case-sensitive: models write these tags in
-/// lowercase, and `<Thinking>` in prose is not markup.
+/// lowercase, and `<Thinking>` in prose is not markup. The blocks are the
+/// tool-call and reasoning kinds and lulu's own turn markers
+/// ([`TURN_MARKER_TAGS`]).
 fn drop_markup_blocks(prose: &str) -> (String, usize) {
     static BLOCKS: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "the pattern is built from constant tag names"
+    )]
     let blocks = BLOCKS.get_or_init(|| {
-        Regex::new(concat!(
-            r"(?s)",
-            r"<tool_call\b[^>]*>.*?</tool_call\s*>",
-            r"|<function_calls\b[^>]*>.*?</function_calls\s*>",
-            r"|<function\b[^>]*>.*?</function\s*>",
-            r"|<invoke\b[^>]*>.*?</invoke\s*>",
-            r"|<thinking\b[^>]*>.*?</thinking\s*>",
-            r"|<think\b[^>]*>.*?</think\s*>",
-            r"|<reasoning\b[^>]*>.*?</reasoning\s*>",
+        // lulu's own turn markers go as whole blocks too: a small model
+        // echoes the markup it was shown.
+        let turn_markers = TURN_MARKER_TAGS
+            .map(|tag| {
+                let tag = regex::escape(tag);
+                format!(r"|<{tag}\b[^>]*>.*?</{tag}\s*>")
+            })
+            .concat();
+        Regex::new(&format!(
+            "{}{turn_markers}",
+            concat!(
+                r"(?s)",
+                r"<tool_call\b[^>]*>.*?</tool_call\s*>",
+                r"|<function_calls\b[^>]*>.*?</function_calls\s*>",
+                r"|<function\b[^>]*>.*?</function\s*>",
+                r"|<invoke\b[^>]*>.*?</invoke\s*>",
+                r"|<thinking\b[^>]*>.*?</thinking\s*>",
+                r"|<think\b[^>]*>.*?</think\s*>",
+                r"|<reasoning\b[^>]*>.*?</reasoning\s*>",
+            )
         ))
         .unwrap()
     });
@@ -326,13 +345,16 @@ fn drop_markup_blocks(prose: &str) -> (String, usize) {
 /// a type, not markup.
 fn drop_stray_markup(text: &str) -> (String, usize) {
     static MARKUP: OnceLock<Regex> = OnceLock::new();
-    #[allow(clippy::unwrap_used, reason = "the regex is a constant literal")]
+    #[allow(clippy::unwrap_used, reason = "the pattern is built from constant tag names")]
     let markup = MARKUP.get_or_init(|| {
-        Regex::new(concat!(
-            r"</?\s*(?:tool_call|function_calls|function|invoke|parameter|thinking|think|reasoning)\b[^>]*>",
-            r"|\[Calling tool[^\]]*\]",
-            r"|<\|[a-z_]*tool[a-z_]*\|>",
-            r"|\[/?TOOL_(?:CALLS|RESULTS)\]",
+        Regex::new(&format!(
+            concat!(
+                r"</?\s*(?:tool_call|function_calls|function|invoke|parameter|thinking|think|reasoning|{})\b[^>]*>",
+                r"|\[Calling tool[^\]]*\]",
+                r"|<\|[a-z_]*tool[a-z_]*\|>",
+                r"|\[/?TOOL_(?:CALLS|RESULTS)\]",
+            ),
+            TURN_MARKER_TAGS.map(regex::escape).join("|")
         ))
         .unwrap()
     });

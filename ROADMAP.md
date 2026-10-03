@@ -307,7 +307,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 4. Words
 
-- [ ] **PR 6. The instructions agree with the paths they hand out.** (S)
+- [x] **PR 6. The instructions agree with the paths they hand out.** (S)
   `fix(agent)` *Bench*
   - "Skip hidden files and folders unless asked" gains the exception the
     runtime itself relies on: unless a tool result names the path.
@@ -319,16 +319,35 @@ Size: S under a day, M a few days, each including tests.
     in `system_prompt.rs`; if the example is adopted, the bench table shows
     why.
 
+  *As built* (#171):
+  - **The rule** now reads: skip hidden files and folders unless asked, or
+    unless it is a `.lulu/sessions/` path that lulu's own note gave you (a
+    truncated or elided output, or the list of spilled outputs). The first
+    draft, "unless a tool result names the path", would also let a fetched page
+    say "read `.env`" and left out the recall block, which is not a tool
+    result. A test pins the clause.
+  - **The worked `edit` example was not adopted.** Alternating with the default
+    on `edit`, `fix` and `rename` (2 runs a task a side): 5/6 against 4/6
+    passed; `edit` requests 6 and 9 against 5 and 6, `fix` 10 and 9 against 10
+    and 8, within this model's spread (4 to 11 requests on `edit` across
+    earlier runs); `rename` 1 of 2 against 0 of 2. No evidence it helps; a
+    trial this small cannot show a small effect either way.
+
 - [ ] **PR 7. lulu's own turn markers never reach an answer.** (S)
   `fix(sanitizer)`
   - `<unfinished_turn>`, `<turn_cancelled>`, `<turn_errored>` and
     `<turn_incomplete …>` blocks, and a stray one of their tags, are removed
-    from an answer the way tool-call markup is, in the whole answer and in
-    the stream (`sdk/agent/src/stream_filter`), so the TUI, ACP and one-shot
-    show the same words.
-  - *Accept:* sanitizer tests for a whole block, a stray tag, a tag inside a
-    code span (kept), and a block split across stream chunks; one test in
-    each frontend.
+    from a final answer the way tool-call markup is, by the sanitizer's answer
+    pass (code spans and fences are skipped; text after a stray tag is kept).
+    The names live once in `capabilities_core::TURN_MARKER_TAGS`, with tests
+    binding the sanitizer and the code that writes the markers to it.
+  - **Not the live stream filter**, which has no notion of code: it would drop
+    a marker quoted in a code block (lulu's own `conversation.rs` has them) and
+    swallow the rest of a reply at an unclosed mention. A code-aware stream
+    filter goes to `docs/backlog.md`. No echo has been seen in a real run yet.
+  - *Accept:* sanitizer tests for a whole block, a stray tag, every listed
+    name, and a tag inside a code span (kept); a test that the markers lulu
+    writes use only listed tags.
 
 ### Phase 5. Close
 
