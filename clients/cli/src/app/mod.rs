@@ -1,7 +1,7 @@
 //! The `App` struct: all transient TUI state. Methods that mutate this state
 //! live in `state.rs`.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
@@ -118,6 +118,10 @@ pub(crate) struct TurnState {
     /// it started, so a `ToolEnd` lands as its own step even after its block
     /// left the active area. Cleared when a turn starts.
     pub(crate) started_tools: HashMap<String, StartedTool>,
+    /// The calls this turn settled without their own end (a deny, a stop):
+    /// a `ToolStart` or `ToolEnd` that arrives for one later changes
+    /// nothing. Cleared when a turn starts.
+    pub(crate) settled_calls: HashSet<String>,
     pub(crate) approval_prompt: Option<ApprovalPrompt>,
     pub(crate) suppress_agent_events_until_session_cleared: bool,
     /// What `enter` on the empty input does: the last turn ended on a problem
@@ -382,6 +386,7 @@ impl App {
                 context_window_tokens: 0,
                 thinking_started_at: None,
                 started_tools: HashMap::new(),
+                settled_calls: HashSet::new(),
                 approval_prompt: None,
                 suppress_agent_events_until_session_cleared: false,
                 redo: None,

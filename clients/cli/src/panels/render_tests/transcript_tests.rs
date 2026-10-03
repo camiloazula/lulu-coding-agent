@@ -42,6 +42,14 @@ pub(super) fn step(
     }
 }
 
+/// `block`, a step, settled as a failure.
+fn failed(mut block: TurnBlock) -> TurnBlock {
+    if let TurnBlock::ToolCall { status, .. } = &mut block {
+        *status = ToolStatus::Error;
+    }
+    block
+}
+
 pub(super) fn read(path: &str, lines: u64, ms: u64) -> TurnBlock {
     let result = serde_json::json!({ "code": "ok", "summary": "", "data": { "lines": lines } });
     step(
@@ -243,6 +251,9 @@ fn the_transcript_matches_the_states_mockup() {
             "    Model: request: localhost:8000 refused the connection.",
             "    enter try again  ·  /model change provider",
             "",
+            "  ✗ Run     cargo test                                                                                           11.4s",
+            "    └ Stopped before it finished",
+            "",
             "  ⊘ Stopped by you after 12s",
             "",
             "  → Permission mode is bypass for this session",
@@ -303,6 +314,15 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
             failure: crate::turn::Failure::Run,
             message: "model: request: localhost:8000 refused the connection".to_string(),
         },
+        // A step the stop settled (§9.6): failed, saying why.
+        failed(step(
+            "bash",
+            serde_json::json!({ "command": "cargo test" }),
+            Some(&agent::present::unfinished_step(
+                agent::present::STEP_STOPPED,
+            )),
+            11_400,
+        )),
         TurnBlock::Cancelled { elapsed_ms: 12_000 },
         TurnBlock::System {
             text: "Permission mode is bypass for this session".to_string(),

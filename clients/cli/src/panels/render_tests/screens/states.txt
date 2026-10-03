@@ -11,6 +11,9 @@
     Model: request: localhost:8000 refused the connection.
     enter try again  ·  /model change provider
 
+  ✗ Run     cargo test                                                                                           11.4s
+    └ Stopped before it finished
+
   ⊘ Stopped by you after 12s
 
   → Permission mode is bypass for this session
@@ -26,7 +29,4 @@
 │ ❯ and what would it cost to add tavily                                                                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ▲ bypass  ·  nemotron-3.5-lightning  ·  effort high  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  18%
-
-
-
 
