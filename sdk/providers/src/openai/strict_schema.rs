@@ -87,11 +87,12 @@ pub(crate) fn strictify_schema(schema: &mut Value) {
     if let Some(props_mut) = map.get_mut("properties").and_then(Value::as_object_mut) {
         for (k, v) in props_mut.iter_mut() {
             // Capture before strictify_schema strips `default`. A field with a
-            // serde default has a concrete (non-null) Rust type (e.g. a
+            // concrete serde default has a concrete (non-null) Rust type (e.g. a
             // `Vec<String>`), so advertising `null` would make the model send
             // null and fail decode. It still becomes `required` below; strict
-            // then forces the model to send a concrete value.
-            let serde_defaulted = v.get("default").is_some();
+            // then forces the model to send a concrete value. A `default` of
+            // `null` is an `Option<T>` with `#[serde(default)]`: it stays nullable.
+            let serde_defaulted = v.get("default").is_some_and(|d| !d.is_null());
             strictify_schema(v);
             if !originally_required.contains(k) && !serde_defaulted {
                 make_nullable(v);
@@ -178,6 +179,51 @@ mod tests {
         assert!(
             branches.iter().all(|b| b.get("anyOf").is_none()),
             "must not nest a second anyOf"
+        );
+    }
+
+    /// Tool schemas are slimmed where they are written, so an optional field is
+    /// a bare `integer`; strict mode must still list it as required and let it
+    /// be null.
+    #[test]
+    fn a_slimmed_optional_field_becomes_required_and_nullable() {
+        let mut v = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "start_line": { "type": "integer" }
+            },
+            "required": ["path"]
+        });
+        strictify_schema(&mut v);
+        assert_eq!(v["required"], serde_json::json!(["path", "start_line"]));
+        assert_eq!(v["additionalProperties"], false);
+        assert_eq!(v["properties"]["path"]["type"], "string");
+        assert_eq!(
+            v["properties"]["start_line"]["type"],
+            serde_json::json!(["integer", "null"])
+        );
+    }
+
+    /// `#[serde(default)] Option<String>` has `default: null`; once its schema is
+    /// slimmed it is a bare `string`, and strict mode must still let it be null.
+    #[test]
+    fn an_optional_field_with_a_null_default_stays_nullable() {
+        let mut v = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "prompt": { "type": "string", "default": null },
+                "tags": { "type": "array", "items": { "type": "string" }, "default": [] }
+            }
+        });
+        strictify_schema(&mut v);
+        assert_eq!(
+            v["properties"]["prompt"]["type"],
+            serde_json::json!(["string", "null"])
+        );
+        assert_eq!(
+            v["properties"]["tags"]["type"], "array",
+            "a concrete default is not nullable"
         );
     }
 

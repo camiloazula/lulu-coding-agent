@@ -98,7 +98,8 @@ pub mod prelude {
 
 /// The paths `#[tool]` expands to, and nothing more: the macro names
 /// `model::Tool`, `model::ToolDef`, `model::ToolDisplay`, `model::ToolTarget`
-/// (a tool's verb and target), `capabilities_core::CapabilityContext`,
+/// (a tool's verb and target), `model::slim_schema` (the schema without its Rust
+/// metadata), `capabilities_core::CapabilityContext`,
 /// `capabilities_core::ToolIdentity` (for `canonical`), `serde_json` and
 /// `schemars::schema_for!`.
 #[doc(hidden)]
@@ -107,7 +108,7 @@ pub mod tool_expansion {
     pub use serde_json;
 
     pub mod model {
-        pub use agent::model::{Tool, ToolDef, ToolDisplay, ToolTarget};
+        pub use agent::model::{slim_schema, Tool, ToolDef, ToolDisplay, ToolTarget};
     }
 
     pub mod capabilities_core {
