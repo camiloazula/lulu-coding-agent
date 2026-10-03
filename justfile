@@ -46,6 +46,14 @@ debt:
 dogfood runs="1":
     DOGFOOD_RUNS={{runs}} cargo test -p lulu --locked --test dogfood -- --ignored --nocapture
 
+# Run four small coding tasks one-shot on the configured local model, in a
+# throwaway fixture workspace and home, and print one table: passes, requests,
+# prompt tokens and how many the server reused, first-token time. Manual: it
+# needs a model. PROMPTBENCH_RUNS, PROMPTBENCH_TASKS, MODEL=openai:id,
+# PROMPTBENCH_BASE_URL, PROMPTBENCH_INSTRUCTIONS=path (clients/cli/tests/promptbench).
+promptbench:
+    cargo test -p lulu --locked --test promptbench -- --ignored --nocapture
+
 # Regenerate the README visuals (docs/tour.gif, docs/screenshots/*.png) from a
 # scripted headless session — see clients/cli/src/tui/screenshots/mod.rs.
 # The tests are `#[ignore]`d, so a plain `just test` never writes to docs/.
