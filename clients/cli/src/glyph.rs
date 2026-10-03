@@ -25,7 +25,7 @@ pub(crate) enum Glyph {
     Reasoning,
     /// `✓` A step done.
     Done,
-    /// `✻` A step running: still, so the spinner is the one thing that moves.
+    /// `⊙` A step running: still, so the spinner is the one thing that moves.
     StepRunning,
     /// `✗` Failed; always followed by a cause.
     Failed,
@@ -100,7 +100,7 @@ impl Glyph {
             Glyph::YourMessage => "▌",
             Glyph::Reasoning => "◇",
             Glyph::Done => "✓",
-            Glyph::StepRunning => "✻",
+            Glyph::StepRunning => "⊙",
             Glyph::Failed => agent::present::glyph::FAILED,
             Glyph::Halted => "⊘",
             Glyph::Incomplete => agent::present::glyph::INCOMPLETE,

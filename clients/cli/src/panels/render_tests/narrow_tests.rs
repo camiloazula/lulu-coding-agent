@@ -180,9 +180,9 @@ fn the_main_screen_is_whole_at_each_size() {
         let mut app = working();
         let live = on_terminal(&mut app, width, height);
         assert_whole(&live, width, height, "working");
-        let (at, run) = live.find("✻ Run");
+        let (at, run) = live.find("⊙ Run");
         assert!(
-            run.starts_with("  ✻ Run     cargo test -p lulu") && run.ends_with("  running 4s"),
+            run.starts_with("  ⊙ Run     cargo test -p lulu") && run.ends_with("  running 4s"),
             "{width}: {run}"
         );
         assert_eq!(

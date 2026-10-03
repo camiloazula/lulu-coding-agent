@@ -68,7 +68,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `text` | Labels, typed text, keys in hint rows |
 | `muted` | Secondary text: paths, descriptions, notices, inactive tabs |
 | `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings; the border of the one box that has the keyboard |
-| `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, `✻`, the active tab, the meter |
+| `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter |
 | `accent_soft` | Background of inline code and search matches |
 | `ok` / `warn` / `err` | Done, needs attention, failed |
 | `mode_default` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
@@ -121,7 +121,7 @@ attention (a turn stopped early; the mode with no checks).
 | `◇` | hint | The model's reasoning, folded (`▸`) |
 | `✓` | ok | Step done |
 | `⠋` (braille spinner) | accent | Working: the live line, or an aside waiting |
-| `✻` | accent | Step running; still, with `running 4s` beside it |
+| `⊙` | accent | Step running; still, with `running 4s` beside it |
 | `✗` | err | Failed, followed by a cause and the next step |
 | `⊘` | warn / hint | A question waiting on you (warn), or stopped by you (hint) |
 | `▲` | warn | Attention: turn stopped before finishing |
@@ -206,7 +206,7 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 
 The live area, top to bottom, each part only when present:
 
-1. The running step (`✻ Run …`) and held reads or searches (§9.6). A step
+1. The running step (`⊙ Run …`) and held reads or searches (§9.6). A step
    that streamed text pushed out of the active block stays here, running,
    and is printed once, when it settles.
 2. Assistant text being written (§9.8).

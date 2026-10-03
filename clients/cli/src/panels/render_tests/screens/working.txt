@@ -19,7 +19,7 @@
        44 +      }
        45        Ok(())
 
-  ✻ Run     cargo test -p lulu status                                                                       running 4s
+  ⊙ Run     cargo test -p lulu status                                                                       running 4s
 
   ⠋ Working  14s · 3.1k tokens · esc stop
 
