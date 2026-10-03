@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
-use super::permissions::{split_save_flag, SAVE_FLAG};
+use super::permissions::split_save_flag;
 
 /// `/profile`: open Settings › Profile. `/profile <profile>` switches the current
 /// session, applied by the agent at once (the next model request reads that
@@ -27,15 +27,17 @@ pub(crate) async fn profile(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &
         _ => None,
     };
     let Some(profile) = profile else {
-        let names = Profile::ALL
+        let names: Vec<&str> = Profile::ALL
             .iter()
             .map(|profile| profile.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
+            .collect();
         error_msg(
             app,
-            format!(
-                "Unknown profile: {arg}. Use one of: {names} (add {SAVE_FLAG} to make it the default)"
+            agent::present::unknown_setting(
+                agent::present::Setting::Profile,
+                &words.join(" "),
+                None,
+                &names,
             ),
         );
         return;

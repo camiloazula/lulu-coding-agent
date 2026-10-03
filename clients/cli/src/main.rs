@@ -17,6 +17,8 @@ mod runtime;
 mod sanitize;
 mod scrollback;
 mod slash;
+#[cfg(test)]
+mod source_scan;
 mod theme;
 mod tui;
 mod turn;
@@ -909,7 +911,13 @@ async fn run_one_shot_to(
             // shared notice once the turn is idle.
             Some(agent::AgentEvent::TurnIncomplete { ending }) => {
                 pending.clear();
-                incomplete = Some(ending.notice());
+                // The problem every frontend shows (§9.10): its title and its
+                // cause, on one line as one-shot's other errors.
+                incomplete = Some(format!(
+                    "{}: {}",
+                    Problem::incomplete(&ending).title(),
+                    ending.detail()
+                ));
             }
             // The server cut the conversation silently: the answer may lack
             // part of it, so the shared notice goes to `err`, never stdout.
@@ -1839,9 +1847,18 @@ mod cli_tests {
         )
         .await
         .expect_err("an incomplete turn is not a successful one-shot");
+        let ending = agent::TurnIncomplete {
+            reason: agent::IncompleteReason::Stalled,
+            promised: "Let me read the remaining crates:".to_string(),
+            recovery_spent: false,
+        };
         assert_eq!(
             error.to_string(),
-            agent::IncompleteReason::Stalled.notice("Let me read the remaining crates:")
+            format!(
+                "{}: {}",
+                Problem::incomplete(&ending).title(),
+                ending.detail()
+            )
         );
         assert_eq!(
             String::from_utf8(out).unwrap(),
@@ -1885,19 +1902,23 @@ mod cli_tests {
         .await
         .expect_err("an incomplete turn is not a successful one-shot");
         assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
-        // The second strike fails with the give-up notice.
-        assert_eq!(
-            error.to_string(),
-            agent::IncompleteReason::MaxTokens.give_up_notice("")
-        );
-        // Its words start with the SDK's title, the one every frontend shows.
-        let title = agent::TurnIncomplete {
+        // The second strike fails with its problem, in the words every
+        // frontend shows.
+        let ending = agent::TurnIncomplete {
             reason: agent::IncompleteReason::MaxTokens,
             promised: String::new(),
             recovery_spent: true,
-        }
-        .title();
-        assert!(error.to_string().starts_with(&format!("{title}: ")));
+        };
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{}: {}",
+                Problem::incomplete(&ending).title(),
+                ending.detail()
+            )
+        );
+        let title = ending.title();
+        assert!(error.to_string().contains(title));
         // That title is the one `agent::present` gives every frontend.
         assert_eq!(
             title,

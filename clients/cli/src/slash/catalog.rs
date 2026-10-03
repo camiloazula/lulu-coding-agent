@@ -104,9 +104,13 @@ impl BuiltinCommand {
             builtin,
             name: builtin.name(),
             desc: builtin.description(),
-            usage: match builtin.usage() {
-                Some(usage) => usage,
-                None => "",
+            usage: match (builtin, builtin.usage()) {
+                // The TUI's `/skills` text fills its sheet's filter; ACP's
+                // `/skills` is the skills capability's own command, with
+                // its own hint, so the SDK's entry names none.
+                (Builtin::Skills, _) => "text",
+                (_, Some(usage)) => usage,
+                (_, None) => "",
             },
             aliases: builtin.aliases(),
             shortcut,

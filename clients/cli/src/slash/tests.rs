@@ -514,7 +514,12 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
     assert!(op_rx.try_recv().is_err());
     assert!(matches!(
         app.conversation.pending_blocks.as_slice(),
-        [TurnBlock::Error { text }] if text.contains("Unknown profile")
+        [TurnBlock::Error { text }] if *text == agent::present::unknown_setting(
+            agent::present::Setting::Profile,
+            "unknown",
+            None,
+            &["agents", "claude"],
+        )
     ));
 }
 

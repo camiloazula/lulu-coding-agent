@@ -504,6 +504,28 @@ pub fn sentence(text: &str) -> String {
 /// for its next request (§9.9); `Compacted …` follows.
 pub const COMPACTING: &str = "Compacting the conversation to make room";
 
+/// What `/mode`, `/effort` and `/profile` say to a value they do not know,
+/// in every client: `Unknown effort 'max' for openai. Use one of: low,
+/// medium, high (add --save to make it the default)`. `scope` names what the
+/// choices depend on (the provider, for an effort).
+#[must_use]
+pub fn unknown_setting(
+    setting: Setting,
+    value: &str,
+    scope: Option<&str>,
+    choices: &[&str],
+) -> String {
+    let scope = scope
+        .map(|scope| format!(" for {scope}"))
+        .unwrap_or_default();
+    format!(
+        "Unknown {} '{value}'{scope}. Use one of: {} (add {} to make it the default)",
+        setting.words(),
+        choices.join(", "),
+        crate::commands::SAVE_FLAG
+    )
+}
+
 /// A compaction's notice words (§9.9): `Compacted 42 messages → 6`.
 #[must_use]
 pub fn compacted(before: usize, after: usize) -> String {

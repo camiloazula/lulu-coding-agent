@@ -196,8 +196,16 @@ impl AcpState {
         let Some(profile) = profile else {
             return (
                 command_failure(format!(
-                    "Unknown profile `{}` (add {SAVE_FLAG} to make it the default).\n\n{}",
-                    words.join(" "),
+                    "{}\n\n{}",
+                    present::unknown_setting(
+                        Setting::Profile,
+                        &words.join(" "),
+                        None,
+                        &agent::config::Profile::ALL
+                            .iter()
+                            .map(|profile| profile.as_str())
+                            .collect::<Vec<_>>(),
+                    ),
                     format_profiles_markdown(current)
                 )),
                 false,
@@ -398,15 +406,11 @@ impl AcpState {
         };
         let Some(mode) = mode else {
             return (
-                command_failure(format!(
-                    "Unknown permission mode `{}`. Use one of: {}, cycle (add {SAVE_FLAG} to make it the default)",
-                    words.join(" "),
-                    Mode::ALL
-                        .iter()
-                        .map(|mode| mode.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )),
+                command_failure({
+                    let mut names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
+                    names.push("cycle");
+                    present::unknown_setting(Setting::Mode, &words.join(" "), None, &names)
+                }),
                 false,
             );
         };
@@ -654,17 +658,17 @@ impl AcpState {
                 false,
             ),
             Err(EffortRefusal::Unknown { provider, levels }) => (
-                command_failure(format!(
-                    "Unknown effort `{requested}` for {}. Use one of: {} (add {SAVE_FLAG} to make it the default)",
-                    provider.as_str(),
-                    levels.join(", ")
+                command_failure(present::unknown_setting(
+                    Setting::Effort,
+                    &requested,
+                    Some(provider.as_str()),
+                    &levels,
                 )),
                 false,
             ),
-            Err(EffortRefusal::Agent(error)) => (
-                command_failure(format!("Effort unchanged: {error}")),
-                false,
-            ),
+            Err(EffortRefusal::Agent(error)) => {
+                (command_failure(format!("Effort unchanged: {error}")), false)
+            }
         }
     }
 }

@@ -150,36 +150,7 @@ pub(crate) fn source_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-pub(crate) fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            rust_files(&path, found);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            found.push(path);
-        }
-    }
-}
-
-/// The production lines of a source file: comments are skipped, and the
-/// file ends at its inline `#[cfg(test)] mod … {` block.
-pub(crate) fn production_lines(source: &str) -> Vec<(usize, &str)> {
-    let lines: Vec<&str> = source.lines().collect();
-    let mut out = Vec::new();
-    for (at, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        let next = lines.get(at + 1).map_or("", |next| next.trim());
-        if trimmed == "#[cfg(test)]" && next.starts_with("mod ") && next.ends_with('{') {
-            break;
-        }
-        if trimmed.starts_with("//") {
-            continue;
-        }
-        let code = line.split(" // ").next().unwrap_or(line);
-        out.push((at + 1, code));
-    }
-    out
-}
+pub(crate) use crate::source_scan::{production_lines, rust_files};
 
 /// A status glyph written as a literal: any vocabulary symbol, spinner frame
 /// or retired symbol. `→` and `└` are also an arrow key's name and a table

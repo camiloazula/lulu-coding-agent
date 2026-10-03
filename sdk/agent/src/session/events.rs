@@ -40,9 +40,9 @@ pub enum AgentEvent {
     /// for the cause (see [`crate::RunEnd::Incomplete`]). Arrives before
     /// `Done`; every `TextDelta` of the turn arrives before it. The text since
     /// the last tool call was unfinished narration, never the answer: a
-    /// frontend shows `ending.notice()` in its place, which on the second
-    /// strike (`ending.recovery_spent`) says to retry, rephrase or switch
-    /// model.
+    /// frontend shows the problem in its place
+    /// (`present::Problem::incomplete`), which on the second strike
+    /// (`ending.recovery_spent`) says to retry, rephrase or switch model.
     TurnIncomplete {
         ending: crate::TurnIncomplete,
     },

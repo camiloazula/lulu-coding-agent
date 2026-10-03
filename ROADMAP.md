@@ -204,7 +204,7 @@ Size: S under a day, M a few days, each including tests.
   - **Left for later:** "carried is larger" is measured on the unshed
     history, so a turn may spend a summary that frees little (once a turn).
 
-- [ ] **PR 5. A server overflow compacts before it gives up.** (M)
+- [x] **PR 5. A server overflow compacts before it gives up.** (M)
   `fix(agent)`
   - The reactive path (`runtime/run_loop.rs`) sheds and retries on a
     `ContextOverflow`; with nothing left to shed it ends the turn. It now
@@ -217,13 +217,33 @@ Size: S under a day, M a few days, each including tests.
     and retries once and the turn finishes; a second overflow ends it;
     without a maintainer it ends as today.
 
-- [ ] **PR 6. An unknown window stops costing a request per turn.** (S)
+  *As built* (#157):
+  - **One step:** `Runner::compact_in_turn` holds the in-turn compaction
+    (notice, pass, result) for both the request cycle's refusal and the
+    reactive path.
+  - **Tool choice:** both retries keep the refused request's tool choice; a
+    recovering turn's forced choice was lost before on the shed retry too
+    (review round 1).
+  - **Left for later:** a retry spends an iteration against the cap, as the
+    shed and truncation retries do.
+
+- [x] **PR 6. An unknown window stops costing a request per turn.** (S)
   `fix(agent)`
   - The re-read after a turn (#148) stops after three turns in a row that
     learned no window, until the model or its settings change or a prompt
     beyond the window is reported.
   - *Accept:* the loopback test of #148 with an engine that never names a
     window reads three times, then not again; a model switch reads again.
+
+  *As built* (#156):
+  - **Why a read:** `AgentBundle::limits_worth_reading_again` returns a
+    `RereadWhy` (`Unsettled` or `BeyondWindow`); a prompt beyond the window
+    always reads.
+  - **The count:** answered turns only. A failed or cancelled turn still
+    reads but does not count, since the server may not have been up (review
+    round 1).
+  - **Reset:** on a model or settings change, by the identity check that
+    forgets a learned memory limit (#149).
 
 ### Phase 3. Words and wiring
 
