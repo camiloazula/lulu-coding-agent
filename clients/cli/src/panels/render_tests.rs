@@ -829,7 +829,8 @@ fn the_file_pickers_hint_row_is_its_keymap() {
     };
     assert_eq!(
         draw_picker(120),
-        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close"
+        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  ctrl+c clear  ·  \
+         esc close"
     );
     assert_eq!(draw_picker(50), "↑↓ move  ·  tab insert  ·  esc close");
 }

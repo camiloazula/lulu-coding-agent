@@ -83,7 +83,7 @@ impl App {
         self.composer.cursor_pos = 0;
         self.composer.palette_idx = 0;
         self.composer.history_idx = -1;
-        self.composer.esc_armed_at = None;
+        self.disarm_double_presses();
     }
 
     /// Replace the active `@…` fragment with the selected entry's path. Adds
@@ -146,6 +146,15 @@ impl App {
             .map_or(self.composer.input_buf.len(), |(i, _)| i);
         self.composer.input_buf.insert_str(byte, &normalised);
         self.composer.cursor_pos += normalised.chars().count();
+        // A paste between two presses is not a double press.
+        self.disarm_double_presses();
+    }
+
+    /// Forget a first `esc` (clear) or `ctrl+c` (quit) press: the second
+    /// must follow it with nothing in between.
+    pub(crate) fn disarm_double_presses(&mut self) {
+        self.composer.esc_armed_at = None;
+        self.turn.ctrl_c_armed_at = None;
     }
 
     pub(crate) fn delete_before(&mut self) {

@@ -459,7 +459,8 @@ fn a_narrow_input_row_keeps_its_ends_and_ctrl_o_expand_where_it_fits() {
 fn the_rows_read_as_the_spec_writes_them() {
     assert_eq!(
         text(&Keymap::file_picker().hint_line(200)),
-        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  esc close"
+        "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  ctrl+c clear  ·  \
+         esc close"
     );
     assert_eq!(
         text(&Keymap::approval(Action::Deny, true).hint_line(200)),

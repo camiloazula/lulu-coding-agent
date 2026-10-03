@@ -313,7 +313,8 @@ meter follows the
 turn: it moves after every model response, to the request that response
 answered as the server counted it (`docs/design/engines.md`, "Counting"),
 and between turns to the next request, corrected the same way. An armed
-`ctrl+c` borrows the left half.
+second press (`ctrl+c` to quit, `esc` to clear the input) borrows the left
+half.
 
 ### 9.4 Your message
 
@@ -534,7 +535,8 @@ act on it, so its border is `hint` and the input's `line` (§4 Focus);
 A sheet titled `Files`, scoped `in ~/…` (the workspace), opened by `@`.
 Folders end in `/` with `folder` on the right; a path's folder in muted,
 the typed part bold. Keys: `↑↓ move · tab insert · enter insert and keep
-typing · esc close`. Like the `/` palette, its border is `hint` and the
+typing · ctrl+c clear · esc close` (`ctrl+c` clears the input, which closes
+it). Like the `/` palette, its border is `hint` and the
 input's `line` while it is open (§4 Focus).
 
 ### 9.15 Detail view

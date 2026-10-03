@@ -1408,3 +1408,54 @@ fn keeping_an_answer_comes_before_resuming_a_stopped_turn() {
         "resume is back once the card is gone"
     );
 }
+
+/// `ctrl+c` in the `@` file picker clears the input like anywhere else it
+/// has text, which closes the picker; a running turn goes on.
+#[test]
+fn ctrl_c_in_the_file_picker_clears_the_input() {
+    for running in [false, true] {
+        let mut app = test_app();
+        index_files(&mut app);
+        if running {
+            app.start_stream();
+        }
+        type_text(&mut app, "look at @");
+        assert_eq!(keymap(&app).context(), Context::FilePicker);
+        assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+        assert_eq!(app.composer.input_buf, "", "running: {running}");
+        assert_eq!(keymap(&app).context(), Context::Input);
+        assert_eq!(app.turn.is_streaming, running);
+    }
+}
+
+/// A double press is two presses in a row: a paste, or a turn starting,
+/// between them disarms the first; so does an `esc` that does something
+/// else on the ladder.
+#[test]
+fn a_paste_or_a_turn_between_two_presses_disarms_them() {
+    let mut app = test_app();
+    type_text(&mut app, "draft");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.composer.esc_armed_at.is_some());
+    app.insert_str(" and more");
+    assert!(app.composer.esc_armed_at.is_none());
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.composer.input_buf, "draft and more", "armed again only");
+
+    app.start_stream();
+    assert!(app.composer.esc_armed_at.is_none());
+    // Stopping the turn is the ladder's step; it arms nothing.
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::Cancel));
+    assert!(app.composer.esc_armed_at.is_none());
+
+    let mut app = test_app();
+    handle_key(&mut app, ctrl('c'));
+    assert!(app.turn.ctrl_c_armed_at.is_some());
+    app.insert_str("pasted");
+    assert!(app.turn.ctrl_c_armed_at.is_none());
+    handle_key(&mut app, ctrl('c'));
+    assert!(
+        !matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit),
+        "the clear does not count toward quitting"
+    );
+}

@@ -385,8 +385,9 @@ pub(crate) const CARET_KEYS: [(Key, &str); 2] = [
 /// A letter typed with caps lock on, as the terminal reports it under the
 /// keyboard enhancement flags: the key's own (lowercase) code, with
 /// `CAPS_LOCK` in its state and no shift. The shifted code comes only with
-/// shift, so the letter is uppercased here; with shift held too, the
-/// terminal already sent the character it means.
+/// shift, so the letter is uppercased here. With shift held too, the
+/// shifted code is left as sent (caps and shift type a capital, as on
+/// macOS).
 pub(crate) fn with_caps_lock(mut event: KeyEvent) -> KeyEvent {
     if let KeyCode::Char(ch) = event.code {
         if event.state.contains(KeyEventState::CAPS_LOCK)
@@ -610,6 +611,8 @@ impl Keymap {
                 Binding::new(MOVE_KEYS, Action::Move),
                 Binding::new(&[Key::TAB], Action::Insert),
                 Binding::new(&[Key::ENTER], Action::InsertAndType),
+                // The input under it always holds text: at least the `@`.
+                Binding::new(CLEAR_KEYS, Action::ClearInput),
                 Binding::new(&[Key::ESC], Action::Close),
             ],
             choices: Vec::new(),

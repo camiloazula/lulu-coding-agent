@@ -278,9 +278,14 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
     }
 }
 
-/// `esc`: the first step of the ladder that applies.
+/// `esc`: the first step of the ladder that applies. Only the clear's own
+/// first press arms it.
 fn escape(app: &mut App) -> KeyAction {
-    match escape_step(app) {
+    let step = escape_step(app);
+    if step != Escape::Clear {
+        app.composer.esc_armed_at = None;
+    }
+    match step {
         Escape::Detail => {
             if let Some(view) = app.detail.as_mut() {
                 if view.search.take().is_none() {
@@ -533,6 +538,8 @@ fn pick_file(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
                 app.complete_at_mention(&entry, action == Action::InsertAndType);
             }
         }
+        // The picker closes with the text it was narrowing on.
+        Action::ClearInput => app.clear_input(),
         _ => {}
     }
     KeyAction::None
