@@ -589,6 +589,15 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
             "notice": "The server read 4k of 9.1k tokens and dropped the rest; old tool output was shed to fit"
         })
     );
+    let frame = Frame::progress(agent::RunEvent::Compacting)
+        .expect("a client learns the turn is compacting the conversation");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({
+            "type": "compacting",
+            "notice": "Compacting the conversation to make room"
+        })
+    );
     let frame = Frame::progress(agent::RunEvent::Compacted {
         before: 30,
         after: 2,

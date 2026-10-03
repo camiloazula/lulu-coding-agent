@@ -66,7 +66,9 @@ The response is `text/event-stream`, one JSON object per `data:` line.
   (`tokens`, `window`) follows every model response: the request it answered,
   counted, for a context gauge (`window` 0 = unknown). `prompt_cut`
   (`expected`, `reported`, `notice`): the server read far less than was sent
-  and dropped the rest; `notice` is the line to show the user. `compacted`
+  and dropped the rest; `notice` is the line to show the user. `compacting`
+  (`notice`): the run started compacting the saved conversation inside the
+  turn, a model call; `compacted` or the error follows. `compacted`
   (`before`, `after`, `notice`): the saved conversation was compacted inside
   the turn to make room for a request (only with a history maintainer on the
   run's context); `notice` is the line to show the user.

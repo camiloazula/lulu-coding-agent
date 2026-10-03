@@ -31,16 +31,24 @@ pub(super) fn available(ctx: &CapabilityContext) -> bool {
     !ctx.session_id.is_empty() && ctx.session_memory.is_some() && ctx.history_maintainer.is_some()
 }
 
-/// Compact the conversation saved under `ctx`'s session and carry it in
-/// `history` instead. `Some((before, after))`, the messages before and after,
-/// when the maintainer rewrote it; `None` when it could not or would not, or
-/// when the run does not carry the saved conversation as it is (a resumed or
-/// retried turn carries a view of it), so there is nothing to swap safely.
-pub(super) async fn compact(
+/// A compaction of the saved conversation, ready to run: the maintainer,
+/// its pass, and the runs the turn's view leaves out.
+pub(super) struct Pass {
+    maintainer: Arc<dyn capabilities_core::HistoryMaintainer>,
+    memory: Arc<dyn capabilities_core::SessionMemory>,
+    context: HistoryMaintenanceContext,
+    left_out: Vec<Arc<str>>,
+}
+
+/// The compaction of the conversation saved under `ctx`'s session, when it
+/// can run: `None` without a maintainer or memory, or when the run carries
+/// neither the saved conversation nor the view of it a resumed or retried
+/// turn does, so there is nothing to swap safely.
+pub(super) async fn prepare(
     ctx: &CapabilityContext,
     model: Arc<dyn Model>,
-    history: &mut TurnHistory,
-) -> Option<(usize, usize)> {
+    history: &TurnHistory,
+) -> Option<Pass> {
     let memory = ctx.session_memory.clone()?;
     let maintainer = ctx.history_maintainer.clone()?;
     let saved = memory.load_transcript(&ctx.session_id).await.ok()?;
@@ -52,7 +60,7 @@ pub(super) async fn compact(
         .workspace_dirs
         .first()
         .map_or_else(|| ".".to_string(), |dir| dir.to_string_lossy().to_string());
-    let pass = HistoryMaintenanceContext {
+    let context = HistoryMaintenanceContext {
         trigger: HistoryMaintenanceTrigger::InTurn,
         session_id: Arc::clone(&ctx.session_id),
         memory: Arc::clone(&memory),
@@ -63,18 +71,40 @@ pub(super) async fn compact(
         // The in-turn trigger has no threshold to measure against.
         used_tokens: 0,
     };
-    let (before, after) = match maintainer.maintain(&pass).await {
-        HistoryMaintenanceOutcome::Replaced { before, after } => (before, after),
-        // A broken compactor must not read as a plain "context full".
-        HistoryMaintenanceOutcome::Failed(reason) => {
-            tracing::warn!(session.id = %ctx.session_id, %reason, "in-turn compaction failed");
-            return None;
-        }
-        HistoryMaintenanceOutcome::Unchanged | HistoryMaintenanceOutcome::Unavailable => {
-            return None
-        }
-    };
-    let compacted = memory.load_transcript(&ctx.session_id).await.ok()?;
-    history.replace_carried(without_runs(&compacted, &left_out));
-    Some((before, after))
+    Some(Pass {
+        maintainer,
+        memory,
+        context,
+        left_out,
+    })
+}
+
+impl Pass {
+    /// Compact the saved conversation and carry it in `history` instead.
+    /// `Some((before, after))`, the messages before and after, when the
+    /// maintainer rewrote it; `None` when it could not or would not. A view
+    /// stays a view: the runs it left out are left out of the compacted
+    /// conversation too.
+    pub(super) async fn run(self, history: &mut TurnHistory) -> Option<(usize, usize)> {
+        let Self {
+            maintainer,
+            memory,
+            context,
+            left_out,
+        } = self;
+        let (before, after) = match maintainer.maintain(&context).await {
+            HistoryMaintenanceOutcome::Replaced { before, after } => (before, after),
+            // A broken compactor must not read as a plain "context full".
+            HistoryMaintenanceOutcome::Failed(reason) => {
+                tracing::warn!(session.id = %context.session_id, %reason, "in-turn compaction failed");
+                return None;
+            }
+            HistoryMaintenanceOutcome::Unchanged | HistoryMaintenanceOutcome::Unavailable => {
+                return None
+            }
+        };
+        let compacted = memory.load_transcript(&context.session_id).await.ok()?;
+        history.replace_carried(without_runs(&compacted, &left_out));
+        Some((before, after))
+    }
 }

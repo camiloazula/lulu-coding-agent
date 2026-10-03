@@ -406,6 +406,19 @@ impl AcpState {
                     )
                     .await?;
                 }
+                // The turn compacts to make room: the TUI's notice (§9.9) as a
+                // thought, since the `Compacted` notice follows it.
+                AgentEvent::Compacting => {
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    let notice = present::notice(present::COMPACTING);
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentThoughtChunk(text_chunk(notice)),
+                        &mut rx,
+                    )
+                    .await?;
+                }
                 // A silent cut, mid-turn: the TUI's notice (§9.9), after the
                 // text held back so far.
                 AgentEvent::PromptCut { expected, reported } => {
@@ -866,6 +879,7 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::ToolEnd { .. }
         // A compaction inside the turn is relayed as its notice.
         | AgentEvent::Compacted { .. }
+        | AgentEvent::Compacting
         // So is a silent cut.
         | AgentEvent::PromptCut { .. }
         | AgentEvent::ApprovalRequest { .. }
