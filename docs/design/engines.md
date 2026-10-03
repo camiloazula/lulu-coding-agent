@@ -25,10 +25,28 @@ Lulu used one number, the "context window", for three different things:
 |---|---|---|
 | **Training maximum** | What the model could take in principle | The model's config (`max_position_embeddings`, GGUF `<arch>.context_length`, `n_ctx_train`). Never the limit by itself. |
 | **Enforced window** | What the server accepts right now | The engine: a loaded context length, `--max-model-len`, `num_ctx`, a slot's `n_ctx`. Often far below the training maximum. |
-| **Practical limit** | What the machine can serve | RAM and the engine's memory guard. No engine reports it in tokens; the person caps it with `context_window`. |
+| **Practical limit** | What the machine can serve | RAM and the engine's memory guard. No engine reports it in tokens; the person caps it with `context_window`, and a refusal for memory teaches lulu an input limit for the model (below). |
 
 Beside them sits the **output cap**: the most one reply may generate, and its
 default when a request sends no `max_tokens`.
+
+When the server refuses a request for memory (`ServerOutOfMemory`), lulu
+learns an input limit for that endpoint and model a tenth under the refused
+request's size (`LimitSource::Memory`, "learned from an out-of-memory
+refusal"). It caps the input whatever the window's source, so shedding and
+the in-turn compaction keep the next requests under it (the after-turn pass
+still measures against the window alone); a second refusal lowers it. It
+is forgotten when a request larger than the refused one succeeds (the
+machine had room after all, by the server's own count) and when the model
+or its settings change; a rebuild for anything else keeps it. The
+problem's cause says so: "lulu will keep requests under about N tokens for
+this model; set context_window in /model settings to keep it". `/model`,
+`/status` and ACP's `/settings` show it as the input limit, and a request
+it refuses says so. It takes effect only while the window is known (an
+unknown window leaves the budget unbounded), and the cause names it only
+then. It is kept per endpoint and model in the process, not per
+conversation: the memory is the machine's, and every session on that model
+shares it.
 
 ## How engines enforce a window
 
@@ -152,8 +170,9 @@ the limits the live model reports. The engine is one of four:
 - not detected yet.
 
 Each limit carries its source in words: set in config, reported by the
-engine, published by the provider, advertised (not enforced), or the model's
-training maximum. The input budget is `BudgetLadder::usable_input`. Beside a
+engine, published by the provider, advertised (not enforced), the model's
+training maximum, or learned from an out-of-memory refusal. The input
+budget is `BudgetLadder::usable_input`. Beside a
 window the engine itself reports comes the engine's own setting for it
 (`providers::engine::window_knob`). The TUI shows these rows under
 `/model` › `Engine and limits`, `/status` under a `Limits` group, ACP's

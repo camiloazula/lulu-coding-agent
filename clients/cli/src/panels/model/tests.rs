@@ -589,3 +589,30 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
         other => panic!("expected a timeout error, got {other:?}"),
     }
 }
+
+/// A limit learned from a refusal for memory shows as the input limit with
+/// its source, in the words `/status` and ACP's `/settings` use.
+#[test]
+fn the_limits_sheet_shows_a_learned_memory_limit() {
+    let mut cfg = Arc::new(in_use("openai:gpt-memory"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let model: ModelRef = "openai:gpt-memory".parse().unwrap();
+    agent::providers::resolve_model(&model, &cfg).memory_limit(Some(13_000));
+    let mut sheet = sheet(&cfg);
+    sheet.sheet_mut().set_focus(LIMITS);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    let input = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.label == "Input limit")
+        .and_then(|row| match &row.kind {
+            RowKind::Value { value, .. } => value.clone(),
+            _ => None,
+        });
+    assert_eq!(
+        input.as_deref(),
+        Some("13,000 tokens, learned from an out-of-memory refusal")
+    );
+}

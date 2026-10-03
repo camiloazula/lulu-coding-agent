@@ -420,10 +420,13 @@ impl AgentBundle {
         match window.map(|window| window.source) {
             Some(model::LimitSource::Configured) => false,
             None | Some(model::LimitSource::TrainingMax) => true,
+            // Memory limits only the input, never the window; listed so the
+            // match stays whole.
             Some(
                 model::LimitSource::Engine
                 | model::LimitSource::CloudFacts
-                | model::LimitSource::Advertised,
+                | model::LimitSource::Advertised
+                | model::LimitSource::Memory,
             ) => beyond,
         }
     }

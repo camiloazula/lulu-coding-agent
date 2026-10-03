@@ -6,7 +6,7 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use capabilities_core::budget::Observed;
 use capabilities_core::history;
-use model::ToolDef;
+use model::{LimitSource, ToolDef};
 
 use super::request::post_hook_request_tokens;
 use super::run_state::RunState;
@@ -94,8 +94,21 @@ where
 
         let stream = self.consume_stream(request, &span, tx).await;
         state.record_usage(&stream.usage_delta);
-        self.count_request(state, history, sent, stream.usage_delta.input_tokens, tx)
-            .await;
+        if matches!(
+            stream.result,
+            Err(crate::AgentError::Model(
+                model::ModelError::ServerOutOfMemory { .. }
+            ))
+        ) {
+            self.learn_memory_limit(state.request_count.count(self.model.name(), sent));
+        } else {
+            let held = self
+                .count_request(state, history, sent, stream.usage_delta.input_tokens, tx)
+                .await;
+            if let (Some(held), true) = (held, stream.result.is_ok()) {
+                self.forget_memory_limit_below(held);
+            }
+        }
         if let Err(error) = &stream.result {
             span.set_status(Status::error(error.to_string()));
         }
@@ -112,6 +125,8 @@ where
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
     /// Learn the size of the request a response just answered and report it.
+    /// Returns the size the server itself reported reading, when it did and
+    /// read it whole (`None` for an unreported size or a cut).
     /// A silent cut (the server read far less than was sent) is named once a
     /// run, and every stale tool-result body is shed so the next request fits
     /// what the server will really read (`docs/design/engines.md`, "Silent
@@ -123,19 +138,19 @@ where
         sent: usize,
         reported: u32,
         tx: &mpsc::Sender<RunEvent<O>>,
-    ) {
+    ) -> Option<usize> {
         let model = self.model.name();
         let window = capabilities_core::budget::effective_window(self.model.as_ref());
-        let tokens = match state.request_count.observe(model, sent, reported) {
+        let (tokens, held) = match state.request_count.observe(model, sent, reported) {
             Observed::Counted { tokens } => {
                 // The server serves more than lulu thought: the session
                 // reads the limits again after the turn.
                 if window > 0 && tokens > window {
                     state.request_count.note_beyond_window(model);
                 }
-                tokens
+                (tokens, Some(tokens))
             }
-            Observed::Unreported => state.request_count.count(model, sent),
+            Observed::Unreported => (state.request_count.count(model, sent), None),
             Observed::Cut { expected, reported } => {
                 tracing::warn!(
                     expected,
@@ -147,9 +162,54 @@ where
                     state.prompt_cut_named = true;
                     let _ = tx.send(RunEvent::PromptCut { expected, reported }).await;
                 }
-                expected
+                (expected, None)
             }
         };
         let _ = tx.send(RunEvent::RequestCounted { tokens, window }).await;
+        held
+    }
+
+    /// The server refused a request of `refused` tokens for memory: keep the
+    /// next ones a margin under it, below any limit learned before
+    /// (`ROADMAP.md`, PR 3).
+    fn learn_memory_limit(&self, refused: usize) {
+        let learned = refused - refused / MEMORY_MARGIN_DIVISOR;
+        let limit = self
+            .model
+            .limits()
+            .input
+            .filter(|input| input.source == LimitSource::Memory)
+            .map_or(learned, |input| input.tokens.min(learned));
+        tracing::warn!(
+            refused,
+            limit,
+            "the server ran out of memory; keeping requests under a learned limit"
+        );
+        self.model.memory_limit(Some(limit));
+    }
+
+    /// The server read a request of `tokens` whole and answered it: a limit
+    /// learned from a refusal for memory goes once a request larger than the
+    /// refused one (the limit plus its margin) succeeds, so the machine had
+    /// room after all. Compared with the server's own count, never lulu's
+    /// estimate, whose correction may have changed since the refusal.
+    fn forget_memory_limit_below(&self, tokens: usize) {
+        let learned = self
+            .model
+            .limits()
+            .input
+            .filter(|input| input.source == LimitSource::Memory);
+        let refused = |limit: usize| limit + limit / (MEMORY_MARGIN_DIVISOR - 1);
+        if learned.is_some_and(|input| tokens > refused(input.tokens)) {
+            tracing::info!(
+                tokens,
+                "a request larger than the learned memory limit succeeded; forgetting it"
+            );
+            self.model.memory_limit(None);
+        }
     }
 }
+
+/// The learned limit sits this fraction (one in ten) under the refused size:
+/// the next request must fit, not just touch the edge again.
+const MEMORY_MARGIN_DIVISOR: usize = 10;

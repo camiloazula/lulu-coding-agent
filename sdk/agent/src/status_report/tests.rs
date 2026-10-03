@@ -151,3 +151,18 @@ async fn language_detection_runs_off_the_async_reactor() {
     );
     assert_ne!(*detector_thread.lock().unwrap(), Some(reactor_thread));
 }
+
+/// A limit learned from a refusal for memory shows in `/status` as the
+/// input limit with its source, in the words `/model` and ACP's `/settings`
+/// use.
+#[tokio::test]
+async fn status_shows_a_learned_memory_limit() {
+    let model: ModelRef = "openai:memory-status".parse().unwrap();
+    let cfg = Config::default();
+    providers::resolve_model(&model, &cfg).memory_limit(Some(13_000));
+    let text = format_status_report(&cfg, Some(&model), 0, Vec::new(), None, None).await;
+    assert!(
+        text.contains("| Input limit | 13,000 tokens, learned from an out-of-memory refusal |"),
+        "{text}"
+    );
+}

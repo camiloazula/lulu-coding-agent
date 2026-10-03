@@ -155,7 +155,7 @@ Size: S under a day, M a few days, each including tests.
 
 ### Phase 2. Limits that follow the server
 
-- [ ] **PR 2. Read the limits again after the first response.** (S)
+- [x] **PR 2. Read the limits again after the first response.** (S)
   `feat(agent)`
   - After a response, while the model's window is unknown, a training
     maximum or advertised, the session runs the engine adapter's read
@@ -169,6 +169,29 @@ Size: S under a day, M a few days, each including tests.
   the model after the first chat: the window is `Engine` after turn one
   and the gauge shows it; a window already read from the engine is not
   read again; a configured window is never replaced.
+
+  *As built* (#148):
+  - **Where:** `Session::reread_limits_after_turn` runs after every turn
+    that reached the server. It is skipped while the load's own reading
+    runs, and spawned in the metadata-task slot under the current
+    generation, so a model switch aborts it.
+  - **Shared reading:** the load and the re-read share `LimitsReading`:
+    detect, read, then report (`ModelMetadataReady` refreshes the gauge).
+  - **When:** `AgentBundle::limits_worth_reading_again`. A prompt beyond
+    the window is noted on `RequestCount` (reported sizes only, never a
+    cut).
+  - **Detection:** a server that answers its model list with a 5xx is no
+    longer remembered as `Generic`, so one that was not up at load is
+    found by a later reading.
+  - **Differs from the row:**
+    - An advertised window is read again only on a prompt beyond it: only
+      gateways label one, and re-reading their list each turn would change
+      nothing.
+    - Failed and cancelled turns re-read too: the request may still have
+      loaded the model.
+  - **Left for later:** an endpoint whose window stays unknown for good (a
+    generic server with no window anywhere) costs one model-list GET per
+    turn.
 
 - [ ] **PR 3. Learn the memory limit from a refusal.** (M) `feat(agent)`
   *Dogfood*

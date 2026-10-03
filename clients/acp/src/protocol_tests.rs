@@ -2458,3 +2458,23 @@ async fn a_silent_cut_reaches_the_editor_as_its_notice() {
         ]
     );
 }
+
+/// A limit learned from a refusal for memory shows in `/settings` as the
+/// input limit with its source, in the words `/model` and `/status` use.
+#[tokio::test]
+async fn settings_show_a_learned_memory_limit() {
+    let model: ModelRef = "openai:memory-acp".parse().unwrap();
+    agent::providers::resolve_model(&model, &Config::default()).memory_limit(Some(13_000));
+    let ((), harness) = run("allow", Some("openai:memory-acp"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/settings").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.contains("| Input limit | 13,000 tokens, learned from an out-of-memory refusal |"),
+        "{text}"
+    );
+}

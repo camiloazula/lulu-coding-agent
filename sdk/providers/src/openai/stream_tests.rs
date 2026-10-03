@@ -148,3 +148,25 @@ async fn a_recognised_stop_reason_raises_no_warning() {
         Some("end_turn")
     );
 }
+
+/// oMLX's memory guard aborting a request mid-prefill, recorded as it
+/// streams on this path (HTTP 200, then the error inside the stream): the
+/// run sees a server out of memory, so it learns a limit
+/// (`ROADMAP.md`, PR 3), never a plain stream end.
+#[tokio::test]
+async fn an_omlx_abort_mid_prefill_is_out_of_memory() {
+    let body = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/omlx/error-oom-stream-openai.sse"),
+    )
+    .expect("the recorded stream");
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let events: Vec<_> = model.stream(request()).collect().await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, Err(model::ModelError::ServerOutOfMemory { .. }))),
+        "{events:?}"
+    );
+}

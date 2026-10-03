@@ -1144,5 +1144,6 @@ mod busy;
 mod compaction;
 mod limits_reread;
 mod live_settings;
+mod memory_limit;
 mod registries;
 mod turns;

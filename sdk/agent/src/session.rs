@@ -322,7 +322,18 @@ impl Agent {
                     .pending_candidate
                     .take()
                     .ok_or_else(|| format!("{label}: candidate disappeared before adoption"))?;
+                // Another model, or the same one with other settings: what the
+                // server can hold may have changed, so a limit learned from its
+                // refusal goes, the replaced model's and the new one's. A
+                // rebuild for anything else (a mode, an effort, a profile)
+                // keeps it.
+                let replaced = Arc::clone(self.bundle.runner.model());
                 self.bundle = Arc::new(candidate);
+                let adopted = self.bundle.runner.model();
+                if model_identity(replaced.as_ref()) != model_identity(adopted.as_ref()) {
+                    replaced.memory_limit(None);
+                    adopted.memory_limit(None);
+                }
                 self.schedule_model_metadata_preload(session_id).await;
                 Ok(resolved)
             }
@@ -701,6 +712,24 @@ async fn shutdown_requested(shutdown_rx: &mut watch::Receiver<bool>) {
         }
     }
     std::future::pending::<()>().await;
+}
+
+/// What a learned memory limit belongs to: the server and model a request
+/// goes to, and the settings it goes with.
+fn model_identity(
+    model: &dyn model::Model,
+) -> (
+    Option<model::Provider>,
+    String,
+    String,
+    model::ModelSettings,
+) {
+    (
+        model.provider(),
+        model.endpoint().to_string(),
+        model.name().to_string(),
+        model.settings(),
+    )
 }
 
 /// One background reading of the session's limits: the selection, its
