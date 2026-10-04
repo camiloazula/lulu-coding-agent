@@ -197,7 +197,7 @@ impl AnthropicModel {
                 json!({
                     "name": t.name,
                     "description": t.description,
-                    "input_schema": t.parameters,
+                    "input_schema": model::with_object_properties(t.parameters.clone()),
                 })
             })
             .collect()

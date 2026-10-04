@@ -245,7 +245,7 @@ impl OpenAIModel {
         tools
             .iter()
             .map(|t| {
-                let mut parameters = t.parameters.clone();
+                let mut parameters = model::with_object_properties(t.parameters.clone());
                 // Strict mode demands a schema that declares `additionalProperties:
                 // false` and lists EVERY property in `required`. schemars emits
                 // optional fields by omitting them from `required`, which strict

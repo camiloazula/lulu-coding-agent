@@ -187,6 +187,23 @@ pub fn slim_schema(mut schema: serde_json::Value) -> serde_json::Value {
     schema
 }
 
+/// Give an object-typed root schema the `properties` map it may have left out.
+/// schemars writes a no-argument tool (`struct Args {}`) as `{"type":"object"}`,
+/// and a remote MCP server may do the same; llama.cpp-backed engines such as
+/// Ollama answer that with HTTP 500 "properties must be an object", failing the
+/// whole turn. Applied by the providers to what they put on the wire.
+#[must_use]
+pub fn with_object_properties(mut schema: serde_json::Value) -> serde_json::Value {
+    if let Some(map) = schema.as_object_mut() {
+        if map.get("type").and_then(serde_json::Value::as_str) == Some("object")
+            && !map.contains_key("properties")
+        {
+            map.insert("properties".into(), serde_json::json!({}));
+        }
+    }
+    schema
+}
+
 fn slim_node(node: &mut serde_json::Value, root: bool) {
     use serde_json::Value;
     let Some(map) = node.as_object_mut() else {
@@ -642,8 +659,22 @@ mod slim_tests {
 
 #[cfg(test)]
 mod slim_coercion_tests {
-    use super::{coerce_loose_args, slim_schema};
+    use super::{coerce_loose_args, slim_schema, with_object_properties};
     use serde_json::json;
+
+    #[test]
+    fn a_no_argument_object_schema_gains_an_empty_properties_map() {
+        assert_eq!(
+            with_object_properties(json!({ "type": "object" })),
+            json!({ "type": "object", "properties": {} })
+        );
+        let kept = json!({ "type": "object", "properties": { "a": { "type": "string" } } });
+        assert_eq!(with_object_properties(kept.clone()), kept);
+        assert_eq!(
+            with_object_properties(json!({ "type": "string" })),
+            json!({ "type": "string" })
+        );
+    }
 
     /// The schema of `struct { path: String, limit: Option<i64>, prompt:
     /// #[serde(default)] Option<String>, tags: #[serde(default)] Vec<String> }`
