@@ -20,6 +20,13 @@ use super::{
 pub(super) const MAX_TOKENS_CONTINUE_NUDGE: &str = "Your last reply was cut off at the length \
      limit. Continue exactly where it stopped, without repeating what you already wrote.";
 
+/// What the model is told when its reply stopped at the length limit with
+/// nothing but reasoning in it: there is no answer text to continue, and the
+/// retry asks without reasoning.
+pub(super) const MAX_TOKENS_ANSWER_NUDGE: &str = "Your last reply was cut off at the length \
+     limit while you were still reasoning, before any answer. Do not reason further: answer \
+     now, briefly, from what you have already learned, or call the tool you need.";
+
 /// What [`Runner::handle_terminal_text`] decided for a turn that ended with no
 /// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
 /// loop (a repair/nudge/veto already pushed its messages), `Finish` breaks out
@@ -131,6 +138,10 @@ where
                 return self.end_incomplete(tx, total_usage, run_id, ending).await;
             }
             state.budgets.max_tokens_continues += 1;
+            // Only reasoning was written: nothing to continue, and the same
+            // effort would spend the same budget the same way.
+            let reasoning_only = reply.trim().is_empty();
+            state.answer_without_reasoning = reasoning_only;
             state.continued_text.push_str(&reply);
             tracing::info!(
                 run_id,
@@ -139,7 +150,11 @@ where
                 "reply cut off at the length limit; asking the model to continue"
             );
             backfill_placeholder(history);
-            history.push(Message::user(MAX_TOKENS_CONTINUE_NUDGE));
+            history.push(Message::user(if reasoning_only {
+                MAX_TOKENS_ANSWER_NUDGE
+            } else {
+                MAX_TOKENS_CONTINUE_NUDGE
+            }));
             return TerminalAction::Continue;
         }
         // The cut-off prefix belongs to this reply only: taking it leaves every

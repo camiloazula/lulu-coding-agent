@@ -63,6 +63,7 @@ where
                     tool_defs_tokens,
                     &state.work_ledger,
                     &mut state.next_tool_choice,
+                    std::mem::take(&mut state.answer_without_reasoning),
                     state.gathering.budget_spent(),
                     &state.request_count,
                     !state.compacted_in_turn,

@@ -23,6 +23,11 @@ pub(super) struct RunState {
     /// The tool choice the last request was sent with, so a request re-sent
     /// after a broken stream asks for the same thing.
     pub(super) last_tool_choice: ToolChoice,
+    /// The next request asks without reasoning. Set when a reply was cut off
+    /// at the length limit with nothing but reasoning in it: asking again at
+    /// the same effort spends the same budget on the same reasoning. Taken by
+    /// the next request, so it never persists.
+    pub(super) answer_without_reasoning: bool,
     /// The text of a reply cut off at the length limit, which the model was
     /// asked to continue: the answer is this followed by the continuation.
     /// Used once, by the next free-text reply, and cleared when the model
@@ -66,6 +71,7 @@ impl RunState {
             result_seen: HashMap::new(),
             next_tool_choice: ToolChoice::Auto,
             last_tool_choice: ToolChoice::Auto,
+            answer_without_reasoning: false,
             continued_text: String::new(),
             compacted_in_turn: false,
             recovering: false,
