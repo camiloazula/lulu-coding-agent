@@ -38,11 +38,24 @@ fn runner_with(
     dir: &tempfile::TempDir,
     extra: Vec<Arc<dyn Capability>>,
 ) -> Arc<Runner<CapabilityContext, String>> {
+    runner_with_effort(model, dir, extra, None)
+}
+
+/// [`runner_with`] holding the reasoning `effort` setting, when there is one.
+fn runner_with_effort(
+    model: ScriptedModel,
+    dir: &tempfile::TempDir,
+    extra: Vec<Arc<dyn Capability>>,
+    effort: Option<LiveSetting>,
+) -> Arc<Runner<CapabilityContext, String>> {
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
     let mut builder = Runner::<CapabilityContext, String>::builder()
         .model_arc(Arc::new(model))
         .system_prompt("sys")
         .max_iterations(60);
+    if let Some(effort) = effort {
+        builder = builder.effort(effort);
+    }
     for tool in io.tools() {
         builder = builder.tool(tool);
     }
@@ -573,6 +586,64 @@ async fn a_reply_cut_off_at_the_length_limit_is_continued_once() {
     let kept = &requests[1].messages[requests[1].messages.len() - 2];
     assert_eq!(kept.role, Role::Assistant);
     assert_eq!(kept.text_content(), "notes.md says alpha");
+}
+
+/// Run `turns` at effort `high` and return the result and every request.
+async fn run_reasoning(
+    turns: Vec<Vec<StreamEvent>>,
+) -> (AgentResult<String>, Vec<CompletionRequest>) {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+    let effort = LiveSetting::new("effort", vec!["off", "high"], "high");
+    let result = runner_with_effort(model, &dir, Vec::new(), Some(effort))
+        .run(ctx, "explain notes.md", &[])
+        .await
+        .expect("the run ends");
+    let requests = requests.lock().unwrap().clone();
+    (result, requests)
+}
+
+/// A reply that was only reasoning when the length limit cut it off has no
+/// answer to continue: asking again at the same effort would spend the same
+/// budget the same way. The retry asks without reasoning, and says to answer.
+#[tokio::test]
+async fn a_reply_cut_off_while_reasoning_is_retried_without_reasoning() {
+    let (result, requests) = run_reasoning(vec![
+        vec![
+            StreamEvent::ThinkingDelta("hmm, let me think".into()),
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::MaxTokens),
+            },
+        ],
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .await;
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].thinking.as_deref(), Some("high"));
+    assert_eq!(requests[1].thinking, None, "the retry does not reason");
+    let last = requests[1].messages.last().expect("a nudge");
+    assert_eq!(last.text_content(), finish::MAX_TOKENS_ANSWER_NUDGE);
+}
+
+/// A reply cut off in its answer keeps its effort: reasoning is not what ran
+/// out, and the continuation is of the text.
+#[tokio::test]
+async fn a_reply_cut_off_in_its_answer_keeps_its_effort() {
+    let (_, requests) = run_reasoning(vec![
+        stop_turn("notes.md says alpha", StopReason::MaxTokens),
+        text_turn("-marker."),
+    ])
+    .await;
+
+    assert_eq!(requests[1].thinking.as_deref(), Some("high"));
+    assert_eq!(continue_nudges(&requests[1]), 1);
 }
 
 /// Cut off again after the continuation, the turn ends incomplete instead of

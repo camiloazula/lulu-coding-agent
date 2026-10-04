@@ -40,6 +40,7 @@ where
         tool_defs_tokens: usize,
         work_ledger: &WorkLedger,
         next_tool_choice: &mut ToolChoice,
+        answer_without_reasoning: bool,
         gathering_spent: bool,
         request_count: &capabilities_core::budget::RequestCount,
         may_compact: bool,
@@ -130,6 +131,9 @@ where
                         shed(history.request_messages(&self.system_prompt)),
                         tool_defs.to_vec(),
                         self.effort.as_ref().and_then(|setting| {
+                            if answer_without_reasoning {
+                                return None;
+                            }
                             let fresh = capabilities_core::SessionState::default();
                             crate::effort::request_effort(setting, session_state.unwrap_or(&fresh))
                         }),
@@ -172,6 +176,9 @@ where
         // so a change mid-turn reaches the very next request. With no session
         // (a generic runner) the configured default applies.
         let req_thinking = self.effort.as_ref().and_then(|setting| {
+            if answer_without_reasoning {
+                return None;
+            }
             let fresh = capabilities_core::SessionState::default();
             let state = request_context
                 .as_ref()
