@@ -13,6 +13,8 @@
 //! callers that need to *construct* a backend depend on this crate.
 
 pub mod anthropic;
+#[cfg(test)]
+mod auth_wire_tests;
 pub(crate) mod context_window;
 pub mod engine;
 pub(crate) mod http;

@@ -1,5 +1,112 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[derive(Debug)]
+pub(crate) struct RecordedRequest {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) headers: Vec<(String, String)>,
+}
+
+/// An HTTP server that records each request and answers provider, metadata,
+/// engine, and token-count endpoints with small protocol-shaped responses.
+pub(crate) async fn serve_recording() -> (
+    String,
+    tokio::sync::mpsc::UnboundedReceiver<RecordedRequest>,
+) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind recording listener");
+    let addr = listener.local_addr().expect("listener addr");
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let mut socket = socket;
+                let mut request = Vec::new();
+                let mut buffer = [0_u8; 4096];
+                let mut expected_body_len = None;
+                let header_end = loop {
+                    let Ok(read) = socket.read(&mut buffer).await else {
+                        return;
+                    };
+                    if read == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                    let Some(header_end) = find_header_end(&request) else {
+                        continue;
+                    };
+                    if expected_body_len.is_none() {
+                        expected_body_len = content_length(&request[..header_end]);
+                    }
+                    if request.len().saturating_sub(header_end + 4)
+                        >= expected_body_len.unwrap_or(0)
+                    {
+                        break header_end;
+                    }
+                };
+                let headers_text = String::from_utf8_lossy(&request[..header_end]);
+                let mut lines = headers_text.lines();
+                let Some((method, path, _)) = lines.next().and_then(|line| {
+                    let mut words = line.split_whitespace();
+                    Some((words.next()?, words.next()?, words.next()?))
+                }) else {
+                    return;
+                };
+                let recorded = RecordedRequest {
+                    method: method.to_string(),
+                    path: path.to_string(),
+                    headers: lines
+                        .filter_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            Some((name.trim().to_ascii_lowercase(), value.trim().to_string()))
+                        })
+                        .collect(),
+                };
+                let _ = tx.send(recorded);
+
+                let path = path.trim_start_matches('/');
+                let (content_type, body) = if path.ends_with("chat/completions") {
+                    (
+                        "text/event-stream",
+                        concat!(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\n",
+                            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                            "data: [DONE]\n\n",
+                        ),
+                    )
+                } else if path == "v1/messages" {
+                    (
+                        "text/event-stream",
+                        concat!(
+                            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+                            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+                            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+                            "data: {\"type\":\"message_stop\"}\n\n",
+                        ),
+                    )
+                } else if path == "tokenize" || path == "v1/messages/count_tokens" {
+                    ("application/json", r#"{"count":7,"input_tokens":7}"#)
+                } else if path.ends_with("models") {
+                    ("application/json", r#"{"data":[{"id":"m"}]}"#)
+                } else {
+                    (
+                        "application/json",
+                        r#"{"data":[{"id":"m","context_length":32768}],"version":"test"}"#,
+                    )
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    (format!("http://{addr}"), rx)
+}
+
 pub(crate) async fn serve_sse_once(body: impl Into<String>) -> String {
     let body = body.into();
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))

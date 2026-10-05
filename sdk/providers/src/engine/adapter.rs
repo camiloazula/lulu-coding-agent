@@ -249,18 +249,80 @@ mod auth_tests {
 
     #[test]
     fn provider_sources_do_not_apply_auth_outside_the_shared_helper() {
-        for source in [
-            include_str!("../openai.rs"),
-            include_str!("../openai/model_impl.rs"),
-            include_str!("../anthropic.rs"),
-            include_str!("../anthropic/model_impl.rs"),
-            include_str!("../resolver.rs"),
-            include_str!("../engine.rs"),
-            include_str!("../engine/check.rs"),
-        ] {
-            assert!(!source.contains(".bearer_auth("));
-            assert!(!source.contains(".header(\"x-api-key\""));
+        fn visit(
+            directory: &std::path::Path,
+            root: &std::path::Path,
+            files: &mut Vec<std::path::PathBuf>,
+        ) {
+            for entry in std::fs::read_dir(directory).expect("read providers source directory") {
+                let entry = entry.expect("read providers source entry");
+                let kind = entry.file_type().expect("read providers source entry type");
+                if kind.is_dir() {
+                    visit(&entry.path(), root, files);
+                } else if kind.is_file()
+                    && entry
+                        .path()
+                        .extension()
+                        .is_some_and(|extension| extension == "rs")
+                {
+                    let path = entry.path();
+                    let relative = path.strip_prefix(root).expect("source under root");
+                    if relative != std::path::Path::new("engine/adapter.rs") {
+                        files.push(path);
+                    }
+                }
+            }
         }
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        visit(&root, &root, &mut files);
+        assert!(
+            !files.is_empty(),
+            "providers source tree contains Rust files"
+        );
+        for file in files {
+            let source = std::fs::read_to_string(&file)
+                .unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
+            assert!(
+                !has_auth_header_write(&source),
+                "{} writes provider auth outside engine/adapter.rs",
+                file.display()
+            );
+        }
+    }
+
+    fn has_auth_header_write(source: &str) -> bool {
+        let source = source.to_ascii_lowercase();
+        if source.contains(concat!(".", "bearer_auth", "(")) {
+            return true;
+        }
+        let call = concat!(".", "header", "(");
+        source.match_indices(call).any(|(start, _)| {
+            let args = &source[start + call.len()..];
+            let first_arg = args.split_once(',').map_or(args, |(first, _)| first);
+            let compact_name = first_arg
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>();
+            compact_name.contains("authorization") || compact_name.contains("xapikey")
+        })
+    }
+
+    #[test]
+    fn auth_header_source_scan_matches_case_and_header_name_expressions() {
+        assert!(has_auth_header_write(
+            r#"client.header("Authorization", "Bearer key")"#
+        ));
+        assert!(has_auth_header_write(
+            r#"client.header("X-API-Key", "key")"#
+        ));
+        assert!(has_auth_header_write(
+            r#"client.header(HeaderName::from_static("x_api_key"), "key")"#
+        ));
+        assert!(!has_auth_header_write(
+            r#"client.header("content-type", "application/json")"#
+        ));
     }
 }
 

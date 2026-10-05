@@ -479,32 +479,72 @@ mod tests {
         use futures::StreamExt as _;
         use model::Model as _;
 
-        let (base_url, hits) = crate::http::serve_status_counting(200, r#"{"data":[]}"#).await;
-        let openai = OpenAIProvider::with_optional_api_key(&base_url, None, true);
+        let (openai_url, openai_hits) =
+            crate::http::serve_status_counting(200, r#"{"data":[]}"#).await;
+        let (anthropic_url, anthropic_hits) =
+            crate::http::serve_status_counting(200, r#"{"data":[]}"#).await;
+        let openai = OpenAIProvider::with_optional_api_key(&openai_url, None, true);
+        let anthropic = AnthropicProvider::with_optional_api_key(&anthropic_url, None, true);
         assert!(openai
             .list_model_infos()
             .await
             .expect_err("official cloud requires a key")
             .to_string()
             .contains("no API key configured for openai"));
+        assert!(anthropic
+            .list_model_infos()
+            .await
+            .expect_err("official cloud requires a key")
+            .to_string()
+            .contains("no API key configured for anthropic"));
 
-        let request = model::CompletionRequest {
+        let openai_request = model::CompletionRequest {
             messages: vec![model::Message::user("hi")],
             tools: Vec::new(),
             thinking: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
+        assert_eq!(openai.model("m").count_tokens(&openai_request).await, None);
+        let anthropic_request = model::CompletionRequest {
+            messages: vec![model::Message::user("hi")],
+            tools: Vec::new(),
+            thinking: None,
+            max_tokens: None,
+            tool_choice: model::ToolChoice::Auto,
+        };
+        assert_eq!(
+            anthropic.model("m").count_tokens(&anthropic_request).await,
+            None
+        );
         let error = openai
             .model("m")
-            .stream(request)
+            .stream(openai_request)
             .next()
             .await
             .expect("missing-key error event")
             .expect_err("official cloud requires a key")
             .to_string();
         assert!(error.contains("no API key configured for openai"));
-        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let error = anthropic
+            .model("m")
+            .stream(anthropic_request)
+            .next()
+            .await
+            .expect("missing-key error event")
+            .expect_err("official cloud requires a key")
+            .to_string();
+        assert!(error.contains("no API key configured for anthropic"));
+        assert_eq!(
+            openai_hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "OpenAI sends no list, count, or inference request without its cloud key"
+        );
+        assert_eq!(
+            anthropic_hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "Anthropic sends no list, count, or inference request without its cloud key"
+        );
     }
 
     /// The per `provider:model` settings from config reach the resolved model
