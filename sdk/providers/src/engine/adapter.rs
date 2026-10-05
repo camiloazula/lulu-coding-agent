@@ -40,13 +40,17 @@ pub struct Exchange {
 pub(crate) struct Server<'a> {
     root: String,
     provider: Provider,
-    api_key: &'a SecretString,
+    api_key: Option<&'a SecretString>,
     client: reqwest::Client,
     log: Option<Mutex<Vec<Exchange>>>,
 }
 
 impl<'a> Server<'a> {
-    pub(crate) fn new(provider: Provider, base_url: &str, api_key: &'a SecretString) -> Self {
+    pub(crate) fn new(
+        provider: Provider,
+        base_url: &str,
+        api_key: Option<&'a SecretString>,
+    ) -> Self {
         let root = base_url
             .trim_end_matches('/')
             .trim_end_matches("/v1")
@@ -85,13 +89,7 @@ impl<'a> Server<'a> {
 
     /// The key the way the provider's protocol sends it.
     fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        let key = self.api_key.expose_secret();
-        match self.provider {
-            Provider::Anthropic => request
-                .header("x-api-key", key)
-                .header("anthropic-version", "2023-06-01"),
-            Provider::OpenAi => request.bearer_auth(key),
-        }
+        authorize(self.provider, request, self.api_key)
     }
 
     /// Send `request` (to `path` under the root) and read the whole answer:
@@ -172,12 +170,98 @@ impl<'a> Server<'a> {
     }
 }
 
+/// Apply protocol authentication consistently. An absent or empty key sends
+/// no credential; Anthropic's version header is protocol metadata, not auth.
+pub(crate) fn authorize(
+    provider: Provider,
+    request: reqwest::RequestBuilder,
+    api_key: Option<&SecretString>,
+) -> reqwest::RequestBuilder {
+    let request = match (
+        provider,
+        api_key.filter(|key| !key.expose_secret().is_empty()),
+    ) {
+        (Provider::Anthropic, Some(key)) => request.header("x-api-key", key.expose_secret()),
+        (Provider::OpenAi, Some(key)) => request.bearer_auth(key.expose_secret()),
+        (_, None) => request,
+    };
+    match provider {
+        Provider::Anthropic => request.header("anthropic-version", "2023-06-01"),
+        Provider::OpenAi => request,
+    }
+}
+
 /// The count a count endpoint answers with, under `field`.
 pub(crate) fn counted(answer: &Value, field: &str) -> Option<usize> {
     answer
         .get(field)
         .and_then(Value::as_u64)
         .and_then(|tokens| usize::try_from(tokens).ok())
+}
+
+#[cfg(test)]
+mod auth_tests {
+    use super::*;
+
+    #[test]
+    fn auth_headers_follow_the_protocol_and_only_include_a_nonempty_key() {
+        let client = reqwest::Client::new();
+        let empty = SecretString::from("");
+        let key = SecretString::from("secret");
+        let cases = [
+            (Provider::OpenAi, None, None, None),
+            (Provider::OpenAi, Some(&empty), None, None),
+            (Provider::OpenAi, Some(&key), Some("Bearer secret"), None),
+            (Provider::Anthropic, None, None, Some("2023-06-01")),
+            (Provider::Anthropic, Some(&empty), None, Some("2023-06-01")),
+            (Provider::Anthropic, Some(&key), None, Some("2023-06-01")),
+        ];
+
+        for (provider, api_key, authorization, version) in cases {
+            let request = authorize(provider, client.get("https://example.com"), api_key)
+                .build()
+                .expect("build request");
+            assert_eq!(
+                request
+                    .headers()
+                    .get(reqwest::header::AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok()),
+                authorization
+            );
+            assert_eq!(
+                request
+                    .headers()
+                    .get("x-api-key")
+                    .and_then(|value| value.to_str().ok()),
+                (provider == Provider::Anthropic
+                    && api_key.is_some_and(|key| !key.expose_secret().is_empty()))
+                .then_some("secret")
+            );
+            assert_eq!(
+                request
+                    .headers()
+                    .get("anthropic-version")
+                    .and_then(|value| value.to_str().ok()),
+                version
+            );
+        }
+    }
+
+    #[test]
+    fn provider_sources_do_not_apply_auth_outside_the_shared_helper() {
+        for source in [
+            include_str!("../openai.rs"),
+            include_str!("../openai/model_impl.rs"),
+            include_str!("../anthropic.rs"),
+            include_str!("../anthropic/model_impl.rs"),
+            include_str!("../resolver.rs"),
+            include_str!("../engine.rs"),
+            include_str!("../engine/check.rs"),
+        ] {
+            assert!(!source.contains(".bearer_auth("));
+            assert!(!source.contains(".header(\"x-api-key\""));
+        }
+    }
 }
 
 /// A window of `tokens` from `source`; none for a missing or zero count.

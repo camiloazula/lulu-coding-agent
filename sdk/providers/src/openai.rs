@@ -25,7 +25,7 @@ use thinking_split::ThinkingSplit;
 pub struct OpenAIModel {
     client: Client,
     base_url: String,
-    api_key: SecretString,
+    api_key: Option<SecretString>,
     model_name: String,
     official_cloud: bool,
     strict_tools: bool,
@@ -47,7 +47,7 @@ pub struct OpenAIModel {
 pub struct OpenAIProvider {
     client: Client,
     base_url: String,
-    api_key: SecretString,
+    api_key: Option<SecretString>,
     official_cloud: bool,
 }
 
@@ -69,10 +69,18 @@ impl OpenAIProvider {
         api_key: impl Into<SecretString>,
         official_cloud: bool,
     ) -> Self {
+        Self::with_optional_api_key(base_url, Some(api_key.into()), official_cloud)
+    }
+
+    pub(crate) fn with_optional_api_key(
+        base_url: impl Into<String>,
+        api_key: Option<SecretString>,
+        official_cloud: bool,
+    ) -> Self {
         Self {
             client: crate::http::build_client(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            api_key: api_key.into(),
+            api_key: api_key.filter(|key| !key.expose_secret().is_empty()),
             official_cloud,
         }
     }
@@ -95,15 +103,20 @@ impl OpenAIProvider {
     /// `GET {base_url}/models` — list every model the endpoint advertises,
     /// preserving any context-window metadata present on each item.
     pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
+        if self.official_cloud && self.api_key.is_none() {
+            return Err(ModelError::request("no API key configured for openai"));
+        }
         let url = format!("{}/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
         // immediate hard failure (M17).
         let raw = crate::http::send_with_retry(|| {
-            self.client
-                .get(&url)
-                .bearer_auth(self.api_key.expose_secret())
-                .send()
+            crate::engine::adapter::authorize(
+                Provider::OpenAi,
+                self.client.get(&url),
+                self.api_key.as_ref(),
+            )
+            .send()
         })
         .await?;
         let raw = crate::http::ensure_success(raw).await?;
@@ -162,10 +175,12 @@ impl OpenAIProvider {
         default_id: Option<&str>,
     ) -> Result<Vec<crate::ModelInfo>, ModelError> {
         let raw = crate::http::send_with_retry(|| {
-            self.client
-                .get(url)
-                .bearer_auth(self.api_key.expose_secret())
-                .send()
+            crate::engine::adapter::authorize(
+                Provider::OpenAi,
+                self.client.get(url),
+                self.api_key.as_ref(),
+            )
+            .send()
         })
         .await?;
         let raw = crate::http::ensure_success(raw).await?;

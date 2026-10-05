@@ -1,5 +1,4 @@
 use futures::StreamExt;
-use secrecy::ExposeSecret;
 use serde_json::{json, Value};
 
 use model::{
@@ -75,8 +74,16 @@ impl model::Model for OpenAIModel {
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools);
         }
-        crate::engine::count_request_tokens(Provider::OpenAi, &self.base_url, &self.api_key, &body)
-            .await
+        if self.official_cloud && self.api_key.is_none() {
+            return None;
+        }
+        crate::engine::count_request_tokens(
+            Provider::OpenAi,
+            &self.base_url,
+            self.api_key.as_ref(),
+            &body,
+        )
+        .await
     }
 
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
@@ -100,6 +107,9 @@ impl model::Model for OpenAIModel {
 
         let stream = async_stream::try_stream! {
             crate::validate_effort(Provider::OpenAi.as_str(), effort.as_deref(), OPENAI_EFFORTS)?;
+            if official_cloud && api_key.is_none() {
+                Err(ModelError::request("no API key configured for openai"))?;
+            }
             let mut body = json!({
                 "model": model_name,
                 "messages": messages,
@@ -138,11 +148,12 @@ impl model::Model for OpenAIModel {
             };
             let url = format!("{base_url}/chat/completions");
             let resp = crate::http::send_with_retry(|| {
-                client
-                    .post(&url)
-                    .bearer_auth(api_key.expose_secret())
-                    .json(&body)
-                    .send()
+                crate::engine::adapter::authorize(
+                    Provider::OpenAi,
+                    client.post(&url).json(&body),
+                    api_key.as_ref(),
+                )
+                .send()
             })
             .await
             .inspect_err(|error| learn(error))?;

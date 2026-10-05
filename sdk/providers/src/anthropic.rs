@@ -13,7 +13,7 @@ mod stream_decoder;
 pub struct AnthropicModel {
     client: reqwest::Client,
     base_url: String,
-    api_key: SecretString,
+    api_key: Option<SecretString>,
     model_name: String,
     official_cloud: bool,
     /// Per `provider:model` settings (temperature, `max_tokens`, …), resolved from
@@ -30,7 +30,7 @@ pub struct AnthropicModel {
 pub struct AnthropicProvider {
     client: reqwest::Client,
     base_url: String,
-    api_key: SecretString,
+    api_key: Option<SecretString>,
     official_cloud: bool,
 }
 
@@ -51,10 +51,18 @@ impl AnthropicProvider {
         api_key: impl Into<SecretString>,
         official_cloud: bool,
     ) -> Self {
+        Self::with_optional_api_key(base_url, Some(api_key.into()), official_cloud)
+    }
+
+    pub(crate) fn with_optional_api_key(
+        base_url: impl Into<String>,
+        api_key: Option<SecretString>,
+        official_cloud: bool,
+    ) -> Self {
         Self {
             client: crate::http::build_client(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            api_key: api_key.into(),
+            api_key: api_key.filter(|key| !key.expose_secret().is_empty()),
             official_cloud,
         }
     }
@@ -75,16 +83,20 @@ impl AnthropicProvider {
     /// `GET {base_url}/v1/models` — list available Claude models, preserving
     /// any context-window metadata the endpoint advertises.
     pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
+        if self.official_cloud && self.api_key.is_none() {
+            return Err(ModelError::request("no API key configured for anthropic"));
+        }
         let url = format!("{}/v1/models", self.base_url);
         // Route through the shared retry/backoff wrapper so a transient 429 or
         // 5xx on the model-list endpoint is retried rather than surfaced as an
         // immediate hard failure (M17).
         let raw = crate::http::send_with_retry(|| {
-            self.client
-                .get(&url)
-                .header("x-api-key", self.api_key.expose_secret())
-                .header("anthropic-version", "2023-06-01")
-                .send()
+            crate::engine::adapter::authorize(
+                Provider::Anthropic,
+                self.client.get(&url),
+                self.api_key.as_ref(),
+            )
+            .send()
         })
         .await?;
         let raw = crate::http::ensure_success(raw).await?;
