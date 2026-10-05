@@ -1,7 +1,6 @@
 use crate::{AnthropicProvider, InstrumentedModel, OpenAIProvider};
 use config::Config;
 use model::{Engine, Model, ModelRef, ModelSettings, Provider};
-use secrecy::SecretString;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -142,9 +141,7 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
     {
         return Some(window);
     }
-    let api_key = cfg
-        .api_key(provider)
-        .unwrap_or_else(|| SecretString::from(""));
+    let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
     // Opening the model panel already fetches model metadata. Reuse that
     // endpoint-scoped value during selection instead of immediately fetching
@@ -162,14 +159,22 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
     let fetch = async {
         match provider {
             Provider::Anthropic => {
-                AnthropicProvider::with_base_url(&base_url, api_key)
-                    .list_model_infos()
-                    .await
+                AnthropicProvider::with_optional_api_key(
+                    &base_url,
+                    api_key,
+                    cfg.provider_base_url(provider).is_none(),
+                )
+                .list_model_infos()
+                .await
             }
             Provider::OpenAi => {
-                OpenAIProvider::with_base_url(&base_url, api_key)
-                    .list_model_infos()
-                    .await
+                OpenAIProvider::with_optional_api_key(
+                    &base_url,
+                    api_key,
+                    cfg.provider_base_url(provider).is_none(),
+                )
+                .list_model_infos()
+                .await
             }
         }
     };
@@ -197,23 +202,21 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
 /// (`docs/design/engines.md`, "Detection"), or take the one its provider
 /// section names. Background work like [`preload_model_metadata`]: a
 /// failure leaves it `Generic`, and nothing waits on it. `None` when the
-/// provider's transport is not usable (no key, a refused cleartext host).
+/// provider's configured transport is refused.
 pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<Engine> {
     let provider = reference.provider;
     if let Err(error) = check_configured_transport(provider, cfg) {
         tracing::debug!(%provider, %error, "engine detection skipped");
         return None;
     }
-    let api_key = cfg
-        .api_key(provider)
-        .unwrap_or_else(|| SecretString::from(""));
+    let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
     let official_cloud = cfg.provider_base_url(provider).is_none();
     Some(
         crate::engine::ensure_detected(
             provider,
             &base_url,
-            &api_key,
+            api_key.as_ref(),
             cfg.provider_engine(provider),
             official_cloud,
         )
@@ -228,11 +231,12 @@ pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<E
 pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Option<usize> {
     let provider = reference.provider;
     check_configured_transport(provider, cfg).ok()?;
-    let api_key = cfg
-        .api_key(provider)
-        .unwrap_or_else(|| SecretString::from(""));
+    let api_key = cfg.api_key(provider);
+    if cfg.provider_base_url(provider).is_none() && api_key.is_none() {
+        return None;
+    }
     let base_url = resolved_base_url(provider, cfg);
-    crate::engine::read_engine_limits(provider, &base_url, &api_key, &reference.id)
+    crate::engine::read_engine_limits(provider, &base_url, api_key.as_ref(), &reference.id)
         .await?
         .window
         .map(|window| window.tokens)
@@ -272,21 +276,23 @@ pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
 ///
 /// # Errors
 ///
-/// The configured `base_url` is not one lulu may send the key to.
+/// The official cloud has no API key, or the configured `base_url` is not one
+/// lulu may send the key to.
 pub async fn check_model_engine(
     reference: &ModelRef,
     cfg: &Config,
 ) -> Result<crate::engine::check::EngineReport, String> {
     let provider = reference.provider;
     check_configured_transport(provider, cfg)?;
-    let api_key = cfg
-        .api_key(provider)
-        .unwrap_or_else(|| SecretString::from(""));
+    let api_key = cfg.api_key(provider);
+    if cfg.provider_base_url(provider).is_none() && api_key.is_none() {
+        return Err(format!("no API key configured for {provider}"));
+    }
     let base_url = resolved_base_url(provider, cfg);
     Ok(crate::engine::check::check_engine(
         provider,
         &base_url,
-        &api_key,
+        api_key.as_ref(),
         &reference.id,
         cfg.provider_engine(provider),
         cfg.provider_base_url(provider).is_none(),
@@ -311,7 +317,7 @@ pub fn resolved_base_url(provider: Provider, cfg: &Config) -> String {
 /// The models a provider's endpoint offers right now, as their bare ids.
 /// What the `/model` panel and the ACP model picker both list, so a local
 /// server's whole catalogue shows up without being named in the config.
-/// Needs a key (a local server accepts any); `timeout` bounds the request,
+/// Official clouds require a key; a custom server may be keyless. `timeout` bounds the request,
 /// which for a localhost endpoint also probes several native metadata paths
 /// in series and can stall for minutes on a server that accepts the
 /// connection and then hangs.
@@ -320,22 +326,31 @@ pub async fn list_models(
     cfg: &Config,
     timeout: Duration,
 ) -> Result<Vec<String>, String> {
-    let Some(api_key) = cfg.api_key(provider) else {
-        return Err(format!("no api key configured for {provider}"));
-    };
     check_configured_transport(provider, cfg)?;
+    let api_key = cfg.api_key(provider);
+    if cfg.provider_base_url(provider).is_none() && api_key.is_none() {
+        return Err(format!("no API key configured for {provider}"));
+    }
     let base_url = resolved_base_url(provider, cfg);
     let fetch = async {
         match provider {
             Provider::OpenAi => {
-                OpenAIProvider::with_base_url(&base_url, api_key)
-                    .list_models()
-                    .await
+                OpenAIProvider::with_optional_api_key(
+                    &base_url,
+                    api_key,
+                    cfg.provider_base_url(provider).is_none(),
+                )
+                .list_models()
+                .await
             }
             Provider::Anthropic => {
-                AnthropicProvider::with_base_url(&base_url, api_key)
-                    .list_models()
-                    .await
+                AnthropicProvider::with_optional_api_key(
+                    &base_url,
+                    api_key,
+                    cfg.provider_base_url(provider).is_none(),
+                )
+                .list_models()
+                .await
             }
         }
     };
@@ -371,17 +386,12 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
     }
     match reference.provider {
         Provider::Anthropic => {
-            let api_key = cfg
-                .api_key(Provider::Anthropic)
-                .unwrap_or_else(|| SecretString::from(""));
+            let api_key = cfg.api_key(Provider::Anthropic);
             let custom = cfg.provider_base_url(Provider::Anthropic);
             let official_cloud = custom.is_none();
             let base_url = custom.unwrap_or_else(|| "https://api.anthropic.com".to_string());
-            let provider = AnthropicProvider::with_base_url_and_official_cloud(
-                base_url,
-                api_key,
-                official_cloud,
-            );
+            let provider =
+                AnthropicProvider::with_optional_api_key(base_url, api_key, official_cloud);
             wrap(
                 provider
                     .model(model_name)
@@ -389,9 +399,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             )
         }
         Provider::OpenAi => {
-            let api_key = cfg
-                .api_key(Provider::OpenAi)
-                .unwrap_or_else(|| SecretString::from(""));
+            let api_key = cfg.api_key(Provider::OpenAi);
             let custom = cfg.provider_base_url(Provider::OpenAi);
             // Strict-tools default: see `strict_tools_default`. The
             // per-provider `constrain_tools` flag (provider-edit panel toggle)
@@ -406,9 +414,8 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                 || "https://api.openai.com/v1".to_string(),
                 normalize_openai_base_url,
             );
-            let model =
-                OpenAIProvider::with_base_url_and_official_cloud(base_url, api_key, official_cloud)
-                    .model(model_name);
+            let model = OpenAIProvider::with_optional_api_key(base_url, api_key, official_cloud)
+                .model(model_name);
             let settings = with_agent_defaults(cfg.model_settings(reference));
             wrap(
                 model
@@ -427,6 +434,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
 mod tests {
     use super::*;
     use config::Config;
+    use secrecy::SecretString;
 
     /// The former `unsupported_provider_returns_useful_error` test is gone.
     /// `resolve_model` takes a `ModelRef`, so an unsupported provider cannot be
@@ -440,6 +448,103 @@ mod tests {
         for id in ["anthropic:claude-x", "openai:gpt-x"] {
             let _ = resolve_model(&id.parse().unwrap(), &cfg);
         }
+    }
+
+    #[tokio::test]
+    async fn keyless_custom_openai_endpoint_lists_models() {
+        let (base_url, _) = crate::http::serve_status_counting(
+            200,
+            r#"{"data":[{"id":"local-model","context_length":32768}]}"#,
+        )
+        .await;
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            Provider::OpenAi,
+            config::schema::ProviderConfig {
+                base_url: Some(base_url),
+                ..Default::default()
+            },
+        );
+
+        assert_eq!(
+            list_models(Provider::OpenAi, &cfg, Duration::from_secs(2))
+                .await
+                .expect("keyless local server responds"),
+            ["local-model"]
+        );
+    }
+
+    #[tokio::test]
+    async fn official_cloud_without_key_fails_before_sending() {
+        use futures::StreamExt as _;
+        use model::Model as _;
+
+        let (openai_url, openai_hits) =
+            crate::http::serve_status_counting(200, r#"{"data":[]}"#).await;
+        let (anthropic_url, anthropic_hits) =
+            crate::http::serve_status_counting(200, r#"{"data":[]}"#).await;
+        let openai = OpenAIProvider::with_optional_api_key(&openai_url, None, true);
+        let anthropic = AnthropicProvider::with_optional_api_key(&anthropic_url, None, true);
+        assert!(openai
+            .list_model_infos()
+            .await
+            .expect_err("official cloud requires a key")
+            .to_string()
+            .contains("no API key configured for openai"));
+        assert!(anthropic
+            .list_model_infos()
+            .await
+            .expect_err("official cloud requires a key")
+            .to_string()
+            .contains("no API key configured for anthropic"));
+
+        let openai_request = model::CompletionRequest {
+            messages: vec![model::Message::user("hi")],
+            tools: Vec::new(),
+            thinking: None,
+            max_tokens: None,
+            tool_choice: model::ToolChoice::Auto,
+        };
+        assert_eq!(openai.model("m").count_tokens(&openai_request).await, None);
+        let anthropic_request = model::CompletionRequest {
+            messages: vec![model::Message::user("hi")],
+            tools: Vec::new(),
+            thinking: None,
+            max_tokens: None,
+            tool_choice: model::ToolChoice::Auto,
+        };
+        assert_eq!(
+            anthropic.model("m").count_tokens(&anthropic_request).await,
+            None
+        );
+        let error = openai
+            .model("m")
+            .stream(openai_request)
+            .next()
+            .await
+            .expect("missing-key error event")
+            .expect_err("official cloud requires a key")
+            .to_string();
+        assert!(error.contains("no API key configured for openai"));
+        let error = anthropic
+            .model("m")
+            .stream(anthropic_request)
+            .next()
+            .await
+            .expect("missing-key error event")
+            .expect_err("official cloud requires a key")
+            .to_string();
+        assert!(error.contains("no API key configured for anthropic"));
+        assert_eq!(
+            openai_hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "OpenAI sends no list, count, or inference request without its cloud key"
+        );
+        assert_eq!(
+            anthropic_hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "Anthropic sends no list, count, or inference request without its cloud key"
+        );
     }
 
     /// The per `provider:model` settings from config reach the resolved model

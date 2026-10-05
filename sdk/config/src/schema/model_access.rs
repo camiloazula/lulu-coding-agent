@@ -1,5 +1,5 @@
 use model::{ModelRef, Provider};
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 
 use super::Config;
 
@@ -35,11 +35,13 @@ impl Config {
             .providers
             .get(&provider)
             .and_then(|config| config.api_key.clone())
+            .filter(|key| !key.expose_secret().is_empty())
         {
             return Some(key);
         }
         std::env::var(api_key_env_var(provider))
             .ok()
+            .filter(|key| !key.is_empty())
             .map(SecretString::from)
     }
 

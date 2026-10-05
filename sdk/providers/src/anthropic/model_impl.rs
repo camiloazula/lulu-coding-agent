@@ -1,5 +1,4 @@
 use futures::StreamExt;
-use secrecy::ExposeSecret;
 use serde_json::{json, Value};
 
 use model::{
@@ -72,10 +71,13 @@ impl model::Model for AnthropicModel {
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools);
         }
+        if self.official_cloud && self.api_key.is_none() {
+            return None;
+        }
         crate::engine::count_request_tokens(
             Provider::Anthropic,
             &self.base_url,
-            &self.api_key,
+            self.api_key.as_ref(),
             &body,
         )
         .await
@@ -104,6 +106,9 @@ impl model::Model for AnthropicModel {
                 thinking.as_deref(),
                 ANTHROPIC_EFFORTS,
             )?;
+            if official_cloud && api_key.is_none() {
+                Err(ModelError::request("no API key configured for anthropic"))?;
+            }
             // `max_tokens` is REQUIRED by the Anthropic wire API. The agent's
             // requests always name one; a request that names none (a
             // capability's own call) gets the shared fallback.
@@ -157,13 +162,15 @@ impl model::Model for AnthropicModel {
             };
             let url = format!("{base_url}/v1/messages");
             let resp = crate::http::send_with_retry(|| {
-                client
-                    .post(&url)
-                    .header("x-api-key", api_key.expose_secret())
-                    .header("anthropic-version", "2023-06-01")
-                    .header("content-type", "application/json")
-                    .json(&body)
-                    .send()
+                crate::engine::adapter::authorize(
+                    Provider::Anthropic,
+                    client
+                        .post(&url)
+                        .header("content-type", "application/json")
+                        .json(&body),
+                    api_key.as_ref(),
+                )
+                .send()
             })
             .await
             .inspect_err(|error| learn(error))?;

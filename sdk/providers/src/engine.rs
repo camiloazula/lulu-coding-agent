@@ -100,11 +100,11 @@ fn remember(provider: Provider, endpoint: &str, engine: Engine, detected: bool) 
 pub async fn read_engine_limits(
     provider: Provider,
     base_url: &str,
-    api_key: &SecretString,
+    api_key: impl Into<Option<&SecretString>>,
     model: &str,
 ) -> Option<model::ModelLimits> {
     let engine = known_engine(provider, base_url)?;
-    let server = adapter::Server::new(provider, base_url, api_key);
+    let server = adapter::Server::new(provider, base_url, api_key.into());
     let limits = adapter::limits(engine, &server, model, may_probe(base_url)).await?;
     crate::context_window::remember_limits(provider, base_url, model, limits);
     Some(limits)
@@ -136,7 +136,7 @@ const GENERATION_FIELDS: [&str; 12] = [
 pub async fn count_request_tokens(
     provider: Provider,
     base_url: &str,
-    api_key: &SecretString,
+    api_key: impl Into<Option<&SecretString>>,
     body: &serde_json::Value,
 ) -> Option<usize> {
     let engine = known_engine(provider, base_url)?;
@@ -147,7 +147,7 @@ pub async fn count_request_tokens(
             object.remove(field);
         }
     }
-    adapter::Server::new(provider, base_url, api_key)
+    adapter::Server::new(provider, base_url, api_key.into())
         .count(endpoint, &body)
         .await
 }
@@ -215,7 +215,7 @@ pub(crate) fn may_probe(base_url: &str) -> bool {
 pub async fn ensure_detected(
     provider: Provider,
     base_url: &str,
-    api_key: &SecretString,
+    api_key: impl Into<Option<&SecretString>>,
     choice: EngineChoice,
     official_cloud: bool,
 ) -> Engine {
@@ -242,7 +242,7 @@ pub async fn ensure_detected(
     // A server that did not answer is generic for now but not remembered as
     // such: it may be asleep or not started yet, and the next model switch
     // tries again.
-    let Some(engine) = detect_now(provider, base_url, api_key).await else {
+    let Some(engine) = detect_now(provider, base_url, api_key.into()).await else {
         return Engine::Generic;
     };
     tracing::info!(%provider, endpoint = base_url, engine = engine.as_str(), "detected the engine");
@@ -254,7 +254,11 @@ pub async fn ensure_detected(
 /// none, `None` when it did not answer at all or answered its model list with
 /// a server error (a server still starting, or a proxy in front of one that
 /// is not up).
-async fn detect_now(provider: Provider, base_url: &str, api_key: &SecretString) -> Option<Engine> {
+async fn detect_now(
+    provider: Provider,
+    base_url: &str,
+    api_key: Option<&SecretString>,
+) -> Option<Engine> {
     let server = adapter::Server::new(provider, base_url, api_key);
     detect_with(&server, may_probe(base_url)).await
 }

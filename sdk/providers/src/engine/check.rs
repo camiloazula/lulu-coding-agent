@@ -120,12 +120,12 @@ enum Step {
 pub async fn check_engine(
     provider: Provider,
     base_url: &str,
-    api_key: &SecretString,
+    api_key: impl Into<Option<&SecretString>>,
     model: &str,
     choice: EngineChoice,
     official_cloud: bool,
 ) -> EngineReport {
-    let server = Server::new(provider, base_url, api_key).recording();
+    let server = Server::new(provider, base_url, api_key.into()).recording();
     let local = may_probe(base_url);
     let mut recorded = Vec::new();
     let mut taken = 0;
