@@ -22,6 +22,17 @@ enum Path {
     AnthropicTokenCount,
     OpenAiModelInfosWithKey,
     AnthropicModelInfosWithKey,
+    OpenAiStreamWithKey,
+    OpenAiCompleteWithKey,
+    AnthropicStreamWithKey,
+    AnthropicCompleteWithKey,
+    OpenAiListModelsWithKey,
+    AnthropicListModelsWithKey,
+    OpenAiEngineDetectionAndProbesWithKey,
+    AnthropicEngineDetectionAndProbesWithKey,
+    OpenAiEngineCheckWithKey,
+    OpenAiTokenCountWithKey,
+    AnthropicTokenCountWithKey,
 }
 
 #[derive(Clone, Copy)]
@@ -134,6 +145,83 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             request_count: 1,
             key: Some("fixture-key"),
         },
+        Case {
+            name: "OpenAI stream inference with key",
+            path: Path::OpenAiStreamWithKey,
+            provider: Provider::OpenAi,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "OpenAI complete inference with key",
+            path: Path::OpenAiCompleteWithKey,
+            provider: Provider::OpenAi,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "Anthropic stream inference with key",
+            path: Path::AnthropicStreamWithKey,
+            provider: Provider::Anthropic,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "Anthropic complete inference with key",
+            path: Path::AnthropicCompleteWithKey,
+            provider: Provider::Anthropic,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "OpenAI resolver model list with key",
+            path: Path::OpenAiListModelsWithKey,
+            provider: Provider::OpenAi,
+            request_count: 6,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "Anthropic resolver model list with key",
+            path: Path::AnthropicListModelsWithKey,
+            provider: Provider::Anthropic,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "OpenAI engine detection and probes with key",
+            path: Path::OpenAiEngineDetectionAndProbesWithKey,
+            provider: Provider::OpenAi,
+            request_count: 5,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "Anthropic engine detection and probes with key",
+            path: Path::AnthropicEngineDetectionAndProbesWithKey,
+            provider: Provider::Anthropic,
+            request_count: 5,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "OpenAI engine check with key",
+            path: Path::OpenAiEngineCheckWithKey,
+            provider: Provider::OpenAi,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "OpenAI tokenizer count with key",
+            path: Path::OpenAiTokenCountWithKey,
+            provider: Provider::OpenAi,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
+        Case {
+            name: "Anthropic tokenizer count with key",
+            path: Path::AnthropicTokenCountWithKey,
+            provider: Provider::Anthropic,
+            request_count: 1,
+            key: Some("fixture-key"),
+        },
     ];
 
     for case in cases {
@@ -142,11 +230,14 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
         let api_key = case.key.map(SecretString::from);
 
         match case.path {
-            Path::OpenAiStream | Path::OpenAiComplete => {
+            Path::OpenAiStream
+            | Path::OpenAiComplete
+            | Path::OpenAiStreamWithKey
+            | Path::OpenAiCompleteWithKey => {
                 let provider = OpenAIProvider::with_optional_api_key(&openai_url, api_key, false);
                 let model = provider.model("m");
                 match case.path {
-                    Path::OpenAiStream => {
+                    Path::OpenAiStream | Path::OpenAiStreamWithKey => {
                         for event in model.stream(request()).collect::<Vec<_>>().await {
                             event.unwrap_or_else(|error| panic!("{}: {error}", case.name));
                         }
@@ -159,11 +250,14 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     }
                 }
             }
-            Path::AnthropicStream | Path::AnthropicComplete => {
+            Path::AnthropicStream
+            | Path::AnthropicComplete
+            | Path::AnthropicStreamWithKey
+            | Path::AnthropicCompleteWithKey => {
                 let provider = AnthropicProvider::with_optional_api_key(&root, api_key, false);
                 let model = provider.model("m");
                 match case.path {
-                    Path::AnthropicStream => {
+                    Path::AnthropicStream | Path::AnthropicStreamWithKey => {
                         for event in model.stream(request()).collect::<Vec<_>>().await {
                             event.unwrap_or_else(|error| panic!("{}: {error}", case.name));
                         }
@@ -188,12 +282,16 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     .await
                     .unwrap_or_else(|error| panic!("{}: {error}", case.name));
             }
-            Path::OpenAiListModels | Path::AnthropicListModels => {
+            Path::OpenAiListModels
+            | Path::AnthropicListModels
+            | Path::OpenAiListModelsWithKey
+            | Path::AnthropicListModelsWithKey => {
                 let mut config = config::Config::default();
                 config.providers.insert(
                     case.provider,
                     config::schema::ProviderConfig {
                         base_url: Some(root.clone()),
+                        api_key: api_key.clone(),
                         ..Default::default()
                     },
                 );
@@ -201,24 +299,35 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     .await
                     .unwrap_or_else(|error| panic!("{}: {error}", case.name));
             }
-            Path::EngineDetectionAndProbes => {
+            Path::EngineDetectionAndProbes
+            | Path::OpenAiEngineDetectionAndProbesWithKey
+            | Path::AnthropicEngineDetectionAndProbesWithKey => {
                 let engine = crate::engine::ensure_detected(
-                    Provider::OpenAi,
-                    &openai_url,
-                    None,
+                    case.provider,
+                    if case.provider == Provider::OpenAi {
+                        &openai_url
+                    } else {
+                        &root
+                    },
+                    api_key.as_ref(),
                     EngineChoice::Auto,
                     false,
                 )
                 .await;
                 assert_eq!(engine, Engine::Generic, "{}", case.name);
             }
-            Path::EngineCheck => {
+            Path::EngineCheck | Path::OpenAiEngineCheckWithKey => {
                 let mut config = config::Config::default();
                 config.providers.insert(
-                    Provider::OpenAi,
+                    case.provider,
                     config::schema::ProviderConfig {
-                        base_url: Some(root),
+                        base_url: Some(if case.provider == Provider::OpenAi {
+                            openai_url.clone()
+                        } else {
+                            root.clone()
+                        }),
                         engine: Some(EngineChoice::Named(Engine::Generic)),
+                        api_key: api_key.clone(),
                         ..Default::default()
                     },
                 );
@@ -226,7 +335,10 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     .await
                     .unwrap_or_else(|error| panic!("{}: {error}", case.name));
             }
-            Path::OpenAiTokenCount | Path::AnthropicTokenCount => {
+            Path::OpenAiTokenCount
+            | Path::AnthropicTokenCount
+            | Path::OpenAiTokenCountWithKey
+            | Path::AnthropicTokenCountWithKey => {
                 let engine = if case.provider == Provider::OpenAi {
                     Engine::Vllm
                 } else {
@@ -239,7 +351,7 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     } else {
                         &root
                     },
-                    None,
+                    api_key.as_ref(),
                     EngineChoice::Named(engine),
                     false,
                 )
@@ -253,7 +365,7 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     crate::engine::count_request_tokens(
                         case.provider,
                         base_url,
-                        None,
+                        api_key.as_ref(),
                         &serde_json::json!({ "model": "m", "messages": [] }),
                     )
                     .await,
