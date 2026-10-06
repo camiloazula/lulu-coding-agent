@@ -133,6 +133,23 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 - **No command removes the keyring entries of a deleted sandbox.** The
   README lists the per-platform commands; a `lulu keys forget --service S`
   (or a `--home` clean-up) would do it from inside lulu.
+- **"Test connection"** on the provider form (a request that checks the base
+  URL and the key before saving) is not built; the form validates the name,
+  the protocol and the address only.
+- **Deleting a provider named `anthropic` or `openai`** removes its section,
+  but the name still resolves afterwards (the legacy names keep working with
+  no section), and a provider a project's `.lulu/config.yaml` declares comes
+  back after it is deleted from the global file. Both follow from the
+  "configured providers" rule; the delete question could say so.
+- **A renamed provider's effort for the running session** resets (the saved
+  effort moves with the name; the live session's does not).
+- **Rename edges noted in review (verify before acting):** a case-only rename
+  on a case-sensitive keyring backend; a plaintext key not yet migrated when
+  the provider is renamed; the message when a runtime `-m` model names a
+  provider that was renamed.
+- **`lulu engine check --base-url` with a named provider** (not `openai`): the
+  order of the base-URL override and the key hydration was flagged in review;
+  check that the key still reaches the overridden address as intended.
 
 ### Prompts and requests
 
