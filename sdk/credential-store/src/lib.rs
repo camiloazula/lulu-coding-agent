@@ -21,14 +21,29 @@
 //! # Blocking
 //!
 //! The trait is synchronous: Keychain and Secret Service calls block, and may
-//! wait for the user (a Keychain prompt, an unlock dialog). Call `get` and `set`
-//! from a thread meant to wait (`spawn_blocking`, boot, a settings save), never
-//! from a render path or while holding an async executor thread.
+//! wait for the user (a Keychain prompt, an unlock dialog). Every call of
+//! [`KeyringStore`] can block, `is_available` and `backend_name` included
+//! (the first call opens the store: on Linux a D-Bus connection that may start
+//! the Secret Service and wait up to the bus timeout). Call them from a thread
+//! meant to wait (`spawn_blocking`, boot, a settings save), never from a render
+//! path or while holding an async executor thread. Build one [`KeyringStore`]
+//! per service and share it: each one opens its own connection.
+//!
+//! A failed open is not final: it is remembered for [`RETRY_AFTER`] so
+//! `is_available` stays cheap, then tried again, so a Secret Service started
+//! later is found. An operation that fails drops the open store, so one whose
+//! daemon restarted is reopened by the next call.
+//!
+//! # Limits
+//!
+//! A secret must fit the platform: a Windows credential blob holds 2560 bytes
+//! (about 1280 UTF-16 units); an API key is far shorter.
 //!
 //! # Tests
 //!
-//! The suite runs against [`MemoryStore`] only. The tests against the real
-//! keyring need a logged-in desktop session and are `#[ignore]`d:
+//! The suite runs against [`MemoryStore`] and a scripted fake backend only.
+//! The tests against the real keyring need a logged-in desktop session and are
+//! `#[ignore]`d:
 //!
 //! ```text
 //! cargo test -p credential-store -- --ignored
@@ -36,13 +51,18 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use keyring_core::api::CredentialStore as PlatformStore;
 use secrecy::{ExposeSecret, SecretString};
+use zeroize::Zeroize;
 
 /// The keyring service lulu keeps its secrets under.
 pub const DEFAULT_SERVICE: &str = "lulu-coding-agent";
+
+/// How long a failed open is remembered before the store is tried again.
+pub const RETRY_AFTER: Duration = Duration::from_secs(10);
 
 /// The account a provider's API key is kept under: `provider:<name>`.
 #[must_use]
@@ -74,6 +94,15 @@ impl fmt::Display for CredentialError {
 }
 
 impl std::error::Error for CredentialError {}
+
+impl CredentialError {
+    /// The reason alone, without the lead-in [`fmt::Display`] adds.
+    fn reason(self) -> String {
+        match self {
+            Self::Unavailable(why) | Self::Denied(why) | Self::Backend(why) => why,
+        }
+    }
+}
 
 /// Where secrets are kept.
 ///
@@ -186,14 +215,24 @@ impl CredentialStore for MemoryStore {
     }
 }
 
+/// Opens the platform's store.
+type Opener = Box<dyn Fn() -> Result<Arc<PlatformStore>, CredentialError> + Send + Sync>;
+
+/// The open store, or when and why opening last failed.
+#[derive(Default)]
+struct Backend {
+    store: Option<Arc<PlatformStore>>,
+    failure: Option<(Instant, CredentialError)>,
+}
+
 /// The OS keyring under one service.
 ///
-/// The platform's store is opened on first use and the outcome is kept, so a
-/// machine with no keyring answers [`CredentialStore::is_available`] without
-/// trying again.
+/// The platform's store is opened on first use (see the crate docs on retrying
+/// and blocking).
 pub struct KeyringStore {
     service: String,
-    backend: OnceLock<Result<Arc<PlatformStore>, CredentialError>>,
+    opener: Opener,
+    backend: Mutex<Backend>,
 }
 
 impl KeyringStore {
@@ -201,9 +240,14 @@ impl KeyringStore {
     /// neither share nor read each other's entries.
     #[must_use]
     pub fn new(service: impl Into<String>) -> Self {
+        Self::with_opener(service, Box::new(platform::open))
+    }
+
+    fn with_opener(service: impl Into<String>, opener: Opener) -> Self {
         Self {
             service: service.into(),
-            backend: OnceLock::new(),
+            opener,
+            backend: Mutex::new(Backend::default()),
         }
     }
 
@@ -227,16 +271,53 @@ impl KeyringStore {
         platform::NAME
     }
 
-    fn backend(&self) -> Result<&Arc<PlatformStore>, CredentialError> {
+    /// The open store, opening it if it is not, unless opening failed within
+    /// [`RETRY_AFTER`].
+    fn backend(&self) -> Result<Arc<PlatformStore>, CredentialError> {
+        let mut backend = self.backend.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(store) = &backend.store {
+            return Ok(Arc::clone(store));
+        }
+        if let Some((at, error)) = &backend.failure {
+            if at.elapsed() < RETRY_AFTER {
+                return Err(error.clone());
+            }
+        }
+        match (self.opener)() {
+            Ok(store) => {
+                backend.store = Some(Arc::clone(&store));
+                backend.failure = None;
+                Ok(store)
+            }
+            Err(error) => {
+                backend.failure = Some((Instant::now(), error.clone()));
+                Err(error)
+            }
+        }
+    }
+
+    /// Drop the open store: its connection may be stale (a daemon that
+    /// restarted), so the next call opens it again.
+    fn reset(&self) {
         self.backend
-            .get_or_init(platform::open)
-            .as_ref()
-            .map_err(Clone::clone)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .store = None;
+    }
+
+    /// `result`, with the open store dropped when it failed: the connection
+    /// may be gone.
+    fn settle<T>(&self, result: Result<T, CredentialError>) -> Result<T, CredentialError> {
+        if result.is_err() {
+            self.reset();
+        }
+        result
     }
 
     fn entry(&self, account: &str) -> Result<keyring_core::Entry, CredentialError> {
+        let modifiers = platform::modifiers();
         self.backend()?
-            .build(&self.service, account, None)
+            .build(&self.service, account, modifiers.as_ref())
             .map_err(classify)
     }
 }
@@ -258,24 +339,43 @@ impl fmt::Debug for KeyringStore {
 
 impl CredentialStore for KeyringStore {
     fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
-        match self.entry(account)?.get_password() {
-            Ok(secret) => Ok(Some(SecretString::from(secret))),
-            Err(keyring_core::Error::NoEntry) => Ok(None),
-            Err(error) => Err(classify(error)),
-        }
+        let result = self
+            .entry(account)
+            .and_then(|entry| match entry.get_password() {
+                Ok(secret) => Ok(Some(SecretString::from(secret))),
+                Err(keyring_core::Error::NoEntry) => Ok(None),
+                Err(error) => Err(classify(error)),
+            });
+        self.settle(result)
     }
 
     fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
-        self.entry(account)?
-            .set_password(secret.expose_secret())
-            .map_err(classify)
+        let result = self
+            .entry(account)
+            .and_then(|entry| entry.set_password(secret.expose_secret()).map_err(classify));
+        self.settle(result)
     }
 
     fn delete(&self, account: &str) -> Result<(), CredentialError> {
-        match self.entry(account)?.delete_credential() {
-            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
-            Err(error) => Err(classify(error)),
-        }
+        let result = self
+            .entry(account)
+            .and_then(|entry| match entry.delete_credential() {
+                Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+                // More than one item answers to the account (the Secret
+                // Service may hold a second one from another collection or
+                // tool): forget every one of them, or the account could never
+                // be cleared.
+                Err(keyring_core::Error::Ambiguous(entries)) => {
+                    entries
+                        .iter()
+                        .try_for_each(|entry| match entry.delete_credential() {
+                            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+                            Err(error) => Err(classify(error)),
+                        })
+                }
+                Err(error) => Err(classify(error)),
+            });
+        self.settle(result)
     }
 
     fn is_available(&self) -> bool {
@@ -286,14 +386,27 @@ impl CredentialStore for KeyringStore {
 /// Map the backend's error: nothing to ask or locked without a prompt is
 /// `Unavailable`, a refusal is `Denied`, the rest `Backend`.
 ///
-/// The platform error carries its reason only as text, so the two refusal
-/// cases are told apart by it: the words a user's "no" and a missing service
-/// use. The text of a platform error never holds the secret.
+/// The stores say which it is by TYPE where they can (an `OSStatus`, a Secret
+/// Service error), which a locale cannot change; only an error nobody typed
+/// falls back to its words. The text of a platform error never holds the
+/// secret, and the bytes a store hands back with `BadEncoding` are wiped.
 fn classify(error: keyring_core::Error) -> CredentialError {
     use keyring_core::Error as E;
+    if let E::BadEncoding(mut bytes) = error {
+        bytes.zeroize();
+        return CredentialError::Backend("the stored secret is not valid UTF-8".to_string());
+    }
     let text = error.to_string();
+    match &error {
+        E::NoDefaultStore => return CredentialError::Unavailable(text),
+        E::NoStorageAccess(inner) | E::PlatformFailure(inner) => {
+            if let Some(typed) = platform::refine(inner.as_ref(), &text) {
+                return typed;
+            }
+        }
+        _ => {}
+    }
     match error {
-        E::NoDefaultStore => CredentialError::Unavailable(text),
         E::NoStorageAccess(_) if says_denied(&text) => CredentialError::Denied(text),
         E::NoStorageAccess(_) => CredentialError::Unavailable(text),
         E::PlatformFailure(_) if says_denied(&text) => CredentialError::Denied(text),
@@ -302,19 +415,21 @@ fn classify(error: keyring_core::Error) -> CredentialError {
     }
 }
 
+/// The words of an error nobody typed: a refusal, in English.
 fn says_denied(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     [
         "denied",
         "cancel",
+        "dismissed",
         "not authorized",
         "authorization failed",
-        "access is denied",
     ]
     .iter()
     .any(|word| text.contains(word))
 }
 
+/// The words of an error nobody typed: no service to ask, in English.
 fn says_no_service(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     [
@@ -327,6 +442,7 @@ fn says_no_service(text: &str) -> bool {
         "no such file or directory",
         "failed to connect",
         "locked",
+        "interaction is not allowed",
     ]
     .iter()
     .any(|word| text.contains(word))
@@ -335,56 +451,134 @@ fn says_no_service(text: &str) -> bool {
 /// The native store this platform has, opened explicitly: never a mock.
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::{classify, Arc, CredentialError, PlatformStore};
+    use super::{classify, Arc, CredentialError, HashMap, PlatformStore};
 
     pub(super) const NAME: Option<&str> = Some("apple-native-keyring-store");
 
+    /// Opening is free of I/O here; any failure is "no keyring".
     pub(super) fn open() -> Result<Arc<PlatformStore>, CredentialError> {
-        let store: Arc<PlatformStore> =
-            apple_native_keyring_store::keychain::Store::new().map_err(classify)?;
+        let store: Arc<PlatformStore> = apple_native_keyring_store::keychain::Store::new()
+            .map_err(|error| CredentialError::Unavailable(classify(error).reason()))?;
         Ok(store)
+    }
+
+    pub(super) fn modifiers() -> Option<HashMap<&'static str, &'static str>> {
+        None
+    }
+
+    /// `OSStatus` codes (`SecBase.h`): `-128` the user cancelled, `-25293` the
+    /// authorization failed, `-25299` the item exists (what `set` meets when
+    /// the user refused the read that would have updated it), `-25308` no
+    /// user interaction is allowed (a locked keychain in an SSH or launchd
+    /// session).
+    pub(super) fn refine(
+        inner: &(dyn std::error::Error + Send + Sync + 'static),
+        text: &str,
+    ) -> Option<CredentialError> {
+        let code = inner
+            .downcast_ref::<security_framework::base::Error>()?
+            .code();
+        match code {
+            -128 | -25293 | -25299 => Some(CredentialError::Denied(text.to_string())),
+            -25308 => Some(CredentialError::Unavailable(text.to_string())),
+            _ => None,
+        }
     }
 }
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{classify, Arc, CredentialError, PlatformStore};
+    use super::{classify, Arc, CredentialError, HashMap, PlatformStore};
 
     pub(super) const NAME: Option<&str> = Some("windows-native-keyring-store");
 
+    /// Opening is free of I/O here; any failure is "no keyring".
     pub(super) fn open() -> Result<Arc<PlatformStore>, CredentialError> {
-        let store: Arc<PlatformStore> =
-            windows_native_keyring_store::Store::new().map_err(classify)?;
+        let store: Arc<PlatformStore> = windows_native_keyring_store::Store::new()
+            .map_err(|error| CredentialError::Unavailable(classify(error).reason()))?;
         Ok(store)
+    }
+
+    /// Local persistence: the store's default (`Enterprise`) copies the entry
+    /// to the user's roaming profile on other domain machines.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the signature every platform module shares"
+    )]
+    pub(super) fn modifiers() -> Option<HashMap<&'static str, &'static str>> {
+        Some(HashMap::from([("persistence", "Local")]))
+    }
+
+    /// The store keeps only the Win32 code, as "Windows error code N":
+    /// `5` access denied, `1223` the user cancelled.
+    pub(super) fn refine(
+        _inner: &(dyn std::error::Error + Send + Sync + 'static),
+        text: &str,
+    ) -> Option<CredentialError> {
+        let code: u32 = text
+            .rsplit("Windows error code ")
+            .next()
+            .filter(|rest| *rest != text)?
+            .trim()
+            .parse()
+            .ok()?;
+        matches!(code, 5 | 1223).then(|| CredentialError::Denied(text.to_string()))
     }
 }
 
-#[cfg(all(
-    unix,
-    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
 ))]
 mod platform {
-    use super::{classify, Arc, CredentialError, PlatformStore};
+    use super::{classify, Arc, CredentialError, HashMap, PlatformStore};
 
     pub(super) const NAME: Option<&str> = Some("zbus-secret-service-keyring-store");
 
+    /// Opening connects to the session bus and opens a Secret Service session:
+    /// every failure there is "no keyring to ask".
     pub(super) fn open() -> Result<Arc<PlatformStore>, CredentialError> {
-        let store: Arc<PlatformStore> =
-            zbus_secret_service_keyring_store::Store::new().map_err(classify)?;
+        let store: Arc<PlatformStore> = zbus_secret_service_keyring_store::Store::new()
+            .map_err(|error| CredentialError::Unavailable(classify(error).reason()))?;
         Ok(store)
+    }
+
+    pub(super) fn modifiers() -> Option<HashMap<&'static str, &'static str>> {
+        None
+    }
+
+    /// The Secret Service's own errors: a dismissed prompt is the user's "no";
+    /// a locked collection, no result or a session that is gone mean there is
+    /// nothing to ask right now.
+    pub(super) fn refine(
+        inner: &(dyn std::error::Error + Send + Sync + 'static),
+        text: &str,
+    ) -> Option<CredentialError> {
+        use secret_service::Error as E;
+        match inner.downcast_ref::<E>()? {
+            E::Prompt => Some(CredentialError::Denied(text.to_string())),
+            E::Locked | E::NoResult | E::Unavailable | E::PromptDisconnected => {
+                Some(CredentialError::Unavailable(text.to_string()))
+            }
+            _ => None,
+        }
     }
 }
 
 #[cfg(not(any(
     target_os = "macos",
     target_os = "windows",
-    all(
-        unix,
-        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-    )
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
 )))]
 mod platform {
-    use super::{Arc, CredentialError, PlatformStore};
+    use super::{Arc, CredentialError, HashMap, PlatformStore};
 
     pub(super) const NAME: Option<&str> = None;
 
@@ -392,6 +586,17 @@ mod platform {
         Err(CredentialError::Unavailable(
             "this platform has no supported OS keyring".to_string(),
         ))
+    }
+
+    pub(super) fn modifiers() -> Option<HashMap<&'static str, &'static str>> {
+        None
+    }
+
+    pub(super) fn refine(
+        _inner: &(dyn std::error::Error + Send + Sync + 'static),
+        _text: &str,
+    ) -> Option<CredentialError> {
+        None
     }
 }
 

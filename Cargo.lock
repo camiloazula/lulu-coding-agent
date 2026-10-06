@@ -1497,8 +1497,11 @@ dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
  "secrecy",
+ "secret-service",
+ "security-framework",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
+ "zeroize",
 ]
 
 [[package]]

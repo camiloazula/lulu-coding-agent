@@ -1,3 +1,10 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use keyring_core::api::{Credential, CredentialApi, CredentialStoreApi};
+
 use super::*;
 
 fn secret(value: &str) -> SecretString {
@@ -9,8 +16,9 @@ fn exposed(found: Option<SecretString>) -> Option<String> {
 }
 
 /// The contract every store keeps, written once against the trait: the
-/// in-memory store runs it always, the OS keyring (`#[ignore]`d) on a machine
-/// with one. `accounts` are the entries it may create; it leaves none behind.
+/// in-memory store and a scripted backend run it always, the OS keyring
+/// (`#[ignore]`d) on a machine with one. `accounts` are the entries it may
+/// create; it leaves none behind.
 fn contract(store: &dyn CredentialStore, accounts: [&str; 2]) {
     let [first, second] = accounts;
     assert!(store.is_available());
@@ -45,12 +53,8 @@ fn contract(store: &dyn CredentialStore, accounts: [&str; 2]) {
     store.delete(second).unwrap();
     assert_eq!(exposed(store.get(second).unwrap()), None);
 
-    // A secret is kept exactly: empty, long, and with awkward characters.
-    for value in [
-        "",
-        "sk-live \u{1f511} \"quoted\" \n tail",
-        &"k".repeat(2000),
-    ] {
+    // A secret is kept exactly: empty, awkward characters, and key-sized.
+    for value in ["", "sk-live \u{1f511} \"quoted\" \n tail", &"k".repeat(200)] {
         store.set(first, &secret(value)).unwrap();
         assert_eq!(exposed(store.get(first).unwrap()), Some(value.to_string()));
     }
@@ -117,14 +121,284 @@ fn debug_never_prints_a_secret() {
     assert!(format!("{keyring:?}").contains("lulu-coding-agent-debug-test"));
 }
 
+// --- A scripted backend ---------------------------------------------------
+// `KeyringStore`'s own logic (missing entries, errors, reopening, duplicates)
+// runs against a fake platform store that keeps entries in memory and fails
+// when told to.
+
+type Failure = Box<dyn FnOnce() -> keyring_core::Error + Send>;
+
+#[derive(Default)]
+struct Shared {
+    secrets: Mutex<HashMap<(String, String), Vec<u8>>>,
+    failures: Mutex<VecDeque<Failure>>,
+    /// Entries `delete_credential` reports as `Ambiguous`, once.
+    duplicates: Mutex<Vec<(String, String)>>,
+}
+
+impl Shared {
+    fn fail_next(&self, failure: impl FnOnce() -> keyring_core::Error + Send + 'static) {
+        self.failures.lock().unwrap().push_back(Box::new(failure));
+    }
+
+    fn scripted(&self) -> keyring_core::Result<()> {
+        match self.failures.lock().unwrap().pop_front() {
+            Some(failure) => Err(failure()),
+            None => Ok(()),
+        }
+    }
+
+    fn keys(&self) -> Vec<(String, String)> {
+        let mut keys: Vec<_> = self.secrets.lock().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    }
+}
+
+struct FakeCred {
+    key: (String, String),
+    shared: Arc<Shared>,
+}
+
+impl CredentialApi for FakeCred {
+    fn set_secret(&self, secret: &[u8]) -> keyring_core::Result<()> {
+        self.shared.scripted()?;
+        self.shared
+            .secrets
+            .lock()
+            .unwrap()
+            .insert(self.key.clone(), secret.to_vec());
+        Ok(())
+    }
+
+    fn get_secret(&self) -> keyring_core::Result<Vec<u8>> {
+        self.shared.scripted()?;
+        let secrets = self.shared.secrets.lock().unwrap();
+        secrets
+            .get(&self.key)
+            .cloned()
+            .ok_or(keyring_core::Error::NoEntry)
+    }
+
+    fn delete_credential(&self) -> keyring_core::Result<()> {
+        self.shared.scripted()?;
+        let duplicates = std::mem::take(&mut *self.shared.duplicates.lock().unwrap());
+        if !duplicates.is_empty() {
+            let entries = duplicates
+                .into_iter()
+                .map(|key| {
+                    keyring_core::Entry::new_with_credential(Arc::new(FakeCred {
+                        key,
+                        shared: Arc::clone(&self.shared),
+                    }))
+                })
+                .collect();
+            return Err(keyring_core::Error::Ambiguous(entries));
+        }
+        match self.shared.secrets.lock().unwrap().remove(&self.key) {
+            Some(_) => Ok(()),
+            None => Err(keyring_core::Error::NoEntry),
+        }
+    }
+
+    fn get_credential(&self) -> keyring_core::Result<Option<Arc<Credential>>> {
+        Ok(None)
+    }
+
+    fn get_specifiers(&self) -> Option<(String, String)> {
+        Some(self.key.clone())
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+struct FakeStore {
+    shared: Arc<Shared>,
+}
+
+impl CredentialStoreApi for FakeStore {
+    fn vendor(&self) -> String {
+        "fake-store".to_string()
+    }
+
+    fn id(&self) -> String {
+        "fake-store-1".to_string()
+    }
+
+    fn build(
+        &self,
+        service: &str,
+        user: &str,
+        _modifiers: Option<&HashMap<&str, &str>>,
+    ) -> keyring_core::Result<keyring_core::Entry> {
+        Ok(keyring_core::Entry::new_with_credential(Arc::new(
+            FakeCred {
+                key: (service.to_string(), user.to_string()),
+                shared: Arc::clone(&self.shared),
+            },
+        )))
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+/// A keyring store over the fake backend; `opens` counts how often it is
+/// opened, and the first `refusals` opens fail as `Unavailable`.
+fn fake_keyring(refusals: usize) -> (KeyringStore, Arc<Shared>, Arc<AtomicUsize>) {
+    let shared = Arc::new(Shared::default());
+    let opens = Arc::new(AtomicUsize::new(0));
+    let (backend, counter) = (Arc::clone(&shared), Arc::clone(&opens));
+    let store = KeyringStore::with_opener(
+        "lulu-coding-agent-fake",
+        Box::new(move || {
+            if counter.fetch_add(1, Ordering::SeqCst) < refusals {
+                return Err(CredentialError::Unavailable("no service yet".to_string()));
+            }
+            let store: Arc<PlatformStore> = Arc::new(FakeStore {
+                shared: Arc::clone(&backend),
+            });
+            Ok(store)
+        }),
+    );
+    (store, shared, opens)
+}
+
+#[test]
+fn the_keyring_store_keeps_the_contract_over_a_scripted_backend() {
+    let (store, shared, _) = fake_keyring(0);
+    contract(&store, ["provider:a", "provider:b"]);
+    assert!(
+        shared.keys().is_empty(),
+        "the contract leaves nothing behind"
+    );
+
+    // Entries are kept under the store's own service.
+    store.set("provider:a", &secret("k")).unwrap();
+    assert_eq!(
+        shared.keys(),
+        [(
+            "lulu-coding-agent-fake".to_string(),
+            "provider:a".to_string()
+        )]
+    );
+    assert_eq!(store.service(), "lulu-coding-agent-fake");
+    assert_eq!(store.backend_name().as_deref(), Ok("fake-store"));
+}
+
+/// A store that could not be opened says so on every call, is not asked again
+/// until [`RETRY_AFTER`] has passed, and is then tried afresh: a Secret
+/// Service started later is found.
+#[test]
+fn a_failed_open_is_remembered_then_tried_again() {
+    let (store, _, opens) = fake_keyring(1);
+    assert!(!store.is_available());
+    assert!(matches!(
+        store.get("provider:a"),
+        Err(CredentialError::Unavailable(_))
+    ));
+    assert!(matches!(
+        store.set("provider:a", &secret("k")),
+        Err(CredentialError::Unavailable(_))
+    ));
+    assert_eq!(opens.load(Ordering::SeqCst), 1, "not asked again at once");
+
+    // Age the failure past the retry interval.
+    {
+        let mut backend = store.backend.lock().unwrap_or_else(PoisonError::into_inner);
+        let (_, error) = backend.failure.take().expect("a remembered failure");
+        let aged = Instant::now()
+            .checked_sub(RETRY_AFTER + Duration::from_secs(1))
+            .expect("an instant in the past");
+        backend.failure = Some((aged, error));
+    }
+    assert!(store.is_available(), "the second open succeeds");
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
+    store.set("provider:a", &secret("k")).unwrap();
+    assert_eq!(
+        exposed(store.get("provider:a").unwrap()),
+        Some("k".to_string())
+    );
+    assert_eq!(opens.load(Ordering::SeqCst), 2, "an open store is kept");
+}
+
+/// An operation that fails drops the open store, so a daemon that restarted
+/// is reopened by the next call instead of failing for the life of the
+/// process.
+#[test]
+fn a_failed_operation_reopens_the_store_next_time() {
+    let (store, shared, opens) = fake_keyring(0);
+    store.set("provider:a", &secret("k")).unwrap();
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
+
+    shared.fail_next(|| keyring_core::Error::PlatformFailure("connection reset".into()));
+    assert!(matches!(
+        store.get("provider:a"),
+        Err(CredentialError::Backend(_))
+    ));
+    assert_eq!(
+        exposed(store.get("provider:a").unwrap()),
+        Some("k".to_string())
+    );
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
+
+    // A missing entry is not a failure and keeps the store.
+    store.delete("provider:a").unwrap();
+    assert_eq!(exposed(store.get("provider:a").unwrap()), None);
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
+}
+
+/// Two items answering to one account (the Secret Service may hold a second
+/// from another collection or tool) are all forgotten, or the account could
+/// never be cleared.
+#[test]
+fn delete_forgets_every_item_an_account_resolves_to() {
+    let (store, shared, _) = fake_keyring(0);
+    let service = "lulu-coding-agent-fake".to_string();
+    store.set("provider:a", &secret("k")).unwrap();
+    shared.secrets.lock().unwrap().insert(
+        (service.clone(), "provider:a-twin".to_string()),
+        b"twin".to_vec(),
+    );
+    *shared.duplicates.lock().unwrap() = vec![
+        (service.clone(), "provider:a".to_string()),
+        (service, "provider:a-twin".to_string()),
+    ];
+    store.delete("provider:a").unwrap();
+    assert!(shared.keys().is_empty(), "{:?}", shared.keys());
+}
+
+#[test]
+fn a_backend_refusal_is_reported_not_swallowed() {
+    let (store, shared, _) = fake_keyring(0);
+    shared.fail_next(|| keyring_core::Error::NoStorageAccess("the keychain is locked".into()));
+    assert!(matches!(
+        store.set("provider:a", &secret("k")),
+        Err(CredentialError::Unavailable(_))
+    ));
+    shared.fail_next(|| keyring_core::Error::NoStorageAccess("user canceled".into()));
+    assert!(matches!(
+        store.delete("provider:a"),
+        Err(CredentialError::Denied(_))
+    ));
+    shared.fail_next(|| keyring_core::Error::BadEncoding(b"sk-secret-bytes".to_vec()));
+    let error = store.get("provider:a").expect_err("not UTF-8");
+    assert!(matches!(error, CredentialError::Backend(_)));
+    assert!(!error.to_string().contains("sk-secret"), "{error}");
+}
+
+// --- Error classification -------------------------------------------------
+
 fn platform_error(text: &str) -> Box<dyn std::error::Error + Send + Sync> {
     text.into()
 }
 
-/// The backend's errors map as the ticket says: no store or a locked one is
-/// `Unavailable`, a refusal `Denied`, the rest `Backend`.
+/// An error nobody typed is told by its words; the cases the ticket names.
 #[test]
-fn backend_errors_are_classified() {
+fn untyped_backend_errors_are_classified_by_their_words() {
     use keyring_core::Error as E;
     let unavailable = |error| matches!(classify(error), CredentialError::Unavailable(_));
     let denied = |error| matches!(classify(error), CredentialError::Denied(_));
@@ -138,63 +412,154 @@ fn backend_errors_are_classified() {
         "The name org.freedesktop.secrets was not provided by any .service files"
     ))));
     assert!(unavailable(E::PlatformFailure(platform_error(
-        "No Secret Service running"
+        "User interaction is not allowed."
     ))));
     assert!(denied(E::NoStorageAccess(platform_error(
         "User canceled the operation"
+    ))));
+    assert!(denied(E::NoStorageAccess(platform_error(
+        "prompt dismissed"
     ))));
     assert!(denied(E::PlatformFailure(platform_error(
         "Access is denied"
     ))));
     assert!(backend(E::PlatformFailure(platform_error("disk on fire"))));
-    assert!(backend(E::BadEncoding(vec![0xff])));
     assert!(backend(E::TooLong("account".into(), 64)));
     assert!(backend(E::Invalid("service".into(), "empty".into())));
-    // Whatever the text says, a classified error never contains the secret
-    // bytes the backend handed back with `BadEncoding`.
-    assert!(!classify(E::BadEncoding(b"sk-secret".to_vec()))
-        .to_string()
-        .contains("sk-secret"));
+}
+
+/// The stores' typed errors decide before any words do (a locale changes the
+/// words): the real `OSStatus` and Secret Service values.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_statuses_are_classified_by_code() {
+    use keyring_core::Error as E;
+    let status = |code: i32| -> Box<dyn std::error::Error + Send + Sync> {
+        Box::new(security_framework::base::Error::from_code(code))
+    };
+    // Locked keychain with no way to prompt (an SSH or launchd session).
+    assert!(matches!(
+        classify(E::PlatformFailure(status(-25308))),
+        CredentialError::Unavailable(_)
+    ));
+    // The user cancelled, or authorization failed, or `set` met the duplicate
+    // its refused read left behind.
+    for code in [-128, -25293, -25299] {
+        assert!(
+            matches!(
+                classify(E::PlatformFailure(status(code))),
+                CredentialError::Denied(_)
+            ),
+            "{code}"
+        );
+    }
+    // Any other status is the backend's.
+    assert!(matches!(
+        classify(E::PlatformFailure(status(-50))),
+        CredentialError::Backend(_)
+    ));
+}
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+#[test]
+fn secret_service_errors_are_classified_by_type() {
+    use keyring_core::Error as E;
+    let boxed = |error: secret_service::Error| -> Box<dyn std::error::Error + Send + Sync> {
+        Box::new(error)
+    };
+    assert!(matches!(
+        classify(E::NoStorageAccess(boxed(secret_service::Error::Prompt))),
+        CredentialError::Denied(_)
+    ));
+    for error in [
+        secret_service::Error::Locked,
+        secret_service::Error::NoResult,
+        secret_service::Error::Unavailable,
+        secret_service::Error::PromptDisconnected,
+    ] {
+        assert!(matches!(
+            classify(E::NoStorageAccess(boxed(error))),
+            CredentialError::Unavailable(_)
+        ));
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_codes_are_classified() {
+    use keyring_core::Error as E;
+    for (text, denied) in [
+        ("Windows error code 5", true),
+        ("Windows error code 1223", true),
+        ("Windows error code 87", false),
+    ] {
+        let error = classify(E::PlatformFailure(platform_error(text)));
+        assert_eq!(
+            matches!(error, CredentialError::Denied(_)),
+            denied,
+            "{text}"
+        );
+    }
 }
 
 /// This build compiles a native store in for every platform lulu supports, so
 /// a release build can never end up with no keyring by accident (the
 /// `keyring` crate's mock stores "work" and persist nothing). A platform with
-/// none would be `Unavailable`, which is what the contract says.
+/// none is `Unavailable`, which is what the contract says.
 #[test]
 fn the_platform_has_a_native_store_compiled_in() {
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        KeyringStore::platform_backend(),
+        Some("apple-native-keyring-store")
+    );
+    #[cfg(target_os = "windows")]
+    assert_eq!(
+        KeyringStore::platform_backend(),
+        Some("windows-native-keyring-store")
+    );
     #[cfg(any(
-        target_os = "macos",
-        target_os = "windows",
-        all(
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-        )
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
     ))]
-    {
-        let name = KeyringStore::platform_backend().expect("a native store for this platform");
-        #[cfg(target_os = "macos")]
-        assert_eq!(name, "apple-native-keyring-store");
-        #[cfg(target_os = "windows")]
-        assert_eq!(name, "windows-native-keyring-store");
-        #[cfg(all(
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-        ))]
-        assert_eq!(name, "zbus-secret-service-keyring-store");
-    }
+    assert_eq!(
+        KeyringStore::platform_backend(),
+        Some("zbus-secret-service-keyring-store")
+    );
     #[cfg(not(any(
         target_os = "macos",
         target_os = "windows",
-        all(
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-        )
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
     )))]
     {
         assert_eq!(KeyringStore::platform_backend(), None);
         assert!(!KeyringStore::default().is_available());
     }
+}
+
+/// On macOS and Windows opening the store does no I/O, so the guard can check
+/// what `open` really builds, not just what the constant says.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
+fn opening_builds_the_native_store_not_a_mock() {
+    let store = platform::open().expect("the native store opens without I/O");
+    let vendor = store.vendor();
+    assert!(!vendor.to_ascii_lowercase().contains("mock"), "{vendor}");
+    let expected = KeyringStore::platform_backend().expect("a native store");
+    assert!(vendor.contains(expected), "{vendor} is not {expected}");
 }
 
 // --- The real OS keyring --------------------------------------------------
@@ -213,10 +578,23 @@ fn test_service(tag: &str) -> String {
     )
 }
 
+/// Deletes the accounts a real-keyring test may have created, even when an
+/// assertion failed halfway.
+struct Cleanup<'a>(&'a KeyringStore, &'a [&'a str]);
+
+impl Drop for Cleanup<'_> {
+    fn drop(&mut self) {
+        for account in self.1 {
+            let _ = self.0.delete(account);
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs a logged-in desktop session and the OS keyring"]
 fn the_os_keyring_keeps_the_contract() {
     let store = KeyringStore::new(test_service("contract"));
+    let _cleanup = Cleanup(&store, &["provider:one", "provider:two"]);
     contract(&store, ["provider:one", "provider:two"]);
 }
 
@@ -227,10 +605,7 @@ fn the_os_keyring_is_the_native_store_not_a_mock() {
     assert!(store.is_available());
     let vendor = store.backend_name().expect("a native store");
     let expected = KeyringStore::platform_backend().expect("a native store is compiled in");
-    assert!(
-        vendor.contains(expected) || expected.contains(vendor.as_str()),
-        "{vendor} is not {expected}"
-    );
+    assert!(vendor.contains(expected), "{vendor} is not {expected}");
     assert!(!vendor.to_ascii_lowercase().contains("mock"), "{vendor}");
 }
 
@@ -239,6 +614,10 @@ fn the_os_keyring_is_the_native_store_not_a_mock() {
 fn two_os_services_do_not_see_each_others_entries() {
     let a = KeyringStore::new(test_service("a"));
     let b = KeyringStore::new(test_service("b"));
+    let _cleanup = (
+        Cleanup(&a, &["provider:shared"]),
+        Cleanup(&b, &["provider:shared"]),
+    );
     a.set("provider:shared", &secret("only-in-a")).unwrap();
     assert_eq!(exposed(b.get("provider:shared").unwrap()), None);
     assert_eq!(
@@ -250,6 +629,4 @@ fn two_os_services_do_not_see_each_others_entries() {
         exposed(a.get("provider:shared").unwrap()),
         Some("only-in-a".to_string())
     );
-    a.delete("provider:shared").unwrap();
-    b.delete("provider:shared").unwrap();
 }

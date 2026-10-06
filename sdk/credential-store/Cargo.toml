@@ -15,15 +15,18 @@ workspace = true
 [dependencies]
 keyring-core = { workspace = true }
 secrecy      = "0.10"
+zeroize      = "1"
 
 # One native store per platform, named explicitly: with none compiled in a
 # build would have no keyring at all, and the crate says so (`Unavailable`)
 # rather than keep secrets anywhere else.
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { workspace = true }
+security-framework         = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = { workspace = true }
 
-[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies]
 zbus-secret-service-keyring-store = { workspace = true }
+secret-service                    = { workspace = true }
