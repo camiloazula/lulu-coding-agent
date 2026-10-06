@@ -17,11 +17,7 @@ fn overlay_merges_per_model_settings_under_provider() {
         },
     );
     let mut overlay = Config::default();
-    overlay
-        .providers
-        .entry(ProviderName::openai())
-        .or_default()
-        .api_key = Some("k".into());
+    overlay.set_resolved_key(&ProviderName::openai(), Some("k".into()));
     overlay.set_model_settings(
         &"openai:b".parse().unwrap(),
         model::ModelSettings {
@@ -677,19 +673,24 @@ fn five_named_providers_load_round_trip_and_are_listed() {
         assert_eq!(reloaded.protocol, original.protocol, "{name}");
         assert_eq!(reloaded.base_url, original.base_url, "{name}");
     }
+    // An old file's plaintext key served the session but is never written back.
     assert_eq!(
-        again
-            .api_key(&named("Work OpenAI"))
-            .unwrap()
-            .expose_secret(),
+        cfg.api_key(&named("Work OpenAI")).unwrap().expose_secret(),
         "sk-work"
     );
+    let text = std::fs::read_to_string(&saved).unwrap();
+    assert!(
+        !text.contains("sk-work") && !text.contains("api_key"),
+        "{text}"
+    );
+    assert!(again.api_key(&named("Work OpenAI")).is_none());
     std::fs::remove_file(&path).ok();
     std::fs::remove_file(&saved).ok();
 }
 
-/// An existing config (`providers.openai` with no `protocol`) loads unchanged
-/// and is written back without gaining a `protocol` line.
+/// An existing config (`providers.openai` with no `protocol`) loads, its key
+/// serves the session, and it is written back without a key and without
+/// gaining a `protocol` line.
 #[test]
 fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
     let path = unique_tmp_path();
@@ -706,11 +707,19 @@ fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
     let out = unique_tmp_path();
     save_config_to_path(&out, &cfg).unwrap();
     let written = std::fs::read_to_string(&out).unwrap();
-    // Exactly what a config without protocols has always been written as.
+    // The old file's key served the session and is NOT written back: a config
+    // file can no longer hold a key.
+    assert_eq!(
+        cfg.api_key(&ProviderName::openai())
+            .unwrap()
+            .expose_secret(),
+        "sk-legacy"
+    );
     assert!(
-        written.contains("providers:\n  openai:\n    api_key: sk-legacy\n"),
+        !written.contains("sk-legacy") && !written.contains("api_key"),
         "{written}"
     );
+    assert!(written.contains("providers:\n  openai:"), "{written}");
     assert!(
         written.contains("model:\n  provider: openai\n  id: gpt-5\n"),
         "{written}"

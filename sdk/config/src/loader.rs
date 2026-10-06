@@ -5,7 +5,7 @@ use thiserror::Error;
 mod merge;
 mod writer;
 
-use merge::merge;
+use merge::{merge, merge_global};
 pub use writer::save_config_to_path;
 
 #[derive(Debug, Error)]
@@ -30,7 +30,8 @@ pub enum ConfigError {
     UnresolvedProtocol { path: PathBuf, name: String },
     #[error(
         "{}: refusing a config write that would remove every configured provider \
-         (it would drop the stored API keys); edit the file directly if this is intentional",
+         (it would drop their endpoints and settings); edit the file directly if this \
+         is intentional",
         path.display()
     )]
     ProviderWipe { path: PathBuf },
@@ -92,7 +93,25 @@ fn parse_file(path: &Path) -> Result<Config, ConfigError> {
     let text = std::fs::read_to_string(path).map_err(|e| ConfigError::io(path, e))?;
     let mut cfg: Config = serde_yaml::from_str(&text).map_err(|e| ConfigError::yaml(path, e))?;
     migrate_capability_keys(&mut cfg);
+    hold_legacy_keys(&mut cfg);
     Ok(cfg)
+}
+
+/// An older file's plaintext `api_key` still serves the session: copy each into
+/// the keys this process holds. The file never gets it back (it is not
+/// serialized), and the boot migration moves it to the keyring.
+fn hold_legacy_keys(cfg: &mut Config) {
+    let legacy: Vec<(model::ProviderName, secrecy::SecretString)> = cfg
+        .providers
+        .iter()
+        .filter_map(|(name, section)| {
+            let key = section.legacy_key()?;
+            Some((name.clone(), key))
+        })
+        .collect();
+    for (name, key) in legacy {
+        cfg.set_resolved_key(&name, Some(key));
+    }
 }
 
 /// Capability names a file may still use, and what each is called now.
@@ -186,7 +205,7 @@ fn read_global(path: &Path) -> Result<Config, ConfigError> {
     let mut cfg = Config::default();
     if path.exists() {
         let global = parse_file(path)?;
-        cfg = merge(cfg, global);
+        cfg = merge_global(cfg, global);
         check_protocols(path, &cfg)?;
     }
     Ok(cfg)
@@ -281,6 +300,37 @@ fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
         merged: cfg,
         global,
     })
+}
+
+/// Read the config file at `path` as the loader does (its own fields only: no
+/// project overlay, no keyring), for tools and tests that work on a file of
+/// their own.
+pub fn read_config_file(path: &Path) -> Result<Config, ConfigError> {
+    parse_file(path)
+}
+
+/// `merge` for a project overlay, for tests in other modules.
+#[cfg(test)]
+pub(crate) fn merge_for_tests(base: Config, overlay: Config) -> Config {
+    merge(base, overlay)
+}
+
+/// `parse_file` for tests in other modules.
+#[cfg(test)]
+pub(crate) fn parse_file_for_tests(path: &Path) -> Config {
+    parse_file(path).expect("a parseable config")
+}
+
+/// A unique temp path, for tests in other modules.
+#[cfg(test)]
+pub(crate) fn unique_path_for_tests() -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    std::env::temp_dir().join(format!("lulu-keys-{}-{nanos}-{n}.yaml", std::process::id()))
 }
 
 #[cfg(test)]

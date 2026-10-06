@@ -112,6 +112,11 @@ pub(super) fn fmt_config(config: &Config, f: &mut std::fmt::Formatter<'_>) -> st
         .field("model", &config.model)
         .field("profile", &config.profile)
         .field("providers", &config.providers)
+        // The keys this process holds are never printed: only whose they are.
+        .field(
+            "resolved_keys",
+            &config.resolved_key_names().collect::<Vec<_>>(),
+        )
         .field("logger", &config.logger)
         .field("telemetry", &config.telemetry)
         .field("ui", &config.ui)

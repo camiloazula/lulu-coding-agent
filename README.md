@@ -173,7 +173,12 @@ editor receives.
 
 ### Providers and local models
 
-Two provider names, `anthropic` and `openai`, both over HTTP:
+Two wire protocols, over HTTP, and any number of providers you name on top
+of them. A provider has a `protocol` (`anthropic-compatible` or
+`openai-compatible`), its own `base_url`, and a model is written
+`<provider>:<model>` (`Local Ollama:qwen3:latest`; a name may contain
+spaces, so quote it for `-m`). The names `anthropic` and `openai` need no
+`protocol`:
 
 - `anthropic:<model>` for Anthropic's cloud, or an Anthropic-compatible
   proxy with a custom `base_url`.
@@ -182,9 +187,13 @@ Two provider names, `anthropic` and `openai`, both over HTTP:
 
 The setup path is the TUI: `/model`, move to a model under its provider,
 `ctrl+e` to edit that provider's API key and optional `base_url`, then
-choose the model. For a local server, enter whatever key value it expects. `ANTHROPIC_API_KEY` and
-`OPENAI_API_KEY` and direct edits of the config file work for scripts and
-CI, but the sheet is the normal flow.
+choose the model. For a local server, enter whatever key value it expects.
+The key goes to the OS keyring; the config file only records that the
+provider has one (`has_keyring_secret`). An older config file's plaintext
+`api_key:` still loads and serves the session, but is never written back.
+`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
+providers named `anthropic` and `openai` only (a key from the environment
+is never sent to another provider's endpoint).
 
 When a reply announces an action ("Let me read the file:") but makes no
 tool call, LULU sends one short nudge and asks the server to require a
@@ -294,9 +303,11 @@ Inside the TUI:
   debugging a model server, `logger.capture_raw_streams: true` also saves
   each model reply's raw stream to `~/.lulu/logs/lulu.raw.<date>`, pruned
   with the logs; it is off by default because replies can contain code.
-- **Keys.** Provider and search keys live in the config file, owner-only,
-  and are removed from the environment of every shell command the agent
-  runs. The redaction pass scrubs credential patterns from requests; it is
+- **Keys.** Provider keys live in the OS keyring (the macOS Keychain, the
+  Linux Secret Service, the Windows Credential Manager), never in
+  `config.yaml`, which only records that a provider has one. Search keys
+  live in the config file, owner-only. Both are removed from the
+  environment of every shell command the agent runs. The redaction pass scrubs credential patterns from requests; it is
   pattern based and not a substitute for keeping secrets out of the files
   you ask it to read.
 - **Fetch and browser.** `web_fetch` allows `http` and `https` only, checks

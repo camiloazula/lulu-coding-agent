@@ -16,6 +16,7 @@ workspace = true
 model              = { path = "../model" }
 providers          = { path = "../providers" }
 config             = { path = "../config" }
+secrecy            = "0.10"
 capabilities-core  = { path = "../capabilities-core" }
 redaction          = { path = "../redaction" }
 telemetry          = { path = "../telemetry" }

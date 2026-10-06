@@ -1,4 +1,5 @@
 use model::{BackendProtocol, ModelRef, ProviderName};
+use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -76,6 +77,17 @@ pub struct Config {
     /// a stable key order.
     #[serde(default)]
     pub providers: BTreeMap<ProviderName, ProviderConfig>,
+    /// The provider keys this process holds: hydrated from the OS keyring at
+    /// boot ([`crate::credentials::hydrate_keys`]), handed over by an embedding
+    /// host, or an old file's plaintext key serving the session. NEVER
+    /// serialized (`serde(skip)` is the guarantee no write path can emit a
+    /// key), never printed by `Debug` (names only). Read through
+    /// [`Config::api_key`]; change through [`Config::set_resolved_key`] or
+    /// [`crate::credentials::set_provider_key`]. Public only because a struct
+    /// with a private field cannot be built with `..Default::default()` by
+    /// another crate, which every client and test does.
+    #[serde(skip)]
+    pub resolved_keys: BTreeMap<ProviderName, SecretString>,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -104,6 +116,51 @@ pub struct Config {
 }
 
 impl Config {
+    /// Hold `key` as this provider's key for this process, or forget it with
+    /// `None`. Touches no keyring and no file.
+    pub fn set_resolved_key(&mut self, provider: &ProviderName, key: Option<SecretString>) {
+        match key {
+            Some(key) => {
+                self.resolved_keys.insert(provider.clone(), key);
+            }
+            None => {
+                self.resolved_keys.remove(provider);
+            }
+        }
+    }
+
+    /// Keep the keys `old` holds that this config holds none for: a config just
+    /// re-read from disk has fetched what the keyring gave, and must not lose a
+    /// key the process already had (set this session, handed over by a host, or
+    /// one the keyring cannot give right now).
+    pub fn carry_keys_from(&mut self, old: &Config) {
+        for (name, key) in &old.resolved_keys {
+            if !self.resolved_keys.contains_key(name) {
+                self.resolved_keys.insert(
+                    name.clone(),
+                    SecretString::from(secrecy::ExposeSecret::expose_secret(key).to_string()),
+                );
+            }
+        }
+    }
+
+    /// The names of the providers this process holds a key for.
+    pub fn resolved_key_names(&self) -> impl Iterator<Item = &ProviderName> {
+        self.resolved_keys.keys()
+    }
+
+    /// Record a key change in this config: hold `key` (or forget it) and keep
+    /// `has_keyring_secret` and any old plaintext key in step. The keyring is
+    /// written by [`crate::credentials::set_provider_key`], which calls this.
+    pub fn apply_key_change(&mut self, provider: &ProviderName, key: Option<SecretString>) {
+        let present = key.is_some();
+        self.set_resolved_key(provider, key);
+        let section = self.providers.entry(provider.clone()).or_default();
+        section.has_keyring_secret = present;
+        // The new key supersedes whatever an older file held.
+        section.take_legacy_api_key();
+    }
+
     /// The wire protocol of a configured provider: the entry's `protocol`, else
     /// the protocol the legacy names `anthropic` / `openai` stand for, else
     /// `None`. Loading refuses a config where this is `None` for a provider that

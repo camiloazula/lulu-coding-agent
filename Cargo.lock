@@ -72,6 +72,7 @@ dependencies = [
  "redaction",
  "regex",
  "schemars 1.2.2",
+ "secrecy",
  "serde",
  "serde_json",
  "telemetry",
@@ -1371,6 +1372,7 @@ dependencies = [
 name = "config"
 version = "0.1.0"
 dependencies = [
+ "credential-store",
  "model",
  "secrecy",
  "secure-storage",

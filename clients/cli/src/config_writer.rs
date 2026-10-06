@@ -6,11 +6,12 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{mpsc, Arc},
     thread,
     time::Duration,
 };
 
+use agent::credentials::{CredentialStore, MemoryStore};
 use agent::Config;
 
 const WRITER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -24,6 +25,9 @@ enum Cmd {
 pub(crate) struct ConfigWriter {
     tx: mpsc::Sender<Cmd>,
     handle: Option<thread::JoinHandle<()>>,
+    /// Where provider keys are kept: a key is config the YAML cannot hold, so
+    /// the handle that persists config also reaches the keyring.
+    credentials: Arc<dyn CredentialStore>,
 }
 
 impl ConfigWriter {
@@ -59,7 +63,21 @@ impl ConfigWriter {
         Self {
             tx,
             handle: Some(handle),
+            // The real keyring is chosen by the process (`main`), which hands
+            // it over with `set_credentials`; anything else keeps its keys in
+            // memory, so a test never reaches the OS keyring.
+            credentials: Arc::new(MemoryStore::new()),
         }
+    }
+
+    /// Where provider keys are kept.
+    pub(crate) fn credentials(&self) -> &Arc<dyn CredentialStore> {
+        &self.credentials
+    }
+
+    /// Keep provider keys in `store`.
+    pub(crate) fn set_credentials(&mut self, store: Arc<dyn CredentialStore>) {
+        self.credentials = store;
     }
 
     pub(crate) fn save(&self, cfg: Config) {

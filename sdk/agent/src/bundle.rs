@@ -8,6 +8,7 @@ use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
 };
+use config::credentials::CredentialStore;
 use config::{Config, StorageDirs};
 use model::Tool;
 use model::{Model, ModelRef};
@@ -122,6 +123,9 @@ pub struct AgentBundle {
     /// The caller's own model, when it gave one instead of a selection. A
     /// rebuild keeps it until a model is selected.
     custom_model: Option<Arc<dyn Model>>,
+    /// Where provider keys are fetched from (`has_keyring_secret`), when the
+    /// caller gave a store. A rebuild keeps it and fetches again.
+    credentials: Option<Arc<dyn CredentialStore>>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
@@ -390,6 +394,12 @@ impl AgentBundle {
         self.custom_model.clone()
     }
 
+    /// The store provider keys are fetched from ([`BuildAgentOptions::credentials`]),
+    /// for a rebuild.
+    pub(crate) fn credentials(&self) -> Option<Arc<dyn CredentialStore>> {
+        self.credentials.clone()
+    }
+
     /// The selection rendered for humans and for records that only store a label
     /// — the `session.model` span field, `SessionMeta.model`. Empty when nothing
     /// is selected. Never parse this back: read [`Self::model`] for logic.
@@ -525,6 +535,7 @@ impl AgentBundle {
             storage: None,
             tools: Vec::new(),
             custom_model: None,
+            credentials: None,
             workspace_dirs: Arc::from(workspace_dirs),
             code_intelligence,
             history_maintainer,
@@ -573,6 +584,13 @@ pub struct BuildAgentOptions {
     /// [`capabilities_core::discover_external_cached`]. `None` on the very
     /// first build (no previous bundle to compare against).
     pub existing_capabilities: Option<ExistingCapabilities>,
+    /// Where the keys of the providers marked `has_keyring_secret` are
+    /// fetched from; `None` fetches none (the keys `config` already holds are
+    /// used as they are). The CLIENT picks the store (the SDK picks no
+    /// location): the OS keyring for lulu, a `MemoryStore` for a host. The
+    /// fetch is blocking, so `build_agent` is called off the async workers, as
+    /// ever; every rebuild fetches again.
+    pub credentials: Option<Arc<dyn CredentialStore>>,
 }
 
 /// Best-effort provider metadata prefetch for a model. Callers may run this in
@@ -602,7 +620,13 @@ pub async fn read_model_engine_limits(model: Option<&ModelRef>, cfg: &Config) ->
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.
 pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentError> {
-    let cfg = Arc::new(opts.config.unwrap_or_default());
+    let mut config = opts.config.unwrap_or_default();
+    if let Some(store) = &opts.credentials {
+        // A key that cannot be fetched stays unset; the frontends report the
+        // keyring's state from their own hydration, so this outcome only logs.
+        config::credentials::hydrate_keys(&mut config, store.as_ref());
+    }
+    let cfg = Arc::new(config);
     // The caller's own model serves as given, with no selection. Otherwise no
     // selection is a real state (fresh install, or `model:` removed) with its
     // own model handle instead of an empty-string id that resolved to a live
@@ -799,6 +823,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         storage: opts.storage,
         tools: opts.tools,
         custom_model,
+        credentials: opts.credentials,
         workspace_dirs: Arc::from(workspace_roots),
         code_intelligence,
         history_maintainer,

@@ -31,6 +31,7 @@ pub(crate) fn build_main_agent_options(
         storage: existing.and_then(|b| b.storage().cloned()),
         tools: existing.map(AgentBundle::own_tools).unwrap_or_default(),
         registry: existing.map(|b| Arc::clone(&b.registry)),
+        credentials: existing.and_then(AgentBundle::credentials),
         existing_capabilities: existing.map(|b| {
             (
                 Arc::clone(&b.config),

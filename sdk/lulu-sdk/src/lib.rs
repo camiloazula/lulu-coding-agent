@@ -56,6 +56,10 @@ pub use agent::{
     ModelRef, ProviderConfig, ProviderName, Registry, StorageDirs,
 };
 
+// Provider keys: the stores a client picks, and the key type a host passes to
+// `AgentBuilder::provider_key`.
+pub use agent::credentials;
+
 // The caller's own tools: `#[tool]` on an async method (its arguments derive
 // `JsonSchema` and `serde::Deserialize`), or a `Tool` built by hand.
 pub use agent::{CapabilityContext, Tool, ToolDef};

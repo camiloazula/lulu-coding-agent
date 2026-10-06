@@ -2,6 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::panels::sheet::RowKind;
+use agent::credentials::ExposeSecret;
 
 fn sheet(cfg: &Config) -> ModelSheet {
     ModelSheet::with_loaded_models(
@@ -240,6 +241,17 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     assert!(matches!(action, PanelAction::ReloadConfig));
     assert!(cfg.api_key(&ProviderName::anthropic()).is_some());
     assert!(global.api_key(&ProviderName::anthropic()).is_some());
+    // The key went to the keyring, and the config holds only the mark.
+    assert_eq!(
+        writer
+            .credentials()
+            .get("provider:anthropic")
+            .unwrap()
+            .expect("the key is in the store")
+            .expose_secret(),
+        "sk-1"
+    );
+    assert!(global.providers[&ProviderName::anthropic()].has_keyring_secret);
     assert_eq!(
         sheet.sheet().rows()[0].kind,
         RowKind::Value {
@@ -612,11 +624,11 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
     });
 
     let mut cfg = Config::default();
-    {
-        let entry = cfg.providers.entry(ProviderName::openai()).or_default();
-        entry.api_key = Some("k".into());
-        entry.base_url = Some(format!("http://{addr}"));
-    }
+    cfg.providers
+        .entry(ProviderName::openai())
+        .or_default()
+        .base_url = Some(format!("http://{addr}"));
+    cfg.set_resolved_key(&ProviderName::openai(), Some("k".into()));
 
     let state = Arc::new(Mutex::new(ModelListState::Loading));
     let handle = spawn_models_fetch_within(
@@ -836,4 +848,92 @@ async fn editing_a_project_only_provider_keeps_the_global_doc_loadable() {
     sheet.save_engine(&claude, "engine:auto", &mut cfg, &mut global, &writer);
     ModelSheet::toggle_strict_tools(&ollama, &mut cfg, &mut global, &writer);
     assert_eq!(global.unresolved_protocol(), None);
+}
+
+/// A key typed in the details sheet is written to the keyring and the config
+/// file records only the mark: the YAML on disk holds no key, and a restart's
+/// hydration brings it back.
+#[tokio::test]
+async fn a_key_typed_in_the_sheet_goes_to_the_keyring_and_not_the_file() {
+    const KEY: &str = "sk-typed-CANARY-0123456789";
+    let path = std::env::temp_dir().join(format!(
+        "lulu-panel-key-{}-{}.yaml",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let writer = ConfigWriter::new(path.clone());
+    let mut offline = in_use("anthropic:claude-test");
+    offline
+        .providers
+        .entry(ProviderName::anthropic())
+        .or_default()
+        .base_url = Some("http://127.0.0.1:9".to_string());
+    let mut cfg = Arc::new(offline);
+    let mut global = Arc::clone(&cfg);
+    let mut sheet = sheet(&cfg);
+    sheet.open_provider(ProviderName::anthropic(), &cfg);
+
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    type_text(&mut sheet, KEY, &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    writer.flush().expect("the writer flushes");
+
+    let text = std::fs::read_to_string(&path).expect("the config was written");
+    assert!(!text.contains(KEY) && !text.contains("api_key"), "{text}");
+    assert!(text.contains("has_keyring_secret: true"), "{text}");
+
+    // A restart: read the file again and fetch from the same keyring.
+    let mut reloaded = agent::config::read_config_file(&path).expect("the file reads");
+    assert!(reloaded.api_key(&ProviderName::anthropic()).is_none());
+    let outcome = agent::credentials::hydrate_keys(&mut reloaded, writer.credentials().as_ref());
+    assert!(outcome.is_complete(), "{outcome:?}");
+    assert_eq!(
+        reloaded
+            .api_key(&ProviderName::anthropic())
+            .unwrap()
+            .expose_secret(),
+        KEY
+    );
+    std::fs::remove_file(&path).ok();
+}
+
+/// When the keyring cannot be written the sheet says so, nothing changes, and
+/// the key is not written anywhere: no plaintext fallback.
+#[tokio::test]
+async fn a_key_the_keyring_refuses_is_reported_and_saved_nowhere() {
+    const KEY: &str = "sk-refused-CANARY-0123456789";
+    let mut writer = ConfigWriter::test_sink();
+    writer.set_credentials(Arc::new(agent::credentials::MemoryStore::unavailable()));
+    let mut offline = in_use("anthropic:claude-test");
+    offline
+        .providers
+        .entry(ProviderName::anthropic())
+        .or_default()
+        .base_url = Some("http://127.0.0.1:9".to_string());
+    let mut cfg = Arc::new(offline);
+    let mut global = Arc::clone(&cfg);
+    let mut sheet = sheet(&cfg);
+    sheet.open_provider(ProviderName::anthropic(), &cfg);
+
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    type_text(&mut sheet, KEY, &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    let PanelAction::Message(text) = action else {
+        panic!("the failure is a message, got {action:?}");
+    };
+    assert!(text.contains("not saved anywhere"), "{text}");
+    assert!(
+        !text.contains(KEY),
+        "the key never reaches a message: {text}"
+    );
+    assert!(cfg.api_key(&ProviderName::anthropic()).is_none());
+    assert!(global.api_key(&ProviderName::anthropic()).is_none());
+    assert!(!global.providers[&ProviderName::anthropic()].has_keyring_secret);
+    assert!(
+        matches!(sheet.sub, Some(Sub::Provider(..))),
+        "the sheet stays open"
+    );
 }

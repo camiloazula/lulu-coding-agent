@@ -254,7 +254,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // Load config first — telemetry, capability registration, and the agent
     // bundle all read from it. No env vars: the config file is the single
     // source of truth for logger + telemetry settings.
-    let cfg = agent::config::load_config();
+    let mut cfg = agent::config::load_config();
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -308,6 +308,25 @@ async fn main() -> Result<std::process::ExitCode> {
     if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
         let _ = agent::config::save_user_config(&global_cfg);
     }
+    // Provider keys live in the OS keyring, never in the config file. Fetch
+    // them for the providers the global file marks (and no others: a provider
+    // that never had a key never touches the keyring) on a blocking thread,
+    // before anything lists models.
+    let credentials: std::sync::Arc<dyn agent::credentials::CredentialStore> =
+        std::sync::Arc::new(agent::credentials::KeyringStore::default());
+    let (cfg, global_cfg) = {
+        let store = std::sync::Arc::clone(&credentials);
+        tokio::task::spawn_blocking(move || {
+            let outcome =
+                agent::credentials::hydrate_pair(&mut cfg, &mut global_cfg, store.as_ref());
+            if !outcome.is_complete() {
+                tracing::warn!(?outcome, "some provider keys could not be fetched");
+            }
+            (cfg, global_cfg)
+        })
+        .await
+        .map_err(|error| anyhow!("fetching provider keys failed unexpectedly: {error}"))?
+    };
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -519,6 +538,7 @@ async fn main() -> Result<std::process::ExitCode> {
         runtime::RunConfig {
             runtime: cfg,
             global: global_cfg,
+            credentials,
             workspace_dirs,
             capabilities: app::CapabilityHandles::new(
                 browser_capability.clone(),

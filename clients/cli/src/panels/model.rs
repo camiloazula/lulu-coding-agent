@@ -415,10 +415,28 @@ impl ModelSheet {
         let value = value.trim().to_string();
         match row {
             API_KEY if value.is_empty() => return PanelAction::None,
-            API_KEY => super::apply_config_change(cfg, global_cfg, writer, |c| {
-                c.providers.entry(provider.clone()).or_default().api_key =
-                    Some(value.clone().into());
-            }),
+            API_KEY => {
+                // The keyring first: a key is never written anywhere else, and
+                // when it cannot be written nothing changes and the sheet stays
+                // open with the reason.
+                let key = agent::credentials::SecretString::from(value.clone());
+                if let Err(error) = agent::credentials::write_provider_key(
+                    writer.credentials().as_ref(),
+                    provider,
+                    Some(&key),
+                ) {
+                    return PanelAction::Message(format!(
+                        "Could not save the API key for {provider}: {error}. \
+                         It was not saved anywhere."
+                    ));
+                }
+                super::apply_config_change(cfg, global_cfg, writer, |c| {
+                    c.apply_key_change(
+                        provider,
+                        Some(agent::credentials::SecretString::from(value.clone())),
+                    );
+                });
+            }
             BASE_URL => super::apply_config_change(cfg, global_cfg, writer, |c| {
                 c.providers.entry(provider.clone()).or_default().base_url =
                     (!value.is_empty()).then(|| value.clone());

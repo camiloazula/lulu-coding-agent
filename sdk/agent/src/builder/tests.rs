@@ -334,3 +334,134 @@ fn a_provider_without_a_protocol_is_refused_at_build() {
         .build()
         .expect("a legacy name needs none");
 }
+
+/// A key a host hands over directly lands in the config the agent runs on,
+/// with no store involved.
+#[test]
+fn a_key_handed_over_by_the_host_is_the_providers_key() {
+    use config::credentials::SecretString;
+    use secrecy::ExposeSecret;
+    let groq = model::ProviderName::new("Groq").expect("a name");
+    let bundle = Agent::builder()
+        .provider(
+            groq.clone(),
+            crate::ProviderConfig {
+                protocol: Some(model::BackendProtocol::OpenAi),
+                ..crate::ProviderConfig::default()
+            },
+        )
+        .provider_key(groq.clone(), SecretString::from("sk-host".to_string()))
+        .build()
+        .expect("the agent builds");
+    assert_eq!(
+        bundle.config.api_key(&groq).expect("a key").expose_secret(),
+        "sk-host"
+    );
+}
+
+/// Keys come from the store the client chose, for the providers the config
+/// marks and no others; every rebuild fetches again from the same store.
+#[test]
+fn credentials_are_fetched_at_build_and_again_on_a_rebuild() {
+    use config::credentials::{CredentialStore, MemoryStore, SecretString};
+    use secrecy::ExposeSecret;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Counting {
+        inner: MemoryStore,
+        gets: AtomicUsize,
+    }
+    impl CredentialStore for Counting {
+        fn get(
+            &self,
+            account: &str,
+        ) -> Result<Option<SecretString>, config::credentials::CredentialError> {
+            self.gets.fetch_add(1, Ordering::SeqCst);
+            self.inner.get(account)
+        }
+        fn set(
+            &self,
+            account: &str,
+            secret: &SecretString,
+        ) -> Result<(), config::credentials::CredentialError> {
+            self.inner.set(account, secret)
+        }
+        fn delete(&self, account: &str) -> Result<(), config::credentials::CredentialError> {
+            self.inner.delete(account)
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+
+    let store = Arc::new(Counting {
+        inner: MemoryStore::new(),
+        gets: AtomicUsize::new(0),
+    });
+    store
+        .inner
+        .set(
+            "provider:Groq",
+            &SecretString::from("sk-keyring".to_string()),
+        )
+        .expect("seed the store");
+    let (groq, local) = (
+        model::ProviderName::new("Groq").expect("a name"),
+        model::ProviderName::new("Local").expect("a name"),
+    );
+    let mut cfg = config::Config::default();
+    for (name, marked) in [(&groq, true), (&local, false)] {
+        cfg.providers.insert(
+            name.clone(),
+            crate::ProviderConfig {
+                protocol: Some(model::BackendProtocol::OpenAi),
+                has_keyring_secret: marked,
+                ..crate::ProviderConfig::default()
+            },
+        );
+    }
+
+    let bundle = Agent::builder()
+        .config(cfg.clone())
+        .credentials(store.clone())
+        .build()
+        .expect("the agent builds");
+    assert_eq!(
+        bundle
+            .config
+            .api_key(&groq)
+            .expect("fetched")
+            .expose_secret(),
+        "sk-keyring"
+    );
+    assert!(bundle.config.api_key(&local).is_none());
+    assert_eq!(
+        store.gets.load(Ordering::SeqCst),
+        1,
+        "only the marked provider"
+    );
+
+    // A rebuild from a config that holds no keys fetches again.
+    let rebuilt = build_agent(build_main_agent_options(None, cfg, Some(&bundle)))
+        .expect("the rebuild builds");
+    assert_eq!(
+        rebuilt
+            .config
+            .api_key(&groq)
+            .expect("fetched again")
+            .expose_secret(),
+        "sk-keyring"
+    );
+    assert_eq!(store.gets.load(Ordering::SeqCst), 2);
+
+    // Without a store nothing is fetched and the keys the config holds stay.
+    let plain = Agent::builder()
+        .config(bundle.config.as_ref().clone())
+        .build()
+        .expect("the agent builds");
+    assert_eq!(
+        plain.config.api_key(&groq).expect("kept").expose_secret(),
+        "sk-keyring"
+    );
+    assert_eq!(store.gets.load(Ordering::SeqCst), 2);
+}

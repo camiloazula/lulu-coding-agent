@@ -26,8 +26,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityContext, Registry};
+use config::credentials::CredentialStore;
 use config::{schema::ProviderConfig, Config, StorageDirs};
 use model::{Model, ModelRef, ProviderName, Tool};
+use secrecy::SecretString;
 
 use crate::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions};
 
@@ -55,6 +57,8 @@ pub struct AgentBuilder {
     capabilities: Vec<Arc<dyn Capability>>,
     tools: Vec<Tool<CapabilityContext>>,
     storage: Option<StorageDirs>,
+    credentials: Option<Arc<dyn CredentialStore>>,
+    keys: Vec<(ProviderName, SecretString)>,
 }
 
 impl AgentBuilder {
@@ -93,6 +97,24 @@ impl AgentBuilder {
             .get_or_insert_with(Config::default)
             .providers
             .insert(provider, settings);
+        self
+    }
+
+    /// Hand a provider its API key directly, without any store: a host that
+    /// keeps its keys itself (a secrets manager, an environment) passes them
+    /// here, and they are never written anywhere. `provider` is the name given
+    /// to [`Self::provider`] (or one of the legacy names).
+    pub fn provider_key(mut self, provider: ProviderName, key: SecretString) -> Self {
+        self.keys.push((provider, key));
+        self
+    }
+
+    /// Where the keys of the providers marked `has_keyring_secret` are fetched
+    /// from. The default fetches none: the builder picks no location, so a
+    /// client that wants the OS keyring says so (`KeyringStore`), and a host
+    /// passes keys with [`Self::provider_key`].
+    pub fn credentials(mut self, store: Arc<dyn CredentialStore>) -> Self {
+        self.credentials = Some(store);
         self
     }
 
@@ -160,7 +182,10 @@ impl AgentBuilder {
     /// capabilities contribute the same singleton resource, or a provider the
     /// configuration declares has no resolvable `protocol`.
     pub fn build(self) -> Result<AgentBundle, BuildAgentError> {
-        let config = self.config.unwrap_or_default();
+        let mut config = self.config.unwrap_or_default();
+        for (provider, key) in self.keys {
+            config.set_resolved_key(&provider, Some(key));
+        }
         if let Some(name) = config.unresolved_protocol() {
             return Err(BuildAgentError::UnresolvedProvider {
                 name: name.to_string(),
@@ -178,6 +203,7 @@ impl AgentBuilder {
             tools: self.tools,
             registry: Some(registry),
             existing_capabilities: None,
+            credentials: self.credentials,
         })
     }
 }

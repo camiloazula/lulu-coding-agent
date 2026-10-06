@@ -47,7 +47,28 @@ pub(super) async fn maybe_reload_config(
     // snapshots can't straddle a concurrent write. Run it on the blocking pool so the
     // multi-file read doesn't stall the reactor — and every other UI/agent
     // event multiplexed onto this loop — while the disk is slow (M6).
-    let Ok(loaded) = tokio::task::spawn_blocking(agent::config::try_load_config_pair).await else {
+    // The keys come back from the keyring in the same blocking step (a config
+    // read from disk holds none), and keep what this process already held that
+    // the keyring could not give: a locked keychain must not take a working
+    // session's keys away.
+    let credentials = std::sync::Arc::clone(app.settings.config_writer.credentials());
+    let (held_runtime, held_global) = (
+        std::sync::Arc::clone(&app.settings.config),
+        std::sync::Arc::clone(&app.settings.global_config),
+    );
+    let Ok(loaded) = tokio::task::spawn_blocking(move || {
+        let mut loaded = agent::config::try_load_config_pair()?;
+        agent::credentials::hydrate_pair(
+            &mut loaded.merged,
+            &mut loaded.global,
+            credentials.as_ref(),
+        );
+        loaded.merged.carry_keys_from(&held_runtime);
+        loaded.global.carry_keys_from(&held_global);
+        Ok::<_, agent::config::ConfigError>(loaded)
+    })
+    .await
+    else {
         // The blocking task only fails if it panics; skip this reload cycle.
         return;
     };

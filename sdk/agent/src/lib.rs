@@ -96,6 +96,7 @@
 // (`agent::providers`), and logging and tracing (`agent::telemetry`).
 pub use capabilities_core;
 pub use config;
+pub use config::credentials;
 pub use model;
 pub use providers;
 pub use telemetry;

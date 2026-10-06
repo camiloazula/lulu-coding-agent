@@ -30,6 +30,22 @@ and reduces accidental exposure; it cannot guarantee that every sensitive
 value in arbitrary files, prompts, command output or web content is
 removed. A pattern it misses is a welcome report, not a vulnerability.
 
+## Where keys live
+
+Provider API keys are kept in the operating system's keyring (the macOS
+Keychain, the Linux Secret Service, the Windows Credential Manager), under
+the service `lulu-coding-agent` and the account `provider:<name>`. The
+config file `~/.lulu/config.yaml` cannot hold a key: its schema has no
+field that is written for one, and it records only whether a provider has
+one (`has_keyring_secret`). lulu fetches a key at start-up for the providers
+that record one, and for no other, so a keyless local server never touches
+the keyring. When no keyring is available lulu never falls back to writing a
+key to a file; it says so and uses the environment variables
+`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` for the providers named `anthropic`
+and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
+entry is read or written. Search-provider keys are still kept in the config
+file, owner-only.
+
 ## Supported versions
 
 Nothing is released yet. Fixes go to `main` only; build from source with
