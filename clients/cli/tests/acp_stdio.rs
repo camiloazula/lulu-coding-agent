@@ -37,14 +37,15 @@ struct Editor {
 }
 
 impl Editor {
-    fn launch(home: &Path) -> Self {
+    /// `lulu acp` with `home` as `HOME`, started in `cwd`.
+    fn launch(home: &Path, cwd: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lulu"))
             .arg("acp")
             .env("HOME", home)
             .env("LULU_KEYRING", "memory")
             .env_remove("OPENAI_API_KEY")
             .env_remove("ANTHROPIC_API_KEY")
-            .current_dir(home)
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -108,13 +109,23 @@ struct Prompted {
     permission_requested: bool,
     tool_statuses: Vec<String>,
     answer: String,
+    /// Each `agent_message_chunk`, in order.
+    chunks: Vec<String>,
     stop_reason: Option<String>,
 }
 
 /// Open a session in `home`, send `prompt`, answer the permission request
 /// with `decision`, and report what came back.
 async fn prompt_once(home: &Path, prompt: Value, decision: &str) -> Prompted {
-    let mut editor = Editor::launch(home);
+    prompt_in(home, home, vec![prompt], decision)
+        .await
+        .remove(0)
+}
+
+/// Start `lulu acp` in `cwd`, open one session, send each prompt in turn and
+/// report what the editor saw of each.
+async fn prompt_in(home: &Path, cwd: &Path, prompts: Vec<Value>, decision: &str) -> Vec<Prompted> {
+    let mut editor = Editor::launch(home, cwd);
     editor
         .request(
             1,
@@ -132,23 +143,35 @@ async fn prompt_once(home: &Path, prompt: Value, decision: &str) -> Prompted {
     assert!(initialized.get("result").is_some(), "{initialized}");
 
     editor
-        .request(2, "session/new", json!({"cwd": home, "mcpServers": []}))
+        .request(2, "session/new", json!({"cwd": cwd, "mcpServers": []}))
         .await;
     let session = editor.response_to(2, |_| {}).await;
     let session_id = session["result"]["sessionId"].clone();
     assert!(session_id.is_string(), "{session}");
 
-    editor
-        .request(
-            3,
-            "session/prompt",
-            json!({"sessionId": session_id, "prompt": prompt}),
-        )
-        .await;
+    let mut all = Vec::new();
+    for (index, prompt) in prompts.into_iter().enumerate() {
+        let id = 3 + index as u64;
+        editor
+            .request(
+                id,
+                "session/prompt",
+                json!({"sessionId": session_id, "prompt": prompt}),
+            )
+            .await;
+        all.push(read_prompt(&mut editor, id, decision).await);
+    }
+    let _ = editor.child.start_kill();
+    all
+}
+
+/// Read messages until the response to prompt `id`, answering permission
+/// requests with `decision`.
+async fn read_prompt(editor: &mut Editor, id: u64, decision: &str) -> Prompted {
     let mut seen = Prompted::default();
     let response = loop {
         let message = editor.next().await;
-        if message["id"] == 3 && message.get("method").is_none() {
+        if message["id"] == id && message.get("method").is_none() {
             break message;
         }
         match message["method"].as_str() {
@@ -173,6 +196,7 @@ async fn prompt_once(home: &Path, prompt: Value, decision: &str) -> Prompted {
                     Some("agent_message_chunk") => {
                         if let Some(text) = update["content"]["text"].as_str() {
                             seen.answer.push_str(text);
+                            seen.chunks.push(text.to_string());
                         }
                     }
                     _ => {}
@@ -184,7 +208,6 @@ async fn prompt_once(home: &Path, prompt: Value, decision: &str) -> Prompted {
     seen.stop_reason = response["result"]["stopReason"]
         .as_str()
         .map(str::to_string);
-    let _ = editor.child.start_kill();
     seen
 }
 
@@ -323,4 +346,46 @@ async fn an_aside_is_answered_and_saves_nothing() {
             .all(|saved| !saved.contains(question)),
         "the aside is in a saved session"
     );
+}
+
+/// A plaintext key in a project config is announced as the first thing of the
+/// first reply, once: the second reply starts with the answer.
+#[tokio::test]
+async fn a_project_config_key_is_announced_before_the_first_reply_only() {
+    let fake = FakeOpenAi::start("echo hi").await;
+    let home = home_for(&fake.base_url, "default");
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    std::fs::write(
+        &project,
+        "providers:\n  openai:\n    api_key: project-key\n",
+    )
+    .expect("project config");
+
+    let prompts = vec![
+        json!([{"type": "text", "text": "hello"}]),
+        json!([{"type": "text", "text": "hello again"}]),
+    ];
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in(home.path(), workspace.path(), prompts, "allow"),
+    )
+    .await
+    .expect("the prompts finish");
+
+    let first = &seen[0].chunks;
+    assert!(
+        first[0].contains("plaintext") && first[0].contains(".lulu/config.yaml"),
+        "{first:?}"
+    );
+    assert_eq!(seen[0].answer.matches("plaintext").count(), 1, "{seen:?}");
+    assert!(
+        seen[1]
+            .chunks
+            .iter()
+            .all(|chunk| !chunk.contains("plaintext")),
+        "{seen:?}"
+    );
+    assert_eq!(seen[1].stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
 }

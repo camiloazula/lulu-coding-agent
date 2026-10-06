@@ -93,10 +93,13 @@ fn carry_forward_legacy_keys(doc: &mut serde_yaml::Value, disk: &Config, out: &C
         let Some(key) = section.legacy_key() else {
             continue;
         };
+        // Migrated means the keyring holds it AND the section no longer carries
+        // the old field: a section with both (a hand-rotated key beside a stale
+        // mark) has not been verified, so its key stays.
         let migrated = out
             .providers
             .get(name)
-            .is_some_and(|section| section.has_keyring_secret);
+            .is_some_and(|section| section.has_keyring_secret && !section.has_legacy_api_key());
         if migrated {
             continue;
         }

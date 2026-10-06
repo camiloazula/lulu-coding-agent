@@ -132,8 +132,9 @@ fn parse_file(path: &Path) -> Result<Config, ConfigError> {
 }
 
 /// An older file's plaintext `api_key` still serves the session: copy each into
-/// the keys this process holds. The file never gets it back (it is not
-/// serialized), and the boot migration moves it to the keyring.
+/// the keys this process holds. A config is never serialized with it; the
+/// writer keeps the file's own copy until the boot migration moves it to the
+/// keyring and the keyring verifies it.
 fn hold_legacy_keys(cfg: &mut Config) {
     let legacy: Vec<(model::ProviderName, secrecy::SecretString)> = cfg
         .providers

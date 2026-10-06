@@ -212,7 +212,7 @@ pub enum KeptReason {
     /// The keyring could not be asked (none on this machine, not running,
     /// locked without a prompt).
     KeyringUnavailable(String),
-    /// The keyring refused or failed the write.
+    /// The keyring refused or failed the write or the read-back.
     KeyringRefused(String),
     /// The write was accepted but reading the entry back gave another value.
     ReadBackMismatch,
@@ -224,7 +224,7 @@ impl std::fmt::Display for KeptReason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::KeyringUnavailable(why) => write!(f, "the OS keyring is unavailable ({why})"),
-            Self::KeyringRefused(why) => write!(f, "the OS keyring refused it ({why})"),
+            Self::KeyringRefused(why) => write!(f, "the OS keyring could not store it ({why})"),
             Self::ReadBackMismatch => f.write_str("the keyring returned a different value"),
             Self::ReadBackMissing => f.write_str("the keyring did not return it"),
         }
@@ -266,44 +266,63 @@ impl MigrationReport {
     /// no-keyring ticket's).
     #[must_use]
     pub fn notices(&self) -> Vec<String> {
-        let mut notices = Vec::new();
-        if !self.migrated.is_empty() {
-            let names: Vec<&str> = self.migrated.iter().map(ProviderName::as_str).collect();
-            let count = names.len();
-            notices.push(format!(
-                "Moved {count} API key{} from config.yaml to the OS keyring ({}).",
-                if count == 1 { "" } else { "s" },
-                names.join(", ")
+        self.moved_notice()
+            .into_iter()
+            .chain(self.kept_notice())
+            .collect()
+    }
+
+    /// What moved into the keyring, if anything.
+    #[must_use]
+    pub fn moved_notice(&self) -> Option<String> {
+        if self.migrated.is_empty() {
+            return None;
+        }
+        let names: Vec<&str> = self.migrated.iter().map(ProviderName::as_str).collect();
+        let count = names.len();
+        Some(format!(
+            "Moved {count} API key{} from config.yaml to the OS keyring ({}).",
+            if count == 1 { "" } else { "s" },
+            names.join(", ")
+        ))
+    }
+
+    /// What stayed in the file, naming each provider and why, if anything.
+    #[must_use]
+    pub fn kept_notice(&self) -> Option<String> {
+        if self.kept_in_file.is_empty() {
+            return None;
+        }
+        let plural = self.kept_in_file.len() != 1;
+        let (keys, verb, still) = if plural {
+            ("keys", "are", "they are")
+        } else {
+            ("key", "is", "it is")
+        };
+        let unavailable = self
+            .kept_in_file
+            .iter()
+            .all(|(_, why)| matches!(why, KeptReason::KeyringUnavailable(_)));
+        let providers: Vec<String> = self
+            .kept_in_file
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect();
+        if unavailable {
+            return Some(format!(
+                "Could not reach the OS keyring; your API {keys} for {} {verb} still in config.yaml.",
+                providers.join(", ")
             ));
         }
-        if !self.kept_in_file.is_empty() {
-            let count = self.kept_in_file.len();
-            let plural = count != 1;
-            let unavailable = self
-                .kept_in_file
-                .iter()
-                .all(|(_, why)| matches!(why, KeptReason::KeyringUnavailable(_)));
-            if unavailable {
-                notices.push(format!(
-                    "Could not reach the OS keyring; your API key{} {} still in config.yaml.",
-                    if plural { "s" } else { "" },
-                    if plural { "are" } else { "is" },
-                ));
-            } else {
-                let detail: Vec<String> = self
-                    .kept_in_file
-                    .iter()
-                    .map(|(name, why)| format!("{name}: {why}"))
-                    .collect();
-                notices.push(format!(
-                    "Could not move your API key{} into the OS keyring ({}); {} still in config.yaml.",
-                    if plural { "s" } else { "" },
-                    detail.join("; "),
-                    if plural { "they are" } else { "it is" },
-                ));
-            }
-        }
-        notices
+        let detail: Vec<String> = self
+            .kept_in_file
+            .iter()
+            .map(|(name, why)| format!("{name}: {why}"))
+            .collect();
+        Some(format!(
+            "Could not move your API {keys} into the OS keyring: {}; {still} still in config.yaml.",
+            detail.join("; "),
+        ))
     }
 }
 

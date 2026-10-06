@@ -24,9 +24,9 @@ pub struct ProviderConfig {
     pub has_keyring_secret: bool,
     /// An `api_key` an older config file held in plaintext. Read so the file
     /// still loads (the key serves the session and the boot migration moves it
-    /// to the keyring), and never written: a config file can no longer hold a
-    /// key. Take it with [`ProviderConfig::take_legacy_api_key`]. Only a file
-    /// fills it: setting it in code does nothing at runtime (the loader is what
+    /// to the keyring). Not serialized: the writer puts back only a key the
+    /// target file already held and the keyring has not verified. Take it with
+    /// [`ProviderConfig::take_legacy_api_key`]. Only a file fills it: setting it in code does nothing at runtime (the loader is what
     /// turns it into a key the session holds; use `Config::set_resolved_key`).
     /// Public only because a struct with a private field cannot be built with
     /// `..Default::default()` by another crate.

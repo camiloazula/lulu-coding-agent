@@ -18,7 +18,10 @@ use agent::{Config, ProviderName};
 /// The environment variable that keeps provider keys in memory only: nothing is
 /// written to the OS keyring and an older file's plaintext keys are NOT moved.
 /// For a spawned `lulu` in a test, or a machine where the keyring must not be
-/// touched; a key typed in the Model tab then lives until the process exits.
+/// touched. A key typed in the Model tab is refused in this mode (there is
+/// nowhere to keep it that outlives the process, and the file must not claim it
+/// is in the keyring). Only `memory` is recognised; any other value is reported
+/// and the keyring is used.
 pub(crate) const KEYRING_ENV: &str = "LULU_KEYRING";
 
 /// Where this process keeps provider keys.
@@ -26,20 +29,53 @@ pub(crate) struct KeySource {
     pub(crate) store: Arc<dyn CredentialStore>,
     /// Whether an older file's plaintext keys are moved into `store`.
     pub(crate) migrate: bool,
+    /// Whether keys typed at run time can be kept: `false` in memory mode.
+    writable: bool,
+    /// A one-time notice about how this source was chosen.
+    warning: Option<String>,
 }
 
 impl KeySource {
     /// The OS keyring, unless [`KEYRING_ENV`] says `memory`.
     pub(crate) fn from_env() -> Self {
-        if std::env::var(KEYRING_ENV).is_ok_and(|value| value == "memory") {
-            return Self {
-                store: Arc::new(MemoryStore::new()),
-                migrate: false,
-            };
+        Self::from_setting(std::env::var(KEYRING_ENV).ok().as_deref())
+    }
+
+    fn from_setting(value: Option<&str>) -> Self {
+        let mut warning = None;
+        match value {
+            Some("memory") => {
+                return Self {
+                    store: Arc::new(MemoryStore::new()),
+                    migrate: false,
+                    writable: false,
+                    warning,
+                };
+            }
+            Some(other) if !other.is_empty() => {
+                warning = Some(format!(
+                    "{KEYRING_ENV}={other} is not recognised (the only value is `memory`); \
+                     using the OS keyring."
+                ));
+            }
+            _ => {}
         }
         Self {
             store: Arc::new(KeyringStore::default()),
             migrate: true,
+            writable: true,
+            warning,
+        }
+    }
+
+    /// The store a running session writes keys to: the keyring, or in memory
+    /// mode one that refuses ("no OS keyring is available") so a key typed in
+    /// the Model tab fails loudly instead of being marked as kept in a file.
+    pub(crate) fn run_store(&self) -> Arc<dyn CredentialStore> {
+        if self.writable {
+            Arc::clone(&self.store)
+        } else {
+            Arc::new(MemoryStore::unavailable())
         }
     }
 }
@@ -65,6 +101,7 @@ pub(crate) fn prepare(
     project_keys: Option<(PathBuf, Vec<ProviderName>)>,
 ) -> BootKeys {
     let mut boot = BootKeys::default();
+    boot.notices.extend(source.warning.clone());
     let outcome = hydrate_pair(cfg, global, source.store.as_ref());
     if !outcome.is_complete() {
         tracing::warn!(?outcome, "some provider keys could not be fetched");
@@ -87,10 +124,18 @@ pub(crate) fn prepare(
                     // The keys are in the keyring, but the file still holds them
                     // (the next start finds them verified and removes them).
                     tracing::warn!(%error, "could not rewrite config.yaml after moving keys");
+                    let names: Vec<&str> =
+                        report.migrated.iter().map(ProviderName::as_str).collect();
+                    let plural = names.len() != 1;
                     boot.notices.push(format!(
-                        "Your API keys were copied to the OS keyring, but config.yaml could not be \
-                         rewritten ({error}); they are still in the file."
+                        "Your API key{} for {} {} copied to the OS keyring, but config.yaml could \
+                         not be rewritten ({error}); the file still holds {}.",
+                        if plural { "s" } else { "" },
+                        names.join(", "),
+                        if plural { "were" } else { "was" },
+                        if plural { "them" } else { "it" },
                     ));
+                    boot.notices.extend(report.kept_notice());
                 }
             }
         }
@@ -98,8 +143,8 @@ pub(crate) fn prepare(
     if let Some((path, providers)) = project_keys {
         let names: Vec<&str> = providers.iter().map(ProviderName::as_str).collect();
         boot.notices.push(format!(
-            "{} holds an API key for {} in plaintext. It is used for this session only and \
-             never moved: put it in the OS keyring (/model) and remove it from that file.",
+            "{} holds an API key for {} in plaintext, and lulu keeps using it while it stays \
+             there: put the key in the OS keyring and remove it from that file.",
             path.display(),
             names.join(", ")
         ));

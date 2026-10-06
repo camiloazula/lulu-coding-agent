@@ -167,6 +167,7 @@ async fn engine_check_reports_and_records_an_omlx_server() {
 fn engine_check_refuses_one_shot_and_session() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "hi", "engine", "check"])
+        .env("LULU_KEYRING", "memory")
         .output()
         .expect("run lulu");
     assert!(!output.status.success());

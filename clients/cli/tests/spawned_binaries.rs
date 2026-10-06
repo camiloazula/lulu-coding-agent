@@ -13,10 +13,45 @@
 
 use std::path::Path;
 
-/// Files that spawn `lulu` on purpose against the user's own config and
+/// Files that spawn `lulu` on purpose against the user's own home, config and
 /// keyring: the manual live checks (`#[ignore]`d, they need a real model and
-/// its key).
-const LIVE_CHECKS: [&str; 3] = ["dogfood.rs", "live_resume.rs", "promptbench/main.rs"];
+/// its key). Anything that runs `lulu` in a throwaway `HOME` is NOT one: the
+/// Keychain is not scoped by `HOME`.
+const LIVE_CHECKS: [&str; 2] = ["dogfood.rs", "live_resume.rs"];
+
+/// The exact call every spawn needs, compared with whitespace removed so a
+/// comment that merely mentions the variable, or a differently formatted call,
+/// is judged on what it does.
+const MEMORY_MODE: &str = r#".env("LULU_KEYRING","memory")"#;
+
+fn without_whitespace(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Whether some spawn in `text` lacks the setting: one call per spawn, so a
+/// second `Command::new(lulu)` cannot borrow the first one's.
+fn spawns_without_memory_mode(text: &str) -> bool {
+    let compact = without_whitespace(text);
+    let spawns = compact.matches(r#"env!("CARGO_BIN_EXE_lulu")"#).count();
+    compact.matches(MEMORY_MODE).count() < spawns
+}
+
+#[test]
+fn the_guard_judges_each_spawn_by_what_it_does() {
+    let good = r#"Command::new(env!("CARGO_BIN_EXE_lulu")).env("LULU_KEYRING", "memory")"#;
+    assert!(!spawns_without_memory_mode(good));
+    // Only a comment names the variable.
+    let comment = "// set LULU_KEYRING=memory\nCommand::new(env!(\"CARGO_BIN_EXE_lulu\"))";
+    assert!(spawns_without_memory_mode(comment));
+    // Two spawns, one setting.
+    assert!(spawns_without_memory_mode(&format!(
+        "{good}\n{good}\n{}",
+        r#"Command::new(env!("CARGO_BIN_EXE_lulu"))"#
+    )));
+    // Another value is not memory mode.
+    let other = r#"Command::new(env!("CARGO_BIN_EXE_lulu")).env("LULU_KEYRING", "1")"#;
+    assert!(spawns_without_memory_mode(other));
+}
 
 fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("read the tests directory") {
@@ -54,7 +89,7 @@ fn spawned_binaries_never_touch_the_real_keyring() {
             continue;
         }
         checked += 1;
-        if !text.contains("LULU_KEYRING") {
+        if spawns_without_memory_mode(&text) {
             offenders.push(relative);
         }
     }

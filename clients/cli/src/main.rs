@@ -297,14 +297,6 @@ async fn main() -> Result<std::process::ExitCode> {
         hard_exit(signal.exit_code());
     }
 
-    // Make the GLOBAL config file explicit: fill each capability's declared
-    // defaults and write it back — but operate on the global doc IN ISOLATION
-    // (not the merged runtime `cfg`), so a project's local provider keys /
-    // capability picks never leak into `~/.lulu/config.yaml`. Persist only when
-    // materialization actually added something, so steady-state boots don't
-    // rewrite the file. (Sampling/context_window have no universal default and
-    // stay unset until set from the `/model` settings drill-in; the heuristic window is not
-    // frozen into the file.)
     let mut global_cfg = agent::config::load_global_config();
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything
@@ -313,10 +305,10 @@ async fn main() -> Result<std::process::ExitCode> {
     // move an older file's plaintext keys into the keyring, each verified by
     // reading it back before the file is rewritten without it.
     let key_source = boot_keys::KeySource::from_env();
-    let credentials = std::sync::Arc::clone(&key_source.store);
+    let credentials = key_source.run_store();
     let (cfg, mut global_cfg, key_notices) = {
-        let project_keys = agent::config::project_plaintext_keys();
         tokio::task::spawn_blocking(move || {
+            let project_keys = agent::config::project_plaintext_keys();
             let boot = boot_keys::prepare(
                 &mut cfg,
                 &mut global_cfg,
@@ -329,6 +321,14 @@ async fn main() -> Result<std::process::ExitCode> {
         .await
         .map_err(|error| anyhow!("fetching provider keys failed unexpectedly: {error}"))?
     };
+    // Make the GLOBAL config file explicit: fill each capability's declared
+    // defaults and write it back — but operate on the global doc IN ISOLATION
+    // (not the merged runtime `cfg`), so a project's local provider keys /
+    // capability picks never leak into `~/.lulu/config.yaml`. Persist only when
+    // materialization actually added something, so steady-state boots don't
+    // rewrite the file. (Sampling/context_window have no universal default and
+    // stay unset until set from the `/model` settings drill-in; the heuristic window is not
+    // frozen into the file.)
     if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
         let _ = agent::config::save_user_config(&global_cfg);
     }

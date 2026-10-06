@@ -303,3 +303,41 @@ async fn in_memory_mode_serves_a_legacy_key_and_moves_nothing() {
     );
     assert!(!config.contains("has_keyring_secret"), "{config}");
 }
+
+/// A plaintext key in a PROJECT config is warned about at every start, on
+/// stderr (stdout carries only the answer), naming the file; lulu never moves
+/// or rewrites that file.
+#[tokio::test]
+async fn a_key_in_a_project_config_is_warned_about_on_stderr_only() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    let project_text = "providers:\n  Fast One:\n    api_key: project-key\n";
+    std::fs::write(&project, project_text).expect("project config");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[],
+    )
+    .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stderr.contains(".lulu/config.yaml")
+            && stderr.contains("Fast One")
+            && stderr.contains("plaintext"),
+        "{}",
+        text(&output)
+    );
+    assert!(!stdout.contains("plaintext"), "{}", text(&output));
+    assert_eq!(
+        std::fs::read_to_string(&project).unwrap(),
+        project_text,
+        "the project file is never rewritten"
+    );
+}

@@ -466,6 +466,7 @@ struct ScriptedStore {
     sets: Mutex<Vec<String>>,
     gets: Mutex<Vec<String>>,
     set_fails: Mutex<Vec<(String, CredentialError)>>,
+    get_fails: Mutex<Vec<(String, CredentialError)>>,
     corrupt: Mutex<Vec<String>>,
     lose: Mutex<Vec<String>>,
 }
@@ -477,6 +478,7 @@ impl ScriptedStore {
             sets: Mutex::new(Vec::new()),
             gets: Mutex::new(Vec::new()),
             set_fails: Mutex::new(Vec::new()),
+            get_fails: Mutex::new(Vec::new()),
             corrupt: Mutex::new(Vec::new()),
             lose: Mutex::new(Vec::new()),
         }
@@ -490,6 +492,15 @@ impl ScriptedStore {
 impl CredentialStore for ScriptedStore {
     fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
         self.gets.lock().unwrap().push(account.to_string());
+        if let Some((_, error)) = self
+            .get_fails
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(a, _)| a == account)
+        {
+            return Err(error.clone());
+        }
         if self.lose.lock().unwrap().iter().any(|a| a == account) {
             return Ok(None);
         }
@@ -636,7 +647,7 @@ fn an_unavailable_keyring_keeps_every_key_and_asks_once() {
     assert_eq!(store.calls(), 1, "one failed write ends the asking");
     assert_eq!(
         report.notices(),
-        ["Could not reach the OS keyring; your API keys are still in config.yaml."]
+        ["Could not reach the OS keyring; your API keys for A, B, C are still in config.yaml."]
     );
     for provider_name in ["A", "B", "C"] {
         assert!(cfg.providers[&name(provider_name)].has_legacy_api_key());
@@ -746,4 +757,75 @@ fn the_file_keeps_an_unmigrated_key_through_a_save_and_drops_a_migrated_one() {
         "{text}"
     );
     std::fs::remove_file(&path).ok();
+}
+
+/// A section holding BOTH the mark and an `api_key` (a hand-rotated key beside a
+/// stale mark) is not migrated until the keyring verifies it: a save in between
+/// keeps the key.
+#[test]
+fn a_key_beside_a_stale_mark_survives_saves_until_the_keyring_verifies_it() {
+    let path = crate::loader::unique_path_for_tests();
+    std::fs::write(
+        &path,
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    has_keyring_secret: true\n    \
+         api_key: sk-rotated\n",
+    )
+    .unwrap();
+    let mut global = parse_file_for_tests(&path);
+
+    let store = ScriptedStore::new();
+    store.corrupt.lock().unwrap().push("provider:Groq".into());
+    let report = migrate_legacy_keys(&mut global, &store);
+    assert!(report.migrated.is_empty());
+    save_config_to_path(&path, &global).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("sk-rotated"), "the key was lost: {text}");
+
+    // Once the keyring verifies it, the file lets it go.
+    let store = ScriptedStore::new();
+    let report = migrate_legacy_keys(&mut global, &store);
+    assert_eq!(report.migrated, [name("Groq")]);
+    save_config_to_path(&path, &global).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("sk-rotated"), "{text}");
+    std::fs::remove_file(&path).ok();
+}
+
+/// The read-back is asked too: a keyring that took the write and then cannot be
+/// read keeps the key in the file. An unavailable keyring stops the asking; a
+/// refusal is that provider's alone.
+#[test]
+fn a_read_back_that_fails_keeps_the_key_in_the_file() {
+    let store = ScriptedStore::new();
+    store.get_fails.lock().unwrap().push((
+        "provider:A".into(),
+        CredentialError::Unavailable("locked".into()),
+    ));
+    let mut cfg = legacy_config(&[("A", "sk-a"), ("B", "sk-b")]);
+    let report = migrate_legacy_keys(&mut cfg, &store);
+    assert!(report.migrated.is_empty());
+    assert!(
+        report
+            .kept_in_file
+            .iter()
+            .all(|(_, why)| matches!(why, KeptReason::KeyringUnavailable(_))),
+        "{report:?}"
+    );
+    assert_eq!(report.kept_in_file.len(), 2);
+    assert_eq!(store.sets.lock().unwrap().len(), 1, "B was not even tried");
+
+    let store = ScriptedStore::new();
+    store
+        .get_fails
+        .lock()
+        .unwrap()
+        .push(("provider:A".into(), CredentialError::Denied("no".into())));
+    let mut cfg = legacy_config(&[("A", "sk-a"), ("B", "sk-b")]);
+    let report = migrate_legacy_keys(&mut cfg, &store);
+    assert_eq!(report.migrated, [name("B")]);
+    assert!(matches!(
+        report.kept_in_file.as_slice(),
+        [(provider, KeptReason::KeyringRefused(_))] if *provider == name("A")
+    ));
+    assert!(cfg.providers[&name("A")].has_legacy_api_key());
 }

@@ -64,7 +64,12 @@ impl CredentialStore for Probe {
 }
 
 fn source(store: Arc<dyn CredentialStore>, migrate: bool) -> KeySource {
-    KeySource { store, migrate }
+    KeySource {
+        store,
+        migrate,
+        writable: true,
+        warning: None,
+    }
 }
 
 fn name(value: &str) -> ProviderName {
@@ -237,7 +242,7 @@ fn an_unavailable_keyring_keeps_the_file_and_the_run_goes_on_with_the_legacy_key
     assert_eq!(saved.load(Ordering::SeqCst), 0);
     assert_eq!(
         boot.notices,
-        ["Could not reach the OS keyring; your API key is still in config.yaml."]
+        ["Could not reach the OS keyring; your API key for Groq is still in config.yaml."]
     );
     assert_eq!(
         cfg.api_key(&name("Groq")).unwrap().expose_secret(),
@@ -264,7 +269,8 @@ fn a_failed_rewrite_is_reported_honestly() {
         "{:?}",
         boot.notices
     );
-    assert!(boot.notices[0].contains("still in the file"));
+    assert!(boot.notices[0].contains("for Groq was copied"));
+    assert!(boot.notices[0].contains("the file still holds it"));
 }
 
 /// A project file's plaintext key is warned about, naming the file, and never
@@ -315,4 +321,32 @@ fn the_memory_mode_moves_nothing() {
     assert_eq!(store.calls.load(Ordering::SeqCst), 0);
     assert_eq!(saved.load(Ordering::SeqCst), 0);
     assert!(global.providers[&name("Groq")].has_legacy_api_key());
+}
+
+/// Only `memory` is a recognised setting; a typo is reported and the OS
+/// keyring is used, so a misspelt switch is never silent.
+#[test]
+fn an_unrecognised_keyring_setting_is_reported() {
+    assert!(KeySource::from_setting(Some("memory")).warning.is_none());
+    assert!(KeySource::from_setting(None).warning.is_none());
+    assert!(KeySource::from_setting(Some("")).warning.is_none());
+    let typo = KeySource::from_setting(Some("Memory"));
+    assert!(typo.migrate, "an unknown value falls back to the keyring");
+    let (mut cfg, mut global) = (Config::default(), Config::default());
+    let boot = prepare(&mut cfg, &mut global, &typo, |_| Ok(()), None);
+    assert_eq!(boot.notices.len(), 1);
+    assert!(boot.notices[0].contains("LULU_KEYRING=Memory"), "{boot:?}");
+}
+
+/// In memory mode a key typed in the Model tab is refused (the file would mark
+/// it as kept in a keyring that this process never wrote to).
+#[test]
+fn the_memory_mode_refuses_a_key_typed_at_run_time() {
+    let memory = KeySource::from_setting(Some("memory"));
+    assert!(!memory.migrate);
+    let error = memory
+        .run_store()
+        .set("provider:Groq", &secret("sk-typed"))
+        .unwrap_err();
+    assert!(matches!(error, CredentialError::Unavailable(_)), "{error}");
 }

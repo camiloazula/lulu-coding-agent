@@ -410,6 +410,15 @@ effort high for openai`. A server that read far less of a request than was sent
 (`PromptCut`, `present::prompt_cut`): `→ The server read 4k of 9.1k tokens
 and dropped the rest; old tool output was shed to fit`. Errors from a command take the problem shape without keys.
 
+The boot's key notices (`boot_keys`) are the first notices of the session,
+above the first prompt, in the same muted `→ ` shape (nothing broke: the key
+still serves the session, so no warn/problem shape): `→ Moved 2 API keys from
+config.yaml to the OS keyring (Groq, Work OpenAI)`, `→ Could not reach the OS
+keyring; your API key for Groq is still in config.yaml`, and a project file's
+plaintext key, `→ /work/repo/.lulu/config.yaml holds an API key for Groq in
+plaintext, and lulu keeps using it while it stays there: …`. One-shot prints
+the same lines on stderr, never stdout.
+
 ### 9.10 Problem states
 
 Each a block of its own (`turn/render/problem.rs`):
