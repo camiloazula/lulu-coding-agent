@@ -266,7 +266,8 @@ One formatter each (`format.rs`):
   (`…/slash/status.rs`).
 - **Empty values**: exactly one of `default` (with the value when known:
   `60 seconds  default`), `not set`, or `••••••••  set` (a secret); a
-  provider that needs no key says `no key needed`.
+  provider that needs no key says `no key needed`; a key that cannot be kept
+  says `keyring unavailable` (§9.12).
 - **Labels**: sentence case, no trailing colons, no snake_case.
 - **Problems**: glyph and title, one line of cause, then the keys.
 - **Scope** on every sheet's title row: `applies to this session`, `saved
@@ -513,6 +514,19 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 - Editing a value: the field follows its label, underlined, the caret the
   terminal cursor; the hint row becomes `enter save the field · esc cancel
   the edit · ctrl+u clear the field`. Secrets are masked as typed.
+- A provider's API key row (Settings › Model › `ctrl+e`) on a machine with no
+  OS keyring says `keyring unavailable` in `err` instead of `not set`, and its
+  detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
+  environment instead.` (the variable of the provider named `anthropic` or
+  `openai`; any other provider's line says it has no key source). Saving a
+  typed key gives that line as a message and stores nothing. The model list
+  says the same in place of `No API key: ctrl+e to add one.` The row shows
+  the state once it is known: from a failed read, a failed write, or a probe
+  made at start when the selected model (`--model` included) cannot run
+  without a key (a keyless local setup never opens the keyring). A model
+  switched to later is not probed, and `/status` learns what the sheet found
+  at the next reload. `/status` has a `keyring` row: `available`
+  (not known to be otherwise) or `unavailable (keys come from the environment)`.
 - A destructive action or `ctrl+d` asks on the detail line (`⊘ …?`, `enter
   delete · esc keep`).
 - A sub-screen keeps the tab row and states its trail on the title row

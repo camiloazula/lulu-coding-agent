@@ -108,7 +108,9 @@ without keys: `✗ <message>`.
 The boot's key notices (the TUI's `→ ` notices of §9.9: keys moved into the OS
 keyring, a keyring that could not be reached, a project file's plaintext key)
 are one `agent_message_chunk` each, ahead of the first reply of the first
-prompt, once per process: the second reply starts with its answer. They never
+prompt, once per process: the second reply starts with its answer. A keyring
+that does not answer within 15 seconds adds one: `The OS keyring did not
+answer within 15 s; keys come from the environment this time.` They never
 enter the transcript or a model request.
 
 ## §9.10 Problem states
@@ -180,7 +182,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/settings` | The thread's settings as a table: model, permission mode, effort, profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
 | `/model [provider:id]` | Shows the models, or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
-| `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply |
+| `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply; `/status` has a `keyring` row (`available`, or `unavailable (keys come from the environment)`) |
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |
 | `/browser`, `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |

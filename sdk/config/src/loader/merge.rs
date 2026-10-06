@@ -46,6 +46,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         instructions,
         system_prompt,
         resolved_keys,
+        // A probe of this process, never read from a file.
+        keyring_unavailable: _,
     } = overlay;
 
     // Scalars: overlay wins if set.

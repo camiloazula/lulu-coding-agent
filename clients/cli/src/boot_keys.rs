@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::credentials::{
-    hydrate_pair, migrate_legacy_keys, CredentialError, CredentialStore, KeyringStore, MemoryStore,
-    SecretString,
+    hydrate_pair_for, migrate_legacy_keys, CredentialError, CredentialStore, KeyringStore,
+    MemoryStore, SecretString,
 };
 use agent::{Config, ProviderName};
 
@@ -21,8 +21,10 @@ use agent::{Config, ProviderName};
 /// For a spawned `lulu` in a test, or a machine where the keyring must not be
 /// touched. A key typed in the Model tab is refused in this mode (there is
 /// nowhere to keep it that outlives the process, and the file must not claim it
-/// is in the keyring). Only `memory` is recognised; any other value is reported
-/// and the keyring is used.
+/// is in the keyring). `unavailable` behaves as a machine with no OS keyring
+/// (for tests of that path, and CI that must never reach one): nothing is moved
+/// or stored and the keys come from the environment. Any other value is
+/// reported and the keyring is used.
 pub(crate) const KEYRING_ENV: &str = "LULU_KEYRING";
 
 /// Where this process keeps provider keys.
@@ -34,10 +36,12 @@ pub(crate) struct KeySource {
     writable: bool,
     /// A one-time notice about how this source was chosen.
     warning: Option<String>,
+    /// The model this run uses when it is not the config's (`--model`).
+    selected: Option<agent::ModelRef>,
 }
 
 impl KeySource {
-    /// The OS keyring, unless [`KEYRING_ENV`] says `memory`.
+    /// The OS keyring, unless [`KEYRING_ENV`] says `memory` or `unavailable`.
     pub(crate) fn from_env() -> Self {
         Self::from_setting(std::env::var(KEYRING_ENV).ok().as_deref())
     }
@@ -51,11 +55,21 @@ impl KeySource {
                     migrate: false,
                     writable: false,
                     warning,
+                    selected: None,
+                };
+            }
+            Some("unavailable") => {
+                return Self {
+                    store: Arc::new(MemoryStore::unavailable()),
+                    migrate: true,
+                    writable: true,
+                    warning,
+                    selected: None,
                 };
             }
             Some(other) if !other.is_empty() => {
                 warning = Some(format!(
-                    "{KEYRING_ENV}={other} is not recognised (the only value is `memory`); \
+                    "{KEYRING_ENV}={other} is not recognised (use `memory` or `unavailable`); \
                      using the OS keyring."
                 ));
             }
@@ -66,7 +80,16 @@ impl KeySource {
             migrate: true,
             writable: true,
             warning,
+            selected: None,
         }
+    }
+
+    /// Say which model this run uses when it is not the config's: it decides
+    /// whether the keyring is probed.
+    #[must_use]
+    pub(crate) fn selecting(mut self, selected: Option<agent::ModelRef>) -> Self {
+        self.selected = selected;
+        self
     }
 
     /// The store a running session writes keys to: the keyring, or in memory
@@ -137,13 +160,17 @@ pub(crate) fn prepare(
 ) -> BootKeys {
     let mut boot = BootKeys::default();
     boot.notices.extend(source.warning.clone());
-    let outcome = hydrate_pair(cfg, global, source.store.as_ref());
+    let outcome = hydrate_pair_for(cfg, global, source.store.as_ref(), source.selected.as_ref());
     if !outcome.is_complete() {
         tracing::warn!(?outcome, "some provider keys could not be fetched");
     }
     if source.migrate {
         let report = migrate_legacy_keys(global, source.store.as_ref());
         report.apply_to(cfg);
+        if report.keyring_unavailable() {
+            cfg.set_keyring_unavailable(true);
+            global.set_keyring_unavailable(true);
+        }
         if report.migrated.is_empty() {
             boot.notices.extend(report.notices());
         } else {
@@ -185,6 +212,106 @@ pub(crate) fn prepare(
         ));
     }
     boot
+}
+
+/// How long a non-interactive run (`-1`, `acp`) waits for the OS keyring at
+/// boot. A locked Keychain over SSH, or a Secret Service that never answers,
+/// would otherwise hang a script or an editor with nobody to unlock it; after
+/// this the run goes on with the environment's keys and says so. Observed
+/// behaviour is documented in the README: a keyring with no UI to prompt
+/// answers "unavailable" at once, so this bound is for the one that neither
+/// answers nor refuses.
+pub(crate) const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// [`prepare`] on its own OS thread (not the runtime's blocking pool, whose
+/// shutdown waits for it: a keyring call that never returns must not keep the
+/// process alive), for `wait` at most when given. Past the limit the configs
+/// come back as loaded, the keyring marked unavailable, and the thread's own
+/// rewrite of the global file is called off.
+pub(crate) async fn prepare_off_thread(
+    cfg: Config,
+    global: Config,
+    source: KeySource,
+    project_keys: Option<(PathBuf, Vec<ProviderName>)>,
+    save_global: impl FnOnce(&Config) -> Result<(), String> + Send + 'static,
+    wait: Option<std::time::Duration>,
+) -> Result<(Config, Config, Vec<String>), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let fallback = wait.map(|_| (cfg.clone(), global.clone()));
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let (reply, result) = tokio::sync::oneshot::channel();
+    let called_off = Arc::clone(&abandoned);
+    std::thread::Builder::new()
+        .name("lulu-boot-keys".to_string())
+        .spawn(move || {
+            let (mut cfg, mut global) = (cfg, global);
+            let boot = prepare(
+                &mut cfg,
+                &mut global,
+                &source,
+                |global| {
+                    if called_off.load(Ordering::SeqCst) {
+                        return Err("the boot stopped waiting for the keyring".to_string());
+                    }
+                    save_global(global)
+                },
+                project_keys,
+            );
+            let _ = reply.send((cfg, global, boot.notices));
+        })
+        .map_err(|error| format!("could not start the key boot thread: {error}"))?;
+    let stopped = || "fetching provider keys failed unexpectedly".to_string();
+    let Some(limit) = wait else {
+        return result.await.map_err(|_| stopped());
+    };
+    if let Ok(outcome) = tokio::time::timeout(limit, result).await {
+        return outcome.map_err(|_| stopped());
+    }
+    abandoned.store(true, Ordering::SeqCst);
+    let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
+    cfg.set_keyring_unavailable(true);
+    global.set_keyring_unavailable(true);
+    Ok((
+        cfg,
+        global,
+        vec![format!(
+            "The OS keyring did not answer within {} s; keys come from the environment \
+             this time.",
+            limit.as_secs()
+        )],
+    ))
+}
+
+/// Fetch the keys of `cfg`'s marked providers on an OS thread, for at most
+/// `wait` (`lulu engine check`: a non-interactive command that must not hang on
+/// a keyring that never answers). Past the limit `cfg` comes back without them,
+/// the keyring marked unavailable.
+pub(crate) async fn hydrate_off_thread(
+    cfg: Config,
+    source: KeySource,
+    wait: std::time::Duration,
+) -> Result<Config, String> {
+    let fallback = cfg.clone();
+    let (reply, result) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("lulu-engine-keys".to_string())
+        .spawn(move || {
+            let mut cfg = cfg;
+            agent::credentials::hydrate_keys_for(
+                &mut cfg,
+                source.store.as_ref(),
+                source.selected.as_ref(),
+            );
+            let _ = reply.send(cfg);
+        })
+        .map_err(|error| format!("could not start the key thread: {error}"))?;
+    if let Ok(outcome) = tokio::time::timeout(wait, result).await {
+        return outcome.map_err(|_| "fetching provider keys failed unexpectedly".to_string());
+    }
+    let mut cfg = fallback;
+    cfg.set_keyring_unavailable(true);
+    Ok(cfg)
 }
 
 #[cfg(test)]

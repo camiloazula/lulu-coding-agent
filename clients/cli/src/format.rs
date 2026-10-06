@@ -163,11 +163,13 @@ pub(crate) enum Unset<'a> {
     Secret,
     /// A key a provider does without (a web search provider's).
     NoKeyNeeded,
+    /// A key that cannot be kept: the OS keyring is unavailable.
+    KeyringUnavailable,
 }
 
 impl Unset<'_> {
     /// `default` or `60 seconds  default`, `not set`, `••••••••  set`, `no
-    /// key needed`.
+    /// key needed`, `keyring unavailable`.
     pub(crate) fn render(self) -> String {
         match self {
             Unset::Default(None) => "default".to_string(),
@@ -175,6 +177,7 @@ impl Unset<'_> {
             Unset::NotSet => "not set".to_string(),
             Unset::Secret => format!("{SECRET_MASK}  set"),
             Unset::NoKeyNeeded => "no key needed".to_string(),
+            Unset::KeyringUnavailable => "keyring unavailable".to_string(),
         }
     }
 }

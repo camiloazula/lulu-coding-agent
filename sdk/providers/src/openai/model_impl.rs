@@ -105,6 +105,7 @@ impl model::Model for OpenAIModel {
         let extra_body = self.extra_body.clone();
         let req_max_tokens = req.max_tokens;
         let official_cloud = self.official_cloud;
+        let keyring_unavailable = self.keyring_unavailable;
         let effort = req.thinking;
         let tool_choice = req.tool_choice;
         let model_name = self.model_name.clone();
@@ -112,7 +113,7 @@ impl model::Model for OpenAIModel {
         let stream = async_stream::try_stream! {
             crate::validate_effort(BackendProtocol::OpenAi.as_str(), effort.as_deref(), OPENAI_EFFORTS)?;
             if official_cloud && api_key.is_none() {
-                Err(ModelError::request("no API key configured for openai"))?;
+                Err(ModelError::request(crate::missing_key_message("openai", keyring_unavailable)))?;
             }
             let mut body = json!({
                 "model": model_name,

@@ -19,19 +19,17 @@ pub(crate) async fn run(
     base_url: Option<String>,
     record: Option<PathBuf>,
 ) -> Result<std::process::ExitCode> {
-    let mut cfg = agent::config::load_config();
+    let cfg = agent::config::load_config();
     // The provider's key is in the OS keyring (only providers the global file
     // marks are asked); fetch it off the async workers.
-    cfg = tokio::task::spawn_blocking(move || {
-        let source = crate::boot_keys::KeySource::from_env();
-        if let Some(warning) = source.warning() {
-            eprintln!("{warning}");
-        }
-        agent::credentials::hydrate_keys(&mut cfg, source.store.as_ref());
-        cfg
-    })
-    .await
-    .map_err(|error| anyhow!("fetching provider keys failed unexpectedly: {error}"))?;
+    let source = crate::boot_keys::KeySource::from_env().selecting(model.clone());
+    if let Some(warning) = source.warning() {
+        eprintln!("{warning}");
+    }
+    let mut cfg =
+        crate::boot_keys::hydrate_off_thread(cfg, source, crate::boot_keys::HEADLESS_WAIT)
+            .await
+            .map_err(|error| anyhow!(error))?;
     let reference = model.or_else(|| cfg.model.clone()).ok_or_else(|| {
         anyhow!("no model to check: pass -m provider:model or set `model` in config")
     })?;

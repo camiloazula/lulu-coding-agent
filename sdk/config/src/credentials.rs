@@ -64,6 +64,17 @@ impl Hydration {
 /// host's explicit key, a key set this session, an old file's key): precedence
 /// is the held key, then the keyring, then the environment.
 pub fn hydrate_keys(cfg: &mut Config, store: &dyn CredentialStore) -> Hydration {
+    hydrate_keys_for(cfg, store, None)
+}
+
+/// [`hydrate_keys`] where `selected` is the model the run uses when it is not
+/// the config's own (`--model` on the command line): it decides whether the
+/// keyring is probed (see [`Config::keyring_unavailable`]).
+pub fn hydrate_keys_for(
+    cfg: &mut Config,
+    store: &dyn CredentialStore,
+    selected: Option<&model::ModelRef>,
+) -> Hydration {
     let mut outcome = Hydration::default();
     let marked: Vec<ProviderName> = cfg
         .providers
@@ -90,7 +101,26 @@ pub fn hydrate_keys(cfg: &mut Config, store: &dyn CredentialStore) -> Hydration 
             }
         }
     }
+    // Frontends say "keyring unavailable" beside a key that is missing. A
+    // locked or absent keyring shows itself when a read fails; otherwise it is
+    // probed only when the selected model is one that cannot run without a key
+    // (the official cloud, no key yet), so a setup that needs no key never opens
+    // the keyring (on Linux that can wait on the Secret Service).
+    cfg.set_keyring_unavailable(
+        cfg.keyring_unavailable()
+            || outcome.unavailable.is_some()
+            || (selection_needs_key(cfg, selected) && !store.is_available()),
+    );
     outcome
+}
+
+/// Whether the selected model's provider cannot run yet for want of a key: the
+/// official cloud (no `base_url`) with none held or in the environment.
+fn selection_needs_key(cfg: &Config, selected: Option<&model::ModelRef>) -> bool {
+    selected.or(cfg.model.as_ref()).is_some_and(|selected| {
+        cfg.provider_base_url(&selected.provider).is_none()
+            && cfg.api_key(&selected.provider).is_none()
+    })
 }
 
 /// Hydrate the merged runtime config and the user-global one from ONE round
@@ -102,7 +132,17 @@ pub fn hydrate_pair(
     global: &mut Config,
     store: &dyn CredentialStore,
 ) -> Hydration {
-    let outcome = hydrate_keys(global, store);
+    hydrate_pair_for(merged, global, store, None)
+}
+
+/// [`hydrate_pair`] with the run's own selection ([`hydrate_keys_for`]).
+pub fn hydrate_pair_for(
+    merged: &mut Config,
+    global: &mut Config,
+    store: &dyn CredentialStore,
+    selected: Option<&model::ModelRef>,
+) -> Hydration {
+    let outcome = hydrate_keys_for(global, store, selected);
     let fetched: Vec<(ProviderName, SecretString)> = global
         .resolved_keys
         .iter()
@@ -126,6 +166,12 @@ pub fn hydrate_pair(
             merged.set_resolved_key(&name, Some(key));
         }
     }
+    // The merged selection may differ from the global one (a project's model).
+    merged.set_keyring_unavailable(
+        merged.keyring_unavailable()
+            || global.keyring_unavailable()
+            || (selection_needs_key(merged, selected) && !store.is_available()),
+    );
     outcome
 }
 
@@ -247,6 +293,15 @@ impl MigrationReport {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.migrated.is_empty() && self.kept_in_file.is_empty()
+    }
+
+    /// Whether the keyring could not be asked for some key (a locked or absent
+    /// one only shows itself when an entry is read or written).
+    #[must_use]
+    pub fn keyring_unavailable(&self) -> bool {
+        self.kept_in_file
+            .iter()
+            .any(|(_, why)| matches!(why, KeptReason::KeyringUnavailable(_)))
     }
 
     /// Carry the migrated providers over to another config of the same user

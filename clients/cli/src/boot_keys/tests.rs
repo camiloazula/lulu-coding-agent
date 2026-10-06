@@ -69,6 +69,7 @@ fn source(store: Arc<dyn CredentialStore>, migrate: bool) -> KeySource {
         migrate,
         writable: true,
         warning: None,
+        selected: None,
     }
 }
 
@@ -240,6 +241,8 @@ fn an_unavailable_keyring_keeps_the_file_and_the_run_goes_on_with_the_legacy_key
         None,
     );
     assert_eq!(saved.load(Ordering::SeqCst), 0);
+    // The store answered "available"; the failed write is what showed it was not.
+    assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
     assert_eq!(
         boot.notices,
         ["Could not reach the OS keyring; your API key for Groq is still in config.yaml."]
@@ -351,4 +354,167 @@ fn the_memory_mode_refuses_a_key_typed_at_run_time() {
         .set("provider:Groq", &secret("sk-typed"))
         .unwrap_err();
     assert!(matches!(error, CredentialError::Unavailable(_)), "{error}");
+}
+
+/// `unavailable` behaves as a machine with no keyring: nothing is stored, the
+/// old keys stay where they are, and the flag the frontends read is set.
+#[test]
+fn the_unavailable_setting_is_a_machine_with_no_keyring() {
+    let source = KeySource::from_setting(Some("unavailable"));
+    assert!(source.warning.is_none());
+    assert!(!source.store.is_available());
+    assert!(
+        source.migrate,
+        "the real flow runs: it keeps the keys in the file"
+    );
+    assert!(matches!(
+        source.run_store().set("provider:Groq", &secret("sk")),
+        Err(CredentialError::Unavailable(_))
+    ));
+    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let boot = prepare(&mut cfg, &mut global, &source, |_| Ok(()), None);
+    assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
+    assert!(global.providers[&name("Groq")].has_legacy_api_key());
+    assert_eq!(
+        boot.notices,
+        ["Could not reach the OS keyring; your API key for Groq is still in config.yaml."]
+    );
+}
+
+/// A store that takes `delay` to answer anything, as a Keychain waiting on a
+/// prompt nobody sees.
+struct Slow {
+    delay: std::time::Duration,
+    inner: MemoryStore,
+    /// How many reads were answered (the migration's read-back is the last
+    /// thing the boot thread does before it would rewrite the file).
+    reads: AtomicUsize,
+}
+
+impl Slow {
+    fn new(delay: std::time::Duration) -> Self {
+        Self {
+            delay,
+            inner: MemoryStore::new(),
+            reads: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl CredentialStore for Slow {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        std::thread::sleep(self.delay);
+        let answer = self.inner.get(account);
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        answer
+    }
+
+    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+        std::thread::sleep(self.delay);
+        self.inner.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.inner.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        std::thread::sleep(self.delay);
+        true
+    }
+}
+
+fn source_with(store: Arc<dyn CredentialStore>) -> KeySource {
+    source(store, true)
+}
+
+/// A headless run stops waiting for a keyring that does not answer: it goes on
+/// with the configs as loaded, says so, and the late thread never rewrites the
+/// file.
+#[tokio::test]
+async fn a_headless_boot_stops_waiting_for_a_keyring_that_never_answers() {
+    let (cfg, global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let saved = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&saved);
+    let started = std::time::Instant::now();
+    let slow = Arc::new(Slow::new(std::time::Duration::from_millis(250)));
+    let (cfg, global, notices) = prepare_off_thread(
+        cfg,
+        global,
+        source_with(slow.clone()),
+        None,
+        move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+        Some(std::time::Duration::from_millis(50)),
+    )
+    .await
+    .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_millis(500));
+    assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("did not answer"), "{notices:?}");
+    // The keys still serve the run, from the file.
+    assert_eq!(
+        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+    // Let the late thread get to the point where it would rewrite the file (its
+    // read-back answered): it must not have.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while slow.reads.load(Ordering::SeqCst) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the late thread never ran"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(saved.load(Ordering::SeqCst), 0);
+}
+
+/// Without a limit (the TUI) the boot waits and returns the real result.
+#[tokio::test]
+async fn an_interactive_boot_waits_for_the_keyring() {
+    let (cfg, global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let (cfg, global, notices) = prepare_off_thread(
+        cfg,
+        global,
+        source_with(Arc::new(Slow::new(std::time::Duration::from_millis(100)))),
+        None,
+        |_| Ok(()),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(!cfg.keyring_unavailable() && !global.keyring_unavailable());
+    assert!(global.providers[&name("Groq")].has_keyring_secret);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].starts_with("Moved 1 API key"), "{notices:?}");
+}
+
+/// `lulu engine check` is bounded too: a keyring that never answers costs the
+/// wait, not the command.
+#[tokio::test]
+async fn engine_check_stops_waiting_for_a_keyring_that_never_answers() {
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        name("Groq"),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            has_keyring_secret: true,
+            ..Default::default()
+        },
+    );
+    let started = std::time::Instant::now();
+    let cfg = hydrate_off_thread(
+        cfg,
+        source_with(Arc::new(Slow::new(std::time::Duration::from_millis(400)))),
+        std::time::Duration::from_millis(50),
+    )
+    .await
+    .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_millis(350));
+    assert!(cfg.keyring_unavailable());
 }

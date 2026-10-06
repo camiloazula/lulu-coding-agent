@@ -29,6 +29,29 @@ impl CodeIntelligence for RecordingCodeIntelligence {
     }
 }
 
+/// The `keyring` row, and the fix the missing-key warning names.
+#[tokio::test]
+async fn status_says_whether_the_keyring_is_available() {
+    let mut cfg = Config {
+        model: Some("openai:gpt-x".parse().unwrap()),
+        ..Config::default()
+    };
+    let text = format_status_report(&cfg, None, 1, Vec::new(), None, None).await;
+    assert!(text.contains("| keyring | available |"), "{text}");
+    assert!(text.contains("Set it in /model."), "{text}");
+
+    cfg.set_keyring_unavailable(true);
+    let text = format_status_report(&cfg, None, 1, Vec::new(), None, None).await;
+    assert!(
+        text.contains("| keyring | unavailable (keys come from the environment) |"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Set OPENAI_API_KEY in the environment instead."),
+        "{text}"
+    );
+}
+
 #[tokio::test]
 async fn status_report_contains_workspace_model_and_checks() {
     let mut cfg = Config {
