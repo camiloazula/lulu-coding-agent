@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(
             app.settings
                 .global_config
-                .effort(agent::BackendProtocol::OpenAi),
+                .effort(&agent::ProviderName::openai()),
             agent::config::DEFAULT_EFFORT
         );
         assert!(matches!(
@@ -585,12 +585,12 @@ mod tests {
         assert!(matches!(
             op_rx.try_recv(),
             Ok(AgentOp::RefreshConfig { cfg, .. })
-                if cfg.effort(agent::BackendProtocol::OpenAi) == "high"
+                if cfg.effort(&agent::ProviderName::openai()) == "high"
         ));
         assert_eq!(
             app.settings
                 .global_config
-                .effort(agent::BackendProtocol::OpenAi),
+                .effort(&agent::ProviderName::openai()),
             "high"
         );
     }
@@ -625,7 +625,7 @@ mod tests {
         assert_eq!(
             app.settings
                 .global_config
-                .effort(agent::BackendProtocol::OpenAi),
+                .effort(&agent::ProviderName::openai()),
             agent::config::DEFAULT_EFFORT
         );
         assert!(matches!(

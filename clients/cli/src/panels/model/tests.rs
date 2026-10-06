@@ -7,9 +7,9 @@ fn sheet(cfg: &Config) -> ModelSheet {
     ModelSheet::with_loaded_models(
         cfg,
         &[
-            (BackendProtocol::Anthropic, vec!["claude-test".to_string()]),
+            (ProviderName::anthropic(), vec!["claude-test".to_string()]),
             (
-                BackendProtocol::OpenAi,
+                ProviderName::openai(),
                 vec!["gpt-a".to_string(), "gpt-test".to_string()],
             ),
         ],
@@ -113,17 +113,17 @@ fn each_provider_is_a_group_with_the_model_in_use_chosen() {
         }
     );
     assert_eq!(
-        provider_note(BackendProtocol::OpenAi, &cfg),
+        provider_note(&ProviderName::openai(), &cfg),
         "Provider  base URL default · no API key · strict tool calls"
     );
-    assert_eq!(rows[2].detail, provider_note(BackendProtocol::OpenAi, &cfg));
+    assert_eq!(rows[2].detail, provider_note(&ProviderName::openai(), &cfg));
     assert_eq!(
-        provider_note(BackendProtocol::Anthropic, &cfg),
+        provider_note(&ProviderName::anthropic(), &cfg),
         "Provider  base URL default · no API key"
     );
     assert_eq!(
         rows[0].detail,
-        provider_note(BackendProtocol::Anthropic, &cfg)
+        provider_note(&ProviderName::anthropic(), &cfg)
     );
 }
 
@@ -199,7 +199,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     let mut offline = in_use("anthropic:claude-test");
     offline
         .providers
-        .entry(BackendProtocol::Anthropic)
+        .entry(ProviderName::anthropic())
         .or_default()
         .base_url = Some("http://127.0.0.1:9".to_string());
     let mut cfg = Arc::new(offline);
@@ -227,7 +227,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::None));
-    assert!(cfg.api_key(BackendProtocol::Anthropic).is_none());
+    assert!(cfg.api_key(&ProviderName::anthropic()).is_none());
 
     press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
@@ -238,8 +238,8 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     );
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::ReloadConfig));
-    assert!(cfg.api_key(BackendProtocol::Anthropic).is_some());
-    assert!(global.api_key(BackendProtocol::Anthropic).is_some());
+    assert!(cfg.api_key(&ProviderName::anthropic()).is_some());
+    assert!(global.api_key(&ProviderName::anthropic()).is_some());
     assert_eq!(
         sheet.sheet().rows()[0].kind,
         RowKind::Value {
@@ -262,14 +262,14 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     );
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::ReloadConfig));
-    assert!(cfg.provider_base_url(BackendProtocol::Anthropic).is_none());
+    assert!(cfg.provider_base_url(&ProviderName::anthropic()).is_none());
 
     sheet.sheet_mut().set_focus(BASE_URL);
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     sheet.sheet_mut().paste("http://127.0.0.1:9\n");
     press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
     assert!(
-        cfg.provider_base_url(BackendProtocol::Anthropic).is_none(),
+        cfg.provider_base_url(&ProviderName::anthropic()).is_none(),
         "esc cancels the edit"
     );
     assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
@@ -301,7 +301,7 @@ fn enter_switches_strict_tool_calls_for_openai() {
     assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: true });
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::ReloadConfig));
-    assert_eq!(cfg.constrain_tools(BackendProtocol::OpenAi), Some(false));
+    assert_eq!(cfg.constrain_tools(&ProviderName::openai()), Some(false));
     assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: false });
 }
 
@@ -337,14 +337,14 @@ fn the_settings_link_edits_the_model_in_use() {
 #[test]
 fn the_engine_picker_offers_only_the_supported_engines() {
     let cfg = Config::default();
-    let labels = |provider| -> Vec<String> {
+    let labels = |provider: &ProviderName| -> Vec<String> {
         engine_rows(provider, &cfg)
             .into_iter()
             .map(|row| row.label)
             .collect()
     };
     assert_eq!(
-        labels(BackendProtocol::OpenAi),
+        labels(&ProviderName::openai()),
         [
             "auto",
             "generic",
@@ -360,7 +360,7 @@ fn the_engine_picker_offers_only_the_supported_engines() {
         ]
     );
     assert_eq!(
-        labels(BackendProtocol::Anthropic),
+        labels(&ProviderName::anthropic()),
         [
             "auto",
             "generic",
@@ -427,11 +427,11 @@ async fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
     assert!(matches!(action, PanelAction::ReloadConfig));
     for config in [&cfg, &global] {
         assert_eq!(
-            config.provider_engine(BackendProtocol::OpenAi),
+            config.provider_engine(&ProviderName::openai()),
             EngineChoice::Named(Engine::Ollama)
         );
         assert_eq!(
-            config.provider_base_url(BackendProtocol::OpenAi).as_deref(),
+            config.provider_base_url(&ProviderName::openai()).as_deref(),
             Some("http://localhost:11434/v1")
         );
     }
@@ -453,11 +453,11 @@ async fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
     sheet.sheet_mut().set_focus("engine:auto");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert_eq!(
-        global.provider_engine(BackendProtocol::OpenAi),
+        global.provider_engine(&ProviderName::openai()),
         EngineChoice::Auto
     );
     assert_eq!(
-        global.provider_base_url(BackendProtocol::OpenAi).as_deref(),
+        global.provider_base_url(&ProviderName::openai()).as_deref(),
         Some("http://localhost:11434/v1")
     );
     // Esc in the picker goes back to the provider, not the list.
@@ -473,23 +473,23 @@ async fn the_engine_picker_leaves_a_project_base_url_alone() {
     let mut merged = in_use("openai:gpt-test");
     merged
         .providers
-        .entry(BackendProtocol::OpenAi)
+        .entry(ProviderName::openai())
         .or_default()
         .base_url = Some("http://127.0.0.1:9/v1".to_string());
     let mut cfg = Arc::new(merged);
     let mut global = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
     let mut sheet = sheet(&cfg);
-    sheet.open_engine(BackendProtocol::OpenAi, &cfg);
+    sheet.open_engine(ProviderName::openai(), &cfg);
     sheet.sheet_mut().set_focus("engine:ollama");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert_eq!(
-        global.provider_engine(BackendProtocol::OpenAi),
+        global.provider_engine(&ProviderName::openai()),
         EngineChoice::Named(Engine::Ollama)
     );
-    assert_eq!(global.provider_base_url(BackendProtocol::OpenAi), None);
+    assert_eq!(global.provider_base_url(&ProviderName::openai()), None);
     assert_eq!(
-        cfg.provider_base_url(BackendProtocol::OpenAi).as_deref(),
+        cfg.provider_base_url(&ProviderName::openai()).as_deref(),
         Some("http://127.0.0.1:9/v1")
     );
 }
@@ -577,13 +577,13 @@ fn a_list_that_is_loading_or_failed_says_so() {
     sheet.sheet_mut().set_focus("provider:openai");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(
-        sheet.sub,
-        Some(Sub::Provider(BackendProtocol::OpenAi, _))
+        &sheet.sub,
+        Some(Sub::Provider(name, _)) if *name == ProviderName::openai()
     ));
     assert_eq!(sheet.sheet().title(), "OpenAI provider");
 
     let state = Arc::new(Mutex::new(ModelListState::Loading));
-    assert!(spawn_models_fetch(Arc::clone(&state), BackendProtocol::OpenAi, &cfg).is_none());
+    assert!(spawn_models_fetch(Arc::clone(&state), &ProviderName::openai(), &cfg).is_none());
     assert!(matches!(
         &*state.lock().unwrap(),
         ModelListState::Error(message) if message == "No API key: ctrl+e to add one."
@@ -613,7 +613,7 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
 
     let mut cfg = Config::default();
     {
-        let entry = cfg.providers.entry(BackendProtocol::OpenAi).or_default();
+        let entry = cfg.providers.entry(ProviderName::openai()).or_default();
         entry.api_key = Some("k".into());
         entry.base_url = Some(format!("http://{addr}"));
     }
@@ -621,7 +621,7 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
     let state = Arc::new(Mutex::new(ModelListState::Loading));
     let handle = spawn_models_fetch_within(
         Arc::clone(&state),
-        BackendProtocol::OpenAi,
+        &ProviderName::openai(),
         &cfg,
         std::time::Duration::from_millis(120),
     )
@@ -705,14 +705,14 @@ async fn serve_model_list() -> (String, Arc<Mutex<Vec<String>>>) {
 /// key" before sending anything (#194), and the request carries no credential.
 #[tokio::test]
 async fn a_keyless_custom_endpoint_is_asked_for_its_models() {
-    for provider in BackendProtocol::ALL {
+    for provider in [ProviderName::anthropic(), ProviderName::openai()] {
         let (base_url, requests) = serve_model_list().await;
         let mut cfg = Config::default();
-        cfg.providers.entry(provider).or_default().base_url = Some(base_url);
-        assert!(cfg.api_key(provider).is_none());
+        cfg.providers.entry(provider.clone()).or_default().base_url = Some(base_url);
+        assert!(cfg.api_key(&provider).is_none());
 
         let state = Arc::new(Mutex::new(ModelListState::Loading));
-        let handle = spawn_models_fetch(Arc::clone(&state), provider, &cfg)
+        let handle = spawn_models_fetch(Arc::clone(&state), &provider, &cfg)
             .expect("a keyless custom endpoint starts the fetch");
         handle.await.expect("fetch task completes");
 

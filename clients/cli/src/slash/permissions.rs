@@ -25,14 +25,19 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
     }
     // Effort is per provider, and the selection carries its provider: no
     // selection means there is nothing to configure.
-    let Some(provider) = app.settings.model.as_ref().map(|model| model.provider) else {
+    let Some(provider) = app
+        .settings
+        .model
+        .as_ref()
+        .map(|model| model.provider.clone())
+    else {
         sys_msg(
             app,
             "Choose a model first with /model: the effort levels are its provider's.",
         );
         return;
     };
-    let levels: Vec<&'static str> = agent::providers::effort_level_names(provider);
+    let levels: Vec<&'static str> = agent::effort_level_names(&app.settings.config, &provider);
     // Checked before validating: while a rebuild is pending, `levels` may be
     // the outgoing provider's, not the one the agent will check against.
     if effort_change_blocked(app) {
@@ -72,7 +77,12 @@ pub(crate) async fn set_thinking(
     level: &str,
     save: bool,
 ) {
-    let Some(provider) = app.settings.model.as_ref().map(|model| model.provider) else {
+    let Some(provider) = app
+        .settings
+        .model
+        .as_ref()
+        .map(|model| model.provider.clone())
+    else {
         return;
     };
     if effort_change_blocked(app) {
@@ -80,7 +90,7 @@ pub(crate) async fn set_thinking(
     }
     // The tab's levels may be an earlier model's: check against the
     // provider in use, as `/effort <level>` does.
-    let levels = agent::providers::effort_level_names(provider);
+    let levels = agent::effort_level_names(&app.settings.config, &provider);
     if !levels.contains(&level) {
         error_msg(
             app,
@@ -93,8 +103,8 @@ pub(crate) async fn set_thinking(
         return;
     }
     let message = if save {
-        app.save_effort(op_tx, provider, level).await;
-        saved_effort_notice(level, provider)
+        app.save_effort(op_tx, &provider, level).await;
+        saved_effort_notice(level, &provider)
     } else {
         present::for_this_session(Setting::Effort, level)
     };
@@ -103,7 +113,7 @@ pub(crate) async fn set_thinking(
 
 /// The notice `/effort <level> --save` prints (§9.9): the level and the
 /// provider it is saved for.
-pub(crate) fn saved_effort_notice(level: &str, provider: agent::BackendProtocol) -> String {
+pub(crate) fn saved_effort_notice(level: &str, provider: &agent::ProviderName) -> String {
     present::saved_as_default(Setting::Effort, level, Some(provider.as_str()))
 }
 

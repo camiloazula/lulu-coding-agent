@@ -177,14 +177,28 @@ pub fn load_global_config() -> Config {
 /// drop every configured provider, and `save_config_to_path` refuses to
 /// persist one.
 pub fn try_load_global_config() -> Result<Config, ConfigError> {
+    read_global(&crate::StorageDirs::lulu_home().config_file())
+}
+
+/// The global doc at `path` merged onto defaults, refused when a provider in it
+/// has no resolvable protocol. A missing file is the defaults.
+fn read_global(path: &Path) -> Result<Config, ConfigError> {
     let mut cfg = Config::default();
-    let path = crate::StorageDirs::lulu_home().config_file();
     if path.exists() {
-        let global = parse_file(&path)?;
+        let global = parse_file(path)?;
         cfg = merge(cfg, global);
-        check_protocols(&path, &cfg)?;
+        check_protocols(path, &cfg)?;
     }
     Ok(cfg)
+}
+
+/// `cfg` with the project file at `path` merged over it, refused when the
+/// merged view has a provider with no resolvable protocol.
+fn overlay_project(cfg: &Config, path: &Path) -> Result<Config, ConfigError> {
+    let project = parse_file(path)?;
+    let merged = merge(cfg.clone(), project);
+    check_protocols(path, &merged)?;
+    Ok(merged)
 }
 
 /// Load and merge config files. Resolution order:
@@ -250,10 +264,7 @@ fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
 
     let cwd = std::env::current_dir().unwrap_or_default();
     if let Some(path) = find_project_config(&cwd) {
-        match parse_file(&path).and_then(|project| {
-            let merged = merge(cfg.clone(), project);
-            check_protocols(&path, &merged).map(|()| merged)
-        }) {
+        match overlay_project(&cfg, &path) {
             Ok(merged) => cfg = merged,
             Err(e) if strict => return Err(e),
             Err(e) => {

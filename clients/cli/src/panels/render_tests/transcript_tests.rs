@@ -333,7 +333,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
         TurnBlock::System {
             text: crate::slash::permissions::saved_effort_notice(
                 "high",
-                agent::BackendProtocol::OpenAi,
+                &agent::ProviderName::openai(),
             ),
         },
     ]

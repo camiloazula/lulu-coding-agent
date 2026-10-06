@@ -839,3 +839,56 @@ fn overlay_merges_protocol_insecure_http_and_engine() {
         Some(model::EngineChoice::Named(model::Engine::Ollama))
     );
 }
+
+#[test]
+fn the_global_load_refuses_a_provider_without_a_protocol() {
+    let path = unique_tmp_path();
+    std::fs::write(
+        &path,
+        "providers:\n  Groq:\n    base_url: https://x.example/v1\n",
+    )
+    .unwrap();
+    let error = read_global(&path).expect_err("no protocol for `Groq`");
+    assert!(matches!(error, ConfigError::UnresolvedProtocol { ref name, .. } if name == "Groq"));
+    std::fs::write(&path, FIVE_PROVIDERS).unwrap();
+    assert_eq!(read_global(&path).unwrap().providers.len(), 5);
+    std::fs::remove_file(&path).ok();
+    // A missing file is the defaults.
+    assert!(read_global(&unique_tmp_path())
+        .unwrap()
+        .providers
+        .is_empty());
+}
+
+/// A project file may restate a global provider without its `protocol`, but
+/// not introduce one that is declared nowhere.
+#[test]
+fn the_project_overlay_is_checked_on_the_merged_view() {
+    let global = unique_tmp_path();
+    std::fs::write(&global, FIVE_PROVIDERS).unwrap();
+    let base = read_global(&global).unwrap();
+
+    let project = unique_tmp_path();
+    std::fs::write(
+        &project,
+        "providers:\n  Groq:\n    base_url: https://proxy.example/v1\n",
+    )
+    .unwrap();
+    let merged = overlay_project(&base, &project).expect("Groq keeps its global protocol");
+    assert_eq!(
+        merged.provider_base_url(&named("Groq")).as_deref(),
+        Some("https://proxy.example/v1")
+    );
+
+    std::fs::write(
+        &project,
+        "providers:\n  Elsewhere:\n    base_url: https://e.example/v1\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        overlay_project(&base, &project),
+        Err(ConfigError::UnresolvedProtocol { .. })
+    ));
+    std::fs::remove_file(&global).ok();
+    std::fs::remove_file(&project).ok();
+}

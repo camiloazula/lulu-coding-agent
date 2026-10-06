@@ -11,7 +11,7 @@ use crate::turn::TurnBlock;
 fn app() -> App {
     let mut app = App::new(
         Some(agent::ModelRef::new(
-            agent::BackendProtocol::OpenAi,
+            agent::ProviderName::openai(),
             "test-model",
         )),
         std::sync::Arc::new(agent::Config::default()),

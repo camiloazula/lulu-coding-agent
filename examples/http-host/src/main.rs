@@ -209,7 +209,10 @@ mod tests {
         let error = parse(&["--model", "openai:m", "--protocol", "grpc"])
             .expect_err("an unknown protocol")
             .to_string();
-        assert!(error.contains("grpc") && error.contains("openai-compatible"), "{error}");
+        assert!(
+            error.contains("grpc") && error.contains("openai-compatible"),
+            "{error}"
+        );
     }
 
     #[test]

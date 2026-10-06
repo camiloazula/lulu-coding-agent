@@ -227,7 +227,7 @@ mod tests {
     fn test_app() -> App {
         App::new(
             Some(agent::ModelRef::new(
-                agent::BackendProtocol::OpenAi,
+                agent::ProviderName::openai(),
                 "test-model",
             )),
             Arc::new(agent::Config::default()),
