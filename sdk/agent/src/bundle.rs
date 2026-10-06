@@ -261,7 +261,7 @@ impl AgentBundle {
         ctx.session_id = Arc::from(session_id);
         ctx.session_state = session_state;
         ctx.model_name = Arc::from(model.name().to_string());
-        ctx.provider = model.provider();
+        ctx.provider = model.provider().cloned();
         ctx.limits = model.limits();
         ctx.workspace_dirs = self.workspace_dirs.clone();
         ctx.session_memory.clone_from(&self.session_memory);
@@ -772,10 +772,14 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         // their lifecycle hooks. AgentBundle exposes this same allocation via
         // accessors rather than keeping a second shadow list.
         .capabilities(loaded_caps);
-    // Reasoning effort is the SDK's own live setting, one value per
-    // provider: with no provider there is no level to send.
-    if let Some(provider) = model_ref.as_ref().map(|reference| reference.provider) {
-        builder = builder.effort(crate::effort_setting(&cfg, provider));
+    // Reasoning effort is the SDK's own live setting, one value per provider
+    // name: with no provider, or one whose protocol is unresolved, there is no
+    // level to send.
+    if let Some(setting) = model_ref
+        .as_ref()
+        .and_then(|reference| crate::effort_setting(&cfg, &reference.provider))
+    {
+        builder = builder.effort(setting);
     }
     for t in cap_tools {
         builder = builder.tool(t);
@@ -1496,7 +1500,7 @@ mod tests {
             Arc::new(EffortCap) as Arc<dyn Capability>
         });
         let mut cfg = Config::default();
-        cfg.set_effort(model::BackendProtocol::Anthropic, "max");
+        cfg.set_effort(&model::ProviderName::anthropic(), "max");
         let build = |model: Option<ModelRef>| {
             build_agent(BuildAgentOptions {
                 model,
@@ -1515,7 +1519,7 @@ mod tests {
         assert_eq!(settings[0].default, "max");
         assert_eq!(
             settings[0].key,
-            crate::effort_key(model::BackendProtocol::Anthropic)
+            crate::effort_key(&model::ProviderName::anthropic())
         );
         assert_eq!(
             bundle.set_session_setting("s", "effort", "HIGH"),

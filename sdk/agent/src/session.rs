@@ -754,7 +754,7 @@ fn model_identity(
     model::ModelSettings,
 ) {
     (
-        model.provider(),
+        model.protocol(),
         model.endpoint().to_string(),
         model.name().to_string(),
         model.settings(),

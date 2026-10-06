@@ -118,7 +118,7 @@ where
         ctx.step = step;
         ctx.usage = usage.clone();
         ctx.model_name = Arc::from(self.model.name().to_string());
-        ctx.provider = self.model.provider();
+        ctx.provider = self.model.provider().cloned();
         // The handle a capability gets is the redaction pass wrapped around
         // the live client, not the client itself. The agent's own requests are
         // scrubbed in the request cycle; a request a capability builds and

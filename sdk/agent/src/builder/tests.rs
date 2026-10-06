@@ -201,7 +201,7 @@ fn provider_settings_and_the_model_land_in_the_config_the_agent_runs() {
         ..crate::ProviderConfig::default()
     };
     let bundle = Agent::builder()
-        .provider(model::BackendProtocol::OpenAi, settings)
+        .provider(model::ProviderName::openai(), settings)
         .model("openai:local-model".parse().expect("a model reference"))
         .build()
         .expect("the agent builds");
@@ -210,7 +210,7 @@ fn provider_settings_and_the_model_land_in_the_config_the_agent_runs() {
         Some("openai:local-model")
     );
     assert_eq!(
-        bundle.config.providers[&model::BackendProtocol::OpenAi]
+        bundle.config.providers[&model::ProviderName::openai()]
             .base_url
             .as_deref(),
         Some("http://127.0.0.1:9/v1")
@@ -218,7 +218,7 @@ fn provider_settings_and_the_model_land_in_the_config_the_agent_runs() {
     // A later `config` replaces the whole configuration.
     let replaced = Agent::builder()
         .provider(
-            model::BackendProtocol::OpenAi,
+            model::ProviderName::openai(),
             crate::ProviderConfig::default(),
         )
         .config(config::Config::default())

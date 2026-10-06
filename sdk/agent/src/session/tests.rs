@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{build_agent, AgentBundle};
-use model::{BackendProtocol, Message, ModelRef};
+use model::{Message, ModelRef, ProviderName};
 use tokio::sync::mpsc;
 
 use super::support::{build_main_agent_options, BusyDisposition, CompactOutcome, TurnFlow};
@@ -201,7 +201,7 @@ fn test_agent_with_capabilities(
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "text-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -295,7 +295,7 @@ async fn out_of_band_shutdown_joins_turn_cleanup_before_capability_shutdown() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "pending-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "pending-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -448,7 +448,7 @@ async fn out_of_band_shutdown_preserves_cleanup_after_ordinary_cancel() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "pending-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "pending-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -647,7 +647,7 @@ fn test_agent_with_model_and_capabilities(
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "text-test-model")),
             None,
             workspace_dirs,
         )
@@ -742,7 +742,7 @@ impl capabilities_core::Capability for StatusRowCap {
     ) -> Vec<capabilities_core::StatusRow> {
         vec![capabilities_core::StatusRow::new(
             "seen provider",
-            ctx.provider.map_or("none", |provider| provider.as_str()),
+            ctx.provider.as_ref().map_or("none", ProviderName::as_str),
         )]
     }
 }

@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityContext, Registry};
 use config::{schema::ProviderConfig, Config, StorageDirs};
-use model::{BackendProtocol, Model, ModelRef, Tool};
+use model::{Model, ModelRef, ProviderName, Tool};
 
 use crate::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions};
 
@@ -82,7 +82,14 @@ impl AgentBuilder {
 
     /// Set one provider's settings (endpoint, key, per-model settings) in
     /// the configuration.
-    pub fn provider(mut self, provider: BackendProtocol, settings: ProviderConfig) -> Self {
+    ///
+    /// `provider` is the name the model is selected by (`Groq:llama`); any
+    /// number of providers coexist. `settings.protocol` says which wire
+    /// protocol it speaks (`openai-compatible` or `anthropic-compatible`); only
+    /// the names `anthropic` and `openai` may leave it unset (they mean their
+    /// namesake protocol), and a provider with no resolvable protocol fails
+    /// when its model is resolved.
+    pub fn provider(mut self, provider: ProviderName, settings: ProviderConfig) -> Self {
         self.config
             .get_or_insert_with(Config::default)
             .providers

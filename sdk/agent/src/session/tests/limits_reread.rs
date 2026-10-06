@@ -3,6 +3,7 @@
 //! nothing at load and the model with its `num_ctx` after. One test starts
 //! it down, as a server started after lulu is.
 
+use model::ProviderName;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -180,7 +181,7 @@ fn fixture(name: &str) -> String {
 fn agent_on(fake: &FakeOllama, configured: Option<usize>) -> Agent {
     let model: ModelRef = MODEL.parse().unwrap();
     let mut cfg = config::Config::default();
-    let provider = cfg.providers.entry(BackendProtocol::OpenAi).or_default();
+    let provider = cfg.providers.entry(ProviderName::openai()).or_default();
     provider.base_url = Some(fake.base_url.clone());
     cfg.set_model_settings(
         &model,

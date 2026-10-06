@@ -1,7 +1,7 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
 use crate::{DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState};
-use model::{ApprovalProvider, BackendProtocol, Decision, Model, ModelLimits, StopReason, Usage};
+use model::{ApprovalProvider, Decision, Model, ModelLimits, ProviderName, StopReason, Usage};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -92,13 +92,13 @@ pub struct CapabilityContext {
     /// (`qwen2.5-14b-instruct-generic-gpu:4`). Never parse a provider out of
     /// this; use [`Self::provider`], which the model reports authoritatively.
     pub model_name: Arc<str>,
-    /// The provider serving this run, as reported by the model itself
-    /// (`Model::system`) rather than guessed from [`Self::model_name`].
-    /// `None` only when the provider is unknown — an out-of-turn/detached
-    /// context, or an out-of-tree model whose `system()` isn't a lulu provider.
-    /// A capability that keys per-provider state off this must do nothing when
-    /// it is `None` rather than assume a default.
-    pub provider: Option<BackendProtocol>,
+    /// The configured provider serving this run (`Groq`, `Work OpenAI`), as
+    /// reported by the model itself (`Model::provider`) rather than guessed
+    /// from [`Self::model_name`]. `None` only when it is unknown — an
+    /// out-of-turn/detached context, or an out-of-tree model built outside a
+    /// configured provider. A capability that keys per-provider state off this
+    /// must do nothing when it is `None` rather than assume a default.
+    pub provider: Option<ProviderName>,
     /// The live inference client for this run — the SAME handle the agent
     /// sends its requests through (instrumented, settings-resolved), for
     /// capabilities that need an auxiliary model call of their own (the

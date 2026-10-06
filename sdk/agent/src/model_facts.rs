@@ -52,18 +52,23 @@ impl ModelFacts {
     /// The facts for `reference` under `cfg`.
     #[must_use]
     pub fn for_model(reference: &ModelRef, cfg: &Config) -> Self {
-        let provider = reference.provider;
+        let provider = &reference.provider;
         let engine = if let Some(engine) = cfg.provider_engine(provider).named() {
             EngineFound::Configured(engine)
-        } else if cfg.provider_base_url(provider).is_none() {
-            EngineFound::OfficialCloud(match provider {
-                BackendProtocol::Anthropic => Engine::Anthropic,
-                BackendProtocol::OpenAi => Engine::OpenAi,
-            })
+        } else if let Some(protocol) = cfg.protocol_of(provider) {
+            if cfg.provider_base_url(provider).is_none() {
+                EngineFound::OfficialCloud(match protocol {
+                    BackendProtocol::Anthropic => Engine::Anthropic,
+                    BackendProtocol::OpenAi => Engine::OpenAi,
+                })
+            } else {
+                let endpoint = providers::resolver::resolved_base_url(provider, cfg);
+                providers::detected_engine(protocol, &endpoint)
+                    .map_or(EngineFound::NotDetected, EngineFound::Detected)
+            }
         } else {
-            let endpoint = providers::resolver::resolved_base_url(provider, cfg);
-            providers::detected_engine(provider, &endpoint)
-                .map_or(EngineFound::NotDetected, EngineFound::Detected)
+            // A provider whose protocol cannot be resolved has no engine to know.
+            EngineFound::NotDetected
         };
         let limits = providers::model_limits(reference, cfg);
         let ladder = BudgetLadder::for_limits(&limits);
@@ -87,11 +92,12 @@ impl ModelFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use model::ProviderName;
 
     fn local(endpoint: &str, engine: Option<model::EngineChoice>) -> Config {
         let mut cfg = Config::default();
         cfg.providers.insert(
-            BackendProtocol::OpenAi,
+            ProviderName::openai(),
             config::schema::ProviderConfig {
                 base_url: Some(endpoint.into()),
                 engine,

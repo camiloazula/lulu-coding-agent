@@ -26,7 +26,7 @@ pub struct LiveSetting {
     /// unless the setting keeps one value per scope. The agent's `effort`
     /// keeps one per provider, since each provider names its levels
     /// differently, so switching models never carries a level across.
-    pub key: &'static str,
+    pub key: String,
     /// Every value it accepts, in its canonical spelling.
     pub values: Vec<&'static str>,
     /// The value a session has until it chooses another: the configured one.
@@ -40,7 +40,7 @@ impl LiveSetting {
     pub fn new(name: &'static str, values: Vec<&'static str>, default: &'static str) -> Self {
         Self {
             name,
-            key: name,
+            key: name.to_string(),
             values,
             default,
         }
@@ -48,8 +48,11 @@ impl LiveSetting {
 
     /// This setting, kept under `key` instead of its name.
     #[must_use]
-    pub fn keyed(self, key: &'static str) -> Self {
-        Self { key, ..self }
+    pub fn keyed(self, key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            ..self
+        }
     }
 
     /// Record `value` for this setting in `state`, when the setting accepts
@@ -57,7 +60,7 @@ impl LiveSetting {
     /// (and nothing is written).
     pub fn set(&self, state: &SessionState, value: &str) -> Option<&'static str> {
         let canonical = self.canonical(value)?;
-        state.set_live_setting(self.key, canonical);
+        state.set_live_setting(&self.key, canonical);
         Some(canonical)
     }
 
@@ -76,7 +79,7 @@ impl LiveSetting {
     #[must_use]
     pub fn current(&self, state: &SessionState) -> &'static str {
         state
-            .live_setting(self.key)
+            .live_setting(&self.key)
             .and_then(|value| self.canonical(&value))
             .unwrap_or(self.default)
     }
