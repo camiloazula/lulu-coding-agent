@@ -349,7 +349,7 @@ impl App {
         std::thread::spawn(move || {
             let _ = file_index_tx.send(file_picker::scan_files(&scan_root));
         });
-        let config_mtime = file_mtime(&agent::config::user_config_path());
+        let config_mtime = file_mtime(&watched_config_file());
 
         Self {
             conversation: ConversationState {
@@ -428,6 +428,20 @@ impl App {
             screen_rows: None,
             app_start: Instant::now(),
         }
+    }
+}
+
+/// The user-global config file the external-edit watcher follows. A unit test
+/// never reaches the real one (`user_config_path` creates the home folder),
+/// so under test it is a path that does not exist.
+pub(crate) fn watched_config_file() -> PathBuf {
+    #[cfg(test)]
+    {
+        std::env::temp_dir().join(format!("lulu-watched-config-{}.yaml", std::process::id()))
+    }
+    #[cfg(not(test))]
+    {
+        agent::config::user_config_path()
     }
 }
 

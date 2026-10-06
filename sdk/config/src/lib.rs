@@ -12,7 +12,7 @@ pub use schema::{
     api_key_env_var, Config, DiffPalette, LoggerSettings, Profile, TelemetrySettings, ThemeChoice,
     UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, SECRET_ENV_VARS,
 };
-pub use storage::StorageDirs;
+pub use storage::{HomeAlreadySet, StorageDirs};
 
 /// Re-exported so config consumers (e.g. the CLI's model-settings editor) can
 /// name the per `provider:model` sampling bag without depending on `model`.

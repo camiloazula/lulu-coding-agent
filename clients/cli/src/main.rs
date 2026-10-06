@@ -10,6 +10,7 @@ mod events;
 mod file_picker;
 mod format;
 mod glyph;
+mod home;
 mod keymap;
 mod markdown;
 mod panels;
@@ -50,6 +51,13 @@ struct Cli {
     /// Session ID to resume
     #[arg(short, long)]
     session: Option<String>,
+
+    /// Where lulu keeps its config, sessions and logs, instead of `~/.lulu`
+    /// (the environment variable `LULU_HOME` does the same; this flag wins).
+    /// Created if missing. The workspace's own `.lulu/` is not moved, and the
+    /// global skill roots (`~/.claude`) are still read from your real home.
+    #[arg(long, global = true, value_name = "PATH")]
+    home: Option<std::path::PathBuf>,
 
     /// Run a single query and exit (non-interactive). `/retry` runs the
     /// session's last question again from scratch.
@@ -212,6 +220,12 @@ fn spawn_startup_build(
 #[tokio::main]
 async fn main() -> Result<std::process::ExitCode> {
     let cli = Cli::parse_validated();
+    // The home is chosen before anything reads a location (the config file,
+    // the sessions, the logs): the flag, else `LULU_HOME`, else `~/.lulu`.
+    if let Err(error) = home::apply(cli.home.as_deref()) {
+        eprintln!("lulu: {error}");
+        return Ok(std::process::ExitCode::from(2));
+    }
     // Register all terminating signals before startup can create background
     // capability resources. The stream is threaded through every frontend so
     // ACP, one-shot, pre-TUI setup, and the interactive terminal all converge

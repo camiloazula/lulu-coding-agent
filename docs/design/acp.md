@@ -202,7 +202,9 @@ cancel says nothing. The question's call is then settled, `completed` on
 `Delete` and `failed` otherwise, so the editor's entry does not stay
 pending. A profile's notice ends with what it reads
 (`present::profile_reads`), as the TUI's does. A saved default goes to the
-user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server) and
+user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server: the folder
+`--home` or `LULU_HOME` names for an editor that launches `lulu acp` in a
+sandbox) and
 waits out a model switch in flight.
 
 Providers in an editor: the `model` config option lists the models of EVERY

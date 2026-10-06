@@ -305,8 +305,8 @@ lulu
 
 Inside the TUI:
 
-1. `/model` to pick a provider and model; `ctrl+e` enters the key and
-   optional `base_url`.
+1. `/provider` to add a provider (its name, protocol, base URL and key), then
+   `/model` to pick a model.
 2. `/status` to check the local configuration.
 3. `/mode` to choose how much to ask.
 4. `/capabilities` to inspect or tune the active set.
@@ -322,7 +322,12 @@ Inside the TUI:
   Telemetry is off until you set an OTLP endpoint, and prompts and tool
   data are exported only with `capture_payloads` on.
 - **What stays on it.** Sessions, spilled tool output and logs live under
-  `~/.lulu` and the workspace's `.lulu/`, owner-only. Logs record tool
+  `~/.lulu` and the workspace's `.lulu/`, owner-only. `lulu --home <path>`
+  (or `LULU_HOME=<path>`; the flag wins) puts the config, sessions and logs
+  that live in `~/.lulu` in another folder, created if missing, for an agent
+  that must never touch your real one; the workspace's own `.lulu/` stays
+  where it is, and global skills (`~/.claude`) are still read from your real
+  home. Logs record tool
   names and sizes, not contents, unless payload capture is on. For
   debugging a model server, `logger.capture_raw_streams: true` also saves
   each model reply's raw stream to `~/.lulu/logs/lulu.raw.<date>`, pruned
