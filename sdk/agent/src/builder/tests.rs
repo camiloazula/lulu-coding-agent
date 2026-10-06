@@ -314,7 +314,7 @@ fn a_provider_without_a_protocol_is_refused_at_build() {
     };
     assert!(matches!(
         &error,
-        crate::BuildAgentError::UnresolvedProvider { name } if name == "Groq"
+        BuildAgentError::UnresolvedProvider { name } if name == "Groq"
     ));
     assert!(error.to_string().contains("openai-compatible"), "{error}");
 

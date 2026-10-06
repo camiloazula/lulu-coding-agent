@@ -994,7 +994,7 @@ mod tests {
         );
         assert_eq!(input(&c), None, "another endpoint does not");
         assert_eq!(
-            model_limits(&ModelRef::new(a.clone(), "another-model"), &cfg).input,
+            model_limits(&ModelRef::new(a, "another-model"), &cfg).input,
             None,
             "nor does another model"
         );
