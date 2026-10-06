@@ -15,6 +15,7 @@ pub mod inference;
 pub mod limits;
 pub mod messages;
 pub mod provider;
+pub mod provider_name;
 pub mod settings;
 pub mod stream;
 pub mod tool;
@@ -29,7 +30,8 @@ pub use inference::{
 };
 pub use limits::{Limit, LimitSource, ModelLimits};
 pub use messages::{Message, Part, Role};
-pub use provider::{BackendProtocol, ModelRef, ModelRefParseError, ProviderParseError};
+pub use provider::{BackendProtocol, BackendProtocolParseError, ModelRef, ModelRefParseError};
+pub use provider_name::{ProviderName, ProviderNameError, PROVIDER_NAME_MAX};
 pub use settings::ModelSettings;
 pub use stream::{StreamEvent, Usage};
 pub use tool::{coerce_loose_args, slim_schema, with_object_properties, Tool, ToolDef};
