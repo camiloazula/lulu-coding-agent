@@ -1444,6 +1444,8 @@ async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider()
         ("Local Ollama", format!("http://{addr}/v1")),
         // Nothing listens here.
         ("Dead Server", "http://127.0.0.1:9/v1".to_string()),
+        // A name that begins another's: the groups still come out in name order.
+        ("Dead", "http://127.0.0.1:9/v1".to_string()),
     ] {
         cfg.providers.insert(
             ProviderName::new(name).unwrap(),
@@ -1454,11 +1456,13 @@ async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider()
             },
         );
     }
-    cfg.providers
-        .get_mut(&ProviderName::new("Dead Server").unwrap())
-        .unwrap()
-        .models
-        .insert("kept".to_string(), agent::config::ModelSettings::default());
+    for name in ["Dead Server", "Dead"] {
+        cfg.providers
+            .get_mut(&ProviderName::new(name).unwrap())
+            .unwrap()
+            .models
+            .insert("kept".to_string(), agent::config::ModelSettings::default());
+    }
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(
@@ -1473,9 +1477,11 @@ async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider()
     state.refresh_live_models().await;
     let text = state.model_command("").await;
     // Each provider's group, its models as `provider:id`.
+    let short = text.find("### Dead\n").expect("a group each");
     let dead = text.find("### Dead Server").expect("a group each");
     let local = text.find("### Local Ollama").expect("a group each");
-    assert!(dead < local, "in name order: {text}");
+    assert!(short < dead && dead < local, "in name order: {text}");
+    assert!(text.contains("- `Dead:kept`"), "{text}");
     assert!(text.contains("- `Dead Server:kept`"), "{text}");
     assert!(
         text.contains("- `Local Ollama:qwen3:latest`"),

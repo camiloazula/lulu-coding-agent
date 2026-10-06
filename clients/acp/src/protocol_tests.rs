@@ -2703,9 +2703,13 @@ async fn named_providers_config() -> Config {
             base_url: Some(url),
             ..Default::default()
         };
-        section
-            .models
-            .insert(model.to_string(), agent::config::ModelSettings::default());
+        // Groq's model is in the config; the local server's can only come from
+        // its live list (its loopback server).
+        if name == "Groq" {
+            section
+                .models
+                .insert(model.to_string(), agent::config::ModelSettings::default());
+        }
         cfg.providers
             .insert(ProviderName::new(name).unwrap(), section);
     }
@@ -2814,7 +2818,13 @@ async fn every_named_providers_models_are_offered_and_a_switch_is_saved_without_
     );
     let saved = std::fs::read_to_string(harness.dir.0.join("config.yaml"))
         .expect("the default model was saved");
-    assert!(saved.contains("Local Ollama"), "{saved}");
+    let saved_config = agent::config::read_config_file(&harness.dir.0.join("config.yaml"))
+        .expect("the saved config reads");
+    assert_eq!(
+        saved_config.model.map(|model| model.to_string()).as_deref(),
+        Some("Local Ollama:qwen3:latest"),
+        "the chosen model is the saved default"
+    );
     assert!(
         !saved.contains("sk-secret") && !saved.contains("api_key"),
         "no key reaches the saved config: {saved}"
