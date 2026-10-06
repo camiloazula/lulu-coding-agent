@@ -119,9 +119,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   named `anthropic` and `openai` have an environment key source.
 - **The Model tab's key write is synchronous** on the event loop (a Keychain
   prompt can block it); move it to a blocking task.
-- **One keyring entry per home is the epic's last ticket (#187).** Until then
-  a `lulu` started with another `HOME` and a plaintext key moves it into the
-  shared keyring entry.
 
 ### Prompts and requests
 

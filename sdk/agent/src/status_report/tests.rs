@@ -38,10 +38,19 @@ async fn status_says_whether_the_keyring_is_available() {
     };
     let text = format_status_report(&cfg, None, 1, Vec::new(), None, None).await;
     assert!(text.contains("| keyring | available |"), "{text}");
+    assert!(
+        text.contains("| keyring service | none (keys are not kept in the OS keyring) |"),
+        "{text}"
+    );
     assert!(text.contains("Set it in /model."), "{text}");
 
+    cfg.keyring_service = Some("lulu-coding-agent:/tmp/agent-1".to_string());
     cfg.set_keyring_unavailable(true);
     let text = format_status_report(&cfg, None, 1, Vec::new(), None, None).await;
+    assert!(
+        text.contains("| keyring service | lulu-coding-agent:/tmp/agent-1 |"),
+        "{text}"
+    );
     assert!(
         text.contains("| keyring | unavailable (keys come from the environment) |"),
         "{text}"

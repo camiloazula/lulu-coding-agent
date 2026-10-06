@@ -767,3 +767,48 @@ fn two_os_services_do_not_see_each_others_entries() {
         Some("only-in-a".to_string())
     );
 }
+
+/// The default home keeps lulu's own service; any other home has one of its own,
+/// named after its canonical path (a symlink and its target are one home).
+#[test]
+fn a_home_has_its_own_keyring_service() {
+    use std::path::Path;
+    assert_eq!(
+        service_for_home(Path::new("/home/me/.lulu"), true),
+        DEFAULT_SERVICE
+    );
+    assert_eq!(
+        service_for_home(Path::new("/tmp/does-not-exist/a"), false),
+        "lulu-coding-agent:/tmp/does-not-exist/a",
+        "a path that is not there yet is taken as given"
+    );
+
+    let root = tempfile::tempdir().expect("a temp dir");
+    let real = root.path().join("real-home");
+    std::fs::create_dir(&real).expect("a home");
+    let canonical = std::fs::canonicalize(&real).expect("it exists");
+    let expected = format!("{DEFAULT_SERVICE}:{}", canonical.display());
+    assert_eq!(service_for_home(&real, false), expected);
+    #[cfg(unix)]
+    {
+        let link = root.path().join("link-to-home");
+        std::os::unix::fs::symlink(&real, &link).expect("a symlink");
+        assert_eq!(
+            service_for_home(&link, false),
+            expected,
+            "one home, one service"
+        );
+    }
+    assert_ne!(
+        service_for_home(&real, false),
+        service_for_home(root.path(), false)
+    );
+}
+
+/// The store says which service it keeps its entries in; an in-memory store has none.
+#[test]
+fn a_keyring_store_names_its_service() {
+    let store = KeyringStore::new("lulu-coding-agent:/tmp/x");
+    assert_eq!(store.keyring_service(), Some("lulu-coding-agent:/tmp/x"));
+    assert_eq!(MemoryStore::new().keyring_service(), None);
+}

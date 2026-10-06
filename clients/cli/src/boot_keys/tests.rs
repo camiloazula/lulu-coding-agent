@@ -518,3 +518,136 @@ async fn engine_check_stops_waiting_for_a_keyring_that_never_answers() {
     assert!(started.elapsed() < std::time::Duration::from_millis(350));
     assert!(cfg.keyring_unavailable());
 }
+
+// --- One keyring service per home ---------------------------------------------
+
+/// The default home keeps lulu's own service (also when `LULU_HOME` names that
+/// same folder, however spelled); any other home has a service of its own,
+/// named after its canonical path.
+#[test]
+fn each_home_has_its_own_keyring_service() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let default_home = root.path().join("real").join(".lulu");
+    std::fs::create_dir_all(&default_home).unwrap();
+    assert_eq!(
+        keyring_service_for(&default_home, &default_home),
+        agent::credentials::DEFAULT_SERVICE
+    );
+
+    let sandbox = root.path().join("sandbox-a");
+    std::fs::create_dir_all(&sandbox).unwrap();
+    let canonical = std::fs::canonicalize(&sandbox).unwrap();
+    assert_eq!(
+        keyring_service_for(&sandbox, &default_home),
+        format!("lulu-coding-agent:{}", canonical.display())
+    );
+
+    // A symlink to the default home, and `..` spellings of it, are the default.
+    #[cfg(unix)]
+    {
+        let link = root.path().join("link-to-default");
+        std::os::unix::fs::symlink(&default_home, &link).unwrap();
+        assert_eq!(
+            keyring_service_for(&link, &default_home),
+            agent::credentials::DEFAULT_SERVICE
+        );
+    }
+    let roundabout = default_home.join("..").join(".lulu");
+    assert_eq!(
+        keyring_service_for(&roundabout, &default_home),
+        agent::credentials::DEFAULT_SERVICE
+    );
+
+    // A symlink to a sandbox is that sandbox's service.
+    #[cfg(unix)]
+    {
+        let link = root.path().join("link-to-sandbox");
+        std::os::unix::fs::symlink(&sandbox, &link).unwrap();
+        assert_eq!(
+            keyring_service_for(&link, &default_home),
+            keyring_service_for(&sandbox, &default_home)
+        );
+    }
+}
+
+/// Two homes, two stores keyed by their services: a key set under home A is
+/// invisible to home B, and the default home's key is invisible to both.
+#[test]
+fn a_key_set_under_one_home_is_invisible_to_another() {
+    use std::collections::HashMap;
+
+    let root = tempfile::tempdir().expect("a temp dir");
+    let default_home = root.path().join("real").join(".lulu");
+    let [a, b] = ["a", "b"].map(|name| {
+        let path = root.path().join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    });
+    // The keyring, by service: what `KeyringStore::new(service)` keeps apart.
+    let mut keyring: HashMap<String, Arc<MemoryStore>> = HashMap::new();
+    let mut store_for = |home: &std::path::Path| -> Arc<MemoryStore> {
+        Arc::clone(
+            keyring
+                .entry(keyring_service_for(home, &default_home))
+                .or_insert_with(|| Arc::new(MemoryStore::new())),
+        )
+    };
+    let (default_store, store_a, store_b) =
+        (store_for(&default_home), store_for(&a), store_for(&b));
+    assert!(!Arc::ptr_eq(&store_a, &store_b) && !Arc::ptr_eq(&store_a, &default_store));
+    assert!(Arc::ptr_eq(&store_a, &store_for(&a)), "one home, one store");
+
+    // The user's own key, and the sandbox A's, set through the store each home uses.
+    default_store
+        .set("provider:Groq", &secret("sk-real"))
+        .unwrap();
+    store_a.set("provider:Groq", &secret("sk-a")).unwrap();
+
+    // Home B's config names Groq with a key in the keyring: B has none.
+    let mut config = Config::default();
+    config.providers.insert(
+        name("Groq"),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            has_keyring_secret: true,
+            ..Default::default()
+        },
+    );
+    let mut for_b = config.clone();
+    let outcome = agent::credentials::hydrate_keys(&mut for_b, store_b.as_ref());
+    assert_eq!(outcome.missing, [name("Groq")]);
+    assert!(for_b.api_key(&name("Groq")).is_none());
+
+    // A and the default home each see their own.
+    let mut for_a = config.clone();
+    agent::credentials::hydrate_keys(&mut for_a, store_a.as_ref());
+    assert_eq!(
+        for_a.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-a"
+    );
+    let mut for_default = config;
+    agent::credentials::hydrate_keys(&mut for_default, default_store.as_ref());
+    assert_eq!(
+        for_default.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-real"
+    );
+
+    // A key saved in B reaches neither.
+    store_b.set("provider:Groq", &secret("sk-b")).unwrap();
+    assert_eq!(
+        store_a
+            .get("provider:Groq")
+            .unwrap()
+            .unwrap()
+            .expose_secret(),
+        "sk-a"
+    );
+    assert_eq!(
+        default_store
+            .get("provider:Groq")
+            .unwrap()
+            .unwrap()
+            .expose_secret(),
+        "sk-real"
+    );
+}

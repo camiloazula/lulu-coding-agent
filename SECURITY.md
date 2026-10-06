@@ -34,7 +34,9 @@ removed. A pattern it misses is a welcome report, not a vulnerability.
 
 Provider API keys are kept in the operating system's keyring (the macOS
 Keychain, the Linux Secret Service, the Windows Credential Manager), under
-the service `lulu-coding-agent` and the account `provider:<name>`. The
+the service `lulu-coding-agent` (for the default home; another home, `--home` or
+`LULU_HOME`, has a service of its own, `lulu-coding-agent:<canonical path>`, so a
+sandbox neither reads nor overwrites your keys) and the account `provider:<name>`. The
 config file `config.yaml` in the Lulu home (`~/.lulu`) cannot be given a key by lulu: it records
 only whether a provider has one (`has_keyring_secret`), and the one place a
 key is written is an older file's own plaintext key, kept in place until the
@@ -49,9 +51,9 @@ falls back to writing a key to a file, by design: the key is unset, and the envi
 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
 `anthropic` and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
 entry is read or written. `LULU_KEYRING=memory` keeps keys in memory only (nothing
-reaches the keyring; a key in the file stays there). Until each home gets its own
-keyring entry, a `lulu` started with another `HOME` and a plaintext key moves it
-into the same keyring entry as yours. Search-provider keys are still kept in the config
+reaches the keyring; a key in the file stays there). Deleting a sandbox folder
+leaves its keyring entries behind: `/status` shows the `keyring service` they
+are under. Search-provider keys are still kept in the config
 file, owner-only.
 
 ## Supported versions

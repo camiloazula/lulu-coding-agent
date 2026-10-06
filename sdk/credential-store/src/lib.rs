@@ -53,6 +53,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -62,6 +63,21 @@ use zeroize::Zeroize;
 
 /// The keyring service lulu keeps its secrets under.
 pub const DEFAULT_SERVICE: &str = "lulu-coding-agent";
+
+/// The keyring service for the Lulu home at `home`. The default home
+/// (`is_default`, `~/.lulu`) keeps [`DEFAULT_SERVICE`]; any other home has a
+/// service of its own, `lulu-coding-agent:<canonical absolute path>`, so a
+/// sandbox starts with no keys, cannot read the user's and never overwrites
+/// them. The path is canonicalised (a symlink and its target are one home);
+/// one that does not exist yet is taken as given.
+#[must_use]
+pub fn service_for_home(home: &Path, is_default: bool) -> String {
+    if is_default {
+        return DEFAULT_SERVICE.to_string();
+    }
+    let canonical = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    format!("{DEFAULT_SERVICE}:{}", canonical.display())
+}
 
 /// How long a failed open is remembered before the store is tried again.
 pub const RETRY_AFTER: Duration = Duration::from_secs(10);
@@ -124,6 +140,12 @@ pub trait CredentialStore: Send + Sync {
     /// Whether the store can be used at all: a cheap probe, cached by the real
     /// store. `false` means every call answers [`CredentialError::Unavailable`].
     fn is_available(&self) -> bool;
+
+    /// The OS keyring service the entries are kept under, for a store that has
+    /// one (shown in `/status`, so an orphaned sandbox's entries can be found).
+    fn keyring_service(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// An in-process store: for tests, and for a host that embeds the SDK and has
@@ -394,6 +416,10 @@ impl CredentialStore for KeyringStore {
 
     fn is_available(&self) -> bool {
         self.backend().is_ok()
+    }
+
+    fn keyring_service(&self) -> Option<&str> {
+        Some(&self.service)
     }
 }
 
