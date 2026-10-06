@@ -379,10 +379,6 @@ async fn a_model_setting_opens_its_sub_screen_focused() {
     assert_eq!(settings.sheet().title(), "nemotron settings");
 }
 
-/// The Settings group finds each web search provider's rows by its name:
-/// its row in the Integrations tab's web search section, with its key's
-/// state, and its settings. `enter` on a setting opens the provider's
-/// settings with it focused.
 /// Each configured provider is a row of the Providers tab in the palette.
 #[test]
 fn the_palette_finds_each_configured_provider() {
@@ -403,6 +399,10 @@ fn the_palette_finds_each_configured_provider() {
     );
 }
 
+/// The Settings group finds each web search provider's rows by its name:
+/// its row in the Integrations tab's web search section, with its key's
+/// state, and its settings. `enter` on a setting opens the provider's
+/// settings with it focused.
 #[test]
 fn the_palette_finds_each_web_search_providers_rows() {
     let cfg = Config::default();

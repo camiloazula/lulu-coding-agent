@@ -219,7 +219,7 @@ impl Builtin {
             }
             Self::Provider => Entry::new(
                 "provider",
-                "Add, edit or remove the providers lulu talks to (Providers tab)",
+                "The providers lulu talks to: add, edit or remove one (Providers tab)",
             )
             .aliases(&["providers"]),
             Self::Resume => Entry::new("resume", "Load or delete a saved session")

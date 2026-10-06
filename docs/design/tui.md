@@ -526,11 +526,17 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   key set · strict tool calls`). `enter` opens the provider's details (the
   Model tab's: API key, base URL, strict tool calls, engine); `ctrl+d` asks
   `⊘ Delete Groq?  enter delete · esc keep` and then removes the entry and
-  its keyring entry (a key the keyring cannot give up keeps the provider),
-  and clears the model in use when it belonged to that provider; the last
-  provider can be deleted too. A fresh config starts with `anthropic` and
-  `openai`; nothing re-adds a provider the user deleted. With no provider the
-  list says `no providers yet`, `Add provider` focused. The hint row is `↑↓
+  its keyring entry (a keyring that refuses to give the key up keeps the
+  provider; one that cannot be reached does not, and the notice says the key
+  may remain there), and clears the model in use when it belonged to that
+  provider (the agent is left with no model, the state of a fresh install);
+  the last provider can be deleted too. A provider the project's own config
+  also declares comes back from there, and the deleted provider's saved effort
+  goes with it. A fresh config starts with `anthropic` and `openai`; nothing
+  re-adds a provider the user deleted. With no provider the list is `Add
+  provider`, focused, and its detail line says `No providers yet. Add one to
+  get started.` (the Model tab says `no providers yet: add one in the
+  Providers tab`). The hint row is `↑↓
   move · ←→ section · enter open · ctrl+d delete · esc close`.
 - A provider's API key row (Settings › Model › `ctrl+e`) on a machine with no
   OS keyring says `keyring unavailable` in `err` instead of `not set`, and its

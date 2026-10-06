@@ -1094,6 +1094,67 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
     assert_eq!(shutdowns.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+/// A reload that drops the selected model's provider (the user deleted it)
+/// leaves the agent with no model, not with a handle that fails every turn
+/// naming a provider that is gone; a reload that keeps it keeps the model.
+#[tokio::test]
+async fn a_reload_without_the_models_provider_leaves_no_model() {
+    let groq = ProviderName::new("Groq").unwrap();
+    let mut with_groq = config::Config {
+        model: Some("Groq:llama".parse().unwrap()),
+        ..config::Config::default()
+    };
+    with_groq.providers.insert(
+        groq.clone(),
+        config::schema::ProviderConfig {
+            protocol: Some(model::BackendProtocol::OpenAi),
+            base_url: Some("http://127.0.0.1:9/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    let initial =
+        build_main_agent_options(Some("Groq:llama".parse().unwrap()), with_groq.clone(), None);
+    let agent = Agent::new(build_agent(initial).expect("the initial bundle builds"));
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(AgentEvent::ContextUsage { .. })
+    ));
+
+    let reload = |cfg: config::Config| {
+        let op_tx = op_tx.clone();
+        async move {
+            let (reply, reply_rx) = tokio::sync::oneshot::channel();
+            op_tx
+                .send(AgentOp::ReloadConfig {
+                    session_id: String::new(),
+                    cfg,
+                    reply,
+                })
+                .await
+                .expect("the agent takes the reload");
+            reply_rx.await.expect("a reply arrives")
+        }
+    };
+
+    // Another change keeps the selection.
+    let kept = reload(with_groq.clone()).await.expect("the reload applies");
+    assert_eq!(
+        kept.map(|model| model.to_string()).as_deref(),
+        Some("Groq:llama")
+    );
+
+    // Deleting its provider (and the model with it) leaves none.
+    let mut without = with_groq;
+    without.providers.remove(&groq);
+    without.model = None;
+    let after = reload(without).await.expect("the reload applies");
+    assert_eq!(after, None, "no model, not the deleted provider's");
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
 #[tokio::test]
 async fn rebuild_distinguishes_unexpected_capability_panics() {
     let registry = Arc::new(capabilities_core::Registry::new());

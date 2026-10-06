@@ -69,7 +69,8 @@ impl ProvidersSheet {
         // A keyring that cannot be reached must not make a provider
         // undeletable: it goes, and the message says its key may remain there.
         let mut remains = false;
-        if section.has_keyring_secret {
+        let section_marked = section.has_keyring_secret;
+        if section_marked {
             match agent::credentials::write_provider_key(
                 writer.credentials().as_ref(),
                 provider,
@@ -88,6 +89,7 @@ impl ProvidersSheet {
         let forget = |config: &mut Config| {
             config.providers.remove(provider);
             config.set_resolved_key(provider, None);
+            config.clear_effort(provider);
             if config
                 .model
                 .as_ref()
@@ -111,8 +113,20 @@ impl ProvidersSheet {
         // The one place a panel waits for the write: a deletion that did not
         // reach the file must not look done.
         if let Err(error) = writer.flush() {
+            // The file still has the provider, marked as having a key: put the
+            // key back so that is true, rather than leave a mark with nothing
+            // behind it.
+            if section_marked && !remains {
+                if let Some(key) = cfg.api_key(provider) {
+                    let _ = agent::credentials::write_provider_key(
+                        writer.credentials().as_ref(),
+                        provider,
+                        Some(&key),
+                    );
+                }
+            }
             return PanelAction::Message(format!(
-                "Could not save the deletion of {provider}: {error}."
+                "Could not save the deletion of {provider}: {error}. It was not deleted."
             ));
         }
         let cleared_model = cfg

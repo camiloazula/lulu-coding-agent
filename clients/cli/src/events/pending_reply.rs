@@ -787,6 +787,45 @@ mod tests {
         );
     }
 
+    /// The user deleted the provider of the model in use: the config has no
+    /// model and the agent reports none, so the status line stops naming it. A
+    /// reload that merely reports none while the config has one leaves the
+    /// selection alone.
+    #[tokio::test]
+    async fn a_reload_that_leaves_no_model_clears_the_selection() {
+        for (config_has_model, expected) in [(false, None), (true, Some("openai:old"))] {
+            let mut app = test_app();
+            app.settings.model = Some("openai:old".parse().unwrap());
+            let mut cfg = (*app.settings.config).clone();
+            cfg.model = config_has_model.then(|| "openai:old".parse().unwrap());
+            app.settings.config = Arc::new(cfg);
+            let generation = app
+                .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
+                .unwrap();
+            deliver(
+                &mut app,
+                PendingReplyEvent::new(
+                    generation,
+                    PendingReplyPayload::ConfigReload {
+                        success_message: Some("Deleted provider Groq.".to_string()),
+                        commit: None,
+                        result: Ok(Ok(None)),
+                    },
+                ),
+            )
+            .await;
+            assert_eq!(
+                app.settings
+                    .model
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .as_deref(),
+                expected,
+                "config has a model: {config_has_model}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn mcp_completion_rebuilds_from_latest_app_config() {
         let mut app = test_app();

@@ -766,8 +766,6 @@ pub struct ProviderSummary {
     pub protocol: String,
     /// The endpoint: the configured base URL, else the protocol's own address.
     pub endpoint: String,
-    /// Whether `endpoint` is the configured one (`false`: the protocol's own).
-    pub custom_endpoint: bool,
     pub key: ProviderKey,
 }
 
@@ -778,7 +776,6 @@ pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
     cfg.provider_names()
         .into_iter()
         .map(|name| {
-            let custom_endpoint = cfg.provider_base_url(&name).is_some();
             let key = if cfg.api_key(&name).is_some() {
                 ProviderKey::Set
             } else if cfg.keyring_unavailable() {
@@ -792,7 +789,6 @@ pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
                     |protocol| protocol.config_str().to_string(),
                 ),
                 endpoint: providers::resolver::resolved_base_url(&name, cfg),
-                custom_endpoint,
                 key,
                 name,
             }

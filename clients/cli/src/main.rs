@@ -303,8 +303,13 @@ async fn main() -> Result<std::process::ExitCode> {
     let mut global_cfg = agent::config::load_global_config();
     let mut defaults_added = false;
     if first_start {
-        cfg.with_default_providers();
         defaults_added = global_cfg.with_default_providers();
+        // The session's own config gets them too, beside a project's providers.
+        for (name, section) in &global_cfg.providers {
+            cfg.providers
+                .entry(name.clone())
+                .or_insert_with(|| section.clone());
+        }
     }
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything

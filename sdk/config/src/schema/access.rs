@@ -25,6 +25,12 @@ impl Config {
         self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
     }
 
+    /// Forget the default reasoning effort `provider` had (it was deleted: one
+    /// added later under the same name starts fresh).
+    pub fn clear_effort(&mut self, provider: &ProviderName) {
+        self.remove_capability_config(EFFORT_SECTION, provider.as_str());
+    }
+
     pub fn capability_config_str(&self, capability: &str, key: &str, fallback: &str) -> String {
         self.capabilities
             .get(capability)
