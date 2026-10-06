@@ -1,9 +1,9 @@
 # Backlog
 
 What the finished roadmaps left behind, kept in one place so any of it can
-be picked up later. `ROADMAP.md` is replaced by each new roadmap; this file
-stays. When an item is done, delete it here in the same PR. When a roadmap
-leaves something behind, add it here when the roadmap closes.
+be picked up later. A roadmap is a GitHub milestone, its tickets the plan;
+this file stays. When an item is done, delete it here in the same PR. When a
+milestone closes with something left behind, add it here.
 
 Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)

@@ -1,9 +1,9 @@
 # Engines, limits and token counts
 
 The spec for how lulu learns the size of the server behind a `base_url`,
-holds back room for the reply, and counts tokens. `ROADMAP.md` ("Roadmap:
-engines, limits and token counts") builds it row by row; each row updates
-the sections it changes.
+holds back room for the reply, and counts tokens. The engines roadmap
+("Roadmap: engines, limits and token counts", in git history) built it row
+by row; each row updated the sections it changed.
 
 One file per engine, under `docs/design/engines/`, holds the research: what
 the engine serves, how to recognise it, where each limit lives, how it
@@ -66,7 +66,7 @@ must handle all of them:
 
 ## Engines and decisions
 
-The tiers from `ROADMAP.md`. "Adapter" means a module in
+The tiers from the engines roadmap. "Adapter" means a module in
 `sdk/providers/src/engine/` that knows the engine; "detected, generic" means
 lulu names the engine in `/model` but handles it with the generic adapter.
 
@@ -631,5 +631,5 @@ tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt
 `prompt_tokens` 3,024 with `prompt_tokens_details.cached_tokens` 3,018); the
 rest are to confirm. lulu reads that cached count into
 `Usage::cache_read_tokens` and writes it to the daily log, one line per
-request. The questions are the checklist for the live checks in `ROADMAP.md`; an
+request. The questions are the checklist for the live checks (milestone "Context window per engine", #208); an
 engine is done when its list is empty and its fixtures are `live`.
