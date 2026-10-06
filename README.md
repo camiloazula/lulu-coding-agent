@@ -28,9 +28,10 @@ exactly what left the machine, and to be sure that a key pasted into a file
 never left it. And I needed features to be things I could switch off, not
 things baked into the loop. So LULU does those things first:
 
-- **Any model, one protocol each.** Two providers, `anthropic` and `openai`,
-  each with a `base_url` override. A server that speaks either protocol,
-  cloud or local, is a configuration entry, not a new integration.
+- **Any model, two protocols.** Any number of providers you name, each over
+  the Anthropic or the OpenAI wire protocol with its own `base_url`. A server
+  that speaks either protocol, cloud or local, is a provider you add in the
+  settings, not a new integration.
 - **Offline is the default path.** The loop, the tools, the sessions and
   the logs need no network. Search, fetch, browser and MCP are capabilities
   that degrade to "not loaded" and never block the rest.
@@ -106,7 +107,8 @@ One binary, three ways to run it:
 | One-shot | `lulu --one-shot <PROMPT>` (`-1`) | Run one request without the TUI, print the answer, exit. |
 | ACP | `lulu acp` | Serve an editor that speaks the Agent Client Protocol over stdio. |
 
-`--model <MODEL>` (`-m`) selects a model as `provider:model` in any mode; it
+`--model <MODEL>` (`-m`) selects a model as `provider:model` in any mode (a
+provider name may contain spaces, so quote it: `-m "Local Ollama:qwen3"`); it
 is a global option, so `lulu --model <MODEL> acp` and `lulu acp --model
 <MODEL>` are both valid. `--session <ID>` (`-s`) resumes a saved
 conversation in the TUI or one-shot mode; ACP clients manage their own
@@ -235,6 +237,10 @@ resumed turn stops too, LULU stops retrying on its own and suggests
 `/retry`, rephrasing, or a stronger model.
 
 <p align="center">
+  <img src="docs/screenshots/providers.png" width="720" alt="The settings sheet on its Providers tab: each provider you named with its protocol, its address and whether it has an API key">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/panel.png" width="720" alt="The settings sheet on its Model tab: each provider's models, the one in use, and the provider's base URL">
 </p>
 
@@ -258,8 +264,8 @@ vLLM's and SGLang's `max_model_len`, Ollama's loaded `num_ctx`, LM Studio's
 loaded length, llama.cpp's slot `n_ctx`. That is often far below the model's training
 maximum, and it is what LULU budgets against.
 
-`/model` › `ctrl+e` › `Engine` names the engine instead, which skips
-detection. Naming one that has a usual address fills an empty base URL
+`/provider` › the provider › `Engine` (or `ctrl+e` on one of its models in
+`/model`) names the engine instead, which skips detection. Naming one that has a usual address fills an empty base URL
 with it.
 `/model` › `Engine and limits` (and `/status`) shows the engine, the window,
 input limit and output cap, each with where it came from, and the engine's

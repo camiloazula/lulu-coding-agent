@@ -59,6 +59,16 @@ leaves its keyring entries behind: `/status` shows the `keyring service` they
 are under. Search-provider keys are still kept in the config
 file, owner-only.
 
+## What leaves your machine
+
+A request goes to the `base_url` of the provider its model belongs to,
+carrying that provider's key and no other provider's: a key from the
+environment is never sent to another provider's endpoint, and lulu writes no provider
+key to a file or a log. A project's `.lulu/config.yaml` may set a
+provider's `base_url` too, so read a repository's config before you trust it
+near a key (closing this is in `docs/backlog.md`). Telemetry is off until
+you configure an endpoint.
+
 ## Supported versions
 
 Nothing is released yet. Fixes go to `main` only; build from source with

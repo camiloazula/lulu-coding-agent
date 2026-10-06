@@ -7,7 +7,7 @@
 //! ```
 //!
 //! and leaves `docs/tour.gif`, `docs/screenshots/session.png` and
-//! `docs/screenshots/panel.png` behind. The tests are `#[ignore]`d so a plain
+//! `docs/screenshots/panel.png` and `docs/screenshots/providers.png` behind. The tests are `#[ignore]`d so a plain
 //! `cargo test` never touches `docs/`.
 //!
 //! How it works: a scripted session drives the real TUI — the composer through
@@ -269,6 +269,39 @@ fn session_config() -> Config {
     cfg
 }
 
+/// The session's local server, and two more providers the user named: a cloud
+/// one on the OpenAI protocol and one on Anthropic's, each with its key.
+fn providers_config() -> Config {
+    use agent::config::schema::ProviderConfig;
+    use agent::BackendProtocol;
+
+    let mut cfg = session_config();
+    for (name, protocol, base_url) in [
+        (
+            "Groq",
+            BackendProtocol::OpenAi,
+            "https://api.groq.com/openai/v1",
+        ),
+        (
+            "Work Anthropic",
+            BackendProtocol::Anthropic,
+            "https://api.anthropic.com",
+        ),
+    ] {
+        let name = ProviderName::new(name).expect("a provider name");
+        cfg.providers.insert(
+            name.clone(),
+            ProviderConfig {
+                protocol: Some(protocol),
+                base_url: Some(base_url.to_string()),
+                ..Default::default()
+            },
+        );
+        cfg.set_resolved_key(&name, Some("sk-test".to_string().into()));
+    }
+    cfg
+}
+
 fn ok_result(summary: &str, data: serde_json::Value) -> String {
     json!({ "code": "ok", "summary": summary, "data": data }).to_string()
 }
@@ -432,6 +465,18 @@ async fn record_tour() -> Vec<Shot> {
     s.key(KeyCode::Down);
     s.shoot(0);
 
+    // 12. `/provider` — the Providers tab: each provider with its protocol, its
+    // address and whether it has a key (held in memory, as the keyring would
+    // hand them over).
+    s.key(KeyCode::Esc);
+    let providers = Arc::new(providers_config());
+    s.app.settings.config = Arc::clone(&providers);
+    s.app.settings.global_config = providers;
+    s.type_text("/provider");
+    s.submit().await;
+    s.key(KeyCode::Down);
+    s.shoot(0);
+
     s.shots
 }
 
@@ -487,20 +532,27 @@ async fn screenshots_tour_and_stills() {
     let docs = docs_dir();
     std::fs::create_dir_all(docs.join("screenshots")).expect("docs/screenshots");
 
-    // The stills: the settled conversation (tool call + diff) and the panel.
-    let session_frame = shots.len() - 3;
-    let panel_frame = shots.len() - 1;
+    // The stills: the settled conversation (tool call + diff), the Model tab
+    // and the Providers tab.
+    let session_frame = shots.len() - 4;
+    let panel_frame = shots.len() - 2;
+    let providers_frame = shots.len() - 1;
     write_png(
         &frames[session_frame],
         &docs.join("screenshots/session.png"),
     );
     write_png(&frames[panel_frame], &docs.join("screenshots/panel.png"));
+    write_png(
+        &frames[providers_frame],
+        &docs.join("screenshots/providers.png"),
+    );
     write_gif(&frames, &docs.join("tour.gif"));
 
     for name in [
         "tour.gif",
         "screenshots/session.png",
         "screenshots/panel.png",
+        "screenshots/providers.png",
     ] {
         let path = docs.join(name);
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
