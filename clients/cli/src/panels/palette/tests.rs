@@ -351,8 +351,8 @@ fn a_pasted_query_is_matched_on_refresh() {
 }
 
 /// A row of the Model tab's palette rows opens its sub-screen on it.
-#[test]
-fn a_model_setting_opens_its_sub_screen_focused() {
+#[tokio::test]
+async fn a_model_setting_opens_its_sub_screen_focused() {
     let cfg = local_cfg();
     let settings = crate::panels::SettingsSheet::open(
         SettingsContext::for_test(),

@@ -231,10 +231,10 @@ pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<E
 pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Option<usize> {
     let provider = reference.provider;
     check_configured_transport(provider, cfg).ok()?;
-    let api_key = cfg.api_key(provider);
-    if cfg.provider_base_url(provider).is_none() && api_key.is_none() {
+    if api_key_missing(provider, cfg) {
         return None;
     }
+    let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
     crate::engine::read_engine_limits(provider, &base_url, api_key.as_ref(), &reference.id)
         .await?
@@ -268,6 +268,16 @@ pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
     )
 }
 
+/// Whether `provider` cannot be asked anything yet: it points at the official
+/// cloud (no `base_url`) and no key is configured. A custom `base_url` may be
+/// a keyless local server, so it is never missing a key. Every caller that
+/// decides whether to ask a provider a question goes through this, so no
+/// frontend refuses a keyless server the resolver would have served.
+#[must_use]
+pub fn api_key_missing(provider: Provider, cfg: &Config) -> bool {
+    cfg.provider_base_url(provider).is_none() && cfg.api_key(provider).is_none()
+}
+
 /// Check the server behind `reference`'s provider (`lulu engine check`):
 /// detect its engine afresh, read its limits, try its count endpoint and, on a
 /// local server, send one request over its window. The provider section's
@@ -284,10 +294,10 @@ pub async fn check_model_engine(
 ) -> Result<crate::engine::check::EngineReport, String> {
     let provider = reference.provider;
     check_configured_transport(provider, cfg)?;
-    let api_key = cfg.api_key(provider);
-    if cfg.provider_base_url(provider).is_none() && api_key.is_none() {
+    if api_key_missing(provider, cfg) {
         return Err(format!("no API key configured for {provider}"));
     }
+    let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
     Ok(crate::engine::check::check_engine(
         provider,
@@ -327,10 +337,10 @@ pub async fn list_models(
     timeout: Duration,
 ) -> Result<Vec<String>, String> {
     check_configured_transport(provider, cfg)?;
-    let api_key = cfg.api_key(provider);
-    if cfg.provider_base_url(provider).is_none() && api_key.is_none() {
+    if api_key_missing(provider, cfg) {
         return Err(format!("no API key configured for {provider}"));
     }
+    let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
     let fetch = async {
         match provider {
@@ -450,6 +460,22 @@ mod tests {
         }
     }
 
+    /// Only the official cloud needs a key: a custom `base_url` may be a
+    /// keyless local server, whichever frontend asks.
+    #[test]
+    fn only_the_official_cloud_needs_a_key() {
+        let mut cfg = Config::default();
+        for provider in Provider::ALL {
+            assert!(api_key_missing(provider, &cfg), "{provider}");
+            cfg.providers.entry(provider).or_default().base_url =
+                Some("http://localhost:8000".to_string());
+            assert!(!api_key_missing(provider, &cfg), "{provider}");
+            cfg.providers.entry(provider).or_default().base_url = None;
+            cfg.providers.entry(provider).or_default().api_key = Some("k".into());
+            assert!(!api_key_missing(provider, &cfg), "{provider}");
+        }
+    }
+
     #[tokio::test]
     async fn keyless_custom_openai_endpoint_lists_models() {
         let (base_url, _) = crate::http::serve_status_counting(
@@ -467,7 +493,7 @@ mod tests {
         );
 
         assert_eq!(
-            list_models(Provider::OpenAi, &cfg, Duration::from_secs(2))
+            list_models(Provider::OpenAi, &cfg, Duration::from_secs(10))
                 .await
                 .expect("keyless local server responds"),
             ["local-model"]

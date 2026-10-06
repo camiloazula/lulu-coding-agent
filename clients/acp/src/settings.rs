@@ -111,7 +111,8 @@ impl AcpState {
         options
     }
 
-    /// Ask every provider with a key what models its endpoint offers, in
+    /// Ask every provider that can be asked (it has a key, or a custom
+    /// `base_url` that may be keyless) what models its endpoint offers, in
     /// parallel and within the metadata-probe budget, and remember the
     /// answers for the picker. A provider that fails or times out keeps
     /// whatever it listed before; the config's own entries always show.
@@ -119,7 +120,7 @@ impl AcpState {
         let cfg = self.current_config();
         let providers: Vec<Provider> = Provider::ALL
             .into_iter()
-            .filter(|provider| cfg.api_key(*provider).is_some())
+            .filter(|provider| !agent::providers::resolver::api_key_missing(*provider, &cfg))
             .collect();
         let fetches = providers.iter().map(|provider| {
             let cfg = cfg.clone();

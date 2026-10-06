@@ -332,8 +332,8 @@ fn the_settings_link_edits_the_model_in_use() {
 /// with its usual address. Choosing one names it in the provider section of
 /// the global config, fills an empty base URL with that address, and goes
 /// back to the provider; `auto` clears the name and keeps the base URL.
-#[test]
-fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
+#[tokio::test]
+async fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
     let mut cfg = Arc::new(in_use("openai:gpt-test"));
     let mut global = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
@@ -417,14 +417,14 @@ fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
 
 /// An engine picked under a project's base URL keeps it: the global file
 /// gains the engine, never a preset that would apply in every other project.
-#[test]
-fn the_engine_picker_leaves_a_project_base_url_alone() {
+#[tokio::test]
+async fn the_engine_picker_leaves_a_project_base_url_alone() {
     let mut merged = in_use("openai:gpt-test");
     merged
         .providers
         .entry(Provider::OpenAi)
         .or_default()
-        .base_url = Some("http://box:8000/v1".to_string());
+        .base_url = Some("http://127.0.0.1:9/v1".to_string());
     let mut cfg = Arc::new(merged);
     let mut global = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
@@ -439,7 +439,7 @@ fn the_engine_picker_leaves_a_project_base_url_alone() {
     assert_eq!(global.provider_base_url(Provider::OpenAi), None);
     assert_eq!(
         cfg.provider_base_url(Provider::OpenAi).as_deref(),
-        Some("http://box:8000/v1")
+        Some("http://127.0.0.1:9/v1")
     );
 }
 
@@ -615,4 +615,66 @@ fn the_limits_sheet_shows_a_learned_memory_limit() {
         input.as_deref(),
         Some("13,000 tokens, learned from an out-of-memory refusal")
     );
+}
+
+/// Answer every request on a loopback port with a model list, and report the
+/// headers of each one, so a test sees what the sheet's fetch actually sent.
+async fn serve_model_list() -> (String, Arc<Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind model-list listener");
+    let addr = listener.local_addr().expect("listener addr");
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&requests);
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let seen = Arc::clone(&seen);
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let read = socket.read(&mut buf).await.unwrap_or(0);
+                seen.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf[..read]).to_ascii_lowercase());
+                let body = r#"{"data":[{"id":"local-model"}]}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    (format!("http://{addr}"), requests)
+}
+
+/// A provider with a custom `base_url` and no key is asked for its models:
+/// local servers need no key, so the sheet must not refuse them with "No API
+/// key" before sending anything (#194), and the request carries no credential.
+#[tokio::test]
+async fn a_keyless_custom_endpoint_is_asked_for_its_models() {
+    for provider in Provider::ALL {
+        let (base_url, requests) = serve_model_list().await;
+        let mut cfg = Config::default();
+        cfg.providers.entry(provider).or_default().base_url = Some(base_url);
+        assert!(cfg.api_key(provider).is_none());
+
+        let state = Arc::new(Mutex::new(ModelListState::Loading));
+        let handle = spawn_models_fetch(Arc::clone(&state), provider, &cfg)
+            .expect("a keyless custom endpoint starts the fetch");
+        handle.await.expect("fetch task completes");
+
+        assert!(
+            matches!(&*state.lock().unwrap(), ModelListState::Loaded(ids) if ids == &["local-model"]),
+            "{provider}: {:?}",
+            state.lock().unwrap()
+        );
+        let requests = requests.lock().unwrap();
+        assert!(!requests.is_empty(), "{provider}: nothing was sent");
+        for request in requests.iter() {
+            assert!(!request.contains("authorization:"), "{provider}: {request}");
+            assert!(!request.contains("x-api-key:"), "{provider}: {request}");
+        }
+    }
 }

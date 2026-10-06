@@ -1131,6 +1131,64 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
     assert_eq!(select.current_value.0.as_ref(), "openai:alpha");
 }
 
+/// A provider with a custom `base_url` and no key still lists its models in
+/// the picker: local servers need no key (#194), so the refresh must ask
+/// them rather than skip the provider.
+#[tokio::test]
+async fn the_model_picker_lists_a_keyless_custom_endpoint() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind model-list listener");
+    let addr = listener.local_addr().expect("listener addr");
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let _ = socket.read(&mut buf).await;
+                let body = r#"{"data":[{"id":"local-model"}]}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+
+    let mut cfg = Config::default();
+    cfg.providers.entry(Provider::OpenAi).or_default().base_url = Some(format!("http://{addr}"));
+    assert!(cfg.api_key(Provider::OpenAi).is_none());
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(cfg),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    state.refresh_live_models().await;
+    let option = state
+        .config_options("")
+        .into_iter()
+        .find(|option| option.id.0.as_ref() == "model")
+        .expect("model option");
+    let SessionConfigKind::Select(select) = option.kind else {
+        panic!("model config must be a select option");
+    };
+    let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
+        panic!("model choices must be ungrouped");
+    };
+    let values: Vec<&str> = choices.iter().map(|c| c.value.0.as_ref()).collect();
+    assert!(values.contains(&"openai:local-model"), "{values:?}");
+    // The official Anthropic cloud has no key, so it is not asked.
+    assert!(values.iter().all(|value| !value.starts_with("anthropic:")));
+}
+
 /// Session memory on a directory that is never created unless a test saves:
 /// these tests must never touch the user's `~/.lulu/sessions`.
 /// Where a unit test's state would save a default: a scratch file, never

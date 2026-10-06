@@ -719,8 +719,9 @@ impl SheetOwner for ModelSheet {
 const MODEL_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// Spawn the live model-list fetch for one provider, writing bare model names
-/// into `state`. Returns `None` (and sets the error) when the provider has
-/// no API key, so the fetch never starts.
+/// into `state`. Returns `None` (and sets the error) when the official cloud
+/// has no API key, so the fetch never starts; a custom `base_url` may be
+/// keyless and is always asked.
 fn spawn_models_fetch(
     state: Arc<Mutex<ModelListState>>,
     provider: Provider,
@@ -737,7 +738,7 @@ fn spawn_models_fetch_within(
     cfg: &Config,
     timeout: std::time::Duration,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    if cfg.api_key(provider).is_none() {
+    if agent::providers::resolver::api_key_missing(provider, cfg) {
         *state.lock().unwrap_or_else(PoisonError::into_inner) =
             ModelListState::Error("No API key: ctrl+e to add one.".to_string());
         return None;
