@@ -74,6 +74,7 @@ members = [
     "sdk/capabilities-core",
     "sdk/config",
     "sdk/secure-storage",
+    "sdk/credential-store",
     "sdk/telemetry",
     "sdk/tool-macro",
     "sdk/redaction",
@@ -132,6 +133,21 @@ serde         = { version = "1",    features = ["derive", "rc"] }
 serde_json    = { version = "1" }
 serde_yaml    = { package = "serde_norway", version = "0.9" }
 schemars      = { version = "1",    features = ["derive"] }
+
+# OS keyring (sdk/credential-store). `keyring-core` plus one native store per
+# platform, named explicitly: the `keyring` crate's own default mode installs a
+# process-wide default store, and its docs steer an application that wants
+# control over which store it uses to these crates. The Secret Service store
+# uses its pure-Rust crypto (`rt-async-io-crypto-rust`), so a Linux build needs
+# no system package (no libdbus).
+keyring-core                      = { version = "1" }
+apple-native-keyring-store        = { version = "1", features = ["keychain"] }
+windows-native-keyring-store      = { version = "1" }
+zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
+# The stores' own error types, to tell a user's "no" from a missing service by
+# type rather than by words (a locale changes the words).
+security-framework                = { version = "3" }
+secret-service                    = { version = "5" }
 
 # errors / logging
 thiserror     = { version = "2" }
