@@ -1,6 +1,6 @@
 use super::*;
 use capabilities_core::{AstSearchRequest, DetectLanguagesRequest, RepoMapRequest};
-use model::ProviderName;
+use model::{BackendProtocol, ProviderName};
 
 struct RecordingCodeIntelligence {
     thread: Arc<std::sync::Mutex<Option<std::thread::ThreadId>>>,
@@ -179,7 +179,7 @@ async fn a_named_provider_is_shown_with_its_protocol_and_endpoint() {
     cfg.providers.insert(
         groq.clone(),
         config::schema::ProviderConfig {
-            protocol: Some(model::BackendProtocol::OpenAi),
+            protocol: Some(BackendProtocol::OpenAi),
             base_url: Some("https://api.groq.com/openai/v1".into()),
             ..Default::default()
         },
@@ -207,7 +207,7 @@ async fn a_named_provider_is_shown_with_its_protocol_and_endpoint() {
     cfg.providers.insert(
         proxy.clone(),
         config::schema::ProviderConfig {
-            protocol: Some(model::BackendProtocol::Anthropic),
+            protocol: Some(BackendProtocol::Anthropic),
             ..Default::default()
         },
     );
