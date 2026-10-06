@@ -294,10 +294,11 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     config::schema::ProviderConfig {
                         protocol: Some(case.provider),
                         base_url: Some(root.clone()),
-                        api_key: api_key.clone(),
                         ..Default::default()
                     },
                 );
+                config
+                    .set_resolved_key(&model::ProviderName::new("wire").unwrap(), api_key.clone());
                 crate::resolver::list_models(
                     &model::ProviderName::new("wire").unwrap(),
                     &config,
@@ -335,10 +336,11 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                             root.clone()
                         }),
                         engine: Some(EngineChoice::Named(Engine::Generic)),
-                        api_key: api_key.clone(),
                         ..Default::default()
                     },
                 );
+                config
+                    .set_resolved_key(&model::ProviderName::new("wire").unwrap(), api_key.clone());
                 crate::resolver::check_model_engine(
                     &ModelRef::new(model::ProviderName::new("wire").unwrap(), "m"),
                     &config,

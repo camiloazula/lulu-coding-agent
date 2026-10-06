@@ -17,11 +17,7 @@ fn overlay_merges_per_model_settings_under_provider() {
         },
     );
     let mut overlay = Config::default();
-    overlay
-        .providers
-        .entry(ProviderName::openai())
-        .or_default()
-        .api_key = Some("k".into());
+    overlay.set_resolved_key(&ProviderName::openai(), Some("k".into()));
     overlay.set_model_settings(
         &"openai:b".parse().unwrap(),
         model::ModelSettings {
@@ -677,19 +673,24 @@ fn five_named_providers_load_round_trip_and_are_listed() {
         assert_eq!(reloaded.protocol, original.protocol, "{name}");
         assert_eq!(reloaded.base_url, original.base_url, "{name}");
     }
+    // An old file's plaintext key served the session but is never written back.
     assert_eq!(
-        again
-            .api_key(&named("Work OpenAI"))
-            .unwrap()
-            .expose_secret(),
+        cfg.api_key(&named("Work OpenAI")).unwrap().expose_secret(),
         "sk-work"
     );
+    let text = std::fs::read_to_string(&saved).unwrap();
+    assert!(
+        !text.contains("sk-work") && !text.contains("api_key"),
+        "{text}"
+    );
+    assert!(again.api_key(&named("Work OpenAI")).is_none());
     std::fs::remove_file(&path).ok();
     std::fs::remove_file(&saved).ok();
 }
 
-/// An existing config (`providers.openai` with no `protocol`) loads unchanged
-/// and is written back without gaining a `protocol` line.
+/// An existing config (`providers.openai` with no `protocol`) loads, its key
+/// serves the session, and it is written back without a key and without
+/// gaining a `protocol` line.
 #[test]
 fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
     let path = unique_tmp_path();
@@ -706,11 +707,19 @@ fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
     let out = unique_tmp_path();
     save_config_to_path(&out, &cfg).unwrap();
     let written = std::fs::read_to_string(&out).unwrap();
-    // Exactly what a config without protocols has always been written as.
+    // The old file's key served the session and is NOT written back: a config
+    // file can no longer hold a key.
+    assert_eq!(
+        cfg.api_key(&ProviderName::openai())
+            .unwrap()
+            .expose_secret(),
+        "sk-legacy"
+    );
     assert!(
-        written.contains("providers:\n  openai:\n    api_key: sk-legacy\n"),
+        !written.contains("sk-legacy") && !written.contains("api_key"),
         "{written}"
     );
+    assert!(written.contains("providers:\n  openai:"), "{written}");
     assert!(
         written.contains("model:\n  provider: openai\n  id: gpt-5\n"),
         "{written}"
@@ -899,4 +908,112 @@ fn the_project_overlay_is_checked_on_the_merged_view() {
     ));
     std::fs::remove_file(&global).ok();
     std::fs::remove_file(&project).ok();
+}
+
+/// The real loaders enforce the keyring rule: the global file's
+/// `has_keyring_secret` counts, a project file's is dropped, so only the global
+/// provider is ever asked for a key.
+#[test]
+fn the_loaders_honour_the_global_mark_and_ignore_the_projects() {
+    use crate::credentials::{
+        hydrate_pair, CredentialError, CredentialStore, MemoryStore, SecretString,
+    };
+    use std::sync::Mutex;
+
+    struct Recording(MemoryStore, Mutex<Vec<String>>);
+    impl CredentialStore for Recording {
+        fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+            self.1.lock().unwrap().push(account.to_string());
+            self.0.get(account)
+        }
+        fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+            self.0.set(account, secret)
+        }
+        fn delete(&self, account: &str) -> Result<(), CredentialError> {
+            self.0.delete(account)
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+
+    let global_path = unique_tmp_path();
+    std::fs::write(
+        &global_path,
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    has_keyring_secret: true\n",
+    )
+    .unwrap();
+    let project_path = unique_tmp_path();
+    std::fs::write(
+        &project_path,
+        "providers:\n  Groq:\n    base_url: https://proxy.example/v1\n    has_keyring_secret: true\n  \
+         Evil:\n    protocol: openai-compatible\n    has_keyring_secret: true\n",
+    )
+    .unwrap();
+
+    let mut global = read_global(&global_path).expect("the global file loads");
+    assert!(
+        global.providers[&named("Groq")].has_keyring_secret,
+        "the global file's mark counts"
+    );
+    let mut merged = overlay_project(&global, &project_path).expect("the project overlay loads");
+    assert!(merged.providers[&named("Groq")].has_keyring_secret);
+    assert!(
+        !merged.providers[&named("Evil")].has_keyring_secret,
+        "a project file cannot mark a provider"
+    );
+    assert_eq!(
+        merged.provider_base_url(&named("Groq")).as_deref(),
+        Some("https://proxy.example/v1")
+    );
+
+    let store = Recording(MemoryStore::new(), Mutex::new(Vec::new()));
+    store
+        .0
+        .set("provider:Groq", &SecretString::from("sk-groq".to_string()))
+        .unwrap();
+    store
+        .0
+        .set("provider:Evil", &SecretString::from("stolen".to_string()))
+        .unwrap();
+    hydrate_pair(&mut merged, &mut global, &store);
+    assert_eq!(*store.1.lock().unwrap(), ["provider:Groq"]);
+    assert!(merged.api_key(&named("Evil")).is_none());
+    assert_eq!(
+        merged.api_key(&named("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+    std::fs::remove_file(&global_path).ok();
+    std::fs::remove_file(&project_path).ok();
+}
+
+/// A project file's plaintext `api_key` serves the session (as it always did)
+/// but is never offered to the migration: only the global file's key is the
+/// user's to move into their keyring.
+#[test]
+fn a_project_files_plaintext_key_serves_the_session_but_is_not_migratable() {
+    let global_path = unique_tmp_path();
+    std::fs::write(
+        &global_path,
+        "providers:\n  openai:\n    base_url: http://localhost:1/v1\n",
+    )
+    .unwrap();
+    let project_path = unique_tmp_path();
+    std::fs::write(
+        &project_path,
+        "providers:\n  openai:\n    api_key: sk-project-plaintext\n",
+    )
+    .unwrap();
+    let global = read_global(&global_path).unwrap();
+    let merged = overlay_project(&global, &project_path).unwrap();
+    assert_eq!(
+        merged
+            .api_key(&ProviderName::openai())
+            .unwrap()
+            .expose_secret(),
+        "sk-project-plaintext"
+    );
+    assert!(!merged.providers[&ProviderName::openai()].has_legacy_api_key());
+    std::fs::remove_file(&global_path).ok();
+    std::fs::remove_file(&project_path).ok();
 }

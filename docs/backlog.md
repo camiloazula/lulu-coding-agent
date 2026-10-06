@@ -253,6 +253,11 @@ nothing. Re-add each piece to its file in the release PR.
   - Anthropic and OpenAI providers, each with a `base_url` override for
     compatible endpoints, so local servers such as Ollama, llama.cpp and vLLM
     run through the OpenAI protocol.
+  - Providers are named by you (any number, over the `anthropic-compatible`
+    and `openai-compatible` protocols), and their API keys live in the OS
+    keyring (macOS Keychain, Linux Secret Service, Windows Credential
+    Manager), never in `config.yaml`: breaking for anyone who kept a key
+    there (the first start moves it into the keyring).
   - Three modes of one binary: the TUI, `--one-shot`, and `acp` for editors
     that speak the Agent Client Protocol, with saved sessions reopened from
     the editor.

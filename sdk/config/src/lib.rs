@@ -1,10 +1,12 @@
+pub mod credentials;
 pub mod loader;
 pub mod schema;
 mod storage;
 
 pub use loader::{
-    load_config, load_global_config, save_config_to_path, save_user_config, try_load_config,
-    try_load_config_pair, try_load_global_config, user_config_path, ConfigError, LoadedConfig,
+    load_config, load_global_config, read_config_file, save_config_to_path, save_user_config,
+    try_load_config, try_load_config_pair, try_load_global_config, user_config_path, ConfigError,
+    LoadedConfig,
 };
 pub use schema::{
     api_key_env_var, Config, DiffPalette, LoggerSettings, Profile, TelemetrySettings, ThemeChoice,

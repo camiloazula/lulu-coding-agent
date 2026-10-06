@@ -38,14 +38,16 @@ pub fn api_key_env_var(provider: &ProviderName) -> Option<&'static str> {
 /// string-splitting seam here any more: the document already nests models under
 /// their provider, so a selection is a key pair, not a name to take apart.
 impl Config {
+    /// The provider's key: the one this process holds (hydrated from the OS
+    /// keyring, handed over by a host, or an old file's key serving the
+    /// session), else the environment variable for the two legacy names.
     pub fn api_key(&self, provider: &ProviderName) -> Option<SecretString> {
         if let Some(key) = self
-            .providers
+            .resolved_keys
             .get(provider)
-            .and_then(|config| config.api_key.clone())
             .filter(|key| !key.expose_secret().is_empty())
         {
-            return Some(key);
+            return Some(SecretString::from(key.expose_secret().to_string()));
         }
         self.env_key_var(provider)
             .and_then(|var| std::env::var(var).ok())

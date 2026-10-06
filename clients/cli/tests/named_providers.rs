@@ -63,13 +63,29 @@ fn text(output: &std::process::Output) -> String {
     )
 }
 
-fn two_providers(one: &str, two: &str) -> tempfile::TempDir {
-    home_with(&format!(
+/// The config of [`two_providers`], so every run can start from it: lulu
+/// rewrites the file at boot (defaults are filled in) and a plaintext `api_key`
+/// is never written back, so a second run over the same home must be reseeded.
+fn two_providers_config(one: &str, two: &str) -> String {
+    format!(
         "providers:\n\
          \x20 Fast One:\n    protocol: openai-compatible\n    api_key: key-one\n    base_url: {one}\n\
          \x20 Fast Two:\n    protocol: openai-compatible\n    api_key: key-two\n    base_url: {two}\n\
          capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n"
-    ))
+    )
+}
+
+fn two_providers(one: &str, two: &str) -> tempfile::TempDir {
+    home_with(&two_providers_config(one, two))
+}
+
+/// Put the seed config back (see [`two_providers_config`]).
+fn reseed(home: &Path, one: &str, two: &str) {
+    std::fs::write(
+        home.join(".lulu/config.yaml"),
+        two_providers_config(one, two),
+    )
+    .expect("reseed the config");
 }
 
 /// `--model "Fast Two:m"` reaches server two with server two's key and never
@@ -106,6 +122,7 @@ async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
         one.authorizations()
     );
 
+    reseed(home.path(), &one.base_url, &two.base_url);
     let turns_before = two.requests().len();
     let output = one_shot(
         home.path(),

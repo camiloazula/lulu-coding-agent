@@ -1371,6 +1371,7 @@ dependencies = [
 name = "config"
 version = "0.1.0"
 dependencies = [
+ "credential-store",
  "model",
  "secrecy",
  "secure-storage",

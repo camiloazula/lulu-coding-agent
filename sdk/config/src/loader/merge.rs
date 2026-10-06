@@ -19,7 +19,20 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
     }
 }
 
-pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
+/// `overlay` merged over `base`, where `overlay` is a PROJECT file: it cannot
+/// choose which keyring entry lulu reads, so its `has_keyring_secret` is
+/// ignored.
+pub(super) fn merge(base: Config, overlay: Config) -> Config {
+    merge_with(base, overlay, false)
+}
+
+/// `overlay` merged over `base`, where `overlay` is the USER-GLOBAL file: its
+/// `has_keyring_secret` counts.
+pub(super) fn merge_global(base: Config, overlay: Config) -> Config {
+    merge_with(base, overlay, true)
+}
+
+fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> Config {
     let Config {
         model,
         profile,
@@ -32,6 +45,7 @@ pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
         capability_slots,
         instructions,
         system_prompt,
+        resolved_keys,
     } = overlay;
 
     // Scalars: overlay wins if set.
@@ -51,7 +65,10 @@ pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
         base.system_prompt = system_prompt;
     }
 
-    merge_providers(&mut base, providers);
+    merge_providers(&mut base, providers, honour_keyring_flags);
+    // A key the overlay holds (an old file's plaintext one, a host's) wins, as
+    // it always did; `hydrate_keys` then leaves a held key alone.
+    base.resolved_keys.extend(resolved_keys);
     merge_capabilities(&mut base, capabilities);
 
     if let Some(extra) = instructions {
@@ -68,16 +85,36 @@ pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
     base
 }
 
-fn merge_providers(base: &mut Config, overlay: BTreeMap<ProviderName, ProviderConfig>) {
+fn merge_providers(
+    base: &mut Config,
+    overlay: BTreeMap<ProviderName, ProviderConfig>,
+    honour_keyring_flags: bool,
+) {
     // Overlay scalars win when set; model settings are field-merged per model
     // so tweaking one model does not drop the base's other configured models.
     for (name, ov) in overlay {
-        let entry = base.providers.entry(name).or_default();
+        let entry = base.providers.entry(name.clone()).or_default();
         if ov.protocol.is_some() {
             entry.protocol = ov.protocol;
         }
-        if ov.api_key.is_some() {
-            entry.api_key = ov.api_key;
+        // The old plaintext key is the MIGRATION's source, and only the
+        // user-global file's key is the user's to move into their keyring: a
+        // project file's plaintext key still serves the session (it is in
+        // `resolved_keys`), but is never offered to the migration.
+        if honour_keyring_flags && ov.legacy_api_key.is_some() {
+            entry.legacy_api_key = ov.legacy_api_key;
+        }
+        // `has_keyring_secret` is the user-global file's alone: a project file
+        // must not choose which keyring entry lulu reads.
+        if ov.has_keyring_secret {
+            if honour_keyring_flags {
+                entry.has_keyring_secret = true;
+            } else {
+                tracing::debug!(
+                    provider = %name,
+                    "ignoring has_keyring_secret in a project config"
+                );
+            }
         }
         if ov.base_url.is_some() {
             entry.base_url = ov.base_url;

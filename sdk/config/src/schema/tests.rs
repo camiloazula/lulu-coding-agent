@@ -268,21 +268,22 @@ fn constrain_tools_reads_per_provider_override() {
     assert_eq!(cfg.constrain_tools(&ProviderName::anthropic()), None);
 }
 
+/// An old file's `api_key:` still LOADS (so the migration can move it) but is
+/// never written, and no `Debug` of the config prints a key.
 #[test]
-fn provider_api_key_round_trips_but_debug_is_redacted() {
+fn a_legacy_api_key_loads_but_is_never_serialized_and_debug_is_redacted() {
     let yaml = "providers:\n  \
                       anthropic:\n    \
                         api_key: fixture-provider-key\n";
-    let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
-    let key = cfg
-        .api_key(&ProviderName::anthropic())
-        .expect("api key parsed");
-    assert_eq!(key.expose_secret(), "fixture-provider-key");
+    let mut cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
+    // The schema reads it into the legacy field; the loader makes it serve
+    // the session (loader tests).
+    assert!(cfg.providers[&ProviderName::anthropic()].has_legacy_api_key());
 
     let serialized = serde_yaml::to_string(&cfg).expect("serializes");
     assert!(
-        serialized.contains("api_key: fixture-provider-key"),
-        "config persistence must write the actual key to the owner-only file"
+        !serialized.contains("fixture-provider-key") && !serialized.contains("api_key"),
+        "a config file cannot hold a key: {serialized}"
     );
 
     let debug = format!("{cfg:?}");
@@ -292,8 +293,62 @@ fn provider_api_key_round_trips_but_debug_is_redacted() {
     );
     assert!(
         !debug.contains("fixture-provider-key"),
-        "debug must not print provider credentials"
+        "debug must not print provider credentials: {debug}"
     );
+
+    // The old key is taken once and then gone.
+    let taken = cfg
+        .providers
+        .get_mut(&ProviderName::anthropic())
+        .and_then(ProviderConfig::take_legacy_api_key)
+        .expect("a legacy key");
+    assert_eq!(taken.expose_secret(), "fixture-provider-key");
+    assert!(!cfg.providers[&ProviderName::anthropic()].has_legacy_api_key());
+}
+
+/// No code path can serialize a key the process holds: `resolved_keys` is
+/// `serde(skip)`, and `Debug` names whose keys are held and nothing more.
+#[test]
+fn a_held_key_is_never_serialized_and_debug_names_only_whose() {
+    const KEY: &str = "sk-held-CANARY-0123456789";
+    let mut cfg = Config::default();
+    let groq = ProviderName::new("Groq").unwrap();
+    cfg.providers.insert(
+        groq.clone(),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            ..Default::default()
+        },
+    );
+    cfg.set_resolved_key(&groq, Some(KEY.into()));
+    cfg.set_resolved_key(&ProviderName::openai(), Some(KEY.into()));
+    assert_eq!(cfg.api_key(&groq).unwrap().expose_secret(), KEY);
+
+    let yaml = serde_yaml::to_string(&cfg).expect("serializes");
+    assert!(!yaml.contains(KEY) && !yaml.contains("api_key"), "{yaml}");
+    let json = serde_json::to_string(&cfg).expect("serializes");
+    assert!(!json.contains(KEY), "{json}");
+    let debug = format!("{cfg:?}");
+    assert!(!debug.contains(KEY), "{debug}");
+    assert!(
+        debug.contains("resolved_keys") && debug.contains("Groq"),
+        "{debug}"
+    );
+    assert!(!format!("{:?}", cfg.providers[&groq]).contains(KEY));
+
+    // `apply_key_change` keeps the mark in step and nothing else.
+    let mut global = Config::default();
+    global.apply_key_change(&groq, Some(KEY.into()));
+    assert!(global.providers[&groq].has_keyring_secret);
+    let yaml = serde_yaml::to_string(&global).unwrap();
+    assert!(yaml.contains("has_keyring_secret: true"), "{yaml}");
+    assert!(!yaml.contains(KEY), "{yaml}");
+    global.apply_key_change(&groq, None);
+    assert!(!global.providers[&groq].has_keyring_secret);
+    assert!(global.api_key(&groq).is_none());
+    assert!(!serde_yaml::to_string(&global)
+        .unwrap()
+        .contains("has_keyring_secret"));
 }
 
 #[test]

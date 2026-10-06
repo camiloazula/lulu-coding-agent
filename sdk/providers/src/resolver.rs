@@ -520,7 +520,7 @@ mod tests {
                 Some("http://localhost:8000".to_string());
             assert!(!api_key_missing(&provider, &cfg), "{provider}");
             cfg.providers.entry(provider.clone()).or_default().base_url = None;
-            cfg.providers.entry(provider.clone()).or_default().api_key = Some("k".into());
+            cfg.set_resolved_key(&provider, Some("k".into()));
             assert!(!api_key_missing(&provider, &cfg), "{provider}");
         }
     }
@@ -817,11 +817,11 @@ mod tests {
         cfg.providers.insert(
             ProviderName::openai(),
             config::schema::ProviderConfig {
-                api_key: Some(SecretString::from("k")),
                 base_url: Some("http://proxy.example.com/v1".into()),
                 ..Default::default()
             },
         );
+        cfg.set_resolved_key(&ProviderName::openai(), Some(SecretString::from("k")));
         let model = resolve_model(&"openai:m".parse().unwrap(), &cfg);
         let error = model.complete(request()).await.unwrap_err().to_string();
         assert!(error.contains("allow_insecure_http"), "{error}");
@@ -864,10 +864,10 @@ mod tests {
             config::schema::ProviderConfig {
                 protocol: Some(protocol),
                 base_url: Some(base_url.to_string()),
-                api_key: Some(SecretString::from("k")),
                 ..Default::default()
             },
         );
+        cfg.set_resolved_key(&name, Some(SecretString::from("k")));
         name
     }
 

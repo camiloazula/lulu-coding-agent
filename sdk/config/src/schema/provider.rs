@@ -1,10 +1,11 @@
-use secrecy::{ExposeSecret, SecretString};
-use serde::{Deserialize, Serialize, Serializer};
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// A provider's config: credentials, endpoint, the strict-tools toggle, and the
-/// models it knows (each model carries its own [`model::ModelSettings`]).
-/// Replaces the old loose `HashMap<String, Value>` provider blob.
+/// A provider's config: endpoint, the strict-tools toggle, whether a key is kept
+/// in the OS keyring, and the models it knows (each model carries its own [`model::ModelSettings`]).
+/// Replaces the old loose `HashMap<String, Value>` provider blob. A key is never
+/// a field of this file's schema: see `has_keyring_secret`.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct ProviderConfig {
     /// The wire protocol this provider speaks: `openai-compatible` or
@@ -13,12 +14,24 @@ pub struct ProviderConfig {
     /// through [`Config::protocol_of`](super::Config::protocol_of).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<model::BackendProtocol>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_secret_string_option"
-    )]
-    pub api_key: Option<SecretString>,
+    /// A key for this provider is kept in the OS keyring (account
+    /// `provider:<name>`). Not the truth (the keyring is): it lets boot skip the
+    /// keyring entirely for a provider that never had a key (a local engine),
+    /// so a keyless setup never meets a Keychain prompt or waits offline.
+    /// Only the user-global file's value counts: a project file cannot choose
+    /// which keyring entry is read, so the merge ignores it there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_keyring_secret: bool,
+    /// An `api_key` an older config file held in plaintext. Read so the file
+    /// still loads (the key serves the session and the boot migration moves it
+    /// to the keyring), and never written: a config file can no longer hold a
+    /// key. Take it with [`ProviderConfig::take_legacy_api_key`]. Only a file
+    /// fills it: setting it in code does nothing at runtime (the loader is what
+    /// turns it into a key the session holds; use `Config::set_resolved_key`).
+    /// Public only because a struct with a private field cannot be built with
+    /// `..Default::default()` by another crate.
+    #[serde(default, rename = "api_key", skip_serializing)]
+    pub legacy_api_key: Option<SecretString>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     /// Allow a plain-`http` `base_url` to a host that is not loopback or on a
@@ -52,25 +65,28 @@ pub struct ProviderConfig {
     pub models: HashMap<String, model::ModelSettings>,
 }
 
-#[allow(
-    clippy::ref_option,
-    reason = "serde serialize_with hooks receive a reference to the field value"
-)]
-fn serialize_secret_string_option<S>(
-    value: &Option<SecretString>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    // Config files are the intended persistence boundary for provider
-    // credentials and are written owner-only (0600) by `save_config_to_path`.
-    // `secrecy` deliberately withholds a blanket Serialize impl, so this field
-    // exposes the secret only for that explicit on-disk representation.
-    value
-        .as_ref()
-        .map(ExposeSecret::expose_secret)
-        .serialize(serializer)
+impl ProviderConfig {
+    /// Take the plaintext `api_key` an older config file held, leaving none
+    /// behind: the migration moves it to the keyring and nothing else keeps it.
+    pub fn take_legacy_api_key(&mut self) -> Option<SecretString> {
+        self.legacy_api_key.take()
+    }
+
+    /// A copy of the plaintext `api_key` an older config file held, left in
+    /// place (the session uses it until the migration moves it).
+    pub(crate) fn legacy_key(&self) -> Option<SecretString> {
+        use secrecy::ExposeSecret;
+        self.legacy_api_key
+            .as_ref()
+            .filter(|key| !key.expose_secret().is_empty())
+            .map(|key| SecretString::from(key.expose_secret().to_string()))
+    }
+
+    /// Whether an older config file still holds a plaintext `api_key` here.
+    #[must_use]
+    pub fn has_legacy_api_key(&self) -> bool {
+        self.legacy_key().is_some()
+    }
 }
 
 /// Hand-written so a provider's `api_key` is never printed verbatim (Config's
@@ -79,7 +95,11 @@ impl std::fmt::Debug for ProviderConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProviderConfig")
             .field("protocol", &self.protocol)
-            .field("api_key", &self.api_key.as_ref().map(|_| "***"))
+            .field("has_keyring_secret", &self.has_keyring_secret)
+            .field(
+                "legacy_api_key",
+                &self.legacy_api_key.as_ref().map(|_| "***"),
+            )
             .field("base_url", &self.base_url)
             .field("allow_insecure_http", &self.allow_insecure_http)
             .field("engine", &self.engine)

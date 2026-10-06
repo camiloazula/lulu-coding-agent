@@ -19,6 +19,9 @@ pub(crate) mod welcome;
 pub(crate) struct RunConfig {
     pub(crate) runtime: Arc<Config>,
     pub(crate) global: Config,
+    /// Where provider keys are kept (the OS keyring), fetched at boot into
+    /// `runtime` and `global` and written by the Model tab.
+    pub(crate) credentials: Arc<dyn agent::credentials::CredentialStore>,
     pub(crate) workspace_dirs: Arc<[PathBuf]>,
     pub(crate) capabilities: CapabilityHandles,
     /// The workspace's languages, most files first, for the welcome block.
@@ -62,6 +65,9 @@ pub(crate) async fn run(
         config.workspace_dirs,
         config.capabilities,
     );
+    app.settings
+        .config_writer
+        .set_credentials(config.credentials);
     // Every step row and the question card shorten paths against the one
     // workspace root the TUI scans.
     crate::turn::step::set_workspace_root(&app.composer.fp_root);
