@@ -39,7 +39,7 @@ impl BackendProtocol {
 /// Which model to talk to: a provider plus that provider's own model id.
 ///
 /// The single currency for model SELECTION across config, CLI, TUI and ACP.
-/// `BackendProtocol` and id are separate FIELDS, never one string that has to be taken
+/// Provider and id are separate FIELDS, never one string that has to be taken
 /// apart again — a model id legitimately contains colons of its own
 /// (`qwen2.5-14b-instruct-generic-gpu:4`, `qwen3:latest`), so recovering the
 /// provider by splitting a bare name is not decidable. Keep it distinct from
