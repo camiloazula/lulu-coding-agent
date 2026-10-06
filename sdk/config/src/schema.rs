@@ -96,6 +96,11 @@ pub struct Config {
     /// by another crate; read it through [`Config::keyring_unavailable`].
     #[serde(skip)]
     pub keyring_unavailable: bool,
+    /// The OS keyring service this process keeps provider keys in, when it
+    /// uses one (`/status` shows it: a sandboxed home has its own, and the
+    /// entries of a deleted sandbox can be found by it). Not saved.
+    #[serde(skip)]
+    pub keyring_service: Option<String>,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -156,6 +161,9 @@ impl Config {
     /// one the keyring cannot give right now).
     pub fn carry_keys_from(&mut self, old: &Config) {
         self.keyring_unavailable |= old.keyring_unavailable;
+        if self.keyring_service.is_none() {
+            self.keyring_service.clone_from(&old.keyring_service);
+        }
         for (name, key) in &old.resolved_keys {
             if !self.resolved_keys.contains_key(name) {
                 self.resolved_keys.insert(

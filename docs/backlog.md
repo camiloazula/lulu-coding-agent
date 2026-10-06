@@ -119,9 +119,15 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   named `anthropic` and `openai` have an environment key source.
 - **The Model tab's key write is synchronous** on the event loop (a Keychain
   prompt can block it); move it to a blocking task.
-- **One keyring entry per home is the epic's last ticket (#187).** Until then
-  a `lulu` started with another `HOME` and a plaintext key moves it into the
-  shared keyring entry.
+- **Only `--home` / `LULU_HOME` give a home its own keyring service.** A
+  sandbox made by pointing `HOME` elsewhere has the default home's name
+  (`~/.lulu` under the new `HOME`), so it shares the default keyring
+  entries. Deriving the service from the resolved home path whenever it
+  differs from the OS user's own `~/.lulu` would close it, at the price of
+  moving the default home's keys when the user's real home moves.
+- **No command removes the keyring entries of a deleted sandbox.** The
+  README lists the per-platform commands; a `lulu keys forget --service S`
+  (or a `--home` clean-up) would do it from inside lulu.
 
 ### Prompts and requests
 

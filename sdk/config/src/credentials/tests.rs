@@ -978,3 +978,55 @@ fn a_keyring_that_fails_a_read_is_unavailable_whatever_the_probe_said() {
     let mut other = legacy_config(&[("Groq", "sk-groq")]);
     assert!(!migrate_legacy_keys(&mut other, &refused).keyring_unavailable());
 }
+
+/// A store that keeps its entries under a named service.
+struct NamedService(MemoryStore);
+
+impl CredentialStore for NamedService {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        self.0.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+        self.0.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.0.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+
+    fn keyring_service(&self) -> Option<&str> {
+        Some("lulu-coding-agent:/tmp/agent-1")
+    }
+}
+
+/// The service a fetch used is on both configs of a pair (`/status` shows it),
+/// is never saved, and survives a reload; a store with none leaves it unset.
+#[test]
+fn the_keyring_service_is_recorded_beside_the_keys() {
+    let store = NamedService(MemoryStore::new());
+    let (mut merged, mut global) = (Config::default(), Config::default());
+    hydrate_pair(&mut merged, &mut global, &store);
+    for cfg in [&merged, &global] {
+        assert_eq!(
+            cfg.keyring_service.as_deref(),
+            Some("lulu-coding-agent:/tmp/agent-1")
+        );
+    }
+    let mut fresh = Config::default();
+    fresh.carry_keys_from(&merged);
+    assert_eq!(fresh.keyring_service, merged.keyring_service);
+    let text = serde_yaml::to_string(&merged).unwrap();
+    assert!(
+        !text.contains("keyring_service") && !text.contains("tmp/agent-1"),
+        "{text}"
+    );
+
+    let mut plain = Config::default();
+    hydrate_keys(&mut plain, &MemoryStore::new());
+    assert_eq!(plain.keyring_service, None);
+}

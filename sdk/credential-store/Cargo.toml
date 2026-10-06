@@ -17,6 +17,9 @@ keyring-core = { workspace = true }
 secrecy      = "0.10"
 zeroize      = "1"
 
+[dev-dependencies]
+tempfile = "3"
+
 # One native store per platform, named explicitly: with none compiled in a
 # build would have no keyring at all, and the crate says so (`Unavailable`)
 # rather than keep secrets anywhere else.

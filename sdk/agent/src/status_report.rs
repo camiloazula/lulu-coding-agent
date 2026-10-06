@@ -56,6 +56,14 @@ fn keyring_label(cfg: &Config) -> &'static str {
     }
 }
 
+/// The `keyring service` row: where provider keys are kept, for a client that
+/// uses the OS keyring (a sandboxed home has a service of its own).
+fn keyring_service_label(cfg: &Config) -> String {
+    cfg.keyring_service
+        .clone()
+        .unwrap_or_else(|| "none (keys are not kept in the OS keyring)".to_string())
+}
+
 pub async fn status_report(
     cfg: &Config,
     selected: Option<&ModelRef>,
@@ -130,6 +138,7 @@ pub async fn status_report(
                 provider.map_or("n/a", |_| if has_key { "set" } else { "not set" }),
             ),
             StatusRow::new("keyring", keyring_label(cfg)),
+            StatusRow::new("keyring service", keyring_service_label(cfg)),
             StatusRow::new("temperature", temp_label),
             StatusRow::new("max tokens", max_tokens),
         ]
@@ -141,6 +150,7 @@ pub async fn status_report(
             StatusRow::new("endpoint", "n/a"),
             StatusRow::new("api key", "n/a"),
             StatusRow::new("keyring", keyring_label(cfg)),
+            StatusRow::new("keyring service", keyring_service_label(cfg)),
             StatusRow::new("temperature", "n/a"),
             StatusRow::new("max tokens", "n/a"),
         ]

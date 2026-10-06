@@ -586,7 +586,11 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   without a key (a keyless local setup never opens the keyring). A model
   switched to later is not probed, and `/status` learns what the sheet found
   at the next reload. `/status` has a `keyring` row: `available`
-  (not known to be otherwise) or `unavailable (keys come from the environment)`.
+  (not known to be otherwise) or `unavailable (keys come from the environment)`,
+  and a `keyring service` row: the service the keys are kept in
+  (`lulu-coding-agent` for the default home, `lulu-coding-agent:<path>` for a
+  `--home` / `LULU_HOME` sandbox, or `none (keys are not kept in the OS
+  keyring)` with `LULU_KEYRING=memory` or `unavailable`), so the entries of a deleted sandbox can be found.
 - A destructive action or `ctrl+d` asks on the detail line (`⊘ …?`, `enter
   delete · esc keep`).
 - A sub-screen keeps the tab row and states its trail on the title row

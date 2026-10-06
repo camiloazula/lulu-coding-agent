@@ -42,11 +42,23 @@ pub(crate) struct KeySource {
 
 impl KeySource {
     /// The OS keyring, unless [`KEYRING_ENV`] says `memory` or `unavailable`.
+    /// Under the service of the Lulu home in force: the default home keeps
+    /// lulu's own, another home (`--home`, `LULU_HOME`) has one of its own, so
+    /// a sandbox neither reads nor overwrites the user's keys.
     pub(crate) fn from_env() -> Self {
-        Self::from_setting(std::env::var(KEYRING_ENV).ok().as_deref())
+        Self::from_setting_in(
+            std::env::var(KEYRING_ENV).ok().as_deref(),
+            home_keyring_service(),
+        )
     }
 
+    #[cfg(test)]
     fn from_setting(value: Option<&str>) -> Self {
+        Self::from_setting_in(value, agent::credentials::DEFAULT_SERVICE.to_string())
+    }
+
+    /// [`Self::from_env`] with the keyring `service` and the setting given.
+    fn from_setting_in(value: Option<&str>, service: String) -> Self {
         let mut warning = None;
         match value {
             Some("memory") => {
@@ -76,7 +88,7 @@ impl KeySource {
             _ => {}
         }
         Self {
-            store: Arc::new(KeyringStore::default()),
+            store: Arc::new(KeyringStore::new(service)),
             migrate: true,
             writable: true,
             warning,
@@ -136,6 +148,24 @@ impl CredentialStore for MemoryModeStore {
     fn is_available(&self) -> bool {
         false
     }
+}
+
+/// The keyring service of the Lulu home in force: lulu's own for the default
+/// home, `lulu-coding-agent:<canonical path>` for any other. A `LULU_HOME` that
+/// names the default folder is the default home (compared canonicalised).
+pub(crate) fn home_keyring_service() -> String {
+    keyring_service_for(
+        agent::StorageDirs::lulu_home().root(),
+        agent::StorageDirs::default_lulu_home().root(),
+    )
+}
+
+/// [`home_keyring_service`] for `home`, given the default home `default_home`.
+fn keyring_service_for(home: &std::path::Path, default_home: &std::path::Path) -> String {
+    let canonical =
+        |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let is_default = canonical(home) == canonical(default_home);
+    agent::credentials::service_for_home(home, is_default)
 }
 
 /// What the boot did that the user should hear about, once.
@@ -239,6 +269,9 @@ pub(crate) async fn prepare_off_thread(
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let fallback = wait.map(|_| (cfg.clone(), global.clone()));
+    // The thread takes the source: remember the service its store keeps keys
+    // in, for the configs the timeout returns.
+    let service = source.store.keyring_service().map(str::to_string);
     let abandoned = Arc::new(AtomicBool::new(false));
     let (reply, result) = tokio::sync::oneshot::channel();
     let called_off = Arc::clone(&abandoned);
@@ -272,6 +305,8 @@ pub(crate) async fn prepare_off_thread(
     let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
     cfg.set_keyring_unavailable(true);
     global.set_keyring_unavailable(true);
+    cfg.keyring_service.clone_from(&service);
+    global.keyring_service = service;
     Ok((
         cfg,
         global,

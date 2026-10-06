@@ -17,8 +17,8 @@
 //! programmatically and uses `MemoryStore`.
 
 pub use credential_store::{
-    provider_account, CredentialError, CredentialStore, KeyringStore, MemoryStore, DEFAULT_SERVICE,
-    RETRY_AFTER,
+    provider_account, service_for_home, CredentialError, CredentialStore, KeyringStore,
+    MemoryStore, DEFAULT_SERVICE, RETRY_AFTER,
 };
 use model::ProviderName;
 pub use secrecy::{ExposeSecret, SecretString};
@@ -76,6 +76,7 @@ pub fn hydrate_keys_for(
     selected: Option<&model::ModelRef>,
 ) -> Hydration {
     let mut outcome = Hydration::default();
+    cfg.keyring_service = store.keyring_service().map(str::to_string);
     let marked: Vec<ProviderName> = cfg
         .providers
         .iter()
@@ -143,6 +144,7 @@ pub fn hydrate_pair_for(
     selected: Option<&model::ModelRef>,
 ) -> Hydration {
     let outcome = hydrate_keys_for(global, store, selected);
+    merged.keyring_service.clone_from(&global.keyring_service);
     let fetched: Vec<(ProviderName, SecretString)> = global
         .resolved_keys
         .iter()

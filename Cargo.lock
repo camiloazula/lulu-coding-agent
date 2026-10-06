@@ -1500,6 +1500,7 @@ dependencies = [
  "secrecy",
  "secret-service",
  "security-framework",
+ "tempfile",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
  "zeroize",
