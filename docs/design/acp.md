@@ -108,7 +108,9 @@ without keys: `✗ <message>`.
 The boot's key notices (the TUI's `→ ` notices of §9.9: keys moved into the OS
 keyring, a keyring that could not be reached, a project file's plaintext key)
 are one `agent_message_chunk` each, ahead of the first reply of the first
-prompt, once per process: the second reply starts with its answer. They never
+prompt, once per process: the second reply starts with its answer. A keyring
+that does not answer within 15 seconds adds one: `The OS keyring did not
+answer within 15 s; keys come from the environment this time.` They never
 enter the transcript or a model request.
 
 ## §9.10 Problem states

@@ -418,7 +418,7 @@ impl ModelSheet {
             API_KEY if cfg.keyring_unavailable() => {
                 // Nothing is stored: a key is never written anywhere but the
                 // keyring.
-                return PanelAction::Message(agent::config::keyring_unavailable_note(provider));
+                return PanelAction::Message(cfg.keyring_unavailable_note(provider));
             }
             API_KEY => {
                 // A provider with no protocol could not have its mark saved,
@@ -439,6 +439,12 @@ impl ModelSheet {
                     provider,
                     Some(&key),
                 ) {
+                    if matches!(error, agent::credentials::CredentialError::Unavailable(_)) {
+                        // Now known: the row says so and the next edit is refused
+                        // up front.
+                        Arc::make_mut(cfg).set_keyring_unavailable(true);
+                        Arc::make_mut(global_cfg).set_keyring_unavailable(true);
+                    }
                     return PanelAction::Message(format!(
                         "Could not save the API key for {provider}: {error}. \
                          It was not saved anywhere."
@@ -556,7 +562,7 @@ fn provider_rows(provider: &ProviderName, cfg: &Config) -> Vec<Row> {
     let key_row = Row::value(API_KEY, "API key", None, key).secret();
     let key_row = if unavailable {
         // Without a keyring a key cannot be kept: say where one can come from.
-        let row = key_row.detail(&agent::config::keyring_unavailable_note(provider));
+        let row = key_row.detail(&cfg.keyring_unavailable_note(provider));
         if cfg.api_key(provider).is_some() {
             row
         } else {
@@ -807,8 +813,12 @@ fn spawn_models_fetch_within(
     timeout: std::time::Duration,
 ) -> Option<tokio::task::JoinHandle<()>> {
     if agent::providers::resolver::api_key_missing(provider, cfg) {
-        *state.lock().unwrap_or_else(PoisonError::into_inner) =
-            ModelListState::Error("No API key: ctrl+e to add one.".to_string());
+        let words = if cfg.keyring_unavailable() {
+            cfg.keyring_unavailable_note(provider)
+        } else {
+            "No API key: ctrl+e to add one.".to_string()
+        };
+        *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(words);
         return None;
     }
     let cfg = cfg.clone();

@@ -181,20 +181,17 @@ fn an_unavailable_store_leaves_keys_unset_and_stops_asking() {
     assert!(cfg.api_key(&name("A")).is_none());
 }
 
-/// Every fetch probes the keyring once, even when no provider is marked, and
-/// both configs of a pair record it; a reload keeps what an earlier probe saw.
+/// What a fetch finds out is recorded on both configs of a pair; a reload
+/// keeps what an earlier fetch saw.
 #[test]
 fn the_keyring_probe_is_recorded_on_both_configs() {
-    let mut cfg = Config::default();
+    let mut cfg = selecting("Cloud", None);
     hydrate_keys(&mut cfg, &MemoryStore::new());
     assert!(!cfg.keyring_unavailable());
     hydrate_keys(&mut cfg, &MemoryStore::unavailable());
-    assert!(
-        cfg.keyring_unavailable(),
-        "no provider marked, still probed"
-    );
+    assert!(cfg.keyring_unavailable());
 
-    let (mut merged, mut global) = (Config::default(), Config::default());
+    let (mut merged, mut global) = (selecting("Cloud", None), selecting("Cloud", None));
     hydrate_pair(&mut merged, &mut global, &MemoryStore::unavailable());
     assert!(global.keyring_unavailable() && merged.keyring_unavailable());
 
@@ -853,4 +850,124 @@ fn a_read_back_that_fails_keeps_the_key_in_the_file() {
         [(provider, KeptReason::KeyringRefused(_))] if *provider == name("A")
     ));
     assert!(cfg.providers[&name("A")].has_legacy_api_key());
+}
+
+/// A store that says it is available and counts the probes; reads can fail.
+struct ProbeStore {
+    probes: AtomicUsize,
+    available: bool,
+    read_error: Option<CredentialError>,
+}
+
+impl CredentialStore for ProbeStore {
+    fn get(&self, _account: &str) -> Result<Option<SecretString>, CredentialError> {
+        match &self.read_error {
+            Some(error) => Err(error.clone()),
+            None => Ok(None),
+        }
+    }
+
+    fn set(&self, _account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
+        Ok(())
+    }
+
+    fn delete(&self, _account: &str) -> Result<(), CredentialError> {
+        Ok(())
+    }
+
+    fn is_available(&self) -> bool {
+        self.probes.fetch_add(1, Ordering::SeqCst);
+        self.available
+    }
+}
+
+fn probe_store(available: bool, read_error: Option<CredentialError>) -> ProbeStore {
+    ProbeStore {
+        probes: AtomicUsize::new(0),
+        available,
+        read_error,
+    }
+}
+
+fn selecting(provider_name: &str, base_url: Option<&str>) -> Config {
+    let mut cfg = Config {
+        model: Some(format!("{provider_name}:m").parse().unwrap()),
+        ..Config::default()
+    };
+    let mut section = provider(Some(model::BackendProtocol::OpenAi), false);
+    section.base_url = base_url.map(str::to_string);
+    cfg.providers.insert(name(provider_name), section);
+    cfg
+}
+
+/// The keyring is probed only when something needs it: a setup that needs no
+/// key (a local server) never opens it, and one that cannot run without a key
+/// (the official cloud) learns whether a keyring is there to hold one.
+#[test]
+fn the_keyring_is_probed_only_when_the_selected_model_needs_a_key() {
+    let store = probe_store(false, None);
+    let mut local = selecting("Local", Some("http://localhost:8000/v1"));
+    hydrate_keys(&mut local, &store);
+    assert_eq!(store.probes.load(Ordering::SeqCst), 0, "no key needed");
+    assert!(!local.keyring_unavailable());
+
+    let mut cloud = selecting("Cloud", None);
+    hydrate_keys(&mut cloud, &store);
+    assert_eq!(store.probes.load(Ordering::SeqCst), 1);
+    assert!(cloud.keyring_unavailable());
+
+    // A key from the environment or a held one needs no keyring either.
+    let mut held = selecting("Cloud", None);
+    held.set_resolved_key(&name("Cloud"), Some(key("sk")));
+    let store = probe_store(false, None);
+    hydrate_keys(&mut held, &store);
+    assert_eq!(store.probes.load(Ordering::SeqCst), 0);
+
+    // The pair: the merged selection decides for itself.
+    let store = probe_store(false, None);
+    let (mut merged, mut global) = (
+        selecting("Cloud", None),
+        selecting("Local", Some("http://x/v1")),
+    );
+    hydrate_pair(&mut merged, &mut global, &store);
+    assert!(merged.keyring_unavailable() && !global.keyring_unavailable());
+}
+
+/// A locked Keychain or Secret Service collection answers the probe with
+/// "available" (opening the store does no I/O) and only fails when an entry is
+/// read: that must show as unavailable too.
+#[test]
+fn a_keyring_that_fails_a_read_is_unavailable_whatever_the_probe_said() {
+    let store = probe_store(true, Some(CredentialError::Unavailable("locked".into())));
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        name("Groq"),
+        provider(Some(model::BackendProtocol::OpenAi), true),
+    );
+    let outcome = hydrate_keys(&mut cfg, &store);
+    assert!(outcome.unavailable.is_some());
+    assert!(cfg.keyring_unavailable());
+    assert_eq!(
+        store.probes.load(Ordering::SeqCst),
+        0,
+        "no probe was needed"
+    );
+
+    // The migration finds out the same way, on a set.
+    let mut global = legacy_config(&[("Groq", "sk-groq")]);
+    let scripted = ScriptedStore::new();
+    scripted.set_fails.lock().unwrap().push((
+        "provider:Groq".into(),
+        CredentialError::Unavailable("locked".into()),
+    ));
+    let report = migrate_legacy_keys(&mut global, &scripted);
+    assert!(report.keyring_unavailable());
+    let refused = ScriptedStore::new();
+    refused
+        .set_fails
+        .lock()
+        .unwrap()
+        .push(("provider:Groq".into(), CredentialError::Denied("no".into())));
+    let mut other = legacy_config(&[("Groq", "sk-groq")]);
+    assert!(!migrate_legacy_keys(&mut other, &refused).keyring_unavailable());
 }

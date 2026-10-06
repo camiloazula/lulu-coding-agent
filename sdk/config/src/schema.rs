@@ -16,7 +16,7 @@ mod ui;
 
 pub use access::DEFAULT_EFFORT;
 pub use logger::LoggerSettings;
-pub use model_access::{api_key_env_var, keyring_unavailable_note, SECRET_ENV_VARS};
+pub use model_access::{api_key_env_var, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
@@ -89,8 +89,11 @@ pub struct Config {
     #[serde(skip)]
     pub resolved_keys: BTreeMap<ProviderName, SecretString>,
     /// Whether the OS keyring could not be asked when keys were fetched (none
-    /// on this machine, not running, locked without a prompt). Not saved: it
-    /// describes this process. Frontends say so beside a missing key.
+    /// on this machine, not running, locked without a prompt), as far as this
+    /// process has found out; sticky across a reload. Not saved: it describes
+    /// this process. Frontends say so beside a missing key. Public only because
+    /// a struct with a private field cannot be built with `..Default::default()`
+    /// by another crate; read it through [`Config::keyring_unavailable`].
     #[serde(skip)]
     pub keyring_unavailable: bool,
     #[serde(default)]
@@ -134,8 +137,9 @@ impl Config {
         }
     }
 
-    /// Whether the OS keyring could not be asked when this config's keys were
-    /// fetched; `false` until something probes it.
+    /// Whether the OS keyring is known not to answer; `false` until a read
+    /// fails, a refused write says so, or the selected model needs a key and a
+    /// probe finds no keyring.
     #[must_use]
     pub fn keyring_unavailable(&self) -> bool {
         self.keyring_unavailable

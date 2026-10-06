@@ -355,6 +355,8 @@ async fn without_a_keyring_the_environment_key_serves_the_openai_provider() {
     );
     let home = home_with(&config);
     let workspace = tempfile::tempdir().expect("a workspace");
+    let providers_before =
+        serde_yaml::from_str::<serde_yaml::Value>(&config).unwrap()["providers"].clone();
 
     let output = one_shot(
         home.path(),
@@ -366,6 +368,7 @@ async fn without_a_keyring_the_environment_key_serves_the_openai_provider() {
         ],
     )
     .await;
+    assert!(output.status.success(), "{}", text(&output));
     assert!(
         server
             .authorizations()
@@ -382,9 +385,9 @@ async fn without_a_keyring_the_environment_key_serves_the_openai_provider() {
         !written.contains("env-key-CANARY") && doc["providers"]["openai"].get("api_key").is_none(),
         "no key reaches the file: {written}"
     );
-    assert!(
-        !written.contains("has_keyring_secret"),
-        "nothing claims a keyring entry: {written}"
+    assert_eq!(
+        doc["providers"], providers_before,
+        "the providers are unchanged"
     );
 }
 

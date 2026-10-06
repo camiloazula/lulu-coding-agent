@@ -996,7 +996,7 @@ async fn without_a_keyring_the_key_row_says_so_and_editing_is_refused() {
 /// A custom provider has no environment variable, and the note says that.
 #[test]
 fn the_note_for_a_custom_provider_says_it_has_no_key_source() {
-    let note = agent::config::keyring_unavailable_note(&ProviderName::new("Groq").unwrap());
+    let note = Config::default().keyring_unavailable_note(&ProviderName::new("Groq").unwrap());
     assert!(
         note.contains("only the providers named `anthropic` and `openai`"),
         "{note}"

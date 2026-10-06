@@ -322,7 +322,7 @@ fn warnings(
 
     if !has_key && !is_local {
         let fix = if cfg.keyring_unavailable() {
-            config::keyring_unavailable_note(provider)
+            cfg.keyring_unavailable_note(provider)
         } else {
             "Set it in /model.".to_string()
         };

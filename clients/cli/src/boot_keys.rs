@@ -154,6 +154,10 @@ pub(crate) fn prepare(
     if source.migrate {
         let report = migrate_legacy_keys(global, source.store.as_ref());
         report.apply_to(cfg);
+        if report.keyring_unavailable() {
+            cfg.set_keyring_unavailable(true);
+            global.set_keyring_unavailable(true);
+        }
         if report.migrated.is_empty() {
             boot.notices.extend(report.notices());
         } else {
@@ -264,6 +268,33 @@ pub(crate) async fn prepare_off_thread(
             limit.as_secs()
         )],
     ))
+}
+
+/// Fetch the keys of `cfg`'s marked providers on an OS thread, for at most
+/// `wait` (`lulu engine check`: a non-interactive command that must not hang on
+/// a keyring that never answers). Past the limit `cfg` comes back without them,
+/// the keyring marked unavailable.
+pub(crate) async fn hydrate_off_thread(
+    cfg: Config,
+    source: KeySource,
+    wait: std::time::Duration,
+) -> Result<Config, String> {
+    let fallback = cfg.clone();
+    let (reply, result) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("lulu-engine-keys".to_string())
+        .spawn(move || {
+            let mut cfg = cfg;
+            agent::credentials::hydrate_keys(&mut cfg, source.store.as_ref());
+            let _ = reply.send(cfg);
+        })
+        .map_err(|error| format!("could not start the key thread: {error}"))?;
+    if let Ok(outcome) = tokio::time::timeout(wait, result).await {
+        return outcome.map_err(|_| "fetching provider keys failed unexpectedly".to_string());
+    }
+    let mut cfg = fallback;
+    cfg.set_keyring_unavailable(true);
+    Ok(cfg)
 }
 
 #[cfg(test)]

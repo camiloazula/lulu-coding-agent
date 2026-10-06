@@ -32,24 +32,6 @@ pub fn api_key_env_var(provider: &ProviderName) -> Option<&'static str> {
     }
 }
 
-/// What to tell someone whose OS keyring is unavailable, for `provider`: the
-/// environment is the only place its key can come from, and only the providers
-/// named `anthropic` and `openai` read a variable (a key from the environment
-/// must never reach another provider's endpoint).
-#[must_use]
-pub fn keyring_unavailable_note(provider: &ProviderName) -> String {
-    match api_key_env_var(provider) {
-        Some(var) => {
-            format!("No OS keyring on this machine. Set {var} in the environment instead.")
-        }
-        None => format!(
-            "No OS keyring on this machine, and only the providers named `anthropic` and \
-             `openai` read an environment variable (ANTHROPIC_API_KEY, OPENAI_API_KEY): \
-             {provider} has no key source."
-        ),
-    }
-}
-
 /// Provider- and model-scoped config reads.
 ///
 /// Every accessor takes a typed [`ProviderName`] or [`ModelRef`]. There is no
@@ -81,6 +63,25 @@ impl Config {
     pub fn env_key_var(&self, provider: &ProviderName) -> Option<&'static str> {
         api_key_env_var(provider)
             .filter(|_| self.protocol_of(provider) == provider.legacy_protocol())
+    }
+
+    /// What to tell someone whose OS keyring is unavailable, for `provider`:
+    /// the environment is the only place its key can come from, and only the
+    /// providers named `anthropic` and `openai` (while they keep their own
+    /// protocol) read a variable, so a key from the environment never reaches
+    /// another provider's endpoint.
+    #[must_use]
+    pub fn keyring_unavailable_note(&self, provider: &ProviderName) -> String {
+        match self.env_key_var(provider) {
+            Some(var) => {
+                format!("No OS keyring on this machine. Set {var} in the environment instead.")
+            }
+            None => format!(
+                "No OS keyring on this machine, and only the providers named `anthropic` and \
+                 `openai` read an environment variable (ANTHROPIC_API_KEY, OPENAI_API_KEY): \
+                 {provider} has no key source."
+            ),
+        }
     }
 
     /// Whether the user opted into a cleartext `http` `base_url` for a host

@@ -312,16 +312,23 @@ async fn main() -> Result<std::process::ExitCode> {
     let project_keys = tokio::task::spawn_blocking(agent::config::project_plaintext_keys)
         .await
         .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
-    let (cfg, mut global_cfg, key_notices) = boot_keys::prepare_off_thread(
-        cfg,
-        global_cfg,
-        key_source,
-        project_keys,
-        |cfg| agent::config::save_user_config(cfg).map_err(|error| error.to_string()),
-        headless.then_some(boot_keys::HEADLESS_WAIT),
+    let booted = match run_headless_until_termination(
+        boot_keys::prepare_off_thread(
+            cfg,
+            global_cfg,
+            key_source,
+            project_keys,
+            |cfg| agent::config::save_user_config(cfg).map_err(|error| error.to_string()),
+            headless.then_some(boot_keys::HEADLESS_WAIT),
+        ),
+        termination.recv(),
     )
     .await
-    .map_err(|error| anyhow!(error))?;
+    {
+        Ok(booted) => booted,
+        Err(signal) => hard_exit(signal.exit_code()),
+    };
+    let (cfg, mut global_cfg, key_notices) = booted.map_err(|error| anyhow!(error))?;
     // Make the GLOBAL config file explicit: fill each capability's declared
     // defaults and write it back — but operate on the global doc IN ISOLATION
     // (not the merged runtime `cfg`), so a project's local provider keys /

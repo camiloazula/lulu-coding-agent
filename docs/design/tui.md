@@ -518,9 +518,13 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   OS keyring says `keyring unavailable` in `err` instead of `not set`, and its
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
   environment instead.` (the variable of the provider named `anthropic` or
-  `openai`; any other provider's line says it has no key source). `enter` on it
-  gives that line as a message and stores nothing. `/status` has a `keyring`
-  row: `available` or `unavailable (keys come from the environment)`.
+  `openai`; any other provider's line says it has no key source). Saving a
+  typed key gives that line as a message and stores nothing. The model list
+  says the same in place of `No API key: ctrl+e to add one.` The row shows
+  the state once it is known: from a failed read, a failed write, or a probe
+  made when the selected model cannot run without a key (a keyless local
+  setup never opens the keyring). `/status` has a `keyring` row: `available`
+  (not known to be otherwise) or `unavailable (keys come from the environment)`.
 - A destructive action or `ctrl+d` asks on the detail line (`⊘ …?`, `enter
   delete · esc keep`).
 - A sub-screen keeps the tab row and states its trail on the title row
