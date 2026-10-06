@@ -132,7 +132,8 @@ type Failure = Box<dyn FnOnce() -> keyring_core::Error + Send>;
 struct Shared {
     secrets: Mutex<HashMap<(String, String), Vec<u8>>>,
     failures: Mutex<VecDeque<Failure>>,
-    /// Entries `set_secret` or `delete_credential` reports as `Ambiguous`, once.
+    /// Entries `set_secret`, `get_secret` or `delete_credential` reports as
+    /// `Ambiguous`, once (the first such call takes them).
     duplicates: Mutex<Vec<(String, String)>>,
 }
 
@@ -448,6 +449,10 @@ fn get_on_duplicate_items_fails_and_delete_clears_them() {
     let (store, shared, _) = fake_keyring(0);
     let service = "lulu-coding-agent-fake".to_string();
     store.set("provider:a", &secret("k")).unwrap();
+    shared.secrets.lock().unwrap().insert(
+        (service.clone(), "provider:a-twin".to_string()),
+        b"twin".to_vec(),
+    );
     let twins = vec![
         (service.clone(), "provider:a".to_string()),
         (service.clone(), "provider:a-twin".to_string()),
