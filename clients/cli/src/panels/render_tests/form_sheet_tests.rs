@@ -278,10 +278,11 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
         &cfg,
         KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL),
     );
+    sheet.sheet_mut().set_focus("api-key");
     let (_, rows, _) = inner(&sheet);
-    let (_, title) = find_row(&rows, "OpenAI provider");
+    let (_, title) = find_row(&rows, "esc back");
     assert!(
-        title.starts_with(" Settings  ›  Model  ›  OpenAI provider   saved to"),
+        title.starts_with(" Settings  ›  Model  ›  openai   saved to"),
         "{rows:#?}"
     );
     assert!(title.ends_with("esc back"), "{rows:#?}");
@@ -303,7 +304,7 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     }
     let (buffer, rows, cursor) = inner(&sheet);
     let (y, key) = find_row(&rows, "API key");
-    assert!(key.ends_with("API key            ••••"), "{rows:#?}");
+    assert!(key.ends_with("API key               ••••"), "{rows:#?}");
     assert!(!rows.join("\n").contains("sk-1"));
     let x = u16::try_from(crate::ui_text::display_width(&key)).unwrap() + 1;
     assert_eq!(cursor, Some(Position::new(x, y)));

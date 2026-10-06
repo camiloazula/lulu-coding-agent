@@ -2,6 +2,78 @@ use super::*;
 use model::{BackendProtocol, ProviderName};
 use secrecy::ExposeSecret;
 
+/// A rename moves every reference to the provider: its section with its
+/// models, the model in use, its saved effort and the key held for it.
+#[test]
+fn renaming_a_provider_moves_everything_that_names_it() {
+    let old = ProviderName::new("Groq").unwrap();
+    let new = ProviderName::new("Fast Groq").unwrap();
+    let other = ProviderName::new("Other").unwrap();
+    let mut cfg = Config {
+        model: Some("Groq:llama".parse().unwrap()),
+        ..Config::default()
+    };
+    for name in [&old, &other] {
+        cfg.providers.insert(
+            name.clone(),
+            ProviderConfig {
+                protocol: Some(model::BackendProtocol::OpenAi),
+                base_url: Some("https://x.example/v1".to_string()),
+                ..ProviderConfig::default()
+            },
+        );
+    }
+    cfg.providers
+        .get_mut(&old)
+        .unwrap()
+        .models
+        .insert("llama".to_string(), model::ModelSettings::default());
+    cfg.set_effort(&old, "high");
+    cfg.set_effort(&other, "low");
+    cfg.set_resolved_key(&old, Some("sk-old".to_string().into()));
+
+    assert!(cfg.rename_provider(&old, &new));
+    assert!(!cfg.providers.contains_key(&old));
+    assert!(
+        cfg.providers[&new].models.contains_key("llama"),
+        "its models"
+    );
+    assert_eq!(cfg.model.as_ref().unwrap().to_string(), "Fast Groq:llama");
+    assert_eq!(cfg.effort(&new), "high");
+    assert_eq!(cfg.effort(&old), DEFAULT_EFFORT, "the old name's is gone");
+    assert_eq!(cfg.effort(&other), "low", "another provider's stays");
+    assert!(cfg.resolved_keys.contains_key(&new) && !cfg.resolved_keys.contains_key(&old));
+
+    // A legacy section (no protocol of its own) takes it along, so it still
+    // loads under the new name.
+    let mut legacy = Config::default();
+    legacy
+        .providers
+        .insert(ProviderName::anthropic(), ProviderConfig::default());
+    let moved = ProviderName::new("Claude Proxy").unwrap();
+    assert!(legacy.rename_provider(&ProviderName::anthropic(), &moved));
+    assert_eq!(
+        legacy.protocol_of(&moved),
+        Some(model::BackendProtocol::Anthropic)
+    );
+    assert_eq!(legacy.unresolved_protocol(), None);
+
+    // Nothing changes for a name taken, or one not configured.
+    let before = cfg.provider_names();
+    assert!(!cfg.rename_provider(&new, &other));
+    assert!(!cfg.rename_provider(&old, &ProviderName::new("Nothing").unwrap()));
+    assert_eq!(cfg.provider_names(), before);
+
+    // A model of another provider is left alone.
+    let mut elsewhere = Config {
+        model: Some("Other:m".parse().unwrap()),
+        providers: cfg.providers.clone(),
+        ..Config::default()
+    };
+    assert!(elsewhere.rename_provider(&new, &old));
+    assert_eq!(elsewhere.model.unwrap().to_string(), "Other:m");
+}
+
 /// A first start offers `anthropic` and `openai`, once: only to a config with no
 /// provider, each with its protocol and no key.
 #[test]

@@ -462,6 +462,69 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
     }
 }
 
+/// The provider form on each terminal: every row it can focus is on screen
+/// with the cursor on it, and a value being edited (the key masked) holds the
+/// cursor just after what was typed with the field editor's keys on the hint
+/// row.
+#[test]
+fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
+    for (width, height) in SIZES {
+        let cfg = Arc::new(model_cfg());
+        let mut app = status_app();
+        app.settings.config = Arc::clone(&cfg);
+        app.settings.global_config = Arc::clone(&cfg);
+        app.panel = ActivePanel::settings(crate::panels::ProvidersSheet::new(&cfg));
+        // The first provider's form.
+        crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+        let rows: Vec<crate::panels::sheet::Row> = app
+            .panel
+            .sheet()
+            .map(|sheet| sheet.rows().to_vec())
+            .unwrap_or_default();
+        assert!(rows.len() >= 6, "the form: {rows:#?}");
+        for row in rows.iter().filter(|row| row.kind != RowKind::Locked) {
+            if let Some(sheet) = app.panel.sheet_mut() {
+                sheet.set_focus(&row.id);
+            }
+            let live = on_terminal(&mut app, width, height);
+            assert_whole(&live, width, height, &row.id);
+            let (_, focused) = live.find("│  › ");
+            assert!(focused.contains(&row.label), "{width}: {:#?}", live.rows);
+            if !matches!(row.kind, RowKind::Value { .. }) {
+                continue;
+            }
+            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+            crate::events::keys::handle_key(
+                &mut app,
+                KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            );
+            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
+            let live = on_terminal(&mut app, width, height);
+            assert_whole(&live, width, height, &row.id);
+            let line = live.cursor_row();
+            assert!(
+                line.contains(&row.label),
+                "{width}: the cursor is on `{line}`"
+            );
+            let cursor = live.cursor.unwrap_or_default();
+            let typed = if row.secret { '•' } else { '7' };
+            assert_eq!(
+                line.chars().nth(usize::from(cursor.x) - 1),
+                Some(typed),
+                "{width}: {} at {cursor:?}: `{line}`",
+                row.id
+            );
+            let sheet = live.sheet();
+            let hints = inside(&sheet[sheet.len() - 2]).trim().to_string();
+            assert!(
+                hints.ends_with("ctrl+u clear the field"),
+                "{width}: {hints}"
+            );
+            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+        }
+    }
+}
+
 /// On a terminal crowded by a turn (the live line, a queued message, a
 /// draft of several lines) an open sheet still shows its filter with the
 /// cursor, its focused row and its keys: the rest of the live area gives

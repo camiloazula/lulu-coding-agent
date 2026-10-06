@@ -323,7 +323,10 @@ impl SettingsSheet {
         let sheet = self.page.owner_mut().sheet_mut();
         sheet.set_tabs(&names, tab.index());
         if sheet.goes_back() {
-            sheet.set_trail(&["Settings", tab.name()]);
+            let beneath: Vec<String> = sheet.beneath_titles().to_vec();
+            let mut trail = vec!["Settings", tab.name()];
+            trail.extend(beneath.iter().map(String::as_str));
+            sheet.set_trail(&trail);
         } else {
             sheet.set_title("Settings");
         }

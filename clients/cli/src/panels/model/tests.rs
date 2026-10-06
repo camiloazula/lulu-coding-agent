@@ -1,8 +1,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
+use crate::panels::providers::form::{API_KEY, BASE_URL, ENGINE, NAME, PROTOCOL, STRICT_TOOLS};
 use crate::panels::sheet::RowKind;
 use agent::credentials::ExposeSecret;
+use agent::model::{Engine, EngineChoice};
 
 fn sheet(cfg: &Config) -> ModelSheet {
     ModelSheet::with_loaded_models(
@@ -222,18 +224,19 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
     assert_eq!(
         ids(&sheet),
-        [API_KEY, BASE_URL, ENGINE],
+        [NAME, PROTOCOL, BASE_URL, API_KEY, ENGINE, "delete"],
         "no strict tools for Anthropic"
     );
-    assert_eq!(focused(&sheet), API_KEY);
+    assert_eq!(focused(&sheet), NAME);
 
     // An empty key saves nothing.
+    sheet.sheet_mut().set_focus(API_KEY);
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::None));
     assert!(cfg.api_key(&ProviderName::anthropic()).is_none());
 
-    press(&mut sheet, KeyCode::Up, &mut cfg, &mut global, &writer);
+    sheet.sheet_mut().set_focus(API_KEY);
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     type_text(&mut sheet, "sk-1", &mut cfg, &mut global, &writer);
     assert!(
@@ -256,7 +259,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     );
     assert!(global.providers[&ProviderName::anthropic()].has_keyring_secret);
     assert_eq!(
-        sheet.sheet().rows()[0].kind,
+        sheet.sheet().rows()[3].kind,
         RowKind::Value {
             value: None,
             unset: Unset::Secret.render()
@@ -310,14 +313,25 @@ fn enter_switches_strict_tool_calls_for_openai() {
         &mut global,
         &writer,
     );
-    assert_eq!(ids(&sheet), [API_KEY, BASE_URL, STRICT_TOOLS, ENGINE]);
-    assert_eq!(sheet.sheet().title(), "OpenAI provider");
+    assert_eq!(
+        ids(&sheet),
+        [
+            NAME,
+            PROTOCOL,
+            BASE_URL,
+            API_KEY,
+            STRICT_TOOLS,
+            ENGINE,
+            "delete"
+        ]
+    );
+    assert_eq!(sheet.sheet().title(), "openai");
     sheet.sheet_mut().set_focus(STRICT_TOOLS);
-    assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: true });
+    assert_eq!(sheet.sheet().rows()[4].kind, RowKind::Toggle { on: true });
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::ReloadConfig));
     assert_eq!(cfg.constrain_tools(&ProviderName::openai()), Some(false));
-    assert_eq!(sheet.sheet().rows()[2].kind, RowKind::Toggle { on: false });
+    assert_eq!(sheet.sheet().rows()[4].kind, RowKind::Toggle { on: false });
 }
 
 /// The settings link opens the sampling settings of the model in use; a
@@ -351,15 +365,14 @@ fn the_settings_link_edits_the_model_in_use() {
 /// offered only the engines that speak it.
 #[test]
 fn the_engine_picker_offers_only_the_supported_engines() {
-    let cfg = Config::default();
-    let labels = |provider: &ProviderName| -> Vec<String> {
-        engine_rows(provider, &cfg)
+    let labels = |protocol: BackendProtocol| -> Vec<String> {
+        form::engine_rows(Some(protocol), EngineChoice::Auto)
             .into_iter()
             .map(|row| row.label)
             .collect()
     };
     assert_eq!(
-        labels(&ProviderName::openai()),
+        labels(BackendProtocol::OpenAi),
         [
             "auto",
             "generic",
@@ -375,7 +388,7 @@ fn the_engine_picker_offers_only_the_supported_engines() {
         ]
     );
     assert_eq!(
-        labels(&ProviderName::anthropic()),
+        labels(BackendProtocol::Anthropic),
         [
             "auto",
             "generic",
@@ -417,7 +430,7 @@ async fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
         })
     );
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
-    assert_eq!(sheet.sheet().title(), "OpenAI engine");
+    assert_eq!(sheet.sheet().title(), "Engine");
     assert_eq!(focused(&sheet), "engine:auto", "opens on the choice in use");
     let serving = Engine::ALL
         .into_iter()
@@ -450,11 +463,7 @@ async fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
             Some("http://localhost:11434/v1")
         );
     }
-    assert_eq!(
-        sheet.sheet().title(),
-        "OpenAI provider",
-        "back to the provider"
-    );
+    assert_eq!(sheet.sheet().title(), "openai", "back to the provider");
     assert_eq!(focused(&sheet), ENGINE);
     assert_eq!(
         sheet.sheet().focused().map(|row| row.kind.clone()),
@@ -478,7 +487,7 @@ async fn the_engine_picker_names_the_engine_and_fills_an_empty_base_url() {
     // Esc in the picker goes back to the provider, not the list.
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
-    assert_eq!(sheet.sheet().title(), "OpenAI provider");
+    assert_eq!(sheet.sheet().title(), "openai");
 }
 
 /// An engine picked under a project's base URL keeps it: the global file
@@ -495,7 +504,9 @@ async fn the_engine_picker_leaves_a_project_base_url_alone() {
     let mut global = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
     let mut sheet = sheet(&cfg);
-    sheet.open_engine(ProviderName::openai(), &cfg);
+    sheet.open_provider(ProviderName::openai(), &cfg);
+    sheet.sheet_mut().set_focus(ENGINE);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     sheet.sheet_mut().set_focus("engine:ollama");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert_eq!(
@@ -593,9 +604,9 @@ fn a_list_that_is_loading_or_failed_says_so() {
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(
         &sheet.sub,
-        Some(Sub::Provider(name, _)) if *name == ProviderName::openai()
+        Some(Sub::Provider(form)) if form.provider() == Some(&ProviderName::openai())
     ));
-    assert_eq!(sheet.sheet().title(), "OpenAI provider");
+    assert_eq!(sheet.sheet().title(), "openai");
 
     let state = Arc::new(Mutex::new(ModelListState::Loading));
     assert!(spawn_models_fetch(Arc::clone(&state), &ProviderName::openai(), &cfg).is_none());
@@ -799,7 +810,7 @@ fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
     );
 
     let labels = |name: &ProviderName| -> Vec<String> {
-        engine_rows(name, &cfg)
+        form::engine_rows(cfg.protocol_of(name), cfg.provider_engine(name))
             .into_iter()
             .map(|row| row.label)
             .collect()
@@ -807,7 +818,7 @@ fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
     assert_eq!(labels(&ollama), labels(&ProviderName::openai()));
     assert_eq!(labels(&claude), labels(&ProviderName::anthropic()));
     let row_ids = |name: &ProviderName| -> Vec<String> {
-        provider_rows(name, &cfg)
+        form::rows_for(name, &cfg)
             .into_iter()
             .map(|row| row.id)
             .collect()
@@ -830,13 +841,13 @@ async fn editing_a_project_only_provider_keeps_the_global_doc_loadable() {
     let mut cfg = Arc::new(merged);
     let mut global = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
-    let mut sheet = ModelSheet::with_loaded_models(&cfg, &[]);
     let ollama = ProviderName::new("Local Ollama").unwrap();
-
-    sheet.save_provider_field(
-        &ollama,
-        BASE_URL,
-        "http://127.0.0.1:9/v1",
+    let mut local = ProviderForm::edit(ollama.clone(), &cfg);
+    local.answer(
+        SheetEvent::Save {
+            row: BASE_URL.to_string(),
+            value: "http://127.0.0.1:9/v1".to_string(),
+        },
         &mut cfg,
         &mut global,
         &writer,
@@ -849,8 +860,19 @@ async fn editing_a_project_only_provider_keeps_the_global_doc_loadable() {
     );
     // Its engine and strict-tools edits do the same.
     let claude = ProviderName::new("Work Claude").unwrap();
-    sheet.save_engine(&claude, "engine:auto", &mut cfg, &mut global, &writer);
-    ModelSheet::toggle_strict_tools(&ollama, &mut cfg, &mut global, &writer);
+    let mut work = ProviderForm::edit(claude, &cfg);
+    for event in [
+        SheetEvent::Open(ENGINE.to_string()),
+        SheetEvent::Choose("engine:auto".to_string()),
+    ] {
+        work.answer(event, &mut cfg, &mut global, &writer);
+    }
+    local.answer(
+        SheetEvent::Toggle(STRICT_TOOLS.to_string()),
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
     assert_eq!(global.unresolved_protocol(), None);
 }
 
@@ -878,6 +900,7 @@ async fn a_key_typed_in_the_sheet_goes_to_the_keyring_and_not_the_file() {
     let mut global = Arc::clone(&cfg);
     let mut sheet = sheet(&cfg);
     sheet.open_provider(ProviderName::anthropic(), &cfg);
+    sheet.sheet_mut().set_focus(API_KEY);
 
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     type_text(&mut sheet, KEY, &mut cfg, &mut global, &writer);
@@ -925,6 +948,7 @@ async fn a_key_the_keyring_refuses_is_reported_and_saved_nowhere() {
     let mut global = Arc::clone(&cfg);
     let mut sheet = sheet(&cfg);
     sheet.open_provider(ProviderName::anthropic(), &cfg);
+    sheet.sheet_mut().set_focus(API_KEY);
 
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     type_text(&mut sheet, KEY, &mut cfg, &mut global, &writer);
@@ -967,8 +991,14 @@ async fn without_a_keyring_the_key_row_says_so_and_editing_is_refused() {
     let mut global = Arc::clone(&cfg);
     let mut sheet = sheet(&cfg);
     sheet.open_provider(ProviderName::anthropic(), &cfg);
+    sheet.sheet_mut().set_focus(API_KEY);
 
-    let row = &sheet.sheet().rows()[0];
+    let row = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == API_KEY)
+        .unwrap();
     assert_eq!(
         row.kind,
         RowKind::Value {
