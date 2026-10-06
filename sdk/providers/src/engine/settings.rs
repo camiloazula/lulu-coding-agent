@@ -19,15 +19,11 @@ pub fn preset_base_url(engine: Engine, provider: Provider) -> Option<&'static st
         Engine::MlxLm => ("http://localhost:8080/v1", None),
         Engine::Vllm => ("http://localhost:8000/v1", Some("http://localhost:8000")),
         Engine::Sglang => ("http://localhost:30000/v1", Some("http://localhost:30000")),
-        Engine::LiteLlm => ("http://localhost:4000/v1", Some("http://localhost:4000")),
         Engine::OpenRouter => (
             "https://openrouter.ai/api/v1",
             Some("https://openrouter.ai/api"),
         ),
-        Engine::KoboldCpp => ("http://localhost:5001/v1", Some("http://localhost:5001")),
-        Engine::LocalAi => ("http://localhost:8080/v1", Some("http://localhost:8080")),
-        Engine::Jan => ("http://localhost:1337/v1", Some("http://localhost:1337")),
-        Engine::Generic | Engine::Anthropic | Engine::OpenAi | Engine::Tgi => return None,
+        Engine::Generic | Engine::Anthropic | Engine::OpenAi => return None,
     };
     match provider {
         Provider::OpenAi => Some(openai),
@@ -36,13 +32,13 @@ pub fn preset_base_url(engine: Engine, provider: Provider) -> Option<&'static st
 }
 
 /// Whether `engine` serves `provider`'s protocol: each cloud speaks its
-/// own, and `mlx_lm.server` and TGI serve no Anthropic Messages.
+/// own, and `mlx_lm.server` serves no Anthropic Messages.
 #[must_use]
 pub fn serves(engine: Engine, provider: Provider) -> bool {
     match engine {
         Engine::Anthropic => provider == Provider::Anthropic,
         Engine::OpenAi => provider == Provider::OpenAi,
-        Engine::MlxLm | Engine::Tgi => provider == Provider::OpenAi,
+        Engine::MlxLm => provider == Provider::OpenAi,
         _ => true,
     }
 }
@@ -59,11 +55,6 @@ pub fn window_knob(engine: Engine) -> Option<&'static str> {
         Engine::LlamaCpp => Some("--ctx-size when llama-server starts"),
         Engine::Vllm => Some("--max-model-len when vLLM starts"),
         Engine::Sglang => Some("--context-length when SGLang starts"),
-        Engine::KoboldCpp => Some("--contextsize when KoboldCpp starts"),
-        Engine::LocalAi => Some("context_size in the model's YAML"),
-        Engine::Jan => Some("the model's context size in Jan's settings"),
-        Engine::Tgi => Some("--max-total-tokens when TGI starts"),
-        Engine::LiteLlm => Some("the upstream engine's own setting"),
         Engine::OpenRouter
         | Engine::Generic
         | Engine::Anthropic

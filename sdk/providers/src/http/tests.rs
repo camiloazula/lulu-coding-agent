@@ -583,10 +583,10 @@ fn an_errors_cause_is_the_servers_message() {
     }
 }
 
-/// TGI's prompt-only check reads as an overflow, and an overflow carries the
-/// window its wording names.
+/// A prompt-only input check (TGI's wording) reads as an overflow, and an
+/// overflow carries the window its wording names.
 #[test]
-fn tgi_input_check_is_an_overflow_and_an_overflow_names_its_window() {
+fn an_input_check_is_an_overflow_and_an_overflow_names_its_window() {
     let fixture = |path: &str| {
         std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -597,7 +597,7 @@ fn tgi_input_check_is_an_overflow_and_an_overflow_names_its_window() {
     };
     let h = HeaderMap::new();
     assert!(matches!(
-        classify_http_error(422, &h, &fixture("tgi/error-overflow-input.json")),
+        classify_http_error(422, &h, &fixture("generic/tgi-error-overflow-input.json")),
         ModelError::ContextOverflow { .. }
     ));
     assert!(matches!(

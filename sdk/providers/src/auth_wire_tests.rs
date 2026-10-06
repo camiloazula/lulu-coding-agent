@@ -107,7 +107,7 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             name: "engine detection and probes",
             path: Path::EngineDetectionAndProbes,
             provider: Provider::OpenAi,
-            request_count: 5,
+            request_count: 4,
             key: None,
         },
         Case {
@@ -191,14 +191,14 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             name: "OpenAI engine detection and probes with key",
             path: Path::OpenAiEngineDetectionAndProbesWithKey,
             provider: Provider::OpenAi,
-            request_count: 5,
+            request_count: 4,
             key: Some("fixture-key"),
         },
         Case {
             name: "Anthropic engine detection and probes with key",
             path: Path::AnthropicEngineDetectionAndProbesWithKey,
             provider: Provider::Anthropic,
-            request_count: 5,
+            request_count: 4,
             key: Some("fixture-key"),
         },
         Case {

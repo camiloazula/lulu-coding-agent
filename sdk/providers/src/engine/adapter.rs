@@ -83,10 +83,6 @@ impl<'a> Server<'a> {
             .unwrap_or_default()
     }
 
-    pub(crate) fn provider(&self) -> Provider {
-        self.provider
-    }
-
     /// The key the way the provider's protocol sends it.
     fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         authorize(self.provider, request, self.api_key)
@@ -372,7 +368,7 @@ pub(crate) async fn limits(
         // Anthropic: the model list names the window and the output cap.
         Engine::Anthropic => {
             let models = anthropic_list(server, model).await?;
-            cloud::anthropic_list_limits(&models, model, LimitSource::Engine)
+            cloud::anthropic_list_limits(&models, model)
         }
         // OpenRouter: the routed endpoints' own limits.
         Engine::OpenRouter => {
@@ -380,17 +376,6 @@ pub(crate) async fn limits(
             let endpoints = server.get_json(&path, &[]).await?;
             gateway::openrouter_limits(&endpoints)
         }
-        // LiteLLM: what its model list advertises, in either protocol's shape.
-        Engine::LiteLlm => match server.provider() {
-            Provider::OpenAi => {
-                let models = server.get_json("v1/models", &[]).await?;
-                gateway::litellm_limits(&models, model)
-            }
-            Provider::Anthropic => {
-                let models = anthropic_list(server, model).await?;
-                cloud::anthropic_list_limits(&models, model, LimitSource::Advertised)
-            }
-        },
         _ if !local => None,
         // Ollama: the runtime `context_length` of a loaded model; nothing
         // before it is loaded (the training maximum is not the window).
@@ -556,8 +541,8 @@ const MESSAGES_COUNT: CountEndpoint = CountEndpoint {
 };
 
 /// The endpoint, under the server's root, that counts a whole request in
-/// `provider`'s protocol, if `engine` has one. `LiteLLM` and `OpenRouter` have
-/// none that is exact; the `OpenAI` cloud's counts the Responses shape only.
+/// `provider`'s protocol, if `engine` has one. `OpenRouter` has none that is
+/// exact; the `OpenAI` cloud's counts the Responses shape only.
 pub(crate) fn count_endpoint(engine: Engine, provider: Provider) -> Option<CountEndpoint> {
     match (engine, provider) {
         (
@@ -717,7 +702,6 @@ mod tests {
         for engine in [
             Engine::Ollama,
             Engine::OpenAi,
-            Engine::LiteLlm,
             Engine::OpenRouter,
             Engine::Generic,
         ] {

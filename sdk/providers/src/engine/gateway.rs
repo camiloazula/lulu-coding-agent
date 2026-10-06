@@ -1,14 +1,11 @@
-//! The two gateways (`docs/design/engines/openrouter.md`,
-//! `docs/design/engines/litellm.md`): servers that route to another model
-//! server, so a number they publish is not always one they enforce.
+//! The gateway (`docs/design/engines/openrouter.md`): a server that routes to
+//! another model server, so a number it publishes is not always one it
+//! enforces.
 //!
 //! `OpenRouter` routes each request to one of a model's provider endpoints;
 //! the window that applies is that endpoint's, so lulu takes the smallest
 //! among the endpoints that are up. Its catalog's own `context_length` is the
-//! model's maximum, only advertised. `LiteLLM` enforces no window of its own:
-//! its `max_input_tokens` mixes the operator's config, the upstream's answer
-//! and a price map, so every number it lists is advertised, never the
-//! engine's.
+//! model's maximum, only advertised.
 
 use model::{Engine, Limit, LimitSource, ModelLimits};
 use serde_json::Value;
@@ -16,7 +13,7 @@ use serde_json::Value;
 /// Whether a window `engine`'s model list names is only advertised: a
 /// gateway's catalog, not a limit the server enforces.
 pub(crate) fn lists_advertised_windows(engine: Engine) -> bool {
-    matches!(engine, Engine::OpenRouter | Engine::LiteLlm)
+    engine == Engine::OpenRouter
 }
 
 /// `OpenRouter`'s limits for a model from its endpoints list
@@ -61,30 +58,6 @@ pub(crate) fn openrouter_limits(endpoints: &Value) -> Option<ModelLimits> {
 pub(crate) fn openrouter_endpoints_path(model: &str) -> Option<String> {
     let (author, slug) = model.split_once('/')?;
     (!author.is_empty() && !slug.is_empty()).then(|| format!("v1/models/{author}/{slug}/endpoints"))
-}
-
-/// `LiteLLM`'s limits for a model from its OpenAI-shaped model list:
-/// `max_input_tokens` as the window and `max_output_tokens` as the output
-/// cap, both advertised.
-pub(crate) fn litellm_limits(models: &Value, model: &str) -> Option<ModelLimits> {
-    let item = models
-        .get("data")?
-        .as_array()?
-        .iter()
-        .find(|item| item.get("id").and_then(Value::as_str) == Some(model))?;
-    let advertised = |key: &str| {
-        item.get(key)
-            .and_then(Value::as_u64)
-            .filter(|tokens| *tokens > 0)
-            .and_then(|tokens| usize::try_from(tokens).ok())
-            .map(|tokens| Limit::new(tokens, LimitSource::Advertised))
-    };
-    let limits = ModelLimits {
-        window: advertised("max_input_tokens"),
-        input: None,
-        output_cap: advertised("max_output_tokens"),
-    };
-    (limits != ModelLimits::UNKNOWN).then_some(limits)
 }
 
 /// `OpenRouter` compresses the middle of a prompt that does not fit an endpoint
@@ -170,16 +143,18 @@ mod tests {
         assert_eq!(openrouter_endpoints_path("gpt-4"), None);
     }
 
+    /// Only `OpenRouter`'s catalog is a gateway's: every other engine's
+    /// listed window is its own word.
     #[test]
-    fn litellm_numbers_are_advertised() {
-        let advertised = |tokens| Some(Limit::new(tokens, LimitSource::Advertised));
-        let limits = litellm_limits(&json("litellm/models.json"), "gpt-4o").expect("listed");
-        assert_eq!(limits.window, advertised(128_000));
-        assert_eq!(limits.output_cap, advertised(16_384));
-        assert_eq!(litellm_limits(&json("litellm/models.json"), "absent"), None);
-        assert!(lists_advertised_windows(Engine::LiteLlm));
+    fn only_openrouters_listed_windows_are_advertised() {
         assert!(lists_advertised_windows(Engine::OpenRouter));
-        assert!(!lists_advertised_windows(Engine::Vllm));
+        for engine in Engine::ALL {
+            assert_eq!(
+                lists_advertised_windows(engine),
+                engine == Engine::OpenRouter,
+                "{engine:?}"
+            );
+        }
     }
 
     #[test]

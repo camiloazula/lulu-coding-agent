@@ -1,3 +1,0 @@
-provenance: source
-version: jan v0.8.4 + janhq/llama.cpp b9967
-from: janhq/llama.cpp tools/server/server-models.cpp@b9967 ensure_model_ready L1178-1210 (throws on failed child load, e.g. OOM) -> tools/server/server.cpp@b9967 ex_wrapper L54-84 (500 server_error); relayed verbatim by src-tauri/src/core/server/proxy.rs@v0.8.4 L2826-2840

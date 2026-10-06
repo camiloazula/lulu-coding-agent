@@ -3,21 +3,19 @@
 //!
 //! The rules the research forced:
 //! - **shape, never status**: LM Studio answers `200` to unknown paths, and
-//!   several engines emulate each other's endpoints (`KoboldCpp`, `LocalAI` and
-//!   `SGLang` answer Ollama's `/api/tags`; `KoboldCpp` and `TabbyAPI` answer
-//!   llama.cpp's `/props`), so a probe counts only when its body has the
-//!   engine's own shape;
+//!   several servers emulate an engine's endpoints (`SGLang` answers Ollama's
+//!   `/api/tags`; `TabbyAPI` answers llama.cpp's `/props`), so a probe counts
+//!   only when its body has the engine's own shape;
 //! - **the model list first**: its `owned_by` and the response headers settle
 //!   most engines with no further request;
 //! - **never a port or a model name**.
+//!
+//! Only the engines with an adapter are named; any other server is
+//! [`Engine::Generic`].
 
 use model::Engine;
 use reqwest::header::HeaderMap;
 use serde_json::Value;
-
-/// The creation time `LiteLLM` stamps on every listed model
-/// (`DEFAULT_MODEL_CREATED_AT_TIME`, `docs/design/engines/litellm.md`).
-const LITELLM_CREATED: u64 = 1_677_610_602;
 
 /// The engine a model list and its response headers name, if they settle it.
 pub(crate) fn from_models(models: &Value, headers: &HeaderMap) -> Option<Engine> {
@@ -41,8 +39,10 @@ pub(crate) fn from_models(models: &Value, headers: &HeaderMap) -> Option<Engine>
     // Servers lulu knows but handles generically (`docs/design/engines/others.md`),
     // settled here so no rule below claims them and no probe is sent:
     // TabbyAPI copies llama.cpp's `/props`; Docker Model Runner and Lemonade
-    // front llama.cpp; vllm-mlx is its own MLX server.
-    if ["tabbyAPI", "docker", "lemonade", "vllm-mlx"]
+    // front llama.cpp; vllm-mlx is its own MLX server; a proxy that names its
+    // backend `llama.cpp` (with a dot, as Jan's does; llama.cpp's own is
+    // `llamacpp`) must not be taken for llama.cpp by a `Server` header it relays.
+    if ["tabbyAPI", "docker", "lemonade", "vllm-mlx", "llama.cpp"]
         .into_iter()
         .any(owned_by)
     {
@@ -50,7 +50,6 @@ pub(crate) fn from_models(models: &Value, headers: &HeaderMap) -> Option<Engine>
     }
     for (owner, engine) in [
         ("omlx", Engine::Omlx),
-        ("koboldcpp", Engine::KoboldCpp),
         ("vllm", Engine::Vllm),
         ("sglang", Engine::Sglang),
         ("library", Engine::Ollama),
@@ -59,35 +58,8 @@ pub(crate) fn from_models(models: &Value, headers: &HeaderMap) -> Option<Engine>
             return Some(engine);
         }
     }
-    // Jan's proxy names the backend with a dot, and stamps `created: 1`.
-    let jan_stamp = items.iter().any(|item| {
-        item.get("created").and_then(Value::as_u64) == Some(1)
-            && matches!(
-                item.get("owned_by").and_then(Value::as_str),
-                Some("mlx" | "remote")
-            )
-    });
-    if owned_by("llama.cpp") || jan_stamp {
-        return Some(Engine::Jan);
-    }
     if owned_by("llamacpp") || header("server").starts_with("llama.cpp") {
         return Some(Engine::LlamaCpp);
-    }
-    if headers
-        .keys()
-        .any(|name| name.as_str().starts_with("x-litellm"))
-    {
-        return Some(Engine::LiteLlm);
-    }
-    // LiteLLM's list without its headers: every item stamped with LiteLLM's
-    // default creation time, with its own limit fields.
-    let litellm_stamp = !items.is_empty()
-        && items.iter().all(|item| {
-            item.get("created").and_then(Value::as_u64) == Some(LITELLM_CREATED)
-                && item.get("max_input_tokens").is_some()
-        });
-    if litellm_stamp {
-        return Some(Engine::LiteLlm);
     }
     let catalog = items
         .iter()
@@ -103,31 +75,49 @@ pub(crate) fn from_models(models: &Value, headers: &HeaderMap) -> Option<Engine>
     None
 }
 
+/// The shape of answer a probe looks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// `LocalAI`'s well-known document. It is no engine lulu names, but it can
+    /// answer Ollama's root text too, so it is recognised to keep it from being
+    /// taken for Ollama: the server stays generic.
+    LocalAi,
+    LmStudio,
+    Ollama,
+}
+
+impl Shape {
+    /// The engine a matching answer settles.
+    pub(crate) const fn engine(self) -> Engine {
+        match self {
+            Self::LocalAi => Engine::Generic,
+            Self::LmStudio => Engine::LmStudio,
+            Self::Ollama => Engine::Ollama,
+        }
+    }
+}
+
 /// A probe for an engine the model list did not settle: the path, relative
-/// to the server's root, and the engine whose shape the answer must have.
-/// `LocalAI` goes first: it can answer Ollama's root text too.
-pub(crate) const PROBES: [(&str, Engine); 4] = [
-    (".well-known/localai.json", Engine::LocalAi),
-    ("info", Engine::Tgi),
-    ("api/v1/models", Engine::LmStudio),
-    ("", Engine::Ollama),
+/// to the server's root, and the shape the answer must have. `LocalAI`'s goes
+/// first, for the reason on [`Shape::LocalAi`].
+pub(crate) const PROBES: [(&str, Shape); 3] = [
+    (".well-known/localai.json", Shape::LocalAi),
+    ("api/v1/models", Shape::LmStudio),
+    ("", Shape::Ollama),
 ];
 
-/// Whether a probe's answer has `engine`'s own shape.
-pub(crate) fn probe_matches(engine: Engine, status: u16, body: &str) -> bool {
+/// Whether a probe's answer has `shape`.
+pub(crate) fn probe_matches(shape: Shape, status: u16, body: &str) -> bool {
     if status != 200 {
         return false;
     }
     let json = || serde_json::from_str::<Value>(body).ok();
-    match engine {
-        Engine::LocalAi => json().is_some_and(|value| {
+    match shape {
+        Shape::LocalAi => json().is_some_and(|value| {
             value.get("version").is_some()
                 && (value.get("endpoints").is_some() || value.get("capabilities").is_some())
         }),
-        Engine::Tgi => json().is_some_and(|value| {
-            value.get("router").and_then(Value::as_str) == Some("text-generation-router")
-        }),
-        Engine::LmStudio => json().is_some_and(|value| {
+        Shape::LmStudio => json().is_some_and(|value| {
             value
                 .get("models")
                 .and_then(Value::as_array)
@@ -138,8 +128,7 @@ pub(crate) fn probe_matches(engine: Engine, status: u16, body: &str) -> bool {
                             .all(|model| model.get("loaded_instances").is_some_and(Value::is_array))
                 })
         }),
-        Engine::Ollama => body.trim() == "Ollama is running",
-        _ => false,
+        Shape::Ollama => body.trim() == "Ollama is running",
     }
 }
 
@@ -181,22 +170,11 @@ mod tests {
             ("omlx/models.json", none.clone(), Some(Engine::Omlx)),
             ("vllm/models.json", none.clone(), Some(Engine::Vllm)),
             ("sglang/models.json", none.clone(), Some(Engine::Sglang)),
-            (
-                "koboldcpp/models.json",
-                none.clone(),
-                Some(Engine::KoboldCpp),
-            ),
             ("ollama/models.json", none.clone(), Some(Engine::Ollama)),
-            ("jan/models.json", none.clone(), Some(Engine::Jan)),
             (
                 "llamacpp/models.json",
                 headers(&[("server", "llama.cpp")]),
                 Some(Engine::LlamaCpp),
-            ),
-            (
-                "litellm/models.json",
-                headers(&[("x-litellm-version", "1.103.2")]),
-                Some(Engine::LiteLlm),
             ),
             (
                 "openrouter/models.json",
@@ -209,25 +187,54 @@ mod tests {
                 Some(Engine::MlxLm),
             ),
             // These need a probe: their lists name nothing distinctive.
-            ("localai/models.json", none.clone(), None),
-            ("tgi/models.json", none.clone(), None),
             ("lmstudio/models.json", none, None),
         ] {
             assert_eq!(from_models(&json(path), &extra), engine, "{path}");
         }
     }
 
-    /// `LiteLLM`'s list says `owned_by: "openai"`, like the cloud: its headers
-    /// or its creation stamp tell it apart; a cloud-like list is not claimed.
+    /// Servers that once had a name here settle to no engine: whatever their
+    /// list or headers say, they are generic. (`LiteLLM`'s list says
+    /// `owned_by: "openai"`, like the cloud, and is not claimed as one either.)
     #[test]
-    fn litellm_is_told_apart_from_the_cloud() {
+    fn servers_without_an_adapter_name_no_engine() {
+        for (path, extra) in [
+            (
+                "generic/litellm-models.json",
+                headers(&[("x-litellm-version", "1.103.2")]),
+            ),
+            ("generic/litellm-models.json", HeaderMap::new()),
+            ("generic/koboldcpp-models.json", HeaderMap::new()),
+            ("generic/localai-models.json", HeaderMap::new()),
+            ("generic/tgi-models.json", HeaderMap::new()),
+            ("openai/models.json", HeaderMap::new()),
+        ] {
+            assert_eq!(from_models(&json(path), &extra), None, "{path}");
+        }
+    }
+
+    /// A proxy that names its backend `llama.cpp` (Jan's) is generic even when
+    /// it relays llama.cpp's `Server` header; llama.cpp's own `owned_by` is
+    /// `llamacpp`.
+    #[test]
+    fn a_proxy_relaying_llama_cpps_header_is_not_llama_cpp() {
         assert_eq!(
-            from_models(&json("litellm/models.json"), &HeaderMap::new()),
-            Some(Engine::LiteLlm)
+            from_models(&json("generic/jan-models.json"), &HeaderMap::new()),
+            Some(Engine::Generic)
         );
         assert_eq!(
-            from_models(&json("openai/models.json"), &HeaderMap::new()),
-            None
+            from_models(
+                &json("generic/jan-models.json"),
+                &headers(&[("server", "llama.cpp")])
+            ),
+            Some(Engine::Generic)
+        );
+        assert_eq!(
+            from_models(
+                &json("llamacpp/models.json"),
+                &headers(&[("server", "llama.cpp")])
+            ),
+            Some(Engine::LlamaCpp)
         );
     }
 
@@ -260,43 +267,52 @@ mod tests {
     #[test]
     fn a_probe_counts_only_with_the_engines_shape() {
         assert!(probe_matches(
-            Engine::LocalAi,
+            Shape::LocalAi,
             200,
-            &fixture("localai/well-known.json")
+            &fixture("generic/localai-well-known.json")
         ));
-        assert!(probe_matches(Engine::Tgi, 200, &fixture("tgi/info.json")));
         assert!(probe_matches(
-            Engine::LmStudio,
+            Shape::LmStudio,
             200,
             &fixture("lmstudio/api-v1-models.json")
         ));
         assert!(probe_matches(
-            Engine::Ollama,
+            Shape::Ollama,
             200,
             &fixture("ollama/root.txt")
         ));
         // Wrong shapes, wrong statuses.
-        assert!(!probe_matches(Engine::Tgi, 404, &fixture("tgi/info.json")));
         assert!(!probe_matches(
-            Engine::LmStudio,
+            Shape::LocalAi,
+            404,
+            &fixture("generic/localai-well-known.json")
+        ));
+        assert!(!probe_matches(
+            Shape::LocalAi,
+            200,
+            &fixture("generic/localai-version.json")
+        ));
+        assert!(!probe_matches(
+            Shape::LmStudio,
             200,
             &fixture("omlx/models.json")
         ));
+        assert!(!probe_matches(Shape::Ollama, 200, "<html>LM Studio</html>"));
+        // KoboldCpp's Ollama emulation is no LM Studio list.
         assert!(!probe_matches(
-            Engine::LocalAi,
+            Shape::LmStudio,
             200,
-            &fixture("localai/version.json")
+            &fixture("generic/koboldcpp-api-tags.json")
         ));
-        assert!(!probe_matches(
-            Engine::Ollama,
-            200,
-            "<html>LM Studio</html>"
-        ));
-        // KoboldCpp's Ollama emulation is no Ollama root.
-        assert!(!probe_matches(
-            Engine::LmStudio,
-            200,
-            &fixture("koboldcpp/api-tags.json")
-        ));
+    }
+
+    /// The probes' answers settle to an engine, or keep a server generic that
+    /// would otherwise be taken for one.
+    #[test]
+    fn a_probe_settles_to_its_engine_or_to_generic() {
+        assert_eq!(Shape::LocalAi.engine(), Engine::Generic);
+        assert_eq!(Shape::LmStudio.engine(), Engine::LmStudio);
+        assert_eq!(Shape::Ollama.engine(), Engine::Ollama);
+        assert_eq!(PROBES[0].1, Shape::LocalAi, "before Ollama's root");
     }
 }

@@ -195,9 +195,9 @@ impl OpenAIProvider {
 
 /// Fill each listed model's window from what the native probes found. Of
 /// several answers for the same model the best one wins: one that names a
-/// window over one that does not (`KoboldCpp` answers `/api/tags` with no window
-/// before its `/props` names one), and an enforced window over a training
-/// maximum, whatever order the probes answered in.
+/// window over one that does not (a server that answers `/api/tags` with no
+/// window before its `/props` names one, as `KoboldCpp` does), and an enforced
+/// window over a training maximum, whatever order the probes answered in.
 fn merge_context_windows(base: &mut [crate::ModelInfo], discovered: Vec<crate::ModelInfo>) {
     for info in base {
         let found = discovered

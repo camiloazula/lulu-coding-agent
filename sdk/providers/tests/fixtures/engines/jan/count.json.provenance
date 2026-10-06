@@ -1,3 +1,0 @@
-provenance: source
-version: jan v0.8.4 + janhq/llama.cpp b9967
-from: janhq/llama.cpp tools/server/server-context.cpp@b9967 handle_count_tokens L5281-5330 (Anthropic variant has no "object" key); passed through unchanged by src-tauri/src/core/server/proxy.rs@v0.8.4 L2842-2900

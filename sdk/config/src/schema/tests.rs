@@ -372,3 +372,23 @@ fn a_provider_names_its_engine_or_detects_it() {
     assert!(error.contains("unknown engine `vllm2`"), "{error}");
     assert!(error.contains("lmstudio"), "{error}");
 }
+
+/// An engine that was removed no longer parses: the error names the valid
+/// engines, and there is no migration.
+#[test]
+fn a_removed_engine_name_fails_with_the_valid_ones() {
+    for removed in ["litellm", "tgi", "koboldcpp", "localai", "jan"] {
+        let yaml = format!("providers:\n  openai:\n    engine: {removed}\n");
+        let Err(error) = serde_yaml::from_str::<Config>(&yaml) else {
+            panic!("{removed} is no longer an engine");
+        };
+        let error = error.to_string();
+        assert!(
+            error.contains(&format!("unknown engine `{removed}`")),
+            "{error}"
+        );
+        for engine in model::Engine::ALL {
+            assert!(error.contains(engine.as_str()), "{error}");
+        }
+    }
+}

@@ -1,3 +1,0 @@
-provenance: source
-version: v1.103.2 (2026-10-01)
-from: POST /v1/messages/count_tokens, litellm/proxy/anthropic_endpoints/endpoints.py@v1.103.2 count_tokens() L264-332 (returns {"input_tokens": total_tokens} from the internal token_counter with call_endpoint=True; for a hosted_vllm deployment no provider counter applies, so it is the same local cl100k estimate as count.json). Docs: https://docs.litellm.ai/docs/anthropic_count_tokens

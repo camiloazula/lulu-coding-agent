@@ -1,1 +1,0 @@
-{"model":"qwen3-coder-30b","content":"fn main() {\n    println!(\"hello\");\n}"}

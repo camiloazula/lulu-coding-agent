@@ -1,3 +1,0 @@
-provenance: source
-version: v4.10.0
-from: core/schema/ollama.go@v4.10.0 (OllamaShowRequest lines 257-261); route POST /api/show in core/http/routes/ollama.go@v4.10.0 line 82

@@ -1,1 +1,0 @@
-{"modelfile":"FROM Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf","parameters":"","template":"","details":{"format":"gguf","family":"llama-cpp","families":["llama-cpp"],"parameter_size":"30B","quantization_level":"Q4_K_M"},"model_info":{"general.architecture":"llama-cpp","general.context_length":8192},"capabilities":["completion"]}

@@ -1,4 +1,0 @@
-data: {"error":{"message":"Input validation error: `inputs` tokens + `max_new_tokens` must be <= 32768. Given: 32000 `inputs` tokens and 1024 `max_new_tokens`","http_status_code":422}}
-
-data: [DONE]
-
