@@ -1,5 +1,5 @@
 //! Tier 1 adapters against loopback servers replaying each engine's
-//! recorded answers (`ROADMAP.md`, PR 7): the engine is detected, its limits
+//! recorded answers: the engine is detected, its limits
 //! are read as the engine's own (never the training maximum), its count
 //! endpoint is used where it has one, and its overflow and out-of-memory
 //! bodies are classified.

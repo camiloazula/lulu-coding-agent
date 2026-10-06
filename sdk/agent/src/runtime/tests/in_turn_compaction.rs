@@ -1,4 +1,4 @@
-//! Compaction inside a turn (`ROADMAP.md`, PR 1): a request that would be
+//! Compaction inside a turn: a request that would be
 //! refused "context full", whose carried conversation is the larger part,
 //! has the saved conversation compacted once and is sent.
 
@@ -359,11 +359,10 @@ fn reads(reads: usize, words: usize) -> Vec<Message> {
         .collect()
 }
 
-/// A carried conversation over the limit only because of many old reads
-/// (`ROADMAP.md` loose ends, PR 4): the floor measures the request as the
-/// working copy will send it, shed, so it is sent with the old output
-/// stubbed; without a maintainer it is not refused, with one it is not
-/// compacted.
+/// A carried conversation over the limit only because of many old reads: the
+/// floor measures the request as the working copy will send it, shed, so it
+/// is sent with the old output stubbed; without a maintainer it is not
+/// refused, with one it is not compacted.
 #[tokio::test]
 async fn carried_tool_output_is_shed_rather_than_refused() {
     let saved = reads(6, 8_000);
@@ -396,7 +395,7 @@ async fn carried_tool_output_is_shed_rather_than_refused() {
 }
 
 /// The server refuses a request lulu thought fits, with nothing left to
-/// shed (`ROADMAP.md` loose ends, PR 5): the saved conversation is compacted
+/// shed: the saved conversation is compacted
 /// once and the request sent again, and the turn finishes.
 #[tokio::test]
 async fn a_server_overflow_compacts_and_retries_once() {

@@ -1,6 +1,6 @@
-//! The input limit learned from a server out of memory, at the session
-//! (`ROADMAP.md`, PR 3): the problem says what lulu will do and how to make
-//! it last, and a model switch forgets the limit.
+//! The input limit learned from a server out of memory, at the session: the
+//! problem says what lulu will do and how to make it last, and a model switch
+//! forgets the limit.
 
 use std::time::Duration;
 

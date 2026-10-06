@@ -1,4 +1,4 @@
-//! What lulu knows of a model's server and limits (`ROADMAP.md`, PR 11):
+//! What lulu knows of a model's server and limits:
 //! the engine behind the endpoint and how it was known, each limit with its
 //! source, the input budget those limits leave, and the engine's own setting
 //! for its window. Built from config alone, so every frontend shows the

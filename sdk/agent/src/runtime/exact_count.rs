@@ -1,7 +1,7 @@
-//! Exact counts near a threshold (`ROADMAP.md`, PR 10;
-//! `docs/design/engines.md`, "Counting"): when a counted request lands close
-//! to a context-budget threshold, the engine's own count decides, and it
-//! rebases the session's counter for every count after it.
+//! Exact counts near a threshold (`docs/design/engines.md`, "Counting"): when
+//! a counted request lands close to a context-budget threshold, the engine's
+//! own count decides, and it rebases the session's counter for every count
+//! after it.
 
 use std::time::Duration;
 

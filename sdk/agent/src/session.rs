@@ -148,7 +148,7 @@ pub struct Agent {
     metadata_generation: u64,
     metadata_task: Option<tokio::task::JoinHandle<()>>,
     /// Re-reads in a row made only because the window is still unknown or
-    /// a training maximum (`ROADMAP.md` loose ends, PR 6): after
+    /// a training maximum: after
     /// [`UNSETTLED_REREADS`] of them the window is left alone until the
     /// model or its settings change.
     unsettled_rereads: u32,

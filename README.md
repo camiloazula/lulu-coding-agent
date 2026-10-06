@@ -52,9 +52,9 @@ things baked into the loop. So LULU does those things first:
 
 ## Built in Rust
 
-- **One binary, no runtime.** A native executable installed with Cargo or
-  Homebrew; no interpreter, no package tree, nothing to keep up to date
-  beside the binary itself.
+- **One binary, no runtime.** A native executable built with Cargo; no
+  interpreter, no package tree, nothing to keep up to date beside the binary
+  itself.
 - **No `unsafe`.** The workspace forbids it and contains none.
 - **Bounded by construction.** Tool output, fetched bodies, streamed
   responses, search hits and shell output all have caps; timeouts have
@@ -251,26 +251,13 @@ lulu -m openai:qwen3-coder engine check --base-url http://localhost:11434/v1
 ## Install
 
 LULU is built from source on your machine; there are no prebuilt
-binaries, installers or store listings. Two ways to do that:
-
-**With Cargo** (Rust 1.95 or newer):
+binaries, installers or store listings. With Cargo (Rust 1.95 or newer):
 
 ```bash
 cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu
 ```
 
-**With Homebrew**, on macOS or Linux, which installs a Rust toolchain for
-the build if you have none:
-
-```bash
-brew install camiloazula/lulu/lulu
-```
-
-The Homebrew formula builds the tagged source of the latest release;
-`brew upgrade lulu` follows new releases. Its tap lives at
-[camiloazula/homebrew-lulu](https://github.com/camiloazula/homebrew-lulu).
-
-Either way puts one binary, `lulu`, in your path. `--locked` builds with
+This puts one binary, `lulu`, in your path. `--locked` builds with
 the exact dependency versions in the committed `Cargo.lock`, the set the
 tests and the licence and advisory audits ran against. To update a Cargo
 install, run the install command again; `cargo uninstall lulu` removes it.

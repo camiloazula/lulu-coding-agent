@@ -1,4 +1,4 @@
-//! The limits read again after a turn (`ROADMAP.md`, PR 2), against a
+//! The limits read again after a turn, against a
 //! loopback Ollama that loads its model on the first chat: `/api/ps` lists
 //! nothing at load and the model with its `num_ctx` after. One test starts
 //! it down, as a server started after lulu is.
@@ -353,7 +353,7 @@ async fn a_failed_turn_reads_the_limits_again() {
 }
 
 /// An engine that never names a window is read again after three turns at
-/// most, then left alone (`ROADMAP.md` loose ends, PR 6); a model switch
+/// most, then left alone; a model switch
 /// reads it again.
 #[tokio::test]
 async fn an_unknown_window_is_read_again_three_times_then_left() {
