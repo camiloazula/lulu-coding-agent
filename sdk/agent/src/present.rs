@@ -766,6 +766,8 @@ pub struct ProviderSummary {
     pub protocol: String,
     /// The endpoint: the configured base URL, else the protocol's own address.
     pub endpoint: String,
+    /// The engine named in config, or `auto`.
+    pub engine: String,
     pub key: ProviderKey,
 }
 
@@ -789,6 +791,10 @@ pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
                     |protocol| protocol.config_str().to_string(),
                 ),
                 endpoint: providers::resolver::resolved_base_url(&name, cfg),
+                engine: cfg
+                    .provider_engine(&name)
+                    .named()
+                    .map_or_else(|| "auto".to_string(), |engine| engine.label().to_string()),
                 key,
                 name,
             }

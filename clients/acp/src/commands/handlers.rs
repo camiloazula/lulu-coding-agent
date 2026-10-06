@@ -359,7 +359,20 @@ impl AcpState {
             if models.is_empty() {
                 lines.push("No models configured.".to_string());
             } else {
-                lines.extend(models.into_iter().map(|model| format!("- `{model}`")));
+                // Grouped under the provider's name, as the TUI's Model tab
+                // is; each model is the `provider:id` string `/model` takes.
+                let mut group: Option<&agent::ProviderName> = None;
+                for model in &models {
+                    if group != Some(&model.provider) {
+                        group = Some(&model.provider);
+                        if lines.last().is_some_and(|line| line.starts_with('-')) {
+                            lines.push(String::new());
+                        }
+                        lines.push(format!("### {}", model.provider));
+                        lines.push(String::new());
+                    }
+                    lines.push(format!("- `{model}`"));
+                }
             }
             lines.extend([
                 String::new(),

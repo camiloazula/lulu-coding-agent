@@ -75,9 +75,17 @@ impl AcpState {
         let models = self.configured_models(&cfg, model.as_ref());
         let active_label = model.as_ref().map(ToString::to_string).unwrap_or_default();
         if !models.is_empty() {
+            // The value is the model's `provider:id` string (what
+            // `set_config_option` parses back, a provider name with a space
+            // included); the label an editor shows is `provider · id`.
             let mut choices = models
                 .iter()
-                .map(|m| SessionConfigSelectOption::new(m.clone(), m.clone()))
+                .map(|reference| {
+                    SessionConfigSelectOption::new(
+                        reference.to_string(),
+                        format!("{} · {}", reference.provider, reference.id),
+                    )
+                })
                 .collect::<Vec<_>>();
             if model.is_none() {
                 choices.insert(0, SessionConfigSelectOption::new("", "Choose a model…"));
@@ -169,40 +177,41 @@ impl AcpState {
         }
     }
 
-    /// The models the picker offers, as canonical `provider:id` labels: what
-    /// each provider's endpoint listed, plus the config's own entries, plus
-    /// the active selection if it is among neither. Deduped and sorted for
-    /// a stable order. These are wire STRINGS; `set_config_option` parses
-    /// the chosen one back into a [`ModelRef`].
+    /// The models the picker offers: what each provider's endpoint listed,
+    /// plus the config's own entries, plus the active selection if it is among
+    /// neither, whatever the provider is called. Deduped and sorted by
+    /// provider name then model id, for a stable order. On the wire a model is
+    /// its `provider:id` STRING; `set_config_option` parses the chosen one back
+    /// into a [`ModelRef`].
     pub(super) fn configured_models(
         &self,
         cfg: &Config,
         current: Option<&ModelRef>,
-    ) -> Vec<String> {
-        let mut models: Vec<String> = cfg
+    ) -> Vec<ModelRef> {
+        let mut models: Vec<ModelRef> = cfg
             .providers
             .iter()
             .flat_map(|(provider, provider_cfg)| {
                 provider_cfg
                     .models
                     .keys()
-                    .map(move |id| ModelRef::new(provider.clone(), id.clone()).to_string())
+                    .map(move |id| ModelRef::new(provider.clone(), id.clone()))
             })
             .collect();
         if let Ok(live) = self.live_models.lock() {
             for (provider, ids) in live.iter() {
                 models.extend(
                     ids.iter()
-                        .map(|id| ModelRef::new(provider.clone(), id.clone()).to_string()),
+                        .map(|id| ModelRef::new(provider.clone(), id.clone())),
                 );
             }
         }
-        if let Some(current) = current.map(ToString::to_string) {
-            if !models.contains(&current) {
-                models.push(current);
-            }
+        if let Some(current) = current {
+            models.push(current.clone());
         }
-        models.sort();
+        models.sort_by(|a, b| {
+            (a.provider.as_str(), a.id.as_str()).cmp(&(b.provider.as_str(), b.id.as_str()))
+        });
         models.dedup();
         models
     }

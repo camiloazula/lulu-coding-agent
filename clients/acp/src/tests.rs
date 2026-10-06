@@ -127,10 +127,27 @@ async fn provider_lists_the_configured_providers_read_only() {
         &agent::ProviderName::new("Groq").unwrap(),
         Some("sk-secret".to_string().into()),
     );
+    cfg.providers.insert(
+        agent::ProviderName::new("Local").unwrap(),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some("http://localhost:11434/v1".to_string()),
+            engine: Some(agent::model::EngineChoice::Named(
+                agent::model::Engine::Ollama,
+            )),
+            ..Default::default()
+        },
+    );
     let shown = state(cfg).format_providers();
     assert!(
         shown.contains(
-            "| Groq | openai-compatible | https://api.groq.com/openai/v1 | API key set |"
+            "| Local | openai-compatible | http://localhost:11434/v1 | Ollama | no API key |"
+        ),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(
+            "| Groq | openai-compatible | https://api.groq.com/openai/v1 | auto | API key set |"
         ),
         "{shown}"
     );
@@ -1396,6 +1413,80 @@ async fn a_provider_name_with_a_space_is_listed_selected_and_has_effort_levels()
     };
     let (result, ()) = tokio::join!(choose, agent);
     result.expect("the switch lands");
+}
+
+/// One provider that cannot be reached does not take the others' models with
+/// it, and `/model` lists them grouped under each provider's name.
+#[tokio::test]
+async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind model-list listener");
+    let addr = listener.local_addr().expect("listener addr");
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let _ = socket.read(&mut buf).await;
+                let body = r#"{"data":[{"id":"qwen3:latest"}]}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    let mut cfg = Config::default();
+    for (name, url) in [
+        ("Local Ollama", format!("http://{addr}/v1")),
+        // Nothing listens here.
+        ("Dead Server", "http://127.0.0.1:9/v1".to_string()),
+        // A name that begins another's: the groups still come out in name order.
+        ("Dead", "http://127.0.0.1:9/v1".to_string()),
+    ] {
+        cfg.providers.insert(
+            ProviderName::new(name).unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                base_url: Some(url),
+                ..Default::default()
+            },
+        );
+    }
+    for name in ["Dead Server", "Dead"] {
+        cfg.providers
+            .get_mut(&ProviderName::new(name).unwrap())
+            .unwrap()
+            .models
+            .insert("kept".to_string(), agent::config::ModelSettings::default());
+    }
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(cfg),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    state.refresh_live_models().await;
+    let text = state.model_command("").await;
+    // Each provider's group, its models as `provider:id`.
+    let short = text.find("### Dead\n").expect("a group each");
+    let dead = text.find("### Dead Server").expect("a group each");
+    let local = text.find("### Local Ollama").expect("a group each");
+    assert!(short < dead && dead < local, "in name order: {text}");
+    assert!(text.contains("- `Dead:kept`"), "{text}");
+    assert!(text.contains("- `Dead Server:kept`"), "{text}");
+    assert!(
+        text.contains("- `Local Ollama:qwen3:latest`"),
+        "the reachable provider's models survive: {text}"
+    );
 }
 
 /// Session memory on a directory that is never created unless a test saves:

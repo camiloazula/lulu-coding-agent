@@ -121,13 +121,17 @@ impl AcpState {
                     provider.name.to_string(),
                     provider.protocol,
                     provider.endpoint,
+                    provider.engine,
                     provider.key.words().to_string(),
                 ]
             })
             .collect();
         format!(
             "{}\n\nAdd, edit or remove providers in the TUI Providers tab (`/provider`).",
-            markdown_table(&["Provider", "Protocol", "Endpoint", "API key"], &rows)
+            markdown_table(
+                &["Provider", "Protocol", "Endpoint", "Engine", "API key"],
+                &rows
+            )
         )
     }
 

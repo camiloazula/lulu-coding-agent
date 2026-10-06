@@ -181,8 +181,8 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions; `load <id>` (or the id alone) loads one; `delete <id>` asks first (below) |
 | `/settings` | The thread's settings as a table: model, permission mode, effort, profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
-| `/provider` (`/providers`) | The configured providers as a table (name, protocol, endpoint, `API key set` / `no API key` / `keyring unavailable`), read-only: an editor has no sheet, so adding or removing one is the TUI's Providers tab (`present::provider_summaries` is shared) |
-| `/model [provider:id]` | Shows the models, or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
+| `/provider` (`/providers`) | The configured providers as a table (name, protocol, endpoint, engine, `API key set` / `no API key` / `keyring unavailable`; a key is never printed), read-only: an editor has no sheet, so adding, editing or removing a provider is the TUI's Providers tab or `~/.lulu/config.yaml` (`present::provider_summaries` is shared) |
+| `/model [provider:id]` | Shows the models grouped under each provider's name (`### Groq`, then `- \`Groq:llama-3.3-70b\``), or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
 | `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply; `/status` has a `keyring` row (`available`, or `unavailable (keys come from the environment)`) |
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |
@@ -204,3 +204,12 @@ pending. A profile's notice ends with what it reads
 (`present::profile_reads`), as the TUI's does. A saved default goes to the
 user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server) and
 waits out a model switch in flight.
+
+Providers in an editor: the `model` config option lists the models of EVERY
+configured provider (the config's own `models:` and what each provider's
+endpoint lists live: one that has a key, or a `base_url` that may be keyless;
+one that cannot be reached keeps the others), each choice valued
+`provider:id` (the provider's name as the user gave it, spaces included, parsed
+back once at `set_config_option`) and labelled `provider · id`. Choosing one
+switches the model and saves it as the default, never a key. Editing providers
+is not an editor's job (§10's `/provider` is a read-only table).
