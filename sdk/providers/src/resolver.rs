@@ -928,7 +928,11 @@ mod tests {
                 let listed = list_models(name, &cfg, Duration::from_secs(10))
                     .await
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                assert_eq!(listed, [model.clone()], "round {round}: {name}");
+                assert_eq!(
+                    listed,
+                    std::slice::from_ref(&model),
+                    "round {round}: {name}"
+                );
                 let reference = ModelRef::new(name.clone(), model);
                 assert_eq!(
                     preload_model_metadata(&reference, &cfg).await,
