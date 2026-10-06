@@ -170,10 +170,10 @@ struct AcpState {
     /// model dropdown.
     config: StdMutex<Config>,
     /// The writable user-global config. ACP settings persist here without
-    /// leaking project-local overlays into `~/.lulu/config.yaml`.
+    /// leaking project-local overlays into the Lulu home's `config.yaml`.
     global_config: StdMutex<Config>,
     /// Where [`Self::global_config`] is saved: the client's choice, the
-    /// user's `~/.lulu/config.yaml` for `lulu acp`.
+    /// user's `config.yaml` in the Lulu home for `lulu acp`.
     config_file: std::path::PathBuf,
     /// Woken by `session/cancel`: an `/aside` waiting on its side agent,
     /// which the session agent's `Cancel` does not reach, stops too.
@@ -186,7 +186,7 @@ struct AcpState {
 }
 
 /// The user-global config ACP edits, and the file it is saved to: the
-/// client's choice (`lulu acp` passes `~/.lulu/config.yaml`).
+/// client's choice (`lulu acp` passes the Lulu home's `config.yaml`).
 pub(crate) struct GlobalConfig {
     config: Arc<Config>,
     file: std::path::PathBuf,

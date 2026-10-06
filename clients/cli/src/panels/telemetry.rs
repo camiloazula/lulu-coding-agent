@@ -5,7 +5,7 @@
 //! endpoint and the experiment id (sent as the `x-mlflow-experiment-id`
 //! header; `MLflow`'s OTLP endpoint replies 403 without it). Unlike the
 //! logger there is no level: span export is all or nothing. Changes are
-//! saved to `~/.lulu/config.yaml` and applied at once
+//! saved to the Lulu home's `config.yaml` and applied at once
 //! (`agent::telemetry::apply_telemetry`, `agent::providers::set_trace_payloads`).
 
 use std::sync::Arc;

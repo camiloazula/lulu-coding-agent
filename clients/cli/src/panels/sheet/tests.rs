@@ -869,7 +869,7 @@ fn a_rows_value_reads_as_words() {
     );
     assert_eq!(Row::toggle("t", "T", false).value_words(), "off");
     assert_eq!(Row::tagged("d", "src/", "folder").value_words(), "folder");
-    assert_eq!(Scope::Folder("~/work".into()).words(), "in ~/work");
+    assert_eq!(Scope::Folder("~/work".into()).words("~/.lulu"), "in ~/work");
 }
 
 /// A list of `count` rows, no groups, as a page is cut from it.

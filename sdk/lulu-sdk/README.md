@@ -55,7 +55,7 @@ exactly those paths into scope.
 
 - `lulu_sdk::builder()` is `Agent::builder()` with the capabilities this
   build enables. `Agent::builder()` starts from none.
-- Nothing is read from or written to `~/.lulu`: give the builder a model, a
+- Nothing is read from or written to the Lulu home (`~/.lulu`, or the folder a client's `--home` / `LULU_HOME` names): give the builder a model, a
   provider's settings (`.provider(ProviderName::new("Local")?, ProviderConfig { protocol:
   Some(BackendProtocol::OpenAi), base_url, .. })` for a local server; any
   number of named providers coexist, and only `anthropic` and `openai` may
@@ -99,7 +99,7 @@ program, or a model with vision.
 | Flag | Capability | What it adds |
 | --- | --- | --- |
 | `browser` | `browser` | Drives the installed Chrome. |
-| `mcp` | `mcp` | Tools from MCP servers (its server list still comes from `~/.lulu/config.yaml`). |
+| `mcp` | `mcp` | Tools from MCP servers (its server list still comes from the Lulu home's `config.yaml`, `~/.lulu` by default). |
 | `vision` | `vision` | Image analysis through a vision-capable model. |
 | `web-fetch` | `web-fetch-direct` | Fetches a URL, behind an SSRF gate. |
 | `web-search-ddg` | `web-search-ddg` | Web search through DuckDuckGo, no key needed; the default search backend when enabled. |

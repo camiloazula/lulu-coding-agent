@@ -733,6 +733,17 @@ pub fn model_fact_summary(facts: &crate::model_facts::ModelFacts) -> String {
     format!("{engine}{FACT_SEPARATOR}{window}")
 }
 
+/// A folder as a title row or a status table names it: under `home` it starts
+/// with `~` (`~/Development/lulu-coding-agent`), elsewhere it is whole.
+#[must_use]
+pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
 /// Whether a provider has a key to use, as every frontend says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKey {

@@ -226,8 +226,10 @@ impl LogsSheet {
     fn rows(cfg: &Config) -> Vec<Row> {
         let level = cfg.logger.level();
         std::iter::once(
-            Row::toggle(LOGGING, "Logging", cfg.logger.enabled())
-                .describe("Daily log files in ~/.lulu/logs"),
+            Row::toggle(LOGGING, "Logging", cfg.logger.enabled()).describe(&format!(
+                "Daily log files in {}/logs",
+                crate::format::lulu_home_label()
+            )),
         )
         .chain(LEVELS.iter().map(|(name, description)| {
             Row::choice(name, name, *name == level)

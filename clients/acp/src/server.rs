@@ -24,7 +24,7 @@ pub(super) fn text_chunk(text: impl Into<String>) -> ContentChunk {
 fn agent_capabilities() -> AgentCapabilities {
     AgentCapabilities::new()
         .prompt_capabilities(PromptCapabilities::new().image(true).embedded_context(true))
-        // Sessions persist under `~/.lulu/sessions`: an editor can list them
+        // Sessions persist under the Lulu home's `sessions` (`~/.lulu` by default): an editor can list them
         // and reopen one, which replays its transcript (`history`).
         .load_session(true)
         .session_capabilities(SessionCapabilities::new().list(SessionListCapabilities::new()))

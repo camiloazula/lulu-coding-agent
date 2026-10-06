@@ -75,6 +75,9 @@ async fn status_report_contains_workspace_model_and_checks() {
 
     assert!(text.contains("## Workspace"));
     assert!(text.contains("| capabilities | 7 |"));
+    // Where the config, sessions and logs live is part of the report.
+    assert!(text.contains("| home |"), "{text}");
+    assert!(text.contains(".lulu |"), "{text}");
     assert!(text.contains("## Model"));
     assert!(text.contains("| provider | openai (openai-compatible) |"));
     assert!(text.contains("## Checks"));

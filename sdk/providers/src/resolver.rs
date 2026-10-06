@@ -118,7 +118,8 @@ pub fn check_base_url_transport(
     Err(format!(
         "providers.{provider}.base_url `{base_url}` sends the API key over cleartext http to a \
          non-local host. Use an `https://` URL, or set `providers.{provider}.allow_insecure_http: \
-         true` in ~/.lulu/config.yaml to accept that."
+         true` in {} to accept that.",
+        config::StorageDirs::lulu_home().config_file().display()
     ))
 }
 

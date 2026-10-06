@@ -63,14 +63,16 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
-    pub(crate) fn words(&self) -> String {
+    /// The words on a title row. `home` is the Lulu home as the UI names it
+    /// (`~/.lulu` by default, else wherever it was put).
+    pub(crate) fn words(&self, home: &str) -> String {
         match self {
             Scope::Session => "applies to this session".to_string(),
-            Scope::Saved => "saved to ~/.lulu/config.yaml".to_string(),
+            Scope::Saved => format!("saved to {home}/config.yaml"),
             Scope::SavedWithKeys => {
-                "saved to ~/.lulu/config.yaml · API keys in the OS keyring".to_string()
+                format!("saved to {home}/config.yaml · API keys in the OS keyring")
             }
-            Scope::Sessions => "saved in ~/.lulu/sessions".to_string(),
+            Scope::Sessions => format!("saved in {home}/sessions"),
             Scope::ReadOnly => "read-only".to_string(),
             Scope::Folder(folder) => format!("in {folder}"),
         }
@@ -451,6 +453,8 @@ enum Item<'a> {
 pub(crate) struct Sheet {
     title: String,
     scope: Scope,
+    /// The Lulu home as scope words name it (`~/.lulu` by default).
+    home: String,
     /// The tab named in the trail instead of the one the sheet sits on (a
     /// provider's form opened from the Model tab is still `Providers`).
     trail_tab: Option<String>,
@@ -509,6 +513,7 @@ impl std::fmt::Debug for Sheet {
             .debug_struct("Sheet")
             .field("title", &self.title)
             .field("scope", &self.scope)
+            .field("home", &self.home)
             .field("trail_tab", &self.trail_tab)
             .field("beneath", &self.beneath)
             .field("trail", &self.trail)
@@ -593,6 +598,7 @@ impl Sheet {
         Self {
             title: title.to_string(),
             scope,
+            home: crate::format::lulu_home_label(),
             trail_tab: None,
             beneath: Vec::new(),
             trail: Vec::new(),
@@ -661,6 +667,14 @@ impl Sheet {
     /// own (`Settings › Providers › Groq › Engine`: `["Groq"]`).
     pub(crate) fn beneath(mut self, titles: &[&str]) -> Self {
         self.beneath = titles.iter().map(|title| (*title).to_string()).collect();
+        self
+    }
+
+    /// Name the Lulu home in the scope words (an injected value: a test shows
+    /// the words for a home that is not `~/.lulu` without moving the process's).
+    #[cfg(test)]
+    pub(crate) fn with_home_label(mut self, home: &str) -> Self {
+        self.home = home.to_string();
         self
     }
 

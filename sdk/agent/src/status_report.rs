@@ -101,6 +101,15 @@ pub async fn status_report(
             workspace.language.unwrap_or_else(|| "unknown".to_string()),
         ),
         StatusRow::new("capabilities", caps_label),
+        // Where the config, sessions and logs live: a sandboxed run's user
+        // must see it (`--home`, `LULU_HOME`).
+        StatusRow::new(
+            "home",
+            crate::present::folder(
+                config::StorageDirs::lulu_home().root(),
+                std::env::home_dir().as_deref(),
+            ),
+        ),
     ];
 
     // `ModelRef` cannot carry an empty id, so the former "invalid" / "unset"

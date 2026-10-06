@@ -273,7 +273,11 @@ One formatter each (`format.rs`):
 - **Scope** on every sheet's title row: `applies to this session`, `saved
   to ~/.lulu/config.yaml`, `saved to ~/.lulu/config.yaml · API keys in the OS
   keyring` (the sheets that hold a provider's key), `saved in
-  ~/.lulu/sessions`, `read-only`, or a folder (`in ~/…`).
+  ~/.lulu/sessions`, `read-only`, or a folder (`in ~/…`). `~/.lulu` is the
+  Lulu home as `agent::StorageDirs::lulu_home` has it: with `--home` or
+  `LULU_HOME` it is that folder instead (`saved to /tmp/x/config.yaml`),
+  shortened with `~` under the real home (`format::lulu_home_label`; a golden
+  always reads `~/.lulu`). `/status` has a `home` row with the path.
 
 ## 9. Components
 
