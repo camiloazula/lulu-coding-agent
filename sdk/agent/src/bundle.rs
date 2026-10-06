@@ -124,7 +124,8 @@ pub struct AgentBundle {
     /// rebuild keeps it until a model is selected.
     custom_model: Option<Arc<dyn Model>>,
     /// Where provider keys are fetched from (`has_keyring_secret`), when the
-    /// caller gave a store. A rebuild keeps it and fetches again.
+    /// caller gave a store. A rebuild keeps it and fetches the keys of marked
+    /// providers that hold none.
     credentials: Option<Arc<dyn CredentialStore>>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
@@ -589,7 +590,8 @@ pub struct BuildAgentOptions {
     /// used as they are). The CLIENT picks the store (the SDK picks no
     /// location): the OS keyring for lulu, a `MemoryStore` for a host. The
     /// fetch is blocking, so `build_agent` is called off the async workers, as
-    /// ever; every rebuild fetches again.
+    /// ever; a rebuild fetches the keys of marked providers that hold none (a
+    /// key the config already holds wins over the keyring).
     pub credentials: Option<Arc<dyn CredentialStore>>,
 }
 

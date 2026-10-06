@@ -219,8 +219,8 @@ impl Config {
 }
 
 /// `Debug` for `Config` is hand-written (not derived) so provider
-/// credentials are redacted. The derived impl would print `api_key`
-/// values verbatim, and `Config` lands in `tracing` events and panic
+/// credentials are redacted. The derived impl would print the held keys
+/// verbatim, and `Config` lands in `tracing` events and panic
 /// messages where that would leak secrets.
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

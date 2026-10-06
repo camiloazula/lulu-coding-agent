@@ -270,7 +270,12 @@ fn a_provider_with_no_protocol_is_refused_before_the_keyring_is_touched() {
     let mut global = Config::default();
     let error = set_provider_key(&store, &mut global, &name("Nowhere"), Some(key("sk-x")))
         .expect_err("not configured");
+    assert!(matches!(error, KeyChangeError::NotRecordable(_)));
     assert!(error.to_string().contains("no protocol"), "{error}");
+    assert!(
+        !error.to_string().contains("keyring failed"),
+        "the keyring was never touched: {error}"
+    );
     assert_eq!(
         store.sets.load(Ordering::SeqCst),
         0,
@@ -320,7 +325,10 @@ fn setting_a_key_writes_the_keyring_then_the_config_and_failure_changes_nothing(
         provider(Some(model::BackendProtocol::OpenAi), false),
     );
     let error = set_provider_key(&broken, &mut before, &groq, Some(key("sk-lost"))).unwrap_err();
-    assert!(matches!(error, CredentialError::Unavailable(_)));
+    assert!(matches!(
+        error,
+        KeyChangeError::Keyring(CredentialError::Unavailable(_))
+    ));
     assert!(!before.providers[&groq].has_keyring_secret);
     assert!(before.api_key(&groq).is_none());
     assert_eq!(broken.sets.load(Ordering::SeqCst), 1);

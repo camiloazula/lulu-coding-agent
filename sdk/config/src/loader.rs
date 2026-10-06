@@ -130,7 +130,7 @@ fn migrate_capability_keys(cfg: &mut Config) {
 /// Return the path of the user-global config file (~/.lulu/config.yaml),
 /// creating the directory owner-only (`0700`) if it doesn't exist and
 /// tightening it if an older build left it world-readable: it holds the
-/// config (provider keys), session transcripts and logs.
+/// config, session transcripts and logs.
 pub fn user_config_path() -> PathBuf {
     let path = crate::StorageDirs::lulu_home().config_file();
     if let Some(parent) = path.parent() {
@@ -152,8 +152,8 @@ pub fn user_config_path() -> PathBuf {
 ///
 /// Refuses to overwrite a config file that currently exists but fails to
 /// parse: [`load_config`] falls back to defaults on a parse error, so a
-/// blind save here would silently clobber the user's real config (API
-/// keys, providers, model) with defaults. If the existing file is broken,
+/// blind save here would silently clobber the user's real config (providers,
+/// model, settings) with defaults. If the existing file is broken,
 /// surface that rather than destroying it. Also refuses a write that would
 /// remove every configured provider ([`ConfigError::ProviderWipe`]) or clear the
 /// model selection ([`ConfigError::ModelWipe`]) — either from a runtime writer

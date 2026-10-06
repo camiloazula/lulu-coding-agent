@@ -39,8 +39,9 @@ pub struct Hydration {
     /// Providers marked `has_keyring_secret` whose entry is not in the keyring
     /// (the keyring answered and has no such entry).
     pub missing: Vec<ProviderName>,
-    /// Providers that were not asked because the keyring was unavailable; their
-    /// marks must stay, since nothing says their keys are gone.
+    /// Providers whose key was not fetched because the keyring was unavailable
+    /// (the one whose read failed and every one after it); their marks must
+    /// stay, since nothing says their keys are gone.
     pub not_asked: Vec<ProviderName>,
 }
 
@@ -131,13 +132,40 @@ pub fn hydrate_pair(
 /// Refuse a provider whose entry could not be saved with its mark: one with no
 /// resolvable protocol (it is not configured), whose key would then sit in the
 /// keyring with nothing in the file to fetch it.
-pub fn ensure_recordable(cfg: &Config, provider: &ProviderName) -> Result<(), CredentialError> {
+pub fn ensure_recordable(cfg: &Config, provider: &ProviderName) -> Result<(), KeyChangeError> {
     if cfg.protocol_of(provider).is_none() {
-        return Err(CredentialError::Backend(format!(
+        return Err(KeyChangeError::NotRecordable(format!(
             "provider \"{provider}\" has no protocol, so a key for it cannot be recorded"
         )));
     }
     Ok(())
+}
+
+/// Why [`set_provider_key`] changed nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyChangeError {
+    /// The provider could not have its mark saved (see [`ensure_recordable`]);
+    /// the keyring was not touched.
+    NotRecordable(String),
+    /// The keyring refused or failed; nothing was written anywhere.
+    Keyring(CredentialError),
+}
+
+impl std::fmt::Display for KeyChangeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotRecordable(why) => f.write_str(why),
+            Self::Keyring(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for KeyChangeError {}
+
+impl From<CredentialError> for KeyChangeError {
+    fn from(error: CredentialError) -> Self {
+        Self::Keyring(error)
+    }
 }
 
 /// Write `provider`'s key into the keyring (`Some`) or delete it (`None`) and
@@ -171,7 +199,7 @@ pub fn set_provider_key(
     cfg: &mut Config,
     provider: &ProviderName,
     key: Option<SecretString>,
-) -> Result<(), CredentialError> {
+) -> Result<(), KeyChangeError> {
     ensure_recordable(cfg, provider)?;
     write_provider_key(store, provider, key.as_ref())?;
     cfg.apply_key_change(provider, key);
