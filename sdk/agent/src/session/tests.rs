@@ -907,6 +907,39 @@ async fn model_swap_emits_context_usage_for_the_new_window() {
     agent_task.await.unwrap();
 }
 
+/// A selection names a provider by a free-form name, so a typo parses: the
+/// swap is refused with the providers that exist, and the agent keeps its model.
+#[tokio::test]
+async fn a_swap_to_an_unconfigured_provider_is_refused_naming_the_configured_ones() {
+    let agent = test_agent();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(AgentEvent::ContextUsage { .. })
+    ));
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::SetModel {
+            session_id: String::new(),
+            model: "opneai:gpt-5".parse().unwrap(),
+            cfg: Some(config::Config::default()),
+            reply: reply_tx,
+        })
+        .await
+        .expect("model swap op should send");
+    let error = reply_rx
+        .await
+        .expect("a reply arrives")
+        .expect_err("an unknown provider is refused");
+    assert!(error.contains("no provider named \"opneai\""), "{error}");
+    assert!(
+        error.contains("openai"),
+        "the configured names are listed: {error}"
+    );
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
 // The former invalid-model-request test is gone. `AgentOp::SetModel` carries a
 // `ModelRef`, so "", "openai:", "model with spaces" and "groq:llama" cannot be
 // sent to the agent at all — each is rejected by `ModelRef`'s parse at the

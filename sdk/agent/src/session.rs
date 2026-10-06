@@ -566,9 +566,10 @@ impl Agent {
                     session_id,
                     reply,
                 } => {
-                    // No validation step: `ModelRef` cannot name an unsupported
-                    // provider, so the frontends reject bad input where they
-                    // accept it rather than here.
+                    // `ModelRef` is only the SHAPE of a selection: any valid name
+                    // parses. A name that no configured provider answers to is
+                    // refused here, naming the ones that are, before anything is
+                    // rebuilt or saved.
                     // Build a fresh bundle with the new model selection.
                     // Prefer the caller's `cfg` so any api_key / base_url
                     // edits the CLI just persisted land in the rebuilt
@@ -579,6 +580,10 @@ impl Agent {
                     // flight references it because SetModel is only
                     // delivered between turns.
                     let mut cfg = cfg.unwrap_or_else(|| (*self.bundle.config).clone());
+                    if let Err(error) = providers::resolver::protocol_for(&model.provider, &cfg) {
+                        let _ = reply.send(Err(error));
+                        continue;
+                    }
                     cfg.model = Some(model.clone());
                     let opts = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
                     let result = self

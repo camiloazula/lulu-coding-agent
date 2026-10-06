@@ -56,10 +56,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = lulu_sdk::builder()
         .model(model.clone())
         .tool(Tally::default().add_tool());
-    if let Some(base_url) = base_url {
+    if base_url.is_some() || protocol.is_some() {
         let settings = ProviderConfig {
             protocol,
-            base_url: Some(base_url),
+            base_url,
             ..ProviderConfig::default()
         };
         agent = agent.provider(model.provider.clone(), settings);

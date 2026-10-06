@@ -100,7 +100,10 @@ pub async fn status_report(
     let model_rows = if let Some(reference) = selected {
         vec![
             StatusRow::new("id", reference.to_string()),
-            StatusRow::new("provider", provider_label(&reference.provider, protocol)),
+            StatusRow::new(
+                "provider",
+                provider_label(&reference.provider, protocol, cfg),
+            ),
             StatusRow::new("model", reference.id.as_str()),
             StatusRow::new("endpoint", endpoint_label),
             StatusRow::new(
@@ -263,11 +266,17 @@ fn max_tokens_label(max_tokens: Option<u32>) -> String {
 // everything there is to say (its protocol may still be unresolved).
 
 /// `Groq (openai-compatible)`: the provider's name and the protocol it speaks,
-/// or `(no protocol)` when its entry names none.
-fn provider_label(provider: &ProviderName, protocol: Option<BackendProtocol>) -> String {
+/// `(no protocol)` when its entry names none, or `(not configured)` when it
+/// has no entry at all.
+fn provider_label(
+    provider: &ProviderName,
+    protocol: Option<BackendProtocol>,
+    cfg: &Config,
+) -> String {
     match protocol {
         Some(protocol) => format!("{provider} ({protocol})"),
-        None => format!("{provider} (no protocol)"),
+        None if cfg.providers.contains_key(provider) => format!("{provider} (no protocol)"),
+        None => format!("{provider} (not configured)"),
     }
 }
 
@@ -295,11 +304,8 @@ fn warnings(
         }
         return warns;
     };
-    if protocol.is_none() {
-        warns.push(format!(
-            "Provider `{provider}` has no protocol; set `protocol: openai-compatible` or \
-             `anthropic-compatible` in its config."
-        ));
+    if let Err(why) = providers::resolver::protocol_for(provider, cfg) {
+        warns.push(format!("Provider `{provider}` cannot be used: {why}."));
     }
 
     if !has_key && !is_local {

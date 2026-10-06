@@ -706,8 +706,16 @@ fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
     let out = unique_tmp_path();
     save_config_to_path(&out, &cfg).unwrap();
     let written = std::fs::read_to_string(&out).unwrap();
+    // Exactly what a config without protocols has always been written as.
+    assert!(
+        written.contains("providers:\n  openai:\n    api_key: sk-legacy\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("model:\n  provider: openai\n  id: gpt-5\n"),
+        "{written}"
+    );
     assert!(!written.contains("protocol"), "{written}");
-    assert!(written.contains("sk-legacy"), "{written}");
     std::fs::remove_file(&path).ok();
     std::fs::remove_file(&out).ok();
 }

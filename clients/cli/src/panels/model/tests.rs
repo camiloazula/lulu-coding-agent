@@ -729,3 +729,114 @@ async fn a_keyless_custom_endpoint_is_asked_for_its_models() {
         }
     }
 }
+
+fn with_named_providers() -> Config {
+    let mut cfg = Config::default();
+    for (name, protocol, base_url) in [
+        (
+            "Local Ollama",
+            agent::BackendProtocol::OpenAi,
+            "http://127.0.0.1:11434/v1",
+        ),
+        (
+            "Work Claude",
+            agent::BackendProtocol::Anthropic,
+            "https://claude.example",
+        ),
+    ] {
+        cfg.providers.insert(
+            ProviderName::new(name).unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(protocol),
+                base_url: Some(base_url.to_string()),
+                ..Default::default()
+            },
+        );
+    }
+    cfg
+}
+
+/// A custom provider is a group named after it, and what its details offer
+/// follows its PROTOCOL, never its name: strict tool calls only on an
+/// OpenAI-compatible one, and only the engines that speak its protocol.
+#[test]
+fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
+    let cfg = with_named_providers();
+    let ollama = ProviderName::new("Local Ollama").unwrap();
+    let claude = ProviderName::new("Work Claude").unwrap();
+    let sheet = ModelSheet::with_loaded_models(
+        &cfg,
+        &[
+            (ollama.clone(), vec!["qwen3:latest".to_string()]),
+            (claude.clone(), vec!["claude-x".to_string()]),
+        ],
+    );
+    let rows = sheet.sheet().rows();
+    let groups: Vec<&str> = rows.iter().filter_map(|row| row.group.as_deref()).collect();
+    for name in ["Local Ollama", "Work Claude", "Anthropic", "OpenAI"] {
+        assert!(groups.contains(&name), "{name} is not a group: {groups:?}");
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row.id == "model:Local Ollama:qwen3:latest"),
+        "a model row's id carries the provider's name"
+    );
+
+    let labels = |name: &ProviderName| -> Vec<String> {
+        engine_rows(name, &cfg)
+            .into_iter()
+            .map(|row| row.label)
+            .collect()
+    };
+    assert_eq!(labels(&ollama), labels(&ProviderName::openai()));
+    assert_eq!(labels(&claude), labels(&ProviderName::anthropic()));
+    let row_ids = |name: &ProviderName| -> Vec<String> {
+        provider_rows(name, &cfg)
+            .into_iter()
+            .map(|row| row.id)
+            .collect()
+    };
+    assert!(row_ids(&ollama).contains(&STRICT_TOOLS.to_string()));
+    assert!(!row_ids(&claude).contains(&STRICT_TOOLS.to_string()));
+    assert_eq!(
+        provider_name(&ProviderName::new("OpenAI").unwrap()),
+        "OpenAI",
+        "a name that only looks like a legacy one is shown as written"
+    );
+}
+
+/// A provider only the project file declares is edited by writing a section
+/// into the GLOBAL doc: it takes its protocol along, so the doc still loads
+/// and later saves are not refused.
+#[tokio::test]
+async fn editing_a_project_only_provider_keeps_the_global_doc_loadable() {
+    let merged = with_named_providers();
+    let mut cfg = Arc::new(merged.clone());
+    let mut global = Arc::new(Config::default());
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = ModelSheet::with_loaded_models(&cfg, &[]);
+    let ollama = ProviderName::new("Local Ollama").unwrap();
+
+    sheet.save_provider_field(
+        &ollama,
+        BASE_URL,
+        "http://127.0.0.1:9/v1",
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    assert_eq!(global.unresolved_protocol(), None, "{:?}", global.providers);
+    assert_eq!(
+        global.protocol_of(&ollama),
+        Some(agent::BackendProtocol::OpenAi)
+    );
+    assert_eq!(
+        global.provider_base_url(&ollama).as_deref(),
+        Some("http://127.0.0.1:9/v1")
+    );
+    // Its engine and strict-tools edits do the same.
+    let claude = ProviderName::new("Work Claude").unwrap();
+    sheet.save_engine(&claude, "engine:auto", &mut cfg, &mut global, &writer);
+    ModelSheet::toggle_strict_tools(&ollama, &mut cfg, &mut global, &writer);
+    assert_eq!(global.unresolved_protocol(), None);
+}

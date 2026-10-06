@@ -193,11 +193,7 @@ impl FromStr for ModelRef {
             return Err(ModelRefParseError::InvalidName);
         }
         let Some((provider, id)) = value.split_once(':') else {
-            return Err(if value.chars().any(char::is_whitespace) {
-                ModelRefParseError::InvalidName
-            } else {
-                ModelRefParseError::MissingProvider
-            });
+            return Err(ModelRefParseError::MissingProvider);
         };
         let provider = ProviderName::new(provider).map_err(ModelRefParseError::InvalidProvider)?;
         Self::try_new(provider, id)
@@ -336,7 +332,8 @@ mod tests {
         );
         assert_eq!(
             "openai gpt".parse::<ModelRef>().unwrap_err(),
-            ModelRefParseError::InvalidName
+            ModelRefParseError::MissingProvider,
+            "a bare name has no provider, whatever else it holds"
         );
         assert_eq!(
             "openai:".parse::<ModelRef>().unwrap_err(),
@@ -374,7 +371,7 @@ mod tests {
         );
         assert_eq!(
             "Local Ollama".parse::<ModelRef>().unwrap_err(),
-            ModelRefParseError::InvalidName,
+            ModelRefParseError::MissingProvider,
             "a bare name with a space is never read as a provider"
         );
     }

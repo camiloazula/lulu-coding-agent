@@ -472,3 +472,55 @@ fn effort_is_stored_per_provider_name() {
         Some("medium")
     );
 }
+
+/// A section written into the global doc for a provider only the project file
+/// declares takes the project's protocol along; nothing else is touched.
+#[test]
+fn a_global_section_inherits_the_protocol_the_merged_view_resolves() {
+    let groq = ProviderName::new("Groq").unwrap();
+    let mut merged = Config::default();
+    merged.providers.insert(
+        groq.clone(),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            ..Default::default()
+        },
+    );
+    // The global doc gained a bare section by an edit.
+    let mut global = Config::default();
+    global
+        .providers
+        .insert(groq.clone(), ProviderConfig::default());
+    global
+        .providers
+        .insert(ProviderName::openai(), ProviderConfig::default());
+    assert!(global.unresolved_protocol().is_some());
+    global.inherit_protocols(&merged);
+    assert_eq!(global.unresolved_protocol(), None);
+    assert_eq!(
+        global.providers[&groq].protocol,
+        Some(BackendProtocol::OpenAi)
+    );
+    assert_eq!(
+        global.providers[&ProviderName::openai()].protocol,
+        None,
+        "a legacy name needs no protocol line"
+    );
+}
+
+/// A provider named `openai` that was pointed at an Anthropic-compatible
+/// endpoint must not send `OPENAI_API_KEY` there: the environment fallback is
+/// the legacy name's AND its protocol's.
+#[test]
+fn the_env_key_never_follows_a_legacy_name_onto_the_other_protocol() {
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::openai(),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::Anthropic),
+            ..Default::default()
+        },
+    );
+    // Whatever the environment holds, this provider has no key of its own.
+    assert!(cfg.api_key(&ProviderName::openai()).is_none());
+}

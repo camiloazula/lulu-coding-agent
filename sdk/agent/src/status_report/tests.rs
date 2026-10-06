@@ -223,9 +223,18 @@ async fn a_named_provider_is_shown_with_its_protocol_and_endpoint() {
     assert!(report.openai.is_empty());
 }
 
-/// A provider with no protocol is called out, not guessed at.
+/// A provider with no protocol, or none at all, is called out in the words the
+/// resolver uses, not guessed at.
 #[tokio::test]
 async fn a_provider_without_a_protocol_is_flagged() {
+    let provider_row = |report: &StatusReport| {
+        report
+            .model
+            .iter()
+            .find(|row| row.field == "provider")
+            .map(|row| row.value.clone())
+    };
+    // No entry by that name.
     let reference = ModelRef::new(ProviderName::new("Mystery").unwrap(), "m");
     let report = status_report(
         &Config::default(),
@@ -236,12 +245,29 @@ async fn a_provider_without_a_protocol_is_flagged() {
         None,
     )
     .await;
-    assert!(report
-        .model
-        .iter()
-        .any(|row| row.field == "provider" && row.value == "Mystery (no protocol)"));
+    assert_eq!(
+        provider_row(&report).as_deref(),
+        Some("Mystery (not configured)")
+    );
     assert!(report
         .warnings
         .iter()
-        .any(|w| w.contains("has no protocol")));
+        .any(|w| w.contains("no provider named \"Mystery\"")));
+
+    // An entry that names no protocol (it cannot load from a file, but an SDK
+    // host builds configs in code).
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::new("Mystery").unwrap(),
+        config::schema::ProviderConfig::default(),
+    );
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    assert_eq!(
+        provider_row(&report).as_deref(),
+        Some("Mystery (no protocol)")
+    );
+    assert!(report
+        .warnings
+        .iter()
+        .any(|w| w.contains("has no `protocol`")));
 }

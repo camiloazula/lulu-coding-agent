@@ -1194,6 +1194,68 @@ async fn the_model_picker_lists_a_keyless_custom_endpoint() {
     assert!(values.iter().all(|value| !value.starts_with("anthropic:")));
 }
 
+/// A provider's name may carry spaces. The picker lists its models under it, a
+/// select value naming it reaches the agent whole, and the reasoning-effort
+/// option follows its protocol.
+#[tokio::test]
+async fn a_provider_name_with_a_space_is_listed_selected_and_has_effort_levels() {
+    let ollama = ProviderName::new("Local Ollama").unwrap();
+    let mut cfg = Config::default();
+    let mut section = agent::config::schema::ProviderConfig {
+        protocol: Some(agent::BackendProtocol::OpenAi),
+        base_url: Some("http://127.0.0.1:9/v1".to_string()),
+        ..Default::default()
+    };
+    section.models.insert(
+        "qwen3:latest".to_string(),
+        agent::model::ModelSettings::default(),
+    );
+    cfg.providers.insert(ollama.clone(), section);
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some(ModelRef::new(ollama.clone(), "qwen3:latest")),
+        Arc::new(cfg),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let options = state.config_options("");
+    let select_values = |id: &str| -> Vec<String> {
+        let option = options
+            .iter()
+            .find(|option| option.id.0.as_ref() == id)
+            .unwrap_or_else(|| panic!("{id} option"));
+        let SessionConfigKind::Select(select) = &option.kind else {
+            panic!("{id} must be a select");
+        };
+        let SessionConfigSelectOptions::Ungrouped(choices) = &select.options else {
+            panic!("{id} choices must be ungrouped");
+        };
+        choices.iter().map(|c| c.value.0.to_string()).collect()
+    };
+    assert!(select_values("model").contains(&"Local Ollama:qwen3:latest".to_string()));
+    assert_eq!(
+        select_values("effort"),
+        agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
+    );
+
+    // Choosing it sends the agent the whole name.
+    let choose = state.set_config_option("", "model", "Local Ollama:other".to_string());
+    let agent = async {
+        let Some(AgentOp::SetModel { model, reply, .. }) = op_rx.recv().await else {
+            panic!("expected a model switch");
+        };
+        assert_eq!(model.provider, ollama);
+        assert_eq!(model.id, "other");
+        let _ = reply.send(Ok(Some(model)));
+    };
+    let (result, ()) = tokio::join!(choose, agent);
+    result.expect("the switch lands");
+}
+
 /// Session memory on a directory that is never created unless a test saves:
 /// these tests must never touch the user's `~/.lulu/sessions`.
 /// Where a unit test's state would save a default: a scratch file, never

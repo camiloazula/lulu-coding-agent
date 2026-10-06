@@ -47,7 +47,11 @@ impl Config {
         {
             return Some(key);
         }
+        // The variable is the legacy name's AND its protocol's: a provider named
+        // `openai` that was pointed at an Anthropic-compatible endpoint must not
+        // send `OPENAI_API_KEY` there.
         api_key_env_var(provider)
+            .filter(|_| self.protocol_of(provider) == provider.legacy_protocol())
             .and_then(|var| std::env::var(var).ok())
             .filter(|key| !key.is_empty())
             .map(SecretString::from)

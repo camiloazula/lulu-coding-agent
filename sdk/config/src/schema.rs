@@ -124,6 +124,27 @@ impl Config {
             .find(|name| self.protocol_of(name).is_none())
     }
 
+    /// Give every provider here whose protocol cannot be resolved the one
+    /// `merged` resolves for it. A panel edits a provider the merged view got
+    /// from the project file by writing a section for it into the global doc;
+    /// without its `protocol` that section would not load back, and every later
+    /// save of the doc would be refused.
+    pub fn inherit_protocols(&mut self, merged: &Config) {
+        let unresolved: Vec<ProviderName> = self
+            .providers
+            .keys()
+            .filter(|name| self.protocol_of(name).is_none())
+            .cloned()
+            .collect();
+        for name in unresolved {
+            if let (Some(protocol), Some(section)) =
+                (merged.protocol_of(&name), self.providers.get_mut(&name))
+            {
+                section.protocol = Some(protocol);
+            }
+        }
+    }
+
     /// The providers a user can pick from: every configured name, plus
     /// `anthropic` and `openai` when absent (the Model tab always lists both
     /// until the Providers tab owns the list), in name order.

@@ -97,12 +97,12 @@ fn host_agent(args: &Args, storage: &Path) -> AgentBuilder {
         .capability(LocalIo::new())
         .capability_arc(capability_permission::register())
         .storage_dir(storage);
-    if let Some(base_url) = &args.base_url {
+    if args.base_url.is_some() || args.protocol.is_some() {
         builder = builder.provider(
             args.model.provider.clone(),
             ProviderConfig {
                 protocol: args.protocol,
-                base_url: Some(base_url.clone()),
+                base_url: args.base_url.clone(),
                 ..ProviderConfig::default()
             },
         );
