@@ -12,8 +12,8 @@ impl Model for CapturingModel {
     fn name(&self) -> &'static str {
         "capturing"
     }
-    fn provider(&self) -> Option<model::Provider> {
-        Some(model::Provider::Anthropic)
+    fn provider(&self) -> Option<model::BackendProtocol> {
+        Some(model::BackendProtocol::Anthropic)
     }
     async fn complete(
         &self,
@@ -52,7 +52,7 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
     let handle = ctx.model.expect("the run's model is on the context");
     assert_eq!(
         handle.provider(),
-        Some(model::Provider::Anthropic),
+        Some(model::BackendProtocol::Anthropic),
         "the wrapped handle reports the client's provider"
     );
 
@@ -90,7 +90,7 @@ async fn a_tool_handler_receives_the_run_enriched_context() {
     struct Seen {
         has_model: bool,
         model_name: String,
-        provider: Option<model::Provider>,
+        provider: Option<model::BackendProtocol>,
         run_id_set: bool,
         step: u32,
         tool_call_id: String,

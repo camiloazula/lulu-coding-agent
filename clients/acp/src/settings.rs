@@ -1,6 +1,6 @@
 use super::{
-    oneshot, util, AcpState, AgentOp, Client, Config, ConfigOptionUpdate, ConnectionTo,
-    CurrentModeUpdate, Error, Mode, Provider, Result, SessionConfigOption,
+    oneshot, util, AcpState, AgentOp, BackendProtocol, Client, Config, ConfigOptionUpdate,
+    ConnectionTo, CurrentModeUpdate, Error, Mode, Result, SessionConfigOption,
     SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionUpdate,
 };
 
@@ -118,7 +118,7 @@ impl AcpState {
     /// whatever it listed before; the config's own entries always show.
     pub(super) async fn refresh_live_models(&self) {
         let cfg = self.current_config();
-        let providers: Vec<Provider> = Provider::ALL
+        let providers: Vec<BackendProtocol> = BackendProtocol::ALL
             .into_iter()
             .filter(|provider| !agent::providers::resolver::api_key_missing(*provider, &cfg))
             .collect();
@@ -145,7 +145,7 @@ impl AcpState {
         }
     }
 
-    pub(super) fn set_live_models(&self, provider: Provider, ids: Vec<String>) {
+    pub(super) fn set_live_models(&self, provider: BackendProtocol, ids: Vec<String>) {
         if let Ok(mut live) = self.live_models.lock() {
             live.insert(provider, ids);
         }
@@ -431,7 +431,7 @@ impl AcpState {
 
     /// The reasoning effort `conversation` runs at for `provider`: the one it
     /// chose this session, else the configured default.
-    pub(super) fn session_effort(&self, conversation: &str, provider: Provider) -> String {
+    pub(super) fn session_effort(&self, conversation: &str, provider: BackendProtocol) -> String {
         self.session_settings
             .effort(conversation, provider)
             .unwrap_or_else(|| {
@@ -455,7 +455,7 @@ impl AcpState {
         &self,
         conversation: &str,
         level: &str,
-    ) -> std::result::Result<(Provider, String), EffortRefusal> {
+    ) -> std::result::Result<(BackendProtocol, String), EffortRefusal> {
         let _settings = self.settings.lock().await;
         let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
         let levels = agent::providers::effort_level_names(provider);
@@ -526,7 +526,7 @@ pub(super) enum EffortRefusal {
     NoModel,
     /// `provider` does not accept the level; `levels` are the ones it does.
     Unknown {
-        provider: Provider,
+        provider: BackendProtocol,
         levels: Vec<&'static str>,
     },
     /// The agent is gone or rejected the level.

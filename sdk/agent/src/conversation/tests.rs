@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use capabilities_core::{Capability, SessionMemory};
-use model::{ModelRef, Provider};
+use model::{BackendProtocol, ModelRef};
 
 use super::*;
 use crate::Runner;
@@ -97,7 +97,7 @@ fn fixture_with(model: TextModel, extra: Vec<Arc<dyn Capability>>) -> Fixture {
     let bundle = AgentBundle::new(
         agent,
         Arc::new(config::Config::default()),
-        Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
+        Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
         None,
         vec![workspace.path().to_path_buf()],
     )

@@ -202,7 +202,7 @@ pub(crate) struct ConfigState {
     /// The reasoning effort the current session chose, per provider, as the
     /// agent confirmed it; a provider missing here runs at the configured
     /// default. Reset at every session boundary, as the agent resets it.
-    pub(crate) session_effort: HashMap<agent::Provider, String>,
+    pub(crate) session_effort: HashMap<agent::BackendProtocol, String>,
     /// The convention profile the current session chose, as the agent
     /// confirmed it; `None` runs at the configured default. Reset at every
     /// session boundary, as the agent resets it.

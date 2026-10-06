@@ -90,7 +90,7 @@ impl SettingsContext {
             browser: capability_browser::register(),
             mode: Mode::Default,
             profile: Profile::default(),
-            effort_levels: agent::providers::effort_level_names(agent::Provider::OpenAi),
+            effort_levels: agent::providers::effort_level_names(agent::BackendProtocol::OpenAi),
             effort: "medium".to_string(),
         }
     }

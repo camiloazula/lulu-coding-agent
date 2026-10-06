@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 /// runtime guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Provider {
+pub enum BackendProtocol {
     Anthropic,
     OpenAi,
 }
 
-impl Provider {
+impl BackendProtocol {
     pub const ALL: [Self; 2] = [Self::Anthropic, Self::OpenAi];
 
     #[must_use]
@@ -39,7 +39,7 @@ impl Provider {
 /// Which model to talk to: a provider plus that provider's own model id.
 ///
 /// The single currency for model SELECTION across config, CLI, TUI and ACP.
-/// Provider and id are separate FIELDS, never one string that has to be taken
+/// `BackendProtocol` and id are separate FIELDS, never one string that has to be taken
 /// apart again — a model id legitimately contains colons of its own
 /// (`qwen2.5-14b-instruct-generic-gpu:4`, `qwen3:latest`), so recovering the
 /// provider by splitting a bare name is not decidable. Keep it distinct from
@@ -54,7 +54,7 @@ impl Provider {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, try_from = "UncheckedModelRef")]
 pub struct ModelRef {
-    pub provider: Provider,
+    pub provider: BackendProtocol,
     pub id: String,
 }
 
@@ -63,7 +63,7 @@ pub struct ModelRef {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UncheckedModelRef {
-    provider: Provider,
+    provider: BackendProtocol,
     id: String,
 }
 
@@ -79,7 +79,7 @@ impl ModelRef {
     /// Build a reference from values the caller already trusts (a literal in
     /// code, a provider's own model listing). Use [`Self::try_new`] for anything
     /// that came from a user.
-    pub fn new(provider: Provider, id: impl Into<String>) -> Self {
+    pub fn new(provider: BackendProtocol, id: impl Into<String>) -> Self {
         Self {
             provider,
             id: id.into(),
@@ -88,7 +88,10 @@ impl ModelRef {
 
     /// Build a reference from an untrusted id, rejecting the shapes that would
     /// produce a broken provider client: empty, or carrying whitespace.
-    pub fn try_new(provider: Provider, id: impl Into<String>) -> Result<Self, ModelRefParseError> {
+    pub fn try_new(
+        provider: BackendProtocol,
+        id: impl Into<String>,
+    ) -> Result<Self, ModelRefParseError> {
         let id = id.into();
         if id.is_empty() {
             return Err(ModelRefParseError::MissingName);
@@ -100,7 +103,7 @@ impl ModelRef {
     }
 
     #[must_use]
-    pub fn provider(&self) -> Provider {
+    pub fn provider(&self) -> BackendProtocol {
         self.provider
     }
 
@@ -135,12 +138,13 @@ impl FromStr for ModelRef {
         let Some((provider, id)) = value.split_once(':') else {
             return Err(ModelRefParseError::MissingProvider);
         };
-        let provider = Provider::from_id(provider).map_err(ModelRefParseError::Unsupported)?;
+        let provider =
+            BackendProtocol::from_id(provider).map_err(ModelRefParseError::Unsupported)?;
         Self::try_new(provider, id)
     }
 }
 
-impl fmt::Display for Provider {
+impl fmt::Display for BackendProtocol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -212,21 +216,21 @@ mod tests {
     #[test]
     fn provider_serde_uses_the_enum_as_the_wire_form() {
         assert_eq!(
-            serde_json::to_string(&Provider::OpenAi).unwrap(),
+            serde_json::to_string(&BackendProtocol::OpenAi).unwrap(),
             "\"openai\""
         );
         assert_eq!(
-            serde_json::from_str::<Provider>("\"anthropic\"").unwrap(),
-            Provider::Anthropic
+            serde_json::from_str::<BackendProtocol>("\"anthropic\"").unwrap(),
+            BackendProtocol::Anthropic
         );
         // An unsupported provider is a deserialization error, not a default.
-        let error = serde_json::from_str::<Provider>("\"groq\"").unwrap_err();
+        let error = serde_json::from_str::<BackendProtocol>("\"groq\"").unwrap_err();
         assert!(error.to_string().contains("groq"), "{error}");
     }
 
     #[test]
     fn model_ref_round_trips_through_its_canonical_string() {
-        let reference = ModelRef::new(Provider::OpenAi, "gpt-5");
+        let reference = ModelRef::new(BackendProtocol::OpenAi, "gpt-5");
         assert_eq!(reference.to_string(), "openai:gpt-5");
         assert_eq!(
             "openai:gpt-5".parse::<ModelRef>().unwrap(),
@@ -301,16 +305,16 @@ mod tests {
             assert!(serde_json::from_str::<ModelRef>(bad).is_err(), "{bad}");
         }
         assert_eq!(
-            ModelRef::try_new(Provider::OpenAi, ""),
+            ModelRef::try_new(BackendProtocol::OpenAi, ""),
             Err(ModelRefParseError::MissingName)
         );
         assert_eq!(
-            ModelRef::try_new(Provider::OpenAi, "a b"),
+            ModelRef::try_new(BackendProtocol::OpenAi, "a b"),
             Err(ModelRefParseError::InvalidName)
         );
         assert_eq!(
-            ModelRef::try_new(Provider::OpenAi, "qwen3:latest").unwrap(),
-            ModelRef::new(Provider::OpenAi, "qwen3:latest"),
+            ModelRef::try_new(BackendProtocol::OpenAi, "qwen3:latest").unwrap(),
+            ModelRef::new(BackendProtocol::OpenAi, "qwen3:latest"),
             "a colon-bearing id is still fine — only emptiness/whitespace is rejected"
         );
     }
@@ -321,7 +325,10 @@ mod tests {
     fn model_ref_serde_is_the_structured_map_only() {
         let reference: ModelRef =
             serde_json::from_str(r#"{"provider":"openai","id":"qwen3:latest"}"#).unwrap();
-        assert_eq!(reference, ModelRef::new(Provider::OpenAi, "qwen3:latest"));
+        assert_eq!(
+            reference,
+            ModelRef::new(BackendProtocol::OpenAi, "qwen3:latest")
+        );
         assert_eq!(
             serde_json::to_value(&reference).unwrap(),
             serde_json::json!({"provider": "openai", "id": "qwen3:latest"})

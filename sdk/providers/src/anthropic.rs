@@ -1,4 +1,4 @@
-use model::{Message, ModelError, ModelSettings, Part, Provider, Role, ToolDef, Usage};
+use model::{BackendProtocol, Message, ModelError, ModelSettings, Part, Role, ToolDef, Usage};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{json, Value};
 
@@ -92,7 +92,7 @@ impl AnthropicProvider {
         // immediate hard failure (M17).
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
-                Provider::Anthropic,
+                BackendProtocol::Anthropic,
                 self.client.get(&url),
                 self.api_key.as_ref(),
             )
@@ -102,7 +102,11 @@ impl AnthropicProvider {
         let raw = crate::http::ensure_success(raw).await?;
         let value: Value = raw.json().await.map_err(crate::http::request_error)?;
         let infos = crate::engine::generic::parse_model_infos(&value);
-        crate::context_window::remember_model_infos(Provider::Anthropic, &self.base_url, &infos);
+        crate::context_window::remember_model_infos(
+            BackendProtocol::Anthropic,
+            &self.base_url,
+            &infos,
+        );
         Ok(infos)
     }
 

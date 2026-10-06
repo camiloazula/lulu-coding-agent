@@ -50,7 +50,10 @@ impl Session {
         let bundle = AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(model::ModelRef::new(model::Provider::OpenAi, "scripted")),
+            Some(model::ModelRef::new(
+                model::BackendProtocol::OpenAi,
+                "scripted",
+            )),
             None,
             vec![dir.path().to_path_buf()],
         )

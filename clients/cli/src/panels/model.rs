@@ -18,7 +18,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use agent::config::{Config, ModelRef, Provider};
+use agent::config::{BackendProtocol, Config, ModelRef};
 use agent::model::{Engine, EngineChoice};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
@@ -57,7 +57,7 @@ enum ModelListState {
 /// closing the sheet cancels requests in flight.
 #[derive(Debug)]
 struct ProviderEntry {
-    provider: Provider,
+    provider: BackendProtocol,
     state: Arc<Mutex<ModelListState>>,
     fetch: Option<tokio::task::JoinHandle<()>>,
 }
@@ -74,11 +74,11 @@ impl Drop for ProviderEntry {
 #[derive(Debug)]
 enum Sub {
     /// A provider's details (`ctrl+e`).
-    Provider(Provider, Sheet),
+    Provider(BackendProtocol, Sheet),
     /// The sampling settings of this model.
     Settings(ModelRef, Sheet),
     /// A provider's engine picker, over its details.
-    Engine(Provider, Sheet),
+    Engine(BackendProtocol, Sheet),
     /// What is known of the model in use's engine and limits (read-only):
     /// read from config on each refresh, unless the facts were given.
     Limits(Sheet, Option<agent::model_facts::ModelFacts>),
@@ -93,7 +93,7 @@ pub(crate) struct ModelSheet {
 
 impl ModelSheet {
     pub(crate) fn new(cfg: &Config) -> Self {
-        let providers = Provider::ALL
+        let providers = BackendProtocol::ALL
             .into_iter()
             .map(|provider| {
                 let state = Arc::new(Mutex::new(ModelListState::Loading));
@@ -112,8 +112,11 @@ impl ModelSheet {
     /// tests (and the screenshot harness) that need the loaded shape without
     /// a network or a runtime. Providers absent from `models` list none.
     #[cfg(test)]
-    pub(crate) fn with_loaded_models(cfg: &Config, models: &[(Provider, Vec<String>)]) -> Self {
-        let providers = Provider::ALL
+    pub(crate) fn with_loaded_models(
+        cfg: &Config,
+        models: &[(BackendProtocol, Vec<String>)],
+    ) -> Self {
+        let providers = BackendProtocol::ALL
             .into_iter()
             .map(|provider| {
                 let loaded = models
@@ -135,7 +138,7 @@ impl ModelSheet {
     /// a test lands them with [`Self::arrive`].
     #[cfg(test)]
     pub(crate) fn loading(cfg: &Config) -> Self {
-        let providers = Provider::ALL
+        let providers = BackendProtocol::ALL
             .into_iter()
             .map(|provider| ProviderEntry {
                 provider,
@@ -149,7 +152,7 @@ impl ModelSheet {
     /// `provider`'s list came in with `models`, as a fetch writes it: the
     /// rows are not read again here, only on the next refresh.
     #[cfg(test)]
-    pub(crate) fn arrive(&self, provider: Provider, models: &[&str]) {
+    pub(crate) fn arrive(&self, provider: BackendProtocol, models: &[&str]) {
         if let Some(entry) = self.providers.iter().find(|e| e.provider == provider) {
             *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
                 ModelListState::Loaded(models.iter().map(ToString::to_string).collect());
@@ -158,7 +161,7 @@ impl ModelSheet {
 
     /// `provider`'s list failed with `message`, as a fetch reports it.
     #[cfg(test)]
-    pub(crate) fn fail(&mut self, provider: Provider, message: &str, cfg: &Config) {
+    pub(crate) fn fail(&mut self, provider: BackendProtocol, message: &str, cfg: &Config) {
         if let Some(entry) = self.providers.iter().find(|e| e.provider == provider) {
             *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
                 ModelListState::Error(message.to_string());
@@ -238,11 +241,11 @@ impl ModelSheet {
     }
 
     /// The provider row `id` belongs to.
-    fn provider_of(id: &str, cfg: &Config) -> Option<Provider> {
+    fn provider_of(id: &str, cfg: &Config) -> Option<BackendProtocol> {
         if let Some(model) = id.strip_prefix(MODEL) {
             model.parse::<ModelRef>().ok().map(|model| model.provider)
         } else if let Some(name) = id.strip_prefix(PROVIDER) {
-            Provider::ALL
+            BackendProtocol::ALL
                 .into_iter()
                 .find(|provider| provider.as_str() == name)
         } else if id == SETTINGS {
@@ -258,7 +261,7 @@ impl ModelSheet {
     /// model list itself is fetched live, so it is not among them.
     pub(crate) fn palette_rows(cfg: &Config) -> Vec<Row> {
         let mut rows = Vec::new();
-        for provider in Provider::ALL {
+        for provider in BackendProtocol::ALL {
             for row in provider_rows(provider, cfg) {
                 let id = format!("{}/{}", provider_id(provider), row.id);
                 rows.push(Row { id, ..row }.describe(provider_name(provider)));
@@ -308,14 +311,14 @@ impl ModelSheet {
     }
 
     /// Open `provider`'s details over the list.
-    fn open_provider(&mut self, provider: Provider, cfg: &Config) {
+    fn open_provider(&mut self, provider: BackendProtocol, cfg: &Config) {
         let title = format!("{} provider", provider_name(provider));
         let sheet = Sheet::new(&title, Scope::Saved, provider_rows(provider, cfg)).going_back();
         self.sub = Some(Sub::Provider(provider, sheet));
     }
 
     /// Open `provider`'s engine picker over its details.
-    fn open_engine(&mut self, provider: Provider, cfg: &Config) {
+    fn open_engine(&mut self, provider: BackendProtocol, cfg: &Config) {
         let title = format!("{} engine", provider_name(provider));
         let mut sheet = Sheet::new(&title, Scope::Saved, engine_rows(provider, cfg)).going_back();
         sheet.set_focus(&engine_choice_id(cfg.provider_engine(provider)));
@@ -345,7 +348,7 @@ impl ModelSheet {
     /// section, and an empty base URL takes the engine's usual address.
     fn save_engine(
         &mut self,
-        provider: Provider,
+        provider: BackendProtocol,
         row: &str,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
@@ -383,7 +386,7 @@ impl ModelSheet {
 
     /// Restart one provider's model-list fetch after its details changed: a
     /// new key or base URL can change which models are listed.
-    fn refetch(&mut self, provider: Provider, cfg: &Config) {
+    fn refetch(&mut self, provider: BackendProtocol, cfg: &Config) {
         if let Some(entry) = self
             .providers
             .iter_mut()
@@ -401,7 +404,7 @@ impl ModelSheet {
     /// never cleared by accident); an empty base URL clears the override.
     fn save_provider_field(
         &mut self,
-        provider: Provider,
+        provider: BackendProtocol,
         row: &str,
         value: &str,
         cfg: &mut Arc<Config>,
@@ -429,7 +432,7 @@ impl ModelSheet {
     /// Enter on `Strict tool calls`: save the other value explicitly; the
     /// agent rebuilds the provider on reload.
     fn toggle_strict_tools(
-        provider: Provider,
+        provider: BackendProtocol,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
@@ -448,27 +451,27 @@ fn model_id(model: &ModelRef) -> String {
 }
 
 /// The id of the row a provider without models shows.
-fn provider_id(provider: Provider) -> String {
+fn provider_id(provider: BackendProtocol) -> String {
     format!("{PROVIDER}{}", provider.as_str())
 }
 
-fn provider_name(provider: Provider) -> &'static str {
+fn provider_name(provider: BackendProtocol) -> &'static str {
     match provider {
-        Provider::Anthropic => "Anthropic",
-        Provider::OpenAi => "OpenAI",
+        BackendProtocol::Anthropic => "Anthropic",
+        BackendProtocol::OpenAi => "OpenAI",
     }
 }
 
 /// Whether `provider`'s tool calls are constrained to their schemas: the
 /// saved choice, else the default for its endpoint.
-fn strict_tools(provider: Provider, cfg: &Config) -> bool {
+fn strict_tools(provider: BackendProtocol, cfg: &Config) -> bool {
     let custom_endpoint = cfg.provider_base_url(provider).is_some();
     cfg.constrain_tools(provider)
         .unwrap_or_else(|| agent::providers::strict_tools_default(custom_endpoint))
 }
 
 /// A provider's rows' detail line: what `ctrl+e` edits, as it stands.
-fn provider_note(provider: Provider, cfg: &Config) -> String {
+fn provider_note(provider: BackendProtocol, cfg: &Config) -> String {
     let base_url = cfg
         .provider_base_url(provider)
         .unwrap_or_else(|| Unset::Default(None).render());
@@ -479,7 +482,7 @@ fn provider_note(provider: Provider, cfg: &Config) -> String {
     };
     let mut facts = vec![format!("base URL {base_url}"), key.to_string()];
     // The Anthropic protocol has no strict tool calls.
-    if provider == Provider::OpenAi {
+    if provider == BackendProtocol::OpenAi {
         let calls = if strict_tools(provider, cfg) {
             "strict"
         } else {
@@ -492,7 +495,7 @@ fn provider_note(provider: Provider, cfg: &Config) -> String {
 
 /// The provider sub-screen's rows. A stored key shows only that it is set,
 /// never its value or length, and is typed fresh.
-fn provider_rows(provider: Provider, cfg: &Config) -> Vec<Row> {
+fn provider_rows(provider: BackendProtocol, cfg: &Config) -> Vec<Row> {
     let key = if cfg.api_key(provider).is_some() {
         Unset::Secret
     } else {
@@ -510,7 +513,7 @@ fn provider_rows(provider: Provider, cfg: &Config) -> Vec<Row> {
         )
         .detail("Any server speaking this provider's protocol; empty is the provider's own."),
     ];
-    if provider == Provider::OpenAi {
+    if provider == BackendProtocol::OpenAi {
         rows.push(
             Row::toggle(
                 STRICT_TOOLS,
@@ -543,7 +546,7 @@ fn engine_choice_id(choice: EngineChoice) -> String {
 
 /// The engine picker's rows: `auto`, then every engine lulu knows, each with
 /// the address it is usually on when this provider's protocol is its own.
-fn engine_rows(provider: Provider, cfg: &Config) -> Vec<Row> {
+fn engine_rows(provider: BackendProtocol, cfg: &Config) -> Vec<Row> {
     let chosen = cfg.provider_engine(provider);
     let mut rows = vec![Row::choice(
         &engine_choice_id(EngineChoice::Auto),
@@ -724,7 +727,7 @@ const MODEL_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8
 /// keyless and is always asked.
 fn spawn_models_fetch(
     state: Arc<Mutex<ModelListState>>,
-    provider: Provider,
+    provider: BackendProtocol,
     cfg: &Config,
 ) -> Option<tokio::task::JoinHandle<()>> {
     spawn_models_fetch_within(state, provider, cfg, MODEL_LIST_TIMEOUT)
@@ -734,7 +737,7 @@ fn spawn_models_fetch(
 /// timeout branch without waiting the interactive budget.
 fn spawn_models_fetch_within(
     state: Arc<Mutex<ModelListState>>,
-    provider: Provider,
+    provider: BackendProtocol,
     cfg: &Config,
     timeout: std::time::Duration,
 ) -> Option<tokio::task::JoinHandle<()>> {

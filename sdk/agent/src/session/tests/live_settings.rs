@@ -223,7 +223,7 @@ fn start_with(
             .capabilities(capabilities)
             .effort(crate::effort_setting(
                 &config::Config::default(),
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
             ))
             .build()
             .expect("test agent has a model"),
@@ -231,7 +231,7 @@ fn start_with(
     let bundle = AgentBundle::new(
         runner,
         Arc::new(config::Config::default()),
-        Some(ModelRef::new(Provider::OpenAi, "scripted-turns")),
+        Some(ModelRef::new(BackendProtocol::OpenAi, "scripted-turns")),
         None,
         workspace_dirs,
     )

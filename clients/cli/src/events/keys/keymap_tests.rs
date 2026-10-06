@@ -563,10 +563,13 @@ fn model_app(keys: &[KeyEvent]) -> App {
         &app.settings.config,
         &[
             (
-                agent::Provider::OpenAi,
+                agent::BackendProtocol::OpenAi,
                 vec!["gpt-a".to_string(), "gpt-b".to_string()],
             ),
-            (agent::Provider::Anthropic, vec!["claude-a".to_string()]),
+            (
+                agent::BackendProtocol::Anthropic,
+                vec!["claude-a".to_string()],
+            ),
         ],
     ));
     for key in keys {

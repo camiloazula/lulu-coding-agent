@@ -1,7 +1,7 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
 use crate::{DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState};
-use model::{ApprovalProvider, Decision, Model, ModelLimits, Provider, StopReason, Usage};
+use model::{ApprovalProvider, BackendProtocol, Decision, Model, ModelLimits, StopReason, Usage};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -98,7 +98,7 @@ pub struct CapabilityContext {
     /// context, or an out-of-tree model whose `system()` isn't a lulu provider.
     /// A capability that keys per-provider state off this must do nothing when
     /// it is `None` rather than assume a default.
-    pub provider: Option<Provider>,
+    pub provider: Option<BackendProtocol>,
     /// The live inference client for this run — the SAME handle the agent
     /// sends its requests through (instrumented, settings-resolved), for
     /// capabilities that need an auxiliary model call of their own (the

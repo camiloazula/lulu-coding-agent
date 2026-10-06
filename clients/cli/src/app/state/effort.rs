@@ -8,7 +8,7 @@
 //! configured default. A change never writes the config: saving a new default
 //! is the explicit `--save` (or `ctrl+s` in the sheet).
 
-use agent::Provider;
+use agent::BackendProtocol;
 use agent::{AgentOp, EFFORT_SETTING};
 use tokio::sync::mpsc;
 
@@ -69,7 +69,7 @@ impl App {
     pub(crate) async fn save_effort(
         &mut self,
         op_tx: &mpsc::Sender<AgentOp>,
-        provider: Provider,
+        provider: BackendProtocol,
         level: &str,
     ) {
         self.persist_config("reasoning effort", |cfg| cfg.set_effort(provider, level));

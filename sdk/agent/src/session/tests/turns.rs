@@ -112,7 +112,7 @@ async fn agent_holds_an_exclusive_session_claim_until_first_persistence() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(Provider::OpenAi, "pending-test-model")),
+            Some(ModelRef::new(BackendProtocol::OpenAi, "pending-test-model")),
             None,
             vec![workspace.path().to_path_buf()],
         )
@@ -227,7 +227,7 @@ async fn new_session_resets_capability_session_state() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
+            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -317,7 +317,7 @@ async fn load_session_resets_capability_session_state() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(Provider::OpenAi, "text-test-model")),
+            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
             None,
             test_workspace_dirs(),
         )

@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
-use model::{Engine, EngineChoice, Limit, LimitSource, Model, ModelError, Provider};
+use model::{BackendProtocol, Engine, EngineChoice, Limit, LimitSource, Model, ModelError};
 use secrecy::SecretString;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -142,16 +142,23 @@ async fn vllm() {
     .await;
     let base = format!("{root}/v1");
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::Vllm
     );
-    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "Qwen/Qwen3-8B")
+    let limits = read_engine_limits(BackendProtocol::OpenAi, &base, &key, "Qwen/Qwen3-8B")
         .await
         .expect("vLLM lists its window");
     assert_eq!(limits.window, Some(engine_window(40_960)));
     // The chat form of `/tokenize`, with the reply's fields left out.
     assert_eq!(
-        count_request_tokens(Provider::OpenAi, &base, &key, &chat_request()).await,
+        count_request_tokens(BackendProtocol::OpenAi, &base, &key, &chat_request()).await,
         Some(12)
     );
     let sent = body_sent_to(&requests, "/tokenize");
@@ -161,11 +168,18 @@ async fn vllm() {
     }
     // The Anthropic route counts too.
     assert_eq!(
-        ensure_detected(Provider::Anthropic, &root, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::Anthropic,
+            &root,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::Vllm
     );
     assert!(
-        count_request_tokens(Provider::Anthropic, &root, &key, &chat_request())
+        count_request_tokens(BackendProtocol::Anthropic, &root, &key, &chat_request())
             .await
             .is_some()
     );
@@ -212,10 +226,17 @@ async fn sglang() {
     .await;
     let base = format!("{root}/v1");
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::Sglang
     );
-    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "Qwen/Qwen3-8B")
+    let limits = read_engine_limits(BackendProtocol::OpenAi, &base, &key, "Qwen/Qwen3-8B")
         .await
         .expect("SGLang lists its window");
     assert_eq!(limits.window, Some(engine_window(40_960)));
@@ -225,7 +246,7 @@ async fn sglang() {
         "the scheduler's bound, below the window"
     );
     assert_eq!(
-        count_request_tokens(Provider::OpenAi, &base, &key, &chat_request()).await,
+        count_request_tokens(BackendProtocol::OpenAi, &base, &key, &chat_request()).await,
         Some(10),
         "the template's count, not the tokenizer's max_model_len"
     );
@@ -291,10 +312,17 @@ async fn anthropic_cloud() {
     )
     .await;
     assert_eq!(
-        ensure_detected(Provider::Anthropic, &base, &key, EngineChoice::Auto, true).await,
+        ensure_detected(
+            BackendProtocol::Anthropic,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            true
+        )
+        .await,
         Engine::Anthropic
     );
-    read_engine_limits(Provider::Anthropic, &base, &key, "claude-opus-5-5")
+    read_engine_limits(BackendProtocol::Anthropic, &base, &key, "claude-opus-5-5")
         .await
         .expect("listed on the first page");
     let model = crate::AnthropicProvider::with_base_url_and_official_cloud(&base, "k", true)
@@ -306,14 +334,14 @@ async fn anthropic_cloud() {
         "the API's window, not the table's 200k"
     );
     assert_eq!(limits.output_cap, Some(limit(128_000, LimitSource::Engine)));
-    let sonnet = read_engine_limits(Provider::Anthropic, &base, &key, "claude-sonnet-4-5")
+    let sonnet = read_engine_limits(BackendProtocol::Anthropic, &base, &key, "claude-sonnet-4-5")
         .await
         .expect("listed on the second page");
     assert_eq!(sonnet.output_cap, Some(limit(64_000, LimitSource::Engine)));
     // An unlisted model is looked for to the list's end, then keeps the
     // table.
     assert_eq!(
-        read_engine_limits(Provider::Anthropic, &base, &key, "claude-unlisted").await,
+        read_engine_limits(BackendProtocol::Anthropic, &base, &key, "claude-unlisted").await,
         None
     );
     let unlisted = crate::AnthropicProvider::with_base_url_and_official_cloud(&base, "k", true)
@@ -323,7 +351,7 @@ async fn anthropic_cloud() {
         Some(limit(200_000, LimitSource::CloudFacts))
     );
     assert_eq!(
-        count_request_tokens(Provider::Anthropic, &base, &key, &chat_request()).await,
+        count_request_tokens(BackendProtocol::Anthropic, &base, &key, &chat_request()).await,
         Some(2_095)
     );
     let sent = body_sent_to(&requests, "/v1/messages/count_tokens");
@@ -346,15 +374,22 @@ async fn openai_cloud() {
     // Nothing listens here: a read would fail.
     let base = "http://127.0.0.1:9/openai-cloud/v1";
     assert_eq!(
-        ensure_detected(Provider::OpenAi, base, &key, EngineChoice::Auto, true).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            base,
+            &key,
+            EngineChoice::Auto,
+            true
+        )
+        .await,
         Engine::OpenAi
     );
     assert_eq!(
-        read_engine_limits(Provider::OpenAi, base, &key, "gpt-4o").await,
+        read_engine_limits(BackendProtocol::OpenAi, base, &key, "gpt-4o").await,
         None
     );
     assert_eq!(
-        count_request_tokens(Provider::OpenAi, base, &key, &chat_request()).await,
+        count_request_tokens(BackendProtocol::OpenAi, base, &key, &chat_request()).await,
         None,
         "its count endpoint takes the Responses shape only"
     );
@@ -396,7 +431,7 @@ async fn openrouter() {
         .await
         .expect("the catalog");
     let cached = |id: &str| {
-        crate::context_window::cached_limits(Provider::OpenAi, &base, id)
+        crate::context_window::cached_limits(BackendProtocol::OpenAi, &base, id)
             .and_then(|limits| limits.window)
     };
     assert!(infos
@@ -404,7 +439,14 @@ async fn openrouter() {
         .filter_map(|info| info.context_window.map(|window| (info, window)))
         .all(|(info, window)| cached(&info.id) == Some(window)));
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::OpenRouter
     );
     // Once the engine is known, every catalog window is only advertised,
@@ -431,7 +473,7 @@ async fn openrouter() {
         cached(id),
         Some(Limit::new(window.tokens, LimitSource::Advertised))
     );
-    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "openai/gpt-4")
+    let limits = read_engine_limits(BackendProtocol::OpenAi, &base, &key, "openai/gpt-4")
         .await
         .expect("the endpoints list");
     assert_eq!(limits.window, Some(engine_window(8_192)));
@@ -453,7 +495,7 @@ async fn openrouter() {
     // The compression opt-out on a chat request to an OpenRouter endpoint.
     let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
     let (chat_base, body) = crate::http::serve_sse_once_capturing_request(sse).await;
-    remember_engine(Provider::OpenAi, &chat_base, Engine::OpenRouter);
+    remember_engine(BackendProtocol::OpenAi, &chat_base, Engine::OpenRouter);
     let request = model::CompletionRequest {
         messages: vec![model::Message::user("hi")],
         tools: Vec::new(),
@@ -482,7 +524,7 @@ async fn a_gateways_listed_window_is_relabelled_but_a_measured_one_is_kept() {
     let key = SecretString::from("k");
     let routes = || vec![("/api/v1/models", fixture("openrouter/models.json"))];
     let cached = |base: &str| {
-        crate::context_window::cached_limits(Provider::OpenAi, base, "openai/gpt-4")
+        crate::context_window::cached_limits(BackendProtocol::OpenAi, base, "openai/gpt-4")
             .and_then(|limits| limits.window)
     };
     // The generic reading gets there first, as in a session, and calls the
@@ -496,7 +538,7 @@ async fn a_gateways_listed_window_is_relabelled_but_a_measured_one_is_kept() {
     assert_eq!(cached(&base), Some(engine_window(8_192)));
     // An overflow then measures the routed endpoint at 4k.
     crate::engine::generic::learn_from_error(
-        Provider::OpenAi,
+        BackendProtocol::OpenAi,
         &base,
         "openai/gpt-4",
         &ModelError::ContextOverflow {
@@ -504,7 +546,14 @@ async fn a_gateways_listed_window_is_relabelled_but_a_measured_one_is_kept() {
         },
     );
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::OpenRouter
     );
     assert_eq!(
@@ -522,7 +571,7 @@ async fn a_gateways_listed_window_is_relabelled_but_a_measured_one_is_kept() {
     assert_eq!(cached(&named), Some(engine_window(8_192)));
     assert_eq!(
         ensure_detected(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             &named,
             &key,
             EngineChoice::Named(Engine::OpenRouter),
@@ -601,17 +650,24 @@ async fn servers_without_an_adapter_are_generic_and_read_generically() {
         let (root, _) = serve(routes, headers).await;
         let base = format!("{root}/v1");
         assert_eq!(
-            ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+            ensure_detected(
+                BackendProtocol::OpenAi,
+                &base,
+                &key,
+                EngineChoice::Auto,
+                false
+            )
+            .await,
             Engine::Generic,
             "{name}"
         );
         assert_eq!(
-            read_engine_limits(Provider::OpenAi, &base, &key, model).await,
+            read_engine_limits(BackendProtocol::OpenAi, &base, &key, model).await,
             None,
             "{name} has no adapter"
         );
         assert_eq!(
-            count_request_tokens(Provider::OpenAi, &base, &key, &chat_request()).await,
+            count_request_tokens(BackendProtocol::OpenAi, &base, &key, &chat_request()).await,
             None,
             "{name}: nothing is counted for a generic server"
         );
@@ -647,7 +703,14 @@ async fn an_anthropic_shaped_list_from_a_generic_server_is_read_generically() {
     )
     .await;
     assert_eq!(
-        ensure_detected(Provider::Anthropic, &root, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::Anthropic,
+            &root,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::Generic
     );
     let infos = crate::AnthropicProvider::with_base_url(&root, "k")
@@ -697,9 +760,14 @@ async fn a_generic_servers_errors_are_classified_and_its_window_learned() {
         }
     ));
     let endpoint = "http://127.0.0.1:9/learned-from-an-overflow/v1";
-    crate::engine::generic::learn_from_error(Provider::OpenAi, endpoint, "relayed", &relayed);
+    crate::engine::generic::learn_from_error(
+        BackendProtocol::OpenAi,
+        endpoint,
+        "relayed",
+        &relayed,
+    );
     assert_eq!(
-        crate::context_window::cached_limits(Provider::OpenAi, endpoint, "relayed")
+        crate::context_window::cached_limits(BackendProtocol::OpenAi, endpoint, "relayed")
             .and_then(|limits| limits.window),
         Some(engine_window(8_192))
     );
@@ -729,7 +797,14 @@ async fn a_model_counts_through_its_engine() {
     )
     .await;
     let base = format!("{root}/v1");
-    ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await;
+    ensure_detected(
+        BackendProtocol::OpenAi,
+        &base,
+        &key,
+        EngineChoice::Auto,
+        false,
+    )
+    .await;
     let vllm = crate::InstrumentedModel::new(
         crate::OpenAIProvider::with_base_url(&base, "k").model("Qwen/Qwen3-8B"),
     );
@@ -746,7 +821,14 @@ async fn a_model_counts_through_its_engine() {
         "",
     )
     .await;
-    ensure_detected(Provider::Anthropic, &omlx, &key, EngineChoice::Auto, false).await;
+    ensure_detected(
+        BackendProtocol::Anthropic,
+        &omlx,
+        &key,
+        EngineChoice::Auto,
+        false,
+    )
+    .await;
     let model = crate::AnthropicProvider::with_base_url(&omlx, "k")
         .model("NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit");
     assert_eq!(model.count_tokens(&request).await, Some(288));
@@ -760,7 +842,14 @@ async fn a_model_counts_through_its_engine() {
     )
     .await;
     let generic = format!("{generic}/v1");
-    ensure_detected(Provider::OpenAi, &generic, &key, EngineChoice::Auto, false).await;
+    ensure_detected(
+        BackendProtocol::OpenAi,
+        &generic,
+        &key,
+        EngineChoice::Auto,
+        false,
+    )
+    .await;
     let model = crate::OpenAIProvider::with_base_url(&generic, "k").model("m");
     assert_eq!(model.count_tokens(&request).await, None);
 }

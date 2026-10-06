@@ -41,7 +41,7 @@ fn local_cfg() -> Config {
         ..Config::default()
     };
     cfg.providers
-        .entry(agent::Provider::OpenAi)
+        .entry(agent::BackendProtocol::OpenAi)
         .or_default()
         .base_url = Some("http://localhost:8000/v1".to_string());
     cfg

@@ -1,5 +1,5 @@
 use super::*;
-use model::Provider;
+use model::BackendProtocol;
 use secrecy::ExposeSecret;
 
 #[test]
@@ -38,13 +38,17 @@ fn set_model_settings_round_trips_and_clears() {
         cfg.model_settings(&"openai:m".parse().unwrap()).max_tokens,
         Some(2048)
     );
-    assert!(cfg.providers[&Provider::OpenAi].models.contains_key("m"));
+    assert!(cfg.providers[&BackendProtocol::OpenAi]
+        .models
+        .contains_key("m"));
     // Empty settings remove the model entry.
     cfg.set_model_settings(
         &"openai:m".parse().unwrap(),
         model::ModelSettings::default(),
     );
-    assert!(!cfg.providers[&Provider::OpenAi].models.contains_key("m"));
+    assert!(!cfg.providers[&BackendProtocol::OpenAi]
+        .models
+        .contains_key("m"));
 }
 
 #[test]
@@ -96,16 +100,16 @@ fn capability_config_strings_are_isolated_by_key_with_a_caller_owned_default() {
 #[test]
 fn effort_defaults_are_per_provider_and_read_existing_configs() {
     let mut cfg = Config::default();
-    assert_eq!(cfg.effort(Provider::Anthropic), DEFAULT_EFFORT);
-    cfg.set_effort(Provider::OpenAi, "xhigh");
-    assert_eq!(cfg.effort(Provider::OpenAi), "xhigh");
-    assert_eq!(cfg.effort(Provider::Anthropic), DEFAULT_EFFORT);
+    assert_eq!(cfg.effort(BackendProtocol::Anthropic), DEFAULT_EFFORT);
+    cfg.set_effort(BackendProtocol::OpenAi, "xhigh");
+    assert_eq!(cfg.effort(BackendProtocol::OpenAi), "xhigh");
+    assert_eq!(cfg.effort(BackendProtocol::Anthropic), DEFAULT_EFFORT);
 
     let existing: Config = serde_yaml::from_str(
         "capabilities:\n  thinking:\n    configurations:\n      anthropic: max\n",
     )
     .unwrap();
-    assert_eq!(existing.effort(Provider::Anthropic), "max");
+    assert_eq!(existing.effort(BackendProtocol::Anthropic), "max");
 }
 
 #[test]
@@ -138,7 +142,7 @@ fn legacy_telemetry_bool_still_parses() {
     // endpoint has no default, so it stays empty.
     assert!(cfg.telemetry.endpoint().is_empty());
     // Crucially, the providers section survives.
-    assert!(cfg.providers.contains_key(&Provider::Anthropic));
+    assert!(cfg.providers.contains_key(&BackendProtocol::Anthropic));
 }
 
 #[test]
@@ -259,9 +263,9 @@ fn constrain_tools_reads_per_provider_override() {
                       anthropic:\n    \
                         api_key: secret\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
-    assert_eq!(cfg.constrain_tools(Provider::OpenAi), Some(true));
+    assert_eq!(cfg.constrain_tools(BackendProtocol::OpenAi), Some(true));
     // Absent flag → None (caller applies its own default).
-    assert_eq!(cfg.constrain_tools(Provider::Anthropic), None);
+    assert_eq!(cfg.constrain_tools(BackendProtocol::Anthropic), None);
 }
 
 #[test]
@@ -270,7 +274,9 @@ fn provider_api_key_round_trips_but_debug_is_redacted() {
                       anthropic:\n    \
                         api_key: fixture-provider-key\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
-    let key = cfg.api_key(Provider::Anthropic).expect("api key parsed");
+    let key = cfg
+        .api_key(BackendProtocol::Anthropic)
+        .expect("api key parsed");
     assert_eq!(key.expose_secret(), "fixture-provider-key");
 
     let serialized = serde_yaml::to_string(&cfg).expect("serializes");
@@ -299,14 +305,14 @@ fn extra_body_reads_per_provider() {
                           guided_decoding_backend: outlines\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
     let extra = cfg
-        .provider_extra_body(Provider::OpenAi)
+        .provider_extra_body(BackendProtocol::OpenAi)
         .expect("extra_body set");
     assert_eq!(
         extra.get("guided_decoding_backend"),
         Some(&serde_json::json!("outlines"))
     );
     // Absent → None.
-    assert_eq!(cfg.provider_extra_body(Provider::Anthropic), None);
+    assert_eq!(cfg.provider_extra_body(BackendProtocol::Anthropic), None);
 }
 
 #[test]
@@ -314,7 +320,7 @@ fn every_provider_key_variable_is_scrubbed_from_child_environments() {
     // `SECRET_ENV_VARS` is what the shell tool removes from a child's
     // environment; a provider whose fallback variable is missing from it would
     // leak its key to every `bash` call.
-    for provider in [Provider::Anthropic, Provider::OpenAi] {
+    for provider in [BackendProtocol::Anthropic, BackendProtocol::OpenAi] {
         assert!(
             SECRET_ENV_VARS.contains(&api_key_env_var(provider)),
             "{provider} key variable is not scrubbed"
@@ -330,14 +336,14 @@ fn every_provider_key_variable_is_scrubbed_from_child_environments() {
 
 #[test]
 fn allow_insecure_http_is_off_unless_set_and_survives_a_round_trip() {
-    assert!(!Config::default().allow_insecure_http(Provider::OpenAi));
+    assert!(!Config::default().allow_insecure_http(BackendProtocol::OpenAi));
     let yaml = "providers:\n  \
                       openai:\n    \
                         base_url: http://proxy.example.com/v1\n    \
                         allow_insecure_http: true\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("opt-in parses");
-    assert!(cfg.allow_insecure_http(Provider::OpenAi));
-    assert!(!cfg.allow_insecure_http(Provider::Anthropic));
+    assert!(cfg.allow_insecure_http(BackendProtocol::OpenAi));
+    assert!(!cfg.allow_insecure_http(BackendProtocol::Anthropic));
     let written = serde_yaml::to_string(&cfg).expect("serializes");
     assert!(written.contains("allow_insecure_http: true"), "{written}");
     // Unset stays absent on disk rather than written as `null`.
@@ -352,15 +358,15 @@ fn a_provider_names_its_engine_or_detects_it() {
     let yaml = "providers:\n  openai:\n    base_url: http://localhost:8000/v1\n    engine: vllm\n  anthropic:\n    engine: auto\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("engine config parses");
     assert_eq!(
-        cfg.provider_engine(Provider::OpenAi),
+        cfg.provider_engine(BackendProtocol::OpenAi),
         model::EngineChoice::Named(model::Engine::Vllm)
     );
     assert_eq!(
-        cfg.provider_engine(Provider::Anthropic),
+        cfg.provider_engine(BackendProtocol::Anthropic),
         model::EngineChoice::Auto
     );
     assert_eq!(
-        Config::default().provider_engine(Provider::OpenAi),
+        Config::default().provider_engine(BackendProtocol::OpenAi),
         model::EngineChoice::Auto,
         "unset is auto"
     );

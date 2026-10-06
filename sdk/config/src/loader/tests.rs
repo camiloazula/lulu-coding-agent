@@ -1,6 +1,6 @@
 use super::*;
 use crate::loader::merge::append_instructions;
-use model::Provider;
+use model::BackendProtocol;
 use secrecy::ExposeSecret;
 
 #[test]
@@ -18,7 +18,7 @@ fn overlay_merges_per_model_settings_under_provider() {
     let mut overlay = Config::default();
     overlay
         .providers
-        .entry(Provider::OpenAi)
+        .entry(BackendProtocol::OpenAi)
         .or_default()
         .api_key = Some("k".into());
     overlay.set_model_settings(
@@ -44,7 +44,7 @@ fn overlay_merges_per_model_settings_under_provider() {
         "overlay model added"
     );
     let key = merged
-        .api_key(Provider::OpenAi)
+        .api_key(BackendProtocol::OpenAi)
         .expect("overlay credential wins");
     assert_eq!(key.expose_secret(), "k");
 }

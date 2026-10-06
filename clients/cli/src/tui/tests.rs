@@ -4,7 +4,10 @@ use serde_json::Value;
 
 fn test_app() -> App {
     App::new(
-        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Some(agent::ModelRef::new(
+            agent::BackendProtocol::OpenAi,
+            "test-model",
+        )),
         std::sync::Arc::new(agent::Config::default()),
         std::sync::Arc::new(agent::Config::default()),
         None,

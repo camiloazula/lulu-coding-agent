@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::Config;
-use model::Provider;
+use model::BackendProtocol;
 use serde_json::Value;
 
 /// The reasoning effort a session starts at when the config names none for
@@ -16,12 +16,12 @@ impl Config {
     /// The configured default reasoning effort for `provider`: `off` or one of
     /// that provider's own levels, as written (the agent validates it).
     #[must_use]
-    pub fn effort(&self, provider: Provider) -> String {
+    pub fn effort(&self, provider: BackendProtocol) -> String {
         self.capability_config_str(EFFORT_SECTION, provider.as_str(), DEFAULT_EFFORT)
     }
 
     /// Make `level` the default reasoning effort for `provider`.
-    pub fn set_effort(&mut self, provider: Provider, level: &str) {
+    pub fn set_effort(&mut self, provider: BackendProtocol, level: &str) {
         self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
     }
 

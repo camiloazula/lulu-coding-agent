@@ -37,16 +37,16 @@ pub use resolver::{
 };
 pub use unconfigured::unconfigured_model;
 
-use model::{Part, Provider, StopReason};
+use model::{BackendProtocol, Part, StopReason};
 
 /// The reasoning-effort levels a provider accepts. Dispatches to each
 /// provider's own list, the same one `Model::effort_levels` returns. "off"
 /// (omit the effort param) is universal and not included here.
 #[must_use]
-pub fn effort_levels(provider: Provider) -> &'static [&'static str] {
+pub fn effort_levels(provider: BackendProtocol) -> &'static [&'static str] {
     match provider {
-        Provider::Anthropic => anthropic::ANTHROPIC_EFFORTS,
-        Provider::OpenAi => openai::OPENAI_EFFORTS,
+        BackendProtocol::Anthropic => anthropic::ANTHROPIC_EFFORTS,
+        BackendProtocol::OpenAi => openai::OPENAI_EFFORTS,
     }
 }
 
@@ -54,7 +54,7 @@ pub fn effort_levels(provider: Provider) -> &'static [&'static str] {
 /// in display order: the universal `"off"` (omit the effort param entirely)
 /// followed by the provider's own supported efforts.
 #[must_use]
-pub fn effort_level_names(provider: Provider) -> Vec<&'static str> {
+pub fn effort_level_names(provider: BackendProtocol) -> Vec<&'static str> {
     std::iter::once("off")
         .chain(effort_levels(provider).iter().copied())
         .collect()

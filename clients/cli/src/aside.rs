@@ -37,7 +37,7 @@ mod tests {
     fn the_side_agent_carries_the_sanitizer() {
         let mut cfg = Config::default();
         cfg.providers
-            .entry(agent::Provider::OpenAi)
+            .entry(agent::BackendProtocol::OpenAi)
             .or_default()
             .base_url = Some("http://localhost:11434/v1".to_string());
         let model: ModelRef = "openai:test-model".parse().unwrap();

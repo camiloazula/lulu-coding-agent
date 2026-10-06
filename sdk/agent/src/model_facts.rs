@@ -7,7 +7,7 @@
 
 use capabilities_core::budget::BudgetLadder;
 use config::Config;
-use model::{Engine, LimitSource, ModelLimits, ModelRef, Provider};
+use model::{BackendProtocol, Engine, LimitSource, ModelLimits, ModelRef};
 
 /// How the engine behind a model's endpoint is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,8 +57,8 @@ impl ModelFacts {
             EngineFound::Configured(engine)
         } else if cfg.provider_base_url(provider).is_none() {
             EngineFound::OfficialCloud(match provider {
-                Provider::Anthropic => Engine::Anthropic,
-                Provider::OpenAi => Engine::OpenAi,
+                BackendProtocol::Anthropic => Engine::Anthropic,
+                BackendProtocol::OpenAi => Engine::OpenAi,
             })
         } else {
             let endpoint = providers::resolver::resolved_base_url(provider, cfg);
@@ -91,7 +91,7 @@ mod tests {
     fn local(endpoint: &str, engine: Option<model::EngineChoice>) -> Config {
         let mut cfg = Config::default();
         cfg.providers.insert(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             config::schema::ProviderConfig {
                 base_url: Some(endpoint.into()),
                 engine,

@@ -88,7 +88,7 @@ pub trait Model: Send + Sync + 'static {
     /// provider's own id and may contain colons, so it cannot be parsed back into
     /// a provider. Distinct from `ModelRef`, which is the user's *selection* — a
     /// live client need not correspond to any configured entry.
-    fn provider(&self) -> Option<crate::Provider> {
+    fn provider(&self) -> Option<crate::BackendProtocol> {
         None
     }
 
@@ -97,7 +97,8 @@ pub trait Model: Send + Sync + 'static {
     /// out-of-tree implementations still trace. Attribute VALUES are strings by
     /// spec — that is the only reason a string appears here at all.
     fn system(&self) -> &'static str {
-        self.provider().map_or("unknown", crate::Provider::as_str)
+        self.provider()
+            .map_or("unknown", crate::BackendProtocol::as_str)
     }
 
     /// Base URL the provider posts requests to — recorded as the

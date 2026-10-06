@@ -34,8 +34,10 @@ async fn status_report_contains_workspace_model_and_checks() {
         model: Some("openai:test-model".parse().unwrap()),
         ..Config::default()
     };
-    cfg.providers.entry(Provider::OpenAi).or_default().base_url =
-        Some("http://localhost:11434/v1".to_string());
+    cfg.providers
+        .entry(BackendProtocol::OpenAi)
+        .or_default()
+        .base_url = Some("http://localhost:11434/v1".to_string());
 
     let text = format_status_report(
         &cfg,

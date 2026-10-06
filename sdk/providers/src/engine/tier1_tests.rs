@@ -4,7 +4,7 @@
 //! endpoint is used where it has one, and its overflow and out-of-memory
 //! bodies are classified.
 
-use model::{Engine, EngineChoice, Limit, LimitSource, ModelError, Provider};
+use model::{BackendProtocol, Engine, EngineChoice, Limit, LimitSource, ModelError};
 use secrecy::SecretString;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -71,16 +71,23 @@ async fn omlx() {
     .await;
     let model = "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit";
     assert_eq!(
-        ensure_detected(Provider::Anthropic, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::Anthropic,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::Omlx
     );
-    let limits = read_engine_limits(Provider::Anthropic, &base, &key, model)
+    let limits = read_engine_limits(BackendProtocol::Anthropic, &base, &key, model)
         .await
         .expect("oMLX reports its window");
     assert_eq!(limits.window, Some(engine_window(262_144)));
     let request = serde_json::from_str(&fixture("omlx/count.request.json")).unwrap();
     assert_eq!(
-        count_request_tokens(Provider::Anthropic, &base, &key, &request).await,
+        count_request_tokens(BackendProtocol::Anthropic, &base, &key, &request).await,
         Some(288)
     );
     assert!(matches!(
@@ -111,15 +118,22 @@ async fn ollama() {
     )
     .await;
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::Ollama
     );
-    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "qwen3-coder:30b")
+    let limits = read_engine_limits(BackendProtocol::OpenAi, &base, &key, "qwen3-coder:30b")
         .await
         .expect("a loaded model reports its num_ctx");
     assert_eq!(limits.window, Some(engine_window(32_768)));
     assert_eq!(
-        count_request_tokens(Provider::OpenAi, &base, &key, &serde_json::json!({})).await,
+        count_request_tokens(BackendProtocol::OpenAi, &base, &key, &serde_json::json!({})).await,
         None,
         "Ollama counts nothing"
     );
@@ -148,12 +162,24 @@ async fn lm_studio() {
     )
     .await;
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::LmStudio
     );
-    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "google/gemma-4-26b-a4b")
-        .await
-        .expect("a loaded model reports its length");
+    let limits = read_engine_limits(
+        BackendProtocol::OpenAi,
+        &base,
+        &key,
+        "google/gemma-4-26b-a4b",
+    )
+    .await
+    .expect("a loaded model reports its length");
     assert_eq!(
         limits.window,
         Some(engine_window(4_096)),
@@ -203,11 +229,18 @@ async fn llama_cpp() {
     )
     .await;
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::LlamaCpp
     );
     let limits = read_engine_limits(
-        Provider::OpenAi,
+        BackendProtocol::OpenAi,
         &base,
         &key,
         "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
@@ -221,7 +254,7 @@ async fn llama_cpp() {
     );
     assert_eq!(
         crate::context_window::cached_limits(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             &base,
             "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
         )
@@ -230,16 +263,29 @@ async fn llama_cpp() {
         "remembered for the endpoint and model"
     );
     assert_eq!(
-        count_request_tokens(Provider::OpenAi, &base, &key, &serde_json::json!({})).await,
+        count_request_tokens(BackendProtocol::OpenAi, &base, &key, &serde_json::json!({})).await,
         Some(1_874)
     );
     // The Anthropic path counts too, once that provider has seen the engine.
     assert_eq!(
-        ensure_detected(Provider::Anthropic, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::Anthropic,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::LlamaCpp
     );
     assert_eq!(
-        count_request_tokens(Provider::Anthropic, &base, &key, &serde_json::json!({})).await,
+        count_request_tokens(
+            BackendProtocol::Anthropic,
+            &base,
+            &key,
+            &serde_json::json!({})
+        )
+        .await,
         Some(1_874)
     );
     assert!(matches!(
@@ -263,12 +309,19 @@ async fn mlx_lm() {
     )
     .await;
     assert_eq!(
-        ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            &base,
+            &key,
+            EngineChoice::Auto,
+            false
+        )
+        .await,
         Engine::MlxLm
     );
     assert_eq!(
         read_engine_limits(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             &base,
             &key,
             "mlx-community/Qwen3-30B-A3B-4bit"

@@ -551,7 +551,9 @@ mod tests {
         ));
         assert!(op_rx.try_recv().is_err(), "no config reload");
         assert_eq!(
-            app.settings.global_config.effort(agent::Provider::OpenAi),
+            app.settings
+                .global_config
+                .effort(agent::BackendProtocol::OpenAi),
             agent::config::DEFAULT_EFFORT
         );
         assert!(matches!(
@@ -583,10 +585,12 @@ mod tests {
         assert!(matches!(
             op_rx.try_recv(),
             Ok(AgentOp::RefreshConfig { cfg, .. })
-                if cfg.effort(agent::Provider::OpenAi) == "high"
+                if cfg.effort(agent::BackendProtocol::OpenAi) == "high"
         ));
         assert_eq!(
-            app.settings.global_config.effort(agent::Provider::OpenAi),
+            app.settings
+                .global_config
+                .effort(agent::BackendProtocol::OpenAi),
             "high"
         );
     }
@@ -597,8 +601,8 @@ mod tests {
     #[tokio::test]
     async fn saving_another_providers_effort_level_writes_nothing() {
         let names = agent::providers::effort_level_names;
-        assert!(names(agent::Provider::Anthropic).contains(&"max"));
-        assert!(!names(agent::Provider::OpenAi).contains(&"max"));
+        assert!(names(agent::BackendProtocol::Anthropic).contains(&"max"));
+        assert!(!names(agent::BackendProtocol::OpenAi).contains(&"max"));
         let mut app = app();
         app.session_id = Some("s-1".to_string());
         let (op_tx, mut op_rx) = mpsc::channel(4);
@@ -619,7 +623,9 @@ mod tests {
 
         assert!(op_rx.try_recv().is_err(), "nothing sent to the agent");
         assert_eq!(
-            app.settings.global_config.effort(agent::Provider::OpenAi),
+            app.settings
+                .global_config
+                .effort(agent::BackendProtocol::OpenAi),
             agent::config::DEFAULT_EFFORT
         );
         assert!(matches!(

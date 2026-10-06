@@ -40,7 +40,10 @@ fn narrow_hint_rows_keep_navigation_and_close_visible() {
     let cfg = agent::Config::default();
     let model = ActivePanel::settings(ModelSheet::with_loaded_models(
         &cfg,
-        &[(agent::Provider::Anthropic, vec!["a".into(), "b".into()])],
+        &[(
+            agent::BackendProtocol::Anthropic,
+            vec!["a".into(), "b".into()],
+        )],
     ));
     let keymap = model.keymap();
     assert_eq!(keymap.bindings().len(), 5);

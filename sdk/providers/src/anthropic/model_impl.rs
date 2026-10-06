@@ -2,7 +2,7 @@ use futures::StreamExt;
 use serde_json::{json, Value};
 
 use model::{
-    BoxStream, CompletionRequest, CompletionResponse, ModelError, ModelSettings, Provider,
+    BackendProtocol, BoxStream, CompletionRequest, CompletionResponse, ModelError, ModelSettings,
 };
 
 use super::{apply_anthropic_settings, apply_tool_choice, AnthropicModel, ANTHROPIC_EFFORTS};
@@ -13,8 +13,8 @@ impl model::Model for AnthropicModel {
         &self.model_name
     }
 
-    fn provider(&self) -> Option<Provider> {
-        Some(Provider::Anthropic)
+    fn provider(&self) -> Option<BackendProtocol> {
+        Some(BackendProtocol::Anthropic)
     }
 
     fn endpoint(&self) -> &str {
@@ -35,7 +35,7 @@ impl model::Model for AnthropicModel {
             model::ModelLimits::UNKNOWN
         };
         crate::context_window::resolve_limits(
-            Provider::Anthropic,
+            BackendProtocol::Anthropic,
             &self.base_url,
             &self.model_name,
             &self.settings,
@@ -45,7 +45,7 @@ impl model::Model for AnthropicModel {
 
     fn memory_limit(&self, tokens: Option<usize>) {
         crate::context_window::remember_memory_limit(
-            Provider::Anthropic,
+            BackendProtocol::Anthropic,
             &self.base_url,
             &self.model_name,
             tokens,
@@ -75,7 +75,7 @@ impl model::Model for AnthropicModel {
             return None;
         }
         crate::engine::count_request_tokens(
-            Provider::Anthropic,
+            BackendProtocol::Anthropic,
             &self.base_url,
             self.api_key.as_ref(),
             &body,
@@ -102,7 +102,7 @@ impl model::Model for AnthropicModel {
 
         let stream = async_stream::try_stream! {
             crate::validate_effort(
-                Provider::Anthropic.as_str(),
+                BackendProtocol::Anthropic.as_str(),
                 thinking.as_deref(),
                 ANTHROPIC_EFFORTS,
             )?;
@@ -149,12 +149,12 @@ impl model::Model for AnthropicModel {
                 body["output_config"] = json!({ "effort": effort });
             }
             // What the engine needs (OpenRouter: no silent compression).
-            crate::engine::adjust_request(Provider::Anthropic, &base_url, &mut body);
+            crate::engine::adjust_request(BackendProtocol::Anthropic, &base_url, &mut body);
 
             // An overflow that names the window teaches it for the next request.
             let learn = |error: &ModelError| {
                 crate::engine::generic::learn_from_error(
-                    Provider::Anthropic,
+                    BackendProtocol::Anthropic,
                     &base_url,
                     &model_name,
                     error,
@@ -163,7 +163,7 @@ impl model::Model for AnthropicModel {
             let url = format!("{base_url}/v1/messages");
             let resp = crate::http::send_with_retry(|| {
                 crate::engine::adapter::authorize(
-                    Provider::Anthropic,
+                    BackendProtocol::Anthropic,
                     client
                         .post(&url)
                         .header("content-type", "application/json")

@@ -1,4 +1,4 @@
-use model::{ModelRef, Provider};
+use model::{BackendProtocol, ModelRef};
 use secrecy::{ExposeSecret, SecretString};
 
 use super::Config;
@@ -17,20 +17,20 @@ pub const SECRET_ENV_VARS: &[&str] = &[
 /// The environment variable a provider's API key falls back to when the
 /// config carries none.
 #[must_use]
-pub fn api_key_env_var(provider: Provider) -> &'static str {
+pub fn api_key_env_var(provider: BackendProtocol) -> &'static str {
     match provider {
-        Provider::Anthropic => "ANTHROPIC_API_KEY",
-        Provider::OpenAi => "OPENAI_API_KEY",
+        BackendProtocol::Anthropic => "ANTHROPIC_API_KEY",
+        BackendProtocol::OpenAi => "OPENAI_API_KEY",
     }
 }
 
 /// Provider- and model-scoped config reads.
 ///
-/// Every accessor takes a typed [`Provider`] or [`ModelRef`]. There is no
+/// Every accessor takes a typed [`BackendProtocol`] or [`ModelRef`]. There is no
 /// string-splitting seam here any more: the document already nests models under
 /// their provider, so a selection is a key pair, not a name to take apart.
 impl Config {
-    pub fn api_key(&self, provider: Provider) -> Option<SecretString> {
+    pub fn api_key(&self, provider: BackendProtocol) -> Option<SecretString> {
         if let Some(key) = self
             .providers
             .get(&provider)
@@ -49,14 +49,14 @@ impl Config {
     /// outside loopback/private networks. See
     /// [`ProviderConfig::allow_insecure_http`](super::ProviderConfig).
     #[must_use]
-    pub fn allow_insecure_http(&self, provider: Provider) -> bool {
+    pub fn allow_insecure_http(&self, provider: BackendProtocol) -> bool {
         self.providers
             .get(&provider)
             .and_then(|config| config.allow_insecure_http)
             .unwrap_or(false)
     }
 
-    pub fn provider_base_url(&self, provider: Provider) -> Option<String> {
+    pub fn provider_base_url(&self, provider: BackendProtocol) -> Option<String> {
         self.providers
             .get(&provider)
             .and_then(|config| config.base_url.clone())
@@ -64,14 +64,14 @@ impl Config {
 
     /// The provider section's `engine`: detect it (`auto`, also when unset) or
     /// the one named (`docs/design/engines.md`).
-    pub fn provider_engine(&self, provider: Provider) -> model::EngineChoice {
+    pub fn provider_engine(&self, provider: BackendProtocol) -> model::EngineChoice {
         self.providers
             .get(&provider)
             .and_then(|config| config.engine)
             .unwrap_or_default()
     }
 
-    pub fn constrain_tools(&self, provider: Provider) -> Option<bool> {
+    pub fn constrain_tools(&self, provider: BackendProtocol) -> Option<bool> {
         self.providers
             .get(&provider)
             .and_then(|config| config.constrain_tools)
@@ -80,7 +80,7 @@ impl Config {
     #[must_use]
     pub fn provider_extra_body(
         &self,
-        provider: Provider,
+        provider: BackendProtocol,
     ) -> Option<serde_json::Map<String, serde_json::Value>> {
         self.providers
             .get(&provider)

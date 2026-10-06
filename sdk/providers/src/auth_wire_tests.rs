@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use futures::StreamExt;
-use model::{CompletionRequest, Engine, EngineChoice, Model, ModelRef, Provider, ToolChoice};
+use model::{
+    BackendProtocol, CompletionRequest, Engine, EngineChoice, Model, ModelRef, ToolChoice,
+};
 use secrecy::SecretString;
 
 use crate::{AnthropicProvider, OpenAIProvider};
@@ -39,7 +41,7 @@ enum Path {
 struct Case {
     name: &'static str,
     path: Path,
-    provider: Provider,
+    provider: BackendProtocol,
     request_count: usize,
     key: Option<&'static str>,
 }
@@ -50,175 +52,175 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
         Case {
             name: "OpenAI stream inference",
             path: Path::OpenAiStream,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: None,
         },
         Case {
             name: "OpenAI complete inference",
             path: Path::OpenAiComplete,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: None,
         },
         Case {
             name: "Anthropic stream inference",
             path: Path::AnthropicStream,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: None,
         },
         Case {
             name: "Anthropic complete inference",
             path: Path::AnthropicComplete,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: None,
         },
         Case {
             name: "OpenAI model infos and native probes",
             path: Path::OpenAiModelInfosAndNative,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 6,
             key: None,
         },
         Case {
             name: "Anthropic model infos",
             path: Path::AnthropicModelInfos,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: None,
         },
         Case {
             name: "OpenAI resolver model list",
             path: Path::OpenAiListModels,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 6,
             key: None,
         },
         Case {
             name: "Anthropic resolver model list",
             path: Path::AnthropicListModels,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: None,
         },
         Case {
             name: "engine detection and probes",
             path: Path::EngineDetectionAndProbes,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 4,
             key: None,
         },
         Case {
             name: "engine check",
             path: Path::EngineCheck,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: None,
         },
         Case {
             name: "OpenAI tokenizer count",
             path: Path::OpenAiTokenCount,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: None,
         },
         Case {
             name: "Anthropic tokenizer count",
             path: Path::AnthropicTokenCount,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: None,
         },
         Case {
             name: "OpenAI model infos with key",
             path: Path::OpenAiModelInfosWithKey,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 6,
             key: Some("fixture-key"),
         },
         Case {
             name: "Anthropic model infos with key",
             path: Path::AnthropicModelInfosWithKey,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "OpenAI stream inference with key",
             path: Path::OpenAiStreamWithKey,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "OpenAI complete inference with key",
             path: Path::OpenAiCompleteWithKey,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "Anthropic stream inference with key",
             path: Path::AnthropicStreamWithKey,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "Anthropic complete inference with key",
             path: Path::AnthropicCompleteWithKey,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "OpenAI resolver model list with key",
             path: Path::OpenAiListModelsWithKey,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 6,
             key: Some("fixture-key"),
         },
         Case {
             name: "Anthropic resolver model list with key",
             path: Path::AnthropicListModelsWithKey,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "OpenAI engine detection and probes with key",
             path: Path::OpenAiEngineDetectionAndProbesWithKey,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 4,
             key: Some("fixture-key"),
         },
         Case {
             name: "Anthropic engine detection and probes with key",
             path: Path::AnthropicEngineDetectionAndProbesWithKey,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 4,
             key: Some("fixture-key"),
         },
         Case {
             name: "OpenAI engine check with key",
             path: Path::OpenAiEngineCheckWithKey,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "OpenAI tokenizer count with key",
             path: Path::OpenAiTokenCountWithKey,
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             request_count: 1,
             key: Some("fixture-key"),
         },
         Case {
             name: "Anthropic tokenizer count with key",
             path: Path::AnthropicTokenCountWithKey,
-            provider: Provider::Anthropic,
+            provider: BackendProtocol::Anthropic,
             request_count: 1,
             key: Some("fixture-key"),
         },
@@ -304,7 +306,7 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             | Path::AnthropicEngineDetectionAndProbesWithKey => {
                 let engine = crate::engine::ensure_detected(
                     case.provider,
-                    if case.provider == Provider::OpenAi {
+                    if case.provider == BackendProtocol::OpenAi {
                         &openai_url
                     } else {
                         &root
@@ -321,7 +323,7 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                 config.providers.insert(
                     case.provider,
                     config::schema::ProviderConfig {
-                        base_url: Some(if case.provider == Provider::OpenAi {
+                        base_url: Some(if case.provider == BackendProtocol::OpenAi {
                             openai_url.clone()
                         } else {
                             root.clone()
@@ -331,22 +333,25 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                         ..Default::default()
                     },
                 );
-                crate::resolver::check_model_engine(&ModelRef::new(Provider::OpenAi, "m"), &config)
-                    .await
-                    .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+                crate::resolver::check_model_engine(
+                    &ModelRef::new(BackendProtocol::OpenAi, "m"),
+                    &config,
+                )
+                .await
+                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
             }
             Path::OpenAiTokenCount
             | Path::AnthropicTokenCount
             | Path::OpenAiTokenCountWithKey
             | Path::AnthropicTokenCountWithKey => {
-                let engine = if case.provider == Provider::OpenAi {
+                let engine = if case.provider == BackendProtocol::OpenAi {
                     Engine::Vllm
                 } else {
                     Engine::Omlx
                 };
                 crate::engine::ensure_detected(
                     case.provider,
-                    if case.provider == Provider::OpenAi {
+                    if case.provider == BackendProtocol::OpenAi {
                         &openai_url
                     } else {
                         &root
@@ -356,7 +361,7 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     false,
                 )
                 .await;
-                let base_url = if case.provider == Provider::OpenAi {
+                let base_url = if case.provider == BackendProtocol::OpenAi {
                     openai_url.as_str()
                 } else {
                     root.as_str()
@@ -406,7 +411,7 @@ fn request() -> CompletionRequest {
 
 fn assert_auth_headers(
     request: &crate::http::RecordedRequest,
-    provider: Provider,
+    provider: BackendProtocol,
     key: Option<&str>,
     case: &str,
 ) {
@@ -418,7 +423,7 @@ fn assert_auth_headers(
             .map(|(_, value)| value.as_str())
     };
     match (provider, key) {
-        (Provider::OpenAi, Some(key)) => {
+        (BackendProtocol::OpenAi, Some(key)) => {
             assert_eq!(
                 header("authorization"),
                 Some(format!("Bearer {key}").as_str()),
@@ -428,7 +433,7 @@ fn assert_auth_headers(
             assert_eq!(header("x-api-key"), None, "{case} {}", request.path);
             assert_eq!(header("anthropic-version"), None, "{case} {}", request.path);
         }
-        (Provider::Anthropic, Some(key)) => {
+        (BackendProtocol::Anthropic, Some(key)) => {
             assert_eq!(header("authorization"), None, "{case} {}", request.path);
             assert_eq!(header("x-api-key"), Some(key), "{case} {}", request.path);
             assert_eq!(
@@ -438,12 +443,12 @@ fn assert_auth_headers(
                 request.path
             );
         }
-        (Provider::OpenAi, None) => {
+        (BackendProtocol::OpenAi, None) => {
             assert_eq!(header("authorization"), None, "{case} {}", request.path);
             assert_eq!(header("x-api-key"), None, "{case} {}", request.path);
             assert_eq!(header("anthropic-version"), None, "{case} {}", request.path);
         }
-        (Provider::Anthropic, None) => {
+        (BackendProtocol::Anthropic, None) => {
             assert_eq!(header("authorization"), None, "{case} {}", request.path);
             assert_eq!(header("x-api-key"), None, "{case} {}", request.path);
             assert_eq!(

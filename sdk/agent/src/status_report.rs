@@ -9,7 +9,7 @@ use std::sync::Arc;
 use capabilities_core::CodeIntelligence;
 pub use capabilities_core::StatusRow;
 use config::Config;
-use model::{ModelRef, Provider};
+use model::{BackendProtocol, ModelRef};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusReport {
@@ -121,11 +121,11 @@ pub async fn status_report(
         ]
     };
 
-    let openai_rows = if provider == Some(Provider::OpenAi) {
+    let openai_rows = if provider == Some(BackendProtocol::OpenAi) {
         let strict = cfg
-            .constrain_tools(Provider::OpenAi)
+            .constrain_tools(BackendProtocol::OpenAi)
             .unwrap_or_else(|| providers::strict_tools_default(is_local));
-        let guided = cfg.provider_extra_body(Provider::OpenAi).is_some();
+        let guided = cfg.provider_extra_body(BackendProtocol::OpenAi).is_some();
         vec![
             StatusRow::new("strict tools", if strict { "on" } else { "off" }),
             StatusRow::new(
@@ -249,12 +249,12 @@ fn max_tokens_label(max_tokens: Option<u32>) -> String {
 
 // There is no `ModelProvider` enum any more. It existed to distinguish "no
 // model" from "a model whose provider string did not parse"; the second state
-// cannot occur once a selection is a `ModelRef`, so `Option<Provider>` says
+// cannot occur once a selection is a `ModelRef`, so `Option<BackendProtocol>` says
 // everything there is to say.
 
 fn warnings(
     cfg: &Config,
-    provider: Option<Provider>,
+    provider: Option<BackendProtocol>,
     is_local: bool,
     has_key: bool,
     temp: f64,
@@ -282,9 +282,9 @@ fn warnings(
             "No API key for `{provider_id}`; cloud calls will fail. Set it in /model."
         ));
     }
-    if provider == Provider::OpenAi && is_local {
+    if provider == BackendProtocol::OpenAi && is_local {
         if cfg
-            .constrain_tools(Provider::OpenAi)
+            .constrain_tools(BackendProtocol::OpenAi)
             .unwrap_or_else(|| providers::strict_tools_default(is_local))
         {
             warns.push(
@@ -292,7 +292,7 @@ fn warnings(
                     .to_string(),
             );
         }
-        if cfg.provider_extra_body(Provider::OpenAi).is_none() {
+        if cfg.provider_extra_body(BackendProtocol::OpenAi).is_none() {
             warns.push(
                 "No grammar or guided decoding is configured for the local endpoint; weak models may emit malformed tool calls."
                     .to_string(),
@@ -363,7 +363,7 @@ async fn detect_workspace_status(
     .unwrap_or_default()
 }
 
-fn default_endpoint(provider: Provider) -> String {
+fn default_endpoint(provider: BackendProtocol) -> String {
     format!("{provider} cloud (default)")
 }
 
