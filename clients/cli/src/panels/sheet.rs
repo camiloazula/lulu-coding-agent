@@ -665,8 +665,8 @@ impl Sheet {
     }
 
     /// Name `tab` in the trail instead of the tab the sheet is on.
-    pub(crate) fn under_tab(mut self, tab: &str) -> Self {
-        self.trail_tab = Some(tab.to_string());
+    pub(crate) fn under_tab(mut self, tab: super::SettingsTab) -> Self {
+        self.trail_tab = Some(tab.name().to_string());
         self
     }
 

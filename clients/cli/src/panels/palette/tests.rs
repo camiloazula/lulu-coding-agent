@@ -384,11 +384,12 @@ async fn a_model_setting_opens_its_sub_screen_focused() {
 #[test]
 fn the_palette_finds_a_named_provider_on_both_tabs() {
     let mut cfg = Config::default();
+    cfg.with_default_providers();
     cfg.providers.insert(
         agent::ProviderName::new("Groq").unwrap(),
         agent::config::schema::ProviderConfig {
             protocol: Some(agent::BackendProtocol::OpenAi),
-            base_url: Some("https://api.groq.com/openai/v1".to_string()),
+            base_url: Some("http://127.0.0.1:9/v1".to_string()),
             ..Default::default()
         },
     );
@@ -400,9 +401,17 @@ fn the_palette_finds_a_named_provider_on_both_tabs() {
     let rows = matching(&entries, "groq");
     let found = labels(&rows);
     assert!(found.contains(&"Providers › Groq".to_string()), "{found:?}");
+    let model_row = rows
+        .iter()
+        .find(|row| labels(std::slice::from_ref(*row))[0] == "Model › Name")
+        .unwrap_or_else(|| panic!("the Model tab's rows for it: {found:?}"));
+    assert_eq!(model_row.description, "Groq");
+    // The legacy names are shown as written too.
+    let rows = matching(&entries, "anthropic");
     assert!(
-        found.iter().any(|label| label.starts_with("Model › ")),
-        "the Model tab's rows for it: {found:?}"
+        rows.iter().any(|row| row.description == "anthropic"),
+        "{:?}",
+        labels(&rows)
     );
 }
 

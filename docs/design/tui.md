@@ -546,8 +546,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   on it, and `ctrl+e` on any of its rows, open its form with the trail `Settings
   › Providers › Groq` (the Model tab stays the highlighted tab; `esc` comes back
   to the list). A keyless local provider is asked for its models like any
-  other; only `anthropic` and `openai` with no base URL and no key are not (a
-  keyless request to their cloud cannot succeed).
+  other; only a provider with no base URL (it talks to its protocol's own
+  cloud) and no key is not (a keyless request there cannot succeed).
 - The provider form (`panels/providers/form.rs`) is what `enter` on a
   provider and `Add provider` open, and what the Model tab's `ctrl+e` opens: a
   sub-screen titled with the provider's name (`Settings › Providers › Work

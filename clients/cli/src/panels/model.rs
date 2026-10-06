@@ -236,7 +236,7 @@ impl ModelSheet {
             model.parse::<ModelRef>().ok().map(|model| model.provider)
         } else if let Some(name) = id.strip_prefix(PROVIDER) {
             ProviderName::new(name).ok()
-        } else if id == SETTINGS {
+        } else if id == SETTINGS || id == LIMITS {
             cfg.model.as_ref().map(|model| model.provider.clone())
         } else {
             None
@@ -301,7 +301,7 @@ impl ModelSheet {
     /// Open `provider`'s form over the list.
     fn open_provider(&mut self, provider: ProviderName, cfg: &Config) {
         // The trail names where the settings live, whichever tab it was opened from.
-        let form = ProviderForm::edit(provider, cfg).under_tab("Providers");
+        let form = ProviderForm::edit(provider, cfg).under_tab(super::SettingsTab::Providers);
         self.sub = Some(Sub::Provider(Box::new(form)));
     }
 

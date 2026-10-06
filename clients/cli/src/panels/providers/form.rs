@@ -18,7 +18,7 @@ use agent::model::{Engine, EngineChoice};
 use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
-use crate::panels::{apply_config_change, PanelAction};
+use crate::panels::{apply_config_change, PanelAction, SettingsTab};
 
 /// The form's row ids.
 pub(crate) const NAME: &str = "name";
@@ -109,7 +109,7 @@ pub(crate) struct ProviderForm {
     form: Sheet,
     sub: Option<Sub>,
     /// The tab the trail names when it is not the one the form sits on.
-    trail_tab: Option<String>,
+    trail_tab: Option<SettingsTab>,
 }
 
 /// What the form shows, from a draft or from the config.
@@ -150,10 +150,9 @@ impl ProviderForm {
 
     /// Name `tab` in the trail of the form and its pickers: opened from the
     /// Model tab it still reads `Settings › Providers › Groq`.
-    pub(crate) fn under_tab(mut self, tab: &str) -> Self {
-        self.form = std::mem::replace(&mut self.form, Sheet::new("", Scope::Saved, Vec::new()))
-            .under_tab(tab);
-        self.trail_tab = Some(tab.to_string());
+    pub(crate) fn under_tab(mut self, tab: SettingsTab) -> Self {
+        self.form = self.form.under_tab(tab);
+        self.trail_tab = Some(tab);
         self
     }
 
@@ -208,7 +207,7 @@ impl ProviderForm {
         let mut sheet = Sheet::new("Protocol", Scope::Saved, protocol_rows(chosen))
             .going_back()
             .beneath(&[&title(&self.mode)]);
-        if let Some(tab) = &self.trail_tab {
+        if let Some(tab) = self.trail_tab {
             sheet = sheet.under_tab(tab);
         }
         if let Some(protocol) = chosen {
@@ -226,7 +225,7 @@ impl ProviderForm {
         )
         .going_back()
         .beneath(&[&title(&self.mode)]);
-        if let Some(tab) = &self.trail_tab {
+        if let Some(tab) = self.trail_tab {
             sheet = sheet.under_tab(tab);
         }
         sheet.set_focus(&engine_choice_id(view.engine));

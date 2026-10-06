@@ -253,7 +253,7 @@ fn the_model_tab_groups_the_models_by_provider() {
 
 /// A provider whose list failed says why on its `Provider` row, in `err`;
 /// `ctrl+e` there opens its details, a sub-screen with the key masked,
-/// behind the trail `Settings › Model`.
+/// behind the trail `Settings › Providers`.
 #[test]
 fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     let theme = crate::theme::theme();
@@ -286,6 +286,11 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
         "{rows:#?}"
     );
     assert!(title.ends_with("esc back"), "{rows:#?}");
+    assert_eq!(
+        sheet.sheet().tabs().1,
+        crate::panels::SettingsTab::Model as usize,
+        "the Model tab stays the highlighted one"
+    );
     let (_, key) = find_row(&rows, "API key");
     assert!(key.starts_with("  › API key"), "{rows:#?}");
     assert!(key.ends_with("not set"), "{rows:#?}");
@@ -309,6 +314,81 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     let x = u16::try_from(crate::ui_text::display_width(&key)).unwrap() + 1;
     assert_eq!(cursor, Some(Position::new(x, y)));
     assert_eq!(buffer[(x - 1, y)].symbol(), "•");
+}
+
+/// The provider's pickers opened from the Model tab keep the trail under
+/// `Providers`: `Settings › Providers › openai › Engine`.
+#[test]
+fn a_picker_opened_from_the_model_tab_names_providers_in_its_trail() {
+    let cfg = Arc::new(model_cfg());
+    let mut sheet = on_settings(model_sheet());
+    // The cursor starts on the model in use: its provider's form.
+    press(
+        &mut sheet,
+        &cfg,
+        KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL),
+    );
+    sheet.sheet_mut().set_focus("engine");
+    press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Enter));
+    assert_eq!(sheet.sheet().title(), "Engine");
+    assert_eq!(sheet.sheet().trail(), ["Settings", "Providers", "openai"]);
+    let (_, rows, _) = inner(&sheet);
+    let (_, title) = find_row(&rows, "Engine   saved to");
+    assert!(
+        title.starts_with(" Settings  ›  Providers  ›  openai  ›  Engine   saved to"),
+        "{rows:#?}"
+    );
+}
+
+/// Six providers of ten models on a screen: drawn, the list shows `… N more`
+/// below the first rows, and every step of the cursor (↑↓) leaves the focused
+/// row on screen, headings and all.
+#[test]
+fn many_providers_scroll_with_the_cursor_on_screen() {
+    let mut cfg = Config::default();
+    let mut listed = Vec::new();
+    for at in 1..=6 {
+        let provider = agent::ProviderName::new(format!("P{at}")).unwrap();
+        cfg.providers.insert(
+            provider.clone(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                base_url: Some(format!("http://127.0.0.1:{}/v1", 9000 + at)),
+                ..Default::default()
+            },
+        );
+        listed.push((
+            provider,
+            (1..=10)
+                .map(|model| format!("m{at}-{model}"))
+                .collect::<Vec<_>>(),
+        ));
+    }
+    let cfg = Arc::new(cfg);
+    let mut sheet = on_settings(ModelSheet::with_loaded_models(&cfg, &listed));
+    let (_, rows, _) = inner(&sheet);
+    assert!(rows.iter().any(|row| row.contains("more")), "{rows:#?}");
+    for step in 0..60 {
+        let (_, rows, _) = inner(&sheet);
+        let focused = sheet
+            .sheet()
+            .focused()
+            .map(|row| row.label.clone())
+            .unwrap();
+        assert!(
+            rows.iter()
+                .any(|row| row.contains(&format!("› ○ {focused}"))
+                    || row.contains(&format!("› ● {focused}"))),
+            "step {step}: `{focused}` is not on screen: {rows:#?}"
+        );
+        press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Down));
+    }
+    // And back up: the first rows say what is above.
+    for _ in 0..60 {
+        press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Up));
+    }
+    let (_, rows, _) = inner(&sheet);
+    assert!(!rows.iter().any(|row| row.contains("above")), "{rows:#?}");
 }
 
 /// The form mockup: an MCP server's fields, a secret in the environment
