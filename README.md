@@ -115,7 +115,9 @@ prompt `/retry` runs that conversation's last question again.
 `--permission-mode <MODE>` (`default`, `auto` or `bypass`) sets the permission
 mode for one one-shot run without changing the configured default. One-shot
 denies every approval, so `--permission-mode default` keeps a run read-only
-even when the configuration says `bypass`.
+even when the configuration says `bypass`. `--home <PATH>` (or `LULU_HOME`),
+also global, moves the config, sessions and logs out of `~/.lulu` (see
+[Running an agent in a sandbox](#running-an-agent-in-a-sandbox)).
 
 ### The terminal UI
 
@@ -311,6 +313,28 @@ Inside the TUI:
 3. `/mode` to choose how much to ask.
 4. `/capabilities` to inspect or tune the active set.
 
+### Running an agent in a sandbox
+
+```bash
+LULU_HOME=/tmp/agent-1 lulu -1 "summarise the open TODOs"
+lulu --home ./sandbox acp
+```
+
+Everything that lives in `~/.lulu` (the `config.yaml`, the `sessions/` and the
+`logs/`) lives in that folder instead, created owner-only if it is missing; the
+first start there writes its own default config. The flag wins over the
+variable, a relative path starts at the working directory, and a path that is a
+file or cannot be created exits with status 2 before anything runs. `/status`
+shows the home (a `home` row) and the title of every sheet that saves names it (`saved to
+/tmp/agent-1/config.yaml`). What does **not** move: the workspace's own
+`.lulu/` (project config, spilled output), the global skill roots in your real
+home (`~/.claude`, `~/.agents`, `~/.codex`, still readable by the sandbox), and
+for now the provider keys, which stay in the OS keyring entry every home shares
+(each home gets its own in a later change): a key saved from a sandbox, or a
+plaintext `api_key` in its `config.yaml` that the first start moves into the
+keyring, replaces the real home's key for a provider of the same name, so give
+a sandbox's providers names of their own until then.
+
 ## What to know before pointing it at a workspace
 
 - **It edits files and runs commands.** In the default mode every write
@@ -333,7 +357,7 @@ Inside the TUI:
   for every home until each home gets its own. Logs record tool
   names and sizes, not contents, unless payload capture is on. For
   debugging a model server, `logger.capture_raw_streams: true` also saves
-  each model reply's raw stream to `~/.lulu/logs/lulu.raw.<date>`, pruned
+  each model reply's raw stream to `logs/lulu.raw.<date>` under the home, pruned
   with the logs; it is off by default because replies can contain code.
 - **Keys.** Provider keys live in the OS keyring (the macOS Keychain, the
   Linux Secret Service, the Windows Credential Manager), never in

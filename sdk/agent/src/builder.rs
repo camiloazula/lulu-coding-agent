@@ -68,8 +68,9 @@ impl AgentBuilder {
         Self::default()
     }
 
-    /// Lulu's defaults: the configuration from `~/.lulu/config.yaml` merged
-    /// with the project's `.lulu/config.yaml`, and storage in `~/.lulu`.
+    /// Lulu's defaults: the configuration from the Lulu home's `config.yaml`
+    /// (`~/.lulu`, or the home a client chose) merged with the project's
+    /// `.lulu/config.yaml`, and storage in that home.
     /// Later calls to [`Self::config`] or [`Self::storage`] replace either.
     pub fn lulu_defaults(mut self) -> Self {
         self.config = Some(config::load_config());

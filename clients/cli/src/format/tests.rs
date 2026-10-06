@@ -101,6 +101,21 @@ fn a_folder_under_home_starts_with_a_tilde() {
     assert_eq!(home(Path::new("/srv/work"), None), "/srv/work");
 }
 
+/// The Lulu home is named like any folder: `~/.lulu` by default, `~/...` for
+/// a sandbox under the home, its whole path elsewhere.
+#[test]
+fn the_lulu_home_is_named_with_a_tilde_under_the_real_home() {
+    let real = Path::new("/Users/me");
+    assert_eq!(home(Path::new("/Users/me/.lulu"), Some(real)), "~/.lulu");
+    assert_eq!(
+        home(Path::new("/Users/me/agents/one"), Some(real)),
+        "~/agents/one"
+    );
+    assert_eq!(home(Path::new("/tmp/agent-1"), Some(real)), "/tmp/agent-1");
+    // Without a home directory the default is relative, as the SDK has it.
+    assert_eq!(home(Path::new("./.lulu"), None), "./.lulu");
+}
+
 #[test]
 fn ages_round_down_to_the_unit_a_person_says() {
     assert_eq!(ago(0), "just now");

@@ -282,7 +282,7 @@ impl Sheet {
         }
         title.push(Span::styled(self.title.clone(), bold));
         let scope = Span::styled(
-            format!("   {}", self.scope.words()),
+            format!("   {}", self.scope.words(&self.home)),
             Style::default().fg(t.hint),
         );
         let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();

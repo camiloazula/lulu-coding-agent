@@ -36,6 +36,45 @@ fn every_kind() -> Sheet {
     .with_note("A server Lulu starts")
 }
 
+/// The scope on the title row names the Lulu home: `~/.lulu` by default (the
+/// words every golden screen carries), and wherever `--home` / `LULU_HOME`
+/// put it otherwise, for all three scopes that name a place.
+#[test]
+fn the_scope_words_name_the_lulu_home() {
+    let title = |sheet: &Sheet| {
+        let (buffer, _) = draw_sheet(sheet, sheet.height(), Theme::default());
+        inside(&rows(&buffer)[1]).trim_end().to_string()
+    };
+    let rows_of = || vec![Row::toggle("a", "A", true)];
+    for (scope, default_words, moved_words) in [
+        (
+            Scope::Saved,
+            "saved to ~/.lulu/config.yaml",
+            "saved to /tmp/x/config.yaml",
+        ),
+        (
+            Scope::SavedWithKeys,
+            "saved to ~/.lulu/config.yaml · API keys in the OS keyring",
+            "saved to /tmp/x/config.yaml · API keys in the OS keyring",
+        ),
+        (
+            Scope::Sessions,
+            "saved in ~/.lulu/sessions",
+            "saved in /tmp/x/sessions",
+        ),
+    ] {
+        let by_default = Sheet::new("Title", scope.clone(), rows_of());
+        assert!(
+            title(&by_default).contains(default_words),
+            "{}",
+            title(&by_default)
+        );
+        let moved = Sheet::new("Title", scope, rows_of()).with_home_label("/tmp/x");
+        assert!(title(&moved).contains(moved_words), "{}", title(&moved));
+        assert!(!title(&moved).contains("~/.lulu"));
+    }
+}
+
 /// `sheet` drawn `height` rows tall, in `theme`: the buffer and the cursor.
 fn draw_sheet(
     sheet: &Sheet,

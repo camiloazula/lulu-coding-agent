@@ -116,7 +116,8 @@ impl ApiKeySlot {
         match std::env::var(env_var) {
             Ok(key) if !key.trim().is_empty() => Ok(key.trim().to_string()),
             _ => Err(format!(
-                "no {cap_name} API key configured: set `capabilities.{cap_name}.configurations.{config_key}` in ~/.lulu/config.yaml or export {env_var}"
+                "no {cap_name} API key configured: set `capabilities.{cap_name}.configurations.{config_key}` in {} or export {env_var}",
+                config::StorageDirs::lulu_home().config_file().display()
             )),
         }
     }
@@ -286,6 +287,9 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("capabilities.web-search-test.configurations.api_key"));
         assert!(err.contains("LULU_TEST_NO_SUCH_VAR"));
+        // It names the config file that is really in force.
+        let file = config::StorageDirs::lulu_home().config_file();
+        assert!(err.contains(&file.display().to_string()), "{err}");
     }
 
     #[test]

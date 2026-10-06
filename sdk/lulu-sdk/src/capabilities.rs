@@ -56,8 +56,8 @@ pub use capability_workspace_context as workspace_context;
 /// registration order (see the module docs).
 ///
 /// The memory capability follows the agent's storage: with none given to
-/// the builder it stores nothing. None of them reads `~/.lulu`, except
-/// `mcp`, whose server list still comes from `~/.lulu/config.yaml`.
+/// the builder it stores nothing. None of them reads the Lulu home, except
+/// `mcp`, whose server list still comes from its `config.yaml`.
 #[must_use]
 #[allow(
     clippy::vec_init_then_push,

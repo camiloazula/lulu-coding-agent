@@ -352,3 +352,36 @@ async fn engine_check_follows_the_lulu_home() {
     );
     assert!(!real.path().join(".lulu").exists());
 }
+
+/// `/status` names where the config, sessions and logs live: the sandbox, not
+/// `~/.lulu`.
+#[tokio::test]
+async fn status_shows_the_lulu_home() {
+    let fake = FakeOpenAi::start("true").await;
+    let real = tempfile::TempDir::new().expect("a real home");
+    let sandbox = lulu_home_for(&fake);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let mut command = lulu(real.path());
+    command.env("LULU_HOME", sandbox.path());
+    let run = command
+        .args(["-1", "/status"])
+        .current_dir(workspace.path())
+        .output();
+    let output = tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("lulu finished")
+        .expect("run lulu");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let shown = sandbox
+        .path()
+        .canonicalize()
+        .unwrap_or_else(|_| sandbox.path().to_path_buf());
+    assert!(
+        stdout.contains(&format!("| home | {} |", sandbox.path().display()))
+            || stdout.contains(&format!("| home | {} |", shown.display())),
+        "{}",
+        text(&output)
+    );
+    assert!(!real.path().join(".lulu").exists());
+}

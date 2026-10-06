@@ -87,10 +87,24 @@ fn relative(path: &str, workspace: Option<&Path>) -> String {
 /// A folder as a title row names it: under `home` it starts with `~`
 /// (`~/Development/lulu-coding-agent`), elsewhere it is whole.
 pub(crate) fn home(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.to_string_lossy()),
-        None => path.to_string_lossy().into_owned(),
+    agent::present::folder(path, home)
+}
+
+/// The Lulu home as the UI names it in scope words and descriptions
+/// (`~/.lulu`, or wherever `--home` / `LULU_HOME` put it, shortened with `~`
+/// under the real home). A unit test always reads `~/.lulu`: it must neither
+/// depend on the machine's home nor on the process-wide choice.
+pub(crate) fn lulu_home_label() -> String {
+    #[cfg(test)]
+    {
+        "~/.lulu".to_string()
+    }
+    #[cfg(not(test))]
+    {
+        home(
+            agent::StorageDirs::lulu_home().root(),
+            std::env::home_dir().as_deref(),
+        )
     }
 }
 

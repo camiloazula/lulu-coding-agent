@@ -35,7 +35,7 @@ removed. A pattern it misses is a welcome report, not a vulnerability.
 Provider API keys are kept in the operating system's keyring (the macOS
 Keychain, the Linux Secret Service, the Windows Credential Manager), under
 the service `lulu-coding-agent` and the account `provider:<name>`. The
-config file `~/.lulu/config.yaml` cannot be given a key by lulu: it records
+config file `config.yaml` in the Lulu home (`~/.lulu`) cannot be given a key by lulu: it records
 only whether a provider has one (`has_keyring_secret`), and the one place a
 key is written is an older file's own plaintext key, kept in place until the
 keyring verifies it. lulu fetches a key at start-up for the providers
