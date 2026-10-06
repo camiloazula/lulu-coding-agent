@@ -108,12 +108,28 @@ fn project_plaintext_keys_from(
     (!names.is_empty()).then_some((path, names))
 }
 
-/// Find nearest .lulu/config.yaml by walking up from `start`.
+/// Find nearest .lulu/config.yaml by walking up from `start`. A user-global
+/// file is never a project's: neither the active Lulu home's (lulu run under
+/// `~` would overlay its own global config on itself) nor `~/.lulu`'s when
+/// another home is in force (a sandbox must not read the real one as a
+/// project, the way a run from `~/code/...` would reach it).
 pub(crate) fn find_project_config(start: &Path) -> Option<PathBuf> {
+    let global = [
+        crate::StorageDirs::lulu_home().config_file(),
+        crate::StorageDirs::default_lulu_home().config_file(),
+    ];
+    find_project_config_excluding(start, &global)
+}
+
+/// [`find_project_config`] skipping the files in `global`, however they are
+/// spelled (`/var/...` and `/private/var/...` on macOS resolve alike).
+fn find_project_config_excluding(start: &Path, global: &[PathBuf]) -> Option<PathBuf> {
+    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let excluded: Vec<PathBuf> = global.iter().map(|path| resolved(path)).collect();
     let mut dir = start.to_path_buf();
     loop {
         let candidate = dir.join(".lulu").join("config.yaml");
-        if candidate.exists() {
+        if candidate.exists() && !excluded.contains(&resolved(&candidate)) {
             return Some(candidate);
         }
         if !dir.pop() {

@@ -217,7 +217,7 @@ impl App {
         if let Err(e) = self.settings.config_writer.flush() {
             tracing::warn!(error = %e, "failed to flush config writer");
         }
-        self.settings.config_mtime = crate::app::file_mtime(&agent::config::user_config_path());
+        self.settings.config_mtime = crate::app::file_mtime(&crate::app::watched_config_file());
     }
 
     /// Persist the active model to `~/.lulu/config.yaml` and update the

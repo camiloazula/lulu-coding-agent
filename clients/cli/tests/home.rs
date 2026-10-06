@@ -1,0 +1,354 @@
+//! `--home` and `LULU_HOME` end to end (#185): the real `lulu` binary run with
+//! a throwaway `HOME` and a Lulu home elsewhere keeps its config, sessions and
+//! logs there, and never creates `~/.lulu` in the real home.
+//!
+//! Every run uses `LULU_KEYRING=memory` (the macOS Keychain is not scoped by
+//! `HOME`) and a loopback fake server.
+
+#![allow(
+    clippy::expect_used,
+    reason = "test setup and I/O helpers: a failed step should fail the test loudly"
+)]
+
+mod common;
+
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use common::fake_openai::FakeOpenAi;
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+/// Longest one run may take before it counts as hung.
+const DEADLINE: Duration = Duration::from_mins(1);
+
+/// `lulu` with a throwaway `HOME` and the settings every spawn needs. `HOME`
+/// is never unset: lulu would fall back to the passwd entry, the developer's
+/// real home, and a regression would write there and call their model server.
+fn lulu(real_home: &Path) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"));
+    command
+        .env("LULU_KEYRING", "memory")
+        .env_remove("LULU_HOME")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env("HOME", real_home)
+        .kill_on_drop(true);
+    command
+}
+
+/// A Lulu home whose config points `openai` at the fake server.
+fn lulu_home_for(fake: &FakeOpenAi) -> tempfile::TempDir {
+    let home = tempfile::TempDir::new().expect("a Lulu home");
+    std::fs::write(
+        home.path().join("config.yaml"),
+        format!(
+            "model: {{provider: openai, id: fake}}\n\
+             providers: {{openai: {{api_key: x, base_url: {}, models: {{}}}}}}\n\
+             capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
+            fake.base_url
+        ),
+    )
+    .expect("write the config");
+    home
+}
+
+/// What the run left in `lulu_home`: its config, its sessions and its logs.
+fn assert_lives_in(lulu_home: &Path) {
+    assert!(lulu_home.join("config.yaml").is_file(), "config.yaml");
+    assert!(lulu_home.join("sessions").is_dir(), "sessions/");
+    assert!(lulu_home.join("logs").is_dir(), "logs/");
+}
+
+async fn one_shot(mut command: tokio::process::Command, workspace: &Path) -> std::process::Output {
+    let run = command
+        .args(["-1", "say hi"])
+        .current_dir(workspace)
+        .output();
+    tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("lulu finished before the deadline")
+        .expect("run lulu")
+}
+
+fn text(output: &std::process::Output) -> String {
+    format!(
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// `LULU_HOME` moves everything: the real home gets no `.lulu` at all.
+#[tokio::test]
+async fn lulu_home_keeps_everything_out_of_the_real_home() {
+    let fake = FakeOpenAi::start("true").await;
+    let real = tempfile::TempDir::new().expect("a real home");
+    let sandbox = lulu_home_for(&fake);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let mut command = lulu(real.path());
+    command.env("LULU_HOME", sandbox.path());
+    let output = one_shot(command, workspace.path()).await;
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn ran: {}",
+        text(&output)
+    );
+    assert_lives_in(sandbox.path());
+    assert!(
+        !real.path().join(".lulu").exists(),
+        "the real home was touched: {:?}",
+        std::fs::read_dir(real.path()).map(Iterator::count)
+    );
+}
+
+/// `--home` works when the real home is unusable (here `HOME` is a regular
+/// file, so a regression that reached for `~/.lulu` fails loudly), and a
+/// relative path starts at the working directory.
+#[tokio::test]
+async fn the_flag_works_without_a_usable_home_and_relative_paths_are_absolutised() {
+    let fake = FakeOpenAi::start("true").await;
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let not_a_home = workspace.path().join("not-a-home");
+    std::fs::write(&not_a_home, "x").expect("a file standing in for HOME");
+    let sandbox = workspace.path().join("sandbox-home");
+    std::fs::create_dir_all(&sandbox).expect("the sandbox");
+    std::fs::write(
+        sandbox.join("config.yaml"),
+        format!(
+            "model: {{provider: openai, id: fake}}\n\
+             providers: {{openai: {{api_key: x, base_url: {}, models: {{}}}}}}\n\
+             capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
+            fake.base_url
+        ),
+    )
+    .expect("write the config");
+
+    let mut command = lulu(&not_a_home);
+    command.args(["--home", "sandbox-home"]);
+    let output = one_shot(command, workspace.path()).await;
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn ran: {}",
+        text(&output)
+    );
+    assert_lives_in(&sandbox);
+    // The workspace's own `.lulu/` (project files, offload) is not the home.
+    for moved in ["config.yaml", "logs"] {
+        assert!(
+            !workspace.path().join(".lulu").join(moved).exists(),
+            "{moved} was made in the workspace's `.lulu`"
+        );
+    }
+}
+
+/// A sandbox never reads the real `~/.lulu/config.yaml` as a project config,
+/// even when the run starts under the real home.
+#[tokio::test]
+async fn a_sandbox_does_not_read_the_real_global_config_as_a_project() {
+    let sandbox_server = FakeOpenAi::start("true").await;
+    let real_server = FakeOpenAi::start("true").await;
+    let real = tempfile::TempDir::new().expect("a real home");
+    std::fs::create_dir_all(real.path().join(".lulu")).expect("the real .lulu");
+    std::fs::write(
+        real.path().join(".lulu/config.yaml"),
+        format!(
+            "model: {{provider: openai, id: real}}\n\
+             providers: {{openai: {{api_key: real-key, base_url: {}, models: {{}}}}}}\n",
+            real_server.base_url
+        ),
+    )
+    .expect("the real config");
+    let sandbox = lulu_home_for(&sandbox_server);
+    let workspace = real.path().join("code").join("project");
+    std::fs::create_dir_all(&workspace).expect("a project under the real home");
+
+    let mut command = lulu(real.path());
+    command.env("LULU_HOME", sandbox.path());
+    let output = one_shot(command, &workspace).await;
+    assert!(
+        !sandbox_server.requests().is_empty(),
+        "the turn went to the sandbox's server: {}",
+        text(&output)
+    );
+    assert!(
+        real_server.requests().is_empty() && real_server.authorizations().is_empty(),
+        "the real config leaked into the sandbox"
+    );
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("plaintext"),
+        "the real file was taken for a project's: {}",
+        text(&output)
+    );
+}
+
+/// Both set: the flag wins, and the variable's folder is never created.
+#[tokio::test]
+async fn the_flag_wins_over_the_environment() {
+    let fake = FakeOpenAi::start("true").await;
+    let real = tempfile::TempDir::new().expect("a real home");
+    let by_flag = lulu_home_for(&fake);
+    let by_env = tempfile::TempDir::new().expect("the variable's folder");
+    let unused = by_env.path().join("never-made");
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let mut command = lulu(real.path());
+    command
+        .env("LULU_HOME", &unused)
+        .arg("--home")
+        .arg(by_flag.path());
+    let output = one_shot(command, workspace.path()).await;
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn ran: {}",
+        text(&output)
+    );
+    assert_lives_in(by_flag.path());
+    assert!(!unused.exists(), "the environment's folder was created");
+    assert!(!real.path().join(".lulu").exists());
+}
+
+/// A path that is a file, or cannot be made, exits 2 with a message before
+/// anything else happens.
+#[tokio::test]
+async fn a_bad_home_exits_two_with_a_message() {
+    let real = tempfile::TempDir::new().expect("a real home");
+    let file = real.path().join("a-file");
+    std::fs::write(&file, "x").expect("a file");
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    for (what, mut command) in [
+        ("a file", {
+            let mut command = lulu(real.path());
+            command.arg("--home").arg(&file);
+            command
+        }),
+        ("under a file", {
+            let mut command = lulu(real.path());
+            command.env("LULU_HOME", file.join("home"));
+            command
+        }),
+        ("empty flag", {
+            let mut command = lulu(real.path());
+            command.args(["--home", ""]);
+            command
+        }),
+    ] {
+        let run = command
+            .arg("-1")
+            .arg("hi")
+            .current_dir(workspace.path())
+            .output();
+        let output = tokio::time::timeout(DEADLINE, run)
+            .await
+            .expect("lulu finished")
+            .expect("run lulu");
+        assert_eq!(output.status.code(), Some(2), "{what}: {}", text(&output));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("lulu:") || stderr.contains("--home"),
+            "{what}: {}",
+            text(&output)
+        );
+        assert!(!real.path().join(".lulu").exists(), "{what}");
+    }
+    // An empty `LULU_HOME` is unset: the default home is used.
+    let mut command = lulu(real.path());
+    command.env("LULU_HOME", "");
+    let output = one_shot(command, workspace.path()).await;
+    assert_ne!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(
+        real.path().join(".lulu").is_dir(),
+        "an empty LULU_HOME is unset: the default home was used"
+    );
+}
+
+/// `lulu acp` follows `LULU_HOME` too: its session lives there.
+#[tokio::test]
+async fn acp_keeps_its_files_in_the_lulu_home() {
+    let fake = FakeOpenAi::start("true").await;
+    let real = tempfile::TempDir::new().expect("a real home");
+    let sandbox = lulu_home_for(&fake);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let mut child = lulu(real.path())
+        .env("LULU_HOME", sandbox.path())
+        .arg("acp")
+        .current_dir(workspace.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start lulu acp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    for (id, method, params) in [
+        (
+            1,
+            "initialize",
+            json!({"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false}}),
+        ),
+        (
+            2,
+            "session/new",
+            json!({"cwd": workspace.path(), "mcpServers": []}),
+        ),
+    ] {
+        let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        stdin
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .expect("send");
+        let answered = tokio::time::timeout(DEADLINE, async {
+            loop {
+                let line = lines
+                    .next_line()
+                    .await
+                    .expect("read")
+                    .expect("lulu acp answers");
+                let value: Value = serde_json::from_str(&line).expect("json");
+                if value["id"] == id && value.get("method").is_none() {
+                    break value;
+                }
+            }
+        })
+        .await
+        .expect("the answer arrives");
+        assert!(answered.get("result").is_some(), "{answered}");
+    }
+    let _ = child.start_kill();
+    // What lulu itself made there (the config is the test's own).
+    assert!(sandbox.path().join("logs").is_dir(), "logs/");
+    assert!(!real.path().join(".lulu").exists());
+}
+
+/// `lulu engine check` reads its config from the Lulu home and touches nothing
+/// in the real one.
+#[tokio::test]
+async fn engine_check_follows_the_lulu_home() {
+    let fake = FakeOpenAi::start("true").await;
+    let real = tempfile::TempDir::new().expect("a real home");
+    let sandbox = lulu_home_for(&fake);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let mut command = lulu(real.path());
+    command
+        .env("LULU_HOME", sandbox.path())
+        .args(["engine", "check", "-m", "openai:fake"])
+        .current_dir(workspace.path());
+    let run = command.output();
+    let output = tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("engine check finished")
+        .expect("run lulu");
+    // The server it asked is the sandbox config's, not a default.
+    assert!(
+        !fake.authorizations().is_empty(),
+        "the check used the sandbox's provider: {}",
+        text(&output)
+    );
+    assert!(!real.path().join(".lulu").exists());
+}

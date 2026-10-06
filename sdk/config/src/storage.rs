@@ -2,6 +2,26 @@
 //! file, session transcripts and logs.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+/// The root a client chose for [`StorageDirs::lulu_home`], once.
+static LULU_HOME_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
+/// [`StorageDirs::set_lulu_home_override`] was called after a root was already
+/// chosen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeAlreadySet {
+    /// The root that stands.
+    pub root: PathBuf,
+}
+
+impl std::fmt::Display for HomeAlreadySet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the Lulu home is already set to {}", self.root.display())
+    }
+}
+
+impl std::error::Error for HomeAlreadySet {}
 
 /// The directories an agent stores into, all under one root. Nothing picks a
 /// root on its own: a client names one with [`StorageDirs::at`], or asks for
@@ -18,15 +38,50 @@ impl StorageDirs {
         Self { root: root.into() }
     }
 
-    /// Lulu's defaults: `~/.lulu` (`./.lulu` when there is no home
-    /// directory).
+    /// Lulu's defaults: the root a client chose with
+    /// [`StorageDirs::set_lulu_home_override`], else `~/.lulu` (`./.lulu` when
+    /// there is no home directory). The one seam every Lulu location goes
+    /// through.
     #[must_use]
     pub fn lulu_home() -> Self {
-        Self::at(
-            std::env::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(".lulu"),
-        )
+        match LULU_HOME_OVERRIDE.get() {
+            Some(root) => Self::at(root.clone()),
+            None => Self::at(default_home_root(std::env::home_dir())),
+        }
+    }
+
+    /// `~/.lulu` whatever the override says: the folder an older (or another)
+    /// lulu uses, which a sandboxed run must not read as a project.
+    #[must_use]
+    pub fn default_lulu_home() -> Self {
+        Self::at(default_home_root(std::env::home_dir()))
+    }
+
+    /// Make `root` the Lulu home for this process (`--home`, `LULU_HOME`: a
+    /// client's choice, the SDK reads neither). Set once, before anything
+    /// reads a location: the environment is not mutated (that is racy and
+    /// `unsafe`), so a process-wide cell holds it. A second call fails and
+    /// leaves the first in place.
+    ///
+    /// # Errors
+    ///
+    /// [`HomeAlreadySet`] when a root was already chosen.
+    pub fn set_lulu_home_override(root: impl Into<PathBuf>) -> Result<(), HomeAlreadySet> {
+        LULU_HOME_OVERRIDE
+            .set(root.into())
+            .map_err(|_| HomeAlreadySet {
+                root: LULU_HOME_OVERRIDE.get().cloned().unwrap_or_default(),
+            })
+    }
+
+    /// Create the root if it is missing (owner-only, `0700`, like `~/.lulu`) and
+    /// tighten one an older build left world-readable.
+    ///
+    /// # Errors
+    ///
+    /// The root exists as a file, or cannot be created.
+    pub fn create(&self) -> std::io::Result<()> {
+        secure_storage::ensure_private_dir(&self.root)
     }
 
     /// The root every other directory sits under.
@@ -54,6 +109,11 @@ impl StorageDirs {
     }
 }
 
+/// `<home>/.lulu`, or `./.lulu` without a home directory.
+fn default_home_root(home: Option<PathBuf>) -> PathBuf {
+    home.unwrap_or_else(|| PathBuf::from(".")).join(".lulu")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +130,25 @@ mod tests {
     #[test]
     fn lulu_home_is_the_dot_lulu_folder() {
         assert!(StorageDirs::lulu_home().root().ends_with(".lulu"));
+    }
+
+    #[test]
+    fn the_default_root_is_dot_lulu_under_the_home_directory() {
+        assert_eq!(
+            default_home_root(Some(PathBuf::from("/home/me"))),
+            Path::new("/home/me/.lulu")
+        );
+        assert_eq!(default_home_root(None), Path::new("./.lulu"));
+    }
+
+    #[test]
+    fn the_override_error_names_the_root_that_stands() {
+        let error = HomeAlreadySet {
+            root: PathBuf::from("/tmp/first"),
+        };
+        assert_eq!(
+            error.to_string(),
+            "the Lulu home is already set to /tmp/first"
+        );
     }
 }

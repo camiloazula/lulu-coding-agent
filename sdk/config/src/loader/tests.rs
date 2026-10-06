@@ -1102,3 +1102,45 @@ fn a_project_files_plaintext_keys_are_found_by_name() {
     assert!(project_plaintext_keys_from(&nested, &respelled).is_none());
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// The user-global file is never found as a project config: from a folder
+/// under the home that holds it, and with a different home in force, the
+/// walk up passes it by and finds nothing (or the project's own file, which
+/// it does not hide).
+#[test]
+fn a_global_config_is_never_found_as_a_project_config() {
+    let root = std::env::temp_dir().join(format!(
+        "lulu-project-lookup-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let global = root.join(".lulu").join("config.yaml");
+    std::fs::create_dir_all(global.parent().unwrap()).unwrap();
+    std::fs::write(&global, "profile: claude\n").unwrap();
+    let work = root.join("code").join("proj");
+    std::fs::create_dir_all(&work).unwrap();
+
+    // Nothing but the global file above `work`: no project.
+    assert_eq!(
+        find_project_config_excluding(&work, std::slice::from_ref(&global)),
+        None
+    );
+    // Without the exclusion it is what the walk finds.
+    assert_eq!(
+        find_project_config_excluding(&work, &[]).map(|path| path.canonicalize().unwrap()),
+        Some(global.canonicalize().unwrap())
+    );
+    // A project's own file nearer than the global one is found, and the
+    // global one is still passed by when it is the nearest.
+    let project = work.join(".lulu").join("config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).unwrap();
+    std::fs::write(&project, "profile: agents\n").unwrap();
+    assert_eq!(
+        find_project_config_excluding(&work, std::slice::from_ref(&global)),
+        Some(project)
+    );
+    assert_eq!(find_project_config_excluding(&root, &[global]), None);
+    std::fs::remove_dir_all(root).ok();
+}
