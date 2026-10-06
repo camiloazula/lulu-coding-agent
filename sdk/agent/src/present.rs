@@ -733,5 +733,68 @@ pub fn model_fact_summary(facts: &crate::model_facts::ModelFacts) -> String {
     format!("{engine}{FACT_SEPARATOR}{window}")
 }
 
+/// Whether a provider has a key to use, as every frontend says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderKey {
+    /// A key is held (from the keyring, the environment or the host).
+    Set,
+    /// No key, and none can be kept: the OS keyring is unavailable.
+    KeyringUnavailable,
+    /// No key.
+    NotSet,
+}
+
+impl ProviderKey {
+    /// `API key set`, `keyring unavailable` or `no API key`.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Set => "API key set",
+            Self::KeyringUnavailable => "keyring unavailable",
+            Self::NotSet => "no API key",
+        }
+    }
+}
+
+/// One configured provider as the Providers list and ACP's `/provider` show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderSummary {
+    /// The name the user gave it.
+    pub name: model::ProviderName,
+    /// `openai-compatible` / `anthropic-compatible`, or `no protocol` for a
+    /// provider whose protocol cannot be resolved.
+    pub protocol: String,
+    /// The endpoint: the configured base URL, else the protocol's own address.
+    pub endpoint: String,
+    pub key: ProviderKey,
+}
+
+/// Every configured provider in name order ([`config::Config::provider_names`]),
+/// one [`ProviderSummary`] each.
+#[must_use]
+pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
+    cfg.provider_names()
+        .into_iter()
+        .map(|name| {
+            let key = if cfg.api_key(&name).is_some() {
+                ProviderKey::Set
+            } else if cfg.keyring_unavailable() {
+                ProviderKey::KeyringUnavailable
+            } else {
+                ProviderKey::NotSet
+            };
+            ProviderSummary {
+                protocol: cfg.protocol_of(&name).map_or_else(
+                    || "no protocol".to_string(),
+                    |protocol| protocol.config_str().to_string(),
+                ),
+                endpoint: providers::resolver::resolved_base_url(&name, cfg),
+                key,
+                name,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests;

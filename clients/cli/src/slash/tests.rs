@@ -1211,6 +1211,45 @@ async fn retry_starts_a_turn_over_the_last_question() {
     assert!(!app.turn.is_streaming);
 }
 
+/// `/provider` and its alias `/providers` open Settings › Providers (§10), and
+/// the palette finds each provider as a row of that tab.
+#[tokio::test]
+async fn provider_opens_the_providers_tab() {
+    let mut cfg = agent::Config::default();
+    cfg.with_default_providers();
+    let mut app = App::new(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(cfg.clone()),
+        Arc::new(cfg),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    for command in ["/provider", "/providers"] {
+        app.panel = panels::ActivePanel::None;
+        handle_slash(&mut app, &op_tx, &pending_tx, command).await;
+        assert_eq!(
+            app.panel.settings_tab(),
+            Some(panels::SettingsTab::Providers),
+            "{command}"
+        );
+        let ids: Vec<String> = app
+            .panel
+            .sheet()
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|row| row.id.clone())
+            .collect();
+        assert_eq!(ids, ["provider:anthropic", "provider:openai", "add"]);
+    }
+    assert!(is_builtin_verb("provider") && is_builtin_verb("providers"));
+}
+
 /// `/websearch` opens Settings › Integrations on the provider web search
 /// uses (§10); `ctrl+e` there opens that provider's settings on the first,
 /// and `esc` comes back to the section. The old provider commands are gone.

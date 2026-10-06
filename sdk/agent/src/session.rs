@@ -414,7 +414,20 @@ impl Agent {
         cfg: config::Config,
         session_id: &str,
     ) -> Result<Option<ModelRef>, String> {
-        let model = self.bundle.model.clone().or_else(|| cfg.model.clone());
+        // The selection survives a reload, unless its provider was configured
+        // and no longer is (the user deleted it): then it goes, and the rebuild
+        // lands on the same "no model configured" a fresh install starts in,
+        // not on a handle that fails every turn naming a provider that is gone.
+        let removed = |model: &ModelRef| {
+            self.bundle.config.providers.contains_key(&model.provider)
+                && !cfg.providers.contains_key(&model.provider)
+        };
+        let model = self
+            .bundle
+            .model
+            .clone()
+            .filter(|model| !removed(model))
+            .or_else(|| cfg.model.clone());
         let opts = build_main_agent_options(model, cfg, Some(&self.bundle));
         self.rebuild_and_adopt(opts, "failed to apply config change", session_id)
             .await

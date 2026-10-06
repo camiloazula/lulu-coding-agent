@@ -77,6 +77,11 @@ pub(crate) async fn handle_pending_reply(
                 }
                 if resolved.is_some() && resolved != app.settings.model {
                     app.settings.model = resolved;
+                } else if resolved.is_none() && app.settings.config.model.is_none() {
+                    // The config has no model and neither has the agent (the
+                    // user deleted the model's provider): the status line
+                    // must stop naming it.
+                    app.settings.model = None;
                 }
                 success_message.unwrap_or_default()
             });

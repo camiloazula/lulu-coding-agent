@@ -362,7 +362,7 @@ fn a_narrow_tab_row_keeps_the_active_tab() {
                 capability_permission::Mode::Default,
             )),
             "Permissions",
-            "Model   Permissions   Effort   Profile   …",
+            "Model   Providers   Permissions   Effort   …",
         ),
         (
             crate::panels::Page::from(LogsSheet::new(&cfg)),

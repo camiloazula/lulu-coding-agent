@@ -447,3 +447,82 @@ async fn without_a_keyring_legacy_keys_stay_in_the_file_and_are_reported() {
     );
     assert!(!config.contains("has_keyring_secret"), "{config}");
 }
+
+/// The first start (no config file) offers `anthropic` and `openai`, each with
+/// its protocol and no key; the next start leaves a deleted one deleted.
+#[tokio::test]
+async fn the_first_start_offers_anthropic_and_openai_once() {
+    let home = tempfile::TempDir::new().expect("a home");
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let config_path = home.path().join(".lulu/config.yaml");
+    assert!(!config_path.exists());
+
+    one_shot(home.path(), workspace.path(), &["--model", "openai:m"], &[]).await;
+    let written = std::fs::read_to_string(&config_path).expect("the first start wrote a config");
+    let doc: serde_yaml::Value = serde_yaml::from_str(&written).unwrap();
+    assert_eq!(
+        doc["providers"]["anthropic"]["protocol"], "anthropic-compatible",
+        "{written}"
+    );
+    assert_eq!(
+        doc["providers"]["openai"]["protocol"], "openai-compatible",
+        "{written}"
+    );
+    for provider in ["anthropic", "openai"] {
+        assert!(
+            doc["providers"][provider].get("api_key").is_none()
+                && doc["providers"][provider]
+                    .get("has_keyring_secret")
+                    .is_none(),
+            "{written}"
+        );
+    }
+
+    // The user deletes every provider (the Providers tab allows it): the next
+    // start does not give them back.
+    let mut edited = doc.clone();
+    edited.as_mapping_mut().unwrap().remove("providers");
+    std::fs::write(&config_path, serde_yaml::to_string(&edited).unwrap()).unwrap();
+    one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "anthropic:m"],
+        &[],
+    )
+    .await;
+    let again: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
+    let providers = again
+        .get("providers")
+        .and_then(serde_yaml::Value::as_mapping);
+    assert!(
+        providers.is_none_or(serde_yaml::Mapping::is_empty),
+        "{again:?}"
+    );
+}
+
+/// An existing config is not altered: no provider is added to a config that
+/// lists its own.
+#[tokio::test]
+async fn an_existing_config_gets_no_default_providers() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+    one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[],
+    )
+    .await;
+    let written = std::fs::read_to_string(home.path().join(".lulu/config.yaml")).unwrap();
+    let doc: serde_yaml::Value = serde_yaml::from_str(&written).unwrap();
+    let names: Vec<&str> = doc["providers"]
+        .as_mapping()
+        .unwrap()
+        .keys()
+        .filter_map(serde_yaml::Value::as_str)
+        .collect();
+    assert_eq!(names, ["Fast One", "Fast Two"], "{written}");
+}

@@ -50,6 +50,9 @@ pub(crate) enum Scope {
     Session,
     /// The user-global config file.
     Saved,
+    /// The user-global config file, with the secrets it points at kept in the
+    /// OS keyring (the sheets that list or edit providers).
+    SavedWithKeys,
     /// The saved sessions (`StorageDirs::sessions` under `lulu_home`).
     Sessions,
     /// Nothing: the sheet shows what is, or runs a command (§10's
@@ -64,6 +67,9 @@ impl Scope {
         match self {
             Scope::Session => "applies to this session".to_string(),
             Scope::Saved => "saved to ~/.lulu/config.yaml".to_string(),
+            Scope::SavedWithKeys => {
+                "saved to ~/.lulu/config.yaml · API keys in the OS keyring".to_string()
+            }
             Scope::Sessions => "saved in ~/.lulu/sessions".to_string(),
             Scope::ReadOnly => "read-only".to_string(),
             Scope::Folder(folder) => format!("in {folder}"),
@@ -139,6 +145,13 @@ pub(crate) struct Row {
     pub(crate) aside: String,
     /// `ctrl+e` edits this row's details ([`SheetEvent::Details`]).
     pub(crate) edits_details: bool,
+    /// Its value is a fact of lesser weight, drawn in `hint` (`no API key`).
+    pub(crate) quiet: bool,
+    /// Set apart from the rows before it by a blank row, as a destructive
+    /// action is (the Providers list's `Add provider`).
+    pub(crate) apart: bool,
+    /// A [deleting](Sheet::deleting) sheet does not offer `ctrl+d` on it.
+    pub(crate) undeletable: bool,
 }
 
 impl Row {
@@ -160,6 +173,9 @@ impl Row {
             loads: false,
             aside: String::new(),
             edits_details: false,
+            quiet: false,
+            apart: false,
+            undeletable: false,
         }
     }
 
@@ -291,6 +307,24 @@ impl Row {
     /// Mask the field while this row's value is edited.
     pub(crate) fn secret(mut self) -> Self {
         self.secret = true;
+        self
+    }
+
+    /// Its value is a fact of lesser weight: drawn in `hint`.
+    pub(crate) fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    /// No `ctrl+d` on this row, in a sheet that deletes its others.
+    pub(crate) fn undeletable(mut self) -> Self {
+        self.undeletable = true;
+        self
+    }
+
+    /// Set this row apart from the ones before it by a blank row.
+    pub(crate) fn set_apart(mut self) -> Self {
+        self.apart = true;
         self
     }
 
@@ -763,7 +797,8 @@ impl Sheet {
         let mut previous: Option<&Row> = None;
         for row in rows {
             let regroups = row.group.as_deref() != group;
-            let set_apart = destructive(row) && previous.is_some_and(|before| !destructive(before));
+            let set_apart = (destructive(row) || row.apart)
+                && previous.is_some_and(|before| !destructive(before));
             if gaps && previous.is_some() && (regroups || set_apart) {
                 items.push(Item::Gap);
             }
@@ -907,7 +942,10 @@ impl Sheet {
                     if row.completes {
                         bindings.push(COMPLETE);
                     }
-                    if self.deletes && row.kind != (RowKind::Action { destructive: true }) {
+                    if self.deletes
+                        && !row.undeletable
+                        && row.kind != (RowKind::Action { destructive: true })
+                    {
                         bindings.push(DELETE);
                     }
                     if self.saves_default && matches!(row.kind, RowKind::Choice { .. }) {

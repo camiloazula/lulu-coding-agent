@@ -149,6 +149,7 @@ async fn dispatch_builtin(
         }
         BuiltinHandler::Mode => permissions::mode(app, op_tx, arg).await,
         BuiltinHandler::Profile => profile::profile(app, op_tx, arg).await,
+        BuiltinHandler::Provider => info::providers(app),
         BuiltinHandler::Retry => session::retry(app, op_tx).await,
         BuiltinHandler::Resume => session::resume(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Settings => info::settings(app),

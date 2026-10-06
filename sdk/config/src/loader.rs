@@ -6,7 +6,7 @@ mod merge;
 mod writer;
 
 use merge::{merge, merge_global};
-pub use writer::save_config_to_path;
+pub use writer::{save_config_to_path, save_config_to_path_removing, Removal};
 
 #[derive(Debug, Error)]
 pub enum ConfigError {

@@ -271,8 +271,9 @@ One formatter each (`format.rs`):
 - **Labels**: sentence case, no trailing colons, no snake_case.
 - **Problems**: glyph and title, one line of cause, then the keys.
 - **Scope** on every sheet's title row: `applies to this session`, `saved
-  to ~/.lulu/config.yaml`, `saved in ~/.lulu/sessions`, `read-only`, or a
-  folder (`in ~/…`).
+  to ~/.lulu/config.yaml`, `saved to ~/.lulu/config.yaml · API keys in the OS
+  keyring` (the sheets that hold a provider's key), `saved in
+  ~/.lulu/sessions`, `read-only`, or a folder (`in ~/…`).
 
 ## 9. Components
 
@@ -514,6 +515,29 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 - Editing a value: the field follows its label, underlined, the caret the
   terminal cursor; the hint row becomes `enter save the field · esc cancel
   the edit · ctrl+u clear the field`. Secrets are masked as typed.
+- Providers (Settings › Providers) is the list of what the Model tab picks
+  from: one link row per configured provider (`providers.<name>` in
+  `~/.lulu/config.yaml`), its label the name, its description `<protocol> ·
+  <base URL>` (the protocol's own address in `muted` when none is set), its
+  value `API key set` / `no API key` / `keyring unavailable` (err), then a
+  blank row and the action `Add provider`. The title scope reads `saved to
+  ~/.lulu/config.yaml · API keys in the OS keyring`. The focused row's
+  detail line is the Model tab's provider note (`Provider  base URL … · API
+  key set · strict tool calls`). `enter` opens the provider's details (the
+  Model tab's: API key, base URL, strict tool calls, engine); `ctrl+d` asks
+  `⊘ Delete Groq?  enter delete · esc keep` and then removes the entry and
+  its keyring entry (a keyring that refuses to give the key up keeps the
+  provider; one that cannot be reached does not, and the notice says the key
+  may remain there), and clears the model in use when it belonged to that
+  provider (the agent is left with no model, the state of a fresh install);
+  the last provider can be deleted too. A provider the project's own config
+  also declares comes back from there. The deleted provider's saved effort is
+  removed with it. A fresh config starts with `anthropic` and `openai`; nothing
+  re-adds a provider the user deleted. With no provider the list is `Add
+  provider`, focused, and its detail line says `No providers yet. Add one to
+  get started.` (the Model tab says `no providers yet: add one in the
+  Providers tab`). The hint row is `↑↓
+  move · ←→ section · enter open · ctrl+d delete · esc close`.
 - A provider's API key row (Settings › Model › `ctrl+e`) on a machine with no
   OS keyring says `keyring unavailable` in `err` instead of `not set`, and its
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
@@ -695,6 +719,7 @@ command naming one). An entry may name the key that does the same
 | Command | Opens or does |
 |---|---|
 | `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of `~/.lulu/config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
+| `/provider` (`/providers`) | Settings › Providers: the configured providers as links (name, protocol · base URL, whether it has a key), `Add provider`, and `ctrl+d` to delete one (§9.12). In ACP a read-only table |
 | `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
 | `/effort [level] [--save]` | Settings › Effort; alias `/thinking` |
 | `/profile [name] [--save]` | Settings › Profile |
@@ -711,8 +736,8 @@ command naming one). An entry may name the key that does the same
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
 | `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
 
-Settings tabs: Model · Permissions · Effort · Profile · Capabilities ·
-Integrations · Logs; `←→` switch them from any level but a field or a
+Settings tabs: Model · Providers · Permissions · Effort · Profile ·
+Capabilities · Integrations · Logs; `←→` switch them from any level but a field or a
 confirmation. The old names are aliases in every frontend: an editor
 runs `/permissions`, `/thinking` and `/session` as `/mode`, `/effort` and
 `/resume` (`acp.md` §10). A value `/mode`, `/effort` or `/profile` does not
@@ -745,6 +770,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `aside` | An aside card answered above the input while a turn runs |
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups, the model in use's two links |
+| `providers` | Settings › Providers: three providers, one with no key, `Add provider`, the detail line |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |

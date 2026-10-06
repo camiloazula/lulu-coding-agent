@@ -29,6 +29,7 @@ fn all_lists_every_variant_once() {
             | Builtin::Mode
             | Builtin::Model
             | Builtin::Profile
+            | Builtin::Provider
             | Builtin::Resume
             | Builtin::Retry
             | Builtin::Settings

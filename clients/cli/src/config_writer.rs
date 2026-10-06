@@ -11,13 +11,14 @@ use std::{
     time::Duration,
 };
 
+use agent::config::Removal;
 use agent::credentials::{CredentialStore, MemoryStore};
 use agent::Config;
 
 const WRITER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 enum Cmd {
-    Save(Box<Config>),
+    Save(Box<Config>, Removal),
     Flush(mpsc::Sender<Result<(), String>>),
     Shutdown(mpsc::Sender<Result<(), String>>),
 }
@@ -95,7 +96,14 @@ impl ConfigWriter {
     }
 
     pub(crate) fn save(&self, cfg: Config) {
-        let _ = self.tx.send(Cmd::Save(Box::new(cfg)));
+        let _ = self.tx.send(Cmd::Save(Box::new(cfg), Removal::NONE));
+    }
+
+    /// [`Self::save`] for a document the user asked to leave without its last
+    /// provider or its model (deleting a provider): the write's fail-safes
+    /// allow what `removal` says, and nothing else.
+    pub(crate) fn save_removing(&self, cfg: Config, removal: Removal) {
+        let _ = self.tx.send(Cmd::Save(Box::new(cfg), removal));
     }
 
     pub(crate) fn flush(&self) -> Result<(), String> {
@@ -141,7 +149,8 @@ impl Drop for ConfigWriter {
 }
 
 fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
-    let mut pending: Option<Config> = None;
+    // The latest document, and what the saves coalesced into it may remove.
+    let mut pending: Option<(Config, Removal)> = None;
     let mut last_result: Result<(), String> = Ok(());
 
     loop {
@@ -150,8 +159,8 @@ fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
                 Ok(cmd) => Some(cmd),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    if let Some(cfg) = pending.take() {
-                        let _ = write_config(&path, &cfg);
+                    if let Some((cfg, removal)) = pending.take() {
+                        let _ = write_config(&path, &cfg, removal);
                     }
                     break;
                 }
@@ -164,33 +173,37 @@ fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
         };
 
         match cmd {
-            Some(Cmd::Save(cfg)) => {
-                pending = Some(*cfg);
+            Some(Cmd::Save(cfg, removal)) => {
+                // A later plain save must not lose an earlier removal's leave.
+                let removal = pending
+                    .as_ref()
+                    .map_or(removal, |(_, kept)| kept.or(removal));
+                pending = Some((*cfg, removal));
             }
             Some(Cmd::Flush(reply)) => {
-                if let Some(cfg) = pending.take() {
-                    last_result = write_config(&path, &cfg);
+                if let Some((cfg, removal)) = pending.take() {
+                    last_result = write_config(&path, &cfg, removal);
                 }
                 let _ = reply.send(last_result.clone());
             }
             Some(Cmd::Shutdown(reply)) => {
-                if let Some(cfg) = pending.take() {
-                    last_result = write_config(&path, &cfg);
+                if let Some((cfg, removal)) = pending.take() {
+                    last_result = write_config(&path, &cfg, removal);
                 }
                 let _ = reply.send(last_result);
                 break;
             }
             None => {
-                if let Some(cfg) = pending.take() {
-                    last_result = write_config(&path, &cfg);
+                if let Some((cfg, removal)) = pending.take() {
+                    last_result = write_config(&path, &cfg, removal);
                 }
             }
         }
     }
 }
 
-fn write_config(path: &Path, cfg: &Config) -> Result<(), String> {
-    agent::config::save_config_to_path(path, cfg).map_err(|e| e.to_string())
+fn write_config(path: &Path, cfg: &Config, removal: Removal) -> Result<(), String> {
+    agent::config::save_config_to_path_removing(path, cfg, removal).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -234,6 +247,63 @@ mod tests {
         assert_eq!(saved.model, Some("anthropic:first".parse().unwrap()));
         assert_eq!(saved.permission_mode().as_deref(), Some("bypass"));
 
+        std::fs::remove_file(path).ok();
+    }
+
+    /// A removal's leave survives a plain save coalesced behind it: the user
+    /// deleted the last provider, and the next change must not lose that.
+    #[test]
+    fn a_removals_leave_survives_the_saves_coalesced_behind_it() {
+        let path = unique_tmp_path();
+        let mut with_provider = Config {
+            model: Some("Groq:m".parse().unwrap()),
+            ..Config::default()
+        };
+        with_provider.providers.insert(
+            agent::ProviderName::new("Groq").unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                ..Default::default()
+            },
+        );
+        let writer = ConfigWriter::new(path.clone());
+        writer.save(with_provider);
+        writer.flush().expect("the first write lands");
+
+        let gone = Config::default();
+        writer.save_removing(
+            gone.clone(),
+            Removal {
+                every_provider: true,
+                model: true,
+            },
+        );
+        let mut later = gone;
+        later.set_permission_mode("bypass");
+        writer.save(later);
+        writer
+            .flush()
+            .expect("an empty document passes after a removal");
+        let saved = read_config(&path);
+        assert!(saved.providers.is_empty() && saved.model.is_none());
+        assert_eq!(saved.permission_mode().as_deref(), Some("bypass"));
+
+        // A plain save on its own is still refused.
+        let mut again = Config::default();
+        again.providers.insert(
+            agent::ProviderName::new("Groq").unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                ..Default::default()
+            },
+        );
+        writer.save(again);
+        writer.flush().unwrap();
+        writer.save(Config::default());
+        assert!(
+            writer.flush().is_err(),
+            "a lost-state write is still refused"
+        );
         std::fs::remove_file(path).ok();
     }
 

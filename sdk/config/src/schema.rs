@@ -224,19 +224,33 @@ impl Config {
         }
     }
 
-    /// The providers a user can pick from: every configured name, plus
-    /// `anthropic` and `openai` when absent (the Model tab always lists both
-    /// until the Providers tab owns the list), in name order.
+    /// The providers a user can pick from: every configured name, in name
+    /// order. Nothing is added: a provider the user deleted stays deleted (a
+    /// fresh config gets `anthropic` and `openai` entries once, at boot:
+    /// [`Config::with_default_providers`]).
     #[must_use]
     pub fn provider_names(&self) -> Vec<ProviderName> {
-        let mut names: Vec<ProviderName> = self.providers.keys().cloned().collect();
-        for default in [ProviderName::anthropic(), ProviderName::openai()] {
-            if !names.contains(&default) {
-                names.push(default);
-            }
+        self.providers.keys().cloned().collect()
+    }
+
+    /// A config that holds no provider yet, given the two the first start
+    /// offers: `anthropic` and `openai`, each with its protocol and no key.
+    /// `true` when it added them (only ever to a config with no provider).
+    pub fn with_default_providers(&mut self) -> bool {
+        if !self.providers.is_empty() {
+            return false;
         }
-        names.sort();
-        names
+        for name in [ProviderName::anthropic(), ProviderName::openai()] {
+            let protocol = name.legacy_protocol();
+            self.providers.insert(
+                name,
+                ProviderConfig {
+                    protocol,
+                    ..ProviderConfig::default()
+                },
+            );
+        }
+        true
     }
 }
 

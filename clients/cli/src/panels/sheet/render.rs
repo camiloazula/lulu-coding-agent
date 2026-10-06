@@ -589,7 +589,7 @@ impl Sheet {
             ];
             // A question of its own names the row too (§9.11's card:
             // `⊘ Delete session 3fa2c1?  Turns end early`).
-            if row.question() != row.label {
+            if !row.question().ends_with(&row.label) {
                 spans.push(Span::styled(
                     format!("  {}", row.label),
                     Style::default().fg(t.muted),
@@ -762,7 +762,7 @@ fn value_spans(row: &Row) -> Vec<Span<'static>> {
         } => vec![Span::styled(value.clone(), text)],
         RowKind::Value { value: None, unset } => vec![Span::styled(unset.clone(), hint)],
         RowKind::Link { value } => vec![
-            Span::styled(value.clone(), text),
+            Span::styled(value.clone(), if row.quiet { hint } else { text }),
             Span::raw(" "),
             Span::styled(Glyph::Folded.as_str(), hint),
         ],

@@ -169,9 +169,26 @@ impl ModelSheet {
         self.refresh_list(cfg);
     }
 
+    /// `provider`'s details alone (API key, base URL, strict tool calls, the
+    /// engine picker under them), with no model list fetched: what the
+    /// Providers tab opens from one of its rows. [`Self::details_open`] turns
+    /// false when `esc` goes back out of them.
+    pub(crate) fn provider_details(provider: ProviderName, cfg: &Config) -> Self {
+        let mut sheet = Self::with_providers(Vec::new(), cfg);
+        sheet.open_provider(provider, cfg);
+        sheet
+    }
+
+    /// Whether a sub-screen (a provider's details, its engine picker, the
+    /// model's settings or limits) is open over the list.
+    pub(crate) fn details_open(&self) -> bool {
+        self.sub.is_some()
+    }
+
     /// Open focused on the model in use.
     fn with_providers(providers: Vec<ProviderEntry>, cfg: &Config) -> Self {
-        let list = Sheet::new("Model", Scope::Saved, Vec::new()).editing_provider();
+        let mut list = Sheet::new("Model", Scope::Saved, Vec::new()).editing_provider();
+        list.set_empty("no providers yet: add one in the Providers tab", false);
         let mut sheet = Self {
             providers,
             list,
@@ -524,7 +541,7 @@ fn strict_tools(provider: &ProviderName, cfg: &Config) -> bool {
 }
 
 /// A provider's rows' detail line: what `ctrl+e` edits, as it stands.
-fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
+pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     let base_url = cfg
         .provider_base_url(provider)
         .unwrap_or_else(|| Unset::Default(None).render());

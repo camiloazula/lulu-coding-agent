@@ -532,6 +532,47 @@ fn unset_model_is_omitted_rather_than_written_as_null() {
     std::fs::remove_file(path).ok();
 }
 
+/// Deleting the last provider, or the model with its provider, is the user's
+/// explicit action: a save that says so gets through the fail-safes, and
+/// nothing else does.
+#[test]
+fn an_explicit_removal_may_leave_no_provider_and_no_model() {
+    let path = unique_tmp_path();
+    let yaml =
+        "model:\n  provider: Groq\n  id: m\nproviders:\n  Groq:\n    protocol: openai-compatible\n";
+    std::fs::write(&path, yaml).unwrap();
+    let mut gone = parse_file(&path).unwrap();
+    gone.providers.clear();
+    gone.model = None;
+
+    let err = save_config_to_path(&path, &gone).expect_err("a plain save is refused");
+    assert!(matches!(err, ConfigError::ProviderWipe { .. }), "{err:?}");
+    // Allowing the providers alone still refuses the model, and the other way round.
+    let providers_only = Removal {
+        every_provider: true,
+        model: false,
+    };
+    let err = save_config_to_path_removing(&path, &gone, providers_only).expect_err("the model");
+    assert!(matches!(err, ConfigError::ModelWipe { .. }), "{err:?}");
+    let model_only = Removal {
+        every_provider: false,
+        model: true,
+    };
+    let err = save_config_to_path_removing(&path, &gone, model_only).expect_err("the providers");
+    assert!(matches!(err, ConfigError::ProviderWipe { .. }), "{err:?}");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        yaml,
+        "untouched so far"
+    );
+
+    let both = providers_only.or(model_only);
+    save_config_to_path_removing(&path, &gone, both).expect("an explicit removal saves");
+    let saved = parse_file(&path).unwrap();
+    assert!(saved.providers.is_empty() && saved.model.is_none());
+    std::fs::remove_file(path).ok();
+}
+
 #[test]
 fn save_refuses_to_wipe_configured_providers() {
     let path = unique_tmp_path();
@@ -661,7 +702,11 @@ fn five_named_providers_load_round_trip_and_are_listed() {
             "{name} missing from {listed:?}"
         );
     }
-    assert!(listed.iter().any(|n| n == "anthropic") && listed.iter().any(|n| n == "openai"));
+    assert_eq!(
+        listed.len(),
+        5,
+        "only what is configured is listed: {listed:?}"
+    );
 
     // Saving and reloading loses nothing.
     let saved = unique_tmp_path();

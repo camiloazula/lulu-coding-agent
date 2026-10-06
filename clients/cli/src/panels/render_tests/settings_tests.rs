@@ -84,7 +84,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                     content + 1,
                 ),
                 String::new(),
-                " Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+                " Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
                     .to_string(),
                 String::new(),
                 " filter  type to narrow the list".to_string(),
@@ -187,7 +187,7 @@ fn the_form_mockup_states_its_trail() {
             assert!(bold(own).add_modifier.contains(Modifier::BOLD));
             assert_eq!(
                 rows[3],
-                " Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+                " Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
             );
             let tab = style_at(&buffer, 2 + rows[3].find("Integrations").unwrap() as u16, 3);
             assert!(tab.add_modifier.contains(Modifier::UNDERLINED));

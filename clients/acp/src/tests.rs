@@ -94,6 +94,50 @@ impl Capability for SearchProvider {
     }
 }
 
+/// `/provider` lists the configured providers read-only, in the TUI list's
+/// words, and says where to change them; keys are never shown.
+#[tokio::test]
+async fn provider_lists_the_configured_providers_read_only() {
+    let state = |cfg: Config| {
+        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (_event_tx, event_rx) = mpsc::channel(1);
+        AcpState::new(
+            op_tx,
+            event_rx,
+            None,
+            Arc::new(cfg.clone()),
+            GlobalConfig::new(Arc::new(cfg), scratch_config()),
+            test_memory(),
+            Arc::new(agent::Registry::new()),
+        )
+    };
+    let none = state(Config::default()).format_providers();
+    assert!(none.contains("No providers yet"), "{none}");
+
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        agent::ProviderName::new("Groq").unwrap(),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some("https://api.groq.com/openai/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    cfg.set_resolved_key(
+        &agent::ProviderName::new("Groq").unwrap(),
+        Some("sk-secret".to_string().into()),
+    );
+    let shown = state(cfg).format_providers();
+    assert!(
+        shown.contains(
+            "| Groq | openai-compatible | https://api.groq.com/openai/v1 | API key set |"
+        ),
+        "{shown}"
+    );
+    assert!(!shown.contains("sk-secret"), "{shown}");
+    assert!(shown.contains("TUI Providers tab"), "{shown}");
+}
+
 /// `/websearch` is one command for the slot: on or off, the provider in
 /// use, and every provider's settings, listed from the registry.
 #[tokio::test]

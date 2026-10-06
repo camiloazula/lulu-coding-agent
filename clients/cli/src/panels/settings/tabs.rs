@@ -17,7 +17,7 @@ use capability_permission::Mode;
 use crate::config_writer::ConfigWriter;
 use crate::panels::integrations::IntegrationsSheet;
 use crate::panels::sheet::{Row, Sheet, SheetEvent, SheetOwner};
-use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction};
+use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction, ProvidersSheet};
 
 use super::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
 
@@ -26,6 +26,7 @@ use super::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
 pub(crate) enum SettingsTab {
     #[default]
     Model,
+    Providers,
     Permissions,
     Effort,
     Profile,
@@ -35,8 +36,9 @@ pub(crate) enum SettingsTab {
 }
 
 impl SettingsTab {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Model,
+        Self::Providers,
         Self::Permissions,
         Self::Effort,
         Self::Profile,
@@ -48,6 +50,7 @@ impl SettingsTab {
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Model => "Model",
+            Self::Providers => "Providers",
             Self::Permissions => "Permissions",
             Self::Effort => "Effort",
             Self::Profile => "Profile",
@@ -100,6 +103,7 @@ impl SettingsContext {
 #[derive(Debug)]
 pub(crate) enum Page {
     Model(Box<ModelSheet>),
+    Providers(Box<ProvidersSheet>),
     Permissions(PermissionsSheet),
     Effort(EffortSheet),
     Profile(ProfileSheet),
@@ -123,6 +127,7 @@ macro_rules! page_from {
 #[cfg(test)]
 page_from!(
     Model(ModelSheet),
+    Providers(ProvidersSheet),
     Permissions(PermissionsSheet),
     Effort(EffortSheet),
     Profile(ProfileSheet),
@@ -140,6 +145,7 @@ impl Page {
     ) -> Self {
         match tab {
             SettingsTab::Model => Page::Model(Box::new(ModelSheet::new(cfg))),
+            SettingsTab::Providers => Page::Providers(Box::new(ProvidersSheet::new(cfg))),
             SettingsTab::Permissions => Page::Permissions(PermissionsSheet::new(context.mode)),
             SettingsTab::Effort => {
                 Page::Effort(EffortSheet::new(&context.effort_levels, &context.effort))
@@ -162,6 +168,7 @@ impl Page {
     const fn tab(&self) -> SettingsTab {
         match self {
             Page::Model(_) => SettingsTab::Model,
+            Page::Providers(_) => SettingsTab::Providers,
             Page::Permissions(_) => SettingsTab::Permissions,
             Page::Effort(_) => SettingsTab::Effort,
             Page::Profile(_) => SettingsTab::Profile,
@@ -174,6 +181,7 @@ impl Page {
     fn owner(&self) -> &dyn SheetOwner {
         match self {
             Page::Model(page) => &**page,
+            Page::Providers(page) => &**page,
             Page::Permissions(page) => page,
             Page::Effort(page) => page,
             Page::Profile(page) => page,
@@ -197,6 +205,7 @@ impl Page {
     fn owner_mut(&mut self) -> &mut dyn SheetOwner {
         match self {
             Page::Model(page) => &mut **page,
+            Page::Providers(page) => &mut **page,
             Page::Permissions(page) => page,
             Page::Effort(page) => page,
             Page::Profile(page) => page,

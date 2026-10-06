@@ -259,6 +259,7 @@ impl AcpState {
                     .to_string(),
             ),
             Builtin::Model => Some(self.model_command(arg).await),
+            Builtin::Provider => Some(self.format_providers()),
             Builtin::Telemetry => Some(self.format_telemetry()),
             Builtin::Websearch => Some(self.format_web_search()),
             _ => None,

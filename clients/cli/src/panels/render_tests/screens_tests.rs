@@ -32,6 +32,7 @@ use super::form_sheet_tests::{integrations, model_cfg, model_sheet};
 use super::transcript_tests::{diffs_blocks, message, read, states_blocks, step};
 use super::*;
 use crate::app::App;
+use crate::panels::sheet::SheetOwner;
 use crate::turn::{ToolStatus, TurnBlock};
 
 /// The mockups' terminal: 1040 × 700 px of 14 px monospace.
@@ -54,6 +55,7 @@ enum Screen {
     Aside,
     Palette,
     Model,
+    Providers,
     Settings,
     Form,
     Files,
@@ -78,7 +80,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 17] = [
+    const ALL: [Screen; 18] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -87,6 +89,7 @@ impl Screen {
         Screen::Aside,
         Screen::Palette,
         Screen::Model,
+        Screen::Providers,
         Screen::Settings,
         Screen::Form,
         Screen::Files,
@@ -108,6 +111,7 @@ impl Screen {
             Screen::Aside => "aside",
             Screen::Palette => "palette",
             Screen::Model => "model",
+            Screen::Providers => "providers",
             Screen::Settings => "settings",
             Screen::Form => "form",
             Screen::Files => "files",
@@ -124,6 +128,7 @@ impl Screen {
         match self {
             Screen::Narrow => NARROW,
             Screen::Model
+            | Screen::Providers
             | Screen::Settings
             | Screen::Form
             | Screen::LimitsDetected
@@ -259,6 +264,17 @@ impl Screen {
                 ("›", Fg(Accent)),
                 ("in use", Fg(Muted)),
             ],
+            Screen::Providers => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("Providers", Fg(Accent)),
+                ("Permissions", Fg(Muted)),
+                ("no API key", Fg(Hint)),
+                ("API key set", Fg(Text)),
+                ("›", Fg(Accent)),
+                ("Work OpenAI", Bg(Raised)),
+            ],
             Screen::Settings => &[
                 ("╭", Fg(Rule)),
                 ("Capabilities", Bold(Accent)),
@@ -347,6 +363,14 @@ impl Screen {
                 press(&mut app, KeyCode::Down);
                 terminal(&mut app, Vec::new(), size)
             }
+            Screen::Providers => {
+                let cfg = providers_cfg();
+                let mut app = after_a_turn(cfg.clone());
+                let mut page = crate::panels::ProvidersSheet::new(&cfg);
+                SheetOwner::sheet_mut(&mut page).set_focus("provider:Work OpenAI");
+                app.panel = crate::panels::ActivePanel::settings(page);
+                terminal(&mut app, Vec::new(), size)
+            }
             Screen::Settings => {
                 let mut app = after_a_turn(Config::default());
                 let registry = std::sync::Arc::new(crate::registration::capability_registry(
@@ -387,6 +411,36 @@ impl Screen {
             }
         }
     }
+}
+
+/// Three providers: a local server with no key, and two cloud ones with theirs
+/// (held in memory, as the keyring would hand them over).
+fn providers_cfg() -> Config {
+    let mut cfg = Config {
+        model: Some("Work OpenAI:gpt-5.5".parse().expect("a model reference")),
+        ..Config::default()
+    };
+    for (name, base_url) in [
+        ("Local Ollama", "http://localhost:11434/v1"),
+        ("Groq", "https://api.groq.com/openai/v1"),
+        ("Work OpenAI", "https://api.openai.com/v1"),
+    ] {
+        cfg.providers.insert(
+            agent::ProviderName::new(name).expect("a provider name"),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                base_url: Some(base_url.to_string()),
+                ..Default::default()
+            },
+        );
+    }
+    for name in ["Groq", "Work OpenAI"] {
+        cfg.set_resolved_key(
+            &agent::ProviderName::new(name).expect("a provider name"),
+            Some("sk-test".to_string().into()),
+        );
+    }
+    cfg
 }
 
 /// A session on the mockups' model with `percent` of its context used.

@@ -354,6 +354,7 @@ impl CommandHelpSection {
                 | Builtin::Mode
                 | Builtin::Model
                 | Builtin::Profile
+                | Builtin::Provider
                 | Builtin::Settings
                 | Builtin::Telemetry,
             ) => Self::Configure,

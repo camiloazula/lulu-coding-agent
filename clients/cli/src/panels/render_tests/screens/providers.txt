@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Settings   saved to ~/.lulu/config.yaml · API keys in the OS keyring                                       esc close │
+│                                                                                                                      │
+│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│    Groq          openai-compatible · https://api.groq.com/openai/v1                                   API key set ▸  │
+│    Local Ollama  openai-compatible · http://localhost:11434/v1                                         no API key ▸  │
+│  › Work OpenAI   openai-compatible · https://api.openai.com/v1                                        API key set ▸  │
+│                                                                                                                      │
+│    Add provider                                                                                                      │
+│                                                                                                                      │
+│ Provider  base URL https://api.openai.com/v1 · API key set · native tool calls                                       │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  enter open  ·  ctrl+d delete  ·  esc close                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+
+
+
+
+
+

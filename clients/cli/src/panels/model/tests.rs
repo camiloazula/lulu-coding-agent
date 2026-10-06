@@ -17,11 +17,14 @@ fn sheet(cfg: &Config) -> ModelSheet {
     )
 }
 
+/// A first-start config (`anthropic` and `openai`) with `model` in use.
 fn in_use(model: &str) -> Config {
-    Config {
+    let mut cfg = Config {
         model: Some(model.parse().unwrap()),
         ..Config::default()
-    }
+    };
+    cfg.with_default_providers();
+    cfg
 }
 
 /// Press `code` (with `modifiers`) on the sheet, as `ActivePanel` hands keys
@@ -744,6 +747,7 @@ async fn a_keyless_custom_endpoint_is_asked_for_its_models() {
 
 fn with_named_providers() -> Config {
     let mut cfg = Config::default();
+    cfg.with_default_providers();
     for (name, protocol, base_url) in [
         (
             "Local Ollama",

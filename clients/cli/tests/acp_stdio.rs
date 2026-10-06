@@ -389,3 +389,34 @@ async fn a_project_config_key_is_announced_before_the_first_reply_only() {
     );
     assert_eq!(seen[1].stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
 }
+
+/// The first start (no global config) beside a project that declares its own
+/// provider: `/provider` lists the project's and the two a first start offers.
+#[tokio::test]
+async fn the_first_start_offers_its_providers_beside_a_projects() {
+    let home = tempfile::TempDir::new().expect("temp home");
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    std::fs::write(
+        &project,
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: https://api.groq.com/openai/v1\n",
+    )
+    .expect("project config");
+
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in(
+            home.path(),
+            workspace.path(),
+            vec![json!([{"type": "text", "text": "/provider"}])],
+            "allow",
+        ),
+    )
+    .await
+    .expect("the prompt finishes");
+    let table = &seen[0].answer;
+    for provider in ["Groq", "anthropic", "openai"] {
+        assert!(table.contains(&format!("| {provider} |")), "{table}");
+    }
+}

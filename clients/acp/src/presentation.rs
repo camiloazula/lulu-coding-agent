@@ -107,6 +107,30 @@ impl AcpState {
         )
     }
 
+    /// `/provider`: the configured providers, read-only (an editor has no
+    /// sheet to add or remove one; that is the TUI's Providers tab).
+    pub(super) fn format_providers(&self) -> String {
+        let summaries = agent::present::provider_summaries(&self.current_config());
+        if summaries.is_empty() {
+            return "No providers yet. Add one in the TUI Providers tab (`/provider`).".to_string();
+        }
+        let rows: Vec<Vec<String>> = summaries
+            .into_iter()
+            .map(|provider| {
+                vec![
+                    provider.name.to_string(),
+                    provider.protocol,
+                    provider.endpoint,
+                    provider.key.words().to_string(),
+                ]
+            })
+            .collect();
+        format!(
+            "{}\n\nAdd, edit or remove providers in the TUI Providers tab (`/provider`).",
+            markdown_table(&["Provider", "Protocol", "Endpoint", "API key"], &rows)
+        )
+    }
+
     pub(super) fn format_logger(&self) -> String {
         let cfg = self.current_config();
         format!(

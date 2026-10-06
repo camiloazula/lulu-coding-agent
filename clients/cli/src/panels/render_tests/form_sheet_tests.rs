@@ -25,6 +25,7 @@ pub(super) fn model_cfg() -> Config {
         ),
         ..Config::default()
     };
+    cfg.with_default_providers();
     cfg.providers
         .entry(agent::ProviderName::openai())
         .or_default()
@@ -143,6 +144,47 @@ pub(super) fn on_settings(page: impl Into<crate::panels::Page>) -> crate::panels
     crate::panels::SettingsSheet::with_page(crate::panels::SettingsContext::for_test(), page.into())
 }
 
+/// The Providers tab asks `⊘ Delete Groq?` on its detail line, the name once
+/// (the question already names the row), and with no provider the list is
+/// just the action, focused, saying why on the detail line.
+#[test]
+fn the_providers_tab_asks_before_deleting_and_says_when_it_is_empty() {
+    let cfg = Arc::new(model_cfg());
+    let mut page = crate::panels::ProvidersSheet::new(&cfg);
+    page.sheet_mut().set_focus("provider:openai");
+    let mut settings = on_settings(page);
+    press(
+        &mut settings,
+        &cfg,
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+    );
+    let (_, rows, _) = inner(&settings);
+    let (_, ask) = find_row(&rows, "Delete openai?");
+    assert_eq!(
+        ask.trim_end(),
+        " ⊘ Delete openai?",
+        "the name is not repeated"
+    );
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("enter delete  ·  esc keep")));
+
+    let empty = Arc::new(Config::default());
+    let settings = on_settings(crate::panels::ProvidersSheet::new(&empty));
+    let (_, rows, _) = inner(&settings);
+    let (_, action) = find_row(&rows, "Add provider");
+    assert!(action.contains('›'), "the action has the cursor: {rows:#?}");
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("No providers yet. Add one to get started.")),
+        "{rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("ctrl+d")),
+        "nothing to delete: {rows:#?}"
+    );
+}
+
 /// The model mockup, on the settings sheet: the settings tabs with Model
 /// underlined, the filter, each provider a group of its models as one
 /// choose-one list with the one in use, the link to its settings, the
@@ -160,7 +202,7 @@ fn the_model_tab_groups_the_models_by_provider() {
     let (y, tabs) = find_row(&rows, "Permissions");
     assert_eq!(
         tabs,
-        " Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+        " Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
     );
     let active = style_on(&buffer, y, "Model");
     assert_eq!(active.fg, Some(theme.accent));

@@ -1076,8 +1076,8 @@ mod tests {
         assert!(error.contains("no provider named \"Grok\""), "{error}");
         assert!(error.contains("Groq"), "{error}");
         assert!(
-            error.contains("anthropic") && error.contains("openai"),
-            "{error}"
+            !error.contains("anthropic") && !error.contains("openai"),
+            "only the configured ones are named: {error}"
         );
 
         let model = resolve_model(&"Grok:m".parse().unwrap(), &cfg);
