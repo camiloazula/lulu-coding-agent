@@ -299,3 +299,38 @@ fn a_rebuild_keeps_storage_own_tools_and_the_callers_model() {
     assert!(selected.model.is_some());
     assert_eq!(selected.own_tools().len(), 1);
 }
+
+/// A provider declared in code has no load-time check, so the builder is the
+/// one that refuses a name whose protocol cannot be resolved; the legacy names
+/// and any name that states its protocol build.
+#[test]
+fn a_provider_without_a_protocol_is_refused_at_build() {
+    let groq = model::ProviderName::new("Groq").expect("a name");
+    let Err(error) = Agent::builder()
+        .provider(groq.clone(), crate::ProviderConfig::default())
+        .build()
+    else {
+        panic!("`Groq` names no protocol");
+    };
+    assert!(matches!(
+        &error,
+        crate::BuildAgentError::UnresolvedProvider { name } if name == "Groq"
+    ));
+    assert!(error.to_string().contains("openai-compatible"), "{error}");
+
+    let stated = crate::ProviderConfig {
+        protocol: Some(model::BackendProtocol::OpenAi),
+        ..crate::ProviderConfig::default()
+    };
+    Agent::builder()
+        .provider(groq, stated)
+        .build()
+        .expect("a stated protocol builds");
+    Agent::builder()
+        .provider(
+            model::ProviderName::openai(),
+            crate::ProviderConfig::default(),
+        )
+        .build()
+        .expect("a legacy name needs none");
+}

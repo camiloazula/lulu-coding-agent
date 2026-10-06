@@ -87,8 +87,7 @@ impl AgentBuilder {
     /// number of providers coexist. `settings.protocol` says which wire
     /// protocol it speaks (`openai-compatible` or `anthropic-compatible`); only
     /// the names `anthropic` and `openai` may leave it unset (they mean their
-    /// namesake protocol), and a provider with no resolvable protocol fails
-    /// when its model is resolved.
+    /// namesake protocol), and [`Self::build`] refuses a provider with none.
     pub fn provider(mut self, provider: ProviderName, settings: ProviderConfig) -> Self {
         self.config
             .get_or_insert_with(Config::default)
@@ -157,9 +156,16 @@ impl AgentBuilder {
     ///
     /// # Errors
     ///
-    /// When two tools share a name, a tool's metadata is invalid, or two
-    /// capabilities contribute the same singleton resource.
+    /// When two tools share a name, a tool's metadata is invalid, two
+    /// capabilities contribute the same singleton resource, or a provider the
+    /// configuration declares has no resolvable `protocol`.
     pub fn build(self) -> Result<AgentBundle, BuildAgentError> {
+        let config = self.config.unwrap_or_default();
+        if let Some(name) = config.unresolved_protocol() {
+            return Err(BuildAgentError::UnresolvedProvider {
+                name: name.to_string(),
+            });
+        }
         let registry = self.registry.unwrap_or_default();
         for capability in self.capabilities {
             registry.register(move |_| capability.clone());
@@ -167,7 +173,7 @@ impl AgentBuilder {
         build_agent(BuildAgentOptions {
             model: self.model,
             model_impl: self.model_impl,
-            config: Some(self.config.unwrap_or_default()),
+            config: Some(config),
             storage: self.storage,
             tools: self.tools,
             registry: Some(registry),

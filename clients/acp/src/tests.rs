@@ -1194,6 +1194,93 @@ async fn the_model_picker_lists_a_keyless_custom_endpoint() {
     assert!(values.iter().all(|value| !value.starts_with("anthropic:")));
 }
 
+/// Every configured provider is asked for its models, and the picker lists
+/// each provider's under its own name; both protocols' providers coexist.
+#[tokio::test]
+async fn the_model_picker_lists_every_configured_providers_models() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    async fn serve_models(ids: &'static str) -> String {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind model-list listener");
+        let addr = listener.local_addr().expect("listener addr");
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let _ = socket.read(&mut buf).await;
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{ids}",
+                        ids.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    let mut cfg = Config::default();
+    for (name, protocol, url) in [
+        (
+            "Local Ollama",
+            agent::BackendProtocol::OpenAi,
+            serve_models(r#"{"data":[{"id":"qwen3:latest"}]}"#).await,
+        ),
+        (
+            "Lab Server",
+            agent::BackendProtocol::OpenAi,
+            serve_models(r#"{"data":[{"id":"lab-model"}]}"#).await,
+        ),
+        (
+            "Work Claude",
+            agent::BackendProtocol::Anthropic,
+            serve_models(r#"{"data":[{"id":"claude-x","type":"model"}]}"#).await,
+        ),
+    ] {
+        cfg.providers.insert(
+            ProviderName::new(name).unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(protocol),
+                base_url: Some(url),
+                ..Default::default()
+            },
+        );
+    }
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some("Lab Server:lab-model".parse().unwrap()),
+        Arc::new(cfg),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    state.refresh_live_models().await;
+    let option = state
+        .config_options("")
+        .into_iter()
+        .find(|option| option.id.0.as_ref() == "model")
+        .expect("model option");
+    let SessionConfigKind::Select(select) = option.kind else {
+        panic!("model config must be a select option");
+    };
+    let SessionConfigSelectOptions::Ungrouped(choices) = select.options else {
+        panic!("model choices must be ungrouped");
+    };
+    let values: Vec<&str> = choices.iter().map(|c| c.value.0.as_ref()).collect();
+    for expected in [
+        "Local Ollama:qwen3:latest",
+        "Lab Server:lab-model",
+        "Work Claude:claude-x",
+    ] {
+        assert!(values.contains(&expected), "{expected} missing: {values:?}");
+    }
+}
+
 /// A provider's name may carry spaces. The picker lists its models under it, a
 /// select value naming it reaches the agent whole, and the reasoning-effort
 /// option follows its protocol.

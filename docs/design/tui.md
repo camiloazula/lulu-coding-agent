@@ -721,7 +721,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `approval` | A question card |
 | `aside` | An aside card answered above the input while a turn runs |
 | `palette` | The palette over `/mo` |
-| `model` | Settings › Model, providers as groups, the model in use's two links |
+| `model` | Settings › Model, providers as groups (each configured provider under the name its user gave it; `anthropic` and `openai` keep their `Anthropic` / `OpenAI` labels), the model in use's two links |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |
