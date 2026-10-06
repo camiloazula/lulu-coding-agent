@@ -422,6 +422,10 @@ impl CredentialStore for Slow {
         std::thread::sleep(self.delay);
         true
     }
+
+    fn keyring_service(&self) -> Option<&str> {
+        Some("slow-service")
+    }
 }
 
 fn source_with(store: Arc<dyn CredentialStore>) -> KeySource {
@@ -453,6 +457,9 @@ async fn a_headless_boot_stops_waiting_for_a_keyring_that_never_answers() {
     .unwrap();
     assert!(started.elapsed() < std::time::Duration::from_millis(500));
     assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
+    // The fallback configs still say which service the keys belong to.
+    assert_eq!(cfg.keyring_service.as_deref(), Some("slow-service"));
+    assert_eq!(global.keyring_service.as_deref(), Some("slow-service"));
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices[0].contains("did not answer"), "{notices:?}");
     // The keys still serve the run, from the file.
@@ -650,4 +657,20 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
             .expose_secret(),
         "sk-real"
     );
+}
+
+/// The production wiring: the service chosen for the home reaches the store a
+/// run reads and writes keys through; the two test switches keep none.
+#[test]
+fn the_service_of_the_home_reaches_the_store_a_run_uses() {
+    let service = "lulu-coding-agent:/x";
+    let source = KeySource::from_setting_in(None, service.to_string());
+    assert_eq!(source.store.keyring_service(), Some(service));
+    assert_eq!(source.run_store().keyring_service(), Some(service));
+
+    for switch in ["memory", "unavailable"] {
+        let source = KeySource::from_setting_in(Some(switch), service.to_string());
+        assert_eq!(source.store.keyring_service(), None, "{switch}");
+        assert_eq!(source.run_store().keyring_service(), None, "{switch}");
+    }
 }

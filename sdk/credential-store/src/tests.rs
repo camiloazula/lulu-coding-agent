@@ -812,3 +812,22 @@ fn a_keyring_store_names_its_service() {
     assert_eq!(store.keyring_service(), Some("lulu-coding-agent:/tmp/x"));
     assert_eq!(MemoryStore::new().keyring_service(), None);
 }
+
+/// Two different homes never share a service: a path that is not UTF-8 keeps its
+/// exact bytes in the name, so two of them (or one beside a literal U+FFFD)
+/// differ.
+#[cfg(unix)]
+#[test]
+fn homes_whose_names_are_not_utf8_get_services_of_their_own() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+    let a = Path::new(OsStr::from_bytes(b"/tmp/lulu-\xff-a"));
+    let b = Path::new(OsStr::from_bytes(b"/tmp/lulu-\xfe-a"));
+    let literal = Path::new("/tmp/lulu-\u{fffd}-a");
+    let services = [a, b, literal].map(|path| service_for_home(path, false));
+    assert_ne!(services[0], services[1]);
+    assert_ne!(services[0], services[2]);
+    assert_ne!(services[1], services[2]);
+    assert!(services[0].starts_with("lulu-coding-agent:/tmp/lulu-"));
+    assert_eq!(services[2], "lulu-coding-agent:/tmp/lulu-\u{fffd}-a");
+}

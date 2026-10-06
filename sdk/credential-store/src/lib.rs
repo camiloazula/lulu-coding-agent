@@ -76,7 +76,35 @@ pub fn service_for_home(home: &Path, is_default: bool) -> String {
         return DEFAULT_SERVICE.to_string();
     }
     let canonical = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    format!("{DEFAULT_SERVICE}:{}", canonical.display())
+    format!("{DEFAULT_SERVICE}:{}", unambiguous(&canonical))
+}
+
+/// `path` as text such that two different paths never give the same text: its
+/// own characters when it is valid UTF-8, else the lossy text with the exact
+/// bytes (units) in hex after a `#`, since `display()` would turn every invalid
+/// byte into the same U+FFFD.
+fn unambiguous(path: &Path) -> String {
+    if let Some(text) = path.to_str() {
+        return text.to_string();
+    }
+    use std::fmt::Write as _;
+
+    let mut exact = String::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        for byte in path.as_os_str().as_bytes() {
+            let _ = write!(exact, "{byte:02x}");
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt as _;
+        for unit in path.as_os_str().encode_wide() {
+            let _ = write!(exact, "{unit:04x}");
+        }
+    }
+    format!("{}#{exact}", path.display())
 }
 
 /// How long a failed open is remembered before the store is tried again.

@@ -203,8 +203,8 @@ project's `.lulu/config.yaml` is never moved or rewritten: lulu warns at every
 start while that key stays there. `LULU_KEYRING=memory` keeps keys in memory
 only: nothing is moved, a key in the file stays there, and a key typed in
 `/model` is refused (for tests and machines where the keyring must not be
-touched). Until each home gets its own keyring entry, a `lulu` started with
-another `HOME` shares your keyring.
+touched). Each folder given with `--home` or `LULU_HOME` keeps its keys in a
+keyring service of its own (see the sandbox section).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
 providers named `anthropic` and `openai` only (a key from the environment
 is never sent to another provider's endpoint).
@@ -332,12 +332,26 @@ home (`~/.claude`, `~/.agents`, `~/.codex`, still readable by the sandbox).
 **Provider keys** do not leak either way: the default home keeps its keys in the
 OS keyring service `lulu-coding-agent`, any other home in a service of its own,
 `lulu-coding-agent:<its canonical path>` (a symlink and its target are one
-home; `LULU_HOME` naming `~/.lulu` is the default home). A sandbox therefore
-starts with no keys, cannot read yours, and the keys it stores belong to it.
+home; `LULU_HOME` naming `~/.lulu` is the default home). A lulu started with
+`--home` or `LULU_HOME` therefore starts with no keys, never reads yours, and the
+keys it stores belong to it. This is a separation between lulu's homes, not a
+wall: the keyring belongs to your OS user, so other programs you run as that
+user can read any entry. A sandbox made only by pointing `HOME` elsewhere (no
+`--home`, no `LULU_HOME`) still has the default home's name for the keyring, so
+it shares your entries; use `--home` or `LULU_HOME`.
 For a key without touching a keyring, export `ANTHROPIC_API_KEY` or
 `OPENAI_API_KEY` for the providers named `anthropic` and `openai`.
 Deleting a sandbox folder leaves its keyring entries behind: `/status` shows
-the service (`keyring service`), so they can be found and removed.
+the service (`keyring service`), so they can be found and removed. For the
+service `S` and a provider `P` (the account is `provider:P`):
+
+| OS | Remove an entry |
+|---|---|
+| macOS | `security delete-generic-password -s 'S' -a 'provider:P'` |
+| Linux | `secret-tool clear service 'S' username 'provider:P'` |
+| Windows | `cmdkey /delete:provider:P.S` (or Credential Manager › Windows Credentials) |
+
+(A cleanup command inside lulu is in the backlog.)
 
 ## What to know before pointing it at a workspace
 

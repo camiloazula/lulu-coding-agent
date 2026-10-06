@@ -36,7 +36,10 @@ Provider API keys are kept in the operating system's keyring (the macOS
 Keychain, the Linux Secret Service, the Windows Credential Manager), under
 the service `lulu-coding-agent` (for the default home; another home, `--home` or
 `LULU_HOME`, has a service of its own, `lulu-coding-agent:<canonical path>`, so a
-sandbox neither reads nor overwrites your keys) and the account `provider:<name>`. The
+lulu in such a sandbox neither reads nor overwrites your keys; a sandbox made
+only with another `HOME` is still the default home and shares them; and the
+keyring is per OS user, so this separates lulu's homes, it does not hide the
+entries from other programs run as you) and the account `provider:<name>`. The
 config file `config.yaml` in the Lulu home (`~/.lulu`) cannot be given a key by lulu: it records
 only whether a provider has one (`has_keyring_secret`), and the one place a
 key is written is an older file's own plaintext key, kept in place until the

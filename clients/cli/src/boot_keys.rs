@@ -269,6 +269,9 @@ pub(crate) async fn prepare_off_thread(
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let fallback = wait.map(|_| (cfg.clone(), global.clone()));
+    // The thread takes the source: remember the service its store keeps keys
+    // in, for the configs the timeout returns.
+    let service = source.store.keyring_service().map(str::to_string);
     let abandoned = Arc::new(AtomicBool::new(false));
     let (reply, result) = tokio::sync::oneshot::channel();
     let called_off = Arc::clone(&abandoned);
@@ -302,6 +305,8 @@ pub(crate) async fn prepare_off_thread(
     let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
     cfg.set_keyring_unavailable(true);
     global.set_keyring_unavailable(true);
+    cfg.keyring_service.clone_from(&service);
+    global.keyring_service = service;
     Ok((
         cfg,
         global,
