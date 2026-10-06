@@ -47,6 +47,15 @@ pub async fn format_status_report(
     .to_markdown()
 }
 
+/// The `keyring` row: whether provider keys can be kept in the OS keyring.
+fn keyring_label(cfg: &Config) -> &'static str {
+    if cfg.keyring_unavailable() {
+        "unavailable (keys come from the environment)"
+    } else {
+        "available"
+    }
+}
+
 pub async fn status_report(
     cfg: &Config,
     selected: Option<&ModelRef>,
@@ -111,6 +120,7 @@ pub async fn status_report(
                 "api key",
                 provider.map_or("n/a", |_| if has_key { "set" } else { "not set" }),
             ),
+            StatusRow::new("keyring", keyring_label(cfg)),
             StatusRow::new("temperature", temp_label),
             StatusRow::new("max tokens", max_tokens),
         ]
@@ -121,6 +131,7 @@ pub async fn status_report(
             StatusRow::new("model", "unset"),
             StatusRow::new("endpoint", "n/a"),
             StatusRow::new("api key", "n/a"),
+            StatusRow::new("keyring", keyring_label(cfg)),
             StatusRow::new("temperature", "n/a"),
             StatusRow::new("max tokens", "n/a"),
         ]
@@ -310,8 +321,13 @@ fn warnings(
     }
 
     if !has_key && !is_local {
+        let fix = if cfg.keyring_unavailable() {
+            config::keyring_unavailable_note(provider)
+        } else {
+            "Set it in /model.".to_string()
+        };
         warns.push(format!(
-            "No API key for `{provider}`; cloud calls will fail. Set it in /model."
+            "No API key for `{provider}`; cloud calls will fail. {fix}"
         ));
     }
     if protocol == Some(BackendProtocol::OpenAi) && is_local {

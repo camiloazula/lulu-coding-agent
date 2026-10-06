@@ -415,6 +415,11 @@ impl ModelSheet {
         let value = value.trim().to_string();
         match row {
             API_KEY if value.is_empty() => return PanelAction::None,
+            API_KEY if cfg.keyring_unavailable() => {
+                // Nothing is stored: a key is never written anywhere but the
+                // keyring.
+                return PanelAction::Message(agent::config::keyring_unavailable_note(provider));
+            }
             API_KEY => {
                 // A provider with no protocol could not have its mark saved,
                 // so its key would sit in the keyring and never be fetched.
@@ -519,6 +524,8 @@ fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
         .unwrap_or_else(|| Unset::Default(None).render());
     let key = if cfg.api_key(provider).is_some() {
         "API key set"
+    } else if cfg.keyring_unavailable() {
+        "keyring unavailable"
     } else {
         "no API key"
     };
@@ -538,15 +545,28 @@ fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
 /// The provider sub-screen's rows. A stored key shows only that it is set,
 /// never its value or length, and is typed fresh.
 fn provider_rows(provider: &ProviderName, cfg: &Config) -> Vec<Row> {
+    let unavailable = cfg.keyring_unavailable();
     let key = if cfg.api_key(provider).is_some() {
         Unset::Secret
+    } else if unavailable {
+        Unset::KeyringUnavailable
     } else {
         Unset::NotSet
     };
+    let key_row = Row::value(API_KEY, "API key", None, key).secret();
+    let key_row = if unavailable {
+        // Without a keyring a key cannot be kept: say where one can come from.
+        let row = key_row.detail(&agent::config::keyring_unavailable_note(provider));
+        if cfg.api_key(provider).is_some() {
+            row
+        } else {
+            row.failing()
+        }
+    } else {
+        key_row.detail("Typed fresh and never shown; saving it empty keeps the saved key.")
+    };
     let mut rows = vec![
-        Row::value(API_KEY, "API key", None, key)
-            .secret()
-            .detail("Typed fresh and never shown; saving it empty keeps the saved key."),
+        key_row,
         Row::value(
             BASE_URL,
             "Base URL",

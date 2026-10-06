@@ -181,6 +181,31 @@ fn an_unavailable_store_leaves_keys_unset_and_stops_asking() {
     assert!(cfg.api_key(&name("A")).is_none());
 }
 
+/// Every fetch probes the keyring once, even when no provider is marked, and
+/// both configs of a pair record it; a reload keeps what an earlier probe saw.
+#[test]
+fn the_keyring_probe_is_recorded_on_both_configs() {
+    let mut cfg = Config::default();
+    hydrate_keys(&mut cfg, &MemoryStore::new());
+    assert!(!cfg.keyring_unavailable());
+    hydrate_keys(&mut cfg, &MemoryStore::unavailable());
+    assert!(
+        cfg.keyring_unavailable(),
+        "no provider marked, still probed"
+    );
+
+    let (mut merged, mut global) = (Config::default(), Config::default());
+    hydrate_pair(&mut merged, &mut global, &MemoryStore::unavailable());
+    assert!(global.keyring_unavailable() && merged.keyring_unavailable());
+
+    let mut fresh = Config::default();
+    fresh.carry_keys_from(&merged);
+    assert!(fresh.keyring_unavailable());
+    // The flag describes this process: it is never saved, and a file cannot set it.
+    let text = serde_yaml::to_string(&merged).unwrap();
+    assert!(!text.contains("keyring_unavailable"), "{text}");
+}
+
 /// A refusal or a backend failure for one provider is recorded and the others
 /// are still fetched; a marked provider whose entry is gone is `missing`.
 #[test]

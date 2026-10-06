@@ -180,7 +180,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/settings` | The thread's settings as a table: model, permission mode, effort, profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
 | `/model [provider:id]` | Shows the models, or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
-| `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply |
+| `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply; `/status` has a `keyring` row (`available`, or `unavailable (keys come from the environment)`) |
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |
 | `/browser`, `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |

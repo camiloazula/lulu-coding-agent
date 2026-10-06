@@ -43,8 +43,9 @@ that record one, and for no other, so a keyless local server never touches
 the keyring. A plaintext key an older config file holds is moved into the
 keyring on the first start: it is written, read back and compared, and only
 then removed from the file; a key that does not verify stays where it was and
-is tried again at the next start. When no keyring is available lulu never
-falls back to writing a key to a file: the key is unset, and the environment variables
+is tried again at the next start. When no keyring is available (or in a
+non-interactive run it does not answer within 15 seconds) lulu never
+falls back to writing a key to a file, by design: the key is unset, and the environment variables
 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
 `anthropic` and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
 entry is read or written. `LULU_KEYRING=memory` keeps keys in memory only (nothing

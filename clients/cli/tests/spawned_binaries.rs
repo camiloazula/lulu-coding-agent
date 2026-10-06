@@ -22,7 +22,10 @@ const LIVE_CHECKS: [&str; 2] = ["dogfood.rs", "live_resume.rs"];
 /// The exact call every spawn needs, compared with whitespace removed so a
 /// comment that merely mentions the variable, or a differently formatted call,
 /// is judged on what it does.
-const MEMORY_MODE: &str = r#".env("LULU_KEYRING","memory")"#;
+const MEMORY_MODES: [&str; 2] = [
+    r#".env("LULU_KEYRING","memory")"#,
+    r#".env("LULU_KEYRING","unavailable")"#,
+];
 
 fn without_whitespace(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
@@ -33,7 +36,11 @@ fn without_whitespace(text: &str) -> String {
 fn spawns_without_memory_mode(text: &str) -> bool {
     let compact = without_whitespace(text);
     let spawns = compact.matches(r#"env!("CARGO_BIN_EXE_lulu")"#).count();
-    compact.matches(MEMORY_MODE).count() < spawns
+    MEMORY_MODES
+        .iter()
+        .map(|call| compact.matches(call).count())
+        .sum::<usize>()
+        < spawns
 }
 
 #[test]

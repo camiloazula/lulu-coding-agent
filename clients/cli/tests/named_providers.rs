@@ -341,3 +341,106 @@ async fn a_key_in_a_project_config_is_warned_about_on_stderr_only() {
         "the project file is never rewritten"
     );
 }
+
+/// A machine with no OS keyring (`LULU_KEYRING=unavailable`): the run goes on
+/// with the key the environment holds for the provider named `openai`, nothing
+/// is written to the config but what it already held, and no key reaches it.
+#[tokio::test]
+async fn without_a_keyring_the_environment_key_serves_the_openai_provider() {
+    let server = FakeOpenAi::start("true").await;
+    let config = format!(
+        "providers:\n  openai:\n    base_url: {}\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
+        server.base_url
+    );
+    let home = home_with(&config);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "openai:m"],
+        &[
+            ("LULU_KEYRING", "unavailable"),
+            ("OPENAI_API_KEY", "env-key-CANARY"),
+        ],
+    )
+    .await;
+    assert!(
+        server
+            .authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer env-key-CANARY")),
+        "{:?}\n{}",
+        server.authorizations(),
+        text(&output)
+    );
+    assert!(!server.requests().is_empty(), "{}", text(&output));
+    let written = std::fs::read_to_string(home.path().join(".lulu/config.yaml")).unwrap();
+    let doc: serde_yaml::Value = serde_yaml::from_str(&written).unwrap();
+    assert!(
+        !written.contains("env-key-CANARY") && doc["providers"]["openai"].get("api_key").is_none(),
+        "no key reaches the file: {written}"
+    );
+    assert!(
+        !written.contains("has_keyring_secret"),
+        "nothing claims a keyring entry: {written}"
+    );
+}
+
+/// With no keyring and no key from the environment, the error says why.
+#[tokio::test]
+async fn without_a_keyring_a_missing_key_says_so() {
+    let home = home_with("providers:\n  openai: {}\n");
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "openai:m"],
+        &[("LULU_KEYRING", "unavailable")],
+    )
+    .await;
+    let all = text(&output);
+    assert!(
+        all.contains("no API key configured for openai (OS keyring unavailable)"),
+        "{all}"
+    );
+}
+
+/// An older file's plaintext keys stay put when no keyring can take them, keep
+/// serving the session, and the start says it could not move them.
+#[tokio::test]
+async fn without_a_keyring_legacy_keys_stay_in_the_file_and_are_reported() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[("LULU_KEYRING", "unavailable")],
+    )
+    .await;
+    assert!(
+        one.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer key-one")),
+        "{:?}\n{}",
+        one.authorizations(),
+        text(&output)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Could not reach the OS keyring"),
+        "{stderr}"
+    );
+    let config = std::fs::read_to_string(home.path().join(".lulu/config.yaml")).unwrap();
+    assert!(
+        config.contains("key-one") && config.contains("key-two"),
+        "{config}"
+    );
+    assert!(!config.contains("has_keyring_secret"), "{config}");
+}

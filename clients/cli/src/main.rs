@@ -255,7 +255,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // Load config first — telemetry, capability registration, and the agent
     // bundle all read from it. No env vars: the config file is the single
     // source of truth for logger + telemetry settings.
-    let mut cfg = agent::config::load_config();
+    let cfg = agent::config::load_config();
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -297,7 +297,7 @@ async fn main() -> Result<std::process::ExitCode> {
         hard_exit(signal.exit_code());
     }
 
-    let mut global_cfg = agent::config::load_global_config();
+    let global_cfg = agent::config::load_global_config();
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything
     // lists models: fetch the keys of the providers the global file marks (and
@@ -306,21 +306,22 @@ async fn main() -> Result<std::process::ExitCode> {
     // reading it back before the file is rewritten without it.
     let key_source = boot_keys::KeySource::from_env();
     let credentials = key_source.run_store();
-    let (cfg, mut global_cfg, key_notices) = {
-        tokio::task::spawn_blocking(move || {
-            let project_keys = agent::config::project_plaintext_keys();
-            let boot = boot_keys::prepare(
-                &mut cfg,
-                &mut global_cfg,
-                &key_source,
-                |cfg| agent::config::save_user_config(cfg).map_err(|error| error.to_string()),
-                project_keys,
-            );
-            (cfg, global_cfg, boot.notices)
-        })
+    // A run with nobody to answer a prompt (`-1`, `acp`) gives the keyring a
+    // bounded time; the TUI waits for the user.
+    let headless = cli.one_shot.is_some() || matches!(cli.command, Some(Command::Acp));
+    let project_keys = tokio::task::spawn_blocking(agent::config::project_plaintext_keys)
         .await
-        .map_err(|error| anyhow!("fetching provider keys failed unexpectedly: {error}"))?
-    };
+        .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
+    let (cfg, mut global_cfg, key_notices) = boot_keys::prepare_off_thread(
+        cfg,
+        global_cfg,
+        key_source,
+        project_keys,
+        |cfg| agent::config::save_user_config(cfg).map_err(|error| error.to_string()),
+        headless.then_some(boot_keys::HEADLESS_WAIT),
+    )
+    .await
+    .map_err(|error| anyhow!(error))?;
     // Make the GLOBAL config file explicit: fill each capability's declared
     // defaults and write it back — but operate on the global doc IN ISOLATION
     // (not the merged runtime `cfg`), so a project's local provider keys /

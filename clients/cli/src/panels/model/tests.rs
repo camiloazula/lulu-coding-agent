@@ -942,3 +942,64 @@ async fn a_key_the_keyring_refuses_is_reported_and_saved_nowhere() {
         "the sheet stays open"
     );
 }
+
+/// With no OS keyring the key row says so (in `err`) instead of `not set`, its
+/// detail names the environment variable, and editing it is refused with the
+/// same words: nothing is stored anywhere.
+#[tokio::test]
+async fn without_a_keyring_the_key_row_says_so_and_editing_is_refused() {
+    const KEY: &str = "sk-nokeyring-CANARY-0123456789";
+    let writer = ConfigWriter::test_sink();
+    let mut offline = in_use("anthropic:claude-test");
+    offline
+        .providers
+        .entry(ProviderName::anthropic())
+        .or_default()
+        .base_url = Some("http://127.0.0.1:9".to_string());
+    offline.set_keyring_unavailable(true);
+    let mut cfg = Arc::new(offline);
+    let mut global = Arc::clone(&cfg);
+    let mut sheet = sheet(&cfg);
+    sheet.open_provider(ProviderName::anthropic(), &cfg);
+
+    let row = &sheet.sheet().rows()[0];
+    assert_eq!(
+        row.kind,
+        RowKind::Value {
+            value: None,
+            unset: Unset::KeyringUnavailable.render()
+        }
+    );
+    assert!(row.failed, "drawn in err");
+    assert_eq!(
+        row.detail,
+        "No OS keyring on this machine. Set ANTHROPIC_API_KEY in the environment instead."
+    );
+
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    type_text(&mut sheet, KEY, &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    let PanelAction::Message(text) = action else {
+        panic!("the refusal is a message, got {action:?}");
+    };
+    assert!(text.contains("No OS keyring"), "{text}");
+    assert!(!text.contains(KEY), "{text}");
+    assert_eq!(cfg.resolved_key_names().count(), 0);
+    assert!(!global.providers[&ProviderName::anthropic()].has_keyring_secret);
+    assert!(writer
+        .credentials()
+        .get("provider:anthropic")
+        .unwrap()
+        .is_none());
+}
+
+/// A custom provider has no environment variable, and the note says that.
+#[test]
+fn the_note_for_a_custom_provider_says_it_has_no_key_source() {
+    let note = agent::config::keyring_unavailable_note(&ProviderName::new("Groq").unwrap());
+    assert!(
+        note.contains("only the providers named `anthropic` and `openai`"),
+        "{note}"
+    );
+    assert!(note.contains("Groq"), "{note}");
+}

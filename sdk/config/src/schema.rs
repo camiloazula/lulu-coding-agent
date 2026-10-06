@@ -16,7 +16,7 @@ mod ui;
 
 pub use access::DEFAULT_EFFORT;
 pub use logger::LoggerSettings;
-pub use model_access::{api_key_env_var, SECRET_ENV_VARS};
+pub use model_access::{api_key_env_var, keyring_unavailable_note, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
@@ -88,6 +88,11 @@ pub struct Config {
     /// another crate, which every client and test does.
     #[serde(skip)]
     pub resolved_keys: BTreeMap<ProviderName, SecretString>,
+    /// Whether the OS keyring could not be asked when keys were fetched (none
+    /// on this machine, not running, locked without a prompt). Not saved: it
+    /// describes this process. Frontends say so beside a missing key.
+    #[serde(skip)]
+    pub keyring_unavailable: bool,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -129,11 +134,24 @@ impl Config {
         }
     }
 
+    /// Whether the OS keyring could not be asked when this config's keys were
+    /// fetched; `false` until something probes it.
+    #[must_use]
+    pub fn keyring_unavailable(&self) -> bool {
+        self.keyring_unavailable
+    }
+
+    /// Record the keyring probe ([`crate::credentials::hydrate_keys`] does).
+    pub fn set_keyring_unavailable(&mut self, unavailable: bool) {
+        self.keyring_unavailable = unavailable;
+    }
+
     /// Keep the keys `old` holds that this config holds none for: a config just
     /// re-read from disk has fetched what the keyring gave, and must not lose a
     /// key the process already had (set this session, handed over by a host, or
     /// one the keyring cannot give right now).
     pub fn carry_keys_from(&mut self, old: &Config) {
+        self.keyring_unavailable |= old.keyring_unavailable;
         for (name, key) in &old.resolved_keys {
             if !self.resolved_keys.contains_key(name) {
                 self.resolved_keys.insert(

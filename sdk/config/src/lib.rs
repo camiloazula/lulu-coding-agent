@@ -9,8 +9,9 @@ pub use loader::{
     user_config_path, ConfigError, LoadedConfig,
 };
 pub use schema::{
-    api_key_env_var, Config, DiffPalette, LoggerSettings, Profile, TelemetrySettings, ThemeChoice,
-    UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, SECRET_ENV_VARS,
+    api_key_env_var, keyring_unavailable_note, Config, DiffPalette, LoggerSettings, Profile,
+    TelemetrySettings, ThemeChoice, UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT,
+    DEFAULT_PROFILE, SECRET_ENV_VARS,
 };
 pub use storage::StorageDirs;
 

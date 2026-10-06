@@ -112,6 +112,11 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 - **The migration is boot-only**, with no `lulu keys migrate` command, and for
   an already-marked provider it overwrites the keyring entry with the file's
   key without reading the entry first.
+- **A per-provider `api_key_env`** ("read this variable as the key") would let
+  a custom provider run headless without the keyring; not built: it needs the
+  schema field, `SECRET_ENV_VARS` scrubbing of the named variable for child
+  shells, and a row in the provider form (#181). Until then only the providers
+  named `anthropic` and `openai` have an environment key source.
 - **The Model tab's key write is synchronous** on the event loop (a Keychain
   prompt can block it); move it to a blocking task.
 - **One keyring entry per home is the epic's last ticket (#187).** Until then

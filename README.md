@@ -203,6 +203,16 @@ another `HOME` shares your keyring.
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
 providers named `anthropic` and `openai` only (a key from the environment
 is never sent to another provider's endpoint).
+On a machine with no OS keyring (a headless Linux box with no Secret Service,
+a CI runner, a container, a locked Keychain with nobody to unlock it) lulu
+never falls back to a file: `/model` shows `keyring unavailable` beside the key
+and refuses to take one (it names the variable to set instead), `/status` has a
+`keyring` row, a missing key is reported with `(OS keyring unavailable)`, and
+only the providers named `anthropic` and `openai` have a key source (their
+variable); a custom provider needs the keyring. `lulu -1` and `lulu acp` wait
+15 seconds at most for a keyring that neither answers nor refuses, then go on
+with the environment's keys and say so. `LULU_KEYRING=unavailable` behaves as
+such a machine, for trying it out.
 
 When a reply announces an action ("Let me read the file:") but makes no
 tool call, LULU sends one short nudge and asks the server to require a

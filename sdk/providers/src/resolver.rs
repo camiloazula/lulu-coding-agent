@@ -333,7 +333,10 @@ pub async fn check_model_engine(
     let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
-        return Err(format!("no API key configured for {provider}"));
+        return Err(crate::missing_key_message(
+            provider.as_str(),
+            cfg.keyring_unavailable(),
+        ));
     }
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
@@ -381,7 +384,10 @@ pub async fn list_models(
     let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
-        return Err(format!("no API key configured for {provider}"));
+        return Err(crate::missing_key_message(
+            provider.as_str(),
+            cfg.keyring_unavailable(),
+        ));
     }
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
@@ -455,6 +461,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                 backend
                     .model(model_name)
                     .with_provider_name(provider.clone())
+                    .with_keyring_unavailable(cfg.keyring_unavailable())
                     .with_settings(with_agent_defaults(cfg.model_settings(reference))),
             )
         }
@@ -480,6 +487,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             wrap(
                 model
                     .with_provider_name(provider.clone())
+                    .with_keyring_unavailable(cfg.keyring_unavailable())
                     .with_strict_tools(strict)
                     .with_extra_body(cfg.provider_extra_body(provider).unwrap_or_default())
                     .with_settings(settings),
@@ -523,6 +531,47 @@ mod tests {
             cfg.set_resolved_key(&provider, Some("k".into()));
             assert!(!api_key_missing(&provider, &cfg), "{provider}");
         }
+    }
+
+    /// With the OS keyring unavailable, a missing key says so wherever it is
+    /// reported: a turn, and the model listing.
+    #[tokio::test]
+    async fn a_missing_key_names_the_unavailable_keyring() {
+        use futures::StreamExt as _;
+        let mut cfg = Config::default();
+        cfg.set_keyring_unavailable(true);
+        for id in ["openai:gpt-x", "anthropic:claude-x"] {
+            let reference: ModelRef = id.parse().unwrap();
+            let request = model::CompletionRequest {
+                messages: vec![model::Message::user("hi")],
+                tools: Vec::new(),
+                thinking: None,
+                max_tokens: None,
+                tool_choice: model::ToolChoice::Auto,
+            };
+            let error = resolve_model(&reference, &cfg)
+                .stream(request)
+                .next()
+                .await
+                .expect("a missing-key error event")
+                .expect_err("official cloud requires a key")
+                .to_string();
+            let expected = format!(
+                "no API key configured for {} (OS keyring unavailable)",
+                reference.provider
+            );
+            assert!(error.contains(&expected), "{error}");
+            let error = list_models(&reference.provider, &cfg, Duration::from_secs(1))
+                .await
+                .expect_err("official cloud requires a key");
+            assert!(error.ends_with("(OS keyring unavailable)"), "{error}");
+        }
+        // With a keyring the words are unchanged.
+        let plain = Config::default();
+        let error = list_models(&ProviderName::openai(), &plain, Duration::from_secs(1))
+            .await
+            .expect_err("official cloud requires a key");
+        assert_eq!(error, "no API key configured for openai");
     }
 
     #[tokio::test]

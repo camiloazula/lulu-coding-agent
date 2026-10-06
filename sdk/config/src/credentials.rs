@@ -65,6 +65,9 @@ impl Hydration {
 /// is the held key, then the keyring, then the environment.
 pub fn hydrate_keys(cfg: &mut Config, store: &dyn CredentialStore) -> Hydration {
     let mut outcome = Hydration::default();
+    // One probe per fetch, even when no provider is marked: frontends say
+    // "keyring unavailable" beside a missing key from this.
+    cfg.set_keyring_unavailable(!store.is_available());
     let marked: Vec<ProviderName> = cfg
         .providers
         .iter()
@@ -103,6 +106,7 @@ pub fn hydrate_pair(
     store: &dyn CredentialStore,
 ) -> Hydration {
     let outcome = hydrate_keys(global, store);
+    merged.set_keyring_unavailable(global.keyring_unavailable());
     let fetched: Vec<(ProviderName, SecretString)> = global
         .resolved_keys
         .iter()

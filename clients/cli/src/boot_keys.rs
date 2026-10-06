@@ -21,8 +21,10 @@ use agent::{Config, ProviderName};
 /// For a spawned `lulu` in a test, or a machine where the keyring must not be
 /// touched. A key typed in the Model tab is refused in this mode (there is
 /// nowhere to keep it that outlives the process, and the file must not claim it
-/// is in the keyring). Only `memory` is recognised; any other value is reported
-/// and the keyring is used.
+/// is in the keyring). `unavailable` behaves as a machine with no OS keyring
+/// (for tests of that path, and CI that must never reach one): nothing is moved
+/// or stored and the keys come from the environment. Any other value is
+/// reported and the keyring is used.
 pub(crate) const KEYRING_ENV: &str = "LULU_KEYRING";
 
 /// Where this process keeps provider keys.
@@ -37,7 +39,7 @@ pub(crate) struct KeySource {
 }
 
 impl KeySource {
-    /// The OS keyring, unless [`KEYRING_ENV`] says `memory`.
+    /// The OS keyring, unless [`KEYRING_ENV`] says `memory` or `unavailable`.
     pub(crate) fn from_env() -> Self {
         Self::from_setting(std::env::var(KEYRING_ENV).ok().as_deref())
     }
@@ -53,9 +55,17 @@ impl KeySource {
                     warning,
                 };
             }
+            Some("unavailable") => {
+                return Self {
+                    store: Arc::new(MemoryStore::unavailable()),
+                    migrate: true,
+                    writable: true,
+                    warning,
+                };
+            }
             Some(other) if !other.is_empty() => {
                 warning = Some(format!(
-                    "{KEYRING_ENV}={other} is not recognised (the only value is `memory`); \
+                    "{KEYRING_ENV}={other} is not recognised (use `memory` or `unavailable`); \
                      using the OS keyring."
                 ));
             }
@@ -185,6 +195,75 @@ pub(crate) fn prepare(
         ));
     }
     boot
+}
+
+/// How long a non-interactive run (`-1`, `acp`) waits for the OS keyring at
+/// boot. A locked Keychain over SSH, or a Secret Service that never answers,
+/// would otherwise hang a script or an editor with nobody to unlock it; after
+/// this the run goes on with the environment's keys and says so. Observed
+/// behaviour is documented in the README: a keyring with no UI to prompt
+/// answers "unavailable" at once, so this bound is for the one that neither
+/// answers nor refuses.
+pub(crate) const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// [`prepare`] on its own OS thread (not the runtime's blocking pool, whose
+/// shutdown waits for it: a keyring call that never returns must not keep the
+/// process alive), for `wait` at most when given. Past the limit the configs
+/// come back as loaded, the keyring marked unavailable, and the thread's own
+/// rewrite of the global file is called off.
+pub(crate) async fn prepare_off_thread(
+    cfg: Config,
+    global: Config,
+    source: KeySource,
+    project_keys: Option<(PathBuf, Vec<ProviderName>)>,
+    save_global: impl FnOnce(&Config) -> Result<(), String> + Send + 'static,
+    wait: Option<std::time::Duration>,
+) -> Result<(Config, Config, Vec<String>), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let fallback = wait.map(|_| (cfg.clone(), global.clone()));
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let (reply, result) = tokio::sync::oneshot::channel();
+    let called_off = Arc::clone(&abandoned);
+    std::thread::Builder::new()
+        .name("lulu-boot-keys".to_string())
+        .spawn(move || {
+            let (mut cfg, mut global) = (cfg, global);
+            let boot = prepare(
+                &mut cfg,
+                &mut global,
+                &source,
+                |global| {
+                    if called_off.load(Ordering::SeqCst) {
+                        return Err("the boot stopped waiting for the keyring".to_string());
+                    }
+                    save_global(global)
+                },
+                project_keys,
+            );
+            let _ = reply.send((cfg, global, boot.notices));
+        })
+        .map_err(|error| format!("could not start the key boot thread: {error}"))?;
+    let stopped = || "fetching provider keys failed unexpectedly".to_string();
+    let Some(limit) = wait else {
+        return result.await.map_err(|_| stopped());
+    };
+    if let Ok(outcome) = tokio::time::timeout(limit, result).await {
+        return outcome.map_err(|_| stopped());
+    }
+    abandoned.store(true, Ordering::SeqCst);
+    let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
+    cfg.set_keyring_unavailable(true);
+    global.set_keyring_unavailable(true);
+    Ok((
+        cfg,
+        global,
+        vec![format!(
+            "The OS keyring did not answer within {} s; keys come from the environment \
+             this time.",
+            limit.as_secs()
+        )],
+    ))
 }
 
 #[cfg(test)]

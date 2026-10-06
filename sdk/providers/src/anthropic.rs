@@ -18,6 +18,8 @@ pub struct AnthropicModel {
     official_cloud: bool,
     /// The configured provider this handle was built for, when it was.
     provider_name: Option<model::ProviderName>,
+    /// The OS keyring could not be asked, so a missing key says so.
+    keyring_unavailable: bool,
     /// Per `provider:model` settings (temperature, `max_tokens`, …), resolved from
     /// config — the single source of truth. Emitted as-is in [`Self::stream`]
     /// (Anthropic-supported subset); an empty bag sends nothing but the required
@@ -79,6 +81,7 @@ impl AnthropicProvider {
             model_name: model_name.into(),
             official_cloud: self.official_cloud,
             provider_name: None,
+            keyring_unavailable: false,
             settings: ModelSettings::default(),
         }
     }
@@ -133,6 +136,13 @@ impl AnthropicModel {
     #[must_use]
     pub fn with_provider_name(mut self, name: model::ProviderName) -> Self {
         self.provider_name = Some(name);
+        self
+    }
+
+    /// Say, in the missing-key error, that the OS keyring was unavailable.
+    #[must_use]
+    pub fn with_keyring_unavailable(mut self, unavailable: bool) -> Self {
+        self.keyring_unavailable = unavailable;
         self
     }
 
