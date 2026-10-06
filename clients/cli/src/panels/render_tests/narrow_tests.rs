@@ -516,10 +516,13 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
             );
             let sheet = live.sheet();
             let hints = inside(&sheet[sheet.len() - 2]).trim().to_string();
-            assert!(
-                hints.ends_with("ctrl+u clear the field"),
-                "{width}: {hints}"
-            );
+            // A secret's last hint is its `ctrl+r` toggle, which stays.
+            let last = if row.secret {
+                "ctrl+r show"
+            } else {
+                "ctrl+u clear the field"
+            };
+            assert!(hints.ends_with(last), "{width}: {hints}");
             crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
         }
     }

@@ -155,6 +155,7 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `ctrl+e` | Edit the focused item's details (a provider) |
 | `ctrl+d` | Delete the focused item, always after a question |
 | `ctrl+u` | Clear the field being edited |
+| `ctrl+r` | Show or hide the text typed into a secret field (an API key), for this edit only |
 | `ctrl+o` | The detail view of the last step (`/expand`); offered on the input's hint row as `ctrl+o expand` when there is a step, unbound there when there is none |
 | `ctrl+c` | Clear the input when it holds text (the turn goes on); else stop the running turn; on an idle, empty input, twice to quit |
 | `ctrl+l` | Clear the screen and nothing else: the typed text and its attachments stay (input and file picker) |
@@ -518,7 +519,13 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   alternatives is one toggle named after the slot (`web search`).
 - Editing a value: the field follows its label, underlined, the caret the
   terminal cursor; the hint row becomes `enter save the field · esc cancel
-  the edit · ctrl+u clear the field`. Secrets are masked as typed.
+  the edit · ctrl+u clear the field`. Secrets are masked as typed; while a
+  secret field is edited the hint row ends with `ctrl+r show`, which shows what
+  was typed in this edit in clear (`ctrl+r hide` masks it again). The reveal
+  is part of the edit: a save, a cancel or a new edit of the same field starts
+  masked, it is never remembered, and a stored secret is never read back into
+  the field, so there is nothing of it to show. A field that is not a secret
+  has no such key (`ctrl+r` is unbound there, §12).
 - Providers (Settings › Providers) is the list of what the Model tab picks
   from: one link row per configured provider (`providers.<name>` in
   `~/.lulu/config.yaml`), its label the name, its description `<protocol> ·

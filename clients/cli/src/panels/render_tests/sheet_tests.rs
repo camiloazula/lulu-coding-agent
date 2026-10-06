@@ -788,6 +788,66 @@ fn a_secret_field_is_masked_and_a_long_label_overflows() {
     assert!(inside(&row).starts_with(&format!("    {long}")), "{row}");
 }
 
+/// `ctrl+r` shows the text typed into a secret field, in clear and with the
+/// cursor after it, the hint row saying `ctrl+r show` then `ctrl+r hide`;
+/// pressed again it masks the field. A field that is not secret has no such
+/// key on its hint row.
+#[test]
+fn ctrl_r_shows_and_hides_a_secret_field_on_screen() {
+    let hints = |sheet: &Sheet| {
+        let (buffer, _) = draw_sheet(sheet, sheet.height(), Theme::default());
+        let inner: Vec<String> = rows(&buffer).iter().map(|row| inside(row)).collect();
+        inner[inner.len() - 2].trim_end().to_string()
+    };
+    let mut sheet = Sheet::new(
+        "Keys",
+        Scope::Saved,
+        vec![
+            Row::value("key", "API key", None, Unset::NotSet).secret(),
+            Row::value("name", "Name", None, Unset::NotSet),
+        ],
+    );
+    press(&mut sheet, KeyCode::Enter);
+    for ch in "sk-abc".chars() {
+        press(&mut sheet, KeyCode::Char(ch));
+    }
+    // The toggle is the last hint: it stays when the row is too narrow for all.
+    assert!(
+        hints(&sheet).ends_with("  ·  ctrl+r show"),
+        "{}",
+        hints(&sheet)
+    );
+
+    sheet.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), Theme::default());
+    let (y, row) = find(&buffer, "API key");
+    assert_eq!(
+        inside(&row).trim_end(),
+        format!("  › {:<9}sk-abc", "API key")
+    );
+    let x = crate::ui_text::display_width(&row[..row.find("sk-abc").unwrap()]) as u16;
+    assert_eq!(cursor, Some(position(x + 6, y)), "after the shown text");
+    assert!(
+        hints(&sheet).ends_with("  ·  ctrl+r hide"),
+        "{}",
+        hints(&sheet)
+    );
+
+    sheet.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+    let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
+    let (_, row) = find(&buffer, "API key");
+    assert!(row.contains("••••••") && !row.contains("sk-abc"), "{row}");
+
+    // Esc, then a field that is not a secret: no key on its hint row.
+    press(&mut sheet, KeyCode::Esc);
+    sheet.set_focus("name");
+    press(&mut sheet, KeyCode::Enter);
+    assert_eq!(
+        hints(&sheet),
+        " enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field"
+    );
+}
+
 /// A row with its own question (`asking`) asks it, then names the row.
 #[test]
 fn a_row_asks_its_own_question() {

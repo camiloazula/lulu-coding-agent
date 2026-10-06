@@ -501,11 +501,14 @@ impl Sheet {
         left.extend(label_spans(row, label_width, label_style));
 
         let editing = match &self.step {
-            // A secret's field shows a mask, one cell per character.
-            Step::Editing { row: id, text } if *id == row.id && row.secret => {
-                Some(MASK.repeat(text.chars().count()))
-            }
-            Step::Editing { row: id, text } if *id == row.id => Some(text.clone()),
+            // A secret's field shows a mask, one cell per character, unless
+            // `ctrl+r` shows what was typed in this edit.
+            Step::Editing {
+                row: id,
+                text,
+                revealed: false,
+            } if *id == row.id && row.secret => Some(MASK.repeat(text.chars().count())),
+            Step::Editing { row: id, text, .. } if *id == row.id => Some(text.clone()),
             _ => None,
         };
         let line = if let Some(text) = editing {

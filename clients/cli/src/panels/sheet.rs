@@ -430,6 +430,9 @@ enum Step {
     Editing {
         row: String,
         text: String,
+        /// A secret's text shown in clear, until the edit ends. Never carried
+        /// to another edit: each one starts masked.
+        revealed: bool,
     },
     /// The question before a destructive action runs, or before `ctrl+d`
     /// deletes the row (`delete`).
@@ -501,12 +504,15 @@ pub(crate) struct Sheet {
 impl std::fmt::Debug for Sheet {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let step = match &self.step {
-            Step::Editing { row, text } if self.is_secret(row) && !text.is_empty() => {
-                Step::Editing {
-                    row: row.clone(),
-                    text: "<redacted>".to_string(),
-                }
-            }
+            Step::Editing {
+                row,
+                text,
+                revealed,
+            } if self.is_secret(row) && !text.is_empty() => Step::Editing {
+                row: row.clone(),
+                text: "<redacted>".to_string(),
+                revealed: *revealed,
+            },
             step => step.clone(),
         };
         formatter
@@ -556,6 +562,8 @@ const BACK: Binding = Binding::new(&[Key::ESC], Action::Back);
 const SAVE_FIELD: Binding = Binding::new(&[Key::ENTER], Action::SaveField);
 const CANCEL_EDIT: Binding = Binding::new(&[Key::ESC], Action::CancelEdit);
 const CLEAR_FIELD: Binding = Binding::new(const { &[Key::ctrl('u')] }, Action::ClearField);
+const REVEAL_FIELD: Binding = Binding::new(const { &[Key::ctrl('r')] }, Action::RevealField);
+const HIDE_FIELD: Binding = Binding::new(const { &[Key::ctrl('r')] }, Action::HideField);
 const KEEP: Binding = Binding::new(&[Key::ESC], Action::Keep);
 const COMPLETE: Binding = Binding::new(&[Key::TAB], Action::Complete);
 
@@ -578,6 +586,8 @@ pub(crate) const KEYS: &[Binding] = &[
     SAVE_FIELD,
     CANCEL_EDIT,
     CLEAR_FIELD,
+    REVEAL_FIELD,
+    HIDE_FIELD,
     CLOSE,
     BACK,
 ];
@@ -585,6 +595,13 @@ pub(crate) const KEYS: &[Binding] = &[
 /// The one field editor's keys (§9.12), in every sheet.
 pub(crate) fn field_keymap() -> Keymap {
     Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD]).with_typing(Typing::Field)
+}
+
+/// The field editor of a secret: the same keys and `ctrl+r`, which says what
+/// it will do (`show` while masked, `hide` while shown).
+fn secret_field_keymap(revealed: bool) -> Keymap {
+    let toggle = if revealed { HIDE_FIELD } else { REVEAL_FIELD };
+    Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD, toggle]).with_typing(Typing::Field)
 }
 
 impl Sheet {
@@ -961,6 +978,9 @@ impl Sheet {
     /// keys while a value is edited; `enter` / `esc` while it asks.
     pub(crate) fn keymap(&self) -> Keymap {
         match &self.step {
+            Step::Editing { row, revealed, .. } if self.is_secret(row) => {
+                secret_field_keymap(*revealed)
+            }
             Step::Editing { .. } => field_keymap(),
             // While it asks, only the answer: `←→` switch no tab here, nor
             // in a field (design spec §10).
@@ -1039,6 +1059,11 @@ impl Sheet {
                     text.clear();
                 }
             }
+            (Action::RevealField | Action::HideField, _) => {
+                if let Step::Editing { revealed, .. } = &mut self.step {
+                    *revealed = action == Action::RevealField;
+                }
+            }
             // The first `enter` or `ctrl+d` asks; the answer, `enter`, runs
             // the action or deletes the row.
             (Action::Delete, focused) => match std::mem::replace(&mut self.step, Step::List) {
@@ -1058,7 +1083,11 @@ impl Sheet {
                     }) => value.clone(),
                     _ => String::new(),
                 };
-                self.step = Step::Editing { row, text };
+                self.step = Step::Editing {
+                    row,
+                    text,
+                    revealed: false,
+                };
             }
             (Action::Choose, Some(row)) => return SheetEvent::Choose(row),
             (Action::SaveDefault, Some(row)) => return SheetEvent::SaveDefault(row),
@@ -1153,7 +1182,7 @@ impl Sheet {
     /// Enter in the field editor: hand the text over and move to the next
     /// row (§9.12).
     fn save_field(&mut self) -> SheetEvent {
-        let Step::Editing { row, text } = std::mem::replace(&mut self.step, Step::List) else {
+        let Step::Editing { row, text, .. } = std::mem::replace(&mut self.step, Step::List) else {
             return SheetEvent::None;
         };
         self.move_focus(false);

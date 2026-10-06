@@ -296,7 +296,8 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
         sheet.step,
         Step::Editing {
             row: "timeout".into(),
-            text: "45".into()
+            text: "45".into(),
+            revealed: false
         }
     );
     let words: Vec<&str> = sheet
@@ -1043,4 +1044,112 @@ fn a_one_row_page_shows_the_focused_row_alone() {
             below: 0
         }
     );
+}
+
+fn hint_words(sheet: &Sheet) -> Vec<&'static str> {
+    sheet
+        .keymap()
+        .bindings()
+        .iter()
+        .map(|binding| binding.action.words())
+        .collect()
+}
+
+fn secret_sheet() -> Sheet {
+    Sheet::new(
+        "T",
+        Scope::Saved,
+        vec![
+            Row::value("key", "Key", None, Unset::Secret).secret(),
+            Row::value("name", "Name", Some("plain"), Unset::NotSet),
+        ],
+    )
+}
+
+fn revealed(sheet: &Sheet) -> bool {
+    matches!(&sheet.step, Step::Editing { revealed: true, .. })
+}
+
+/// `ctrl+r` shows what was typed in a secret field and masks it again on the
+/// next press; the hint says what the key will do.
+#[test]
+fn ctrl_r_shows_a_secret_field_and_hides_it_again() {
+    let mut sheet = secret_sheet();
+    press(&mut sheet, KeyCode::Enter);
+    assert!(!revealed(&sheet), "an edit starts masked");
+    assert_eq!(
+        hint_words(&sheet),
+        [
+            "save the field",
+            "cancel the edit",
+            "clear the field",
+            "show"
+        ]
+    );
+    type_text(&mut sheet, "sk-1");
+    assert_eq!(ctrl(&mut sheet, 'r'), SheetEvent::None);
+    assert!(revealed(&sheet));
+    assert_eq!(hint_words(&sheet).last(), Some(&"hide"));
+    // Typing goes on while shown, and the text is the same text.
+    type_text(&mut sheet, "2");
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text == "sk-12"));
+    ctrl(&mut sheet, 'r');
+    assert!(!revealed(&sheet));
+    assert_eq!(hint_words(&sheet).last(), Some(&"show"));
+}
+
+/// The reveal never outlives its edit: a save, a cancel and a new edit of the
+/// same field all start masked. The sheet's `Debug` still redacts the text
+/// while it is shown.
+#[test]
+fn a_reveal_ends_with_its_edit() {
+    let mut sheet = secret_sheet();
+    press(&mut sheet, KeyCode::Enter);
+    type_text(&mut sheet, "hunter2");
+    ctrl(&mut sheet, 'r');
+    let debug = format!("{sheet:?}");
+    assert!(!debug.contains("hunter2"), "{debug}");
+
+    // Cancelled while shown.
+    press(&mut sheet, KeyCode::Esc);
+    assert_eq!(sheet.step, Step::List);
+    sheet.set_focus("key");
+    press(&mut sheet, KeyCode::Enter);
+    assert!(!revealed(&sheet), "after a cancel");
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+
+    // Saved while shown.
+    type_text(&mut sheet, "hunter2");
+    ctrl(&mut sheet, 'r');
+    assert!(matches!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Save { .. }
+    ));
+    sheet.set_focus("key");
+    press(&mut sheet, KeyCode::Enter);
+    assert!(!revealed(&sheet), "after a save");
+    // A stored secret is never read back into the field: nothing to show.
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    ctrl(&mut sheet, 'r');
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+}
+
+/// Only a secret field has the toggle: another field neither shows the key
+/// on its hint row nor answers to it, and out of a field it does nothing.
+#[test]
+fn only_a_secret_field_has_the_reveal_key() {
+    let mut sheet = secret_sheet();
+    sheet.set_focus("name");
+    press(&mut sheet, KeyCode::Enter);
+    assert_eq!(
+        hint_words(&sheet),
+        ["save the field", "cancel the edit", "clear the field"]
+    );
+    ctrl(&mut sheet, 'r');
+    assert!(!revealed(&sheet));
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text == "plain"));
+    press(&mut sheet, KeyCode::Esc);
+    ctrl(&mut sheet, 'r');
+    assert_eq!(sheet.step, Step::List);
+    assert!(!hint_words(&sheet).contains(&"show"));
 }

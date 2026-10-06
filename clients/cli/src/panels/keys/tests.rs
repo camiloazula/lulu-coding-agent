@@ -68,6 +68,22 @@ fn every_sheet_state() -> Vec<Sheet> {
     editing.set_focus("value");
     editing.handle_key(KeyEvent::from(KeyCode::Enter));
     sheets.push(editing);
+    // A secret field being edited, masked and shown: `ctrl+r show` / `hide`.
+    for shown in [false, true] {
+        let mut secret = Sheet::new(
+            "T",
+            Scope::Saved,
+            vec![Row::value("key", "Key", None, Unset::Secret).secret()],
+        );
+        secret.handle_key(KeyEvent::from(KeyCode::Enter));
+        if shown {
+            secret.handle_key(KeyEvent::new(
+                KeyCode::Char('r'),
+                crossterm::event::KeyModifiers::CONTROL,
+            ));
+        }
+        sheets.push(secret);
+    }
     let mut asking = Sheet::new("T", Scope::Saved, rows());
     asking.set_focus("delete");
     asking.handle_key(KeyEvent::from(KeyCode::Enter));
