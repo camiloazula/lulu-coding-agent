@@ -829,5 +829,6 @@ fn homes_whose_names_are_not_utf8_get_services_of_their_own() {
     assert_ne!(services[0], services[2]);
     assert_ne!(services[1], services[2]);
     assert!(services[0].starts_with("lulu-coding-agent:/tmp/lulu-"));
-    assert_eq!(services[2], "lulu-coding-agent:/tmp/lulu-\u{fffd}-a");
+    // A folder that really holds U+FFFD is told apart from the lossy text of the others.
+    assert!(services[2].starts_with("lulu-coding-agent:/tmp/lulu-\u{fffd}-a#"));
 }

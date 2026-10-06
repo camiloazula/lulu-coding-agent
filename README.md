@@ -349,7 +349,7 @@ service `S` and a provider `P` (the account is `provider:P`):
 |---|---|
 | macOS | `security delete-generic-password -s 'S' -a 'provider:P'` |
 | Linux | `secret-tool clear service 'S' username 'provider:P'` |
-| Windows | `cmdkey /delete:provider:P.S` (or Credential Manager › Windows Credentials) |
+| Windows | `cmdkey /delete:"provider:P.S"` (or Credential Manager › Windows Credentials; copy the service as `/status` shows it, a `\\?\` prefix included) |
 
 (A cleanup command inside lulu is in the backlog.)
 

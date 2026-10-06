@@ -80,11 +80,12 @@ pub fn service_for_home(home: &Path, is_default: bool) -> String {
 }
 
 /// `path` as text such that two different paths never give the same text: its
-/// own characters when it is valid UTF-8, else the lossy text with the exact
+/// own characters when it is valid UTF-8 (and holds no U+FFFD, which the lossy
+/// text of another path would also show), else the lossy text with the exact
 /// bytes (units) in hex after a `#`, since `display()` would turn every invalid
 /// byte into the same U+FFFD.
 fn unambiguous(path: &Path) -> String {
-    if let Some(text) = path.to_str() {
+    if let Some(text) = path.to_str().filter(|text| !text.contains('\u{FFFD}')) {
         return text.to_string();
     }
     use std::fmt::Write as _;
