@@ -165,7 +165,7 @@ fn the_palette_finds_a_settings_row_by_its_value() {
     assert_eq!(labels(&rows), ["Model › Base URL"]);
     assert_eq!(rows[0].group.as_deref(), Some("Settings"));
     assert_eq!(rows[0].value_words(), "http://localhost:8000/v1");
-    assert_eq!(rows[0].description, "OpenAI");
+    assert_eq!(rows[0].description, "openai");
 }
 
 #[test]
@@ -377,6 +377,33 @@ async fn a_model_setting_opens_its_sub_screen_focused() {
         Some("Temperature")
     );
     assert_eq!(settings.sheet().title(), "nemotron settings");
+}
+
+/// A search for a provider's name finds its row on the Providers tab and the
+/// rows of its form (the Model tab's `provider:<name>/<row>`).
+#[test]
+fn the_palette_finds_a_named_provider_on_both_tabs() {
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        agent::ProviderName::new("Groq").unwrap(),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some("https://api.groq.com/openai/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    let entries = setting_entries(crate::panels::every_row(
+        &SettingsContext::for_test(),
+        &cfg,
+        &cfg,
+    ));
+    let rows = matching(&entries, "groq");
+    let found = labels(&rows);
+    assert!(found.contains(&"Providers › Groq".to_string()), "{found:?}");
+    assert!(
+        found.iter().any(|label| label.starts_with("Model › ")),
+        "the Model tab's rows for it: {found:?}"
+    );
 }
 
 /// Each configured provider is a row of the Providers tab in the palette.

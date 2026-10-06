@@ -217,12 +217,12 @@ fn the_model_tab_groups_the_models_by_provider() {
     assert_eq!(below(2), " filter  type to narrow the list");
     assert!(below(3).trim_start().starts_with('─'), "{rows:#?}");
     assert_eq!(below(4), "");
-    assert_eq!(below(5), " Anthropic");
+    assert_eq!(below(5), " anthropic");
     assert_eq!(below(6), "    ○ claude-sonnet-4-5");
     assert_eq!(below(7), "");
-    assert_eq!(below(8), " OpenAI");
+    assert_eq!(below(8), " openai");
     assert_eq!(
-        style_on(&buffer, y + 8, "OpenAI").fg,
+        style_on(&buffer, y + 8, "openai").fg,
         Some(theme.hint),
         "a group heading"
     );
@@ -282,7 +282,7 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     let (_, rows, _) = inner(&sheet);
     let (_, title) = find_row(&rows, "esc back");
     assert!(
-        title.starts_with(" Settings  ›  Model  ›  openai   saved to"),
+        title.starts_with(" Settings  ›  Providers  ›  openai   saved to"),
         "{rows:#?}"
     );
     assert!(title.ends_with("esc back"), "{rows:#?}");

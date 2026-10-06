@@ -101,11 +101,11 @@ fn each_provider_is_a_group_with_the_model_in_use_chosen() {
     assert_eq!(
         groups,
         [
-            Some("Anthropic"),
-            Some("OpenAI"),
-            Some("OpenAI"),
-            Some("OpenAI"),
-            Some("OpenAI")
+            Some("anthropic"),
+            Some("openai"),
+            Some("openai"),
+            Some("openai"),
+            Some("openai")
         ]
     );
     assert_eq!(rows[0].kind, RowKind::Choice { chosen: false });
@@ -585,7 +585,7 @@ fn a_list_that_is_loading_or_failed_says_so() {
             value: "loading models…".to_string()
         }
     );
-    assert_eq!(row.group.as_deref(), Some("OpenAI"));
+    assert_eq!(row.group.as_deref(), Some("openai"));
     assert!(!row.failed);
 
     *sheet.providers[1].state.lock().unwrap() = ModelListState::Error("down".to_string());
@@ -800,7 +800,7 @@ fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
     );
     let rows = sheet.sheet().rows();
     let groups: Vec<&str> = rows.iter().filter_map(|row| row.group.as_deref()).collect();
-    for name in ["Local Ollama", "Work Claude", "Anthropic", "OpenAI"] {
+    for name in ["Local Ollama", "Work Claude", "anthropic", "openai"] {
         assert!(groups.contains(&name), "{name} is not a group: {groups:?}");
     }
     assert!(
@@ -825,11 +825,6 @@ fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
     };
     assert!(row_ids(&ollama).contains(&STRICT_TOOLS.to_string()));
     assert!(!row_ids(&claude).contains(&STRICT_TOOLS.to_string()));
-    assert_eq!(
-        provider_name(&ProviderName::new("OpenAI").unwrap()),
-        "OpenAI",
-        "a name that only looks like a legacy one is shown as written"
-    );
 }
 
 /// A provider only the project file declares is edited by writing a section
@@ -1038,4 +1033,205 @@ fn the_note_for_a_custom_provider_says_it_has_no_key_source() {
         "{note}"
     );
     assert!(note.contains("Groq"), "{note}");
+}
+
+// --- Named providers on the Model tab ----------------------------------------
+
+/// `n` OpenAI-protocol providers `P1`..`Pn`, each with `models` models.
+fn many_providers(n: usize, models: usize) -> (Config, Vec<(ProviderName, Vec<String>)>) {
+    let mut cfg = Config::default();
+    let mut listed = Vec::new();
+    for at in 1..=n {
+        let provider = ProviderName::new(format!("P{at}")).unwrap();
+        cfg.providers.insert(
+            provider.clone(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: Some(format!("http://127.0.0.1:{}/v1", 9000 + at)),
+                ..Default::default()
+            },
+        );
+        listed.push((
+            provider,
+            (1..=models).map(|model| format!("m{at}-{model}")).collect(),
+        ));
+    }
+    (cfg, listed)
+}
+
+/// Six providers of ten models: the list asks for few rows and scrolls, yet
+/// every model is reachable with the arrows, and a group heading is not a row
+/// the cursor stops on.
+#[test]
+fn many_providers_with_many_models_stay_reachable() {
+    let (mut cfg, listed) = many_providers(6, 10);
+    cfg.model = Some("P1:m1-1".parse().unwrap());
+    let cfg = Arc::new(cfg);
+    let mut global = Arc::clone(&cfg);
+    let (mut cfg_mut, writer) = (Arc::clone(&cfg), ConfigWriter::test_sink());
+    let mut sheet = ModelSheet::with_loaded_models(&cfg, &listed);
+    assert!(
+        usize::from(sheet.sheet().height()) < sheet.sheet().rows().len(),
+        "the list scrolls, it does not grow with its rows"
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..80 {
+        if let Some(row) = sheet.sheet().focused() {
+            seen.insert(row.label.clone());
+            assert!(
+                !row.label.starts_with('P') || row.label.len() > 2,
+                "{}",
+                row.label
+            );
+        }
+        press(
+            &mut sheet,
+            KeyCode::Down,
+            &mut cfg_mut,
+            &mut global,
+            &writer,
+        );
+    }
+    for at in 1..=6 {
+        for model in 1..=10 {
+            assert!(
+                seen.contains(&format!("m{at}-{model}")),
+                "m{at}-{model} unreachable"
+            );
+        }
+    }
+    // The groups are the providers, by name, in order.
+    let groups: Vec<&str> = {
+        let mut groups = Vec::new();
+        for row in sheet.sheet().rows() {
+            if let Some(group) = row.group.as_deref() {
+                if groups.last() != Some(&group) {
+                    groups.push(group);
+                }
+            }
+        }
+        groups
+    };
+    assert_eq!(groups, ["P1", "P2", "P3", "P4", "P5", "P6"]);
+}
+
+/// A provider name with a space or a dot rides in a row id and comes back out:
+/// the model row, the provider row and the palette's detail rows all name it.
+#[test]
+fn provider_names_with_spaces_and_dots_round_trip_through_row_ids() {
+    let mut cfg = Config::default();
+    for provider in ["Work OpenAI", "llama.cpp box", "v1.5 beta"] {
+        cfg.providers.insert(
+            ProviderName::new(provider).unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: Some("http://127.0.0.1:9/v1".to_string()),
+                ..Default::default()
+            },
+        );
+    }
+    let sheet = ModelSheet::with_loaded_models(
+        &cfg,
+        &[(
+            ProviderName::new("llama.cpp box").unwrap(),
+            vec!["qwen3:latest".to_string()],
+        )],
+    );
+    let model_row = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id.starts_with("model:"))
+        .unwrap();
+    assert_eq!(model_row.id, "model:llama.cpp box:qwen3:latest");
+    assert_eq!(
+        ModelSheet::provider_of(&model_row.id, &cfg),
+        Some(ProviderName::new("llama.cpp box").unwrap())
+    );
+    for provider in ["Work OpenAI", "v1.5 beta"] {
+        let row = sheet
+            .sheet()
+            .rows()
+            .iter()
+            .find(|row| row.group.as_deref() == Some(provider))
+            .unwrap();
+        assert_eq!(row.id, format!("provider:{provider}"));
+        assert_eq!(
+            ModelSheet::provider_of(&row.id, &cfg),
+            Some(ProviderName::new(provider).unwrap())
+        );
+    }
+    let palette = ModelSheet::palette_rows(&cfg);
+    assert!(palette
+        .iter()
+        .any(|row| row.id == "provider:Work OpenAI/api-key" && row.description == "Work OpenAI"));
+}
+
+/// Three named providers: a keyless local one is asked for its models (no `No
+/// API key` row), and choosing a model of another swaps to it.
+#[tokio::test]
+async fn named_providers_are_groups_and_choosing_one_swaps_the_model() {
+    let mut cfg = Config::default();
+    for (provider, url) in [
+        ("Local Ollama", "http://127.0.0.1:9/v1"),
+        ("Groq", "http://127.0.0.1:9/v1"),
+        ("Work OpenAI", "http://127.0.0.1:9/v1"),
+    ] {
+        cfg.providers.insert(
+            ProviderName::new(provider).unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: Some(url.to_string()),
+                ..Default::default()
+            },
+        );
+    }
+    cfg.model = Some("Local Ollama:qwen".parse().unwrap());
+    let mut cfg = Arc::new(cfg);
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = ModelSheet::with_loaded_models(
+        &cfg,
+        &[
+            (
+                ProviderName::new("Local Ollama").unwrap(),
+                vec!["qwen".to_string()],
+            ),
+            (
+                ProviderName::new("Groq").unwrap(),
+                vec!["llama-3.3-70b".to_string()],
+            ),
+            (
+                ProviderName::new("Work OpenAI").unwrap(),
+                vec!["gpt-5.5".to_string()],
+            ),
+        ],
+    );
+    let groups: Vec<&str> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .filter_map(|row| row.group.as_deref())
+        .collect();
+    for provider in ["Groq", "Local Ollama", "Work OpenAI"] {
+        assert!(groups.contains(&provider), "{groups:?}");
+    }
+    sheet.sheet_mut().set_focus("model:Groq:llama-3.3-70b");
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    let PanelAction::SwapModel(model) = action else {
+        panic!("a swap, got {action:?}");
+    };
+    assert_eq!(model.to_string(), "Groq:llama-3.3-70b");
+
+    // A keyless local provider is fetched: no short-circuit error.
+    let state = Arc::new(Mutex::new(ModelListState::Loading));
+    let fetch = spawn_models_fetch(
+        Arc::clone(&state),
+        &ProviderName::new("Local Ollama").unwrap(),
+        &cfg,
+    );
+    assert!(fetch.is_some(), "a keyless local provider is asked");
+    if let Some(fetch) = fetch {
+        fetch.abort();
+    }
 }

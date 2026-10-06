@@ -273,7 +273,7 @@ impl Screen {
                 ("saved to", Fg(Hint)),
                 ("Model", Fg(Accent)),
                 ("Permissions", Fg(Muted)),
-                ("OpenAI", Fg(Hint)),
+                ("openai", Fg(Hint)),
                 ("●", Fg(Accent)),
                 ("○", Fg(Hint)),
                 ("›", Fg(Accent)),

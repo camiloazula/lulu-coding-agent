@@ -324,7 +324,8 @@ impl SettingsSheet {
         sheet.set_tabs(&names, tab.index());
         if sheet.goes_back() {
             let beneath: Vec<String> = sheet.beneath_titles().to_vec();
-            let mut trail = vec!["Settings", tab.name()];
+            let named = sheet.trail_tab().map(str::to_string);
+            let mut trail = vec!["Settings", named.as_deref().unwrap_or(tab.name())];
             trail.extend(beneath.iter().map(String::as_str));
             sheet.set_trail(&trail);
         } else {

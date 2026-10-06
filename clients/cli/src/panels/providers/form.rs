@@ -108,6 +108,8 @@ pub(crate) struct ProviderForm {
     mode: Mode,
     form: Sheet,
     sub: Option<Sub>,
+    /// The tab the trail names when it is not the one the form sits on.
+    trail_tab: Option<String>,
 }
 
 /// What the form shows, from a draft or from the config.
@@ -130,6 +132,7 @@ impl ProviderForm {
             mode,
             form,
             sub: None,
+            trail_tab: None,
         }
     }
 
@@ -141,7 +144,17 @@ impl ProviderForm {
             mode,
             form,
             sub: None,
+            trail_tab: None,
         }
+    }
+
+    /// Name `tab` in the trail of the form and its pickers: opened from the
+    /// Model tab it still reads `Settings › Providers › Groq`.
+    pub(crate) fn under_tab(mut self, tab: &str) -> Self {
+        self.form = std::mem::replace(&mut self.form, Sheet::new("", Scope::Saved, Vec::new()))
+            .under_tab(tab);
+        self.trail_tab = Some(tab.to_string());
+        self
     }
 
     /// The provider being edited (`None` for a new one).
@@ -195,6 +208,9 @@ impl ProviderForm {
         let mut sheet = Sheet::new("Protocol", Scope::Saved, protocol_rows(chosen))
             .going_back()
             .beneath(&[&title(&self.mode)]);
+        if let Some(tab) = &self.trail_tab {
+            sheet = sheet.under_tab(tab);
+        }
         if let Some(protocol) = chosen {
             sheet.set_focus(&protocol_choice_id(protocol));
         }
@@ -210,6 +226,9 @@ impl ProviderForm {
         )
         .going_back()
         .beneath(&[&title(&self.mode)]);
+        if let Some(tab) = &self.trail_tab {
+            sheet = sheet.under_tab(tab);
+        }
         sheet.set_focus(&engine_choice_id(view.engine));
         self.sub = Some(Sub::Engine(sheet));
     }
