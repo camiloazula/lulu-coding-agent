@@ -1,3 +1,0 @@
-provenance: source
-version: v1.103.2 (2026-10-01)
-from: POST /v1/messages, HTTP 400: litellm/proxy/anthropic_endpoints/endpoints.py@v1.103.2 _anthropic_error_json_response() L40-58 -> litellm/anthropic_interface/exceptions/exception_mapping_utils.py@v1.103.2 transform_to_anthropic_error()/create_error_response() (400 -> invalid_request_error). request_id is added only when the client sent x-request-id. Message as error-overflow.json (verify live whether the Anthropic route's message chain is identical).

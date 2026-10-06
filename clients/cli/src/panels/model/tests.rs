@@ -328,6 +328,51 @@ fn the_settings_link_edits_the_model_in_use() {
     ));
 }
 
+/// The picker names only the ten engines with an adapter, and `generic`:
+/// none of the engines that were removed is offered, and each protocol is
+/// offered only the engines that speak it.
+#[test]
+fn the_engine_picker_offers_only_the_supported_engines() {
+    let cfg = Config::default();
+    let labels = |provider| -> Vec<String> {
+        engine_rows(provider, &cfg)
+            .into_iter()
+            .map(|row| row.label)
+            .collect()
+    };
+    assert_eq!(
+        labels(Provider::OpenAi),
+        [
+            "auto",
+            "generic",
+            "oMLX",
+            "Ollama",
+            "LM Studio",
+            "llama.cpp",
+            "mlx_lm",
+            "vLLM",
+            "SGLang",
+            "OpenAI",
+            "OpenRouter",
+        ]
+    );
+    assert_eq!(
+        labels(Provider::Anthropic),
+        [
+            "auto",
+            "generic",
+            "oMLX",
+            "Ollama",
+            "LM Studio",
+            "llama.cpp",
+            "vLLM",
+            "SGLang",
+            "Anthropic",
+            "OpenRouter",
+        ]
+    );
+}
+
 /// The provider's `Engine` row opens the picker: `auto`, then every engine
 /// with its usual address. Choosing one names it in the provider section of
 /// the global config, fills an empty base URL with that address, and goes

@@ -1,3 +1,0 @@
-provenance: source
-version: jan v0.8.4
-from: src-tauri/src/core/server/proxy.rs@v0.8.4 L2537-2563 (catch-all arm: 404, text body, no Content-Type) - returned for /props, /tokenize, /detokenize, /apply-template, /slots, /health, /api/tags, /api/v1/models, /api/v0/models, /v1/chat/completions/input_tokens

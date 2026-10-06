@@ -4,8 +4,8 @@
 //! where it keeps its limits, how it words its errors. Each engine is detected
 //! from the server's own answers ([`detect`]), once per endpoint, in the
 //! background, and cached; a provider section that names an engine skips
-//! detection. An engine lulu has no adapter for yet is still named, and is
-//! read by the generic adapter ([`generic`]).
+//! detection. Ten engines have an adapter; any other server is
+//! [`Engine::Generic`] and is read by the generic adapter ([`generic`]).
 
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
@@ -280,10 +280,10 @@ pub(crate) async fn detect_with(server: &adapter::Server<'_>, local: bool) -> Op
     if !local {
         return Some(Engine::Generic);
     }
-    for (path, engine) in detect::PROBES {
+    for (path, shape) in detect::PROBES {
         if let Some((status, _, body)) = server.get(path, &[]).await {
-            if detect::probe_matches(engine, status, &body) {
-                return Some(engine);
+            if detect::probe_matches(shape, status, &body) {
+                return Some(shape.engine());
             }
         }
     }
@@ -366,13 +366,14 @@ mod tests {
             .await,
             Engine::LmStudio
         );
-        // LocalAI: probed first, recognised by its well-known document.
+        // LocalAI has no adapter: probed first, recognised by its well-known
+        // document, and left generic rather than taken for Ollama.
         let localai = serve_routes(
             vec![
-                ("/v1/models", fixture("localai/models.json")),
+                ("/v1/models", fixture("generic/localai-models.json")),
                 (
                     "/.well-known/localai.json",
-                    fixture("localai/well-known.json"),
+                    fixture("generic/localai-well-known.json"),
                 ),
                 ("/", fixture("ollama/root.txt")),
             ],
@@ -381,8 +382,8 @@ mod tests {
         .await;
         assert_eq!(
             ensure_detected(Provider::OpenAi, &localai, &key, EngineChoice::Auto, false).await,
-            Engine::LocalAi,
-            "LocalAI before Ollama, though it answers Ollama's root"
+            Engine::Generic,
+            "LocalAI answers Ollama's root, and is no Ollama"
         );
         // Ollama with only namespaced models: its root text, probed last.
         let namespaced = serde_json::json!({

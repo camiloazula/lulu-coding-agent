@@ -1,3 +1,0 @@
-provenance: source
-version: v4.10.0
-from: pkg/model/loader.go@v4.10.0 (ModelLoadCooldownError lines 132-140, returned at line 536) + core/http/app.go@v4.10.0 (applyModelLoadCooldown lines 69-80 -> 503 + Retry-After header; HTTPErrorHandler lines 200-230)

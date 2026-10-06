@@ -70,13 +70,8 @@ pub(crate) fn openai_facts(model: &str) -> ModelLimits {
 /// window, and its `max_tokens` as the most one reply may ask for. Reading
 /// the prompt limit as the window is the cautious choice: the reply's
 /// reserve then comes out of it, though the API would let the prompt use it
-/// all. `source` says whose word that is: the API's own
-/// (`LimitSource::Engine`), or a gateway's (`LimitSource::Advertised`).
-pub(crate) fn anthropic_list_limits(
-    models: &Value,
-    model: &str,
-    source: LimitSource,
-) -> Option<ModelLimits> {
+/// all. Both are the API's own word (`LimitSource::Engine`).
+pub(crate) fn anthropic_list_limits(models: &Value, model: &str) -> Option<ModelLimits> {
     let item = models
         .get("data")?
         .as_array()?
@@ -87,7 +82,7 @@ pub(crate) fn anthropic_list_limits(
             .and_then(Value::as_u64)
             .and_then(|tokens| usize::try_from(tokens).ok())
             .filter(|tokens| *tokens > 0)
-            .map(|tokens| Limit::new(tokens, source))
+            .map(|tokens| Limit::new(tokens, LimitSource::Engine))
     };
     let limits = ModelLimits {
         window: limit("max_input_tokens"),
@@ -127,19 +122,13 @@ mod tests {
     fn anthropic_list_names_the_window_and_the_output_cap() {
         let models = json("anthropic/models.json");
         let engine = |tokens| Some(Limit::new(tokens, LimitSource::Engine));
-        let opus =
-            anthropic_list_limits(&models, "claude-opus-5-5", LimitSource::Engine).expect("listed");
+        let opus = anthropic_list_limits(&models, "claude-opus-5-5").expect("listed");
         assert_eq!(opus.window, engine(1_000_000), "not the table's 200k");
         assert_eq!(opus.output_cap, engine(128_000));
-        let haiku =
-            anthropic_list_limits(&models, "claude-haiku-4-5-20251001", LimitSource::Engine)
-                .expect("listed");
+        let haiku = anthropic_list_limits(&models, "claude-haiku-4-5-20251001").expect("listed");
         assert_eq!(haiku.window, engine(200_000));
         assert_eq!(haiku.output_cap, engine(64_000));
-        assert_eq!(
-            anthropic_list_limits(&models, "claude-unlisted", LimitSource::Engine),
-            None
-        );
+        assert_eq!(anthropic_list_limits(&models, "claude-unlisted"), None);
         assert_eq!(next_page(&models), Some("claude-haiku-4-5-20251001"));
         assert_eq!(next_page(&serde_json::json!({ "has_more": false })), None);
     }

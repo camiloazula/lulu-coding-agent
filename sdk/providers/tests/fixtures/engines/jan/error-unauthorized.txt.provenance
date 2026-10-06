@@ -1,3 +1,0 @@
-provenance: source
-version: jan v0.8.4
-from: src-tauri/src/core/server/proxy.rs@v0.8.4 L1514-1541 (401 when an API key is configured and neither Authorization: Bearer nor X-Api-Key matches)

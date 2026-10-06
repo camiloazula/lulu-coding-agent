@@ -175,9 +175,9 @@ its fixtures are `live`.
 
 | Machine | Engines |
 |---|---|
-| macOS | oMLX, Ollama, LM Studio, llama.cpp server, mlx_lm.server, LiteLLM proxy (in front of oMLX) |
-| Linux | vLLM, SGLang (an NVIDIA GPU or their CPU builds), llama.cpp server, Ollama, TGI |
-| Windows | LM Studio, Ollama, KoboldCpp, Jan |
+| macOS | oMLX, Ollama, LM Studio, llama.cpp server, mlx_lm.server |
+| Linux | vLLM, SGLang (an NVIDIA GPU or their CPU builds), llama.cpp server, Ollama |
+| Windows | LM Studio, Ollama |
 
 The questions live in each engine's file, under "Open for the live check"
 (`docs/design/engines/<engine>.md`). One applies to every engine: whether
@@ -195,11 +195,6 @@ its reported prompt count includes a cached prefix (`engines.md`).
 | Anthropic cloud | `anthropic.md` | 4 |
 | OpenAI cloud | `openai.md` | 5 |
 | OpenRouter | `openrouter.md` | 11 |
-| LiteLLM proxy | `litellm.md` | 10 |
-| TGI | `tgi.md` | 7 |
-| KoboldCpp | `koboldcpp.md` | 6 |
-| LocalAI | `localai.md` | 11 |
-| Jan | `jan.md` | 7 |
 | Others (DMR, Lemonade, vllm-mlx, TabbyAPI, llamafile) | `others.md` | 9 |
 
 ## 4. Parked, with the reason
@@ -212,15 +207,15 @@ Not planned. Each reopens only if its reason changes.
 - **ACP's `/aside` waits for a running turn.** Answering mid-turn needs a
   second model call beside the run, which the side agent's design rules
   out. *From:* ACP parity.
-- **LiteLLM's counts are not offered.** They are cl100k estimates; lulu's
-  own count is as good. *From:* engines PR 8.
 - **mlx_lm's "generation thread died" stays a plain failure.** Its source
   does not tie it to memory. *From:* engines PR 7.
 - **The compaction count cannot be cancelled.** Bounded at two seconds; a
   cancel path is more than it saves. *From:* engines PR 10.
 - **`maintenance_size` repeats the breakdown's preview.** Two callers, one
   shape; left until a third. *From:* engines PR 10.
-- **Tier 3 adapters.** Only if someone uses one. *From:* engines PR 2.
+- **More engines.** None is added until one has been measured; LiteLLM, TGI,
+  KoboldCpp, LocalAI and Jan were removed and are generic servers (#219).
+  *From:* engines PR 2.
 - **A moving gauge is pinned only by tests.** One-shot shows no meter.
   *From:* engines PR 3, PR 12.
 

@@ -1,3 +1,0 @@
-provenance: source
-version: v4.10.0
-from: pkg/model/loader.go@v4.10.0 line 576 + pkg/model/initializers.go@v4.10.0 line 193 + backend/cpp/llama-cpp/grpc-server.cpp@v4.10.0 (LoadModel lines 1617-1643, error capture 1577-1611) + llama.cpp@38a5b42d ggml/src/ggml-cuda/ggml-cuda.cu line 893, src/llama-context.cpp line 3763, src/llama-kv-cache.cpp line 288; the joined captured-error list varies by device and failure point

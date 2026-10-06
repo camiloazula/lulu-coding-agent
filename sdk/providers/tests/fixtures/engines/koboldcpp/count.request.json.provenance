@@ -1,3 +1,0 @@
-provenance: docs
-version: v1.122.1
-from: embd_res/kcpp_docs.embd@v1.122.1 path /api/extra/tokencount requestBody example (around line 1242); body may instead carry "messages" (koboldcpp.py lines 7245-7257)

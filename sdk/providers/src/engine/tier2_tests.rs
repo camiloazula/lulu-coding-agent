@@ -1,9 +1,8 @@
-//! Tier 2 and Tier 3 adapters against loopback servers replaying each
-//! engine's recorded answers: `vLLM`, `SGLang`, the two
-//! official clouds, `OpenRouter` and `LiteLLM` are detected, their limits read
-//! with the source each deserves, their count endpoints used where they have
-//! one, and their errors classified; the rest of Tier 3 is named, and read
-//! generically.
+//! Tier 2 adapters against loopback servers replaying each engine's recorded
+//! answers: `vLLM`, `SGLang`, the two official clouds and `OpenRouter` are
+//! detected, their limits read with the source each deserves, their count
+//! endpoints used where they have one, and their errors classified. A server
+//! shaped like an engine with no adapter is generic, and read generically.
 
 use std::sync::{Arc, Mutex};
 
@@ -475,110 +474,205 @@ async fn openrouter() {
     );
 }
 
-/// `LiteLLM`: its listed numbers are advertised, relabelling the generic
-/// reading's claim that they are enforced, but never undoing a window an
-/// overflow measured; its counts are estimates, never offered; its own
-/// overflow class is read whatever the upstream's words.
+/// A gateway's listed windows are only advertised: the generic reading's
+/// claim that they are enforced is relabelled once the engine is known (a
+/// gateway named in config too), but a window an overflow measured is kept.
 #[tokio::test]
-async fn litellm() {
+async fn a_gateways_listed_window_is_relabelled_but_a_measured_one_is_kept() {
     let key = SecretString::from("k");
-    let (root, _) = serve(
-        vec![
-            ("/v1/models", fixture("litellm/models.json")),
-            ("/utils/token_counter", fixture("litellm/count.json")),
-        ],
-        "x-litellm-version: 1.103.2\r\n",
-    )
-    .await;
-    let base = format!("{root}/v1");
-    let cached = |id: &str| {
-        crate::context_window::cached_limits(Provider::OpenAi, &base, id)
+    let routes = || vec![("/api/v1/models", fixture("openrouter/models.json"))];
+    let cached = |base: &str| {
+        crate::context_window::cached_limits(Provider::OpenAi, base, "openai/gpt-4")
             .and_then(|limits| limits.window)
     };
-    // The generic reading gets there first, as in a session, and calls
-    // every listed number the engine's.
+    // The generic reading gets there first, as in a session, and calls the
+    // listed number the engine's.
+    let (root, _) = serve(routes(), "").await;
+    let base = format!("{root}/api/v1");
     crate::OpenAIProvider::with_base_url(&base, "k")
         .list_model_infos()
         .await
-        .expect("the list");
-    assert_eq!(cached("qwen3-coder"), Some(engine_window(32_768)));
-    // An overflow then measures `gpt-4o`'s upstream at 8k.
+        .expect("the catalog");
+    assert_eq!(cached(&base), Some(engine_window(8_192)));
+    // An overflow then measures the routed endpoint at 4k.
     crate::engine::generic::learn_from_error(
         Provider::OpenAi,
         &base,
-        "gpt-4o",
+        "openai/gpt-4",
         &ModelError::ContextOverflow {
-            window: Some(8_192),
+            window: Some(4_096),
         },
     );
     assert_eq!(
         ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
-        Engine::LiteLlm
+        Engine::OpenRouter
     );
     assert_eq!(
-        cached("qwen3-coder"),
-        Some(limit(32_768, LimitSource::Advertised)),
-        "relabelled once the engine is known"
+        cached(&base),
+        Some(engine_window(4_096)),
+        "a measured window is not relabelled as advertised"
     );
-    let limits = read_engine_limits(Provider::OpenAi, &base, &key, "qwen3-coder")
-        .await
-        .expect("listed");
-    assert_eq!(limits.window, Some(limit(32_768, LimitSource::Advertised)));
-    // A re-read (a model switch, a settings change) does not undo the
-    // measured window with the advertised one.
-    read_engine_limits(Provider::OpenAi, &base, &key, "gpt-4o")
-        .await
-        .expect("listed");
-    assert_eq!(cached("gpt-4o"), Some(engine_window(8_192)));
     // A gateway named in config, with no detection, is relabelled too.
-    let (named, _) = serve(
-        vec![("/v1/models", fixture("litellm/models.json"))],
-        "x-litellm-version: 1.103.2\r\n",
-    )
-    .await;
-    let named = format!("{named}/v1");
+    let (named, _) = serve(routes(), "").await;
+    let named = format!("{named}/api/v1");
     crate::OpenAIProvider::with_base_url(&named, "k")
         .list_model_infos()
         .await
-        .expect("the list");
+        .expect("the catalog");
+    assert_eq!(cached(&named), Some(engine_window(8_192)));
     assert_eq!(
         ensure_detected(
             Provider::OpenAi,
             &named,
             &key,
-            EngineChoice::Named(Engine::LiteLlm),
+            EngineChoice::Named(Engine::OpenRouter),
             false
         )
         .await,
-        Engine::LiteLlm
+        Engine::OpenRouter
     );
     assert_eq!(
-        crate::context_window::cached_limits(Provider::OpenAi, &named, "qwen3-coder")
-            .and_then(|limits| limits.window),
-        Some(limit(32_768, LimitSource::Advertised))
+        cached(&named),
+        Some(limit(8_192, LimitSource::Advertised)),
+        "relabelled once the engine is known"
     );
-    assert_eq!(
-        count_request_tokens(Provider::OpenAi, &base, &key, &chat_request()).await,
-        None
-    );
-    // The Anthropic-shaped list names the output cap `max_tokens`.
-    let (anthropic, _) = serve(
-        vec![("/v1/models", fixture("litellm/models-anthropic.json"))],
+}
+
+/// Servers shaped like engines lulu has no adapter for (TGI, `KoboldCpp`,
+/// `LocalAI`, Jan, `LiteLLM`) are `Generic`: none is named, no adapter reads
+/// them, nothing is counted for them, and the generic path still reads the
+/// window where the server names one (a single-model `/info`, llama.cpp's
+/// `/props` behind a window-less `/api/tags`, a list's `max_input_tokens`).
+#[tokio::test]
+async fn servers_without_an_adapter_are_generic_and_read_generically() {
+    let key = SecretString::from("k");
+    let models = |path: &str| ("/v1/models", fixture(path));
+    for (name, routes, headers, model, window) in [
+        (
+            "tgi",
+            vec![
+                models("generic/tgi-models.json"),
+                ("/info", fixture("generic/tgi-info.json")),
+            ],
+            "",
+            "Qwen/Qwen2.5-Coder-7B-Instruct",
+            Some(engine_window(32_768)),
+        ),
+        (
+            "koboldcpp",
+            vec![
+                models("generic/koboldcpp-models.json"),
+                ("/api/tags", fixture("generic/koboldcpp-api-tags.json")),
+                ("/props", fixture("generic/koboldcpp-props.json")),
+            ],
+            "",
+            "koboldcpp/Nemotron-3.5-Lightning-30B-A3B-Q4_K_M",
+            Some(engine_window(32_768)),
+        ),
+        (
+            "jan",
+            vec![models("generic/jan-models.json")],
+            "",
+            "janhq/Jan-code-4b-gguf",
+            None,
+        ),
+        (
+            "localai",
+            vec![
+                models("generic/localai-models.json"),
+                (
+                    "/.well-known/localai.json",
+                    fixture("generic/localai-well-known.json"),
+                ),
+                ("/", fixture("ollama/root.txt")),
+            ],
+            "",
+            "qwen3-coder-30b",
+            None,
+        ),
+        (
+            "litellm",
+            vec![models("generic/litellm-models.json")],
+            "x-litellm-version: 1.103.2\r\n",
+            "qwen3-coder",
+            Some(engine_window(32_768)),
+        ),
+    ] {
+        let (root, _) = serve(routes, headers).await;
+        let base = format!("{root}/v1");
+        assert_eq!(
+            ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
+            Engine::Generic,
+            "{name}"
+        );
+        assert_eq!(
+            read_engine_limits(Provider::OpenAi, &base, &key, model).await,
+            None,
+            "{name} has no adapter"
+        );
+        assert_eq!(
+            count_request_tokens(Provider::OpenAi, &base, &key, &chat_request()).await,
+            None,
+            "{name}: nothing is counted for a generic server"
+        );
+        let infos = crate::OpenAIProvider::with_base_url(&base, "k")
+            .list_model_infos()
+            .await
+            .expect("the list");
+        assert_eq!(
+            infos
+                .iter()
+                .find(|info| info.id == model)
+                .and_then(|info| info.context_window),
+            window,
+            "{name}"
+        );
+    }
+}
+
+/// `LiteLLM`'s Anthropic-shaped model list is read generically too: its
+/// `max_input_tokens` is the window, and the server stays generic.
+#[tokio::test]
+async fn an_anthropic_shaped_list_from_a_generic_server_is_read_generically() {
+    let key = SecretString::from("k");
+    let (root, _) = serve(
+        vec![(
+            "/v1/models",
+            // The output cap differs from the input limit, so the window can
+            // only have come from `max_input_tokens`.
+            fixture("generic/litellm-models-anthropic.json")
+                .replace("\"max_tokens\": 32768", "\"max_tokens\": 4096"),
+        )],
         "x-litellm-version: 1.103.2\r\n",
     )
     .await;
-    remember_engine(Provider::Anthropic, &anthropic, Engine::LiteLlm);
-    let limits = read_engine_limits(Provider::Anthropic, &anthropic, &key, "qwen3-coder")
-        .await
-        .expect("listed");
     assert_eq!(
-        limits.output_cap,
-        Some(limit(32_768, LimitSource::Advertised))
+        ensure_detected(Provider::Anthropic, &root, &key, EngineChoice::Auto, false).await,
+        Engine::Generic
     );
+    let infos = crate::AnthropicProvider::with_base_url(&root, "k")
+        .list_model_infos()
+        .await
+        .expect("the list");
+    assert_eq!(
+        infos
+            .iter()
+            .find(|info| info.id == "qwen3-coder")
+            .and_then(|info| info.context_window),
+        Some(engine_window(32_768))
+    );
+}
+
+/// What a generic server's errors say is read whoever words them: a
+/// gateway's own overflow class (`LiteLLM`'s) whatever the upstream's words,
+/// the window a relayed error names (`LocalAI`'s), and a refusal for memory.
+/// A window named by an overflow is learned for the endpoint.
+#[tokio::test]
+async fn a_generic_servers_errors_are_classified_and_its_window_learned() {
     for path in [
-        "litellm/error-overflow.json",
-        "litellm/error-overflow-precall.json",
-        "litellm/error-overflow-messages.json",
+        "generic/litellm-error-overflow.json",
+        "generic/litellm-error-overflow-precall.json",
+        "generic/litellm-error-overflow-messages.json",
     ] {
         assert!(
             matches!(http_error(400, path), ModelError::ContextOverflow { .. }),
@@ -591,55 +685,24 @@ async fn litellm() {
         ModelError::ContextOverflow { .. }
     ));
     assert!(matches!(
-        http_error(507, "litellm/error-oom.json"),
+        http_error(507, "generic/litellm-error-oom.json"),
         ModelError::ServerOutOfMemory { .. }
     ));
-}
-
-/// Tier 3 without an adapter: each is named from its own answers, so
-/// `/model` can say what it is, and read generically.
-#[tokio::test]
-async fn tier3_engines_are_named() {
-    let key = SecretString::from("k");
-    for (routes, engine) in [
-        (
-            vec![
-                ("/v1/models", fixture("tgi/models.json")),
-                ("/info", fixture("tgi/info.json")),
-            ],
-            Engine::Tgi,
-        ),
-        (
-            vec![("/v1/models", fixture("koboldcpp/models.json"))],
-            Engine::KoboldCpp,
-        ),
-        (
-            vec![("/v1/models", fixture("jan/models.json"))],
-            Engine::Jan,
-        ),
-        (
-            vec![
-                ("/v1/models", fixture("localai/models.json")),
-                (
-                    "/.well-known/localai.json",
-                    fixture("localai/well-known.json"),
-                ),
-            ],
-            Engine::LocalAi,
-        ),
-    ] {
-        let (root, _) = serve(routes, "").await;
-        let base = format!("{root}/v1");
-        assert_eq!(
-            ensure_detected(Provider::OpenAi, &base, &key, EngineChoice::Auto, false).await,
-            engine
-        );
-        assert_eq!(
-            read_engine_limits(Provider::OpenAi, &base, &key, "m").await,
-            None,
-            "{engine:?} has no adapter"
-        );
-    }
+    // An overflow that names the window teaches it, where nothing listed one.
+    let relayed = http_error(400, "generic/localai-error-overflow.json");
+    assert!(matches!(
+        relayed,
+        ModelError::ContextOverflow {
+            window: Some(8_192)
+        }
+    ));
+    let endpoint = "http://127.0.0.1:9/learned-from-an-overflow/v1";
+    crate::engine::generic::learn_from_error(Provider::OpenAi, endpoint, "relayed", &relayed);
+    assert_eq!(
+        crate::context_window::cached_limits(Provider::OpenAi, endpoint, "relayed")
+            .and_then(|limits| limits.window),
+        Some(engine_window(8_192))
+    );
 }
 
 /// A model counts a request through its engine (`Model::count_tokens`): the

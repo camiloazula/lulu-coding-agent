@@ -1,3 +1,0 @@
-provenance: source
-version: v1.122.1
-from: koboldcpp.py@v1.122.1 do_GET '/api/v1/config/max_context_length' (lines 6840-6841): min(maxctx, hordemaxctx or maxctx)

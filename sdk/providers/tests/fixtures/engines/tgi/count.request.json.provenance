@@ -1,3 +1,0 @@
-provenance: source
-version: v3.3.7 (2025-12-19)
-from: router/src/lib.rs@v3.3.7 ChatRequest (L829-932); /chat_tokenize takes the same body as /v1/chat/completions (server.rs L192-199)

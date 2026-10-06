@@ -1,4 +1,0 @@
-data: {"error": {"message": "The model failed to generate a response.", "type": "server_error", "param": null, "code": "server_error"}}
-
-data: [DONE]
-

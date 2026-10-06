@@ -1,3 +1,0 @@
-provenance: source
-version: v1.103.2 (2026-10-01)
-from: POST /utils/token_counter, litellm/proxy/proxy_server.py@v1.103.2 token_counter() L13295-13418; TokenCountRequest litellm/proxy/_types.py@v1.103.2 L3676-3690; TokenCountResponse litellm/types/utils.py@v1.103.2 L4261-4275. total_tokens hand-computed from litellm/litellm_core_utils/token_counter.py@v1.103.2 _count_messages()/_count_extra(): 3 per message + "user"(1) + "Hello, how are you?"(6, cl100k_base) + 3 reply priming = 13 (verify live). model_used = litellm_params.model with provider prefix split off.

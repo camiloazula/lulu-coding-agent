@@ -1,3 +1,0 @@
-provenance: source
-version: jan v0.8.4 + janhq/llama.cpp b9967
-from: janhq/llama.cpp tools/server/server-context.cpp@b9967 L3101-3106 + server-task.cpp@b9967 L1524-1531 + server-common.cpp@b9967 L17-59 (format_error_response); relayed verbatim (status + body, no upstream headers) by src-tauri/src/core/server/proxy.rs@v0.8.4 L2826-2840. n_ctx 4096 = Jan default ctx-size 8192 split over parallel=2 slots (preset.ts L62,L164-170,L205-207)

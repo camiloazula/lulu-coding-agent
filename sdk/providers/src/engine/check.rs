@@ -24,14 +24,11 @@ const CHECK_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// Where each engine names its version, and under which field: a native
 /// endpoint, read only on a local server.
-const VERSION_SOURCES: [(Engine, &str, &str); 7] = [
+const VERSION_SOURCES: [(Engine, &str, &str); 4] = [
     (Engine::Ollama, "api/version", "version"),
     (Engine::Vllm, "version", "version"),
     (Engine::Sglang, "server_info", "version"),
     (Engine::LlamaCpp, "props", "build_info"),
-    (Engine::LocalAi, ".well-known/localai.json", "version"),
-    (Engine::Tgi, "info", "version"),
-    (Engine::KoboldCpp, "api/extra/version", "version"),
 ];
 
 /// What the check found on one server for one model.
@@ -314,11 +311,9 @@ async fn overflow(
 /// where the Anthropic protocol is the engine's own (oMLX, the Anthropic
 /// cloud).
 struct Names {
-    /// For the count and the overflow answer, which differ by protocol.
+    /// For the count and the overflow answer, which differ by protocol; every
+    /// read answers the same whichever protocol lulu speaks.
     answers: &'static str,
-    /// For the model list, which differs by protocol only on `LiteLLM`; every
-    /// other read answers the same whichever protocol lulu speaks.
-    lists: &'static str,
 }
 
 impl Names {
@@ -329,18 +324,12 @@ impl Names {
         } else {
             ""
         };
-        let lists = if engine == Engine::LiteLlm {
-            answers
-        } else {
-            ""
-        };
-        Self { answers, lists }
+        Self { answers }
     }
 
     /// The suffix for an exchange of `step`.
-    fn suffix(&self, step: Step, exchange: &Exchange) -> &'static str {
+    fn suffix(&self, step: Step) -> &'static str {
         match step {
-            Step::Read if exchange.path.split('?').next() == Some("v1/models") => self.lists,
             Step::Read => "",
             Step::Count | Step::Overflow => self.answers,
         }
@@ -360,7 +349,7 @@ impl Names {
         let exchanges = server.exchanges();
         for exchange in exchanges.into_iter().skip(*taken) {
             *taken += 1;
-            let Some(name) = fixture_name(step, &exchange, self.suffix(step, &exchange)) else {
+            let Some(name) = fixture_name(step, &exchange, self.suffix(step)) else {
                 continue;
             };
             if recorded.iter().all(|entry| entry.name != name) {
@@ -625,38 +614,29 @@ mod tests {
     /// Under the Anthropic protocol, an engine whose own shape is `OpenAI`'s
     /// keeps its count and overflow answers apart with a suffix; oMLX and the
     /// Anthropic cloud, whose own it is, do not. Reads answer the same in
-    /// either protocol and keep their names, except `LiteLLM`'s model list.
+    /// either protocol and keep their names.
     #[test]
     fn anthropic_answers_of_an_openai_shaped_engine_are_named_apart() {
         let count = exchange("POST", "v1/messages/count_tokens", 200, "{}");
-        let props = exchange("GET", "props", 200, "{}");
         let list = exchange("GET", "v1/models", 200, "{}");
-        let paged = exchange("GET", "v1/models?limit=1000", 200, "{}");
-        let suffix = |engine, provider, step, exchange: &Exchange| {
-            Names::new(engine, provider).suffix(step, exchange)
-        };
-        for engine in [Engine::Vllm, Engine::LlamaCpp, Engine::LiteLlm] {
+        let suffix = |engine, provider, step| Names::new(engine, provider).suffix(step);
+        for engine in [Engine::Vllm, Engine::LlamaCpp] {
             assert_eq!(
-                suffix(engine, Provider::Anthropic, Step::Count, &count),
+                suffix(engine, Provider::Anthropic, Step::Count),
                 "-anthropic"
             );
-            assert_eq!(suffix(engine, Provider::OpenAi, Step::Count, &count), "");
+            assert_eq!(suffix(engine, Provider::OpenAi, Step::Count), "");
         }
         for engine in [Engine::Omlx, Engine::Anthropic] {
-            assert_eq!(suffix(engine, Provider::Anthropic, Step::Count, &count), "");
+            assert_eq!(suffix(engine, Provider::Anthropic, Step::Count), "");
         }
-        assert_eq!(
-            suffix(Engine::LlamaCpp, Provider::Anthropic, Step::Read, &props),
-            ""
-        );
-        assert_eq!(
-            suffix(Engine::Vllm, Provider::Anthropic, Step::Read, &list),
-            ""
-        );
-        assert_eq!(
-            suffix(Engine::LiteLlm, Provider::Anthropic, Step::Read, &paged),
-            "-anthropic"
-        );
+        for engine in [Engine::LlamaCpp, Engine::Vllm, Engine::OpenRouter] {
+            assert_eq!(
+                suffix(engine, Provider::Anthropic, Step::Read),
+                "",
+                "{engine:?}"
+            );
+        }
         assert_eq!(
             fixture_name(Step::Read, &list, "").as_deref(),
             Some("models.json")

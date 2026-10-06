@@ -1,3 +1,0 @@
-provenance: source
-version: v3.3.7 (2025-12-19)
-from: router/src/lib.rs@v3.3.7 CompletionType tag 'object' (L687-694), ChatCompletion (L585-594), ChatCompletion::new id=String::new() (L737) and finish_reason format(true) (L1433-1438); system_fingerprint from router/src/server.rs@v3.3.7 L1201

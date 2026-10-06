@@ -1,3 +1,0 @@
-provenance: source
-version: v1.122.1
-from: koboldcpp.py@v1.122.1 do_POST, modelbusy.acquire failure (lines 7662-7669), HTTP 503

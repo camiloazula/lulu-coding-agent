@@ -16,8 +16,9 @@ use serde_json::Value;
 use crate::context_window::{ModelInfo, MAX_REASONABLE_CONTEXT_WINDOW};
 
 /// Fields that name the window the server enforces, in the order they win
-/// when an object has several. TGI's `max_total_tokens` (the window) comes
-/// before `max_input_tokens` (one less, the prompt's share).
+/// when an object has several. A single-model `/info` names `max_total_tokens`
+/// (the window) beside `max_input_tokens` (one less, the prompt's share), so
+/// the window comes first.
 const ENFORCED_KEYS: [&str; 9] = [
     "context_window",
     "max_model_len",
@@ -60,8 +61,8 @@ const NESTED_KEYS: [&str; 11] = [
 
 /// Where the generic adapter looks for a window beyond the model list, on a
 /// local endpoint: Ollama's tags, LM Studio's two lists, llama.cpp's `/props`
-/// (`KoboldCpp` serves one too) and TGI's `/info`. PR 7 and PR 8 move each to
-/// its engine's adapter.
+/// (other servers serve one too) and a single-model server's `/info`. Any
+/// server may answer them, so they serve an unknown one.
 pub(crate) const NATIVE_PROBES: [&str; 5] = [
     "api/tags",
     "api/v1/models",
@@ -145,7 +146,7 @@ pub(crate) fn parse_model_infos(value: &Value) -> Vec<ModelInfo> {
 }
 
 /// [`parse_model_infos`], or for a single-model endpoint that answers one
-/// object (llama.cpp's `/props`, TGI's `/info`) that object's window under
+/// object (llama.cpp's `/props`, a single-model `/info`) that object's window under
 /// `default_id`.
 pub(crate) fn parse_model_infos_with_default_id(value: &Value, default_id: &str) -> Vec<ModelInfo> {
     let infos = parse_model_infos(value);
@@ -256,7 +257,7 @@ pub(crate) fn overflow_window(body: &str) -> Option<usize> {
 
 /// Remember the window an overflow error named as the endpoint's own, so the
 /// next request is budgeted against it even where nothing advertised one
-/// (Jan's proxy, `LocalAI`).
+/// (a proxy that relays an engine's error, such as Jan's or `LocalAI`'s).
 pub(crate) fn learn_from_error(
     provider: model::Provider,
     endpoint: &str,
@@ -353,7 +354,7 @@ mod tests {
             window_from_value(&llama),
             Some(Limit::new(65_536, LimitSource::Engine))
         );
-        // TGI's `/info`: the window, not the input limit one below it.
+        // A single-model `/info` (TGI's): the window, not the input limit one below it.
         let tgi = serde_json::json!({ "max_input_tokens": 32_767, "max_total_tokens": 32_768 });
         assert_eq!(
             window_from_value(&tgi),
@@ -396,10 +397,10 @@ mod tests {
             ("llamacpp/error-overflow.json", 8_192),
             ("vllm/error-overflow.json", 40_960),
             ("omlx/error-overflow.json", 262_144),
-            ("localai/error-overflow.json", 8_192),
+            ("generic/localai-error-overflow.json", 8_192),
             ("sglang/error-overflow.json", 40_960),
             ("lmstudio/error-overflow.txt", 30_000),
-            ("tgi/error-overflow.json", 32_768),
+            ("generic/tgi-error-overflow.json", 32_768),
         ] {
             assert_eq!(overflow_window(&fixture(path)), Some(window), "{path}");
         }

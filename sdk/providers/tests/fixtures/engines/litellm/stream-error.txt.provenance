@@ -1,3 +1,0 @@
-provenance: source
-version: v1.103.2 (2026-10-01)
-from: mid-stream failure after the first chunk on /v1/chat/completions: litellm/proxy/proxy_server.py@v1.103.2 async_data_generator() L9557-9565 (type=getattr(e,'type','None'), code=status_code); mid-stream 5xx is wrapped as MidStreamFallbackError, litellm/litellm_core_utils/streaming_handler.py@v1.103.2 L2271-2319 and litellm/exceptions.py@v1.103.2 L1119-1190. No data: [DONE] follows. Message text illustrative; an error in the FIRST chunk is turned into a plain JSON error with that status instead (litellm/proxy/common_request_processing.py@v1.103.2 create_response() L949-1004).

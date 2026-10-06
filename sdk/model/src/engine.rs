@@ -25,16 +25,11 @@ pub enum Engine {
     Anthropic,
     OpenAi,
     OpenRouter,
-    LiteLlm,
-    Tgi,
-    KoboldCpp,
-    LocalAi,
-    Jan,
 }
 
 impl Engine {
     /// Every engine.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 11] = [
         Self::Generic,
         Self::Omlx,
         Self::Ollama,
@@ -46,11 +41,6 @@ impl Engine {
         Self::Anthropic,
         Self::OpenAi,
         Self::OpenRouter,
-        Self::LiteLlm,
-        Self::Tgi,
-        Self::KoboldCpp,
-        Self::LocalAi,
-        Self::Jan,
     ];
 
     /// The name config and the UI use for it.
@@ -68,11 +58,6 @@ impl Engine {
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
             Self::OpenRouter => "openrouter",
-            Self::LiteLlm => "litellm",
-            Self::Tgi => "tgi",
-            Self::KoboldCpp => "koboldcpp",
-            Self::LocalAi => "localai",
-            Self::Jan => "jan",
         }
     }
 
@@ -91,11 +76,6 @@ impl Engine {
             Self::Anthropic => "Anthropic",
             Self::OpenAi => "OpenAI",
             Self::OpenRouter => "OpenRouter",
-            Self::LiteLlm => "LiteLLM",
-            Self::Tgi => "TGI",
-            Self::KoboldCpp => "KoboldCpp",
-            Self::LocalAi => "LocalAI",
-            Self::Jan => "Jan",
         }
     }
 }
@@ -205,6 +185,50 @@ mod tests {
         }
         assert_eq!("AUTO".parse::<EngineChoice>(), Ok(EngineChoice::Auto));
         assert!("vllm2".parse::<Engine>().is_err());
+    }
+
+    /// The ten engines with an adapter and `Generic`: anything else is a
+    /// generic server. Adding an engine back fails this list.
+    #[test]
+    fn only_the_ten_engines_with_an_adapter_and_generic_are_named() {
+        let names: Vec<&str> = Engine::ALL.iter().map(|engine| engine.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "generic",
+                "omlx",
+                "ollama",
+                "lmstudio",
+                "llamacpp",
+                "mlx-lm",
+                "vllm",
+                "sglang",
+                "anthropic",
+                "openai",
+                "openrouter",
+            ]
+        );
+        assert_eq!(Engine::ALL.len(), 11);
+        for removed in ["litellm", "tgi", "koboldcpp", "localai", "jan"] {
+            assert!(removed.parse::<Engine>().is_err(), "{removed}");
+            assert!(removed.parse::<EngineChoice>().is_err(), "{removed}");
+        }
+    }
+
+    /// A removed engine's name is refused with the engines that are valid.
+    #[test]
+    fn a_removed_engine_is_refused_with_the_valid_ones() {
+        let Err(error) = "litellm".parse::<Engine>() else {
+            panic!("a removed engine does not parse");
+        };
+        let message = error.to_string();
+        assert!(message.starts_with("unknown engine `litellm`"), "{message}");
+        for engine in Engine::ALL {
+            assert!(message.contains(engine.as_str()), "{message}");
+        }
+        for removed in ["tgi", "koboldcpp", "localai", "jan"] {
+            assert!(!message.contains(removed), "{message}");
+        }
     }
 
     #[test]

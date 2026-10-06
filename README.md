@@ -210,8 +210,10 @@ LULU works out which engine is behind it and reads that engine's own limits.
 It knows these engines:
 
 - **Local servers:** oMLX, Ollama, LM Studio, llama.cpp's server (and llamafile), mlx_lm.server, vLLM and SGLang.
-- **Gateways:** the LiteLLM proxy and OpenRouter.
-- **Named, but read generically:** TGI, KoboldCpp, LocalAI and Jan.
+- **Gateway:** OpenRouter.
+- **The two clouds:** Anthropic and OpenAI.
+
+Any other server is read generically: its model list, the window it names in its answers, and the window an overflow error names.
 
 With the provider's `engine` left at `auto` (the default), LULU detects the
 engine from the server's own answers when a model loads: its model list, and

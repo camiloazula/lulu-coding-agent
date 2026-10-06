@@ -1,3 +1,0 @@
-provenance: source
-version: v1.122.1
-from: koboldcpp.py@v1.122.1 do_GET '/api/extra/true_max_context_length' (lines 6852-6853): {"value": maxctx}

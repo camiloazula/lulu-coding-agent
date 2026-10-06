@@ -1,1 +1,0 @@
-Error: KoboldCpp HTTP Server is running, but this endpoint does not exist. Please check the URL and METHOD.<br><a href="/api">[Read API documentation here]</a><br><br>Current path: /api/v0/models

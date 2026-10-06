@@ -1,3 +1,0 @@
-provenance: source
-version: v4.10.0
-from: core/http/endpoints/ollama/models.go@v4.10.0 (ListModelsEndpoint lines 19-50) + core/schema/ollama.go@v4.10.0 (OllamaModelEntry 297-305, OllamaListResponse 308-310); digest = sha256 of the model name
