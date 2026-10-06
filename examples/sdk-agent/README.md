@@ -12,6 +12,9 @@ across the model's calls. Its only crate from this repository is
 ```sh
 # one turn against a local OpenAI-compatible server
 cargo run -p sdk-agent -- --model openai:my-model --base-url http://localhost:8000/v1 Add 2 and then 3 to the tally
+
+# the same server under a name of your own: the provider says its protocol
+cargo run -p sdk-agent -- --model "Local Llama:my-model" --protocol openai-compatible --base-url http://localhost:8000/v1 Add 2 and then 3 to the tally
 ```
 
 It runs one turn and prints the answer. Nothing is read from or written to

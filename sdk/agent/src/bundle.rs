@@ -81,6 +81,11 @@ pub enum BuildAgentError {
     #[error("invalid tool metadata: {0}")]
     InvalidToolMetadata(String),
     #[error(
+        "provider \"{name}\" has no `protocol`; set `protocol: openai-compatible` or \
+         `anthropic-compatible` (only the names `anthropic` and `openai` may leave it out)"
+    )]
+    UnresolvedProvider { name: String },
+    #[error(
         "tool name collision: '{tool_name}' is declared by both capability '{first_capability}' and capability '{second_capability}'; two coexisting capabilities must not expose the same tool name"
     )]
     ToolNameCollision {

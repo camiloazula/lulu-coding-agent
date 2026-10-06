@@ -1,6 +1,6 @@
 //! A loopback OpenAI-compatible server and a throwaway `HOME` pointing lulu
 //! at it, for the tests that drive the real binary end to end
-//! (`acp_stdio.rs`, `one_shot_permission_mode.rs`).
+//! (`acp_stdio.rs`, `one_shot_permission_mode.rs`, `named_providers.rs`).
 
 use std::sync::{Arc, Mutex};
 
@@ -22,6 +22,9 @@ pub(crate) const ASIDE_ANSWER: &str = "It skips the commit hooks.";
 pub(crate) struct FakeOpenAi {
     pub(crate) base_url: String,
     requests: Arc<Mutex<Vec<Value>>>,
+    /// The `authorization` header of EVERY request (model lists included), in
+    /// arrival order; `None` when the request carried none.
+    authorizations: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl FakeOpenAi {
@@ -32,25 +35,49 @@ impl FakeOpenAi {
             .expect("bind the fake server");
         let base_url = format!("http://{}/v1", listener.local_addr().expect("its address"));
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let authorizations = Arc::new(Mutex::new(Vec::new()));
         let record = requests.clone();
+        let heads = authorizations.clone();
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(serve(socket, record.clone(), command));
+                tokio::spawn(serve(socket, record.clone(), heads.clone(), command));
             }
         });
-        Self { base_url, requests }
+        Self {
+            base_url,
+            requests,
+            authorizations,
+        }
     }
 
     pub(crate) fn requests(&self) -> Vec<Value> {
         self.requests.lock().expect("request log").clone()
     }
+
+    /// The `authorization` header of every request this server saw.
+    pub(crate) fn authorizations(&self) -> Vec<Option<String>> {
+        self.authorizations.lock().expect("header log").clone()
+    }
 }
 
 /// Answer one request on `socket`, then close it.
-async fn serve(mut socket: TcpStream, requests: Arc<Mutex<Vec<Value>>>, command: &str) {
+async fn serve(
+    mut socket: TcpStream,
+    requests: Arc<Mutex<Vec<Value>>>,
+    authorizations: Arc<Mutex<Vec<Option<String>>>>,
+    command: &str,
+) {
     let Some((head, body)) = read_request(&mut socket).await else {
         return;
     };
+    authorizations
+        .lock()
+        .expect("header log")
+        .push(head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("authorization")
+                .then(|| value.trim().to_string())
+        }));
     let (content_type, body) = if head.starts_with("GET ") {
         let models = json!({"object": "list", "data": [{"id": "fake", "object": "model"}]});
         ("application/json", models.to_string())
@@ -163,6 +190,14 @@ pub(crate) fn home_for(base_url: &str, mode: &str) -> tempfile::TempDir {
          providers: {{openai: {{api_key: x, base_url: {base_url}, models: {{}}}}}}\n\
          capabilities: {{permission: {{enabled: true, configurations: {{mode: {mode}}}}}}}\n"
     );
+    std::fs::write(home.path().join(".lulu/config.yaml"), config).expect("write config");
+    home
+}
+
+/// A throwaway `HOME` with `config` as its whole `~/.lulu/config.yaml`.
+pub(crate) fn home_with(config: &str) -> tempfile::TempDir {
+    let home = tempfile::TempDir::new().expect("temp home");
+    std::fs::create_dir_all(home.path().join(".lulu")).expect("config dir");
     std::fs::write(home.path().join(".lulu/config.yaml"), config).expect("write config");
     home
 }

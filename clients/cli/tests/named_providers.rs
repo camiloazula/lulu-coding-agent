@@ -1,0 +1,259 @@
+//! Named providers end to end (#175): the real `lulu` binary one-shot against
+//! loopback fakes, each provider with its own endpoint and key.
+//!
+//! A turn goes to the endpoint of the provider the model names and carries
+//! that provider's key; another provider's server never sees it. The
+//! environment's `OPENAI_API_KEY` is only ever the provider NAMED `openai`'s
+//! fallback, never a custom provider's.
+
+#![allow(
+    clippy::expect_used,
+    reason = "test setup and I/O helpers: a failed step should fail the test loudly"
+)]
+
+mod common;
+
+use std::path::Path;
+use std::time::Duration;
+
+use common::fake_openai::{home_with, FakeOpenAi};
+
+/// Longest one run may take before it counts as hung.
+const DEADLINE: Duration = Duration::from_mins(1);
+
+/// Run `lulu` one-shot in `workspace` with `home`'s config, adding `args`
+/// before the prompt and the environment variables `env`.
+async fn one_shot(
+    home: &Path,
+    workspace: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> std::process::Output {
+    one_shot_prompt(home, workspace, args, env, "say hi").await
+}
+
+async fn one_shot_prompt(
+    home: &Path,
+    workspace: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    prompt: &str,
+) -> std::process::Output {
+    let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
+        .args(args)
+        .args(["-1", prompt])
+        .env("HOME", home)
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .envs(env.iter().copied())
+        .current_dir(workspace)
+        .kill_on_drop(true)
+        .output();
+    tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("lulu finished before the deadline")
+        .expect("run lulu")
+}
+
+fn text(output: &std::process::Output) -> String {
+    format!(
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn two_providers(one: &str, two: &str) -> tempfile::TempDir {
+    home_with(&format!(
+        "providers:\n\
+         \x20 Fast One:\n    protocol: openai-compatible\n    api_key: key-one\n    base_url: {one}\n\
+         \x20 Fast Two:\n    protocol: openai-compatible\n    api_key: key-two\n    base_url: {two}\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n"
+    ))
+}
+
+/// `--model "Fast Two:m"` reaches server two with server two's key and never
+/// touches server one; the other way round likewise.
+#[tokio::test]
+async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast Two:m"],
+        &[],
+    )
+    .await;
+    assert!(
+        !two.requests().is_empty(),
+        "server two got the turn; {}",
+        text(&output)
+    );
+    assert!(
+        two.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer key-two")),
+        "{:?}",
+        two.authorizations()
+    );
+    assert!(
+        one.authorizations().is_empty(),
+        "server one saw a request meant for server two: {:?}",
+        one.authorizations()
+    );
+
+    let turns_before = two.requests().len();
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[],
+    )
+    .await;
+    assert!(
+        !one.requests().is_empty(),
+        "server one got the turn; {}",
+        text(&output)
+    );
+    assert!(
+        one.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer key-one")),
+        "{:?}",
+        one.authorizations()
+    );
+    assert_eq!(
+        two.requests().len(),
+        turns_before,
+        "server two ran a turn meant for server one"
+    );
+    assert!(
+        two.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() != Some("Bearer key-one")),
+        "server one's key reached server two: {:?}",
+        two.authorizations()
+    );
+}
+
+/// The environment key is the fallback of the provider NAMED `openai` and of
+/// no other: a custom provider without a key sends none, whatever the
+/// environment holds.
+#[tokio::test]
+async fn the_environment_key_never_reaches_a_custom_provider() {
+    const CANARY: &str = "env-key-canary";
+    let custom = FakeOpenAi::start("true").await;
+    let legacy = FakeOpenAi::start("true").await;
+    let home = home_with(&format!(
+        "providers:\n\
+         \x20 Keyless:\n    protocol: openai-compatible\n    base_url: {custom}\n\
+         \x20 openai:\n    base_url: {legacy}\n",
+        custom = custom.base_url,
+        legacy = legacy.base_url,
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let env = [("OPENAI_API_KEY", CANARY)];
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Keyless:m"],
+        &env,
+    )
+    .await;
+    assert!(
+        !custom.requests().is_empty(),
+        "the turn ran; {}",
+        text(&output)
+    );
+    assert!(
+        custom.authorizations().iter().all(Option::is_none),
+        "the env key leaked to a custom provider: {:?}",
+        custom.authorizations()
+    );
+
+    // Control: the provider named `openai` still falls back to it.
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "openai:m"],
+        &env,
+    )
+    .await;
+    assert!(
+        !legacy.requests().is_empty(),
+        "the turn ran; {}",
+        text(&output)
+    );
+    assert!(
+        legacy
+            .authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer env-key-canary")),
+        "{:?}",
+        legacy.authorizations()
+    );
+}
+
+/// A name no provider answers to fails the turn with the providers that exist.
+#[tokio::test]
+async fn an_unknown_provider_name_fails_naming_the_configured_ones() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast Tree:m"],
+        &[],
+    )
+    .await;
+    let all = text(&output);
+    assert!(!output.status.success(), "{all}");
+    assert!(all.contains("no provider named \"Fast Tree\""), "{all}");
+    assert!(
+        all.contains("Fast One") && all.contains("Fast Two"),
+        "{all}"
+    );
+    assert!(one.authorizations().is_empty() && two.authorizations().is_empty());
+}
+
+/// `/status` names the provider the selection is on and the protocol it
+/// speaks, and runs no turn.
+#[tokio::test]
+async fn status_names_the_provider_and_its_protocol() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot_prompt(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast Two:m"],
+        &[],
+        "/status",
+    )
+    .await;
+    let all = text(&output);
+    assert!(
+        all.contains("| provider | Fast Two (openai-compatible) |"),
+        "{all}"
+    );
+    assert!(all.contains("| id | Fast Two:m |"), "{all}");
+    assert!(
+        all.contains(&format!("| endpoint | {} |", two.base_url)),
+        "{all}"
+    );
+    assert!(all.contains("| api key | set |"), "{all}");
+    assert!(
+        two.requests().is_empty() && one.requests().is_empty(),
+        "no turn ran"
+    );
+}
