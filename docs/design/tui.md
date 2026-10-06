@@ -531,8 +531,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   may remain there), and clears the model in use when it belonged to that
   provider (the agent is left with no model, the state of a fresh install);
   the last provider can be deleted too. A provider the project's own config
-  also declares comes back from there, and the deleted provider's saved effort
-  goes with it. A fresh config starts with `anthropic` and `openai`; nothing
+  also declares comes back from there. The deleted provider's saved effort is
+  removed with it. A fresh config starts with `anthropic` and `openai`; nothing
   re-adds a provider the user deleted. With no provider the list is `Add
   provider`, focused, and its detail line says `No providers yet. Add one to
   get started.` (the Model tab says `no providers yet: add one in the

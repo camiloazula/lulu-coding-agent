@@ -260,7 +260,9 @@ fn ctrl_d_asks_and_esc_keeps_the_provider() {
 /// agent is told to reload.
 #[test]
 fn deleting_a_provider_removes_its_entry_and_its_keyring_key() {
-    let mut setup = Setup::new(config(Some("Local Ollama:qwen")));
+    let mut fixture = config(Some("Local Ollama:qwen"));
+    fixture.set_effort(&name("Groq"), "high");
+    let mut setup = Setup::new(fixture);
     setup.focus("provider:Groq");
     setup.press_with(KeyCode::Char('d'), KeyModifiers::CONTROL);
     let PanelAction::ReloadConfigWithMessage(text) = setup.press(KeyCode::Enter) else {
@@ -283,6 +285,11 @@ fn deleting_a_provider_removes_its_entry_and_its_keyring_key() {
     let saved = setup.on_disk();
     assert!(!saved.providers.contains_key(&name("Groq")));
     assert!(saved.providers.contains_key(&name("Local Ollama")));
+    assert_eq!(
+        saved.effort(&name("Groq")),
+        agent::config::DEFAULT_EFFORT,
+        "its saved effort went with it"
+    );
     assert_eq!(
         saved.model.map(|model| model.to_string()).as_deref(),
         Some("Local Ollama:qwen"),
@@ -416,4 +423,29 @@ fn a_refresh_reads_the_config_again() {
     changed.providers.remove(&name("Local Ollama"));
     setup.sheet.refresh(&changed, &changed);
     assert_eq!(setup.ids(), ["provider:Groq", "add"]);
+}
+
+/// A write that fails after the keyring entry went puts the held key back, so
+/// the file's mark is true, and says nothing was deleted; the key from the
+/// environment is never what goes back.
+#[test]
+fn a_failed_write_puts_the_key_back_in_the_keyring() {
+    let mut setup = Setup::new(config(None));
+    // The writer refuses to overwrite a file it cannot read.
+    std::fs::write(&setup.path, "providers: [not: valid").unwrap();
+    setup.focus("provider:Groq");
+    setup.press_with(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("It was not deleted."), "{text}");
+    assert!(
+        setup.cfg.providers.contains_key(&name("Groq")),
+        "nothing changed"
+    );
+    let back = setup.writer.credentials().get("provider:Groq").unwrap();
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(&back.expect("the key is back")),
+        "sk-groq"
+    );
 }

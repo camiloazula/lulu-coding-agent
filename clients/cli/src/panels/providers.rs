@@ -116,17 +116,30 @@ impl ProvidersSheet {
             // The file still has the provider, marked as having a key: put the
             // key back so that is true, rather than leave a mark with nothing
             // behind it.
-            if section_marked && !remains {
-                if let Some(key) = cfg.api_key(provider) {
-                    let _ = agent::credentials::write_provider_key(
+            // Only the key held in memory goes back, never one from the
+            // environment.
+            let held = cfg.resolved_keys.get(provider).map(|key| {
+                agent::credentials::SecretString::from(
+                    agent::credentials::ExposeSecret::expose_secret(key).to_string(),
+                )
+            });
+            let restored = !section_marked
+                || remains
+                || held.is_none_or(|key| {
+                    agent::credentials::write_provider_key(
                         writer.credentials().as_ref(),
                         provider,
                         Some(&key),
-                    );
-                }
-            }
+                    )
+                    .is_ok()
+                });
+            let outcome = if restored {
+                "It was not deleted."
+            } else {
+                "Its key could not be put back in the OS keyring."
+            };
             return PanelAction::Message(format!(
-                "Could not save the deletion of {provider}: {error}. It was not deleted."
+                "Could not save the deletion of {provider}: {error}. {outcome}"
             ));
         }
         let cleared_model = cfg
