@@ -330,8 +330,10 @@ fn an_unrecognised_keyring_setting_is_reported() {
     assert!(KeySource::from_setting(Some("memory")).warning.is_none());
     assert!(KeySource::from_setting(None).warning.is_none());
     assert!(KeySource::from_setting(Some("")).warning.is_none());
-    let typo = KeySource::from_setting(Some("Memory"));
+    let mut typo = KeySource::from_setting(Some("Memory"));
     assert!(typo.migrate, "an unknown value falls back to the keyring");
+    // Never let this test reach the developer's real keyring.
+    typo.store = Arc::new(MemoryStore::new());
     let (mut cfg, mut global) = (Config::default(), Config::default());
     let boot = prepare(&mut cfg, &mut global, &typo, |_| Ok(()), None);
     assert_eq!(boot.notices.len(), 1);

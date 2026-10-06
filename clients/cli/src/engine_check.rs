@@ -23,10 +23,11 @@ pub(crate) async fn run(
     // The provider's key is in the OS keyring (only providers the global file
     // marks are asked); fetch it off the async workers.
     cfg = tokio::task::spawn_blocking(move || {
-        agent::credentials::hydrate_keys(
-            &mut cfg,
-            crate::boot_keys::KeySource::from_env().store.as_ref(),
-        );
+        let source = crate::boot_keys::KeySource::from_env();
+        if let Some(warning) = source.warning() {
+            eprintln!("{warning}");
+        }
+        agent::credentials::hydrate_keys(&mut cfg, source.store.as_ref());
         cfg
     })
     .await

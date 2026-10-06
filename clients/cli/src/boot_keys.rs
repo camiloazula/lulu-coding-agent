@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::credentials::{
-    hydrate_pair, migrate_legacy_keys, CredentialStore, KeyringStore, MemoryStore,
+    hydrate_pair, migrate_legacy_keys, CredentialError, CredentialStore, KeyringStore, MemoryStore,
+    SecretString,
 };
 use agent::{Config, ProviderName};
 
@@ -75,8 +76,42 @@ impl KeySource {
         if self.writable {
             Arc::clone(&self.store)
         } else {
-            Arc::new(MemoryStore::unavailable())
+            Arc::new(MemoryModeStore)
         }
+    }
+
+    /// The warning about how this source was chosen, if there is one.
+    pub(crate) fn warning(&self) -> Option<&str> {
+        self.warning.as_deref()
+    }
+}
+
+/// The store a memory-mode session writes keys to: it takes none, and says why.
+struct MemoryModeStore;
+
+impl MemoryModeStore {
+    fn refusal() -> CredentialError {
+        CredentialError::Unavailable(format!(
+            "{KEYRING_ENV}=memory keeps keys in memory only; unset it to save a key"
+        ))
+    }
+}
+
+impl CredentialStore for MemoryModeStore {
+    fn get(&self, _account: &str) -> Result<Option<SecretString>, CredentialError> {
+        Err(Self::refusal())
+    }
+
+    fn set(&self, _account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
+        Err(Self::refusal())
+    }
+
+    fn delete(&self, _account: &str) -> Result<(), CredentialError> {
+        Err(Self::refusal())
+    }
+
+    fn is_available(&self) -> bool {
+        false
     }
 }
 

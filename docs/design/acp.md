@@ -109,8 +109,7 @@ The boot's key notices (the TUI's `→ ` notices of §9.9: keys moved into the O
 keyring, a keyring that could not be reached, a project file's plaintext key)
 are one `agent_message_chunk` each, ahead of the first reply of the first
 prompt, once per process: the second reply starts with its answer. They never
-enter the transcript or a model request. ACP cannot set a key, so the notice
-names the file to edit rather than a command.
+enter the transcript or a model request.
 
 ## §9.10 Problem states
 
