@@ -13,13 +13,11 @@ This file holds only what the code and `cargo`/`clippy` cannot tell you;
 Before every push, run the full gate; never push while any step fails:
 
 ```
-just verify     # = format-check + lint + test  (this is the CI gate)
+just verify     # = format-check + lint (`cargo lint`, clippy) + test  (the CI gate)
 ```
 
-Individually:
-- `just format`, `format-check`, `lint` (the clippy gate, `cargo lint`) and `test`.
-- `rust-toolchain.toml` pins CI's toolchain (so clippy agrees);
-  bump it with `RUSTUP_TOOLCHAIN` in `.github/workflows/{ci,coverage}.yml`.
+`rust-toolchain.toml` pins CI's toolchain (so clippy agrees); bump it with
+`RUSTUP_TOOLCHAIN` in `.github/workflows/{ci,coverage}.yml`.
 
 **CI runs on every PR** and a red check is real: also gate locally with `just verify`, `deny`, `coverage`, `msrv`, pasting the results in the PR.
 
@@ -36,7 +34,7 @@ client (`acp`), and nothing in `sdk/` implements `Capability`. The seam to
 understand first is **agent -> capabilities**:
 
 - `model` - provider-agnostic abstraction (`Model` trait, `Message`/`Part`/`Tool`, streaming). No vendor code.
-- `providers` - the **`anthropic`** and **`openai`** HTTP backends, serving any number of named providers, each with its own `base_url`. `InstrumentedModel` adds telemetry at resolve time. Decoders log every stream piece they skip.
+- `providers` - the **`anthropic`** and **`openai`** HTTP backends, serving any number of named providers. `InstrumentedModel` adds telemetry at resolve time. Decoders log every stream piece they skip.
 - `agent` - the agent, in four layers, outermost first.
   - `session.rs` - the session layer and the type frontends talk to: `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op queue in front of one bundle (cancel, inline approvals, model switching, shutdown). It holds no session and no conversation: every op that touches a conversation names it by session id, and the bundle derives that session's capability context from the id (`AgentBundle::session_context`) and loads and saves its transcript.
   - `conversation.rs` - the bundle's conversation layer: it loads a session's transcript, runs a turn over it (`AgentBundle::run_turn`), records the durable pair (`record_turn`, `save_turn`), measures the context gauge, and prepares compaction passes.
@@ -57,7 +55,7 @@ understand first is **agent -> capabilities**:
 - **The SDK picks no location.** `Agent::builder()` reads no config file and stores only under the `StorageDirs` it is given (a default `MemoryCapability` follows them); `~/.lulu` (`StorageDirs::lulu_home`) is a client's choice.
 - **`#[tool]` crates need `serde_json` as a real dependency** (never dev-deps, whatever `machete` says); an agent gets the macro's paths from `lulu_sdk::prelude`.
 - **An enum is the single source of truth for its variants.** No parallel `const` arrays of an enum's values - make the enum authoritative (`ALL`, `as_str`) and key tables by the variant, not magic strings.
-- **Protocol/tool identity variants are canonical; a provider name is user data.** Key *protocol* logic (request shape, effort levels, which engines serve an endpoint) on `model::BackendProtocol` variants and tool logic on `capabilities_core::ToolIdentity`, never raw strings. A provider is the user's `model::ProviderName`: never branch on a name string; ask `Config::protocol_of` (the two legacy names `anthropic` / `openai` resolve through `ProviderName::legacy_protocol`, the one place a name is read as a protocol). A tool declares its display verb and target with its definition.
+- **Protocol/tool identity variants are canonical; a provider name is user data.** Key logic on `model::BackendProtocol` and `capabilities_core::ToolIdentity` variants, never raw strings; never branch on a provider name (`Config::protocol_of`; only `ProviderName::legacy_protocol` maps `anthropic`/`openai`). A tool declares its display verb and target with its definition.
 - **Hook order is the dispatcher's, not the capability's.** `agent::CapabilitySet` fires every hook; the table on the `Capability` trait (`capabilities-core`, "Hook ordering") is the authority and tests pin it. In short: `before_turn`, `before_request`, `after_tool`, `before_finish`, `after_finish` run in registration order (`before_request`, `after_tool` and `after_finish` are pipelines; the first `before_turn` error or `before_finish` retry wins); `after_turn` runs in **reverse** registration order, exactly once on every exit path; `reset_session` and `shutdown` run concurrently, each under its own deadline; a slash verb has one target. A panicking hook is caught and counts as its fail-safe value. Never loop over capabilities outside the dispatcher. Registration order in `registration.rs` still decides the ordered pipelines and a slot's default pick; its tests pin what depends on it (`after_tool`: sanitizer, redaction, then grounding; `web-search-ddg` first). A new order dependency gets a pin there.
 - **Tool gates run in run-loop phases:** `before_tool` (pure: no prompts, no network) -> `before_tool_interactive` -> `before_tool_egress`. Network-backed checks belong in egress; phase order is control-flow-enforced, not registration order. A gate answers `Allow`, `Deny`, `Proceed` (abstain), or `Defer` (needs a decision this run cannot obtain). The first `Deny` or `Defer` ends the walk.
 - **The agent is a pure appender of turn history.** Only mutate the current turn's tail; never mutate the caller-supplied prefix. The system prompt is injected per-request and never stored in history. Every message the run appends is stamped with its `run_id` and, inside a session, its `conversation_id`; the run result returns them as `new_messages`. The bundle's conversation layer records durable cross-turn history as user/final-assistant pairs taken from `new_messages` (ids kept, tool calls/results dropped) and saves them through the memory resource. Between turns the conversation lives only in memory's store; never cache it in the session layer or a frontend, and no session-layer function reads or writes it.
@@ -78,7 +76,7 @@ understand first is **agent -> capabilities**:
 ## Boundaries
 
 - **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide.
-- **Two transports, any number of named providers.** Only the `anthropic` and `openai` backends exist; add one only for a new transport. Anything speaking either protocol is a named provider (`providers.<name>` with `protocol: openai-compatible | anthropic-compatible` and its own `base_url`). Engine knowledge (`model::Engine`) lives only in `providers::engine`, detected from the server's answers, never a port or model name.
+- **Two transports, any number of named providers.** Only the `anthropic` and `openai` backends exist (a new one only for a new transport); anything speaking either is a named provider with a `protocol` and its own `base_url`. Engine knowledge (`model::Engine`) lives only in `providers::engine`, detected from the server's answers, never a port or model name.
 - **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with a reason.
 - **Coverage has a floor, and the seams have wire-level tests.** `just coverage` must stay at or above the floor in `.github/workflows/coverage.yml`; raise the floor as coverage lands, never lower it to pass. The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real handlers) and end to end (`clients/cli/tests/acp_stdio.rs`: `lulu acp` on stdio against a loopback fake OpenAI server), the fetch path against a loopback fixture server (only the SSRF gate's test-only loopback allowance is relaxed), and the TUI by drawing into a buffer (`panels/render_tests.rs`, `Frame::for_test`). Extend those harnesses before mocking the piece beside them. The TUI follows `docs/design/tui.md`: colours only from `cli/src/theme`, status glyphs from `glyph` (tests forbid their literals elsewhere), formats from `format`, keys and hint rows from `keymap`; panels are `panels/sheet` sheets that never read keys, edit, scroll or set the cursor. Changing what it draws updates that file and its goldens (`render_tests/screens_tests.rs`); changing what ACP sends updates `docs/design/acp.md`.
 - **`dbg!` / `unimplemented!` / `mem::forget` are `deny`.** `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests). Prefer `Result` + `?`; gate a deliberate panic behind `#[allow(clippy::expect_used, reason = "...")]`.
