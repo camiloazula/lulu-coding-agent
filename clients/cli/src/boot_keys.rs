@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::credentials::{
-    hydrate_pair, migrate_legacy_keys, CredentialError, CredentialStore, KeyringStore, MemoryStore,
-    SecretString,
+    hydrate_pair_for, migrate_legacy_keys, CredentialError, CredentialStore, KeyringStore,
+    MemoryStore, SecretString,
 };
 use agent::{Config, ProviderName};
 
@@ -36,6 +36,8 @@ pub(crate) struct KeySource {
     writable: bool,
     /// A one-time notice about how this source was chosen.
     warning: Option<String>,
+    /// The model this run uses when it is not the config's (`--model`).
+    selected: Option<agent::ModelRef>,
 }
 
 impl KeySource {
@@ -53,6 +55,7 @@ impl KeySource {
                     migrate: false,
                     writable: false,
                     warning,
+                    selected: None,
                 };
             }
             Some("unavailable") => {
@@ -61,6 +64,7 @@ impl KeySource {
                     migrate: true,
                     writable: true,
                     warning,
+                    selected: None,
                 };
             }
             Some(other) if !other.is_empty() => {
@@ -76,7 +80,16 @@ impl KeySource {
             migrate: true,
             writable: true,
             warning,
+            selected: None,
         }
+    }
+
+    /// Say which model this run uses when it is not the config's: it decides
+    /// whether the keyring is probed.
+    #[must_use]
+    pub(crate) fn selecting(mut self, selected: Option<agent::ModelRef>) -> Self {
+        self.selected = selected;
+        self
     }
 
     /// The store a running session writes keys to: the keyring, or in memory
@@ -147,7 +160,7 @@ pub(crate) fn prepare(
 ) -> BootKeys {
     let mut boot = BootKeys::default();
     boot.notices.extend(source.warning.clone());
-    let outcome = hydrate_pair(cfg, global, source.store.as_ref());
+    let outcome = hydrate_pair_for(cfg, global, source.store.as_ref(), source.selected.as_ref());
     if !outcome.is_complete() {
         tracing::warn!(?outcome, "some provider keys could not be fetched");
     }
@@ -285,7 +298,11 @@ pub(crate) async fn hydrate_off_thread(
         .name("lulu-engine-keys".to_string())
         .spawn(move || {
             let mut cfg = cfg;
-            agent::credentials::hydrate_keys(&mut cfg, source.store.as_ref());
+            agent::credentials::hydrate_keys_for(
+                &mut cfg,
+                source.store.as_ref(),
+                source.selected.as_ref(),
+            );
             let _ = reply.send(cfg);
         })
         .map_err(|error| format!("could not start the key thread: {error}"))?;

@@ -69,6 +69,7 @@ fn source(store: Arc<dyn CredentialStore>, migrate: bool) -> KeySource {
         migrate,
         writable: true,
         warning: None,
+        selected: None,
     }
 }
 

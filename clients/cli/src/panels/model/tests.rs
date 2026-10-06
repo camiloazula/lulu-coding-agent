@@ -933,6 +933,8 @@ async fn a_key_the_keyring_refuses_is_reported_and_saved_nowhere() {
         !text.contains(KEY),
         "the key never reaches a message: {text}"
     );
+    // The failed write is how the keyring was found to be unavailable.
+    assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
     // Whatever the environment holds, the process holds no key.
     assert_eq!(cfg.resolved_key_names().count(), 0);
     assert_eq!(global.resolved_key_names().count(), 0);

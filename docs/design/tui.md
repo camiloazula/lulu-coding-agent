@@ -522,8 +522,10 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   typed key gives that line as a message and stores nothing. The model list
   says the same in place of `No API key: ctrl+e to add one.` The row shows
   the state once it is known: from a failed read, a failed write, or a probe
-  made when the selected model cannot run without a key (a keyless local
-  setup never opens the keyring). `/status` has a `keyring` row: `available`
+  made at start when the selected model (`--model` included) cannot run
+  without a key (a keyless local setup never opens the keyring). A model
+  switched to later is not probed, and `/status` learns what the sheet found
+  at the next reload. `/status` has a `keyring` row: `available`
   (not known to be otherwise) or `unavailable (keys come from the environment)`.
 - A destructive action or `ctrl+d` asks on the detail line (`⊘ …?`, `enter
   delete · esc keep`).

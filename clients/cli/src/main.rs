@@ -304,7 +304,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // no others: a provider that never had a key never touches the keyring), and
     // move an older file's plaintext keys into the keyring, each verified by
     // reading it back before the file is rewritten without it.
-    let key_source = boot_keys::KeySource::from_env();
+    let key_source = boot_keys::KeySource::from_env().selecting(cli.model.clone());
     let credentials = key_source.run_store();
     // A run with nobody to answer a prompt (`-1`, `acp`) gives the keyring a
     // bounded time; the TUI waits for the user.

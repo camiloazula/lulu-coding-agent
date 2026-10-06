@@ -923,6 +923,13 @@ fn the_keyring_is_probed_only_when_the_selected_model_needs_a_key() {
     hydrate_keys(&mut held, &store);
     assert_eq!(store.probes.load(Ordering::SeqCst), 0);
 
+    // `--model` decides when the config has no model of its own.
+    let store = probe_store(false, None);
+    let mut empty = Config::default();
+    hydrate_keys_for(&mut empty, &store, Some(&"Cloud:m".parse().unwrap()));
+    assert!(empty.keyring_unavailable());
+    assert_eq!(store.probes.load(Ordering::SeqCst), 1);
+
     // The pair: the merged selection decides for itself.
     let store = probe_store(false, None);
     let (mut merged, mut global) = (

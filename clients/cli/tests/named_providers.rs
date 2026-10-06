@@ -385,10 +385,10 @@ async fn without_a_keyring_the_environment_key_serves_the_openai_provider() {
         !written.contains("env-key-CANARY") && doc["providers"]["openai"].get("api_key").is_none(),
         "no key reaches the file: {written}"
     );
-    assert_eq!(
-        doc["providers"], providers_before,
-        "the providers are unchanged"
-    );
+    // The boot only fills in the empty `models` map: no key, no keyring mark.
+    let mut openai = doc["providers"]["openai"].clone();
+    openai.as_mapping_mut().unwrap().remove("models");
+    assert_eq!(openai, providers_before["openai"], "{written}");
 }
 
 /// With no keyring and no key from the environment, the error says why.
