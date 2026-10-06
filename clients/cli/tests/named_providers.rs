@@ -106,7 +106,7 @@ async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
         one.authorizations()
     );
 
-    let before = two.authorizations().len();
+    let turns_before = two.requests().len();
     let output = one_shot(
         home.path(),
         workspace.path(),
@@ -127,9 +127,16 @@ async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
         one.authorizations()
     );
     assert_eq!(
-        two.authorizations().len(),
-        before,
-        "server two saw a request meant for server one"
+        two.requests().len(),
+        turns_before,
+        "server two ran a turn meant for server one"
+    );
+    assert!(
+        two.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() != Some("Bearer key-one")),
+        "server one's key reached server two: {:?}",
+        two.authorizations()
     );
 }
 
@@ -208,6 +215,7 @@ async fn an_unknown_provider_name_fails_naming_the_configured_ones() {
     )
     .await;
     let all = text(&output);
+    assert!(!output.status.success(), "{all}");
     assert!(all.contains("no provider named \"Fast Tree\""), "{all}");
     assert!(
         all.contains("Fast One") && all.contains("Fast Two"),
@@ -217,7 +225,7 @@ async fn an_unknown_provider_name_fails_naming_the_configured_ones() {
 }
 
 /// `/status` names the provider the selection is on and the protocol it
-/// speaks, runs no turn, and sends nothing to either server.
+/// speaks, and runs no turn.
 #[tokio::test]
 async fn status_names_the_provider_and_its_protocol() {
     let one = FakeOpenAi::start("true").await;

@@ -899,15 +899,18 @@ mod tests {
         assert_eq!(model.endpoint(), "https://claude.example");
     }
 
-    /// Five OpenAI-compatible providers, each at its own server with its own key:
-    /// listing through each answers with that server's models and no provider
-    /// overwrites another's state (epic #172's first success criterion).
+    /// Five OpenAI-compatible providers, each at its own server: listing and
+    /// reading metadata through each name answers with that server's models and
+    /// window, and no provider overwrites another's state (epic #172's first
+    /// success criterion).
     #[tokio::test]
     async fn five_openai_compatible_providers_coexist() {
         let mut cfg = Config::default();
         let mut servers = Vec::new();
-        for index in 0..5 {
-            let body = format!(r#"{{"data":[{{"id":"model-{index}"}}]}}"#);
+        for index in 0..5_usize {
+            let window = 32_768 + index * 1_024;
+            let body =
+                format!(r#"{{"data":[{{"id":"model-{index}","context_length":{window}}}]}}"#);
             let (url, hits) = crate::http::serve_status_counting(200, body).await;
             let name = named_provider(
                 &mut cfg,
@@ -915,76 +918,81 @@ mod tests {
                 BackendProtocol::OpenAi,
                 &url,
             );
-            servers.push((name, hits));
+            servers.push((name, window, hits));
         }
         // Ask them in a different order than they were declared, twice.
         for round in 0..2 {
             for index in [3, 0, 4, 1, 2] {
-                let (name, _) = &servers[index];
+                let (name, window, _) = &servers[index];
+                let model = format!("model-{index}");
                 let listed = list_models(name, &cfg, Duration::from_secs(10))
                     .await
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                assert_eq!(listed, [format!("model-{index}")], "round {round}: {name}");
+                assert_eq!(listed, [model.clone()], "round {round}: {name}");
+                let reference = ModelRef::new(name.clone(), model);
                 assert_eq!(
-                    model_limits(&ModelRef::new(name.clone(), format!("model-{index}")), &cfg)
-                        .window,
-                    None,
-                    "an unlisted window is learned per endpoint, not shared"
+                    preload_model_metadata(&reference, &cfg).await,
+                    Some(*window),
+                    "round {round}: {name} reads its own server's window"
+                );
+                assert_eq!(
+                    model_limits(&reference, &cfg)
+                        .window
+                        .map(|limit| limit.tokens),
+                    Some(*window),
+                    "round {round}: {name} keeps its own window"
                 );
             }
         }
         // Each server answered only its own provider's questions.
-        let counts: Vec<usize> = servers
-            .iter()
-            .map(|(_, hits)| hits.load(std::sync::atomic::Ordering::SeqCst))
-            .collect();
-        assert!(counts.iter().all(|count| *count >= 2), "{counts:?}");
-        let resolved: Vec<String> = servers
-            .iter()
-            .map(|(name, _)| resolved_base_url(name, &cfg))
-            .collect();
-        let mut unique = resolved.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(unique.len(), 5, "{resolved:?}");
+        for (name, _, hits) in &servers {
+            assert!(
+                hits.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+                "{name}"
+            );
+        }
     }
 
     /// What lulu learns about a server belongs to the endpoint and model, not
     /// to the name a provider was given: two names at one endpoint share the
     /// engine detected there and the input limit learned from an out-of-memory
     /// refusal; a name at another endpoint shares neither.
-    #[test]
-    fn names_at_one_endpoint_share_what_is_learned_about_it() {
-        let shared = "http://shared-endpoint.test/v1";
-        let elsewhere = "http://other-endpoint.test/v1";
+    #[tokio::test]
+    async fn names_at_one_endpoint_share_what_is_learned_about_it() {
+        let body = r#"{"data":[{"id":"shared-model"}]}"#;
+        let (shared, shared_hits) = crate::http::serve_status_counting(200, body).await;
+        let (elsewhere, elsewhere_hits) = crate::http::serve_status_counting(200, body).await;
         let mut cfg = Config::default();
-        let a = named_provider(&mut cfg, "Name A", BackendProtocol::OpenAi, shared);
-        let b = named_provider(&mut cfg, "Name B", BackendProtocol::OpenAi, shared);
-        let c = named_provider(&mut cfg, "Name C", BackendProtocol::OpenAi, elsewhere);
+        let a = named_provider(&mut cfg, "Name A", BackendProtocol::OpenAi, &shared);
+        let b = named_provider(&mut cfg, "Name B", BackendProtocol::OpenAi, &shared);
+        let c = named_provider(&mut cfg, "Name C", BackendProtocol::OpenAi, &elsewhere);
+        let hits = |counter: &std::sync::atomic::AtomicUsize| {
+            counter.load(std::sync::atomic::Ordering::SeqCst)
+        };
 
-        crate::engine::remember_detected(BackendProtocol::OpenAi, shared, Engine::Ollama);
-        for (name, expected) in [
-            (&a, Some(Engine::Ollama)),
-            (&b, Some(Engine::Ollama)),
-            (&c, None),
-        ] {
-            let protocol = protocol_for(name, &cfg).expect("a protocol");
-            assert_eq!(
-                crate::engine::detected_engine(protocol, &resolved_base_url(name, &cfg)),
-                expected,
-                "{name}"
-            );
-        }
+        // Detection through A probes the shared server; through B it does not.
+        let model = |name: &ProviderName| ModelRef::new(name.clone(), "shared-model");
+        assert!(detect_model_engine(&model(&a), &cfg).await.is_some());
+        let probed = hits(&shared_hits);
+        assert!(probed > 0, "the first name probes the server");
+        assert!(detect_model_engine(&model(&b), &cfg).await.is_some());
+        assert_eq!(
+            hits(&shared_hits),
+            probed,
+            "the second name reuses the detection"
+        );
+        // A name at another endpoint detects for itself.
+        assert_eq!(hits(&elsewhere_hits), 0);
+        assert!(detect_model_engine(&model(&c), &cfg).await.is_some());
+        assert!(hits(&elsewhere_hits) > 0, "another endpoint is probed");
 
         crate::context_window::remember_memory_limit(
             BackendProtocol::OpenAi,
-            shared,
+            &resolved_base_url(&a, &cfg),
             "shared-model",
             Some(13_000),
         );
-        let input = |name: &ProviderName| {
-            model_limits(&ModelRef::new(name.clone(), "shared-model"), &cfg).input
-        };
+        let input = |name: &ProviderName| model_limits(&model(name), &cfg).input;
         let learned = Some(model::Limit::new(13_000, model::LimitSource::Memory));
         assert_eq!(input(&a), learned);
         assert_eq!(

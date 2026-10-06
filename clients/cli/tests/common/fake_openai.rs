@@ -1,6 +1,6 @@
 //! A loopback OpenAI-compatible server and a throwaway `HOME` pointing lulu
 //! at it, for the tests that drive the real binary end to end
-//! (`acp_stdio.rs`, `one_shot_permission_mode.rs`).
+//! (`acp_stdio.rs`, `one_shot_permission_mode.rs`, `named_providers.rs`).
 
 use std::sync::{Arc, Mutex};
 

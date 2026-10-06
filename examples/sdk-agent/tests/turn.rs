@@ -241,3 +241,37 @@ async fn the_example_runs_a_turn_through_its_own_tool() {
     assert!(system.contains("# Workspace context"), "{system}");
     assert_eq!(role_text(&requests[2], "system"), system);
 }
+
+/// The same turn under a provider name of the host's own: `--protocol` says
+/// which wire protocol the name speaks, and the turn reaches its endpoint.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_named_provider_runs_the_same_turn() {
+    let fake = FakeOpenAi::start().await;
+    let home = tempfile::TempDir::new().expect("temp home");
+    let run = Command::new(env!("CARGO_BIN_EXE_sdk-agent"))
+        .args([
+            "--model",
+            "Local Llama:fake",
+            "--protocol",
+            "openai-compatible",
+        ])
+        .args(["--base-url", &fake.base_url])
+        .args(["Add", "2", "and", "then", "3", "to", "the", "tally."])
+        .env("HOME", home.path())
+        .env_remove("OPENAI_API_KEY")
+        .current_dir(home.path())
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("the agent finishes")
+        .expect("the agent starts");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "stdout: {stdout}\nstderr: {stderr}"
+    );
+    assert_eq!(stdout.trim(), "The tally is 5.0.", "stderr: {stderr}");
+    assert_eq!(fake.requests().len(), 3);
+}
