@@ -306,8 +306,9 @@ Inside the TUI:
 - **Keys.** Provider keys live in the OS keyring (the macOS Keychain, the
   Linux Secret Service, the Windows Credential Manager), never in
   `config.yaml`, which only records that a provider has one. Search keys
-  live in the config file, owner-only. Both are removed from the
-  environment of every shell command the agent runs. The redaction pass scrubs credential patterns from requests; it is
+  live in the config file, owner-only. The keys the environment variables
+  hold are removed from the environment of every shell command the agent
+  runs. The redaction pass scrubs credential patterns from requests; it is
   pattern based and not a substitute for keeping secrets out of the files
   you ask it to read.
 - **Fetch and browser.** `web_fetch` allows `http` and `https` only, checks

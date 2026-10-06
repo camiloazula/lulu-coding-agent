@@ -113,11 +113,16 @@ fn only_marked_providers_are_asked_and_they_get_their_key() {
     assert!(cfg.api_key(&name("Local Ollama")).is_none());
 }
 
-/// Keys a config already holds for unmarked providers (a host's, an old
-/// file's) are left alone by hydration.
+/// A key a config already holds wins over the keyring and is not asked for:
+/// a host's explicit key, one set this session, an old file's. Precedence is
+/// the held key, then the keyring, then the environment.
 #[test]
-fn hydration_leaves_keys_it_was_not_asked_about() {
+fn a_held_key_wins_over_the_keyring_and_is_not_asked_for() {
     let store = CountingStore::new();
+    store
+        .inner
+        .set(&provider_account("openai"), &key("from-the-keyring"))
+        .unwrap();
     let mut cfg = Config::default();
     cfg.providers
         .insert(ProviderName::openai(), provider(None, false));
@@ -129,7 +134,20 @@ fn hydration_leaves_keys_it_was_not_asked_about() {
             .expose_secret(),
         "held"
     );
+    // Marked or not, a held key means the keyring is not asked.
+    cfg.providers
+        .get_mut(&ProviderName::openai())
+        .unwrap()
+        .has_keyring_secret = true;
+    let outcome = hydrate_keys(&mut cfg, &store);
+    assert!(outcome.is_complete());
     assert!(store.asked().is_empty());
+    assert_eq!(
+        cfg.api_key(&ProviderName::openai())
+            .unwrap()
+            .expose_secret(),
+        "held"
+    );
 }
 
 /// An unavailable keyring leaves the keys unset, does not panic, does not
@@ -155,7 +173,11 @@ fn an_unavailable_store_leaves_keys_unset_and_stops_asking() {
         "one failed ask ends it: {:?}",
         store.asked()
     );
-    assert_eq!(outcome.missing.len(), 3, "every marked provider is unset");
+    assert_eq!(outcome.not_asked.len(), 3, "every marked provider is unset");
+    assert!(
+        outcome.missing.is_empty(),
+        "an unavailable keyring says nothing about the entries"
+    );
     assert!(cfg.api_key(&name("A")).is_none());
 }
 
@@ -240,6 +262,32 @@ fn a_project_config_cannot_cause_a_keyring_read() {
     assert!(merged.api_key(&name("Evil")).is_none());
 }
 
+/// A provider the config has no protocol for cannot have a key recorded: the
+/// keyring would hold a key nothing in the file ever fetches.
+#[test]
+fn a_provider_with_no_protocol_is_refused_before_the_keyring_is_touched() {
+    let store = CountingStore::new();
+    let mut global = Config::default();
+    let error = set_provider_key(&store, &mut global, &name("Nowhere"), Some(key("sk-x")))
+        .expect_err("not configured");
+    assert!(error.to_string().contains("no protocol"), "{error}");
+    assert_eq!(
+        store.sets.load(Ordering::SeqCst),
+        0,
+        "the keyring was not written"
+    );
+    assert!(global.providers.is_empty());
+    // A legacy name needs no entry.
+    set_provider_key(
+        &store,
+        &mut global,
+        &ProviderName::openai(),
+        Some(key("sk-ok")),
+    )
+    .unwrap();
+    assert!(global.providers[&ProviderName::openai()].has_keyring_secret);
+}
+
 /// The one write path: the keyring first, then the config; when the keyring
 /// cannot be written nothing changes anywhere.
 #[test]
@@ -247,6 +295,10 @@ fn setting_a_key_writes_the_keyring_then_the_config_and_failure_changes_nothing(
     let store = CountingStore::new();
     let mut global = Config::default();
     let groq = name("Groq");
+    global.providers.insert(
+        groq.clone(),
+        provider(Some(model::BackendProtocol::OpenAi), false),
+    );
     set_provider_key(&store, &mut global, &groq, Some(key("sk-new"))).unwrap();
     assert!(global.providers[&groq].has_keyring_secret);
     assert_eq!(global.api_key(&groq).unwrap().expose_secret(), "sk-new");
@@ -263,7 +315,10 @@ fn setting_a_key_writes_the_keyring_then_the_config_and_failure_changes_nothing(
     // The keyring cannot be written: no plaintext fallback, no change.
     let broken = CountingStore::failing(CredentialError::Unavailable("locked".into()));
     let mut before = Config::default();
-    before.providers.insert(groq.clone(), provider(None, false));
+    before.providers.insert(
+        groq.clone(),
+        provider(Some(model::BackendProtocol::OpenAi), false),
+    );
     let error = set_provider_key(&broken, &mut before, &groq, Some(key("sk-lost"))).unwrap_err();
     assert!(matches!(error, CredentialError::Unavailable(_)));
     assert!(!before.providers[&groq].has_keyring_secret);

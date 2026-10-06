@@ -41,6 +41,8 @@ impl Editor {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lulu"))
             .arg("acp")
             .env("HOME", home)
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("ANTHROPIC_API_KEY")
             .current_dir(home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

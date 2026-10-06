@@ -36,15 +36,22 @@ pub struct Hydration {
     /// Providers whose lookup failed for another reason (a refusal, a backend
     /// failure), with that reason.
     pub failed: Vec<(ProviderName, CredentialError)>,
-    /// Providers marked `has_keyring_secret` whose entry is not in the keyring.
+    /// Providers marked `has_keyring_secret` whose entry is not in the keyring
+    /// (the keyring answered and has no such entry).
     pub missing: Vec<ProviderName>,
+    /// Providers that were not asked because the keyring was unavailable; their
+    /// marks must stay, since nothing says their keys are gone.
+    pub not_asked: Vec<ProviderName>,
 }
 
 impl Hydration {
     /// Whether every provider that should have a key has one.
     #[must_use]
     pub fn is_complete(&self) -> bool {
-        self.unavailable.is_none() && self.failed.is_empty() && self.missing.is_empty()
+        self.unavailable.is_none()
+            && self.failed.is_empty()
+            && self.missing.is_empty()
+            && self.not_asked.is_empty()
     }
 }
 
@@ -52,14 +59,17 @@ impl Hydration {
 ///
 /// A provider without the mark is never asked. An unavailable keyring leaves
 /// the keys unset and stops asking; it never panics and never writes anything.
-/// Keys `cfg` already holds for unmarked providers (a host's, an old file's)
-/// are left alone.
+/// A key `cfg` already holds wins over the keyring and is not asked for (a
+/// host's explicit key, a key set this session, an old file's key): precedence
+/// is the held key, then the keyring, then the environment.
 pub fn hydrate_keys(cfg: &mut Config, store: &dyn CredentialStore) -> Hydration {
     let mut outcome = Hydration::default();
     let marked: Vec<ProviderName> = cfg
         .providers
         .iter()
-        .filter(|(_, section)| section.has_keyring_secret)
+        .filter(|(name, section)| {
+            section.has_keyring_secret && !cfg.resolved_keys.contains_key(*name)
+        })
         .map(|(name, _)| name.clone())
         .collect();
     for (index, name) in marked.iter().enumerate() {
@@ -70,7 +80,7 @@ pub fn hydrate_keys(cfg: &mut Config, store: &dyn CredentialStore) -> Hydration 
                 tracing::warn!(%error, "the OS keyring is unavailable; provider keys are unset");
                 outcome.unavailable = Some(error);
                 // Nothing more to ask: the rest are unset too.
-                outcome.missing.extend(marked[index..].iter().cloned());
+                outcome.not_asked.extend(marked[index..].iter().cloned());
                 break;
             }
             Err(error) => {
@@ -109,9 +119,25 @@ pub fn hydrate_pair(
         })
         .collect();
     for (name, key) in fetched {
-        merged.set_resolved_key(&name, Some(key));
+        // A key the merged config already holds (an old project file's, a
+        // host's) wins, as `hydrate_keys` documents.
+        if !merged.resolved_keys.contains_key(&name) {
+            merged.set_resolved_key(&name, Some(key));
+        }
     }
     outcome
+}
+
+/// Refuse a provider whose entry could not be saved with its mark: one with no
+/// resolvable protocol (it is not configured), whose key would then sit in the
+/// keyring with nothing in the file to fetch it.
+pub fn ensure_recordable(cfg: &Config, provider: &ProviderName) -> Result<(), CredentialError> {
+    if cfg.protocol_of(provider).is_none() {
+        return Err(CredentialError::Backend(format!(
+            "provider \"{provider}\" has no protocol, so a key for it cannot be recorded"
+        )));
+    }
+    Ok(())
 }
 
 /// Write `provider`'s key into the keyring (`Some`) or delete it (`None`) and
@@ -136,13 +162,17 @@ pub fn write_provider_key(
 /// mark, never the key.
 ///
 /// When the keyring cannot be written the error comes back and NOTHING
-/// changes, not the keyring, not `cfg`: there is no plaintext fallback.
+/// changes, not the keyring, not `cfg`: there is no plaintext fallback. A
+/// provider `cfg` knows no protocol for is refused first, before the keyring is
+/// touched: its section could not be saved, so the mark would be lost and the
+/// key never fetched.
 pub fn set_provider_key(
     store: &dyn CredentialStore,
     cfg: &mut Config,
     provider: &ProviderName,
     key: Option<SecretString>,
 ) -> Result<(), CredentialError> {
+    ensure_recordable(cfg, provider)?;
     write_provider_key(store, provider, key.as_ref())?;
     cfg.apply_key_change(provider, key);
     Ok(())

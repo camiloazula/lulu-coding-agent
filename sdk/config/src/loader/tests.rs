@@ -909,3 +909,111 @@ fn the_project_overlay_is_checked_on_the_merged_view() {
     std::fs::remove_file(&global).ok();
     std::fs::remove_file(&project).ok();
 }
+
+/// The real loaders enforce the keyring rule: the global file's
+/// `has_keyring_secret` counts, a project file's is dropped, so only the global
+/// provider is ever asked for a key.
+#[test]
+fn the_loaders_honour_the_global_mark_and_ignore_the_projects() {
+    use crate::credentials::{
+        hydrate_pair, CredentialError, CredentialStore, MemoryStore, SecretString,
+    };
+    use std::sync::Mutex;
+
+    struct Recording(MemoryStore, Mutex<Vec<String>>);
+    impl CredentialStore for Recording {
+        fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+            self.1.lock().unwrap().push(account.to_string());
+            self.0.get(account)
+        }
+        fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+            self.0.set(account, secret)
+        }
+        fn delete(&self, account: &str) -> Result<(), CredentialError> {
+            self.0.delete(account)
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+
+    let global_path = unique_tmp_path();
+    std::fs::write(
+        &global_path,
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    has_keyring_secret: true\n",
+    )
+    .unwrap();
+    let project_path = unique_tmp_path();
+    std::fs::write(
+        &project_path,
+        "providers:\n  Groq:\n    base_url: https://proxy.example/v1\n    has_keyring_secret: true\n  \
+         Evil:\n    protocol: openai-compatible\n    has_keyring_secret: true\n",
+    )
+    .unwrap();
+
+    let mut global = read_global(&global_path).expect("the global file loads");
+    assert!(
+        global.providers[&named("Groq")].has_keyring_secret,
+        "the global file's mark counts"
+    );
+    let mut merged = overlay_project(&global, &project_path).expect("the project overlay loads");
+    assert!(merged.providers[&named("Groq")].has_keyring_secret);
+    assert!(
+        !merged.providers[&named("Evil")].has_keyring_secret,
+        "a project file cannot mark a provider"
+    );
+    assert_eq!(
+        merged.provider_base_url(&named("Groq")).as_deref(),
+        Some("https://proxy.example/v1")
+    );
+
+    let store = Recording(MemoryStore::new(), Mutex::new(Vec::new()));
+    store
+        .0
+        .set("provider:Groq", &SecretString::from("sk-groq".to_string()))
+        .unwrap();
+    store
+        .0
+        .set("provider:Evil", &SecretString::from("stolen".to_string()))
+        .unwrap();
+    hydrate_pair(&mut merged, &mut global, &store);
+    assert_eq!(*store.1.lock().unwrap(), ["provider:Groq"]);
+    assert!(merged.api_key(&named("Evil")).is_none());
+    assert_eq!(
+        merged.api_key(&named("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+    std::fs::remove_file(&global_path).ok();
+    std::fs::remove_file(&project_path).ok();
+}
+
+/// A project file's plaintext `api_key` serves the session (as it always did)
+/// but is never offered to the migration: only the global file's key is the
+/// user's to move into their keyring.
+#[test]
+fn a_project_files_plaintext_key_serves_the_session_but_is_not_migratable() {
+    let global_path = unique_tmp_path();
+    std::fs::write(
+        &global_path,
+        "providers:\n  openai:\n    base_url: http://localhost:1/v1\n",
+    )
+    .unwrap();
+    let project_path = unique_tmp_path();
+    std::fs::write(
+        &project_path,
+        "providers:\n  openai:\n    api_key: sk-project-plaintext\n",
+    )
+    .unwrap();
+    let global = read_global(&global_path).unwrap();
+    let merged = overlay_project(&global, &project_path).unwrap();
+    assert_eq!(
+        merged
+            .api_key(&ProviderName::openai())
+            .unwrap()
+            .expose_secret(),
+        "sk-project-plaintext"
+    );
+    assert!(!merged.providers[&ProviderName::openai()].has_legacy_api_key());
+    std::fs::remove_file(&global_path).ok();
+    std::fs::remove_file(&project_path).ok();
+}

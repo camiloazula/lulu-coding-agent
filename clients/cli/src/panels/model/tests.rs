@@ -887,7 +887,11 @@ async fn a_key_typed_in_the_sheet_goes_to_the_keyring_and_not_the_file() {
 
     // A restart: read the file again and fetch from the same keyring.
     let mut reloaded = agent::config::read_config_file(&path).expect("the file reads");
-    assert!(reloaded.api_key(&ProviderName::anthropic()).is_none());
+    assert_eq!(
+        reloaded.resolved_key_names().count(),
+        0,
+        "the file holds no key"
+    );
     let outcome = agent::credentials::hydrate_keys(&mut reloaded, writer.credentials().as_ref());
     assert!(outcome.is_complete(), "{outcome:?}");
     assert_eq!(
@@ -929,8 +933,9 @@ async fn a_key_the_keyring_refuses_is_reported_and_saved_nowhere() {
         !text.contains(KEY),
         "the key never reaches a message: {text}"
     );
-    assert!(cfg.api_key(&ProviderName::anthropic()).is_none());
-    assert!(global.api_key(&ProviderName::anthropic()).is_none());
+    // Whatever the environment holds, the process holds no key.
+    assert_eq!(cfg.resolved_key_names().count(), 0);
+    assert_eq!(global.resolved_key_names().count(), 0);
     assert!(!global.providers[&ProviderName::anthropic()].has_keyring_secret);
     assert!(
         matches!(sheet.sub, Some(Sub::Provider(..))),

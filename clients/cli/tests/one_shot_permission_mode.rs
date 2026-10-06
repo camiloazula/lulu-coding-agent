@@ -29,6 +29,8 @@ async fn one_shot(home: &Path, workspace: &Path, flags: &[&str]) -> std::process
         .args(flags)
         .args(["-1", "make the marker"])
         .env("HOME", home)
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
         .current_dir(workspace)
         .kill_on_drop(true)
         .output();

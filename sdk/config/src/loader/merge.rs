@@ -66,8 +66,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     }
 
     merge_providers(&mut base, providers, honour_keyring_flags);
-    // A key the overlay holds (an old project file's plaintext one, a host's)
-    // wins, as it always did.
+    // A key the overlay holds (an old file's plaintext one, a host's) wins, as
+    // it always did; `hydrate_keys` then leaves a held key alone.
     base.resolved_keys.extend(resolved_keys);
     merge_capabilities(&mut base, capabilities);
 
@@ -97,7 +97,11 @@ fn merge_providers(
         if ov.protocol.is_some() {
             entry.protocol = ov.protocol;
         }
-        if ov.legacy_api_key.is_some() {
+        // The old plaintext key is the MIGRATION's source, and only the
+        // user-global file's key is the user's to move into their keyring: a
+        // project file's plaintext key still serves the session (it is in
+        // `resolved_keys`), but is never offered to the migration.
+        if honour_keyring_flags && ov.legacy_api_key.is_some() {
             entry.legacy_api_key = ov.legacy_api_key;
         }
         // `has_keyring_secret` is the user-global file's alone: a project file

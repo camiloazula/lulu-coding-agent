@@ -63,10 +63,24 @@ impl ConfigWriter {
         Self {
             tx,
             handle: Some(handle),
-            // The real keyring is chosen by the process (`main`), which hands
-            // it over with `set_credentials`; anything else keeps its keys in
-            // memory, so a test never reaches the OS keyring.
-            credentials: Arc::new(MemoryStore::new()),
+            credentials: Self::placeholder_credentials(),
+        }
+    }
+
+    /// The store a writer has until the process hands it the real one
+    /// (`set_credentials`, from `runtime::run`). A test keeps its keys in
+    /// memory, so it never reaches the OS keyring; the production default is
+    /// an UNAVAILABLE store, so a writer that was never given the keyring
+    /// fails loudly ("no OS keyring is available") instead of quietly keeping a
+    /// typed key in memory while the file records that it is in the keyring.
+    fn placeholder_credentials() -> Arc<dyn CredentialStore> {
+        #[cfg(test)]
+        {
+            Arc::new(MemoryStore::new())
+        }
+        #[cfg(not(test))]
+        {
+            Arc::new(MemoryStore::unavailable())
         }
     }
 

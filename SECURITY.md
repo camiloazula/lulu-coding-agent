@@ -40,9 +40,9 @@ field that is written for one, and it records only whether a provider has
 one (`has_keyring_secret`). lulu fetches a key at start-up for the providers
 that record one, and for no other, so a keyless local server never touches
 the keyring. When no keyring is available lulu never falls back to writing a
-key to a file; it says so and uses the environment variables
-`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` for the providers named `anthropic`
-and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
+key to a file: the key is unset, and the environment variables
+`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
+`anthropic` and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
 entry is read or written. Search-provider keys are still kept in the config
 file, owner-only.
 

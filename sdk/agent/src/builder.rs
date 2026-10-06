@@ -27,9 +27,9 @@ use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityContext, Registry};
 use config::credentials::CredentialStore;
+use config::credentials::SecretString;
 use config::{schema::ProviderConfig, Config, StorageDirs};
 use model::{Model, ModelRef, ProviderName, Tool};
-use secrecy::SecretString;
 
 use crate::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions};
 

@@ -58,13 +58,12 @@ pub(super) async fn maybe_reload_config(
     );
     let Ok(loaded) = tokio::task::spawn_blocking(move || {
         let mut loaded = agent::config::try_load_config_pair()?;
-        agent::credentials::hydrate_pair(
-            &mut loaded.merged,
-            &mut loaded.global,
+        rehydrate(
+            &mut loaded,
             credentials.as_ref(),
+            &held_runtime,
+            &held_global,
         );
-        loaded.merged.carry_keys_from(&held_runtime);
-        loaded.global.carry_keys_from(&held_global);
         Ok::<_, agent::config::ConfigError>(loaded)
     })
     .await
@@ -128,4 +127,105 @@ pub(super) async fn maybe_reload_config(
         Some(commit),
     )
     .await;
+}
+
+/// The keys of a config just re-read from disk (it holds none): fetched from
+/// the keyring for the providers the global file marks, plus the keys this
+/// process already held that the keyring could not give (set this session, or
+/// a locked keychain), so an external edit never takes a working session's
+/// keys away.
+fn rehydrate(
+    loaded: &mut agent::config::LoadedConfig,
+    store: &dyn agent::credentials::CredentialStore,
+    held_runtime: &agent::Config,
+    held_global: &agent::Config,
+) {
+    agent::credentials::hydrate_pair(&mut loaded.merged, &mut loaded.global, store);
+    loaded.merged.carry_keys_from(held_runtime);
+    loaded.global.carry_keys_from(held_global);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent::credentials::{ExposeSecret, MemoryStore, SecretString};
+    use agent::ProviderName;
+
+    fn marked(name: &str) -> (ProviderName, agent::config::schema::ProviderConfig) {
+        (
+            ProviderName::new(name).unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                has_keyring_secret: true,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn key(value: &str) -> SecretString {
+        SecretString::from(value.to_string())
+    }
+
+    /// A reload fetches the marked providers' keys again (the file holds
+    /// none), and keeps the ones the process held that the keyring cannot
+    /// give: removing either step loses a working session's keys.
+    #[test]
+    fn a_reload_fetches_keys_and_keeps_the_ones_the_keyring_cannot_give() {
+        let store = MemoryStore::new();
+        agent::credentials::CredentialStore::set(&store, "provider:Groq", &key("sk-groq")).unwrap();
+        let mut disk = agent::Config::default();
+        for name in ["Groq", "Gone"] {
+            let (provider, section) = marked(name);
+            disk.providers.insert(provider, section);
+        }
+        let mut loaded = agent::config::LoadedConfig {
+            merged: disk.clone(),
+            global: disk,
+        };
+        // The process held a key for `Gone` (set this session) that the
+        // keyring does not have.
+        let mut held = agent::Config::default();
+        held.set_resolved_key(&ProviderName::new("Gone").unwrap(), Some(key("sk-held")));
+        held.set_resolved_key(&ProviderName::new("Groq").unwrap(), Some(key("sk-old")));
+
+        rehydrate(&mut loaded, &store, &held, &held);
+        for config in [&loaded.merged, &loaded.global] {
+            assert_eq!(
+                config
+                    .api_key(&ProviderName::new("Groq").unwrap())
+                    .unwrap()
+                    .expose_secret(),
+                "sk-groq",
+                "the keyring's key"
+            );
+            assert_eq!(
+                config
+                    .api_key(&ProviderName::new("Gone").unwrap())
+                    .unwrap()
+                    .expose_secret(),
+                "sk-held",
+                "a held key the keyring lacks is kept"
+            );
+        }
+    }
+
+    /// A keyring that is unavailable on reload does not take the held keys.
+    #[test]
+    fn an_unavailable_keyring_on_reload_keeps_every_held_key() {
+        let store = MemoryStore::unavailable();
+        let mut disk = agent::Config::default();
+        let (provider, section) = marked("Groq");
+        disk.providers.insert(provider.clone(), section);
+        let mut loaded = agent::config::LoadedConfig {
+            merged: disk.clone(),
+            global: disk,
+        };
+        let mut held = agent::Config::default();
+        held.set_resolved_key(&provider, Some(key("sk-held")));
+        rehydrate(&mut loaded, &store, &held, &held);
+        assert_eq!(
+            loaded.merged.api_key(&provider).unwrap().expose_secret(),
+            "sk-held"
+        );
+    }
 }

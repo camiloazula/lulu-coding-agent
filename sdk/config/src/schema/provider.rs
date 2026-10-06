@@ -25,8 +25,10 @@ pub struct ProviderConfig {
     /// An `api_key` an older config file held in plaintext. Read so the file
     /// still loads (the key serves the session and the boot migration moves it
     /// to the keyring), and never written: a config file can no longer hold a
-    /// key. Take it with [`ProviderConfig::take_legacy_api_key`]. Public only
-    /// because a struct with a private field cannot be built with
+    /// key. Take it with [`ProviderConfig::take_legacy_api_key`]. Only a file
+    /// fills it: setting it in code does nothing at runtime (the loader is what
+    /// turns it into a key the session holds; use `Config::set_resolved_key`).
+    /// Public only because a struct with a private field cannot be built with
     /// `..Default::default()` by another crate.
     #[serde(default, rename = "api_key", skip_serializing)]
     pub legacy_api_key: Option<SecretString>,
@@ -83,7 +85,7 @@ impl ProviderConfig {
     /// Whether an older config file still holds a plaintext `api_key` here.
     #[must_use]
     pub fn has_legacy_api_key(&self) -> bool {
-        self.legacy_api_key.is_some()
+        self.legacy_key().is_some()
     }
 }
 

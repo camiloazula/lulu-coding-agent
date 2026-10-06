@@ -339,8 +339,8 @@ fn a_provider_without_a_protocol_is_refused_at_build() {
 /// with no store involved.
 #[test]
 fn a_key_handed_over_by_the_host_is_the_providers_key() {
+    use config::credentials::ExposeSecret;
     use config::credentials::SecretString;
-    use secrecy::ExposeSecret;
     let groq = model::ProviderName::new("Groq").expect("a name");
     let bundle = Agent::builder()
         .provider(
@@ -363,8 +363,8 @@ fn a_key_handed_over_by_the_host_is_the_providers_key() {
 /// marks and no others; every rebuild fetches again from the same store.
 #[test]
 fn credentials_are_fetched_at_build_and_again_on_a_rebuild() {
+    use config::credentials::ExposeSecret;
     use config::credentials::{CredentialStore, MemoryStore, SecretString};
-    use secrecy::ExposeSecret;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Counting {
@@ -464,4 +464,36 @@ fn credentials_are_fetched_at_build_and_again_on_a_rebuild() {
         "sk-keyring"
     );
     assert_eq!(store.gets.load(Ordering::SeqCst), 2);
+}
+
+/// An explicit key from the host beats the keyring's for a provider the config
+/// marks: held key, then keyring, then environment.
+#[test]
+fn an_explicit_key_beats_the_keyrings() {
+    use config::credentials::{CredentialStore, ExposeSecret, MemoryStore, SecretString};
+    let store = Arc::new(MemoryStore::new());
+    store
+        .set(
+            "provider:Groq",
+            &SecretString::from("sk-keyring".to_string()),
+        )
+        .expect("seed the store");
+    let groq = model::ProviderName::new("Groq").expect("a name");
+    let bundle = Agent::builder()
+        .provider(
+            groq.clone(),
+            crate::ProviderConfig {
+                protocol: Some(model::BackendProtocol::OpenAi),
+                has_keyring_secret: true,
+                ..crate::ProviderConfig::default()
+            },
+        )
+        .credentials(store)
+        .provider_key(groq.clone(), SecretString::from("sk-explicit".to_string()))
+        .build()
+        .expect("the agent builds");
+    assert_eq!(
+        bundle.config.api_key(&groq).expect("a key").expose_secret(),
+        "sk-explicit"
+    );
 }

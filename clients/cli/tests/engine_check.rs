@@ -106,6 +106,8 @@ async fn engine_check_reports_and_records_an_omlx_server() {
         .args(["engine", "check", "--base-url", &server, "--record"])
         .arg(record.path())
         .env("HOME", home.path())
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
         // Outside the repository: a project config there would be merged in.
         .current_dir(home.path())
         .kill_on_drop(true)

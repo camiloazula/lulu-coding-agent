@@ -195,6 +195,13 @@ pub(crate) fn home_for(base_url: &str, mode: &str) -> tempfile::TempDir {
 }
 
 /// A throwaway `HOME` with `config` as its whole `~/.lulu/config.yaml`.
+///
+/// A spawned `lulu` must never be given a config that marks a provider
+/// `has_keyring_secret: true`: on macOS the Keychain is not scoped by `HOME`,
+/// so it would read the user's real login keychain. A plaintext `api_key:`
+/// (loaded as the old format, and not written back) is the way to hand a key
+/// to a spawned binary, and a test that runs the binary twice over one home
+/// must write the config again first (the boot rewrites the file).
 pub(crate) fn home_with(config: &str) -> tempfile::TempDir {
     let home = tempfile::TempDir::new().expect("temp home");
     std::fs::create_dir_all(home.path().join(".lulu")).expect("config dir");

@@ -416,7 +416,16 @@ impl ModelSheet {
         match row {
             API_KEY if value.is_empty() => return PanelAction::None,
             API_KEY => {
-                // The keyring first: a key is never written anywhere else, and
+                // A provider with no protocol could not have its mark saved,
+                // so its key would sit in the keyring and never be fetched.
+                if let Err(error) = agent::credentials::ensure_recordable(cfg, provider) {
+                    return PanelAction::Message(format!(
+                        "Could not save the API key for {provider}: {error}."
+                    ));
+                }
+                // Writing the keyring may block (a Keychain prompt, an unlock
+                // dialog): this is a settings save, a place the credential
+                // store allows it. The keyring first: a key is never written anywhere else, and
                 // when it cannot be written nothing changes and the sheet stays
                 // open with the reason.
                 let key = agent::credentials::SecretString::from(value.clone());

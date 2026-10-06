@@ -27,7 +27,7 @@ model:
 
 providers:
   openai:                   # legacy name: no `protocol` needed (it means openai-compatible)
-    api_key: ...
+    has_keyring_secret: true  # the key itself is in the OS keyring, never in this file
   Groq:
     protocol: openai-compatible
     base_url: https://api.groq.com/openai/v1
