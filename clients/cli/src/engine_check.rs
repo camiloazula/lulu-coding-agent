@@ -146,12 +146,12 @@ fn write_recording(dir: &Path, report: &EngineReport) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent::model::{Engine, LimitSource, ModelLimits, Provider};
+    use agent::model::{BackendProtocol, Engine, LimitSource, ModelLimits};
 
     #[test]
     fn the_report_names_each_finding_and_its_source() {
         let reference = ModelRef {
-            provider: Provider::OpenAi,
+            provider: BackendProtocol::OpenAi,
             id: "qwen3-coder:30b".to_string(),
         };
         let report = EngineReport {

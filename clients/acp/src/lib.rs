@@ -87,7 +87,7 @@ use agent_client_protocol::{
 };
 
 use agent::capabilities_core::SlashOutcome;
-use agent::model::{ModelRef, Provider};
+use agent::model::{BackendProtocol, ModelRef};
 use agent::Config;
 use agent::{AgentEvent, AgentOp, ApprovalAnswer, SlashCommandSpec};
 use capability_permission::Mode;
@@ -155,7 +155,7 @@ struct AcpState {
     /// ids: what the model picker shows beyond the config's own entries, so
     /// a local server's whole catalogue is selectable. Fetched at session
     /// start and again when the selection moves to another provider.
-    live_models: StdMutex<BTreeMap<Provider, Vec<String>>>,
+    live_models: StdMutex<BTreeMap<BackendProtocol, Vec<String>>>,
     /// The bundle's session memory: where `session/load`, `session/list` and
     /// the `/session` command list, load, and delete saved sessions. The
     /// user's store in production, a scratch one in tests.

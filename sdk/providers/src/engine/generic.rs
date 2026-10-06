@@ -259,7 +259,7 @@ pub(crate) fn overflow_window(body: &str) -> Option<usize> {
 /// next request is budgeted against it even where nothing advertised one
 /// (a proxy that relays an engine's error, such as Jan's or `LocalAI`'s).
 pub(crate) fn learn_from_error(
-    provider: model::Provider,
+    provider: model::BackendProtocol,
     endpoint: &str,
     model_id: &str,
     error: &model::ModelError,

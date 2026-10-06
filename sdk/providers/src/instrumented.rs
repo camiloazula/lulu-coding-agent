@@ -257,7 +257,7 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.name()
     }
 
-    fn provider(&self) -> Option<model::Provider> {
+    fn provider(&self) -> Option<model::BackendProtocol> {
         self.inner.provider()
     }
 
@@ -410,7 +410,7 @@ impl Stream for InstrumentedStream {
 mod tests {
     use super::*;
     use futures::StreamExt;
-    use model::{Provider, Usage};
+    use model::{BackendProtocol, Usage};
 
     struct Echo {
         events: Vec<Result<StreamEvent, ModelError>>,
@@ -588,8 +588,8 @@ mod tests {
             fn name(&self) -> &'static str {
                 "inner"
             }
-            fn provider(&self) -> Option<Provider> {
-                Some(Provider::OpenAi)
+            fn provider(&self) -> Option<BackendProtocol> {
+                Some(BackendProtocol::OpenAi)
             }
             async fn complete(
                 &self,
@@ -603,13 +603,13 @@ mod tests {
         }
 
         let wrapped = InstrumentedModel::new(Inner);
-        assert_eq!(wrapped.provider(), Some(Provider::OpenAi));
+        assert_eq!(wrapped.provider(), Some(BackendProtocol::OpenAi));
         // `system()` is a rendering of `provider()`, so it must survive the
         // decorator too (it is the OTel `gen_ai.system` attribute).
         assert_eq!(wrapped.system(), "openai");
 
         // And through the trait object, which is how the agent actually holds it.
         let erased: std::sync::Arc<dyn Model> = std::sync::Arc::new(wrapped);
-        assert_eq!(erased.provider(), Some(Provider::OpenAi));
+        assert_eq!(erased.provider(), Some(BackendProtocol::OpenAi));
     }
 }

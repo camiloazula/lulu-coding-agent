@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
-use model::{Engine, EngineChoice, Provider};
+use model::{BackendProtocol, Engine, EngineChoice};
 use secrecy::SecretString;
 
 pub(crate) mod adapter;
@@ -28,7 +28,7 @@ pub(crate) mod tier2_tests;
 pub use adapter::Exchange;
 pub use settings::{preset_base_url, serves, window_knob};
 
-type EndpointKey = (Provider, String);
+type EndpointKey = (BackendProtocol, String);
 
 /// The engine each endpoint runs, and whether lulu detected it (rather than
 /// config naming it, or the endpoint being the official cloud's).
@@ -38,7 +38,7 @@ fn engines() -> &'static RwLock<HashMap<EndpointKey, (Engine, bool)>> {
     ENGINES.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-fn key(provider: Provider, endpoint: &str) -> EndpointKey {
+fn key(provider: BackendProtocol, endpoint: &str) -> EndpointKey {
     (provider, endpoint.trim_end_matches('/').to_string())
 }
 
@@ -46,7 +46,7 @@ fn key(provider: Provider, endpoint: &str) -> EndpointKey {
 /// detection has run. An engine named in config is not one: switching the
 /// config back to `auto` detects again.
 #[must_use]
-pub fn detected_engine(provider: Provider, endpoint: &str) -> Option<Engine> {
+pub fn detected_engine(provider: BackendProtocol, endpoint: &str) -> Option<Engine> {
     engines()
         .read()
         .ok()
@@ -56,7 +56,7 @@ pub fn detected_engine(provider: Provider, endpoint: &str) -> Option<Engine> {
 
 /// The engine an endpoint runs, however it is known: detected, named in
 /// config, or the official cloud's. What the adapters go by.
-pub(crate) fn known_engine(provider: Provider, endpoint: &str) -> Option<Engine> {
+pub(crate) fn known_engine(provider: BackendProtocol, endpoint: &str) -> Option<Engine> {
     engines()
         .read()
         .ok()
@@ -66,19 +66,19 @@ pub(crate) fn known_engine(provider: Provider, endpoint: &str) -> Option<Engine>
 
 /// Remember the engine an endpoint runs as named in config or the official
 /// cloud's ([`remember_detected`] for one detected).
-pub(crate) fn remember_engine(provider: Provider, endpoint: &str, engine: Engine) {
+pub(crate) fn remember_engine(provider: BackendProtocol, endpoint: &str, engine: Engine) {
     remember(provider, endpoint, engine, false);
 }
 
 /// Remember the engine detected for an endpoint.
-pub(crate) fn remember_detected(provider: Provider, endpoint: &str, engine: Engine) {
+pub(crate) fn remember_detected(provider: BackendProtocol, endpoint: &str, engine: Engine) {
     remember(provider, endpoint, engine, true);
 }
 
 /// A session may have read the model list before it knew the engine; a
 /// gateway's windows read then were taken as enforced, and are only
 /// advertised.
-fn remember(provider: Provider, endpoint: &str, engine: Engine, detected: bool) {
+fn remember(provider: BackendProtocol, endpoint: &str, engine: Engine, detected: bool) {
     if let Ok(mut guard) = engines().write() {
         guard.insert(key(provider, endpoint), (engine, detected));
     }
@@ -98,7 +98,7 @@ fn remember(provider: Provider, endpoint: &str, engine: Engine, detected: bool) 
 /// never undone by a weaker reading. Returns what was read; `None` leaves the
 /// generic reading in place.
 pub async fn read_engine_limits(
-    provider: Provider,
+    provider: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     model: &str,
@@ -134,7 +134,7 @@ const GENERATION_FIELDS: [&str; 12] = [
 /// the reply are left out). `None` when it has none or the count fails: the
 /// caller keeps its own count.
 pub async fn count_request_tokens(
-    provider: Provider,
+    provider: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     body: &serde_json::Value,
@@ -155,7 +155,11 @@ pub async fn count_request_tokens(
 /// Adjust a request for the endpoint's engine before it is sent: `OpenRouter`
 /// is told not to compress a prompt that does not fit, so an overflow is an
 /// error lulu can see rather than a silent cut.
-pub(crate) fn adjust_request(provider: Provider, base_url: &str, body: &mut serde_json::Value) {
+pub(crate) fn adjust_request(
+    provider: BackendProtocol,
+    base_url: &str,
+    body: &mut serde_json::Value,
+) {
     if known_engine(provider, base_url) == Some(Engine::OpenRouter) {
         gateway::openrouter_disable_compression(body);
     }
@@ -165,7 +169,7 @@ pub(crate) fn adjust_request(provider: Provider, base_url: &str, body: &mut serd
 /// own word (`found`, the generic reading's judgement), or only advertised
 /// when the endpoint is a gateway whose catalog it is.
 pub(crate) fn listed_source(
-    provider: Provider,
+    provider: BackendProtocol,
     endpoint: &str,
     found: model::LimitSource,
 ) -> model::LimitSource {
@@ -213,7 +217,7 @@ pub(crate) fn may_probe(base_url: &str) -> bool {
 /// Anything that fails leaves the engine `Generic`; nothing here blocks a
 /// turn (callers run it as background work).
 pub async fn ensure_detected(
-    provider: Provider,
+    provider: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     choice: EngineChoice,
@@ -225,8 +229,8 @@ pub async fn ensure_detected(
     }
     if official_cloud {
         let engine = match provider {
-            Provider::Anthropic => Engine::Anthropic,
-            Provider::OpenAi => Engine::OpenAi,
+            BackendProtocol::Anthropic => Engine::Anthropic,
+            BackendProtocol::OpenAi => Engine::OpenAi,
         };
         remember_engine(provider, base_url, engine);
         return engine;
@@ -255,7 +259,7 @@ pub async fn ensure_detected(
 /// a server error (a server still starting, or a proxy in front of one that
 /// is not up).
 async fn detect_now(
-    provider: Provider,
+    provider: BackendProtocol,
     base_url: &str,
     api_key: Option<&SecretString>,
 ) -> Option<Engine> {
@@ -344,7 +348,14 @@ mod tests {
         )
         .await;
         assert_eq!(
-            ensure_detected(Provider::OpenAi, &omlx, &key, EngineChoice::Auto, false).await,
+            ensure_detected(
+                BackendProtocol::OpenAi,
+                &omlx,
+                &key,
+                EngineChoice::Auto,
+                false
+            )
+            .await,
             Engine::Omlx
         );
         let lm_studio = serve_routes(
@@ -357,7 +368,7 @@ mod tests {
         .await;
         assert_eq!(
             ensure_detected(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 &lm_studio,
                 &key,
                 EngineChoice::Auto,
@@ -381,7 +392,14 @@ mod tests {
         )
         .await;
         assert_eq!(
-            ensure_detected(Provider::OpenAi, &localai, &key, EngineChoice::Auto, false).await,
+            ensure_detected(
+                BackendProtocol::OpenAi,
+                &localai,
+                &key,
+                EngineChoice::Auto,
+                false
+            )
+            .await,
             Engine::Generic,
             "LocalAI answers Ollama's root, and is no Ollama"
         );
@@ -399,7 +417,14 @@ mod tests {
         )
         .await;
         assert_eq!(
-            ensure_detected(Provider::OpenAi, &ollama, &key, EngineChoice::Auto, false).await,
+            ensure_detected(
+                BackendProtocol::OpenAi,
+                &ollama,
+                &key,
+                EngineChoice::Auto,
+                false
+            )
+            .await,
             Engine::Ollama
         );
     }
@@ -442,7 +467,7 @@ mod tests {
         let unreachable = "http://127.0.0.1:9/v1";
         assert_eq!(
             ensure_detected(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 unreachable,
                 &key,
                 EngineChoice::Named(Engine::Vllm),
@@ -452,12 +477,12 @@ mod tests {
             Engine::Vllm
         );
         assert_eq!(
-            known_engine(Provider::OpenAi, unreachable),
+            known_engine(BackendProtocol::OpenAi, unreachable),
             Some(Engine::Vllm)
         );
         assert_eq!(
             ensure_detected(
-                Provider::Anthropic,
+                BackendProtocol::Anthropic,
                 "http://127.0.0.1:9",
                 &key,
                 EngineChoice::Auto,
@@ -479,34 +504,54 @@ mod tests {
         )
         .await;
         ensure_detected(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             &omlx,
             &key,
             EngineChoice::Named(Engine::Ollama),
             false,
         )
         .await;
-        assert_eq!(known_engine(Provider::OpenAi, &omlx), Some(Engine::Ollama));
-        assert_eq!(detected_engine(Provider::OpenAi, &omlx), None);
+        assert_eq!(
+            known_engine(BackendProtocol::OpenAi, &omlx),
+            Some(Engine::Ollama)
+        );
+        assert_eq!(detected_engine(BackendProtocol::OpenAi, &omlx), None);
         // Back on `auto`, a server that does not answer leaves no engine at
         // all, not the one named before.
         let asleep = "http://127.0.0.1:9/named-then-auto/v1";
         ensure_detected(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             asleep,
             &key,
             EngineChoice::Named(Engine::Ollama),
             false,
         )
         .await;
-        ensure_detected(Provider::OpenAi, asleep, &key, EngineChoice::Auto, false).await;
-        assert_eq!(known_engine(Provider::OpenAi, asleep), None);
+        ensure_detected(
+            BackendProtocol::OpenAi,
+            asleep,
+            &key,
+            EngineChoice::Auto,
+            false,
+        )
+        .await;
+        assert_eq!(known_engine(BackendProtocol::OpenAi, asleep), None);
         assert_eq!(
-            ensure_detected(Provider::OpenAi, &omlx, &key, EngineChoice::Auto, false).await,
+            ensure_detected(
+                BackendProtocol::OpenAi,
+                &omlx,
+                &key,
+                EngineChoice::Auto,
+                false
+            )
+            .await,
             Engine::Omlx,
             "auto detects again"
         );
-        assert_eq!(detected_engine(Provider::OpenAi, &omlx), Some(Engine::Omlx));
+        assert_eq!(
+            detected_engine(BackendProtocol::OpenAi, &omlx),
+            Some(Engine::Omlx)
+        );
     }
 
     /// A server that does not answer is generic for now, and not remembered:
@@ -516,10 +561,17 @@ mod tests {
         let key = SecretString::from("k");
         let endpoint = "http://127.0.0.1:9/unreachable/v1";
         assert_eq!(
-            ensure_detected(Provider::OpenAi, endpoint, &key, EngineChoice::Auto, false).await,
+            ensure_detected(
+                BackendProtocol::OpenAi,
+                endpoint,
+                &key,
+                EngineChoice::Auto,
+                false
+            )
+            .await,
             Engine::Generic
         );
-        assert_eq!(detected_engine(Provider::OpenAi, endpoint), None);
+        assert_eq!(detected_engine(BackendProtocol::OpenAi, endpoint), None);
     }
 
     /// A server that answers its model list with a server error is not up
@@ -529,9 +581,16 @@ mod tests {
         let key = SecretString::from("k");
         let endpoint = serve_routes(Vec::new(), (503, String::new())).await;
         assert_eq!(
-            ensure_detected(Provider::OpenAi, &endpoint, &key, EngineChoice::Auto, false).await,
+            ensure_detected(
+                BackendProtocol::OpenAi,
+                &endpoint,
+                &key,
+                EngineChoice::Auto,
+                false
+            )
+            .await,
             Engine::Generic
         );
-        assert_eq!(detected_engine(Provider::OpenAi, &endpoint), None);
+        assert_eq!(detected_engine(BackendProtocol::OpenAi, &endpoint), None);
     }
 }

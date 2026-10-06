@@ -1,4 +1,4 @@
-use model::{Message, ModelError, ModelSettings, Provider, ToolDef};
+use model::{BackendProtocol, Message, ModelError, ModelSettings, ToolDef};
 use reqwest::Client;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{json, Value};
@@ -112,7 +112,7 @@ impl OpenAIProvider {
         // immediate hard failure (M17).
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 self.client.get(&url),
                 self.api_key.as_ref(),
             )
@@ -133,7 +133,11 @@ impl OpenAIProvider {
                 merge_context_windows(&mut infos, native_infos);
             }
         }
-        crate::context_window::remember_model_infos(Provider::OpenAi, &self.base_url, &infos);
+        crate::context_window::remember_model_infos(
+            BackendProtocol::OpenAi,
+            &self.base_url,
+            &infos,
+        );
         Ok(infos)
     }
 
@@ -176,7 +180,7 @@ impl OpenAIProvider {
     ) -> Result<Vec<crate::ModelInfo>, ModelError> {
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 self.client.get(url),
                 self.api_key.as_ref(),
             )

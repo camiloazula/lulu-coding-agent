@@ -1,4 +1,4 @@
-use model::{ModelRef, Provider};
+use model::{BackendProtocol, ModelRef};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -69,11 +69,11 @@ pub struct Config {
     /// (models carry their own settings). Read via the `api_key` /
     /// `provider_base_url` / `constrain_tools` / `model_settings` accessors.
     ///
-    /// Keyed by the [`Provider`] enum, so an unsupported provider name is a
+    /// Keyed by the [`BackendProtocol`] enum, so an unsupported provider name is a
     /// load-time error rather than an entry that silently never matches. Ordered
     /// (`BTreeMap`) so the written document has a stable key order.
     #[serde(default)]
-    pub providers: BTreeMap<Provider, ProviderConfig>,
+    pub providers: BTreeMap<BackendProtocol, ProviderConfig>,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the

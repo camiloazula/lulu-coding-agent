@@ -748,7 +748,7 @@ const UNSETTLED_REREADS: u32 = 3;
 fn model_identity(
     model: &dyn model::Model,
 ) -> (
-    Option<model::Provider>,
+    Option<model::BackendProtocol>,
     String,
     String,
     model::ModelSettings,

@@ -26,7 +26,7 @@ pub(super) fn model_cfg() -> Config {
         ..Config::default()
     };
     cfg.providers
-        .entry(agent::Provider::OpenAi)
+        .entry(agent::BackendProtocol::OpenAi)
         .or_default()
         .base_url = Some("http://localhost:8000/v1".to_string());
     let servers = serde_json::json!({
@@ -54,7 +54,7 @@ pub(super) fn model_sheet() -> ModelSheet {
         &model_cfg(),
         &[
             (
-                agent::Provider::OpenAi,
+                agent::BackendProtocol::OpenAi,
                 vec![
                     "nemotron-3.5-lightning".to_string(),
                     "qwen2.5-coder:14b".to_string(),
@@ -62,7 +62,7 @@ pub(super) fn model_sheet() -> ModelSheet {
                 ],
             ),
             (
-                agent::Provider::Anthropic,
+                agent::BackendProtocol::Anthropic,
                 vec!["claude-sonnet-4-5".to_string()],
             ),
         ],
@@ -217,7 +217,11 @@ fn a_failed_list_says_why_and_ctrl_e_opens_the_provider() {
     let theme = crate::theme::theme();
     let cfg = Arc::new(model_cfg());
     let mut model = model_sheet();
-    model.fail(agent::Provider::OpenAi, "Model server unreachable.", &cfg);
+    model.fail(
+        agent::BackendProtocol::OpenAi,
+        "Model server unreachable.",
+        &cfg,
+    );
     let mut sheet = on_settings(model);
     let (buffer, rows, _) = inner(&sheet);
     let (y, row) = find_row(&rows, "Model server unreachable.");
@@ -400,7 +404,7 @@ fn models_arrive(app: &crate::app::App) {
         panic!("the model sheet");
     };
     sheet.arrive(
-        agent::Provider::OpenAi,
+        agent::BackendProtocol::OpenAi,
         &["nemotron-3.5-lightning", "qwen2.5-coder:14b"],
     );
 }

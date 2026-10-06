@@ -56,7 +56,7 @@ exactly those paths into scope.
 - `lulu_sdk::builder()` is `Agent::builder()` with the capabilities this
   build enables. `Agent::builder()` starts from none.
 - Nothing is read from or written to `~/.lulu`: give the builder a model, a
-  provider's settings (`.provider(Provider::OpenAi, ProviderConfig { base_url, .. })`
+  provider's settings (`.provider(BackendProtocol::OpenAi, ProviderConfig { base_url, .. })`
   for a local server) and, if you want sessions kept, a storage directory
   (`.storage_dir(dir)`).
 - Run turns on `bundle.runner` (you keep the conversation), or put the bundle

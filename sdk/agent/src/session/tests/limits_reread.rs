@@ -180,7 +180,7 @@ fn fixture(name: &str) -> String {
 fn agent_on(fake: &FakeOllama, configured: Option<usize>) -> Agent {
     let model: ModelRef = MODEL.parse().unwrap();
     let mut cfg = config::Config::default();
-    let provider = cfg.providers.entry(Provider::OpenAi).or_default();
+    let provider = cfg.providers.entry(BackendProtocol::OpenAi).or_default();
     provider.base_url = Some(fake.base_url.clone());
     cfg.set_model_settings(
         &model,

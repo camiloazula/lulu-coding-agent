@@ -135,7 +135,9 @@ pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
 pub use effort::{effort_key, effort_setting, EFFORT_SETTING};
-pub use model::{LabelTarget, Model, Provider, Tool, ToolDef, ToolDisplay, ToolLabel, ToolTarget};
+pub use model::{
+    BackendProtocol, LabelTarget, Model, Tool, ToolDef, ToolDisplay, ToolLabel, ToolTarget,
+};
 pub use runtime::{
     first_line, AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
     RunnerBuildError, TurnIncomplete,

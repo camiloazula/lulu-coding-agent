@@ -252,7 +252,7 @@ mod chunk_usage_tests {
             "anthropic:claude-x",
         ] {
             let model = provider.model(id);
-            assert_eq!(model.provider(), Some(Provider::OpenAi), "{id}");
+            assert_eq!(model.provider(), Some(BackendProtocol::OpenAi), "{id}");
             assert_eq!(model.system(), "openai", "{id}");
             assert_eq!(model.name(), id, "the bare id is reported verbatim");
         }

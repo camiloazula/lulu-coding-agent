@@ -216,7 +216,7 @@ mod tests {
         // Only what the command line gave: no configuration file was read.
         assert_eq!(bundle.config.providers.len(), 1);
         assert_eq!(
-            bundle.config.providers[&agent::Provider::OpenAi]
+            bundle.config.providers[&agent::BackendProtocol::OpenAi]
                 .base_url
                 .as_deref(),
             Some("http://127.0.0.1:8000/v1")

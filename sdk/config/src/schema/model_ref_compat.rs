@@ -13,7 +13,7 @@
 //! no idea their config stopped parsing. So this names the old shape when it
 //! sees it and prints the replacement.
 
-use model::{ModelRef, Provider};
+use model::{BackendProtocol, ModelRef};
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 use std::fmt;
@@ -48,7 +48,7 @@ impl<'de> Visitor<'de> for OptionalModelRef {
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
         // Delegate to ModelRef's own derived impl so its field names, its
-        // `deny_unknown_fields`, and the Provider enum's error text are the
+        // `deny_unknown_fields`, and the `BackendProtocol` enum's error text are the
         // single source of truth for what a valid map looks like.
         ModelRef::deserialize(de::value::MapAccessDeserializer::new(map)).map(Some)
     }
@@ -63,7 +63,7 @@ impl<'de> Visitor<'de> for OptionalModelRef {
     /// either repeat that guess or contradict it. The user is asked instead.
     fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
         let replacement = match value.split_once(':') {
-            Some((provider, id)) if Provider::from_id(provider).is_ok() => {
+            Some((provider, id)) if BackendProtocol::from_id(provider).is_ok() => {
                 format!("model:\n  provider: {provider}\n  id: {id}")
             }
             _ => format!(
@@ -81,7 +81,7 @@ impl<'de> Visitor<'de> for OptionalModelRef {
 #[cfg(test)]
 mod tests {
     use crate::schema::Config;
-    use model::{ModelRef, Provider};
+    use model::{BackendProtocol, ModelRef};
 
     #[test]
     fn structured_model_parses_and_round_trips() {
@@ -89,7 +89,7 @@ mod tests {
             serde_yaml::from_str("model:\n  provider: openai\n  id: qwen3:latest\n").unwrap();
         assert_eq!(
             cfg.model,
-            Some(ModelRef::new(Provider::OpenAi, "qwen3:latest")),
+            Some(ModelRef::new(BackendProtocol::OpenAi, "qwen3:latest")),
             "an id containing a colon survives intact"
         );
 

@@ -189,7 +189,7 @@ for.
 ### `model::Engine` and the adapters (PR 6–8)
 
 `model::Engine` is the canonical identity of the server behind a `base_url`
-(`ALL`, `as_str`, like `model::Provider`): `Generic`, `Omlx`, `Ollama`,
+(`ALL`, `as_str`, like `model::BackendProtocol`): `Generic`, `Omlx`, `Ollama`,
 `LmStudio`, `LlamaCpp`, `MlxLm`, `Vllm`, `Sglang`, `Anthropic`, `OpenAi`,
 `OpenRouter`. Config:
 `engine: auto | <engine>` in each provider section, `auto` by default.

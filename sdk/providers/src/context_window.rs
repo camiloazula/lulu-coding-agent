@@ -3,7 +3,7 @@ use std::{
     sync::{OnceLock, RwLock},
 };
 
-use model::{Limit, LimitSource, ModelLimits, Provider};
+use model::{BackendProtocol, Limit, LimitSource, ModelLimits};
 
 /// Reject tokenizer sentinels such as `1e30` while leaving room for future
 /// million-token models.
@@ -26,7 +26,7 @@ pub(crate) fn plausible_context_window(window: usize) -> Option<usize> {
         .then_some(window)
 }
 
-type CacheKey = (Provider, String, String);
+type CacheKey = (BackendProtocol, String, String);
 
 /// What lulu has learned about each endpoint's models: their limits, keyed
 /// by provider, endpoint and model id.
@@ -48,7 +48,7 @@ fn normalized_endpoint(endpoint: &str) -> String {
     endpoint.trim_end_matches('/').to_string()
 }
 
-fn key(provider: Provider, endpoint: &str, model_id: &str) -> CacheKey {
+fn key(provider: BackendProtocol, endpoint: &str, model_id: &str) -> CacheKey {
     (
         provider,
         normalized_endpoint(endpoint),
@@ -61,7 +61,7 @@ fn key(provider: Provider, endpoint: &str, model_id: &str) -> CacheKey {
 /// source replaces the older one (a server restarted with another window is
 /// learned again). The new limits go first in the merge for that reason.
 pub(crate) fn remember_limits(
-    provider: Provider,
+    provider: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     limits: ModelLimits,
@@ -90,7 +90,11 @@ fn listed() -> &'static RwLock<HashMap<CacheKey, usize>> {
 /// endpoint turns out to be a gateway, each one only while the cache still
 /// holds the listed number as the engine's own: a window measured since (an
 /// overflow that named another number) is kept.
-pub(crate) fn relabel_listed_windows(provider: Provider, endpoint: &str, source: LimitSource) {
+pub(crate) fn relabel_listed_windows(
+    provider: BackendProtocol,
+    endpoint: &str,
+    source: LimitSource,
+) {
     let endpoint = normalized_endpoint(endpoint);
     let Ok(listed) = listed().read() else {
         return;
@@ -114,7 +118,7 @@ pub(crate) fn relabel_listed_windows(provider: Provider, endpoint: &str, source:
 /// server's own window (`LimitSource::Engine`); telling a training maximum
 /// apart is the engine adapters' job (`docs/design/engines.md`).
 pub(crate) fn remember_context_window(
-    provider: Provider,
+    provider: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     window: usize,
@@ -134,7 +138,7 @@ pub(crate) fn remember_context_window(
 /// it does not enforce, so once the endpoint is known to be one they are
 /// labelled advertised (`engine::listed_source`); before that, each is kept
 /// aside to be relabelled when it is ([`relabel_listed_windows`]).
-pub(crate) fn remember_model_infos(provider: Provider, endpoint: &str, infos: &[ModelInfo]) {
+pub(crate) fn remember_model_infos(provider: BackendProtocol, endpoint: &str, infos: &[ModelInfo]) {
     for info in infos {
         if let Some(window) = info.context_window {
             let source = crate::engine::listed_source(provider, endpoint, window.source);
@@ -158,7 +162,7 @@ pub(crate) fn remember_model_infos(provider: Provider, endpoint: &str, infos: &[
 
 /// Everything learned about a model's limits, if anything.
 pub(crate) fn cached_limits(
-    provider: Provider,
+    provider: BackendProtocol,
     endpoint: &str,
     model_id: &str,
 ) -> Option<ModelLimits> {
@@ -170,7 +174,7 @@ pub(crate) fn cached_limits(
 
 /// The window learned for a model, if any.
 pub(crate) fn cached_context_window(
-    provider: Provider,
+    provider: BackendProtocol,
     endpoint: &str,
     model_id: &str,
 ) -> Option<usize> {
@@ -185,7 +189,7 @@ pub(crate) fn cached_context_window(
 /// for any other endpoint). A configured
 /// value has to be plausible, as a discovered one always has.
 pub(crate) fn resolve_limits(
-    provider: Provider,
+    provider: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     settings: &model::ModelSettings,
@@ -224,7 +228,7 @@ fn memory() -> &'static RwLock<HashMap<CacheKey, usize>> {
 /// Learn (`Some`) or forget (`None`) a model's input limit from a refusal
 /// for memory.
 pub(crate) fn remember_memory_limit(
-    provider: Provider,
+    provider: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     tokens: Option<usize>,
@@ -242,7 +246,7 @@ pub(crate) fn remember_memory_limit(
     }
 }
 
-fn memory_limit(provider: Provider, endpoint: &str, model_id: &str) -> Option<usize> {
+fn memory_limit(provider: BackendProtocol, endpoint: &str, model_id: &str) -> Option<usize> {
     memory()
         .read()
         .ok()
@@ -282,7 +286,7 @@ mod tests {
         // Nothing known: the cloud facts, if any.
         assert_eq!(
             resolve_limits(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 endpoint,
                 "m",
                 &unset,
@@ -293,7 +297,7 @@ mod tests {
         );
         assert_eq!(
             resolve_limits(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 endpoint,
                 "m",
                 &unset,
@@ -302,10 +306,10 @@ mod tests {
             ModelLimits::UNKNOWN
         );
         // The endpoint's own window beats the cloud facts.
-        remember_context_window(Provider::OpenAi, endpoint, "m", 32_768);
+        remember_context_window(BackendProtocol::OpenAi, endpoint, "m", 32_768);
         assert_eq!(
             resolve_limits(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 endpoint,
                 "m",
                 &unset,
@@ -321,7 +325,7 @@ mod tests {
             ..model::ModelSettings::default()
         };
         let limits = resolve_limits(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             endpoint,
             "m",
             &configured,
@@ -342,7 +346,7 @@ mod tests {
         };
         assert_eq!(
             resolve_limits(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 endpoint,
                 "m",
                 &implausible,
@@ -354,7 +358,7 @@ mod tests {
         );
         assert_eq!(
             resolve_limits(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 endpoint,
                 "m",
                 &implausible,
@@ -369,25 +373,25 @@ mod tests {
     /// value from the same source replaces the older one.
     #[test]
     fn rediscovery_replaces_a_window_from_the_same_source() {
-        remember_context_window(Provider::OpenAi, "http://restart/v1", "m", 4_096);
-        remember_context_window(Provider::OpenAi, "http://restart/v1", "m", 8_192);
+        remember_context_window(BackendProtocol::OpenAi, "http://restart/v1", "m", 4_096);
+        remember_context_window(BackendProtocol::OpenAi, "http://restart/v1", "m", 8_192);
         assert_eq!(
-            cached_context_window(Provider::OpenAi, "http://restart/v1", "m"),
+            cached_context_window(BackendProtocol::OpenAi, "http://restart/v1", "m"),
             Some(8_192)
         );
     }
 
     #[test]
     fn cached_window_is_scoped_by_endpoint() {
-        remember_context_window(Provider::OpenAi, "http://one/v1", "m", 4096);
-        remember_context_window(Provider::OpenAi, "http://two/v1", "m", 8192);
+        remember_context_window(BackendProtocol::OpenAi, "http://one/v1", "m", 4096);
+        remember_context_window(BackendProtocol::OpenAi, "http://two/v1", "m", 8192);
 
         assert_eq!(
-            cached_context_window(Provider::OpenAi, "http://one/v1/", "m"),
+            cached_context_window(BackendProtocol::OpenAi, "http://one/v1/", "m"),
             Some(4096)
         );
         assert_eq!(
-            cached_context_window(Provider::OpenAi, "http://two/v1", "m"),
+            cached_context_window(BackendProtocol::OpenAi, "http://two/v1", "m"),
             Some(8192)
         );
     }
@@ -423,7 +427,7 @@ mod tests {
         };
         let resolve = || {
             resolve_limits(
-                Provider::OpenAi,
+                BackendProtocol::OpenAi,
                 endpoint,
                 "m",
                 &configured,
@@ -432,7 +436,7 @@ mod tests {
         };
         assert_eq!(resolve().input, None);
 
-        remember_memory_limit(Provider::OpenAi, endpoint, "m", Some(13_000));
+        remember_memory_limit(BackendProtocol::OpenAi, endpoint, "m", Some(13_000));
         let limits = resolve();
         assert_eq!(limits.input, Some(Limit::new(13_000, LimitSource::Memory)));
         assert_eq!(
@@ -453,7 +457,7 @@ mod tests {
             "a smaller limit the server named stays"
         );
 
-        remember_memory_limit(Provider::OpenAi, endpoint, "m", None);
+        remember_memory_limit(BackendProtocol::OpenAi, endpoint, "m", None);
         assert_eq!(resolve().input, None, "forgotten");
     }
 }

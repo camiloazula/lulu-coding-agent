@@ -1,8 +1,8 @@
 use super::*;
 use futures::StreamExt;
 use model::{
-    BoxStream, CompletionRequest, CompletionResponse, Message, Model, ModelError, ModelSettings,
-    Provider, StopReason, StreamEvent,
+    BackendProtocol, BoxStream, CompletionRequest, CompletionResponse, Message, Model, ModelError,
+    ModelSettings, StopReason, StreamEvent,
 };
 
 #[cfg(test)]
@@ -105,7 +105,7 @@ mod settings_tests {
         let endpoint = "http://anthropic-context-window-discovery.test";
         let discovered_model = "custom-discovered-model";
         crate::context_window::remember_context_window(
-            Provider::Anthropic,
+            BackendProtocol::Anthropic,
             endpoint,
             discovered_model,
             32_768,
@@ -315,7 +315,7 @@ fn anthropic_model_reports_its_provider_regardless_of_the_model_id() {
     let provider = AnthropicProvider::with_base_url("http://127.0.0.1:9", "k");
     for id in ["claude-x", "qwen3:latest", "openai:gpt-5"] {
         let model = provider.model(id);
-        assert_eq!(model.provider(), Some(Provider::Anthropic), "{id}");
+        assert_eq!(model.provider(), Some(BackendProtocol::Anthropic), "{id}");
         assert_eq!(model.system(), "anthropic", "{id}");
         assert_eq!(model.name(), id, "the bare id is reported verbatim");
     }

@@ -2,7 +2,7 @@ use futures::StreamExt;
 use serde_json::{json, Value};
 
 use model::{
-    BoxStream, CompletionRequest, CompletionResponse, ModelError, ModelSettings, Provider,
+    BackendProtocol, BoxStream, CompletionRequest, CompletionResponse, ModelError, ModelSettings,
 };
 
 use super::{
@@ -15,8 +15,8 @@ impl model::Model for OpenAIModel {
         &self.model_name
     }
 
-    fn provider(&self) -> Option<Provider> {
-        Some(Provider::OpenAi)
+    fn provider(&self) -> Option<BackendProtocol> {
+        Some(BackendProtocol::OpenAi)
     }
 
     fn endpoint(&self) -> &str {
@@ -38,7 +38,7 @@ impl model::Model for OpenAIModel {
             model::ModelLimits::UNKNOWN
         };
         crate::context_window::resolve_limits(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             &self.base_url,
             &self.model_name,
             &self.settings,
@@ -48,7 +48,7 @@ impl model::Model for OpenAIModel {
 
     fn memory_limit(&self, tokens: Option<usize>) {
         crate::context_window::remember_memory_limit(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             &self.base_url,
             &self.model_name,
             tokens,
@@ -78,7 +78,7 @@ impl model::Model for OpenAIModel {
             return None;
         }
         crate::engine::count_request_tokens(
-            Provider::OpenAi,
+            BackendProtocol::OpenAi,
             &self.base_url,
             self.api_key.as_ref(),
             &body,
@@ -106,7 +106,7 @@ impl model::Model for OpenAIModel {
         let model_name = self.model_name.clone();
 
         let stream = async_stream::try_stream! {
-            crate::validate_effort(Provider::OpenAi.as_str(), effort.as_deref(), OPENAI_EFFORTS)?;
+            crate::validate_effort(BackendProtocol::OpenAi.as_str(), effort.as_deref(), OPENAI_EFFORTS)?;
             if official_cloud && api_key.is_none() {
                 Err(ModelError::request("no API key configured for openai"))?;
             }
@@ -131,7 +131,7 @@ impl model::Model for OpenAIModel {
                 body["reasoning_effort"] = json!(effort);
             }
             // What the engine needs (OpenRouter: no silent compression).
-            crate::engine::adjust_request(Provider::OpenAi, &base_url, &mut body);
+            crate::engine::adjust_request(BackendProtocol::OpenAi, &base_url, &mut body);
             // Merge configured extra fields LAST so a user's escape-hatch value
             // (e.g. local grammar/guided-decoding knobs) wins over lulu's computed
             // body. Empty by default → request shape unchanged.
@@ -140,7 +140,7 @@ impl model::Model for OpenAIModel {
             // An overflow that names the window teaches it for the next request.
             let learn = |error: &ModelError| {
                 crate::engine::generic::learn_from_error(
-                    Provider::OpenAi,
+                    BackendProtocol::OpenAi,
                     &base_url,
                     &model_name,
                     error,
@@ -149,7 +149,7 @@ impl model::Model for OpenAIModel {
             let url = format!("{base_url}/chat/completions");
             let resp = crate::http::send_with_retry(|| {
                 crate::engine::adapter::authorize(
-                    Provider::OpenAi,
+                    BackendProtocol::OpenAi,
                     client.post(&url).json(&body),
                     api_key.as_ref(),
                 )

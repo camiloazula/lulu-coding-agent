@@ -103,7 +103,7 @@ pub(crate) async fn set_thinking(
 
 /// The notice `/effort <level> --save` prints (§9.9): the level and the
 /// provider it is saved for.
-pub(crate) fn saved_effort_notice(level: &str, provider: agent::Provider) -> String {
+pub(crate) fn saved_effort_notice(level: &str, provider: agent::BackendProtocol) -> String {
     present::saved_as_default(Setting::Effort, level, Some(provider.as_str()))
 }
 

@@ -2,6 +2,8 @@
 
 Status: implemented.
 
+The `model::BackendProtocol` enum is the wire protocol (`anthropic` or `openai`); user-named providers arrive with `ProviderName` in a later change (epic #172).
+
 ## Problem
 
 "Which model" is carried as a flat `provider:model` string and recovered by
@@ -26,7 +28,7 @@ failure modes, all observed:
    site panicked on a colon-bearing id.
 
 Fixing these one at a time (as the thinking-capability fix did, by carrying
-`Provider` on the request context) treats instances. The class is fixed by never
+`BackendProtocol` on the request context) treats instances. The class is fixed by never
 encoding the provider into a string that later needs parsing.
 
 ## The shape
@@ -57,7 +59,7 @@ Backed by one typed value in `sdk/model`:
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, try_from = "UncheckedModelRef")]
 pub struct ModelRef {
-    pub provider: Provider,
+    pub provider: BackendProtocol,
     pub id: String,
 }
 ```
@@ -65,7 +67,7 @@ pub struct ModelRef {
 The `try_from` is load-bearing, not decoration — see *One invariant, every
 construction path* below.
 
-`Provider` gains `#[derive(Serialize, Deserialize)]` with
+`BackendProtocol` gains `#[derive(Serialize, Deserialize)]` with
 `#[serde(rename_all = "lowercase")]`, making the existing enum the single source
 of truth for valid providers — an unknown provider becomes a **load-time serde
 error naming the valid values**, not a runtime default.
@@ -121,7 +123,7 @@ Keep these distinct; collapsing them is what created the bug.
 
 Request-time capability hooks need the *second*, so they take the provider from
 the model via `CapabilityContext::provider`. The authority for that is the new
-`Model::provider() -> Option<Provider>`. `Model::system()` was NOT removed — it
+`Model::provider() -> Option<BackendProtocol>`. `Model::system()` was NOT removed — it
 survives on the trait as a defaulted *rendering* of `provider()`, because the
 OpenTelemetry `gen_ai.system` attribute value must be a string. So there is one
 source of truth and one rendering of it, rather than two accessors that can
@@ -212,10 +214,10 @@ Whole failure modes, not just call sites:
   rejection they covered is now asserted at the parse boundary that owns it, in
   `model::provider`'s tests.
 
-`providers` is keyed by `Provider` too, so the credential accessors
+`providers` is keyed by `BackendProtocol` too, so the credential accessors
 (`api_key`, `provider_base_url`, `constrain_tools`, `provider_extra_body`) take
 the enum. A `&str` provider key was the same failure mode: `api_key("openia")`
 silently returned `None`.
 
-`Model::system() -> &'static str` became `Model::provider() -> Option<Provider>`,
+`Model::system() -> &'static str` became `Model::provider() -> Option<BackendProtocol>`,
 with the OTel `gen_ai.system` attribute derived from it.

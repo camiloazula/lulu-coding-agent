@@ -29,7 +29,7 @@ pub use inference::{
 };
 pub use limits::{Limit, LimitSource, ModelLimits};
 pub use messages::{Message, Part, Role};
-pub use provider::{ModelRef, ModelRefParseError, Provider, ProviderParseError};
+pub use provider::{BackendProtocol, ModelRef, ModelRefParseError, ProviderParseError};
 pub use settings::ModelSettings;
 pub use stream::{StreamEvent, Usage};
 pub use tool::{coerce_loose_args, slim_schema, with_object_properties, Tool, ToolDef};

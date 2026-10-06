@@ -10,7 +10,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use model::{Engine, LimitSource, ModelLimits, Provider};
+use model::{BackendProtocol, Engine, LimitSource, ModelLimits};
 use reqwest::header::HeaderMap;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
@@ -39,7 +39,7 @@ pub struct Exchange {
 /// to it, and the key to reach it.
 pub(crate) struct Server<'a> {
     root: String,
-    provider: Provider,
+    provider: BackendProtocol,
     api_key: Option<&'a SecretString>,
     client: reqwest::Client,
     log: Option<Mutex<Vec<Exchange>>>,
@@ -47,7 +47,7 @@ pub(crate) struct Server<'a> {
 
 impl<'a> Server<'a> {
     pub(crate) fn new(
-        provider: Provider,
+        provider: BackendProtocol,
         base_url: &str,
         api_key: Option<&'a SecretString>,
     ) -> Self {
@@ -169,7 +169,7 @@ impl<'a> Server<'a> {
 /// Apply protocol authentication consistently. An absent or empty key sends
 /// no credential; Anthropic's version header is protocol metadata, not auth.
 pub(crate) fn authorize(
-    provider: Provider,
+    provider: BackendProtocol,
     request: reqwest::RequestBuilder,
     api_key: Option<&SecretString>,
 ) -> reqwest::RequestBuilder {
@@ -177,13 +177,13 @@ pub(crate) fn authorize(
         provider,
         api_key.filter(|key| !key.expose_secret().is_empty()),
     ) {
-        (Provider::Anthropic, Some(key)) => request.header("x-api-key", key.expose_secret()),
-        (Provider::OpenAi, Some(key)) => request.bearer_auth(key.expose_secret()),
+        (BackendProtocol::Anthropic, Some(key)) => request.header("x-api-key", key.expose_secret()),
+        (BackendProtocol::OpenAi, Some(key)) => request.bearer_auth(key.expose_secret()),
         (_, None) => request,
     };
     match provider {
-        Provider::Anthropic => request.header("anthropic-version", "2023-06-01"),
-        Provider::OpenAi => request,
+        BackendProtocol::Anthropic => request.header("anthropic-version", "2023-06-01"),
+        BackendProtocol::OpenAi => request,
     }
 }
 
@@ -205,12 +205,27 @@ mod auth_tests {
         let empty = SecretString::from("");
         let key = SecretString::from("secret");
         let cases = [
-            (Provider::OpenAi, None, None, None),
-            (Provider::OpenAi, Some(&empty), None, None),
-            (Provider::OpenAi, Some(&key), Some("Bearer secret"), None),
-            (Provider::Anthropic, None, None, Some("2023-06-01")),
-            (Provider::Anthropic, Some(&empty), None, Some("2023-06-01")),
-            (Provider::Anthropic, Some(&key), None, Some("2023-06-01")),
+            (BackendProtocol::OpenAi, None, None, None),
+            (BackendProtocol::OpenAi, Some(&empty), None, None),
+            (
+                BackendProtocol::OpenAi,
+                Some(&key),
+                Some("Bearer secret"),
+                None,
+            ),
+            (BackendProtocol::Anthropic, None, None, Some("2023-06-01")),
+            (
+                BackendProtocol::Anthropic,
+                Some(&empty),
+                None,
+                Some("2023-06-01"),
+            ),
+            (
+                BackendProtocol::Anthropic,
+                Some(&key),
+                None,
+                Some("2023-06-01"),
+            ),
         ];
 
         for (provider, api_key, authorization, version) in cases {
@@ -229,7 +244,7 @@ mod auth_tests {
                     .headers()
                     .get("x-api-key")
                     .and_then(|value| value.to_str().ok()),
-                (provider == Provider::Anthropic
+                (provider == BackendProtocol::Anthropic
                     && api_key.is_some_and(|key| !key.expose_secret().is_empty()))
                 .then_some("secret")
             );
@@ -543,19 +558,19 @@ const MESSAGES_COUNT: CountEndpoint = CountEndpoint {
 /// The endpoint, under the server's root, that counts a whole request in
 /// `provider`'s protocol, if `engine` has one. `OpenRouter` has none that is
 /// exact; the `OpenAI` cloud's counts the Responses shape only.
-pub(crate) fn count_endpoint(engine: Engine, provider: Provider) -> Option<CountEndpoint> {
+pub(crate) fn count_endpoint(engine: Engine, provider: BackendProtocol) -> Option<CountEndpoint> {
     match (engine, provider) {
         (
             Engine::Omlx | Engine::LlamaCpp | Engine::Vllm | Engine::Sglang | Engine::Anthropic,
-            Provider::Anthropic,
+            BackendProtocol::Anthropic,
         ) => Some(MESSAGES_COUNT),
-        (Engine::LlamaCpp, Provider::OpenAi) => Some(CountEndpoint {
+        (Engine::LlamaCpp, BackendProtocol::OpenAi) => Some(CountEndpoint {
             path: "v1/chat/completions/input_tokens",
             field: "input_tokens",
         }),
         // vLLM's and SGLang's chat form of `/tokenize` renders the messages
         // and tools through the template.
-        (Engine::Vllm | Engine::Sglang, Provider::OpenAi) => Some(CountEndpoint {
+        (Engine::Vllm | Engine::Sglang, BackendProtocol::OpenAi) => Some(CountEndpoint {
             path: "tokenize",
             field: "count",
         }),
@@ -683,20 +698,23 @@ mod tests {
             Some(2_095)
         );
         assert_eq!(
-            count_endpoint(Engine::Omlx, Provider::Anthropic),
+            count_endpoint(Engine::Omlx, BackendProtocol::Anthropic),
             Some(MESSAGES_COUNT)
         );
-        assert_eq!(count_endpoint(Engine::Omlx, Provider::OpenAi), None);
+        assert_eq!(count_endpoint(Engine::Omlx, BackendProtocol::OpenAi), None);
         assert_eq!(
-            count_endpoint(Engine::LlamaCpp, Provider::OpenAi).map(|end| end.path),
+            count_endpoint(Engine::LlamaCpp, BackendProtocol::OpenAi).map(|end| end.path),
             Some("v1/chat/completions/input_tokens")
         );
         for engine in [Engine::Vllm, Engine::Sglang] {
-            assert_eq!(field(engine, Provider::OpenAi), Some("count"));
-            assert_eq!(field(engine, Provider::Anthropic), Some("input_tokens"));
+            assert_eq!(field(engine, BackendProtocol::OpenAi), Some("count"));
+            assert_eq!(
+                field(engine, BackendProtocol::Anthropic),
+                Some("input_tokens")
+            );
         }
         assert_eq!(
-            count_endpoint(Engine::Anthropic, Provider::Anthropic),
+            count_endpoint(Engine::Anthropic, BackendProtocol::Anthropic),
             Some(MESSAGES_COUNT)
         );
         for engine in [
@@ -705,7 +723,11 @@ mod tests {
             Engine::OpenRouter,
             Engine::Generic,
         ] {
-            assert_eq!(count_endpoint(engine, Provider::OpenAi), None, "{engine:?}");
+            assert_eq!(
+                count_endpoint(engine, BackendProtocol::OpenAi),
+                None,
+                "{engine:?}"
+            );
         }
     }
 

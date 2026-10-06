@@ -566,7 +566,7 @@ mod tests {
         use crate::events::keys::handle_key;
         use crate::panels::SettingsTab;
         use agent::providers::effort_level_names;
-        use agent::Provider;
+        use agent::BackendProtocol;
         use crossterm::event::{KeyCode, KeyEvent};
 
         for before in [Some("anthropic:claude-test"), None] {
@@ -600,7 +600,11 @@ mod tests {
                 .iter()
                 .map(|row| row.id.as_str())
                 .collect();
-            assert_eq!(rows, effort_level_names(Provider::OpenAi), "{before:?}");
+            assert_eq!(
+                rows,
+                effort_level_names(BackendProtocol::OpenAi),
+                "{before:?}"
+            );
         }
     }
 
@@ -610,7 +614,7 @@ mod tests {
     async fn an_effort_tab_open_while_the_model_swaps_follows_the_new_provider() {
         use crate::panels::SettingsTab;
         use agent::providers::effort_level_names;
-        use agent::Provider;
+        use agent::BackendProtocol;
 
         let mut app = test_app();
         app.settings.model = Some("anthropic:claude-test".parse().unwrap());
@@ -622,7 +626,7 @@ mod tests {
             let sheet = app.panel.sheet().unwrap();
             sheet.rows().iter().map(|row| row.id.clone()).collect()
         };
-        assert_eq!(rows(&app), effort_level_names(Provider::Anthropic));
+        assert_eq!(rows(&app), effort_level_names(BackendProtocol::Anthropic));
 
         deliver(
             &mut app,
@@ -636,7 +640,7 @@ mod tests {
         .await;
         app.refresh_panel();
 
-        assert_eq!(rows(&app), effort_level_names(Provider::OpenAi));
+        assert_eq!(rows(&app), effort_level_names(BackendProtocol::OpenAi));
         assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Effort));
     }
 

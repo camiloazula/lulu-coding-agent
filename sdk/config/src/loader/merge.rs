@@ -1,5 +1,5 @@
 use crate::schema::{CapabilityEntry, Config, LoggerSettings, ProviderConfig, TelemetrySettings};
-use model::Provider;
+use model::BackendProtocol;
 use std::collections::{BTreeMap, HashMap};
 
 /// Append `text` as a new block to an optional instructions buffer,
@@ -68,7 +68,7 @@ pub(super) fn merge(mut base: Config, overlay: Config) -> Config {
     base
 }
 
-fn merge_providers(base: &mut Config, overlay: BTreeMap<Provider, ProviderConfig>) {
+fn merge_providers(base: &mut Config, overlay: BTreeMap<BackendProtocol, ProviderConfig>) {
     // Overlay scalars win when set; model settings are field-merged per model
     // so tweaking one model does not drop the base's other configured models.
     for (name, ov) in overlay {

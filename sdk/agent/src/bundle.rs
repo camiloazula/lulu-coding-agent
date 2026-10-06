@@ -1496,7 +1496,7 @@ mod tests {
             Arc::new(EffortCap) as Arc<dyn Capability>
         });
         let mut cfg = Config::default();
-        cfg.set_effort(model::Provider::Anthropic, "max");
+        cfg.set_effort(model::BackendProtocol::Anthropic, "max");
         let build = |model: Option<ModelRef>| {
             build_agent(BuildAgentOptions {
                 model,
@@ -1515,7 +1515,7 @@ mod tests {
         assert_eq!(settings[0].default, "max");
         assert_eq!(
             settings[0].key,
-            crate::effort_key(model::Provider::Anthropic)
+            crate::effort_key(model::BackendProtocol::Anthropic)
         );
         assert_eq!(
             bundle.set_session_setting("s", "effort", "HIGH"),

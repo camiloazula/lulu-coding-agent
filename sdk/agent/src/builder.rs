@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use capabilities_core::{Capability, CapabilityContext, Registry};
 use config::{schema::ProviderConfig, Config, StorageDirs};
-use model::{Model, ModelRef, Provider, Tool};
+use model::{BackendProtocol, Model, ModelRef, Tool};
 
 use crate::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions};
 
@@ -82,7 +82,7 @@ impl AgentBuilder {
 
     /// Set one provider's settings (endpoint, key, per-model settings) in
     /// the configuration.
-    pub fn provider(mut self, provider: Provider, settings: ProviderConfig) -> Self {
+    pub fn provider(mut self, provider: BackendProtocol, settings: ProviderConfig) -> Self {
         self.config
             .get_or_insert_with(Config::default)
             .providers

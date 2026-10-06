@@ -16,7 +16,10 @@ use crate::turn::TurnBlock;
 
 fn app() -> App {
     App::new(
-        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Some(agent::ModelRef::new(
+            agent::BackendProtocol::OpenAi,
+            "test-model",
+        )),
         Arc::new(agent::Config::default()),
         Arc::new(agent::Config::default()),
         None,

@@ -309,7 +309,10 @@ fn the_keys_sheet_lists_every_catalog_command() {
 #[test]
 fn the_keys_sheet_lists_expand_with_ctrl_o() {
     let app = crate::app::App::new(
-        Some(agent::ModelRef::new(agent::Provider::OpenAi, "test-model")),
+        Some(agent::ModelRef::new(
+            agent::BackendProtocol::OpenAi,
+            "test-model",
+        )),
         Arc::new(Config::default()),
         Arc::new(Config::default()),
         None,

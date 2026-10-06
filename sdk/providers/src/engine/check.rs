@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use model::{Engine, EngineChoice, Limit, LimitSource, ModelError, ModelLimits, Provider};
+use model::{BackendProtocol, Engine, EngineChoice, Limit, LimitSource, ModelError, ModelLimits};
 use secrecy::SecretString;
 use serde_json::{json, Value};
 
@@ -115,7 +115,7 @@ enum Step {
 /// protocol. `choice` is the provider section's `engine`; `official_cloud`
 /// says the endpoint is the vendor's own.
 pub async fn check_engine(
-    provider: Provider,
+    provider: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     model: &str,
@@ -133,8 +133,8 @@ pub async fn check_engine(
     } else if official_cloud {
         let _ = server.get("v1/models", &[]).await;
         let engine = match provider {
-            Provider::Anthropic => Engine::Anthropic,
-            Provider::OpenAi => Engine::OpenAi,
+            BackendProtocol::Anthropic => Engine::Anthropic,
+            BackendProtocol::OpenAi => Engine::OpenAi,
         };
         (engine, EngineFound::OfficialCloud)
     } else {
@@ -262,7 +262,7 @@ fn overflow_target(
 /// template's own) asking for one token back, and read the answer.
 async fn overflow(
     server: &Server<'_>,
-    provider: Provider,
+    provider: BackendProtocol,
     model: &str,
     window: usize,
 ) -> OverflowCheck {
@@ -270,11 +270,11 @@ async fn overflow(
     let prompt = "a ".repeat(words);
     let messages = json!([{ "role": "user", "content": prompt }]);
     let (path, body) = match provider {
-        Provider::Anthropic => (
+        BackendProtocol::Anthropic => (
             "v1/messages",
             json!({ "model": model, "max_tokens": 1, "messages": messages }),
         ),
-        Provider::OpenAi => (
+        BackendProtocol::OpenAi => (
             "v1/chat/completions",
             json!({ "model": model, "max_tokens": 1, "stream": false, "messages": messages }),
         ),
@@ -317,9 +317,9 @@ struct Names {
 }
 
 impl Names {
-    fn new(engine: Engine, provider: Provider) -> Self {
+    fn new(engine: Engine, provider: BackendProtocol) -> Self {
         let anthropic_native = matches!(engine, Engine::Omlx | Engine::Anthropic);
-        let answers = if provider == Provider::Anthropic && !anthropic_native {
+        let answers = if provider == BackendProtocol::Anthropic && !anthropic_native {
             "-anthropic"
         } else {
             ""
@@ -526,7 +526,7 @@ mod tests {
         let model = "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit";
         let key = SecretString::from("k");
         let report = check_engine(
-            Provider::Anthropic,
+            BackendProtocol::Anthropic,
             &base,
             &key,
             model,
@@ -622,17 +622,17 @@ mod tests {
         let suffix = |engine, provider, step| Names::new(engine, provider).suffix(step);
         for engine in [Engine::Vllm, Engine::LlamaCpp] {
             assert_eq!(
-                suffix(engine, Provider::Anthropic, Step::Count),
+                suffix(engine, BackendProtocol::Anthropic, Step::Count),
                 "-anthropic"
             );
-            assert_eq!(suffix(engine, Provider::OpenAi, Step::Count), "");
+            assert_eq!(suffix(engine, BackendProtocol::OpenAi, Step::Count), "");
         }
         for engine in [Engine::Omlx, Engine::Anthropic] {
-            assert_eq!(suffix(engine, Provider::Anthropic, Step::Count), "");
+            assert_eq!(suffix(engine, BackendProtocol::Anthropic, Step::Count), "");
         }
         for engine in [Engine::LlamaCpp, Engine::Vllm, Engine::OpenRouter] {
             assert_eq!(
-                suffix(engine, Provider::Anthropic, Step::Read),
+                suffix(engine, BackendProtocol::Anthropic, Step::Read),
                 "",
                 "{engine:?}"
             );

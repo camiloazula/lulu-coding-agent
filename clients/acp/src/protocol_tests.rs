@@ -679,7 +679,7 @@ async fn run_in<R: Send + 'static>(
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(Provider::OpenAi, provider);
+    cfg.providers.insert(BackendProtocol::OpenAi, provider);
     let cfg = Arc::new(cfg);
     let state = AcpState::new(
         op_tx,
@@ -2266,7 +2266,7 @@ async fn settings_show_the_engine_and_limits_in_the_shared_words() {
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(Provider::OpenAi, provider);
+    cfg.providers.insert(BackendProtocol::OpenAi, provider);
     let alpha: ModelRef = "openai:alpha".parse().unwrap();
     let rows =
         agent::present::model_fact_rows(&agent::model_facts::ModelFacts::for_model(&alpha, &cfg));
