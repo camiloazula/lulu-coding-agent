@@ -550,8 +550,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   protocol, each with its usual address; one chosen with an empty base URL
   fills it). A new provider holds its fields until `Create provider` (a blank
   row above it) validates and writes them: a name that is valid and not taken,
-  a protocol, a base URL unless the name is `anthropic` or `openai` or the
-  engine supplies one; a key typed before it is held in memory only. An
+  a protocol, a base URL unless the name is `anthropic` or `openai` on its own protocol
+  (the two with a cloud of their own) or the engine supplies one; a key typed before it is held in memory only. An
   existing provider saves each field on `enter`, and ends in `Delete this
   provider` (`err`, a blank row above it, asked on the detail line like the
   list's). A plain `http://` base URL to a host outside the local network is

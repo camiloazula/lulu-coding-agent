@@ -242,9 +242,12 @@ impl Config {
         if self.providers.contains_key(new) {
             return false;
         }
-        let Some(section) = self.providers.remove(old) else {
+        let Some(mut section) = self.providers.remove(old) else {
             return false;
         };
+        // A legacy name resolves its protocol by the name alone: under another
+        // name the section has to say it.
+        section.protocol = section.protocol.or_else(|| old.legacy_protocol());
         self.providers.insert(new.clone(), section);
         if let Some(key) = self.resolved_keys.remove(old) {
             self.resolved_keys.insert(new.clone(), key);
@@ -252,13 +255,7 @@ impl Config {
         if let Some(model) = self.model.as_mut().filter(|model| model.provider == *old) {
             model.provider = new.clone();
         }
-        if let Some(effort) = self
-            .capability_config_value("thinking", old.as_str())
-            .cloned()
-        {
-            self.set_capability_config_value("thinking", new.as_str(), effort);
-            self.clear_effort(old);
-        }
+        self.move_effort(old, new);
         true
     }
 

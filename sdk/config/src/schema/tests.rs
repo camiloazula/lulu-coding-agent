@@ -44,6 +44,20 @@ fn renaming_a_provider_moves_everything_that_names_it() {
     assert_eq!(cfg.effort(&other), "low", "another provider's stays");
     assert!(cfg.resolved_keys.contains_key(&new) && !cfg.resolved_keys.contains_key(&old));
 
+    // A legacy section (no protocol of its own) takes it along, so it still
+    // loads under the new name.
+    let mut legacy = Config::default();
+    legacy
+        .providers
+        .insert(ProviderName::anthropic(), ProviderConfig::default());
+    let moved = ProviderName::new("Claude Proxy").unwrap();
+    assert!(legacy.rename_provider(&ProviderName::anthropic(), &moved));
+    assert_eq!(
+        legacy.protocol_of(&moved),
+        Some(model::BackendProtocol::Anthropic)
+    );
+    assert_eq!(legacy.unresolved_protocol(), None);
+
     // Nothing changes for a name taken, or one not configured.
     let before = cfg.provider_names();
     assert!(!cfg.rename_provider(&new, &other));

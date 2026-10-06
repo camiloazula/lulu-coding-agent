@@ -297,6 +297,13 @@ impl ProviderForm {
                 if cfg.protocol_of(provider) == Some(protocol) {
                     return PanelAction::None;
                 }
+                // With no base URL the provider talks to its protocol's own
+                // cloud: its key must never be sent to another vendor's.
+                if let Some(message) =
+                    cloud_guard(provider, protocol, cfg.provider_base_url(provider))
+                {
+                    return PanelAction::Message(message);
+                }
                 apply_config_change(cfg, global_cfg, writer, |config| {
                     let section = config.providers.entry(provider.clone()).or_default();
                     section.protocol = Some(protocol);
@@ -450,14 +457,39 @@ impl ProviderForm {
                 "{old} comes from this project's config; rename it there."
             ));
         };
+        // A project that also sets this provider (or the model on it) keeps the
+        // old name there: renaming here would leave it pointing at nothing.
+        let project_sets_it = cfg.provider_base_url(old) != global_cfg.provider_base_url(old)
+            || cfg.protocol_of(old) != global_cfg.protocol_of(old)
+            || (cfg
+                .model
+                .as_ref()
+                .is_some_and(|model| model.provider == *old)
+                && global_cfg
+                    .model
+                    .as_ref()
+                    .is_none_or(|model| model.provider != *old));
+        if project_sets_it {
+            return PanelAction::Message(format!(
+                "{old} is also set in this project's config: rename it there first."
+            ));
+        }
         let store = writer.credentials();
         let old_account = provider_account(old.as_str());
         let new_account = provider_account(new.as_str());
+        // A case-insensitive keyring (the Windows Credential Manager) holds one
+        // entry for both spellings: it is overwritten, never deleted.
+        let same_entry = old_account.eq_ignore_ascii_case(&new_account);
+        let marked = section.has_keyring_secret;
+        // A key still in config.yaml (the migration has not moved it) goes to
+        // the keyring under the new name, or the rename would drop the only
+        // stored copy.
+        let legacy = section.has_legacy_api_key();
         let mut moved = false;
-        if section.has_keyring_secret {
+        if marked || legacy {
             let key = match cfg.resolved_keys.get(old) {
                 Some(held) => Some(SecretString::from(held.expose_secret().to_string())),
-                None => match store.get(&old_account) {
+                None if marked => match store.get(&old_account) {
                     Ok(found) => found,
                     Err(error) => {
                         return PanelAction::Message(format!(
@@ -466,6 +498,7 @@ impl ProviderForm {
                         ));
                     }
                 },
+                None => None,
             };
             if let Some(key) = key {
                 let verified = store.set(&new_account, &key).is_ok()
@@ -475,17 +508,28 @@ impl ProviderForm {
                         .flatten()
                         .is_some_and(|back| back.expose_secret() == key.expose_secret());
                 if !verified {
-                    let _ = store.delete(&new_account);
-                    return PanelAction::Message(format!(
-                        "Could not copy the key of {old} to the OS keyring under {new}. \
-                         It was not renamed."
-                    ));
+                    if !same_entry {
+                        let _ = store.delete(&new_account);
+                    }
+                    let why = if legacy {
+                        "Its key is still in config.yaml and could not be copied to the \
+                         OS keyring under the new name"
+                    } else {
+                        "Could not copy its key to the OS keyring under the new name"
+                    };
+                    return PanelAction::Message(format!("{why}. {old} was not renamed."));
                 }
                 moved = true;
             }
         }
         let rename = |config: &mut Config| {
             config.rename_provider(old, &new);
+            if legacy {
+                if let Some(section) = config.providers.get_mut(&new) {
+                    section.take_legacy_api_key();
+                    section.has_keyring_secret = moved;
+                }
+            }
         };
         let mut new_cfg = (**cfg).clone();
         rename(&mut new_cfg);
@@ -493,7 +537,9 @@ impl ProviderForm {
         rename(&mut new_global);
         writer.save_removing(new_global.clone(), agent::config::Removal::NONE);
         if let Err(error) = writer.flush() {
-            if moved {
+            if moved && !same_entry {
+                // The file still has the old provider (and for a key that was
+                // in the file, still the plaintext copy): the new entry goes.
                 let _ = store.delete(&new_account);
             }
             return PanelAction::Message(format!(
@@ -503,7 +549,7 @@ impl ProviderForm {
         *global_cfg = Arc::new(new_global);
         *cfg = Arc::new(new_cfg);
         let mut message = format!("Renamed provider {old} to {new}.");
-        if moved && store.delete(&old_account).is_err() {
+        if moved && marked && !same_entry && store.delete(&old_account).is_err() {
             message.push_str(" Its old keyring entry could not be removed.");
         }
         self.mode = Mode::Edit(new);
@@ -524,7 +570,7 @@ impl ProviderForm {
         if !value.is_empty() {
             // Refused here with the words the resolver would use at the first
             // request: a plain `http` URL outside the local network.
-            let stand_in = ProviderName::new("provider").ok();
+            let stand_in = ProviderName::new("new provider").ok();
             let provider = named.as_ref().or(stand_in.as_ref());
             if let Some(provider) = provider {
                 let allow = cfg.allow_insecure_http(provider);
@@ -542,6 +588,15 @@ impl ProviderForm {
                 PanelAction::None
             }
             Mode::Edit(provider) => {
+                // Clearing it would send the provider's key to its protocol's
+                // own cloud, which a custom provider is not.
+                if value.is_none() {
+                    if let Some(protocol) = cfg.protocol_of(provider) {
+                        if let Some(message) = cloud_guard(provider, protocol, None) {
+                            return PanelAction::Message(message);
+                        }
+                    }
+                }
                 apply_config_change(cfg, global_cfg, writer, |config| {
                     config
                         .providers
@@ -677,7 +732,7 @@ impl ProviderForm {
         let strict = (protocol == BackendProtocol::OpenAi)
             .then_some(draft.strict)
             .flatten();
-        apply_config_change(cfg, global_cfg, writer, |config| {
+        let add = |config: &mut Config| {
             config.providers.insert(
                 name.clone(),
                 agent::config::schema::ProviderConfig {
@@ -694,7 +749,24 @@ impl ProviderForm {
                     Some(SecretString::from(key.expose_secret().to_string())),
                 );
             }
-        });
+        };
+        let mut new_cfg = (**cfg).clone();
+        add(&mut new_cfg);
+        let mut new_global = (**global_cfg).clone();
+        add(&mut new_global);
+        writer.save(new_global.clone());
+        // The one write a creation waits for: a provider that did not reach the
+        // file must not look created, nor leave its key in the keyring.
+        if let Err(error) = writer.flush() {
+            if key.is_some() {
+                let _ = write_provider_key(writer.credentials().as_ref(), &name, None);
+            }
+            return refuse(&format!(
+                "Could not save {name}: {error}. Nothing was created."
+            ));
+        }
+        *global_cfg = Arc::new(new_global);
+        *cfg = Arc::new(new_cfg);
         Answer {
             action: PanelAction::ReloadConfigWithMessage(format!("Created provider {name}.")),
             outcome: Outcome::Created(name),
@@ -721,6 +793,27 @@ impl ProviderForm {
             },
         }
     }
+}
+
+/// Why `provider` may not be left without a base URL on `protocol`: it has
+/// no cloud of its own there (only `anthropic` and `openai` do, on their own
+/// protocol), so an empty one would send its key to another vendor's server.
+/// `None` when a base URL is set or the provider is that vendor's.
+fn cloud_guard(
+    provider: &ProviderName,
+    protocol: BackendProtocol,
+    base_url: Option<String>,
+) -> Option<String> {
+    if base_url.is_some() || provider.legacy_protocol() == Some(protocol) {
+        return None;
+    }
+    let vendor = match protocol {
+        BackendProtocol::OpenAi => "OpenAI",
+        BackendProtocol::Anthropic => "Anthropic",
+    };
+    Some(format!(
+        "Set a base URL first: without one, {provider} talks to {vendor}'s own cloud."
+    ))
 }
 
 /// The form's title: the provider's name, or `New provider`.
@@ -811,6 +904,21 @@ fn rows(mode: &Mode, cfg: &Config) -> Vec<Row> {
     } else {
         key_row.detail("Typed fresh and never shown; saving it empty keeps the saved key.")
     };
+    // A provider with no cloud of its own has no default address: it needs one.
+    let has_cloud = match (&view.name, view.protocol) {
+        (Some(name), Some(protocol)) => {
+            ProviderName::new(name)
+                .ok()
+                .and_then(|name| name.legacy_protocol())
+                == Some(protocol)
+        }
+        _ => false,
+    };
+    let base_url_unset = if has_cloud {
+        Unset::Default(None)
+    } else {
+        Unset::NotSet
+    };
     let mut rows = vec![
         Row::value(NAME, "Name", view.name.as_deref(), Unset::NotSet).detail(if creating {
             "What you pick this provider by: letters, digits, spaces, `.`, `_` and `-`."
@@ -823,7 +931,7 @@ fn rows(mode: &Mode, cfg: &Config) -> Vec<Row> {
             BASE_URL,
             "Base URL",
             view.base_url.as_deref(),
-            Unset::Default(None),
+            base_url_unset,
         )
         .detail("Any server speaking this provider's protocol; empty is the protocol's own."),
         key_row,
@@ -866,28 +974,25 @@ fn protocol_choice_id(protocol: BackendProtocol) -> String {
     format!("{PROTOCOL_CHOICE}{}", protocol.config_str())
 }
 
-/// The protocol picker: the two protocols, each with what speaks it.
+/// The protocol picker: every protocol, each with what speaks it.
 fn protocol_rows(chosen: Option<BackendProtocol>) -> Vec<Row> {
-    [
-        (
-            BackendProtocol::OpenAi,
-            "OpenAI, and the servers that copy its API: Ollama, llama.cpp, vLLM, LM Studio, OpenRouter, Groq.",
-        ),
-        (
-            BackendProtocol::Anthropic,
-            "Anthropic, and the servers that copy its API.",
-        ),
-    ]
-    .into_iter()
-    .map(|(protocol, detail)| {
-        Row::choice(
-            &protocol_choice_id(protocol),
-            protocol.config_str(),
-            chosen == Some(protocol),
-        )
-        .detail(detail)
-    })
-    .collect()
+    BackendProtocol::ALL
+        .into_iter()
+        .map(|protocol| {
+            let detail = match protocol {
+                BackendProtocol::OpenAi => {
+                    "OpenAI, and the servers that copy its API: Ollama, llama.cpp, vLLM, LM Studio, OpenRouter, Groq."
+                }
+                BackendProtocol::Anthropic => "Anthropic, and the servers that copy its API.",
+            };
+            Row::choice(
+                &protocol_choice_id(protocol),
+                protocol.config_str(),
+                chosen == Some(protocol),
+            )
+            .detail(detail)
+        })
+        .collect()
 }
 
 /// A provider's engine as the picker names it: `auto`, or the engine.

@@ -25,6 +25,17 @@ impl Config {
         self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
     }
 
+    /// Move the saved default reasoning effort of `old` to `new`.
+    pub fn move_effort(&mut self, old: &ProviderName, new: &ProviderName) {
+        if let Some(effort) = self
+            .capability_config_value(EFFORT_SECTION, old.as_str())
+            .cloned()
+        {
+            self.set_capability_config_value(EFFORT_SECTION, new.as_str(), effort);
+            self.clear_effort(old);
+        }
+    }
+
     /// Forget the default reasoning effort `provider` had (it was deleted: one
     /// added later under the same name starts fresh).
     pub fn clear_effort(&mut self, provider: &ProviderName) {

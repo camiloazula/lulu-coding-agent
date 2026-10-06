@@ -628,7 +628,7 @@ fn creating_validates_the_name_and_the_base_url() {
         setup.row("base-url").kind,
         RowKind::Value {
             value: Some("http://localhost:11434/v1".to_string()),
-            unset: "default".to_string()
+            unset: "not set".to_string()
         }
     );
     setup.focus("create");
@@ -917,7 +917,7 @@ fn a_rename_that_fails_changes_nothing() {
     let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
         panic!("a message");
     };
-    assert!(text.contains("It was not renamed"), "{text}");
+    assert!(text.contains("Groq was not renamed"), "{text}");
     assert!(setup.cfg.providers.contains_key(&name("Groq")));
     assert_eq!(setup.cfg.model.as_ref().unwrap().to_string(), "Groq:llama");
     assert!(setup
@@ -996,4 +996,229 @@ fn a_picker_states_its_trail_and_esc_goes_back_one_level() {
     assert_eq!(setup.sheet.sheet().title(), "Groq");
     setup.press(KeyCode::Esc);
     assert_eq!(setup.sheet.sheet().title(), "Providers");
+}
+
+// --- Review follow-ups --------------------------------------------------------
+
+/// A legacy section has no protocol of its own (its name says it): renamed, it
+/// takes the protocol along, or the file would no longer load.
+#[test]
+fn renaming_a_legacy_provider_keeps_it_loadable() {
+    let mut cfg = Config::default();
+    cfg.with_default_providers();
+    cfg.providers
+        .get_mut(&ProviderName::anthropic())
+        .unwrap()
+        .protocol = None;
+    cfg.set_resolved_key(&ProviderName::anthropic(), Some("sk-a".to_string().into()));
+    let mut setup = Setup::new(cfg);
+    setup.focus("provider:anthropic");
+    setup.press(KeyCode::Enter);
+    let action = setup.edit("name", "Claude Proxy");
+    assert!(
+        matches!(action, PanelAction::ReloadConfigWithMessage(_)),
+        "{action:?}"
+    );
+    let saved = setup.on_disk();
+    assert_eq!(
+        saved.protocol_of(&name("Claude Proxy")),
+        Some(agent::BackendProtocol::Anthropic)
+    );
+    assert_eq!(saved.unresolved_protocol(), None);
+}
+
+/// A key still in config.yaml (the migration has not moved it) is copied to
+/// the keyring under the new name before the old section goes: a rename never
+/// drops the only stored copy. When the keyring cannot take it, nothing moves.
+#[test]
+fn renaming_a_provider_with_a_plaintext_key_moves_it_into_the_keyring() {
+    let yaml = "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: https://api.groq.com/openai/v1\n    api_key: sk-plain\n";
+    let mut setup = empty_setup();
+    std::fs::write(&setup.path, yaml).unwrap();
+    let loaded = agent::config::read_config_file(&setup.path).unwrap();
+    setup.cfg = Arc::new(loaded.clone());
+    setup.global = Arc::new(loaded);
+    setup.sheet = ProvidersSheet::new(&setup.cfg);
+    setup.writer.credentials().delete("provider:Groq").unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    assert!(matches!(
+        setup.edit("name", "Fast Groq"),
+        PanelAction::ReloadConfigWithMessage(_)
+    ));
+    let text = std::fs::read_to_string(&setup.path).unwrap();
+    assert!(!text.contains("sk-plain"), "the plaintext is gone: {text}");
+    assert!(text.contains("has_keyring_secret: true"), "{text}");
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(
+            &setup
+                .writer
+                .credentials()
+                .get("provider:Fast Groq")
+                .unwrap()
+                .expect("the key is in the keyring under the new name")
+        ),
+        "sk-plain"
+    );
+
+    // A keyring that cannot take it: nothing moves, the file keeps its key.
+    let mut setup = empty_setup();
+    std::fs::write(&setup.path, yaml).unwrap();
+    let loaded = agent::config::read_config_file(&setup.path).unwrap();
+    setup.cfg = Arc::new(loaded.clone());
+    setup.global = Arc::new(loaded);
+    setup.sheet = ProvidersSheet::new(&setup.cfg);
+    setup
+        .writer
+        .set_credentials(Arc::new(MemoryStore::unavailable()));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("still in config.yaml"), "{text}");
+    assert!(std::fs::read_to_string(&setup.path)
+        .unwrap()
+        .contains("sk-plain"));
+}
+
+/// Without a base URL a provider talks to its protocol's own cloud: switching
+/// the protocol or clearing the URL of one with no cloud of its own there is
+/// refused, so its key never goes to another vendor's server.
+#[test]
+fn a_provider_is_never_left_pointing_at_another_vendors_cloud() {
+    // `anthropic` with a key and no base URL: openai-compatible would send the
+    // Anthropic key to OpenAI.
+    let mut cfg = Config::default();
+    cfg.with_default_providers();
+    cfg.set_resolved_key(&ProviderName::anthropic(), Some("sk-a".to_string().into()));
+    let mut setup = Setup::new(cfg);
+    setup.focus("provider:anthropic");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.pick("protocol", "protocol:openai-compatible") else {
+        panic!("a message");
+    };
+    assert!(text.contains("Set a base URL first"), "{text}");
+    assert_eq!(
+        setup.cfg.protocol_of(&ProviderName::anthropic()),
+        Some(agent::BackendProtocol::Anthropic),
+        "unchanged"
+    );
+
+    // Clearing the base URL of a custom provider is refused too.
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.focus("base-url");
+    setup.press(KeyCode::Enter);
+    setup.press_with(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("Set a base URL first"), "{text}");
+    assert!(setup.cfg.provider_base_url(&name("Groq")).is_some());
+
+    // With a base URL the protocol may change.
+    let mut with_url = Config::default();
+    with_url.with_default_providers();
+    with_url
+        .providers
+        .get_mut(&ProviderName::anthropic())
+        .unwrap()
+        .base_url = Some("https://proxy.example/v1".to_string());
+    let mut setup = Setup::new(with_url);
+    setup.focus("provider:anthropic");
+    setup.press(KeyCode::Enter);
+    assert!(matches!(
+        setup.pick("protocol", "protocol:openai-compatible"),
+        PanelAction::ReloadConfig
+    ));
+}
+
+/// A creation that cannot reach the file leaves nothing behind: not the
+/// provider, and not the key it had put in the keyring.
+#[test]
+fn a_creation_that_cannot_be_saved_removes_its_key_again() {
+    let mut setup = empty_setup();
+    std::fs::write(&setup.path, "providers: [not: valid").unwrap();
+    setup.add();
+    setup.edit("name", "Brand New");
+    setup.edit("base-url", "https://x.example/v1");
+    setup.edit("api-key", "sk-x");
+    setup.focus("create");
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("Nothing was created"), "{text}");
+    assert!(setup.cfg.providers.is_empty());
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Brand New")
+        .unwrap()
+        .is_none());
+}
+
+/// A project that also sets the provider keeps its old name there: renaming
+/// only here would leave it pointing at nothing, so it is refused.
+#[test]
+fn a_provider_the_project_also_sets_is_not_renamed_from_here() {
+    let mut setup = Setup::new(config(None));
+    Arc::make_mut(&mut setup.cfg)
+        .providers
+        .get_mut(&name("Groq"))
+        .unwrap()
+        .base_url = Some("https://project.example/v1".to_string());
+    setup.sheet.refresh(&setup.cfg, &setup.global);
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("also set in this project's config"), "{text}");
+}
+
+/// A keyring that treats account names without regard to case holds one entry
+/// for `Groq` and `groq`: a case-only rename must not delete the key it just
+/// wrote.
+#[test]
+fn a_case_only_rename_keeps_the_key_in_a_case_insensitive_keyring() {
+    struct Folding(MemoryStore);
+    impl CredentialStore for Folding {
+        fn get(
+            &self,
+            account: &str,
+        ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+            self.0.get(&account.to_lowercase())
+        }
+        fn set(
+            &self,
+            account: &str,
+            secret: &agent::credentials::SecretString,
+        ) -> Result<(), CredentialError> {
+            self.0.set(&account.to_lowercase(), secret)
+        }
+        fn delete(&self, account: &str) -> Result<(), CredentialError> {
+            self.0.delete(&account.to_lowercase())
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+    let mut setup = Setup::with_store(config(None), Folding(MemoryStore::new()));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    assert!(matches!(
+        setup.edit("name", "groq"),
+        PanelAction::ReloadConfigWithMessage(_)
+    ));
+    assert!(
+        setup
+            .writer
+            .credentials()
+            .get("provider:groq")
+            .unwrap()
+            .is_some(),
+        "the key survived the rename"
+    );
 }
