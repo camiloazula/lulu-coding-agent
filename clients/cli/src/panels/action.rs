@@ -42,6 +42,9 @@ pub(crate) enum PanelAction {
     /// should rebuild its agent bundle so the new `api_key` / `base_url` /
     /// capability slots take effect without a restart.
     ReloadConfig,
+    /// [`Self::ReloadConfig`], and say `message` when the agent has the new
+    /// config (a provider deleted).
+    ReloadConfigWithMessage(String),
     /// Skills panel changed durable trust or reloaded the skill roots. Refresh the
     /// running agent bundle and keep the panel open.
     SkillsRefresh,

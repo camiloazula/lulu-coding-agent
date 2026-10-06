@@ -2,6 +2,48 @@ use super::*;
 use model::{BackendProtocol, ProviderName};
 use secrecy::ExposeSecret;
 
+/// A first start offers `anthropic` and `openai`, once: only to a config with no
+/// provider, each with its protocol and no key.
+#[test]
+fn default_providers_are_added_once_to_an_empty_config() {
+    let mut cfg = Config::default();
+    assert!(
+        cfg.provider_names().is_empty(),
+        "nothing is listed by default"
+    );
+    assert!(cfg.with_default_providers());
+    assert_eq!(
+        cfg.provider_names()
+            .iter()
+            .map(ProviderName::as_str)
+            .collect::<Vec<_>>(),
+        ["anthropic", "openai"]
+    );
+    assert_eq!(
+        cfg.protocol_of(&ProviderName::anthropic()),
+        Some(model::BackendProtocol::Anthropic)
+    );
+    assert!(cfg
+        .providers
+        .values()
+        .all(|section| !section.has_keyring_secret
+            && section.base_url.is_none()
+            && section.legacy_api_key.is_none()));
+
+    // Nothing is added to a config that has providers (even only its own),
+    // and a name the user removed is not brought back.
+    let mut kept = Config::default();
+    kept.providers.insert(
+        ProviderName::new("Groq").unwrap(),
+        ProviderConfig::default(),
+    );
+    assert!(!kept.with_default_providers());
+    assert_eq!(kept.provider_names().len(), 1);
+    cfg.providers.remove(&ProviderName::openai());
+    assert!(!cfg.with_default_providers());
+    assert_eq!(cfg.provider_names().len(), 1);
+}
+
 #[test]
 fn model_settings_lookup_hit_and_default() {
     // Nested under providers.<p>.models.<name> — no top-level model_settings.

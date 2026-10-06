@@ -8,7 +8,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Settings  ›  Integrations  ›  MCP server github   saved to ~/.lulu/config.yaml                                       │
 │                                                                                                                      │
-│ Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs                                          │
+│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
 │                                                                                                                      │
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │

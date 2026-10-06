@@ -588,8 +588,9 @@ mod tests {
             .await;
             assert!(app.panel.is_open(), "{before:?}: the sheet stays open");
 
-            handle_key(&mut app, KeyEvent::from(KeyCode::Right));
-            handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+            for _ in 0..3 {
+                handle_key(&mut app, KeyEvent::from(KeyCode::Right));
+            }
 
             assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Effort));
             let rows: Vec<&str> = app

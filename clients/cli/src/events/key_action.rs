@@ -312,6 +312,18 @@ async fn dispatch_panel_action(
             let _ =
                 pending_reply::start_config_reload(app, op_tx, pending_tx, cfg, None, None).await;
         }
+        PanelAction::ReloadConfigWithMessage(message) => {
+            let cfg = (*app.settings.config).clone();
+            let _ = pending_reply::start_config_reload(
+                app,
+                op_tx,
+                pending_tx,
+                cfg,
+                Some(message),
+                None,
+            )
+            .await;
+        }
         PanelAction::SkillsRefresh => {
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(

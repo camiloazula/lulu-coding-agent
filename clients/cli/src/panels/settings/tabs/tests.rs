@@ -26,6 +26,7 @@ fn the_tabs_are_the_specs() {
         names,
         [
             "Model",
+            "Providers",
             "Permissions",
             "Effort",
             "Profile",
@@ -49,7 +50,7 @@ fn a_page_sits_under_the_title_and_the_tabs() {
     assert_eq!(sheet.title(), "Settings");
     assert!(sheet.trail().is_empty());
     let (tabs, active) = sheet.tabs();
-    assert_eq!(tabs.len(), 7);
+    assert_eq!(tabs.len(), 8);
     assert_eq!(tabs[active], "Permissions");
     assert_eq!(
         sheet.focused().map(|row| row.id.as_str()),
@@ -67,7 +68,7 @@ fn the_arrows_switch_the_tab() {
     let mut settings = open(SettingsTab::Permissions, None);
     press(&mut settings, &mut cfg, key(KeyCode::Right));
     assert_eq!(settings.tab(), SettingsTab::Effort);
-    assert_eq!(settings.sheet().tabs().1, 2);
+    assert_eq!(settings.sheet().tabs().1, 3);
     assert_eq!(settings.sheet().title(), "Settings");
     press(&mut settings, &mut cfg, key(KeyCode::Right));
     assert_eq!(settings.tab(), SettingsTab::Profile);

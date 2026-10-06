@@ -25,6 +25,7 @@ pub(super) fn model_cfg() -> Config {
         ),
         ..Config::default()
     };
+    cfg.with_default_providers();
     cfg.providers
         .entry(agent::ProviderName::openai())
         .or_default()
@@ -160,7 +161,7 @@ fn the_model_tab_groups_the_models_by_provider() {
     let (y, tabs) = find_row(&rows, "Permissions");
     assert_eq!(
         tabs,
-        " Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
+        " Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs"
     );
     let active = style_on(&buffer, y, "Model");
     assert_eq!(active.fg, Some(theme.accent));

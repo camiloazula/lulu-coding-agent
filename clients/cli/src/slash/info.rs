@@ -48,6 +48,11 @@ pub(crate) fn telemetry(app: &mut App) {
     open(app, SettingsTab::Logs, Some(panels::telemetry::ENABLED.id));
 }
 
+/// `/provider`: Settings › Providers.
+pub(crate) fn providers(app: &mut App) {
+    open(app, SettingsTab::Providers, None);
+}
+
 pub(crate) fn mcp(app: &mut App) {
     open(app, SettingsTab::Integrations, Some(MCP));
 }

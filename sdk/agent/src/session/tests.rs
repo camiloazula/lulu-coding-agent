@@ -922,7 +922,11 @@ async fn a_swap_to_an_unconfigured_provider_is_refused_naming_the_configured_one
         .send(AgentOp::SetModel {
             session_id: String::new(),
             model: "opneai:gpt-5".parse().unwrap(),
-            cfg: Some(config::Config::default()),
+            cfg: Some({
+                let mut cfg = config::Config::default();
+                cfg.with_default_providers();
+                cfg
+            }),
             reply: reply_tx,
         })
         .await

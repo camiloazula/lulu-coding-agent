@@ -553,10 +553,12 @@ fn after_ctrl_d(mut app: App) -> App {
 /// The model sheet with `openai:gpt-a` in use, after `keys`.
 fn model_app(keys: &[KeyEvent]) -> App {
     let mut app = test_app();
-    let cfg = Arc::new(agent::Config {
+    let mut cfg = agent::Config {
         model: Some("openai:gpt-a".parse().unwrap()),
         ..agent::Config::default()
-    });
+    };
+    cfg.with_default_providers();
+    let cfg = Arc::new(cfg);
     app.settings.config = Arc::clone(&cfg);
     app.settings.global_config = cfg;
     app.panel = ActivePanel::settings(ModelSheet::with_loaded_models(

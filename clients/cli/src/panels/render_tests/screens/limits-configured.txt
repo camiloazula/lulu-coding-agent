@@ -8,7 +8,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Settings  ›  Model  ›  nemotron-3.5-lightning engine and limits   read-only                                 esc back │
 │                                                                                                                      │
-│ Model   Permissions   Effort   Profile   Capabilities   Integrations   Logs                                          │
+│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
 │                                                                                                                      │
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │

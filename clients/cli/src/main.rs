@@ -255,7 +255,10 @@ async fn main() -> Result<std::process::ExitCode> {
     // Load config first — telemetry, capability registration, and the agent
     // bundle all read from it. No env vars: the config file is the single
     // source of truth for logger + telemetry settings.
-    let cfg = agent::config::load_config();
+    // No config file yet: the first start, which gets `anthropic` and `openai`
+    // providers once. A user who later deletes them is not given them again.
+    let first_start = !agent::config::user_config_path().exists();
+    let mut cfg = agent::config::load_config();
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -297,7 +300,12 @@ async fn main() -> Result<std::process::ExitCode> {
         hard_exit(signal.exit_code());
     }
 
-    let global_cfg = agent::config::load_global_config();
+    let mut global_cfg = agent::config::load_global_config();
+    let mut defaults_added = false;
+    if first_start {
+        cfg.with_default_providers();
+        defaults_added = global_cfg.with_default_providers();
+    }
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything
     // lists models: fetch the keys of the providers the global file marks (and
@@ -337,7 +345,8 @@ async fn main() -> Result<std::process::ExitCode> {
     // rewrite the file. (Sampling/context_window have no universal default and
     // stay unset until set from the `/model` settings drill-in; the heuristic window is not
     // frozen into the file.)
-    if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
+    if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) || defaults_added
+    {
         let _ = agent::config::save_user_config(&global_cfg);
     }
     if let Some(signal) = poll_pending_termination(&mut termination).await {

@@ -60,6 +60,8 @@ pub enum Builtin {
     Model,
     /// `/profile`: Settings › Profile.
     Profile,
+    /// `/provider`: Settings › Providers; alias `/providers`.
+    Provider,
     /// `/resume`: the sessions sheet; aliases `/session`, `/sessions`.
     Resume,
     /// `/retry`: the last question again from scratch.
@@ -136,7 +138,7 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Aside,
         Self::Browser,
         Self::Capabilities,
@@ -153,6 +155,7 @@ impl Builtin {
         Self::Mode,
         Self::Model,
         Self::Profile,
+        Self::Provider,
         Self::Resume,
         Self::Retry,
         Self::Settings,
@@ -214,6 +217,11 @@ impl Builtin {
                 Entry::new("profile", "This session's convention profile (Profile tab)")
                     .usage("agents | claude [--save]")
             }
+            Self::Provider => Entry::new(
+                "provider",
+                "Add, edit or remove the providers lulu talks to (Providers tab)",
+            )
+            .aliases(&["providers"]),
             Self::Resume => Entry::new("resume", "Load or delete a saved session")
                 .usage("id")
                 .aliases(&["session", "sessions"]),

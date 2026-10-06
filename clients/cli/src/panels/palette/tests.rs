@@ -383,6 +383,26 @@ async fn a_model_setting_opens_its_sub_screen_focused() {
 /// its row in the Integrations tab's web search section, with its key's
 /// state, and its settings. `enter` on a setting opens the provider's
 /// settings with it focused.
+/// Each configured provider is a row of the Providers tab in the palette.
+#[test]
+fn the_palette_finds_each_configured_provider() {
+    let mut cfg = Config::default();
+    cfg.with_default_providers();
+    let entries = setting_entries(crate::panels::every_row(
+        &SettingsContext::for_test(),
+        &cfg,
+        &cfg,
+    ));
+    let rows = matching(&entries, "providers");
+    assert!(
+        labels(&rows).contains(&"Providers › anthropic".to_string())
+            && labels(&rows).contains(&"Providers › openai".to_string())
+            && labels(&rows).contains(&"Providers › Add provider".to_string()),
+        "{:?}",
+        labels(&rows)
+    );
+}
+
 #[test]
 fn the_palette_finds_each_web_search_providers_rows() {
     let cfg = Config::default();
