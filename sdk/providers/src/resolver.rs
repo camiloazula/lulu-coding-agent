@@ -495,8 +495,9 @@ mod tests {
     use secrecy::SecretString;
 
     /// The former `unsupported_provider_returns_useful_error` test is gone.
-    /// `resolve_model` takes a `ModelRef`, so an unsupported provider cannot be
-    /// constructed to hand it — the rejection lives in `ModelRef`'s parse.
+    /// `resolve_model` takes a `ModelRef`, so a malformed selection cannot be
+    /// constructed to hand it; a provider nothing configures resolves to a
+    /// handle that names the problem (see the tests below).
     /// Both supported providers resolve without panicking. (There is no
     /// "bare model name" case any more — that spelling used to silently mean
     /// Anthropic and is now rejected at the parse.)

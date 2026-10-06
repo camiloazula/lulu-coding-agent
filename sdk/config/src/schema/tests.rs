@@ -521,6 +521,24 @@ fn the_env_key_never_follows_a_legacy_name_onto_the_other_protocol() {
             ..Default::default()
         },
     );
-    // Whatever the environment holds, this provider has no key of its own.
-    assert!(cfg.api_key(&ProviderName::openai()).is_none());
+    assert_eq!(cfg.env_key_var(&ProviderName::openai()), None);
+    // Plain legacy names, and a name whose entry restates its own protocol,
+    // keep their variables; custom names have none.
+    assert_eq!(
+        Config::default().env_key_var(&ProviderName::openai()),
+        Some("OPENAI_API_KEY")
+    );
+    assert_eq!(
+        Config::default().env_key_var(&ProviderName::anthropic()),
+        Some("ANTHROPIC_API_KEY")
+    );
+    cfg.providers
+        .get_mut(&ProviderName::openai())
+        .unwrap()
+        .protocol = Some(BackendProtocol::OpenAi);
+    assert_eq!(
+        cfg.env_key_var(&ProviderName::openai()),
+        Some("OPENAI_API_KEY")
+    );
+    assert_eq!(cfg.env_key_var(&ProviderName::new("Groq").unwrap()), None);
 }

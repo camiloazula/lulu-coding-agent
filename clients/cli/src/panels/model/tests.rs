@@ -735,12 +735,12 @@ fn with_named_providers() -> Config {
     for (name, protocol, base_url) in [
         (
             "Local Ollama",
-            agent::BackendProtocol::OpenAi,
+            BackendProtocol::OpenAi,
             "http://127.0.0.1:11434/v1",
         ),
         (
             "Work Claude",
-            agent::BackendProtocol::Anthropic,
+            BackendProtocol::Anthropic,
             "https://claude.example",
         ),
     ] {
@@ -811,7 +811,7 @@ fn a_named_provider_is_a_group_and_its_rows_follow_its_protocol() {
 #[tokio::test]
 async fn editing_a_project_only_provider_keeps_the_global_doc_loadable() {
     let merged = with_named_providers();
-    let mut cfg = Arc::new(merged.clone());
+    let mut cfg = Arc::new(merged);
     let mut global = Arc::new(Config::default());
     let writer = ConfigWriter::test_sink();
     let mut sheet = ModelSheet::with_loaded_models(&cfg, &[]);
@@ -826,10 +826,7 @@ async fn editing_a_project_only_provider_keeps_the_global_doc_loadable() {
         &writer,
     );
     assert_eq!(global.unresolved_protocol(), None, "{:?}", global.providers);
-    assert_eq!(
-        global.protocol_of(&ollama),
-        Some(agent::BackendProtocol::OpenAi)
-    );
+    assert_eq!(global.protocol_of(&ollama), Some(BackendProtocol::OpenAi));
     assert_eq!(
         global.provider_base_url(&ollama).as_deref(),
         Some("http://127.0.0.1:9/v1")

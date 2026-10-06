@@ -188,11 +188,10 @@ mod tests {
     #[test]
     fn a_named_provider_carries_its_protocol_into_the_agent() {
         let storage = tempfile::tempdir().expect("a storage directory");
+        // `--protocol` alone is enough to declare the provider.
         let args = parse(&[
             "--model",
             "Local Llama:m",
-            "--base-url",
-            "http://127.0.0.1:8000/v1",
             "--protocol",
             "openai-compatible",
         ])

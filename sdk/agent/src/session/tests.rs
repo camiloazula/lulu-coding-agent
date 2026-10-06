@@ -941,14 +941,15 @@ async fn a_swap_to_an_unconfigured_provider_is_refused_naming_the_configured_one
 }
 
 // The former invalid-model-request test is gone. `AgentOp::SetModel` carries a
-// `ModelRef`, so "", "openai:", "model with spaces" and "groq:llama" cannot be
-// sent to the agent at all — each is rejected by `ModelRef`'s parse at the
-// frontend that accepted the text. See `model::provider`'s parse tests.
+// `ModelRef`, so "", "openai:" and "model with spaces" cannot be sent to the
+// agent at all — each is rejected by `ModelRef`'s parse at the frontend that
+// accepted the text. A well-formed name no provider answers to parses, and is
+// refused by `SetModel` itself (below). See `model::provider`'s parse tests.
 
 // `rebuild_preserves_typed_model_resolution_error_details` is gone: a rebuild
 // cannot fail on provider routing any more. `build_main_agent_options` takes an
-// `Option<ModelRef>`, so there is no way to hand the agent an unsupported
-// provider — that rejection happens in `ModelRef`'s parse, at the boundary.
+// `Option<ModelRef>`; a provider the config does not know resolves to a handle
+// that names the problem on every request (`providers::resolver::protocol_for`).
 
 #[tokio::test]
 async fn rebuild_awaits_shutdown_for_a_disabled_capability() {

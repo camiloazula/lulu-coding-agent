@@ -94,9 +94,10 @@ pub async fn status_report(
         StatusRow::new("capabilities", caps_label),
     ];
 
-    // `ModelRef` cannot carry an unsupported provider or an empty id, so the
-    // former "unsupported" / "invalid" / "unset" rows describe states that no
-    // longer exist. Either there is a selection or there is not.
+    // `ModelRef` cannot carry an empty id, so the former "invalid" / "unset"
+    // rows describe a state that no longer exists. Either there is a selection
+    // or there is not; its provider may still be one nothing configures, which
+    // the provider row says.
     let model_rows = if let Some(reference) = selected {
         vec![
             StatusRow::new("id", reference.to_string()),

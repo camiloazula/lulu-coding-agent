@@ -47,14 +47,20 @@ impl Config {
         {
             return Some(key);
         }
-        // The variable is the legacy name's AND its protocol's: a provider named
-        // `openai` that was pointed at an Anthropic-compatible endpoint must not
-        // send `OPENAI_API_KEY` there.
-        api_key_env_var(provider)
-            .filter(|_| self.protocol_of(provider) == provider.legacy_protocol())
+        self.env_key_var(provider)
             .and_then(|var| std::env::var(var).ok())
             .filter(|key| !key.is_empty())
             .map(SecretString::from)
+    }
+
+    /// The environment variable `provider`'s key falls back to: the legacy
+    /// name's variable AND only while the provider still speaks that name's
+    /// protocol. A provider named `openai` that was pointed at an
+    /// Anthropic-compatible endpoint must not send `OPENAI_API_KEY` there.
+    #[must_use]
+    pub fn env_key_var(&self, provider: &ProviderName) -> Option<&'static str> {
+        api_key_env_var(provider)
+            .filter(|_| self.protocol_of(provider) == provider.legacy_protocol())
     }
 
     /// Whether the user opted into a cleartext `http` `base_url` for a host

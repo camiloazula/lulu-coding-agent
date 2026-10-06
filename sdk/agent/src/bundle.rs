@@ -1181,9 +1181,10 @@ mod tests {
     }
 
     /// The former `build_agent_propagates_model_resolution_errors` test is gone:
-    /// `BuildAgentOptions::model` is a `ModelRef`, so an unsupported provider
-    /// cannot reach `build_agent` at all. That rejection now lives where the
-    /// string is accepted — see `model::provider`'s `ModelRef` parse tests.
+    /// `BuildAgentOptions::model` is a `ModelRef`, so a malformed selection
+    /// cannot reach `build_agent`: its shape is checked where the string is
+    /// accepted (`model::provider`'s parse tests), and a provider nothing
+    /// configures resolves to a handle that says so on every request.
     #[test]
     fn build_agent_configures_reused_capabilities_on_reload() {
         struct ConfigureCap {
