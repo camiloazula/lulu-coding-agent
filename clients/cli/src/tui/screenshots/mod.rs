@@ -6,9 +6,9 @@
 //! cargo test -p lulu --all-features --locked -- --ignored screenshots --nocapture
 //! ```
 //!
-//! and leaves `docs/tour.gif`, `docs/screenshots/session.png` and
-//! `docs/screenshots/panel.png` and `docs/screenshots/providers.png` behind. The tests are `#[ignore]`d so a plain
-//! `cargo test` never touches `docs/`.
+//! and leaves `docs/tour.gif` and the stills `docs/screenshots/session.png`,
+//! `docs/screenshots/panel.png` and `docs/screenshots/providers.png` behind.
+//! The tests are `#[ignore]`d so a plain `cargo test` never touches `docs/`.
 //!
 //! How it works: a scripted session drives the real TUI — the composer through
 //! `events::keys::handle_key`, a prompt through `events::submit::handle_submit`,
@@ -516,7 +516,7 @@ fn write_gif(frames: &[image::RgbImage], path: &Path) {
     }
 }
 
-/// `just screenshots`: renders the tour and writes the GIF and both stills.
+/// `just screenshots`: renders the tour and writes the GIF and the three stills.
 #[tokio::test]
 #[ignore = "writes docs/; run via `just screenshots`"]
 async fn screenshots_tour_and_stills() {

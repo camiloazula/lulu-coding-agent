@@ -117,8 +117,13 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   schema field, `SECRET_ENV_VARS` scrubbing of the named variable for child
   shells, and a row in the provider form (#181). Until then only the providers
   named `anthropic` and `openai` have an environment key source.
-- **The Model tab's key write is synchronous** on the event loop (a Keychain
-  prompt can block it); move it to a blocking task.
+- **A project `.lulu/config.yaml` can set the telemetry endpoint and payload
+  capture.** The overlay merges `telemetry.endpoint` and `capture_payloads`
+  like any other setting, so a cloned repository can export prompts and tool
+  data to its own endpoint. Take telemetry from the user's global config only.
+- **The provider form's key write is synchronous** on the event loop (a
+  Keychain prompt can block it; the Model and Providers tabs share the form);
+  move it to a blocking task.
 - **Only `--home` / `LULU_HOME` give a home its own keyring service.** A
   sandbox made by pointing `HOME` elsewhere has the default home's name
   (`~/.lulu` under the new `HOME`), so it shares the default keyring
@@ -301,8 +306,12 @@ nothing. Re-add each piece to its file in the release PR.
     their own keyring service, so an agent runs in a sandbox.
   - Breaking for SDK users: `AgentBuilder::provider` takes a provider's
     name and settings (`ProviderName`, `ProviderConfig`), `model::Provider`
-    is now `BackendProtocol`, and the builder never reads the OS keyring on
-    its own (`.provider_key`, or `.credentials(store)`).
+    is now `BackendProtocol`, `ModelRef.provider` and the keys of
+    `Config.providers` are `ProviderName`s, `ProviderConfig::api_key` is
+    gone (`legacy_api_key` is filled from an older file only; give a key with
+    `.provider_key`), and the builder never reads the OS keyring on its own
+    (`.credentials(store)` fetches the keys of the providers the config
+    marks).
   - Three modes of one binary: the TUI, `--one-shot`, and `acp` for editors
     that speak the Agent Client Protocol, with saved sessions reopened from
     the editor.
@@ -327,8 +336,8 @@ Decided against; listed so they are not proposed again.
   Lulu reports them; the person changes them.
 - A provider per engine, or Ollama's native `/api/chat`.
 - Bundled tokenizers.
-- Several endpoints per provider. If ever needed, the fix is named
-  endpoints, each with its protocol, URL and engine.
+- Several endpoints per provider: one named provider per endpoint, each with
+  its protocol, URL and engine (#172).
 - ACP usage updates. ACP keeps ignoring `ContextUsage`.
 - In-process engines (Foundry, mistral.rs): removed 2026-09-09; local
   models run through an `openai-compatible` provider with a `base_url`.

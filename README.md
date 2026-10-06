@@ -133,7 +133,7 @@ commands below open their tab. Old names (`/permissions`, `/thinking`,
 | `/keys`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
 | `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
-| `/settings`, `/model`, `/mode`, `/effort`, `/profile` | Configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
+| `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/websearch` | Choose the web search provider (DuckDuckGo, Exa or Tavily) and set its API key; `/capabilities` turns web search on or off. |
@@ -204,7 +204,7 @@ working, and the move is tried again on the next start. A key in a
 project's `.lulu/config.yaml` is never moved or rewritten: lulu warns at every
 start while that key stays there. `LULU_KEYRING=memory` keeps keys in memory
 only: nothing is moved, a key in the file stays there, and a key typed in
-`/model` is refused (for tests and machines where the keyring must not be
+`/provider` (or `/model` › `ctrl+e`) is refused (for tests and machines where the keyring must not be
 touched). Each folder given with `--home` or `LULU_HOME` keeps its keys in a
 keyring service of its own (see the sandbox section).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
@@ -214,8 +214,8 @@ On a machine with no OS keyring (a headless Linux box with no Secret Service,
 a CI runner, a container, a locked Keychain with nobody to unlock it) lulu
 never falls back to a file. Once it has found out (a failed read or write, or a
 selected model that cannot run without a key; a setup that needs no key never
-opens the keyring): `/model` shows `keyring unavailable` beside the key
-and refuses to take one (it names the variable to set instead), `/status` has a
+opens the keyring): `/provider` and `/model` show `keyring unavailable` beside
+the key and refuse to take one (it names the variable to set instead), `/status` has a
 `keyring` row, a missing key is reported with `(OS keyring unavailable)`, and
 only the providers named `anthropic` and `openai` have a key source (their
 variable); a custom provider needs the keyring. `lulu -1`, `lulu acp` and `lulu engine check` wait
@@ -288,7 +288,7 @@ With `--record DIR` it saves every answer in the layout the adapters' tests
 read:
 
 ```bash
-lulu -m openai:qwen3-coder engine check --base-url http://localhost:11434/v1
+lulu -m "Local Ollama:qwen3-coder" engine check
 ```
 
 ## Install

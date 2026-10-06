@@ -61,13 +61,19 @@ file, owner-only.
 
 ## What leaves your machine
 
-A request goes to the `base_url` of the provider its model belongs to,
+A model request goes to the `base_url` of the provider its model belongs to,
 carrying that provider's key and no other provider's: a key from the
-environment is never sent to another provider's endpoint, and lulu writes no provider
-key to a file or a log. A project's `.lulu/config.yaml` may set a
-provider's `base_url` too, so read a repository's config before you trust it
-near a key (closing this is in `docs/backlog.md`). Telemetry is off until
-you configure an endpoint.
+environment is never sent to another provider's endpoint. lulu writes no model
+provider's key to a log, and to a file only the plaintext key an older config
+already held, kept until the keyring verifies it (search keys are the
+exception above). Search, fetch, browser and MCP traffic leaves the machine
+too: see the README's "What to know before pointing it at a workspace".
+Telemetry is off until you configure an endpoint.
+
+A project's `.lulu/config.yaml` can change where that goes: it may set a
+provider's `base_url`, the telemetry endpoint and whether payloads are
+captured. Read a repository's config before you trust it near a key or a
+private prompt (closing this is in `docs/backlog.md`).
 
 ## Supported versions
 
