@@ -132,7 +132,7 @@ type Failure = Box<dyn FnOnce() -> keyring_core::Error + Send>;
 struct Shared {
     secrets: Mutex<HashMap<(String, String), Vec<u8>>>,
     failures: Mutex<VecDeque<Failure>>,
-    /// Entries `delete_credential` reports as `Ambiguous`, once.
+    /// Entries `set_secret` or `delete_credential` reports as `Ambiguous`, once.
     duplicates: Mutex<Vec<(String, String)>>,
 }
 
@@ -379,6 +379,43 @@ fn delete_forgets_every_item_an_account_resolves_to() {
     assert!(shared.keys().is_empty(), "{:?}", shared.keys());
 }
 
+/// A store that was unavailable for one call is opened again for the next:
+/// a daemon that went away and came back is found.
+#[test]
+fn an_unavailable_operation_reopens_the_store_next_time() {
+    let (store, shared, opens) = fake_keyring(0);
+    store.set("provider:a", &secret("k")).unwrap();
+    shared.fail_next(|| keyring_core::Error::NoStorageAccess("the keychain is locked".into()));
+    assert!(matches!(
+        store.get("provider:a"),
+        Err(CredentialError::Unavailable(_))
+    ));
+    assert_eq!(
+        exposed(store.get("provider:a").unwrap()),
+        Some("k".to_string())
+    );
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
+}
+
+/// The downcast in each platform's error rules needs the exact error type the
+/// store boxes, so the lockfile must hold ONE version of each crate the rules
+/// name: a second one would make every typed rule silently stop matching
+/// (`deny.toml` allows duplicate versions, so nothing else would notice).
+#[test]
+fn one_version_of_each_crate_whose_errors_are_downcast() {
+    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
+        .expect("the workspace lockfile");
+    for name in ["security-framework", "secret-service"] {
+        let versions = lock
+            .matches(&format!("[[package]]\nname = \"{name}\"\n"))
+            .count();
+        assert_eq!(
+            versions, 1,
+            "{name} must have exactly one version in Cargo.lock"
+        );
+    }
+}
+
 /// `set` keeps its "replacing what was there" contract when two items answer
 /// to the account: it forgets them all, then writes once.
 #[test]
@@ -430,6 +467,12 @@ fn a_backend_refusal_is_reported_not_swallowed() {
     ));
     shared.fail_next(|| keyring_core::Error::BadEncoding(b"sk-secret-bytes".to_vec()));
     let error = store.get("provider:a").expect_err("not UTF-8");
+    assert!(matches!(error, CredentialError::Backend(_)));
+    assert!(!error.to_string().contains("sk-secret"), "{error}");
+    shared.fail_next(|| {
+        keyring_core::Error::BadDataFormat(b"sk-secret-bytes".to_vec(), "garbled".into())
+    });
+    let error = store.get("provider:a").expect_err("not the store's format");
     assert!(matches!(error, CredentialError::Backend(_)));
     assert!(!error.to_string().contains("sk-secret"), "{error}");
 }
@@ -517,9 +560,7 @@ fn secret_service_errors_are_classified_by_type() {
     use secret_service::Error as S;
     let boxed = |error: S| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) };
 
-    // The platform module decides by type, before any words are read: the
-    // downcast would silently stop working if a second `secret-service`
-    // version were ever linked.
+    // The platform module decides by type, before any words are read.
     assert!(matches!(
         platform::refine(boxed(S::Prompt).as_ref(), "x"),
         Some(CredentialError::Denied(_))
