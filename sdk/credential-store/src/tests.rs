@@ -193,6 +193,7 @@ impl CredentialApi for FakeCred {
 
     fn get_secret(&self) -> keyring_core::Result<Vec<u8>> {
         self.shared.scripted()?;
+        self.shared.ambiguity()?;
         let secrets = self.shared.secrets.lock().unwrap();
         secrets
             .get(&self.key)
@@ -404,7 +405,9 @@ fn an_unavailable_operation_reopens_the_store_next_time() {
 #[test]
 fn one_version_of_each_crate_whose_errors_are_downcast() {
     let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
-        .expect("the workspace lockfile");
+        .expect("the workspace lockfile")
+        // A Windows checkout may have CRLF line endings.
+        .replace("\r\n", "\n");
     for name in ["security-framework", "secret-service"] {
         let versions = lock
             .matches(&format!("[[package]]\nname = \"{name}\"\n"))
@@ -438,6 +441,27 @@ fn set_replaces_every_item_an_account_resolves_to() {
     );
 }
 
+/// `get` with two items answering to the account is a `Backend` failure (it
+/// cannot say which is meant), and `delete` then clears the account.
+#[test]
+fn get_on_duplicate_items_fails_and_delete_clears_them() {
+    let (store, shared, _) = fake_keyring(0);
+    let service = "lulu-coding-agent-fake".to_string();
+    store.set("provider:a", &secret("k")).unwrap();
+    let twins = vec![
+        (service.clone(), "provider:a".to_string()),
+        (service.clone(), "provider:a-twin".to_string()),
+    ];
+    *shared.duplicates.lock().unwrap() = twins.clone();
+    assert!(matches!(
+        store.get("provider:a"),
+        Err(CredentialError::Backend(_))
+    ));
+    *shared.duplicates.lock().unwrap() = twins;
+    store.delete("provider:a").unwrap();
+    assert!(shared.keys().is_empty(), "{:?}", shared.keys());
+}
+
 /// A refusal by the user says the connection is fine: it keeps the open
 /// store. A backend failure does not.
 #[test]
@@ -469,12 +493,18 @@ fn a_backend_refusal_is_reported_not_swallowed() {
     let error = store.get("provider:a").expect_err("not UTF-8");
     assert!(matches!(error, CredentialError::Backend(_)));
     assert!(!error.to_string().contains("sk-secret"), "{error}");
+    // Fixed words, not the backend's: they pin the branch that wipes the bytes.
+    assert_eq!(error.reason(), "the stored secret is not valid UTF-8");
     shared.fail_next(|| {
         keyring_core::Error::BadDataFormat(b"sk-secret-bytes".to_vec(), "garbled".into())
     });
     let error = store.get("provider:a").expect_err("not the store's format");
     assert!(matches!(error, CredentialError::Backend(_)));
     assert!(!error.to_string().contains("sk-secret"), "{error}");
+    assert_eq!(
+        error.reason(),
+        "the stored secret is not in the format the store expects"
+    );
 }
 
 // --- Error classification -------------------------------------------------
