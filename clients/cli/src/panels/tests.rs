@@ -41,7 +41,7 @@ fn narrow_hint_rows_keep_navigation_and_close_visible() {
     let model = ActivePanel::settings(ModelSheet::with_loaded_models(
         &cfg,
         &[(
-            agent::BackendProtocol::Anthropic,
+            agent::ProviderName::anthropic(),
             vec!["a".into(), "b".into()],
         )],
     ));

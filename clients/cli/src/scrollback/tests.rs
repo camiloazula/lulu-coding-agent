@@ -90,7 +90,7 @@ impl Backend for CaptureBackend {
 fn test_app() -> App {
     App::new(
         Some(agent::ModelRef::new(
-            agent::BackendProtocol::OpenAi,
+            agent::ProviderName::openai(),
             "test-model",
         )),
         std::sync::Arc::new(agent::Config::default()),

@@ -41,10 +41,13 @@ pub(crate) fn apply_config_change_with(
     mutate: impl Fn(&mut Config),
     after_save: impl FnOnce(&Config),
 ) {
-    let mut new_global = (**global_cfg).clone();
-    mutate(&mut new_global);
     let mut new_cfg = (**cfg).clone();
     mutate(&mut new_cfg);
+    let mut new_global = (**global_cfg).clone();
+    mutate(&mut new_global);
+    // A provider only the project file declares gets a global section from an
+    // edit: it takes its protocol along, or the global doc would stop loading.
+    new_global.inherit_protocols(&new_cfg);
     writer.save(new_global.clone());
     after_save(&new_cfg);
     *global_cfg = Arc::new(new_global);

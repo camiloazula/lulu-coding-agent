@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use super::*;
+use model::ProviderName;
 
 /// Reserve a fresh session id through the agent, the way a frontend does
 /// before its first turn.
@@ -112,7 +113,7 @@ async fn agent_holds_an_exclusive_session_claim_until_first_persistence() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "pending-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "pending-test-model")),
             None,
             vec![workspace.path().to_path_buf()],
         )
@@ -227,7 +228,7 @@ async fn new_session_resets_capability_session_state() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "text-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -317,7 +318,7 @@ async fn load_session_resets_capability_session_state() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "text-test-model")),
             None,
             test_workspace_dirs(),
         )

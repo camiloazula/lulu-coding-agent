@@ -9,7 +9,7 @@ use std::sync::Arc;
 use capabilities_core::CodeIntelligence;
 pub use capabilities_core::StatusRow;
 use config::Config;
-use model::{BackendProtocol, ModelRef};
+use model::{BackendProtocol, ModelRef, ProviderName};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusReport {
@@ -57,7 +57,8 @@ pub async fn status_report(
 ) -> StatusReport {
     // The live selection wins; fall back to config when the agent has none.
     let selected = selected.or(cfg.model.as_ref());
-    let provider = selected.map(|reference| reference.provider);
+    let provider = selected.map(|reference| &reference.provider);
+    let protocol = provider.and_then(|provider| cfg.protocol_of(provider));
 
     let base_url = provider.and_then(|provider| cfg.provider_base_url(provider));
     let is_local = base_url.is_some();
@@ -75,7 +76,7 @@ pub async fn status_report(
     let endpoint_label = base_url
         .as_deref()
         .map(str::to_string)
-        .or_else(|| provider.map(default_endpoint))
+        .or_else(|| protocol.map(default_endpoint))
         .unwrap_or_else(|| "n/a".to_string());
     let temp_label = temp.to_string();
     let max_tokens = max_tokens_label(settings.max_tokens);
@@ -93,13 +94,17 @@ pub async fn status_report(
         StatusRow::new("capabilities", caps_label),
     ];
 
-    // `ModelRef` cannot carry an unsupported provider or an empty id, so the
-    // former "unsupported" / "invalid" / "unset" rows describe states that no
-    // longer exist. Either there is a selection or there is not.
+    // `ModelRef` cannot carry an empty id, so the former "invalid" / "unset"
+    // rows describe a state that no longer exists. Either there is a selection
+    // or there is not; its provider may still be one nothing configures, which
+    // the provider row says.
     let model_rows = if let Some(reference) = selected {
         vec![
             StatusRow::new("id", reference.to_string()),
-            StatusRow::new("provider", reference.provider.as_str()),
+            StatusRow::new(
+                "provider",
+                provider_label(&reference.provider, protocol, cfg),
+            ),
             StatusRow::new("model", reference.id.as_str()),
             StatusRow::new("endpoint", endpoint_label),
             StatusRow::new(
@@ -121,11 +126,12 @@ pub async fn status_report(
         ]
     };
 
-    let openai_rows = if provider == Some(BackendProtocol::OpenAi) {
+    let openai_rows = if let (Some(provider), Some(BackendProtocol::OpenAi)) = (provider, protocol)
+    {
         let strict = cfg
-            .constrain_tools(BackendProtocol::OpenAi)
+            .constrain_tools(provider)
             .unwrap_or_else(|| providers::strict_tools_default(is_local));
-        let guided = cfg.provider_extra_body(BackendProtocol::OpenAi).is_some();
+        let guided = cfg.provider_extra_body(provider).is_some();
         vec![
             StatusRow::new("strict tools", if strict { "on" } else { "off" }),
             StatusRow::new(
@@ -146,7 +152,15 @@ pub async fn status_report(
         if grounding_on { "on" } else { "off" },
     )];
 
-    let warnings = warnings(cfg, provider, is_local, has_key, temp, grounding_on);
+    let warnings = warnings(
+        cfg,
+        provider,
+        protocol,
+        is_local,
+        has_key,
+        temp,
+        grounding_on,
+    );
 
     StatusReport {
         workspace: workspace_rows,
@@ -249,12 +263,28 @@ fn max_tokens_label(max_tokens: Option<u32>) -> String {
 
 // There is no `ModelProvider` enum any more. It existed to distinguish "no
 // model" from "a model whose provider string did not parse"; the second state
-// cannot occur once a selection is a `ModelRef`, so `Option<BackendProtocol>` says
-// everything there is to say.
+// cannot occur once a selection is a `ModelRef`, so `Option<&ProviderName>` says
+// everything there is to say (its protocol may still be unresolved).
+
+/// `Groq (openai-compatible)`: the provider's name and the protocol it speaks,
+/// `(no protocol)` when its entry names none, or `(not configured)` when it
+/// has no entry at all.
+fn provider_label(
+    provider: &ProviderName,
+    protocol: Option<BackendProtocol>,
+    cfg: &Config,
+) -> String {
+    match protocol {
+        Some(protocol) => format!("{provider} ({protocol})"),
+        None if cfg.providers.contains_key(provider) => format!("{provider} (no protocol)"),
+        None => format!("{provider} (not configured)"),
+    }
+}
 
 fn warnings(
     cfg: &Config,
-    provider: Option<BackendProtocol>,
+    provider: Option<&ProviderName>,
+    protocol: Option<BackendProtocol>,
     is_local: bool,
     has_key: bool,
     temp: f64,
@@ -275,16 +305,18 @@ fn warnings(
         }
         return warns;
     };
-    let provider_id = provider.as_str();
+    if let Err(why) = providers::resolver::protocol_for(provider, cfg) {
+        warns.push(format!("Provider `{provider}` cannot be used: {why}."));
+    }
 
     if !has_key && !is_local {
         warns.push(format!(
-            "No API key for `{provider_id}`; cloud calls will fail. Set it in /model."
+            "No API key for `{provider}`; cloud calls will fail. Set it in /model."
         ));
     }
-    if provider == BackendProtocol::OpenAi && is_local {
+    if protocol == Some(BackendProtocol::OpenAi) && is_local {
         if cfg
-            .constrain_tools(BackendProtocol::OpenAi)
+            .constrain_tools(provider)
             .unwrap_or_else(|| providers::strict_tools_default(is_local))
         {
             warns.push(
@@ -292,7 +324,7 @@ fn warnings(
                     .to_string(),
             );
         }
-        if cfg.provider_extra_body(BackendProtocol::OpenAi).is_none() {
+        if cfg.provider_extra_body(provider).is_none() {
             warns.push(
                 "No grammar or guided decoding is configured for the local endpoint; weak models may emit malformed tool calls."
                     .to_string(),
@@ -363,8 +395,8 @@ async fn detect_workspace_status(
     .unwrap_or_default()
 }
 
-fn default_endpoint(provider: BackendProtocol) -> String {
-    format!("{provider} cloud (default)")
+fn default_endpoint(protocol: BackendProtocol) -> String {
+    format!("{} cloud (default)", protocol.as_str())
 }
 
 /// Best-effort git branch and cleanliness for the active workspace. Using git

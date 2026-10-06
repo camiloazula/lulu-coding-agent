@@ -57,7 +57,10 @@ impl Model for RedactingModel {
     fn name(&self) -> &str {
         self.inner.name()
     }
-    fn provider(&self) -> Option<model::BackendProtocol> {
+    fn protocol(&self) -> Option<model::BackendProtocol> {
+        self.inner.protocol()
+    }
+    fn provider(&self) -> Option<&model::ProviderName> {
         self.inner.provider()
     }
     fn system(&self) -> &'static str {
@@ -99,6 +102,7 @@ mod tests {
     /// Records the request it is given and answers with an empty turn.
     struct Capturing {
         seen: Mutex<Vec<CompletionRequest>>,
+        provider: model::ProviderName,
     }
 
     #[async_trait]
@@ -106,8 +110,11 @@ mod tests {
         fn name(&self) -> &'static str {
             "capturing"
         }
-        fn provider(&self) -> Option<BackendProtocol> {
+        fn protocol(&self) -> Option<BackendProtocol> {
             Some(BackendProtocol::OpenAi)
+        }
+        fn provider(&self) -> Option<&model::ProviderName> {
+            Some(&self.provider)
         }
         fn endpoint(&self) -> &'static str {
             "http://127.0.0.1:9/v1"
@@ -149,6 +156,7 @@ mod tests {
     fn wrapped() -> (RedactingModel, Arc<Capturing>) {
         let inner = Arc::new(Capturing {
             seen: Mutex::new(Vec::new()),
+            provider: model::ProviderName::new("Work OpenAI").unwrap(),
         });
         (RedactingModel::new(inner.clone()), inner)
     }
@@ -215,7 +223,11 @@ mod tests {
     fn metadata_is_forwarded_not_defaulted() {
         let (model, _) = wrapped();
         assert_eq!(model.name(), "capturing");
-        assert_eq!(model.provider(), Some(BackendProtocol::OpenAi));
+        assert_eq!(model.protocol(), Some(BackendProtocol::OpenAi));
+        assert_eq!(
+            model.provider().map(model::ProviderName::as_str),
+            Some("Work OpenAI")
+        );
         assert_eq!(model.system(), "openai");
         assert_eq!(model.endpoint(), "http://127.0.0.1:9/v1");
         assert_eq!(model.limits().window_tokens(), 4321);

@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::Attachment;
-use agent::config::BackendProtocol;
+use agent::config::ProviderName;
 use agent::Part;
 use capability_permission::PermissionConfigExt;
 
@@ -16,7 +16,7 @@ fn img(id: usize) -> Attachment {
 
 fn test_app() -> App {
     App::new(
-        Some(agent::ModelRef::new(BackendProtocol::OpenAi, "test-model")),
+        Some(agent::ModelRef::new(ProviderName::openai(), "test-model")),
         Arc::new(agent::Config::default()),
         Arc::new(agent::Config::default()),
         None,
@@ -46,7 +46,7 @@ fn runtime_save_persists_global_doc_not_project_merged_view() {
     merged.model = Some("openai:project".parse().unwrap());
     merged
         .providers
-        .entry(BackendProtocol::OpenAi)
+        .entry(ProviderName::openai())
         .or_default()
         .base_url = Some("http://project-only.invalid/v1".into());
 
@@ -76,7 +76,7 @@ fn runtime_save_persists_global_doc_not_project_merged_view() {
         app.settings
             .global_config
             .providers
-            .get(&BackendProtocol::OpenAi)
+            .get(&ProviderName::openai())
             .and_then(|p| p.base_url.as_deref())
             .is_none(),
         "project provider base_url must not leak into global doc"

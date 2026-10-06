@@ -1,7 +1,7 @@
 use crate::schema::Config;
 use std::path::Path;
 
-use super::{parse_file, ConfigError};
+use super::{check_protocols, parse_file, ConfigError};
 
 /// Path-explicit core used by [`crate::save_user_config`], split out so the
 /// "persist only the global doc" behavior is testable without touching
@@ -62,6 +62,9 @@ pub fn save_config_to_path(path: &Path, cfg: &Config) -> Result<(), ConfigError>
     let mut out = cfg.clone();
     out.instructions = disk.instructions;
     out.system_prompt = disk.system_prompt;
+
+    // A file that would not load back is never written.
+    check_protocols(path, &out)?;
 
     let yaml = serde_yaml::to_string(&out).map_err(|e| ConfigError::yaml(path, e))?;
     secure_storage::write_private_atomic(path, yaml.as_bytes())

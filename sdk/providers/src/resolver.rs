@@ -1,6 +1,6 @@
 use crate::{AnthropicProvider, InstrumentedModel, OpenAIProvider};
 use config::Config;
-use model::{BackendProtocol, Engine, Model, ModelRef, ModelSettings};
+use model::{BackendProtocol, Engine, Model, ModelRef, ModelSettings, ProviderName};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,6 +36,35 @@ fn with_agent_defaults(mut settings: ModelSettings) -> ModelSettings {
     settings
 }
 
+/// The wire protocol the provider named `provider` speaks, or why it cannot be
+/// resolved: the name has no entry (and is not one of the legacy names), or its
+/// entry carries no `protocol`. The error names what to do, and for an unknown
+/// name the providers that ARE configured.
+///
+/// # Errors
+///
+/// The provider's protocol cannot be resolved from `cfg`.
+pub fn protocol_for(provider: &ProviderName, cfg: &Config) -> Result<BackendProtocol, String> {
+    cfg.protocol_of(provider).ok_or_else(|| {
+        if cfg.providers.contains_key(provider) {
+            format!(
+                "provider \"{provider}\" has no `protocol`; set `protocol: openai-compatible` \
+                 or `anthropic-compatible`"
+            )
+        } else {
+            let names: Vec<String> = cfg
+                .provider_names()
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            format!(
+                "no provider named \"{provider}\" is configured (configured: {})",
+                names.join(", ")
+            )
+        }
+    })
+}
+
 /// Wrap any concrete provider in [`InstrumentedModel`] so every model
 /// call goes through `gen_ai.call` telemetry — the agent runtime and
 /// any future caller all benefit automatically. This is the *only*
@@ -57,7 +86,7 @@ fn wrap<M: Model>(m: M) -> Arc<dyn Model> {
 /// only — no DNS here — so a LAN server reached by hostname needs `https` or
 /// the opt-in.
 pub fn check_base_url_transport(
-    provider: BackendProtocol,
+    provider: &ProviderName,
     base_url: &str,
     allow_insecure_http: bool,
 ) -> Result<(), String> {
@@ -95,7 +124,7 @@ pub fn check_base_url_transport(
 
 /// The transport check for a provider's *configured* endpoint, as the
 /// resolver and the model-list paths apply it.
-fn check_configured_transport(provider: BackendProtocol, cfg: &Config) -> Result<(), String> {
+fn check_configured_transport(provider: &ProviderName, cfg: &Config) -> Result<(), String> {
     match cfg.provider_base_url(provider) {
         Some(base_url) => {
             check_base_url_transport(provider, &base_url, cfg.allow_insecure_http(provider))
@@ -125,7 +154,10 @@ pub fn normalize_openai_base_url(url: String) -> String {
 /// Failure is non-fatal; official providers use their known model-family facts,
 /// while an undiscovered custom endpoint remains unknown.
 pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Option<usize> {
-    let (provider, model_name) = (reference.provider, reference.id.as_str());
+    let (provider, model_name) = (&reference.provider, reference.id.as_str());
+    let Ok(protocol) = protocol_for(provider, cfg) else {
+        return None;
+    };
     // An explicit per-model setting is authoritative, including `0` to force
     // unknown/defer-to-provider behavior. Do not delay a model swap with a
     // metadata request whose answer cannot win.
@@ -147,7 +179,7 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
     // endpoint-scoped value during selection instead of immediately fetching
     // the same model list again.
     if let Some(window) =
-        crate::context_window::cached_context_window(provider, &base_url, model_name)
+        crate::context_window::cached_context_window(protocol, &base_url, model_name)
     {
         return Some(window);
     }
@@ -157,7 +189,7 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
     }
 
     let fetch = async {
-        match provider {
+        match protocol {
             BackendProtocol::Anthropic => {
                 AnthropicProvider::with_optional_api_key(
                     &base_url,
@@ -204,7 +236,8 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
 /// failure leaves it `Generic`, and nothing waits on it. `None` when the
 /// provider's configured transport is refused.
 pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<Engine> {
-    let provider = reference.provider;
+    let provider = &reference.provider;
+    let protocol = protocol_for(provider, cfg).ok()?;
     if let Err(error) = check_configured_transport(provider, cfg) {
         tracing::debug!(%provider, %error, "engine detection skipped");
         return None;
@@ -214,7 +247,7 @@ pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<E
     let official_cloud = cfg.provider_base_url(provider).is_none();
     Some(
         crate::engine::ensure_detected(
-            provider,
+            protocol,
             &base_url,
             api_key.as_ref(),
             cfg.provider_engine(provider),
@@ -229,14 +262,15 @@ pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<E
 /// window it enforces (Ollama's loaded `num_ctx`, LM Studio's loaded length,
 /// a llama.cpp slot's `n_ctx`). Returns the window when one was learned.
 pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Option<usize> {
-    let provider = reference.provider;
+    let provider = &reference.provider;
+    let protocol = protocol_for(provider, cfg).ok()?;
     check_configured_transport(provider, cfg).ok()?;
     if api_key_missing(provider, cfg) {
         return None;
     }
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
-    crate::engine::read_engine_limits(provider, &base_url, api_key.as_ref(), &reference.id)
+    crate::engine::read_engine_limits(protocol, &base_url, api_key.as_ref(), &reference.id)
         .await?
         .window
         .map(|window| window.tokens)
@@ -249,10 +283,13 @@ pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Opt
 /// without holding the live model (`/model`, ACP's `/settings`).
 #[must_use]
 pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
-    let provider = reference.provider;
+    let provider = &reference.provider;
+    let Ok(protocol) = protocol_for(provider, cfg) else {
+        return model::ModelLimits::UNKNOWN;
+    };
     let base_url = resolved_base_url(provider, cfg);
     let cloud = if cfg.provider_base_url(provider).is_none() {
-        match provider {
+        match protocol {
             BackendProtocol::Anthropic => crate::engine::cloud::anthropic_facts(&reference.id),
             BackendProtocol::OpenAi => crate::engine::cloud::openai_facts(&reference.id),
         }
@@ -260,7 +297,7 @@ pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
         model::ModelLimits::UNKNOWN
     };
     crate::context_window::resolve_limits(
-        provider,
+        protocol,
         &base_url,
         &reference.id,
         &cfg.model_settings(reference),
@@ -274,7 +311,7 @@ pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
 /// decides whether to ask a provider a question goes through this, so no
 /// frontend refuses a keyless server the resolver would have served.
 #[must_use]
-pub fn api_key_missing(provider: BackendProtocol, cfg: &Config) -> bool {
+pub fn api_key_missing(provider: &ProviderName, cfg: &Config) -> bool {
     cfg.provider_base_url(provider).is_none() && cfg.api_key(provider).is_none()
 }
 
@@ -292,7 +329,8 @@ pub async fn check_model_engine(
     reference: &ModelRef,
     cfg: &Config,
 ) -> Result<crate::engine::check::EngineReport, String> {
-    let provider = reference.provider;
+    let provider = &reference.provider;
+    let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
         return Err(format!("no API key configured for {provider}"));
@@ -300,7 +338,7 @@ pub async fn check_model_engine(
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
     Ok(crate::engine::check::check_engine(
-        provider,
+        protocol,
         &base_url,
         api_key.as_ref(),
         &reference.id,
@@ -313,9 +351,11 @@ pub async fn check_model_engine(
 /// The endpoint a provider's requests go to: the configured `base_url`
 /// (normalised for `OpenAI`, which needs its `/v1`), else the vendor's own.
 #[must_use]
-pub fn resolved_base_url(provider: BackendProtocol, cfg: &Config) -> String {
+pub fn resolved_base_url(provider: &ProviderName, cfg: &Config) -> String {
     let custom = cfg.provider_base_url(provider);
-    match provider {
+    // An unresolvable provider never reaches the network (callers check
+    // `protocol_for` first), so the answer for it only has to be well-formed.
+    match cfg.protocol_of(provider).unwrap_or(BackendProtocol::OpenAi) {
         BackendProtocol::Anthropic => {
             custom.unwrap_or_else(|| "https://api.anthropic.com".to_string())
         }
@@ -334,10 +374,11 @@ pub fn resolved_base_url(provider: BackendProtocol, cfg: &Config) -> String {
 /// in series and can stall for minutes on a server that accepts the
 /// connection and then hangs.
 pub async fn list_models(
-    provider: BackendProtocol,
+    provider: &ProviderName,
     cfg: &Config,
     timeout: Duration,
 ) -> Result<Vec<String>, String> {
+    let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
         return Err(format!("no API key configured for {provider}"));
@@ -345,7 +386,7 @@ pub async fn list_models(
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
     let fetch = async {
-        match provider {
+        match protocol {
             BackendProtocol::OpenAi => {
                 OpenAIProvider::with_optional_api_key(
                     &base_url,
@@ -378,41 +419,48 @@ pub async fn list_models(
 
 /// Build the live `Arc<dyn Model>` for a selection.
 ///
-/// INFALLIBLE. It used to return a `ResolveModelError` because it had to parse a
-/// `provider:model` string first, and an unroutable provider was discovered here
-/// — deep in the runtime, long after the user typed it. [`ModelRef`] makes the
-/// provider a validated enum at the boundary that accepts it (config
-/// deserialization, `FromStr` on the `-m` flag / ACP wire), so by the time a
-/// selection reaches this function there is nothing left to reject.
+/// INFALLIBLE: a selection whose provider cannot be routed (no entry by that
+/// name, no resolvable `protocol`, a cleartext endpoint) yields a handle that
+/// fails every request with the fix, rather than an error type every caller
+/// would have to thread. [`ModelRef`] validates the shape of a selection at the
+/// boundary that accepts it (config deserialization, `FromStr` on the `-m` flag
+/// / ACP wire); config loading guarantees every configured provider has a
+/// protocol, so the unresolved case here is a name nothing configures.
 ///
-/// Each provider honors an optional `base_url`, so a local or proxied
-/// OpenAI/Anthropic-compatible endpoint works by setting `base_url` on
-/// `openai`/`anthropic`.
+/// Each provider honors its own `base_url`, key, `engine`, `constrain_tools` and
+/// `extra_body`, so any number of local or proxied OpenAI/Anthropic-compatible
+/// endpoints coexist under their own names.
 pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
     let model_name = reference.id.as_str();
+    let provider = &reference.provider;
+    let protocol = match protocol_for(provider, cfg) {
+        Ok(protocol) => protocol,
+        Err(error) => return crate::unconfigured::misconfigured_model(error),
+    };
     // A cleartext endpoint outside the local network is the one configuration
     // this function refuses: the handle it returns fails every request with
     // the fix, so the key never leaves the process over plain http.
-    if let Err(error) = check_configured_transport(reference.provider, cfg) {
+    if let Err(error) = check_configured_transport(provider, cfg) {
         return crate::unconfigured::misconfigured_model(error);
     }
-    match reference.provider {
+    match protocol {
         BackendProtocol::Anthropic => {
-            let api_key = cfg.api_key(BackendProtocol::Anthropic);
-            let custom = cfg.provider_base_url(BackendProtocol::Anthropic);
+            let api_key = cfg.api_key(provider);
+            let custom = cfg.provider_base_url(provider);
             let official_cloud = custom.is_none();
             let base_url = custom.unwrap_or_else(|| "https://api.anthropic.com".to_string());
-            let provider =
+            let backend =
                 AnthropicProvider::with_optional_api_key(base_url, api_key, official_cloud);
             wrap(
-                provider
+                backend
                     .model(model_name)
+                    .with_provider_name(provider.clone())
                     .with_settings(with_agent_defaults(cfg.model_settings(reference))),
             )
         }
         BackendProtocol::OpenAi => {
-            let api_key = cfg.api_key(BackendProtocol::OpenAi);
-            let custom = cfg.provider_base_url(BackendProtocol::OpenAi);
+            let api_key = cfg.api_key(provider);
+            let custom = cfg.provider_base_url(provider);
             // Strict-tools default: see `strict_tools_default`. The
             // per-provider `constrain_tools` flag (provider-edit panel toggle)
             // overrides it — that's how a weak local model opts into
@@ -420,7 +468,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             let is_local = custom.is_some();
             let official_cloud = custom.is_none();
             let strict = cfg
-                .constrain_tools(BackendProtocol::OpenAi)
+                .constrain_tools(provider)
                 .unwrap_or_else(|| strict_tools_default(is_local));
             let base_url = custom.map_or_else(
                 || "https://api.openai.com/v1".to_string(),
@@ -431,11 +479,9 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             let settings = with_agent_defaults(cfg.model_settings(reference));
             wrap(
                 model
+                    .with_provider_name(provider.clone())
                     .with_strict_tools(strict)
-                    .with_extra_body(
-                        cfg.provider_extra_body(BackendProtocol::OpenAi)
-                            .unwrap_or_default(),
-                    )
+                    .with_extra_body(cfg.provider_extra_body(provider).unwrap_or_default())
                     .with_settings(settings),
             )
         }
@@ -449,8 +495,9 @@ mod tests {
     use secrecy::SecretString;
 
     /// The former `unsupported_provider_returns_useful_error` test is gone.
-    /// `resolve_model` takes a `ModelRef`, so an unsupported provider cannot be
-    /// constructed to hand it — the rejection lives in `ModelRef`'s parse.
+    /// `resolve_model` takes a `ModelRef`, so a malformed selection cannot be
+    /// constructed to hand it; a provider nothing configures resolves to a
+    /// handle that names the problem (see the tests below).
     /// Both supported providers resolve without panicking. (There is no
     /// "bare model name" case any more — that spelling used to silently mean
     /// Anthropic and is now rejected at the parse.)
@@ -467,14 +514,14 @@ mod tests {
     #[test]
     fn only_the_official_cloud_needs_a_key() {
         let mut cfg = Config::default();
-        for provider in BackendProtocol::ALL {
-            assert!(api_key_missing(provider, &cfg), "{provider}");
-            cfg.providers.entry(provider).or_default().base_url =
+        for provider in [ProviderName::anthropic(), ProviderName::openai()] {
+            assert!(api_key_missing(&provider, &cfg), "{provider}");
+            cfg.providers.entry(provider.clone()).or_default().base_url =
                 Some("http://localhost:8000".to_string());
-            assert!(!api_key_missing(provider, &cfg), "{provider}");
-            cfg.providers.entry(provider).or_default().base_url = None;
-            cfg.providers.entry(provider).or_default().api_key = Some("k".into());
-            assert!(!api_key_missing(provider, &cfg), "{provider}");
+            assert!(!api_key_missing(&provider, &cfg), "{provider}");
+            cfg.providers.entry(provider.clone()).or_default().base_url = None;
+            cfg.providers.entry(provider.clone()).or_default().api_key = Some("k".into());
+            assert!(!api_key_missing(&provider, &cfg), "{provider}");
         }
     }
 
@@ -487,7 +534,7 @@ mod tests {
         .await;
         let mut cfg = Config::default();
         cfg.providers.insert(
-            BackendProtocol::OpenAi,
+            ProviderName::openai(),
             config::schema::ProviderConfig {
                 base_url: Some(base_url),
                 ..Default::default()
@@ -495,7 +542,7 @@ mod tests {
         );
 
         assert_eq!(
-            list_models(BackendProtocol::OpenAi, &cfg, Duration::from_secs(10))
+            list_models(&ProviderName::openai(), &cfg, Duration::from_secs(10))
                 .await
                 .expect("keyless local server responds"),
             ["local-model"]
@@ -613,7 +660,7 @@ mod tests {
     async fn a_named_engine_in_config_skips_detection() {
         let mut cfg = Config::default();
         cfg.providers.insert(
-            BackendProtocol::OpenAi,
+            ProviderName::openai(),
             config::schema::ProviderConfig {
                 base_url: Some("http://127.0.0.1:9/v1".into()),
                 engine: Some(model::EngineChoice::Named(Engine::Sglang)),
@@ -649,7 +696,7 @@ mod tests {
         let endpoint = "http://model-limits.test/v1";
         let mut local = Config::default();
         local.providers.insert(
-            BackendProtocol::OpenAi,
+            ProviderName::openai(),
             config::schema::ProviderConfig {
                 base_url: Some(endpoint.into()),
                 ..Default::default()
@@ -690,7 +737,7 @@ mod tests {
     fn an_unconfigured_max_tokens_stays_unconfigured() {
         let mut cfg = Config::default();
         cfg.providers.insert(
-            BackendProtocol::OpenAi,
+            ProviderName::openai(),
             config::schema::ProviderConfig {
                 base_url: Some("http://localhost:8000".into()),
                 ..Default::default()
@@ -716,7 +763,7 @@ mod tests {
     /// over cleartext is refused with the fix named, unless opted in.
     #[test]
     fn cleartext_base_url_is_allowed_locally_and_refused_publicly() {
-        let ok = |url: &str| check_base_url_transport(BackendProtocol::OpenAi, url, false).is_ok();
+        let ok = |url: &str| check_base_url_transport(&ProviderName::openai(), url, false).is_ok();
         for url in [
             "http://localhost:11434/v1",
             "http://LOCALHOST:11434",
@@ -741,7 +788,7 @@ mod tests {
             "http://[2001:db8::1]",
             "http://ollama.lan",
         ] {
-            let error = check_base_url_transport(BackendProtocol::Anthropic, url, false)
+            let error = check_base_url_transport(&ProviderName::anthropic(), url, false)
                 .expect_err(&format!("{url} must be refused"));
             assert!(error.contains("https://"), "{error}");
             assert!(
@@ -749,9 +796,9 @@ mod tests {
                 "{error}"
             );
             // The documented opt-in lifts the refusal.
-            assert!(check_base_url_transport(BackendProtocol::Anthropic, url, true).is_ok());
+            assert!(check_base_url_transport(&ProviderName::anthropic(), url, true).is_ok());
         }
-        assert!(check_base_url_transport(BackendProtocol::OpenAi, "not a url", true).is_err());
+        assert!(check_base_url_transport(&ProviderName::openai(), "not a url", true).is_err());
     }
 
     /// A refused endpoint resolves to a handle whose every request carries the
@@ -768,7 +815,7 @@ mod tests {
         };
         let mut cfg = Config::default();
         cfg.providers.insert(
-            BackendProtocol::OpenAi,
+            ProviderName::openai(),
             config::schema::ProviderConfig {
                 api_key: Some(SecretString::from("k")),
                 base_url: Some("http://proxy.example.com/v1".into()),
@@ -787,7 +834,7 @@ mod tests {
             .to_string();
         assert!(error.contains("allow_insecure_http"), "{error}");
         assert!(
-            list_models(BackendProtocol::OpenAi, &cfg, Duration::from_secs(1))
+            list_models(&ProviderName::openai(), &cfg, Duration::from_secs(1))
                 .await
                 .unwrap_err()
                 .contains("allow_insecure_http"),
@@ -796,12 +843,126 @@ mod tests {
 
         // The opt-in resolves a real provider handle (named after the model).
         cfg.providers
-            .get_mut(&BackendProtocol::OpenAi)
+            .get_mut(&ProviderName::openai())
             .expect("provider entry")
             .allow_insecure_http = Some(true);
         assert_eq!(
             resolve_model(&"openai:m".parse().unwrap(), &cfg).name(),
             "m"
+        );
+    }
+
+    fn named_provider(
+        cfg: &mut Config,
+        name: &str,
+        protocol: BackendProtocol,
+        base_url: &str,
+    ) -> ProviderName {
+        let name = ProviderName::new(name).unwrap();
+        cfg.providers.insert(
+            name.clone(),
+            config::schema::ProviderConfig {
+                protocol: Some(protocol),
+                base_url: Some(base_url.to_string()),
+                api_key: Some(SecretString::from("k")),
+                ..Default::default()
+            },
+        );
+        name
+    }
+
+    /// A provider is whatever the user named it: the live model reports the
+    /// protocol its entry resolved to AND the name it was built for.
+    #[test]
+    fn a_named_provider_resolves_with_its_protocol_and_its_name() {
+        let mut cfg = Config::default();
+        let groq = named_provider(
+            &mut cfg,
+            "Groq",
+            BackendProtocol::OpenAi,
+            "https://api.groq.com/openai",
+        );
+        let claude = named_provider(
+            &mut cfg,
+            "Claude Proxy",
+            BackendProtocol::Anthropic,
+            "https://claude.example",
+        );
+        let model = resolve_model(&"Groq:llama-3.3-70b".parse().unwrap(), &cfg);
+        assert_eq!(model.name(), "llama-3.3-70b");
+        assert_eq!(model.protocol(), Some(BackendProtocol::OpenAi));
+        assert_eq!(model.provider(), Some(&groq));
+        assert_eq!(model.endpoint(), "https://api.groq.com/openai/v1");
+        let model = resolve_model(&"Claude Proxy:claude-x".parse().unwrap(), &cfg);
+        assert_eq!(model.protocol(), Some(BackendProtocol::Anthropic));
+        assert_eq!(model.provider(), Some(&claude));
+        assert_eq!(model.endpoint(), "https://claude.example");
+    }
+
+    /// A name nothing configures never guesses a protocol: the handle's every
+    /// request names the providers that do exist.
+    #[tokio::test]
+    async fn an_unknown_provider_name_fails_naming_the_configured_ones() {
+        let mut cfg = Config::default();
+        named_provider(
+            &mut cfg,
+            "Groq",
+            BackendProtocol::OpenAi,
+            "https://g.example",
+        );
+        let error = protocol_for(&ProviderName::new("Grok").unwrap(), &cfg).unwrap_err();
+        assert!(error.contains("no provider named \"Grok\""), "{error}");
+        assert!(error.contains("Groq"), "{error}");
+        assert!(
+            error.contains("anthropic") && error.contains("openai"),
+            "{error}"
+        );
+
+        let model = resolve_model(&"Grok:m".parse().unwrap(), &cfg);
+        assert_eq!(model.protocol(), None);
+        let request = model::CompletionRequest {
+            messages: vec![model::Message::user("hi")],
+            tools: Vec::new(),
+            thinking: None,
+            max_tokens: None,
+            tool_choice: model::ToolChoice::Auto,
+        };
+        assert!(model
+            .complete(request)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("no provider named"));
+        assert!(list_models(
+            &ProviderName::new("Grok").unwrap(),
+            &cfg,
+            Duration::from_secs(1)
+        )
+        .await
+        .unwrap_err()
+        .contains("Groq"));
+        assert_eq!(
+            preload_model_metadata(&"Grok:m".parse().unwrap(), &cfg).await,
+            None
+        );
+    }
+
+    /// The legacy names resolve with no entry and no `protocol`, exactly as
+    /// before providers had a protocol setting.
+    #[test]
+    fn the_legacy_names_resolve_without_a_protocol_setting() {
+        let cfg = Config::default();
+        assert_eq!(
+            protocol_for(&ProviderName::anthropic(), &cfg),
+            Ok(BackendProtocol::Anthropic)
+        );
+        assert_eq!(
+            protocol_for(&ProviderName::openai(), &cfg),
+            Ok(BackendProtocol::OpenAi)
+        );
+        assert_eq!(
+            resolve_model(&"openai:gpt-x".parse().unwrap(), &cfg).protocol(),
+            Some(BackendProtocol::OpenAi)
         );
     }
 
@@ -825,7 +986,7 @@ mod tests {
         let endpoint = "http://cached-context-window.test/v1";
         let mut cached = Config::default();
         cached.providers.insert(
-            BackendProtocol::OpenAi,
+            ProviderName::openai(),
             config::schema::ProviderConfig {
                 base_url: Some(endpoint.to_string()),
                 ..config::schema::ProviderConfig::default()
@@ -839,7 +1000,7 @@ mod tests {
         );
         assert_eq!(
             preload_model_metadata(
-                &ModelRef::new(BackendProtocol::OpenAi, cached_model),
+                &ModelRef::new(ProviderName::openai(), cached_model),
                 &cached
             )
             .await,

@@ -14,7 +14,7 @@
 
 use capabilities_core::{LiveSetting, SessionState};
 use config::Config;
-use model::BackendProtocol;
+use model::ProviderName;
 
 /// The name frontends change the reasoning effort by.
 pub const EFFORT_SETTING: &str = "effort";
@@ -22,30 +22,40 @@ pub const EFFORT_SETTING: &str = "effort";
 /// The level that sends no effort parameter at all.
 const OFF: &str = "off";
 
-/// Where a session keeps its effort for `provider`: one value per provider.
+/// Where a session keeps its effort for `provider`: one value per provider
+/// NAME, so two providers on one protocol can differ. The two legacy names keep
+/// their old keys (`effort.anthropic`, `effort.openai`).
 #[must_use]
-pub const fn effort_key(provider: BackendProtocol) -> &'static str {
-    match provider {
-        BackendProtocol::Anthropic => "effort.anthropic",
-        BackendProtocol::OpenAi => "effort.openai",
-    }
+pub fn effort_key(provider: &ProviderName) -> String {
+    format!("effort.{provider}")
 }
 
-/// The effort setting for a model of `provider`: that provider's levels, and
-/// the configured default for it. A configured level the provider does not
-/// accept falls back to [`config::DEFAULT_EFFORT`].
+/// The effort levels `provider`'s model accepts, `off` first: they come from
+/// its wire protocol. Empty when the protocol cannot be resolved.
 #[must_use]
-pub fn effort_setting(cfg: &Config, provider: BackendProtocol) -> LiveSetting {
+pub fn effort_level_names(cfg: &Config, provider: &ProviderName) -> Vec<&'static str> {
+    cfg.protocol_of(provider)
+        .map(providers::effort_level_names)
+        .unwrap_or_default()
+}
+
+/// The effort setting for a model of `provider`: its protocol's levels, and the
+/// configured default for that name. A configured level the protocol does not
+/// accept falls back to [`config::DEFAULT_EFFORT`]. `None` when the provider's
+/// protocol cannot be resolved: with no protocol there is no level to send.
+#[must_use]
+pub fn effort_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSetting> {
+    let protocol = cfg.protocol_of(provider)?;
     let setting = LiveSetting::new(
         EFFORT_SETTING,
-        providers::effort_level_names(provider),
+        providers::effort_level_names(protocol),
         config::DEFAULT_EFFORT,
     )
     .keyed(effort_key(provider));
     let default = setting
         .canonical(&cfg.effort(provider))
         .unwrap_or(config::DEFAULT_EFFORT);
-    LiveSetting { default, ..setting }
+    Some(LiveSetting { default, ..setting })
 }
 
 /// The effort value a request carries for a session in `state`: its level,
@@ -58,14 +68,19 @@ pub(crate) fn request_effort(setting: &LiveSetting, state: &SessionState) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    use model::BackendProtocol;
+
+    fn setting(cfg: &Config, name: &ProviderName) -> LiveSetting {
+        effort_setting(cfg, name).expect("the protocol resolves")
+    }
 
     #[test]
     fn each_provider_has_its_own_levels_default_and_key() {
         let mut cfg = Config::default();
-        cfg.set_effort(BackendProtocol::Anthropic, "MAX");
-        cfg.set_effort(BackendProtocol::OpenAi, "max"); // not an OpenAI level
-        let anthropic = effort_setting(&cfg, BackendProtocol::Anthropic);
-        let openai = effort_setting(&cfg, BackendProtocol::OpenAi);
+        cfg.set_effort(&ProviderName::anthropic(), "MAX");
+        cfg.set_effort(&ProviderName::openai(), "max"); // not an OpenAI level
+        let anthropic = setting(&cfg, &ProviderName::anthropic());
+        let openai = setting(&cfg, &ProviderName::openai());
         assert_eq!(anthropic.default, "max");
         assert_eq!(openai.default, config::DEFAULT_EFFORT, "an invalid default");
         assert_eq!(
@@ -76,9 +91,58 @@ mod tests {
         assert_eq!(anthropic.name, openai.name);
     }
 
+    /// The legacy providers keep the keys saved sessions and configs know.
+    #[test]
+    fn the_legacy_names_keep_their_keys() {
+        assert_eq!(effort_key(&ProviderName::anthropic()), "effort.anthropic");
+        assert_eq!(effort_key(&ProviderName::openai()), "effort.openai");
+    }
+
+    /// Two providers on ONE protocol differ by name: each has the protocol's
+    /// levels, its own key and its own configured default.
+    #[test]
+    fn two_providers_on_one_protocol_keep_separate_levels() {
+        let mut cfg = Config::default();
+        let groq = ProviderName::new("Groq").unwrap();
+        let work = ProviderName::new("Work OpenAI").unwrap();
+        for name in [&groq, &work] {
+            cfg.providers.insert(
+                name.clone(),
+                config::schema::ProviderConfig {
+                    protocol: Some(BackendProtocol::OpenAi),
+                    ..Default::default()
+                },
+            );
+        }
+        cfg.set_effort(&groq, "high");
+        let (a, b) = (setting(&cfg, &groq), setting(&cfg, &work));
+        assert_eq!(a.values, b.values, "levels come from the protocol");
+        assert_eq!(a.default, "high");
+        assert_eq!(b.default, config::DEFAULT_EFFORT);
+        assert_ne!(a.key, b.key);
+
+        let state = SessionState::new();
+        a.set(&state, "xhigh");
+        assert_eq!(a.current(&state), "xhigh");
+        assert_eq!(b.current(&state), config::DEFAULT_EFFORT);
+        assert_eq!(
+            effort_level_names(&cfg, &groq),
+            providers::effort_level_names(BackendProtocol::OpenAi)
+        );
+    }
+
+    /// A provider whose protocol cannot be resolved has no level to send.
+    #[test]
+    fn an_unresolved_protocol_has_no_effort_setting() {
+        let cfg = Config::default();
+        let stray = ProviderName::new("Stray").unwrap();
+        assert!(effort_setting(&cfg, &stray).is_none());
+        assert!(effort_level_names(&cfg, &stray).is_empty());
+    }
+
     #[test]
     fn off_sends_nothing_and_every_other_level_is_sent_verbatim() {
-        let setting = effort_setting(&Config::default(), BackendProtocol::OpenAi);
+        let setting = setting(&Config::default(), &ProviderName::openai());
         let state = SessionState::new();
         assert_eq!(request_effort(&setting, &state), Some("low".to_string()));
         setting.set(&state, "none");
@@ -97,12 +161,12 @@ mod tests {
     fn a_session_keeps_one_level_per_provider() {
         let cfg = Config::default();
         let state = SessionState::new();
-        effort_setting(&cfg, BackendProtocol::Anthropic).set(&state, "max");
-        let openai = effort_setting(&cfg, BackendProtocol::OpenAi);
+        setting(&cfg, &ProviderName::anthropic()).set(&state, "max");
+        let openai = setting(&cfg, &ProviderName::openai());
         assert_eq!(openai.current(&state), config::DEFAULT_EFFORT);
         openai.set(&state, "xhigh");
         assert_eq!(
-            effort_setting(&cfg, BackendProtocol::Anthropic).current(&state),
+            setting(&cfg, &ProviderName::anthropic()).current(&state),
             "max"
         );
     }

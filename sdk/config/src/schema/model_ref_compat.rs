@@ -13,7 +13,7 @@
 //! no idea their config stopped parsing. So this names the old shape when it
 //! sees it and prints the replacement.
 
-use model::{BackendProtocol, ModelRef};
+use model::{ModelRef, ProviderName};
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 use std::fmt;
@@ -48,7 +48,7 @@ impl<'de> Visitor<'de> for OptionalModelRef {
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
         // Delegate to ModelRef's own derived impl so its field names, its
-        // `deny_unknown_fields`, and the `BackendProtocol` enum's error text are the
+        // `deny_unknown_fields`, and the `ProviderName` error text are the
         // single source of truth for what a valid map looks like.
         ModelRef::deserialize(de::value::MapAccessDeserializer::new(map)).map(Some)
     }
@@ -63,11 +63,11 @@ impl<'de> Visitor<'de> for OptionalModelRef {
     /// either repeat that guess or contradict it. The user is asked instead.
     fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
         let replacement = match value.split_once(':') {
-            Some((provider, id)) if BackendProtocol::from_id(provider).is_ok() => {
+            Some((provider, id)) if ProviderName::new(provider).is_ok() => {
                 format!("model:\n  provider: {provider}\n  id: {id}")
             }
             _ => format!(
-                "model:\n  provider: anthropic|openai   # which one serves `{value}`?\n  id: {value}"
+                "model:\n  provider: <provider name>   # which configured provider serves `{value}`?\n  id: {value}"
             ),
         };
         Err(E::custom(format!(
@@ -81,7 +81,7 @@ impl<'de> Visitor<'de> for OptionalModelRef {
 #[cfg(test)]
 mod tests {
     use crate::schema::Config;
-    use model::{BackendProtocol, ModelRef};
+    use model::{ModelRef, ProviderName};
 
     #[test]
     fn structured_model_parses_and_round_trips() {
@@ -89,7 +89,7 @@ mod tests {
             serde_yaml::from_str("model:\n  provider: openai\n  id: qwen3:latest\n").unwrap();
         assert_eq!(
             cfg.model,
-            Some(ModelRef::new(BackendProtocol::OpenAi, "qwen3:latest")),
+            Some(ModelRef::new(ProviderName::openai(), "qwen3:latest")),
             "an id containing a colon survives intact"
         );
 
@@ -138,7 +138,7 @@ mod tests {
 
         assert!(error.contains("id: claude-local"), "{error}");
         assert!(
-            error.contains("anthropic|openai"),
+            error.contains("<provider name>"),
             "the choice must be handed back to the user: {error}"
         );
         assert!(
@@ -147,25 +147,39 @@ mod tests {
         );
     }
 
-    /// An unrecognised prefix is a bare name as far as the suggestion goes —
-    /// `groq` is not a provider, so `groq:llama` has no known split.
+    /// A prefix that is not a valid provider name is a bare name as far as the
+    /// suggestion goes — `bad/prefix` cannot be a provider, so it has no split.
     #[test]
-    fn an_unrecognised_prefix_is_not_treated_as_a_provider() {
-        let error = serde_yaml::from_str::<Config>("model: groq:llama\n")
+    fn a_prefix_that_is_not_a_provider_name_is_not_treated_as_one() {
+        let error = serde_yaml::from_str::<Config>("model: bad/prefix:llama\n")
             .expect_err("the flat form must not deserialize")
             .to_string();
-        assert!(error.contains("anthropic|openai"), "{error}");
-        assert!(error.contains("id: groq:llama"), "{error}");
+        assert!(error.contains("<provider name>"), "{error}");
+        assert!(error.contains("id: bad/prefix:llama"), "{error}");
     }
 
-    /// An unsupported provider fails at LOAD time, naming the valid values,
-    /// rather than resolving to some default deep in the runtime.
+    /// Any valid name is a provider name, so a flat string with a custom
+    /// provider (spaces and all) gets its exact replacement.
     #[test]
-    fn unsupported_provider_fails_at_load_time() {
-        let error = serde_yaml::from_str::<Config>("model:\n  provider: groq\n  id: llama\n")
-            .expect_err("an unsupported provider must not deserialize")
+    fn a_custom_provider_prefix_gets_the_exact_replacement() {
+        let error = serde_yaml::from_str::<Config>("model: Work OpenAI:gpt-5.5\n")
+            .expect_err("the flat form must not deserialize")
             .to_string();
-        assert!(error.contains("groq"), "{error}");
+        assert!(error.contains("provider: Work OpenAI\n"), "{error}");
+        assert!(error.contains("id: gpt-5.5"), "{error}");
+    }
+
+    /// An invalid provider name fails at LOAD time, naming it, rather than
+    /// resolving to some default deep in the runtime. A valid name that has no
+    /// entry still loads; using it is the resolver's error (#175).
+    #[test]
+    fn an_invalid_provider_name_fails_at_load_time() {
+        let error = serde_yaml::from_str::<Config>("model:\n  provider: a:b\n  id: llama\n")
+            .expect_err("an invalid provider name must not deserialize")
+            .to_string();
+        assert!(error.contains("a:b"), "{error}");
+        let cfg: Config = serde_yaml::from_str("model:\n  provider: Groq\n  id: llama\n").unwrap();
+        assert_eq!(cfg.model.unwrap().provider.as_str(), "Groq");
     }
 
     /// A misspelled field is reported as itself, which is why this uses a

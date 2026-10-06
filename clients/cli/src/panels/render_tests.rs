@@ -500,7 +500,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         Box::new(|frame, area| {
             let mut model = form_sheet_tests::model_sheet();
             model.fail(
-                agent::BackendProtocol::OpenAi,
+                &agent::ProviderName::openai(),
                 "No API key: ctrl+e to add one.",
                 &form_sheet_tests::model_cfg(),
             );

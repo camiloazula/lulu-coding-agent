@@ -5,6 +5,7 @@ use model::{CompletionRequest, CompletionResponse, ToolChoice};
 /// Records every `complete` request; the run loop itself is never driven here.
 struct CapturingModel {
     seen: Arc<Mutex<Vec<CompletionRequest>>>,
+    provider: model::ProviderName,
 }
 
 #[async_trait::async_trait]
@@ -12,8 +13,11 @@ impl Model for CapturingModel {
     fn name(&self) -> &'static str {
         "capturing"
     }
-    fn provider(&self) -> Option<model::BackendProtocol> {
+    fn protocol(&self) -> Option<model::BackendProtocol> {
         Some(model::BackendProtocol::Anthropic)
+    }
+    fn provider(&self) -> Option<&model::ProviderName> {
+        Some(&self.provider)
     }
     async fn complete(
         &self,
@@ -40,7 +44,10 @@ impl Model for CapturingModel {
 async fn the_capability_model_handle_scrubs_what_it_forwards() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let agent: Runner<CapabilityContext, String> = Runner::builder()
-        .model(CapturingModel { seen: seen.clone() })
+        .model(CapturingModel {
+            seen: seen.clone(),
+            provider: model::ProviderName::new("Work Claude").unwrap(),
+        })
         .system_prompt("sys")
         .capabilities(Vec::new())
         .build()
@@ -51,9 +58,9 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
         .expect("a production adapter yields a context");
     let handle = ctx.model.expect("the run's model is on the context");
     assert_eq!(
-        handle.provider(),
+        handle.protocol(),
         Some(model::BackendProtocol::Anthropic),
-        "the wrapped handle reports the client's provider"
+        "the wrapped handle reports the client's protocol"
     );
 
     let key = fake_anthropic_key();
@@ -90,7 +97,7 @@ async fn a_tool_handler_receives_the_run_enriched_context() {
     struct Seen {
         has_model: bool,
         model_name: String,
-        provider: Option<model::BackendProtocol>,
+        provider: Option<model::ProviderName>,
         run_id_set: bool,
         step: u32,
         tool_call_id: String,

@@ -15,8 +15,12 @@ impl model::Model for OpenAIModel {
         &self.model_name
     }
 
-    fn provider(&self) -> Option<BackendProtocol> {
+    fn protocol(&self) -> Option<BackendProtocol> {
         Some(BackendProtocol::OpenAi)
+    }
+
+    fn provider(&self) -> Option<&model::ProviderName> {
+        self.provider_name.as_ref()
     }
 
     fn endpoint(&self) -> &str {

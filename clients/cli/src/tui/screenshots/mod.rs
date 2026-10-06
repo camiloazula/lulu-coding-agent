@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use agent::config::{BackendProtocol, Config, ModelRef};
+use agent::config::{Config, ModelRef, ProviderName};
 use agent::{AgentEvent, AgentOp};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
@@ -259,11 +259,11 @@ impl Session {
 
 fn session_config() -> Config {
     let mut cfg = Config {
-        model: Some(ModelRef::new(BackendProtocol::OpenAi, "qwen2.5-coder:14b")),
+        model: Some(ModelRef::new(ProviderName::openai(), "qwen2.5-coder:14b")),
         ..Config::default()
     };
     cfg.providers
-        .entry(BackendProtocol::OpenAi)
+        .entry(ProviderName::openai())
         .or_default()
         .base_url = Some("http://localhost:11434/v1".to_string());
     cfg
@@ -412,7 +412,7 @@ async fn record_tour() -> Vec<Shot> {
         &s.app.settings.config,
         &[
             (
-                BackendProtocol::OpenAi,
+                ProviderName::openai(),
                 vec![
                     "llama3.1:8b".to_string(),
                     "qwen2.5-coder:14b".to_string(),
@@ -421,7 +421,7 @@ async fn record_tour() -> Vec<Shot> {
                 ],
             ),
             (
-                BackendProtocol::Anthropic,
+                ProviderName::anthropic(),
                 vec![
                     "claude-sonnet-4-5".to_string(),
                     "claude-haiku-4-5".to_string(),

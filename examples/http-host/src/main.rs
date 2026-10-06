@@ -16,13 +16,14 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use agent::{Agent, AgentBuilder, ModelRef, ProviderConfig};
+use agent::{Agent, AgentBuilder, BackendProtocol, ModelRef, ProviderConfig};
 use anyhow::{anyhow, bail, Context};
 use capability_io::LocalIo;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8787";
 
-const USAGE: &str = "usage: http-host --model PROVIDER:ID [--base-url URL] [--storage DIR] [ADDR]";
+const USAGE: &str = "usage: http-host --model PROVIDER:ID [--base-url URL] \
+[--protocol openai-compatible|anthropic-compatible] [--storage DIR] [ADDR]";
 
 /// The command line.
 #[derive(Debug)]
@@ -30,6 +31,9 @@ struct Args {
     addr: SocketAddr,
     model: ModelRef,
     base_url: Option<String>,
+    /// The wire protocol of `--model`'s provider; only the names `anthropic`
+    /// and `openai` can leave it out.
+    protocol: Option<BackendProtocol>,
     storage: Option<PathBuf>,
 }
 
@@ -37,6 +41,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> anyhow::Result<Args> {
     let mut addr = None;
     let mut model = None;
     let mut base_url = None;
+    let mut protocol = None;
     let mut storage = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -53,6 +58,13 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> anyhow::Result<Args> {
                 );
             }
             "--base-url" => base_url = Some(value("--base-url")?),
+            "--protocol" => {
+                let text = value("--protocol")?;
+                protocol = Some(
+                    text.parse::<BackendProtocol>()
+                        .map_err(|error| anyhow!("{error}\n{USAGE}"))?,
+                );
+            }
             "--storage" => storage = Some(PathBuf::from(value("--storage")?)),
             flag if flag.starts_with('-') => bail!("unknown option `{flag}`\n{USAGE}"),
             _ if addr.is_none() => addr = Some(arg),
@@ -72,6 +84,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> anyhow::Result<Args> {
         addr,
         model: model.ok_or_else(|| anyhow!("name the model with --model\n{USAGE}"))?,
         base_url,
+        protocol,
         storage,
     })
 }
@@ -84,11 +97,12 @@ fn host_agent(args: &Args, storage: &Path) -> AgentBuilder {
         .capability(LocalIo::new())
         .capability_arc(capability_permission::register())
         .storage_dir(storage);
-    if let Some(base_url) = &args.base_url {
+    if args.base_url.is_some() || args.protocol.is_some() {
         builder = builder.provider(
-            args.model.provider,
+            args.model.provider.clone(),
             ProviderConfig {
-                base_url: Some(base_url.clone()),
+                protocol: args.protocol,
+                base_url: args.base_url.clone(),
                 ..ProviderConfig::default()
             },
         );
@@ -170,6 +184,36 @@ mod tests {
         assert!(defaults.base_url.is_none() && defaults.storage.is_none());
     }
 
+    /// A provider with its own name says which protocol it speaks.
+    #[test]
+    fn a_named_provider_carries_its_protocol_into_the_agent() {
+        let storage = tempfile::tempdir().expect("a storage directory");
+        // `--protocol` alone is enough to declare the provider.
+        let args = parse(&[
+            "--model",
+            "Local Llama:m",
+            "--protocol",
+            "openai-compatible",
+        ])
+        .expect("a command line");
+        assert_eq!(args.protocol, Some(BackendProtocol::OpenAi));
+        let bundle = host_agent(&args, storage.path())
+            .build()
+            .expect("the agent builds");
+        let name = agent::ProviderName::new("Local Llama").unwrap();
+        assert_eq!(
+            bundle.config.protocol_of(&name),
+            Some(BackendProtocol::OpenAi)
+        );
+        let error = parse(&["--model", "openai:m", "--protocol", "grpc"])
+            .expect_err("an unknown protocol")
+            .to_string();
+        assert!(
+            error.contains("grpc") && error.contains("openai-compatible"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn the_command_line_refuses_what_it_cannot_serve() {
         for (args, expected) in [
@@ -216,7 +260,7 @@ mod tests {
         // Only what the command line gave: no configuration file was read.
         assert_eq!(bundle.config.providers.len(), 1);
         assert_eq!(
-            bundle.config.providers[&agent::BackendProtocol::OpenAi]
+            bundle.config.providers[&agent::ProviderName::openai()]
                 .base_url
                 .as_deref(),
             Some("http://127.0.0.1:8000/v1")

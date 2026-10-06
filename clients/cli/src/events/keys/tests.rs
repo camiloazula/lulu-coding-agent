@@ -22,7 +22,7 @@ fn help_panel() -> ActivePanel {
 fn enter_on_help_command_submits_command_and_closes_panel() {
     let mut app = App::new(
         Some(agent::ModelRef::new(
-            agent::BackendProtocol::OpenAi,
+            agent::ProviderName::openai(),
             "test-model",
         )),
         Arc::new(agent::Config::default()),
@@ -185,7 +185,7 @@ fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
 fn ctrl_l_clears_the_screen_and_keeps_the_input() {
     let mut app = App::new(
         Some(agent::ModelRef::new(
-            agent::BackendProtocol::OpenAi,
+            agent::ProviderName::openai(),
             "test-model",
         )),
         Arc::new(agent::Config::default()),

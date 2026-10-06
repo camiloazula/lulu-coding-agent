@@ -1,6 +1,6 @@
 use super::{
-    oneshot, util, AcpState, AgentOp, BackendProtocol, Client, Config, ConfigOptionUpdate,
-    ConnectionTo, CurrentModeUpdate, Error, Mode, Result, SessionConfigOption,
+    oneshot, util, AcpState, AgentOp, Client, Config, ConfigOptionUpdate, ConnectionTo,
+    CurrentModeUpdate, Error, Mode, ProviderName, Result, SessionConfigOption,
     SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionUpdate,
 };
 
@@ -75,17 +75,21 @@ impl AcpState {
         }
 
         if let Some(reference) = &model {
-            let provider = reference.provider;
+            let provider = &reference.provider;
             let current = self.session_effort(conversation, provider);
-            let choices = agent::providers::effort_level_names(provider)
+            // The levels come from the provider's protocol; a provider whose
+            // protocol is unresolved has none, so there is nothing to pick.
+            let choices = agent::effort_level_names(&cfg, provider)
                 .into_iter()
                 .map(|level| SessionConfigSelectOption::new(level, level))
                 .collect::<Vec<_>>();
-            options.push(
-                SessionConfigOption::select("effort", "Reasoning effort", current, choices)
-                    .category(SessionConfigOptionCategory::ThoughtLevel)
-                    .description("How hard the model reasons before answering".to_string()),
-            );
+            if !choices.is_empty() {
+                options.push(
+                    SessionConfigOption::select("effort", "Reasoning effort", current, choices)
+                        .category(SessionConfigOptionCategory::ThoughtLevel)
+                        .description("How hard the model reasons before answering".to_string()),
+                );
+            }
         }
 
         let current_profile = self.session_profile(conversation);
@@ -118,19 +122,18 @@ impl AcpState {
     /// whatever it listed before; the config's own entries always show.
     pub(super) async fn refresh_live_models(&self) {
         let cfg = self.current_config();
-        let providers: Vec<BackendProtocol> = BackendProtocol::ALL
+        let providers: Vec<ProviderName> = cfg
+            .provider_names()
             .into_iter()
-            .filter(|provider| !agent::providers::resolver::api_key_missing(*provider, &cfg))
+            .filter(|provider| !agent::providers::resolver::api_key_missing(provider, &cfg))
             .collect();
-        let fetches = providers.iter().map(|provider| {
+        let fetches = providers.into_iter().map(|provider| {
             let cfg = cfg.clone();
-            let provider = *provider;
             async move {
-                (
-                    provider,
-                    agent::providers::resolver::list_models(provider, &cfg, LIVE_MODELS_TIMEOUT)
-                        .await,
-                )
+                let result =
+                    agent::providers::resolver::list_models(&provider, &cfg, LIVE_MODELS_TIMEOUT)
+                        .await;
+                (provider, result)
             }
         });
         for (provider, result) in futures::future::join_all(fetches).await {
@@ -145,7 +148,7 @@ impl AcpState {
         }
     }
 
-    pub(super) fn set_live_models(&self, provider: BackendProtocol, ids: Vec<String>) {
+    pub(super) fn set_live_models(&self, provider: ProviderName, ids: Vec<String>) {
         if let Ok(mut live) = self.live_models.lock() {
             live.insert(provider, ids);
         }
@@ -168,14 +171,14 @@ impl AcpState {
                 provider_cfg
                     .models
                     .keys()
-                    .map(move |id| ModelRef::new(*provider, id.clone()).to_string())
+                    .map(move |id| ModelRef::new(provider.clone(), id.clone()).to_string())
             })
             .collect();
         if let Ok(live) = self.live_models.lock() {
             for (provider, ids) in live.iter() {
                 models.extend(
                     ids.iter()
-                        .map(|id| ModelRef::new(*provider, id.clone()).to_string()),
+                        .map(|id| ModelRef::new(provider.clone(), id.clone()).to_string()),
                 );
             }
         }
@@ -431,13 +434,14 @@ impl AcpState {
 
     /// The reasoning effort `conversation` runs at for `provider`: the one it
     /// chose this session, else the configured default.
-    pub(super) fn session_effort(&self, conversation: &str, provider: BackendProtocol) -> String {
+    pub(super) fn session_effort(&self, conversation: &str, provider: &ProviderName) -> String {
         self.session_settings
             .effort(conversation, provider)
             .unwrap_or_else(|| {
-                agent::effort_setting(&self.current_config(), provider)
-                    .default
-                    .to_string()
+                agent::effort_setting(&self.current_config(), provider).map_or_else(
+                    || agent::config::DEFAULT_EFFORT.to_string(),
+                    |setting| setting.default.to_string(),
+                )
             })
     }
 
@@ -455,10 +459,10 @@ impl AcpState {
         &self,
         conversation: &str,
         level: &str,
-    ) -> std::result::Result<(BackendProtocol, String), EffortRefusal> {
+    ) -> std::result::Result<(ProviderName, String), EffortRefusal> {
         let _settings = self.settings.lock().await;
         let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
-        let levels = agent::providers::effort_level_names(provider);
+        let levels = agent::effort_level_names(&self.current_config(), &provider);
         if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
             return Err(EffortRefusal::Unknown { provider, levels });
         }
@@ -479,7 +483,7 @@ impl AcpState {
             .map_err(|_| EffortRefusal::Agent("agent dropped the reply".to_string()))?
             .map_err(EffortRefusal::Agent)?;
         self.session_settings
-            .effort_answered(conversation, provider, &level);
+            .effort_answered(conversation, &provider, &level);
         Ok((provider, level))
     }
 
@@ -526,7 +530,7 @@ pub(super) enum EffortRefusal {
     NoModel,
     /// `provider` does not accept the level; `levels` are the ones it does.
     Unknown {
-        provider: BackendProtocol,
+        provider: ProviderName,
         levels: Vec<&'static str>,
     },
     /// The agent is gone or rejected the level.

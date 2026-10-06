@@ -4,6 +4,7 @@
 //! alone. Every test runs the real permission capability behind the real op
 //! loop.
 
+use model::ProviderName;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -221,17 +222,17 @@ fn start_with(
             .tool(tool)
             .tool(bash)
             .capabilities(capabilities)
-            .effort(crate::effort_setting(
-                &config::Config::default(),
-                BackendProtocol::OpenAi,
-            ))
+            .effort(
+                crate::effort_setting(&config::Config::default(), &ProviderName::openai())
+                    .expect("the protocol resolves"),
+            )
             .build()
             .expect("test agent has a model"),
     );
     let bundle = AgentBundle::new(
         runner,
         Arc::new(config::Config::default()),
-        Some(ModelRef::new(BackendProtocol::OpenAi, "scripted-turns")),
+        Some(ModelRef::new(ProviderName::openai(), "scripted-turns")),
         None,
         workspace_dirs,
     )

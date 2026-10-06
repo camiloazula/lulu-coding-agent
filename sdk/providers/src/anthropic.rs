@@ -16,6 +16,8 @@ pub struct AnthropicModel {
     api_key: Option<SecretString>,
     model_name: String,
     official_cloud: bool,
+    /// The configured provider this handle was built for, when it was.
+    provider_name: Option<model::ProviderName>,
     /// Per `provider:model` settings (temperature, `max_tokens`, …), resolved from
     /// config — the single source of truth. Emitted as-is in [`Self::stream`]
     /// (Anthropic-supported subset); an empty bag sends nothing but the required
@@ -76,6 +78,7 @@ impl AnthropicProvider {
             api_key: self.api_key.clone(),
             model_name: model_name.into(),
             official_cloud: self.official_cloud,
+            provider_name: None,
             settings: ModelSettings::default(),
         }
     }
@@ -124,6 +127,15 @@ impl AnthropicProvider {
 }
 
 impl AnthropicModel {
+    /// Say which configured provider this handle serves, so per-provider state
+    /// (the chosen reasoning effort) follows its name. Driven from config via
+    /// `resolve_model`.
+    #[must_use]
+    pub fn with_provider_name(mut self, name: model::ProviderName) -> Self {
+        self.provider_name = Some(name);
+        self
+    }
+
     /// Set the [`ModelSettings`] this model sends — the per `provider:model`
     /// config bag, the single source of truth. An empty bag emits nothing beyond
     /// the required `max_tokens` wire floor. Driven from config via `resolve_model`.

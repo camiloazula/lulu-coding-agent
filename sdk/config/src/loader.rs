@@ -23,6 +23,12 @@ pub enum ConfigError {
         source: serde_yaml::Error,
     },
     #[error(
+        "{}: provider \"{name}\" has no `protocol`; set `protocol: openai-compatible` \
+         or `anthropic-compatible`",
+        path.display()
+    )]
+    UnresolvedProtocol { path: PathBuf, name: String },
+    #[error(
         "{}: refusing a config write that would remove every configured provider \
          (it would drop the stored API keys); edit the file directly if this is intentional",
         path.display()
@@ -50,6 +56,20 @@ impl ConfigError {
             path: path.to_path_buf(),
             source,
         }
+    }
+}
+
+/// A provider with an entry whose protocol cannot be resolved is a load error:
+/// the enum key that used to guarantee a protocol is now a free-form name.
+/// Checked on the MERGED view (a project file may restate a global provider
+/// without repeating its `protocol`) and before a save.
+fn check_protocols(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
+    match cfg.unresolved_protocol() {
+        Some(name) => Err(ConfigError::UnresolvedProtocol {
+            path: path.to_path_buf(),
+            name: name.to_string(),
+        }),
+        None => Ok(()),
     }
 }
 
@@ -157,13 +177,28 @@ pub fn load_global_config() -> Config {
 /// drop every configured provider, and `save_config_to_path` refuses to
 /// persist one.
 pub fn try_load_global_config() -> Result<Config, ConfigError> {
+    read_global(&crate::StorageDirs::lulu_home().config_file())
+}
+
+/// The global doc at `path` merged onto defaults, refused when a provider in it
+/// has no resolvable protocol. A missing file is the defaults.
+fn read_global(path: &Path) -> Result<Config, ConfigError> {
     let mut cfg = Config::default();
-    let path = crate::StorageDirs::lulu_home().config_file();
     if path.exists() {
-        let global = parse_file(&path)?;
+        let global = parse_file(path)?;
         cfg = merge(cfg, global);
+        check_protocols(path, &cfg)?;
     }
     Ok(cfg)
+}
+
+/// `cfg` with the project file at `path` merged over it, refused when the
+/// merged view has a provider with no resolvable protocol.
+fn overlay_project(cfg: &Config, path: &Path) -> Result<Config, ConfigError> {
+    let project = parse_file(path)?;
+    let merged = merge(cfg.clone(), project);
+    check_protocols(path, &merged)?;
+    Ok(merged)
 }
 
 /// Load and merge config files. Resolution order:
@@ -229,8 +264,8 @@ fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
 
     let cwd = std::env::current_dir().unwrap_or_default();
     if let Some(path) = find_project_config(&cwd) {
-        match parse_file(&path) {
-            Ok(project) => cfg = merge(cfg, project),
+        match overlay_project(&cfg, &path) {
+            Ok(merged) => cfg = merged,
             Err(e) if strict => return Err(e),
             Err(e) => {
                 tracing::error!(

@@ -260,7 +260,7 @@ the gateway:
   published table, so Opus 5.5 reads 1M rather than the table's 200k. Its
   count endpoint gets the Anthropic headers (`x-api-key`,
   `anthropic-version`), as every adapter request now does under that
-  provider.
+  protocol.
 - **`OpenAI`** cloud: nothing is read. The facts tables of both clouds
   moved unchanged into `engine::cloud`. Its count endpoint takes the
   Responses shape only, so it is not offered; PR 10 may translate.
@@ -330,7 +330,7 @@ As built (PR 6): `ModelError::ContextOverflow` carries the window its wording
 named (`engine::generic::overflow_window`: llama.cpp's `n_ctx`, or the number
 after the phrase vLLM, `SGLang`, oMLX, LM Studio, llama.cpp and others word
 it with), and
-both providers remember it for the endpoint and model.
+both protocols remember it for the endpoint and model.
 
 ### Holding back the reply (PR 5)
 
@@ -603,7 +603,7 @@ from the global `-m provider:model` (lulu's model ids carry their provider),
 so there are no separate `--provider` or `--model` options.
 
 Detection now goes through the adapter's `Server`, so under the Anthropic
-provider it sends `x-api-key` rather than a bearer token. The count and the
+protocol it sends `x-api-key` rather than a bearer token. The count and the
 oversized request wait up to two minutes. A first live run against oMLX
 timed out its count at the turn's two seconds while the model loaded. That
 run recorded oMLX's refusal (262,162 tokens over 262,144) in the shape the

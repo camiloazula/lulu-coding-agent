@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use model::Model;
 
 use super::*;
-use crate::BackendProtocol;
+use crate::ProviderName;
 
 /// A model that records every request and answers `reply` to each,
 /// reporting a `window` of tokens.
@@ -128,7 +128,7 @@ async fn an_aside_asks_with_its_own_prompt_no_tools_and_the_history() {
 fn the_side_agent_is_the_sessions_model_with_no_tools() {
     let mut cfg = Config::default();
     cfg.providers
-        .entry(BackendProtocol::OpenAi)
+        .entry(ProviderName::openai())
         .or_default()
         .base_url = Some("http://localhost:11434/v1".to_string());
     let model: ModelRef = "openai:test-model".parse().unwrap();
@@ -143,7 +143,7 @@ fn the_side_agent_is_the_sessions_model_with_no_tools() {
     assert_eq!(bundle.capability_count(), 1);
     assert_eq!(bundle.config.system_prompt.as_deref(), Some(PROMPT));
     assert_eq!(
-        bundle.config.providers[&BackendProtocol::OpenAi]
+        bundle.config.providers[&ProviderName::openai()]
             .base_url
             .as_deref(),
         Some("http://localhost:11434/v1")

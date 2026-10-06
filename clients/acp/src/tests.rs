@@ -2,7 +2,7 @@ use super::*;
 use agent::capabilities_core::{Capability, CapabilitySetting};
 use agent::present;
 use agent::AgentErrorSource;
-use agent::BackendProtocol;
+use agent::ProviderName;
 use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOptions};
 
 const SEARCH_SETTINGS: &[CapabilitySetting] = &[
@@ -366,7 +366,7 @@ async fn unset_model_selector_advertises_its_placeholder_as_a_choice() {
     provider
         .models
         .insert("beta".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(BackendProtocol::OpenAi, provider);
+    cfg.providers.insert(ProviderName::openai(), provider);
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
@@ -414,7 +414,7 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
     provider
         .models
         .insert("only".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(BackendProtocol::OpenAi, provider);
+    cfg.providers.insert(ProviderName::openai(), provider);
 
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
@@ -523,7 +523,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
                 present::Setting::Effort,
                 "impossible",
                 Some("openai"),
-                &agent::providers::effort_level_names(BackendProtocol::OpenAi)
+                &agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
             )
         )));
     let (failed, changed) = state.effort_command("", "low").await;
@@ -676,7 +676,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
                 present::Setting::Effort,
                 "none",
                 Some("anthropic"),
-                &agent::providers::effort_level_names(BackendProtocol::Anthropic)
+                &agent::providers::effort_level_names(agent::BackendProtocol::Anthropic)
             )
         )
     );
@@ -703,13 +703,13 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
     let (result, ()) = tokio::join!(change, agent);
     result.unwrap();
     assert_eq!(
-        state.session_effort("thread-a", BackendProtocol::Anthropic),
+        state.session_effort("thread-a", &ProviderName::anthropic()),
         "high"
     );
     assert_eq!(
         state
             .session_settings
-            .effort("thread-a", BackendProtocol::OpenAi),
+            .effort("thread-a", &ProviderName::openai()),
         None,
         "not filed under the outgoing provider"
     );
@@ -1046,7 +1046,7 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(BackendProtocol::OpenAi, provider);
+    cfg.providers.insert(ProviderName::openai(), provider);
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(
@@ -1094,7 +1094,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(BackendProtocol::OpenAi, provider);
+    cfg.providers.insert(ProviderName::openai(), provider);
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(
@@ -1107,7 +1107,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
         Arc::new(agent::Registry::new()),
     );
     state.set_live_models(
-        BackendProtocol::OpenAi,
+        ProviderName::openai(),
         vec![
             "qwen3:latest".to_string(),
             "alpha".to_string(),
@@ -1161,10 +1161,10 @@ async fn the_model_picker_lists_a_keyless_custom_endpoint() {
 
     let mut cfg = Config::default();
     cfg.providers
-        .entry(BackendProtocol::OpenAi)
+        .entry(ProviderName::openai())
         .or_default()
         .base_url = Some(format!("http://{addr}"));
-    assert!(cfg.api_key(BackendProtocol::OpenAi).is_none());
+    assert!(cfg.api_key(&ProviderName::openai()).is_none());
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(
@@ -1192,6 +1192,68 @@ async fn the_model_picker_lists_a_keyless_custom_endpoint() {
     assert!(values.contains(&"openai:local-model"), "{values:?}");
     // The official Anthropic cloud has no key, so it is not asked.
     assert!(values.iter().all(|value| !value.starts_with("anthropic:")));
+}
+
+/// A provider's name may carry spaces. The picker lists its models under it, a
+/// select value naming it reaches the agent whole, and the reasoning-effort
+/// option follows its protocol.
+#[tokio::test]
+async fn a_provider_name_with_a_space_is_listed_selected_and_has_effort_levels() {
+    let ollama = ProviderName::new("Local Ollama").unwrap();
+    let mut cfg = Config::default();
+    let mut section = agent::config::schema::ProviderConfig {
+        protocol: Some(agent::BackendProtocol::OpenAi),
+        base_url: Some("http://127.0.0.1:9/v1".to_string()),
+        ..Default::default()
+    };
+    section.models.insert(
+        "qwen3:latest".to_string(),
+        agent::model::ModelSettings::default(),
+    );
+    cfg.providers.insert(ollama.clone(), section);
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        Some(ModelRef::new(ollama.clone(), "qwen3:latest")),
+        Arc::new(cfg),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let options = state.config_options("");
+    let select_values = |id: &str| -> Vec<String> {
+        let option = options
+            .iter()
+            .find(|option| option.id.0.as_ref() == id)
+            .unwrap_or_else(|| panic!("{id} option"));
+        let SessionConfigKind::Select(select) = &option.kind else {
+            panic!("{id} must be a select");
+        };
+        let SessionConfigSelectOptions::Ungrouped(choices) = &select.options else {
+            panic!("{id} choices must be ungrouped");
+        };
+        choices.iter().map(|c| c.value.0.to_string()).collect()
+    };
+    assert!(select_values("model").contains(&"Local Ollama:qwen3:latest".to_string()));
+    assert_eq!(
+        select_values("effort"),
+        agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
+    );
+
+    // Choosing it sends the agent the whole name.
+    let choose = state.set_config_option("", "model", "Local Ollama:other".to_string());
+    let agent = async {
+        let Some(AgentOp::SetModel { model, reply, .. }) = op_rx.recv().await else {
+            panic!("expected a model switch");
+        };
+        assert_eq!(model.provider, ollama);
+        assert_eq!(model.id, "other");
+        let _ = reply.send(Ok(Some(model)));
+    };
+    let (result, ()) = tokio::join!(choose, agent);
+    result.expect("the switch lands");
 }
 
 /// Session memory on a directory that is never created unless a test saves:
@@ -1383,7 +1445,7 @@ async fn a_cancel_stops_an_aside_in_flight() {
         }
     });
     let mut cfg = Config::default();
-    let provider = cfg.providers.entry(BackendProtocol::OpenAi).or_default();
+    let provider = cfg.providers.entry(ProviderName::openai()).or_default();
     provider.base_url = Some(base_url);
     provider
         .models

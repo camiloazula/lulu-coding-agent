@@ -33,9 +33,10 @@ use std::io::Write;
 #[derive(Parser, Debug)]
 #[command(name = "lulu", about = "LULU - Local Coding Agent", version)]
 struct Cli {
-    /// Model ID as `provider:model` (`anthropic:...` or `openai:...`). The provider
-    /// prefix is required — a model id can contain colons of its own, so a bare
-    /// name has no decidable provider.
+    /// Model ID as `provider:model`, where `provider` is the name of a configured
+    /// provider (`anthropic`, `openai`, `Local Ollama`, ...; quote a name with
+    /// spaces). The provider prefix is required — a model id can contain colons of
+    /// its own, so a bare name has no decidable provider.
     #[arg(
         short,
         long,
@@ -1054,6 +1055,21 @@ mod cli_tests {
     use agent::{AgentErrorSource, AgentEvent};
     use tokio::sync::mpsc;
 
+    /// `-m` takes a configured provider's name, spaces included (the shell
+    /// delivers `"Work OpenAI:gpt-5.5"` as one argument), and ids keep their
+    /// own colons.
+    #[test]
+    fn the_model_flag_accepts_a_provider_name_with_spaces() {
+        let cli = Cli::try_parse_from(["lulu", "-m", "Work OpenAI:gpt-5.5"]).unwrap();
+        let model = cli.model.expect("a model");
+        assert_eq!(model.provider.as_str(), "Work OpenAI");
+        assert_eq!(model.id, "gpt-5.5");
+        let ollama = parse_model_id("Local Ollama:qwen2.5-coder:14b").unwrap();
+        assert_eq!(ollama.id, "qwen2.5-coder:14b");
+        let error = parse_model_id("bad/name:m").unwrap_err();
+        assert!(error.contains("bad/name"), "{error}");
+    }
+
     #[test]
     fn raw_stream_capture_is_wired_only_when_opted_in() {
         assert!(raw_stream_sink(&agent::config::LoggerSettings::default()).is_none());
@@ -1174,8 +1190,11 @@ mod cli_tests {
     }
 
     #[test]
-    fn model_rejects_unknown_provider_and_empty_name() {
-        for model in ["groq:llama", "openai:", "model with spaces"] {
+    fn model_rejects_an_invalid_provider_name_and_an_empty_id() {
+        // Any valid name is a provider (it is resolved against the config when
+        // the model is used), so `groq:llama` parses.
+        assert!(Cli::try_parse_validated_from(["lulu", "--model", "groq:llama"]).is_ok());
+        for model in ["bad/name:llama", "openai:", "model with spaces"] {
             let error = Cli::try_parse_validated_from(["lulu", "--model", model])
                 .expect_err("invalid model syntax must fail during CLI parsing");
             assert_eq!(error.kind(), ErrorKind::ValueValidation);

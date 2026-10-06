@@ -53,7 +53,7 @@
 // Building an agent: the builder, what it takes, and what it builds.
 pub use agent::{
     Agent, AgentBuilder, AgentBundle, BackendProtocol, BuildAgentError, Capability, Config,
-    ModelRef, ProviderConfig, Registry, StorageDirs,
+    ModelRef, ProviderConfig, ProviderName, Registry, StorageDirs,
 };
 
 // The caller's own tools: `#[tool]` on an async method (its arguments derive
@@ -89,7 +89,8 @@ pub fn builder() -> AgentBuilder {
 pub mod prelude {
     pub use crate::{
         tool, Agent, AgentBuilder, AgentBundle, BackendProtocol, CapabilityContext, JsonSchema,
-        Message, ModelRef, ProviderConfig, RunEnd, RunEvent, StorageDirs, Tool, ToolDef,
+        Message, ModelRef, ProviderConfig, ProviderName, RunEnd, RunEvent, StorageDirs, Tool,
+        ToolDef,
     };
 
     #[doc(hidden)]

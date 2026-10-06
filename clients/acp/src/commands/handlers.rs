@@ -331,7 +331,7 @@ impl AcpState {
         if let Some(model) = self.current_model() {
             rows.push(vec![
                 Setting::Effort.label().to_string(),
-                self.session_effort(conversation, model.provider),
+                self.session_effort(conversation, &model.provider),
             ]);
         }
         rows.push(vec![
@@ -611,9 +611,9 @@ impl AcpState {
         };
         // The selection already carries its provider; nothing to parse.
         let provider = model.provider;
-        let levels = agent::providers::effort_level_names(provider);
+        let levels = agent::effort_level_names(&self.current_config(), &provider);
         let (words, save) = split_save_flag(arg);
-        let current = self.session_effort(conversation, provider);
+        let current = self.session_effort(conversation, &provider);
         let requested = match words.as_slice() {
             [] if !save => {
                 let text = format!(
@@ -644,7 +644,7 @@ impl AcpState {
             // flight may have changed it since `current_model` above.
             Ok((provider, level)) => {
                 let text = if save {
-                    self.save_default(conversation, |cfg| cfg.set_effort(provider, &level))
+                    self.save_default(conversation, |cfg| cfg.set_effort(&provider, &level))
                         .await;
                     present::saved_as_default(Setting::Effort, &level, Some(provider.as_str()))
                 } else {

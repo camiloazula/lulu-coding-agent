@@ -213,7 +213,7 @@ mod tests {
     use crate::panels::sheet::RowKind;
 
     fn model() -> ModelRef {
-        ModelRef::new(agent::config::BackendProtocol::OpenAi, "m")
+        ModelRef::new(agent::config::ProviderName::openai(), "m")
     }
 
     #[test]

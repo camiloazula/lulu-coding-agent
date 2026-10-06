@@ -25,11 +25,11 @@ pub(crate) async fn run(
     })?;
     if let Some(url) = base_url {
         cfg.providers
-            .entry(reference.provider)
+            .entry(reference.provider.clone())
             .or_default()
             .base_url = Some(url);
     }
-    let endpoint = agent::providers::resolver::resolved_base_url(reference.provider, &cfg);
+    let endpoint = agent::providers::resolver::resolved_base_url(&reference.provider, &cfg);
     let report = agent::providers::check_model_engine(&reference, &cfg)
         .await
         .map_err(|error| anyhow!(error))?;
@@ -146,12 +146,12 @@ fn write_recording(dir: &Path, report: &EngineReport) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent::model::{BackendProtocol, Engine, LimitSource, ModelLimits};
+    use agent::model::{Engine, LimitSource, ModelLimits};
 
     #[test]
     fn the_report_names_each_finding_and_its_source() {
         let reference = ModelRef {
-            provider: BackendProtocol::OpenAi,
+            provider: agent::ProviderName::openai(),
             id: "qwen3-coder:30b".to_string(),
         };
         let report = EngineReport {

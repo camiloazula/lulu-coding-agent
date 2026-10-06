@@ -29,6 +29,8 @@ pub struct OpenAIModel {
     model_name: String,
     official_cloud: bool,
     strict_tools: bool,
+    /// The configured provider this handle was built for, when it was.
+    provider_name: Option<model::ProviderName>,
     /// Per `provider:model` settings (temperature, `max_tokens`, …), resolved from
     /// config — the single source of truth. Emitted as-is in [`Self::stream`];
     /// an empty bag sends nothing.
@@ -95,6 +97,7 @@ impl OpenAIProvider {
             model_name: model_name.into(),
             official_cloud: self.official_cloud,
             strict_tools: true,
+            provider_name: None,
             settings: ModelSettings::default(),
             extra_body: serde_json::Map::new(),
         }
@@ -240,6 +243,15 @@ impl OpenAIModel {
     #[must_use]
     pub fn with_extra_body(mut self, extra: serde_json::Map<String, Value>) -> Self {
         self.extra_body = extra;
+        self
+    }
+
+    /// Say which configured provider this handle serves, so per-provider state
+    /// (the chosen reasoning effort) follows its name. Driven from config via
+    /// `resolve_model`.
+    #[must_use]
+    pub fn with_provider_name(mut self, name: model::ProviderName) -> Self {
+        self.provider_name = Some(name);
         self
     }
 

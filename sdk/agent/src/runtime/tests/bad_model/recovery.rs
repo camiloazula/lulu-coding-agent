@@ -51,7 +51,7 @@ impl Session {
             runner,
             Arc::new(config::Config::default()),
             Some(model::ModelRef::new(
-                model::BackendProtocol::OpenAi,
+                model::ProviderName::openai(),
                 "scripted",
             )),
             None,

@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{build_agent, AgentBundle};
-use model::{BackendProtocol, Message, ModelRef};
+use model::{Message, ModelRef, ProviderName};
 use tokio::sync::mpsc;
 
 use super::support::{build_main_agent_options, BusyDisposition, CompactOutcome, TurnFlow};
@@ -201,7 +201,7 @@ fn test_agent_with_capabilities(
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "text-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -295,7 +295,7 @@ async fn out_of_band_shutdown_joins_turn_cleanup_before_capability_shutdown() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "pending-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "pending-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -448,7 +448,7 @@ async fn out_of_band_shutdown_preserves_cleanup_after_ordinary_cancel() {
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "pending-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "pending-test-model")),
             None,
             test_workspace_dirs(),
         )
@@ -647,7 +647,7 @@ fn test_agent_with_model_and_capabilities(
         AgentBundle::new(
             runner,
             Arc::new(config::Config::default()),
-            Some(ModelRef::new(BackendProtocol::OpenAi, "text-test-model")),
+            Some(ModelRef::new(ProviderName::openai(), "text-test-model")),
             None,
             workspace_dirs,
         )
@@ -742,7 +742,7 @@ impl capabilities_core::Capability for StatusRowCap {
     ) -> Vec<capabilities_core::StatusRow> {
         vec![capabilities_core::StatusRow::new(
             "seen provider",
-            ctx.provider.map_or("none", |provider| provider.as_str()),
+            ctx.provider.as_ref().map_or("none", ProviderName::as_str),
         )]
     }
 }
@@ -907,15 +907,49 @@ async fn model_swap_emits_context_usage_for_the_new_window() {
     agent_task.await.unwrap();
 }
 
+/// A selection names a provider by a free-form name, so a typo parses: the
+/// swap is refused with the providers that exist, and the agent keeps its model.
+#[tokio::test]
+async fn a_swap_to_an_unconfigured_provider_is_refused_naming_the_configured_ones() {
+    let agent = test_agent();
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+    assert!(matches!(
+        event_rx.recv().await,
+        Some(AgentEvent::ContextUsage { .. })
+    ));
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::SetModel {
+            session_id: String::new(),
+            model: "opneai:gpt-5".parse().unwrap(),
+            cfg: Some(config::Config::default()),
+            reply: reply_tx,
+        })
+        .await
+        .expect("model swap op should send");
+    let error = reply_rx
+        .await
+        .expect("a reply arrives")
+        .expect_err("an unknown provider is refused");
+    assert!(error.contains("no provider named \"opneai\""), "{error}");
+    assert!(
+        error.contains("openai"),
+        "the configured names are listed: {error}"
+    );
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
 // The former invalid-model-request test is gone. `AgentOp::SetModel` carries a
-// `ModelRef`, so "", "openai:", "model with spaces" and "groq:llama" cannot be
-// sent to the agent at all — each is rejected by `ModelRef`'s parse at the
-// frontend that accepted the text. See `model::provider`'s parse tests.
+// `ModelRef`, so "", "openai:" and "model with spaces" cannot be sent to the
+// agent at all — each is rejected by `ModelRef`'s parse at the frontend that
+// accepted the text. A well-formed name no provider answers to parses, and is
+// refused by `SetModel` itself (below). See `model::provider`'s parse tests.
 
 // `rebuild_preserves_typed_model_resolution_error_details` is gone: a rebuild
 // cannot fail on provider routing any more. `build_main_agent_options` takes an
-// `Option<ModelRef>`, so there is no way to hand the agent an unsupported
-// provider — that rejection happens in `ModelRef`'s parse, at the boundary.
+// `Option<ModelRef>`; a provider the config does not know resolves to a handle
+// that names the problem on every request (`providers::resolver::protocol_for`).
 
 #[tokio::test]
 async fn rebuild_awaits_shutdown_for_a_disabled_capability() {

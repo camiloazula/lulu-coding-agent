@@ -113,7 +113,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
         let mut app = status_app();
         let mut cfg = (*app.settings.config).clone();
         cfg.providers
-            .entry(agent::BackendProtocol::OpenAi)
+            .entry(agent::ProviderName::openai())
             .or_default()
             .base_url = Some("http://localhost:8000/v1".to_string());
         app.settings.config = std::sync::Arc::new(cfg);

@@ -8,7 +8,7 @@
 //! configured default. A change never writes the config: saving a new default
 //! is the explicit `--save` (or `ctrl+s` in the sheet).
 
-use agent::BackendProtocol;
+use agent::ProviderName;
 use agent::{AgentOp, EFFORT_SETTING};
 use tokio::sync::mpsc;
 
@@ -19,7 +19,7 @@ impl App {
     /// provider: its own choice, else the configured default. `not set` with
     /// no model selected, since there is no provider whose level applies.
     pub(crate) fn thinking_level(&self) -> String {
-        let Some(provider) = self.settings.model.as_ref().map(|model| model.provider) else {
+        let Some(provider) = self.settings.model.as_ref().map(|model| &model.provider) else {
             return crate::format::Unset::NotSet.render();
         };
         // A loading session's effort is for the selected provider: `/model`
@@ -27,12 +27,13 @@ impl App {
         self.session_value(
             EFFORT_SETTING,
             |value| Some(value.to_string()),
-            || self.settings.session_effort.get(&provider).cloned(),
+            || self.settings.session_effort.get(provider).cloned(),
         )
         .unwrap_or_else(|| {
-            agent::effort_setting(&self.settings.config, provider)
-                .default
-                .to_string()
+            agent::effort_setting(&self.settings.config, provider).map_or_else(
+                || agent::config::DEFAULT_EFFORT.to_string(),
+                |setting| setting.default.to_string(),
+            )
         })
     }
 
@@ -69,7 +70,7 @@ impl App {
     pub(crate) async fn save_effort(
         &mut self,
         op_tx: &mpsc::Sender<AgentOp>,
-        provider: BackendProtocol,
+        provider: &ProviderName,
         level: &str,
     ) {
         self.persist_config("reasoning effort", |cfg| cfg.set_effort(provider, level));
@@ -84,7 +85,12 @@ impl App {
     /// Record the effort the agent confirmed for the current session, under
     /// the selected model's provider: the agent keeps one per provider.
     pub(super) fn effort_changed(&mut self, level: &str) {
-        if let Some(provider) = self.settings.model.as_ref().map(|model| model.provider) {
+        if let Some(provider) = self
+            .settings
+            .model
+            .as_ref()
+            .map(|model| model.provider.clone())
+        {
             self.settings
                 .session_effort
                 .insert(provider, level.to_string());

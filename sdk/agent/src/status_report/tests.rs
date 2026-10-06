@@ -1,5 +1,6 @@
 use super::*;
 use capabilities_core::{AstSearchRequest, DetectLanguagesRequest, RepoMapRequest};
+use model::{BackendProtocol, ProviderName};
 
 struct RecordingCodeIntelligence {
     thread: Arc<std::sync::Mutex<Option<std::thread::ThreadId>>>,
@@ -35,7 +36,7 @@ async fn status_report_contains_workspace_model_and_checks() {
         ..Config::default()
     };
     cfg.providers
-        .entry(BackendProtocol::OpenAi)
+        .entry(ProviderName::openai())
         .or_default()
         .base_url = Some("http://localhost:11434/v1".to_string());
 
@@ -52,7 +53,7 @@ async fn status_report_contains_workspace_model_and_checks() {
     assert!(text.contains("## Workspace"));
     assert!(text.contains("| capabilities | 7 |"));
     assert!(text.contains("## Model"));
-    assert!(text.contains("| provider | openai |"));
+    assert!(text.contains("| provider | openai (openai-compatible) |"));
     assert!(text.contains("## Checks"));
 }
 
@@ -167,4 +168,106 @@ async fn status_shows_a_learned_memory_limit() {
         text.contains("| Input limit | 13,000 tokens, learned from an out-of-memory refusal |"),
         "{text}"
     );
+}
+
+/// A custom provider shows its own name and protocol, its own endpoint and
+/// key state, and the OpenAI-only rows follow its protocol, not its name.
+#[tokio::test]
+async fn a_named_provider_is_shown_with_its_protocol_and_endpoint() {
+    let groq = ProviderName::new("Groq").unwrap();
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        groq.clone(),
+        config::schema::ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("https://api.groq.com/openai/v1".into()),
+            ..Default::default()
+        },
+    );
+    let reference = ModelRef::new(groq, "llama-3.3-70b");
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let row = |field: &str| {
+        report
+            .model
+            .iter()
+            .find(|row| row.field == field)
+            .map(|row| row.value.as_str())
+    };
+    assert_eq!(row("provider"), Some("Groq (openai-compatible)"));
+    assert_eq!(row("endpoint"), Some("https://api.groq.com/openai/v1"));
+    assert_eq!(row("id"), Some("Groq:llama-3.3-70b"));
+    assert!(
+        report.openai.iter().any(|row| row.field == "strict tools"),
+        "the OpenAI-only rows key on the protocol"
+    );
+
+    // An Anthropic-compatible provider has no OpenAI-only rows.
+    let mut cfg = Config::default();
+    let proxy = ProviderName::new("Claude Proxy").unwrap();
+    cfg.providers.insert(
+        proxy.clone(),
+        config::schema::ProviderConfig {
+            protocol: Some(BackendProtocol::Anthropic),
+            ..Default::default()
+        },
+    );
+    let report = status_report(
+        &cfg,
+        Some(&ModelRef::new(proxy, "claude-x")),
+        0,
+        Vec::new(),
+        None,
+        None,
+    )
+    .await;
+    assert!(report.openai.is_empty());
+}
+
+/// A provider with no protocol, or none at all, is called out in the words the
+/// resolver uses, not guessed at.
+#[tokio::test]
+async fn a_provider_without_a_protocol_is_flagged() {
+    let provider_row = |report: &StatusReport| {
+        report
+            .model
+            .iter()
+            .find(|row| row.field == "provider")
+            .map(|row| row.value.clone())
+    };
+    // No entry by that name.
+    let reference = ModelRef::new(ProviderName::new("Mystery").unwrap(), "m");
+    let report = status_report(
+        &Config::default(),
+        Some(&reference),
+        0,
+        Vec::new(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        provider_row(&report).as_deref(),
+        Some("Mystery (not configured)")
+    );
+    assert!(report
+        .warnings
+        .iter()
+        .any(|w| w.contains("no provider named \"Mystery\"")));
+
+    // An entry that names no protocol (it cannot load from a file, but an SDK
+    // host builds configs in code).
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::new("Mystery").unwrap(),
+        config::schema::ProviderConfig::default(),
+    );
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    assert_eq!(
+        provider_row(&report).as_deref(),
+        Some("Mystery (no protocol)")
+    );
+    assert!(report
+        .warnings
+        .iter()
+        .any(|w| w.contains("has no `protocol`")));
 }

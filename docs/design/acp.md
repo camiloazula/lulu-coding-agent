@@ -168,12 +168,12 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | Command | What ACP does |
 |---|---|
 | `/mode [mode\|cycle] [--save]` (`/permissions`) | Shows the thread's mode, or sets it for the session (`Permission mode is auto for this session`); `--save` also saves the default (`Saved as default: permission mode auto`) and hands the agent the new config |
-| `/effort [level] [--save]` (`/thinking`) | The same for the reasoning effort of the model's provider (`Saved as default: effort high for openai`) |
+| `/effort [level] [--save]` (`/thinking`) | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved has none (the `effort` config option is then not offered) |
 | `/profile [name] [--save]` | The same for the convention profile |
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions; `load <id>` (or the id alone) loads one; `delete <id>` asks first (below) |
 | `/settings` | The thread's settings as a table: model, permission mode, effort, profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
-| `/model [provider:id]` | Shows the models, or switches |
+| `/model [provider:id]` | Shows the models, or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
 | `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply |
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |

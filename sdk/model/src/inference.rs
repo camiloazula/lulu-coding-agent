@@ -80,24 +80,33 @@ pub type BoxStream = Pin<Box<dyn Stream<Item = Result<StreamEvent, ModelError>> 
 pub trait Model: Send + Sync + 'static {
     fn name(&self) -> &str;
 
-    /// Which lulu provider this live client speaks to. `None` for a test double
-    /// or an out-of-tree implementation that is neither.
+    /// The wire protocol this live client speaks. `None` for a test double or
+    /// an out-of-tree implementation that is neither.
     ///
-    /// The authority for request-time, per-provider behaviour (reasoning effort,
-    /// say). Deliberately NOT derived from [`Self::name`]: a model name is the
-    /// provider's own id and may contain colons, so it cannot be parsed back into
-    /// a provider. Distinct from `ModelRef`, which is the user's *selection* — a
-    /// live client need not correspond to any configured entry.
-    fn provider(&self) -> Option<crate::BackendProtocol> {
+    /// The authority for request-time, per-protocol behaviour (the reasoning
+    /// effort levels, say). Deliberately NOT derived from [`Self::name`]: a model
+    /// name is the provider's own id and may contain colons, so it cannot be
+    /// parsed back into a protocol. Distinct from `ModelRef`, which is the
+    /// user's *selection* — a live client need not correspond to any configured
+    /// entry.
+    fn protocol(&self) -> Option<crate::BackendProtocol> {
+        None
+    }
+
+    /// The configured provider this live client was built for (`Groq`, `Work
+    /// OpenAI`), when it was built from one: the key of per-provider state such
+    /// as the chosen reasoning effort. `None` for a test double or a client built
+    /// outside a configured provider.
+    fn provider(&self) -> Option<&crate::ProviderName> {
         None
     }
 
     /// The `gen_ai.system` span attribute (`OTel` `GenAI` semantic conventions).
-    /// A rendering of [`Self::provider`]; `"unknown"` when there is none, so
+    /// A rendering of [`Self::protocol`]; `"unknown"` when there is none, so
     /// out-of-tree implementations still trace. Attribute VALUES are strings by
     /// spec — that is the only reason a string appears here at all.
     fn system(&self) -> &'static str {
-        self.provider()
+        self.protocol()
             .map_or("unknown", crate::BackendProtocol::as_str)
     }
 

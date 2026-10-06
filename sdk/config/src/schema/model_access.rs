@@ -1,4 +1,4 @@
-use model::{BackendProtocol, ModelRef};
+use model::{ModelRef, ProviderName};
 use secrecy::{ExposeSecret, SecretString};
 
 use super::Config;
@@ -7,6 +7,9 @@ use super::Config;
 /// the shell tool scrubs from a child's environment, so a model-run `env`
 /// cannot read the provider or search keys back. Extend it when a new
 /// key-bearing variable is introduced.
+///
+/// Static on purpose: a provider with any other name reads no environment
+/// variable (see [`api_key_env_var`]), so a custom provider adds nothing here.
 pub const SECRET_ENV_VARS: &[&str] = &[
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
@@ -14,76 +17,91 @@ pub const SECRET_ENV_VARS: &[&str] = &[
     "TAVILY_API_KEY",
 ];
 
-/// The environment variable a provider's API key falls back to when the
-/// config carries none.
+/// The environment variable a provider's API key falls back to when the config
+/// carries none: `ANTHROPIC_API_KEY` for the provider named `anthropic`,
+/// `OPENAI_API_KEY` for the one named `openai`, and none for every other name.
+/// A key from the environment must never reach another provider's endpoint
+/// (an `OpenAI` key sent to a `Groq` base URL), so the fallback is by NAME, not
+/// by protocol.
 #[must_use]
-pub fn api_key_env_var(provider: BackendProtocol) -> &'static str {
-    match provider {
-        BackendProtocol::Anthropic => "ANTHROPIC_API_KEY",
-        BackendProtocol::OpenAi => "OPENAI_API_KEY",
+pub fn api_key_env_var(provider: &ProviderName) -> Option<&'static str> {
+    match provider.legacy_protocol() {
+        Some(model::BackendProtocol::Anthropic) => Some("ANTHROPIC_API_KEY"),
+        Some(model::BackendProtocol::OpenAi) => Some("OPENAI_API_KEY"),
+        None => None,
     }
 }
 
 /// Provider- and model-scoped config reads.
 ///
-/// Every accessor takes a typed [`BackendProtocol`] or [`ModelRef`]. There is no
+/// Every accessor takes a typed [`ProviderName`] or [`ModelRef`]. There is no
 /// string-splitting seam here any more: the document already nests models under
 /// their provider, so a selection is a key pair, not a name to take apart.
 impl Config {
-    pub fn api_key(&self, provider: BackendProtocol) -> Option<SecretString> {
+    pub fn api_key(&self, provider: &ProviderName) -> Option<SecretString> {
         if let Some(key) = self
             .providers
-            .get(&provider)
+            .get(provider)
             .and_then(|config| config.api_key.clone())
             .filter(|key| !key.expose_secret().is_empty())
         {
             return Some(key);
         }
-        std::env::var(api_key_env_var(provider))
-            .ok()
+        self.env_key_var(provider)
+            .and_then(|var| std::env::var(var).ok())
             .filter(|key| !key.is_empty())
             .map(SecretString::from)
+    }
+
+    /// The environment variable `provider`'s key falls back to: the legacy
+    /// name's variable AND only while the provider still speaks that name's
+    /// protocol. A provider named `openai` that was pointed at an
+    /// Anthropic-compatible endpoint must not send `OPENAI_API_KEY` there.
+    #[must_use]
+    pub fn env_key_var(&self, provider: &ProviderName) -> Option<&'static str> {
+        api_key_env_var(provider)
+            .filter(|_| self.protocol_of(provider) == provider.legacy_protocol())
     }
 
     /// Whether the user opted into a cleartext `http` `base_url` for a host
     /// outside loopback/private networks. See
     /// [`ProviderConfig::allow_insecure_http`](super::ProviderConfig).
     #[must_use]
-    pub fn allow_insecure_http(&self, provider: BackendProtocol) -> bool {
+    pub fn allow_insecure_http(&self, provider: &ProviderName) -> bool {
         self.providers
-            .get(&provider)
+            .get(provider)
             .and_then(|config| config.allow_insecure_http)
             .unwrap_or(false)
     }
 
-    pub fn provider_base_url(&self, provider: BackendProtocol) -> Option<String> {
+    pub fn provider_base_url(&self, provider: &ProviderName) -> Option<String> {
         self.providers
-            .get(&provider)
+            .get(provider)
             .and_then(|config| config.base_url.clone())
     }
 
     /// The provider section's `engine`: detect it (`auto`, also when unset) or
     /// the one named (`docs/design/engines.md`).
-    pub fn provider_engine(&self, provider: BackendProtocol) -> model::EngineChoice {
+    pub fn provider_engine(&self, provider: &ProviderName) -> model::EngineChoice {
         self.providers
-            .get(&provider)
+            .get(provider)
             .and_then(|config| config.engine)
             .unwrap_or_default()
     }
 
-    pub fn constrain_tools(&self, provider: BackendProtocol) -> Option<bool> {
+    pub fn constrain_tools(&self, provider: &ProviderName) -> Option<bool> {
         self.providers
-            .get(&provider)
+            .get(provider)
             .and_then(|config| config.constrain_tools)
     }
 
     #[must_use]
     pub fn provider_extra_body(
         &self,
-        provider: BackendProtocol,
+        provider: &ProviderName,
     ) -> Option<serde_json::Map<String, serde_json::Value>> {
         self.providers
-            .get(&provider)
+            .get(provider)
             .and_then(|config| config.extra_body.clone())
     }
 
@@ -108,7 +126,7 @@ impl Config {
             }
         } else {
             self.providers
-                .entry(reference.provider)
+                .entry(reference.provider.clone())
                 .or_default()
                 .models
                 .insert(reference.id.clone(), settings);

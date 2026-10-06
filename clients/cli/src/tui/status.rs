@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn status_thinking_label_reads_the_sessions_effort() {
         let mut cfg = agent::Config::default();
-        cfg.set_effort(agent::BackendProtocol::OpenAi, "medium");
+        cfg.set_effort(&agent::ProviderName::openai(), "medium");
         let mut app = App::new(
             Some("openai:gpt-test".parse().unwrap()),
             std::sync::Arc::new(cfg.clone()),
