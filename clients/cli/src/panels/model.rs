@@ -179,7 +179,7 @@ impl ModelSheet {
         let mut rows = Vec::new();
         for entry in &self.providers {
             let provider = &entry.provider;
-            let group = &provider_name(provider);
+            let group = provider.as_str();
             let note = provider_note(provider, cfg);
             let state = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
             let (words, failed) = match &*state {
@@ -236,7 +236,7 @@ impl ModelSheet {
             model.parse::<ModelRef>().ok().map(|model| model.provider)
         } else if let Some(name) = id.strip_prefix(PROVIDER) {
             ProviderName::new(name).ok()
-        } else if id == SETTINGS {
+        } else if id == SETTINGS || id == LIMITS {
             cfg.model.as_ref().map(|model| model.provider.clone())
         } else {
             None
@@ -252,7 +252,7 @@ impl ModelSheet {
         for provider in cfg.provider_names() {
             for row in form::rows_for(&provider, cfg) {
                 let id = format!("{}/{}", provider_id(&provider), row.id);
-                rows.push(Row { id, ..row }.describe(&provider_name(&provider)));
+                rows.push(Row { id, ..row }.describe(provider.as_str()));
             }
         }
         if let Some(model) = &cfg.model {
@@ -300,7 +300,9 @@ impl ModelSheet {
 
     /// Open `provider`'s form over the list.
     fn open_provider(&mut self, provider: ProviderName, cfg: &Config) {
-        self.sub = Some(Sub::Provider(Box::new(ProviderForm::edit(provider, cfg))));
+        // The trail names where the settings live, whichever tab it was opened from.
+        let form = ProviderForm::edit(provider, cfg).under_tab(super::SettingsTab::Providers);
+        self.sub = Some(Sub::Provider(Box::new(form)));
     }
 
     /// Open what is known of the model in use's engine and limits.
@@ -367,17 +369,6 @@ fn model_id(model: &ModelRef) -> String {
 /// The id of the row a provider without models shows.
 fn provider_id(provider: &ProviderName) -> String {
     format!("{PROVIDER}{provider}")
-}
-
-/// How a provider's group and screens are titled: the name the user gave it.
-/// The two legacy names keep their capitalised labels until the Model tab
-/// groups by configured provider.
-fn provider_name(provider: &ProviderName) -> String {
-    match provider.legacy_protocol() {
-        Some(BackendProtocol::Anthropic) => "Anthropic".to_string(),
-        Some(BackendProtocol::OpenAi) => "OpenAI".to_string(),
-        None => provider.to_string(),
-    }
 }
 
 /// Whether the provider speaks the `OpenAI` protocol: the one with strict tool

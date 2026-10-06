@@ -451,6 +451,9 @@ enum Item<'a> {
 pub(crate) struct Sheet {
     title: String,
     scope: Scope,
+    /// The tab named in the trail instead of the one the sheet sits on (a
+    /// provider's form opened from the Model tab is still `Providers`).
+    trail_tab: Option<String>,
     /// Further sheets this one sits under, below the settings sheet's own
     /// `Settings › <tab>` (a provider's name above its engine picker).
     beneath: Vec<String>,
@@ -506,6 +509,7 @@ impl std::fmt::Debug for Sheet {
             .debug_struct("Sheet")
             .field("title", &self.title)
             .field("scope", &self.scope)
+            .field("trail_tab", &self.trail_tab)
             .field("beneath", &self.beneath)
             .field("trail", &self.trail)
             .field("tabs", &self.tabs)
@@ -589,6 +593,7 @@ impl Sheet {
         Self {
             title: title.to_string(),
             scope,
+            trail_tab: None,
             beneath: Vec::new(),
             trail: Vec::new(),
             tabs: Vec::new(),
@@ -657,6 +662,17 @@ impl Sheet {
     pub(crate) fn beneath(mut self, titles: &[&str]) -> Self {
         self.beneath = titles.iter().map(|title| (*title).to_string()).collect();
         self
+    }
+
+    /// Name `tab` in the trail instead of the tab the sheet is on.
+    pub(crate) fn under_tab(mut self, tab: super::SettingsTab) -> Self {
+        self.trail_tab = Some(tab.name().to_string());
+        self
+    }
+
+    /// The tab the trail names, when it is not the one the sheet is on.
+    pub(crate) fn trail_tab(&self) -> Option<&str> {
+        self.trail_tab.as_deref()
     }
 
     /// The sheets this one sits under below the settings sheet's own.

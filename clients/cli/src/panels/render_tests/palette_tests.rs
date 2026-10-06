@@ -166,7 +166,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
         assert!(found.contains("http://localhost"), "{width}: {found}");
         if width == 120 {
             assert!(
-                found.ends_with("OpenAI") || found.contains("OpenAI"),
+                found.ends_with("openai") || found.contains("openai"),
                 "{found}"
             );
             assert!(found.ends_with("http://localhost:8000/v1 ▸"), "{found}");

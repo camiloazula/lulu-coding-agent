@@ -13,10 +13,10 @@
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │                                                                                                                      │
-│ Anthropic                                                                                                            │
+│ anthropic                                                                                                            │
 │    ○ claude-sonnet-4-5                                                                                               │
 │                                                                                                                      │
-│ OpenAI                                                                                                               │
+│ openai                                                                                                               │
 │    ● nemotron-3.5-lightning  in use                                                                                  │
 │  › ○ qwen2.5-coder:14b                                                                                               │
 │    ○ gemma3:12b                                                                                                      │
