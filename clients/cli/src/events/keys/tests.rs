@@ -218,3 +218,33 @@ fn ctrl_l_clears_the_screen_and_keeps_the_input() {
         .iter()
         .any(|binding| binding.action == Action::Send));
 }
+
+/// While the agent owes a reply, `ctrl+r` still shows and hides a secret field:
+/// it changes no setting, and a shown key must be able to be masked again.
+#[test]
+fn a_pending_reply_does_not_stop_ctrl_r_on_a_secret_field() {
+    let cfg = Arc::new(agent::Config::default());
+    let mut app = App::new(None, Arc::clone(&cfg), Arc::clone(&cfg), None, vec![]);
+    app.panel = ActivePanel::settings(crate::panels::ProvidersSheet::new(&cfg));
+    // `Add provider`, then the API key's field.
+    handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    app.panel
+        .sheet_mut()
+        .unwrap()
+        .set_focus(crate::panels::providers::form::API_KEY);
+    handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    handle_key(&mut app, KeyEvent::from(KeyCode::Char('k')));
+    app.begin_agent_reply(crate::app::PendingAgentReplyKind::McpReload)
+        .unwrap();
+    let ctrl_r = KeyEvent::new(KeyCode::Char('r'), crossterm::event::KeyModifiers::CONTROL);
+
+    assert!(matches!(handle_key(&mut app, ctrl_r), KeyAction::None));
+    assert!(
+        app.panel.keymap().binding(Action::HideField).is_some(),
+        "shown now"
+    );
+    assert!(matches!(handle_key(&mut app, ctrl_r), KeyAction::None));
+    assert!(app.panel.keymap().binding(Action::RevealField).is_some());
+    // Typing a character is still a change the pending reply refuses.
+    assert!(app.pending_reply.pending.is_some());
+}

@@ -525,7 +525,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   is part of the edit: a save, a cancel or a new edit of the same field starts
   masked, it is never remembered, and a stored secret is never read back into
   the field, so there is nothing of it to show. A field that is not a secret
-  has no such key (`ctrl+r` is unbound there, §12).
+  has no such key (`ctrl+r` is unbound there).
 - Providers (Settings › Providers) is the list of what the Model tab picks
   from: one link row per configured provider (`providers.<name>` in
   `~/.lulu/config.yaml`), its label the name, its description `<protocol> ·

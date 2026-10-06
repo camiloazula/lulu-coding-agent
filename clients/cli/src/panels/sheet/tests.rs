@@ -1153,3 +1153,18 @@ fn only_a_secret_field_has_the_reveal_key() {
     assert_eq!(sheet.step, Step::List);
     assert!(!hint_words(&sheet).contains(&"show"));
 }
+
+/// A secret row that holds a value (a caller's slip) still starts its edit
+/// empty: a stored secret is never put into the field, so never shown.
+#[test]
+fn a_secret_edit_starts_empty_whatever_the_row_holds() {
+    let mut sheet = Sheet::new(
+        "T",
+        Scope::Saved,
+        vec![Row::value("key", "Key", Some("stored-secret"), Unset::Secret).secret()],
+    );
+    press(&mut sheet, KeyCode::Enter);
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    ctrl(&mut sheet, 'r');
+    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+}

@@ -62,6 +62,12 @@ fn every_keymap() -> Vec<(String, Keymap)> {
         ));
     }
     all.push(("field".into(), crate::panels::sheet::field_keymap()));
+    for revealed in [false, true] {
+        all.push((
+            format!("secret field, revealed {revealed}"),
+            crate::panels::sheet::secret_field_keymap(revealed),
+        ));
+    }
     all.push(("detail".into(), Keymap::detail(false)));
     all.push(("detail, searching".into(), Keymap::detail(true)));
     all.push((
@@ -331,7 +337,8 @@ fn shift_tab_belongs_to_the_input_alone() {
 /// `ctrl+o` opens the detail view (§6.1) where `ctrl+r` used to unfold
 /// reasoning: the input while there is a step to open, shown on its row
 /// as `ctrl+o expand`, and the file picker. With no step the input leaves
-/// it unbound. `ctrl+r` is gone (§12).
+/// it unbound. `ctrl+r` no longer unfolds anything: only a secret field's
+/// editor binds it, to show or hide the text typed there.
 #[test]
 fn ctrl_o_opens_the_detail_view_and_ctrl_r_does_nothing() {
     let ctrl_o = press(Key::ctrl('o'));
@@ -344,7 +351,12 @@ fn ctrl_o_opens_the_detail_view_and_ctrl_r_does_nothing() {
         }
         .then_some(Action::Detail);
         assert_eq!(keymap.resolve(ctrl_o), expected, "{name}");
-        assert_eq!(keymap.resolve(ctrl_r), None, "{name}");
+        let expected_r = match name.as_str() {
+            "secret field, revealed false" => Some(Action::RevealField),
+            "secret field, revealed true" => Some(Action::HideField),
+            _ => None,
+        };
+        assert_eq!(keymap.resolve(ctrl_r), expected_r, "{name}");
     }
     for state in input_states() {
         let keymap = Keymap::input(state);

@@ -599,7 +599,7 @@ pub(crate) fn field_keymap() -> Keymap {
 
 /// The field editor of a secret: the same keys and `ctrl+r`, which says what
 /// it will do (`show` while masked, `hide` while shown).
-fn secret_field_keymap(revealed: bool) -> Keymap {
+pub(crate) fn secret_field_keymap(revealed: bool) -> Keymap {
     let toggle = if revealed { HIDE_FIELD } else { REVEAL_FIELD };
     Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD, toggle]).with_typing(Typing::Field)
 }
@@ -1077,9 +1077,16 @@ impl Sheet {
                 }
             },
             (Action::Edit, Some(row)) => {
-                let text = match self.focused().map(|row| &row.kind) {
-                    Some(RowKind::Value {
-                        value: Some(value), ..
+                // A secret's edit starts empty whatever the row holds: a stored
+                // secret is never put on screen, so there is nothing to show.
+                let text = match self.focused() {
+                    Some(Row {
+                        secret: false,
+                        kind:
+                            RowKind::Value {
+                                value: Some(value), ..
+                            },
+                        ..
                     }) => value.clone(),
                     _ => String::new(),
                 };

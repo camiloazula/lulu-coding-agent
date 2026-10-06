@@ -917,10 +917,11 @@ fn rows(mode: &Mode, cfg: &Config) -> Vec<Row> {
             .as_deref()
             .map_or_else(|| "provider:<name>".to_string(), provider_account);
         key_row.detail(&format!(
-            "Typed fresh and never shown. Saved to the OS keyring as {account}, never to config.yaml."
+            "Typed fresh; a saved key is never shown. Saved to the OS keyring as {account}, never to config.yaml."
         ))
     } else {
-        key_row.detail("Typed fresh and never shown; saving it empty keeps the saved key.")
+        key_row
+            .detail("Typed fresh; a saved key is never shown. Saving it empty keeps the saved key.")
     };
     // A provider with no cloud of its own has no default address: it needs one.
     let has_cloud = match (&view.name, view.protocol) {

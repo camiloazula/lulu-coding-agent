@@ -164,7 +164,7 @@ impl Sheet {
                         Style::default().fg(t.line),
                     )),
                 ),
-                Part::List => self.draw_list(frame, rect, list_gaps),
+                Part::List => self.draw_list(frame, rect, list_gaps, has_keyboard),
                 Part::Detail => self.draw_line(frame, rect, self.detail_line()),
                 Part::Hints => self.draw_line(frame, rect, hint_line(&hints, width)),
             }
@@ -408,7 +408,7 @@ impl Sheet {
     /// between groups while it has `gaps`), scrolled so the focused row is
     /// on screen. A scrolled list says so (design spec §9.12): `… N above`
     /// on its first row and `… N more` on its last, in `hint`.
-    fn draw_list(&self, frame: &mut Frame, rect: Rect, gaps: bool) {
+    fn draw_list(&self, frame: &mut Frame, rect: Rect, gaps: bool, has_keyboard: bool) {
         let t = theme();
         let shown = self.shown();
         let items = Self::items(shown.iter().copied(), gaps);
@@ -459,7 +459,7 @@ impl Sheet {
                 }
                 Item::Row(row) => {
                     let is_focused = Some(&row.id) == focused.as_ref();
-                    self.draw_row(frame, row_rect, row, is_focused, columns);
+                    self.draw_row(frame, row_rect, row, (is_focused, has_keyboard), columns);
                 }
                 Item::Gap => {}
             }
@@ -472,7 +472,14 @@ impl Sheet {
     /// One row: the lead, the choice mark, the label, the description, and
     /// the value on the right; the focused row on `raised`. While its value
     /// is edited, the field follows the label and holds the cursor.
-    fn draw_row(&self, frame: &mut Frame, rect: Rect, row: &Row, focused: bool, columns: Columns) {
+    fn draw_row(
+        &self,
+        frame: &mut Frame,
+        rect: Rect,
+        row: &Row,
+        (focused, has_keyboard): (bool, bool),
+        columns: Columns,
+    ) {
         let t = theme();
         let width = rect.width as usize;
         let mut left = vec![if focused {
@@ -502,12 +509,15 @@ impl Sheet {
 
         let editing = match &self.step {
             // A secret's field shows a mask, one cell per character, unless
-            // `ctrl+r` shows what was typed in this edit.
+            // `ctrl+r` shows what was typed in this edit and the sheet still
+            // has the keyboard (a question over it hides the text again).
             Step::Editing {
                 row: id,
                 text,
-                revealed: false,
-            } if *id == row.id && row.secret => Some(MASK.repeat(text.chars().count())),
+                revealed,
+            } if *id == row.id && row.secret && !(*revealed && has_keyboard) => {
+                Some(MASK.repeat(text.chars().count()))
+            }
             Step::Editing { row: id, text, .. } if *id == row.id => Some(text.clone()),
             _ => None,
         };

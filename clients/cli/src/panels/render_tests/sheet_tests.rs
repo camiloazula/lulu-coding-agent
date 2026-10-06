@@ -833,6 +833,16 @@ fn ctrl_r_shows_and_hides_a_secret_field_on_screen() {
         hints(&sheet)
     );
 
+    // A question over the sheet takes the keyboard: the key is masked while
+    // it is drawn without it, and shown again when the sheet has it back.
+    let area = Rect::new(0, 0, WIDTH, sheet.height());
+    let mut buffer = Buffer::empty(area);
+    with_theme(Theme::default(), || {
+        sheet.render(&mut Frame::for_test(&mut buffer), area, false);
+    });
+    let (_, row) = find(&buffer, "API key");
+    assert!(row.contains("••••••") && !row.contains("sk-abc"), "{row}");
+
     sheet.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
     let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
     let (_, row) = find(&buffer, "API key");
