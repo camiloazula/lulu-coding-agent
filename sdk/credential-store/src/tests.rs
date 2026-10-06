@@ -455,7 +455,7 @@ fn get_on_duplicate_items_fails_and_delete_clears_them() {
     );
     let twins = vec![
         (service.clone(), "provider:a".to_string()),
-        (service.clone(), "provider:a-twin".to_string()),
+        (service, "provider:a-twin".to_string()),
     ];
     *shared.duplicates.lock().unwrap() = twins.clone();
     assert!(matches!(
