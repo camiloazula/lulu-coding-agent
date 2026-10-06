@@ -43,6 +43,7 @@ async fn one_shot_prompt(
         .args(args)
         .args(["-1", prompt])
         .env("HOME", home)
+        .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
         .envs(env.iter().copied())
@@ -63,9 +64,9 @@ fn text(output: &std::process::Output) -> String {
     )
 }
 
-/// The config of [`two_providers`], so every run can start from it: lulu
+/// The config of [`two_providers`]. Both runs of a test share one home: lulu
 /// rewrites the file at boot (defaults are filled in) and a plaintext `api_key`
-/// is never written back, so a second run over the same home must be reseeded.
+/// the keyring did not take is carried forward, so the second run still has it.
 fn two_providers_config(one: &str, two: &str) -> String {
     format!(
         "providers:\n\
@@ -77,15 +78,6 @@ fn two_providers_config(one: &str, two: &str) -> String {
 
 fn two_providers(one: &str, two: &str) -> tempfile::TempDir {
     home_with(&two_providers_config(one, two))
-}
-
-/// Put the seed config back (see [`two_providers_config`]).
-fn reseed(home: &Path, one: &str, two: &str) {
-    std::fs::write(
-        home.join(".lulu/config.yaml"),
-        two_providers_config(one, two),
-    )
-    .expect("reseed the config");
 }
 
 /// `--model "Fast Two:m"` reaches server two with server two's key and never
@@ -122,7 +114,6 @@ async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
         one.authorizations()
     );
 
-    reseed(home.path(), &one.base_url, &two.base_url);
     let turns_before = two.requests().len();
     let output = one_shot(
         home.path(),
@@ -272,5 +263,81 @@ async fn status_names_the_provider_and_its_protocol() {
     assert!(
         two.requests().is_empty() && one.requests().is_empty(),
         "no turn ran"
+    );
+}
+
+/// With `LULU_KEYRING=memory` (how every spawned test runs, so none can reach
+/// the real OS keyring) the boot moves nothing: a plaintext `api_key:` in the
+/// config serves the session and stays in the file, and no notice is shown.
+/// The migration itself is tested in-process (`boot_keys`), where a store can be
+/// injected; a spawned binary cannot be given one, and must never be pointed at
+/// the real keyring.
+#[tokio::test]
+async fn in_memory_mode_serves_a_legacy_key_and_moves_nothing() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[],
+    )
+    .await;
+    assert!(
+        one.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer key-one")),
+        "the legacy key served the session: {:?}\n{}",
+        one.authorizations(),
+        text(&output)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("OS keyring"), "no key notice: {stderr}");
+    let config = std::fs::read_to_string(home.path().join(".lulu/config.yaml")).unwrap();
+    assert!(
+        config.contains("key-one") && config.contains("key-two"),
+        "{config}"
+    );
+    assert!(!config.contains("has_keyring_secret"), "{config}");
+}
+
+/// A plaintext key in a PROJECT config is warned about at every start, on
+/// stderr (stdout carries only the answer), naming the file; lulu never moves
+/// or rewrites that file.
+#[tokio::test]
+async fn a_key_in_a_project_config_is_warned_about_on_stderr_only() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    let project_text = "providers:\n  Fast One:\n    api_key: project-key\n";
+    std::fs::write(&project, project_text).expect("project config");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[],
+    )
+    .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stderr.contains(".lulu/config.yaml")
+            && stderr.contains("Fast One")
+            && stderr.contains("plaintext"),
+        "{}",
+        text(&output)
+    );
+    assert!(!stdout.contains("plaintext"), "{}", text(&output));
+    assert_eq!(
+        std::fs::read_to_string(&project).unwrap(),
+        project_text,
+        "the project file is never rewritten"
     );
 }

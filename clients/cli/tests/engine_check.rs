@@ -106,6 +106,7 @@ async fn engine_check_reports_and_records_an_omlx_server() {
         .args(["engine", "check", "--base-url", &server, "--record"])
         .arg(record.path())
         .env("HOME", home.path())
+        .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
         // Outside the repository: a project config there would be merged in.
@@ -166,6 +167,7 @@ async fn engine_check_reports_and_records_an_omlx_server() {
 fn engine_check_refuses_one_shot_and_session() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "hi", "engine", "check"])
+        .env("LULU_KEYRING", "memory")
         .output()
         .expect("run lulu");
     assert!(!output.status.success());

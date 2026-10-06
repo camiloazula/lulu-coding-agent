@@ -93,6 +93,31 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   No training maximum is carried beside an engine's window, so this needs
   that carried first.
 
+### Provider keys (epic #172)
+
+*From:* the named-providers and keyring work (#172).
+
+- **A project `.lulu/config.yaml` can redirect a held key.** Overriding a
+  global provider's `base_url` there sends the key the keyring or
+  `OPENAI_API_KEY` supplied to that endpoint. Drop the held key when a
+  project file changes a global provider's `base_url` or `protocol`.
+- **Concurrent writers can orphan or bring back a key.** Another process
+  that loaded the global file before a migration saves it without the
+  `has_keyring_secret` mark (the key stays in the keyring, nothing fetches
+  it; entering it again fixes it), and an `api_key` added by hand beside an
+  existing mark while lulu runs is dropped by the next save. Also
+  `set_provider_key(None)` on a provider whose plaintext key is still in the
+  file brings the key back through the writer's carry-forward. A
+  "changed this session" flag the writer honours would close all three.
+- **The migration is boot-only**, with no `lulu keys migrate` command, and for
+  an already-marked provider it overwrites the keyring entry with the file's
+  key without reading the entry first.
+- **The Model tab's key write is synchronous** on the event loop (a Keychain
+  prompt can block it); move it to a blocking task.
+- **One keyring entry per home is the epic's last ticket (#187).** Until then
+  a `lulu` started with another `HOME` and a plaintext key moves it into the
+  shared keyring entry.
+
 ### Prompts and requests
 
 *From:* the prompts roadmap. Measure with `just promptbench`.

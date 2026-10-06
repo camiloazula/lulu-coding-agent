@@ -1,0 +1,354 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use agent::credentials::{
+    CredentialError, CredentialStore, ExposeSecret, MemoryStore, SecretString,
+};
+
+use super::*;
+
+fn secret(value: &str) -> SecretString {
+    SecretString::from(value.to_string())
+}
+
+/// A store that counts every call, and can answer `set` with a read-back that
+/// disagrees or fail as unavailable.
+struct Probe {
+    inner: MemoryStore,
+    calls: AtomicUsize,
+    mode: Mutex<Mode>,
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Works,
+    Unavailable,
+    ReadsBackDifferently,
+}
+
+impl Probe {
+    fn new(mode: Mode) -> Self {
+        Self {
+            inner: MemoryStore::new(),
+            calls: AtomicUsize::new(0),
+            mode: Mutex::new(mode),
+        }
+    }
+}
+
+impl CredentialStore for Probe {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        match *self.mode.lock().unwrap() {
+            Mode::Works => self.inner.get(account),
+            Mode::Unavailable => Err(CredentialError::Unavailable("no service".into())),
+            Mode::ReadsBackDifferently => Ok(Some(secret("different"))),
+        }
+    }
+
+    fn set(&self, account: &str, value: &SecretString) -> Result<(), CredentialError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        match *self.mode.lock().unwrap() {
+            Mode::Unavailable => Err(CredentialError::Unavailable("no service".into())),
+            _ => self.inner.set(account, value),
+        }
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.inner.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+fn source(store: Arc<dyn CredentialStore>, migrate: bool) -> KeySource {
+    KeySource {
+        store,
+        migrate,
+        writable: true,
+        warning: None,
+    }
+}
+
+fn name(value: &str) -> ProviderName {
+    ProviderName::new(value).unwrap()
+}
+
+/// The configs an older install boots with: the merged runtime config and the
+/// global one, both holding the plaintext keys.
+fn legacy_pair(keys: &[(&str, &str)]) -> (Config, Config) {
+    let mut global = Config::default();
+    for (provider, value) in keys {
+        global.providers.insert(
+            name(provider),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                legacy_api_key: Some(secret(value)),
+                ..Default::default()
+            },
+        );
+        global.set_resolved_key(&name(provider), Some(secret(value)));
+    }
+    (global.clone(), global)
+}
+
+/// A global file saved the way the boot saves it, to a temp path.
+fn temp_path() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "lulu-boot-keys-{}-{}.yaml",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ))
+}
+
+fn save_to(path: PathBuf) -> impl FnOnce(&Config) -> Result<(), String> {
+    move |cfg| agent::config::save_config_to_path(&path, cfg).map_err(|e| e.to_string())
+}
+
+#[test]
+fn two_legacy_keys_move_the_file_is_clean_and_the_notice_is_shown_once() {
+    let path = temp_path();
+    std::fs::write(
+        &path,
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    api_key: sk-groq\n  \
+         Work OpenAI:\n    protocol: openai-compatible\n    api_key: sk-work\n",
+    )
+    .unwrap();
+    let mut global = agent::config::read_config_file(&path).unwrap();
+    let mut cfg = global.clone();
+    let store = Arc::new(Probe::new(Mode::Works));
+
+    let boot = prepare(
+        &mut cfg,
+        &mut global,
+        &source(store.clone(), true),
+        save_to(path.clone()),
+        None,
+    );
+    assert_eq!(
+        boot.notices,
+        ["Moved 2 API keys from config.yaml to the OS keyring (Groq, Work OpenAI)."]
+    );
+    // The store holds both, the file holds none, the marks are set.
+    for (provider, value) in [("Groq", "sk-groq"), ("Work OpenAI", "sk-work")] {
+        assert_eq!(
+            store
+                .inner
+                .get(&format!("provider:{provider}"))
+                .unwrap()
+                .unwrap()
+                .expose_secret(),
+            value
+        );
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("sk-"), "{text}");
+    assert_eq!(
+        text.matches("has_keyring_secret: true").count(),
+        2,
+        "{text}"
+    );
+    // The running session still has the keys (the model list fetch works).
+    assert_eq!(
+        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+    assert_eq!(
+        global
+            .api_key(&name("Work OpenAI"))
+            .unwrap()
+            .expose_secret(),
+        "sk-work"
+    );
+    assert!(cfg.providers[&name("Groq")].has_keyring_secret);
+
+    // The second boot: no store writes, no file write, no notice.
+    let before = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let writes = store.calls.load(Ordering::SeqCst);
+    let mut reloaded = agent::config::read_config_file(&path).unwrap();
+    let mut merged = reloaded.clone();
+    let saved = AtomicUsize::new(0);
+    let second = prepare(
+        &mut merged,
+        &mut reloaded,
+        &source(store.clone(), true),
+        |_| {
+            saved.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+        None,
+    );
+    assert!(second.notices.is_empty());
+    assert_eq!(saved.load(Ordering::SeqCst), 0, "no file write");
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().modified().unwrap(),
+        before
+    );
+    // Only the two reads that fetch the marked keys: no set.
+    assert_eq!(store.calls.load(Ordering::SeqCst), writes + 2);
+    assert_eq!(
+        merged.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq",
+        "hydrated from the keyring"
+    );
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn a_read_back_that_differs_leaves_the_file_untouched() {
+    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let store = Arc::new(Probe::new(Mode::ReadsBackDifferently));
+    let saved = AtomicUsize::new(0);
+    let boot = prepare(
+        &mut cfg,
+        &mut global,
+        &source(store, true),
+        |_| {
+            saved.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+        None,
+    );
+    assert_eq!(saved.load(Ordering::SeqCst), 0, "the file is not rewritten");
+    assert!(global.providers[&name("Groq")].has_legacy_api_key());
+    assert!(!global.providers[&name("Groq")].has_keyring_secret);
+    assert_eq!(boot.notices.len(), 1, "{:?}", boot.notices);
+    assert!(boot.notices[0].contains("still in config.yaml"));
+    assert_eq!(
+        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+}
+
+#[test]
+fn an_unavailable_keyring_keeps_the_file_and_the_run_goes_on_with_the_legacy_key() {
+    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let store = Arc::new(Probe::new(Mode::Unavailable));
+    let saved = AtomicUsize::new(0);
+    let boot = prepare(
+        &mut cfg,
+        &mut global,
+        &source(store, true),
+        |_| {
+            saved.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+        None,
+    );
+    assert_eq!(saved.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        boot.notices,
+        ["Could not reach the OS keyring; your API key for Groq is still in config.yaml."]
+    );
+    assert_eq!(
+        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+}
+
+/// When the keys moved but the file cannot be rewritten, the notice says they
+/// are still in the file (the next start finishes the job).
+#[test]
+fn a_failed_rewrite_is_reported_honestly() {
+    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let store = Arc::new(Probe::new(Mode::Works));
+    let boot = prepare(
+        &mut cfg,
+        &mut global,
+        &source(store, true),
+        |_| Err("disk full".to_string()),
+        None,
+    );
+    assert_eq!(boot.notices.len(), 1);
+    assert!(
+        boot.notices[0].contains("could not be rewritten"),
+        "{:?}",
+        boot.notices
+    );
+    assert!(boot.notices[0].contains("for Groq was copied"));
+    assert!(boot.notices[0].contains("the file still holds it"));
+}
+
+/// A project file's plaintext key is warned about, naming the file, and never
+/// migrated: no store access, no write.
+#[test]
+fn a_project_config_key_is_warned_about_and_never_migrated() {
+    let (mut cfg, mut global) = (Config::default(), Config::default());
+    let store = Arc::new(Probe::new(Mode::Works));
+    let saved = AtomicUsize::new(0);
+    let boot = prepare(
+        &mut cfg,
+        &mut global,
+        &source(store.clone(), true),
+        |_| {
+            saved.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+        Some((
+            PathBuf::from("/work/repo/.lulu/config.yaml"),
+            vec![name("openai")],
+        )),
+    );
+    assert_eq!(boot.notices.len(), 1);
+    assert!(boot.notices[0].contains("/work/repo/.lulu/config.yaml"));
+    assert!(boot.notices[0].contains("openai"));
+    assert_eq!(store.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(saved.load(Ordering::SeqCst), 0);
+}
+
+/// `LULU_KEYRING=memory` keeps the keys in memory and moves nothing: a key in
+/// the file stays in the file.
+#[test]
+fn the_memory_mode_moves_nothing() {
+    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let store = Arc::new(Probe::new(Mode::Works));
+    let saved = AtomicUsize::new(0);
+    let boot = prepare(
+        &mut cfg,
+        &mut global,
+        &source(store.clone(), false),
+        |_| {
+            saved.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+        None,
+    );
+    assert!(boot.notices.is_empty());
+    assert_eq!(store.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(saved.load(Ordering::SeqCst), 0);
+    assert!(global.providers[&name("Groq")].has_legacy_api_key());
+}
+
+/// Only `memory` is a recognised setting; a typo is reported and the OS
+/// keyring is used, so a misspelt switch is never silent.
+#[test]
+fn an_unrecognised_keyring_setting_is_reported() {
+    assert!(KeySource::from_setting(Some("memory")).warning.is_none());
+    assert!(KeySource::from_setting(None).warning.is_none());
+    assert!(KeySource::from_setting(Some("")).warning.is_none());
+    let mut typo = KeySource::from_setting(Some("Memory"));
+    assert!(typo.migrate, "an unknown value falls back to the keyring");
+    // Never let this test reach the developer's real keyring.
+    typo.store = Arc::new(MemoryStore::new());
+    let (mut cfg, mut global) = (Config::default(), Config::default());
+    let boot = prepare(&mut cfg, &mut global, &typo, |_| Ok(()), None);
+    assert_eq!(boot.notices.len(), 1);
+    assert!(boot.notices[0].contains("LULU_KEYRING=Memory"), "{boot:?}");
+}
+
+/// In memory mode a key typed in the Model tab is refused (the file would mark
+/// it as kept in a keyring that this process never wrote to).
+#[test]
+fn the_memory_mode_refuses_a_key_typed_at_run_time() {
+    let memory = KeySource::from_setting(Some("memory"));
+    assert!(!memory.migrate);
+    let error = memory
+        .run_store()
+        .set("provider:Groq", &secret("sk-typed"))
+        .unwrap_err();
+    assert!(matches!(error, CredentialError::Unavailable(_)), "{error}");
+}

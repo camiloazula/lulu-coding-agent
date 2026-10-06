@@ -74,6 +74,16 @@ fn permission_mode_state(current: Mode) -> SessionModeState {
     SessionModeState::new(current.as_str(), available)
 }
 
+/// What the client's boot hands the ACP server besides the agent's channels.
+pub struct ServeConfig {
+    /// The runtime config (global overlaid with the project's), keys fetched.
+    pub config: Arc<Config>,
+    /// The user-global config ACP settings are saved to.
+    pub global_config: Arc<Config>,
+    /// One-time notices from the boot, shown at the start of the first reply.
+    pub startup_notices: Vec<String>,
+}
+
 /// Run the ACP agent loop over stdio until the client disconnects. `op_tx` /
 /// `event_rx` are a started agent's channels (built by the caller with the
 /// same bootstrap the TUI uses). Drives the JSON-RPC I/O to completion on the
@@ -83,8 +93,7 @@ pub async fn serve(
     op_tx: mpsc::Sender<AgentOp>,
     event_rx: mpsc::Receiver<AgentEvent>,
     model: Option<ModelRef>,
-    config: Arc<Config>,
-    global_config: Arc<Config>,
+    settings: ServeConfig,
     memory: Arc<dyn agent::capabilities_core::SessionMemory>,
     registry: Arc<agent::Registry>,
 ) -> Result<()> {
@@ -92,11 +101,14 @@ pub async fn serve(
         op_tx,
         event_rx,
         model,
-        config,
-        GlobalConfig::new(global_config, agent::config::user_config_path()),
+        settings.config,
+        GlobalConfig::new(settings.global_config, agent::config::user_config_path()),
         memory,
         registry,
     );
+    // One-time notices from the boot (a key moved into the keyring, or could
+    // not be): shown once, at the start of the first reply.
+    state.set_startup_notices(settings.startup_notices);
     serve_on(Stdio::new(), state).await
 }
 

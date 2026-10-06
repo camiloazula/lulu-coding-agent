@@ -35,15 +35,22 @@ removed. A pattern it misses is a welcome report, not a vulnerability.
 Provider API keys are kept in the operating system's keyring (the macOS
 Keychain, the Linux Secret Service, the Windows Credential Manager), under
 the service `lulu-coding-agent` and the account `provider:<name>`. The
-config file `~/.lulu/config.yaml` cannot hold a key: its schema has no
-field that is written for one, and it records only whether a provider has
-one (`has_keyring_secret`). lulu fetches a key at start-up for the providers
+config file `~/.lulu/config.yaml` cannot be given a key by lulu: it records
+only whether a provider has one (`has_keyring_secret`), and the one place a
+key is written is an older file's own plaintext key, kept in place until the
+keyring verifies it. lulu fetches a key at start-up for the providers
 that record one, and for no other, so a keyless local server never touches
-the keyring. When no keyring is available lulu never falls back to writing a
-key to a file: the key is unset, and the environment variables
+the keyring. A plaintext key an older config file holds is moved into the
+keyring on the first start: it is written, read back and compared, and only
+then removed from the file; a key that does not verify stays where it was and
+is tried again at the next start. When no keyring is available lulu never
+falls back to writing a key to a file: the key is unset, and the environment variables
 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
 `anthropic` and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
-entry is read or written. Search-provider keys are still kept in the config
+entry is read or written. `LULU_KEYRING=memory` keeps keys in memory only (nothing
+reaches the keyring; a key in the file stays there). Until each home gets its own
+keyring entry, a `lulu` started with another `HOME` and a plaintext key moves it
+into the same keyring entry as yours. Search-provider keys are still kept in the config
 file, owner-only.
 
 ## Supported versions

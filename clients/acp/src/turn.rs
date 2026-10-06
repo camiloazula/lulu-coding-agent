@@ -38,6 +38,14 @@ impl AcpState {
     ) -> Result<StopReason> {
         let _prompt = self.prompt.lock().await;
         let sid = req.session_id.clone();
+        // The boot's one-time notices come before the first reply, once.
+        for notice in self.take_startup_notices() {
+            self.chunk(
+                cx,
+                &sid,
+                SessionUpdate::AgentMessageChunk(text_chunk(format!("{notice}\n\n"))),
+            )?;
+        }
         let (text, images) = translate::prompt_to_input(&req.prompt);
 
         // `!cmd` is a user-authored shell escape, matching the TUI behavior:

@@ -144,6 +144,9 @@ fn run_once(task: &Task, settings: &Settings) -> RunResult {
         .current_dir(&root)
         .process_group(0)
         .env("HOME", home.path())
+        // The Keychain is not scoped by HOME: without this the boot would
+        // move the throwaway config's key into the developer's real keyring.
+        .env("LULU_KEYRING", "memory")
         // The model's own `cargo test` must find the real toolchain.
         .env(
             "RUSTUP_HOME",

@@ -22,6 +22,9 @@ pub(crate) struct RunConfig {
     /// Where provider keys are kept (the OS keyring), fetched at boot into
     /// `runtime` and `global` and written by the Model tab.
     pub(crate) credentials: Arc<dyn agent::credentials::CredentialStore>,
+    /// One-time notices from the boot (a key moved into the keyring, or could
+    /// not be), shown as system messages when the TUI starts.
+    pub(crate) notices: Vec<String>,
     pub(crate) workspace_dirs: Arc<[PathBuf]>,
     pub(crate) capabilities: CapabilityHandles,
     /// The workspace's languages, most files first, for the welcome block.
@@ -68,6 +71,9 @@ pub(crate) async fn run(
     app.settings
         .config_writer
         .set_credentials(config.credentials);
+    for notice in config.notices {
+        crate::slash::sys_msg(&mut app, notice);
+    }
     // Every step row and the question card shorten paths against the one
     // workspace root the TUI scans.
     crate::turn::step::set_workspace_root(&app.composer.fp_root);

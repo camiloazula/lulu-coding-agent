@@ -105,6 +105,12 @@ event, which reaches the next prompt before that turn's `Done` and is not
 `in_turn`, is dropped. A command's error takes the problem shape
 without keys: `✗ <message>`.
 
+The boot's key notices (the TUI's `→ ` notices of §9.9: keys moved into the OS
+keyring, a keyring that could not be reached, a project file's plaintext key)
+are one `agent_message_chunk` each, ahead of the first reply of the first
+prompt, once per process: the second reply starts with its answer. They never
+enter the transcript or a model request.
+
 ## §9.10 Problem states
 
 Each problem is one `agent_message_chunk` in the TUI's shape
