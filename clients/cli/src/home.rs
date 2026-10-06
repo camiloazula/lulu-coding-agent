@@ -30,7 +30,8 @@ pub(crate) fn requested(
 }
 
 /// `path` made absolute against `cwd`, without touching the disk (it need not
-/// exist) and with `.` and `..` folded.
+/// exist) and with `.` and `..` folded lexically (a symlink in the path is not
+/// resolved first, which differs from the OS only for `link/../x`).
 fn absolute(path: &Path, cwd: &Path) -> PathBuf {
     let joined = if path.is_absolute() {
         path.to_path_buf()
@@ -67,7 +68,10 @@ pub(crate) fn prepare(root: &Path) -> Result<(), String> {
 /// Choose the home for this process: resolve, create, set the config seam.
 /// Called once, before any other location is read.
 pub(crate) fn apply(flag: Option<&Path>) -> Result<(), String> {
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    // A relative path needs the working directory; without one it is an error,
+    // not a guess.
+    let cwd = std::env::current_dir()
+        .map_err(|error| format!("cannot read the working directory: {error}"))?;
     let Some(root) = requested(flag, std::env::var_os("LULU_HOME"), &cwd)? else {
         return Ok(());
     };

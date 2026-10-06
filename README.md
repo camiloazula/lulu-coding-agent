@@ -325,9 +325,12 @@ Inside the TUI:
   `~/.lulu` and the workspace's `.lulu/`, owner-only. `lulu --home <path>`
   (or `LULU_HOME=<path>`; the flag wins) puts the config, sessions and logs
   that live in `~/.lulu` in another folder, created if missing, for an agent
-  that must never touch your real one; the workspace's own `.lulu/` stays
-  where it is, and global skills (`~/.claude`) are still read from your real
-  home. Logs record tool
+  that must never touch your real one (a relative `LULU_HOME` follows the
+  working directory; prefer an absolute one); an existing folder you name has
+  its mode tightened to owner-only. The workspace's own `.lulu/` stays where
+  it is, global skills (`~/.claude`, `~/.agents`, `~/.codex`) are still read
+  from your real home, and provider keys stay in the one OS keyring entry set
+  for every home until each home gets its own. Logs record tool
   names and sizes, not contents, unless payload capture is on. For
   debugging a model server, `logger.capture_raw_streams: true` also saves
   each model reply's raw stream to `~/.lulu/logs/lulu.raw.<date>`, pruned

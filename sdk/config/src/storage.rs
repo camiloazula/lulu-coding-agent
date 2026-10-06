@@ -50,6 +50,13 @@ impl StorageDirs {
         }
     }
 
+    /// `~/.lulu` whatever the override says: the folder an older (or another)
+    /// lulu uses, which a sandboxed run must not read as a project.
+    #[must_use]
+    pub fn default_lulu_home() -> Self {
+        Self::at(default_home_root(std::env::home_dir()))
+    }
+
     /// Make `root` the Lulu home for this process (`--home`, `LULU_HOME`: a
     /// client's choice, the SDK reads neither). Set once, before anything
     /// reads a location: the environment is not mutated (that is racy and

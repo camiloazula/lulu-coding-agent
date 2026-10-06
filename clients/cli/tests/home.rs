@@ -23,19 +23,18 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 /// Longest one run may take before it counts as hung.
 const DEADLINE: Duration = Duration::from_mins(1);
 
-/// `lulu` with a throwaway `HOME` (or none) and the settings every spawn needs.
-fn lulu(real_home: Option<&Path>) -> tokio::process::Command {
+/// `lulu` with a throwaway `HOME` and the settings every spawn needs. `HOME`
+/// is never unset: lulu would fall back to the passwd entry, the developer's
+/// real home, and a regression would write there and call their model server.
+fn lulu(real_home: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"));
     command
         .env("LULU_KEYRING", "memory")
         .env_remove("LULU_HOME")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
+        .env("HOME", real_home)
         .kill_on_drop(true);
-    match real_home {
-        Some(home) => command.env("HOME", home),
-        None => command.env_remove("HOME"),
-    };
     command
 }
 
@@ -90,7 +89,7 @@ async fn lulu_home_keeps_everything_out_of_the_real_home() {
     let sandbox = lulu_home_for(&fake);
     let workspace = tempfile::tempdir().expect("a workspace");
 
-    let mut command = lulu(Some(real.path()));
+    let mut command = lulu(real.path());
     command.env("LULU_HOME", sandbox.path());
     let output = one_shot(command, workspace.path()).await;
     assert!(
@@ -106,12 +105,15 @@ async fn lulu_home_keeps_everything_out_of_the_real_home() {
     );
 }
 
-/// `--home` works with no `HOME` at all, and a relative path starts at the
-/// working directory.
+/// `--home` works when the real home is unusable (here `HOME` is a regular
+/// file, so a regression that reached for `~/.lulu` fails loudly), and a
+/// relative path starts at the working directory.
 #[tokio::test]
-async fn the_flag_works_without_a_home_directory_and_relative_paths_are_absolutised() {
+async fn the_flag_works_without_a_usable_home_and_relative_paths_are_absolutised() {
     let fake = FakeOpenAi::start("true").await;
     let workspace = tempfile::tempdir().expect("a workspace");
+    let not_a_home = workspace.path().join("not-a-home");
+    std::fs::write(&not_a_home, "x").expect("a file standing in for HOME");
     let sandbox = workspace.path().join("sandbox-home");
     std::fs::create_dir_all(&sandbox).expect("the sandbox");
     std::fs::write(
@@ -125,7 +127,7 @@ async fn the_flag_works_without_a_home_directory_and_relative_paths_are_absoluti
     )
     .expect("write the config");
 
-    let mut command = lulu(None);
+    let mut command = lulu(&not_a_home);
     command.args(["--home", "sandbox-home"]);
     let output = one_shot(command, workspace.path()).await;
     assert!(
@@ -143,6 +145,46 @@ async fn the_flag_works_without_a_home_directory_and_relative_paths_are_absoluti
     }
 }
 
+/// A sandbox never reads the real `~/.lulu/config.yaml` as a project config,
+/// even when the run starts under the real home.
+#[tokio::test]
+async fn a_sandbox_does_not_read_the_real_global_config_as_a_project() {
+    let sandbox_server = FakeOpenAi::start("true").await;
+    let real_server = FakeOpenAi::start("true").await;
+    let real = tempfile::TempDir::new().expect("a real home");
+    std::fs::create_dir_all(real.path().join(".lulu")).expect("the real .lulu");
+    std::fs::write(
+        real.path().join(".lulu/config.yaml"),
+        format!(
+            "model: {{provider: openai, id: real}}\n\
+             providers: {{openai: {{api_key: real-key, base_url: {}, models: {{}}}}}}\n",
+            real_server.base_url
+        ),
+    )
+    .expect("the real config");
+    let sandbox = lulu_home_for(&sandbox_server);
+    let workspace = real.path().join("code").join("project");
+    std::fs::create_dir_all(&workspace).expect("a project under the real home");
+
+    let mut command = lulu(real.path());
+    command.env("LULU_HOME", sandbox.path());
+    let output = one_shot(command, &workspace).await;
+    assert!(
+        !sandbox_server.requests().is_empty(),
+        "the turn went to the sandbox's server: {}",
+        text(&output)
+    );
+    assert!(
+        real_server.requests().is_empty() && real_server.authorizations().is_empty(),
+        "the real config leaked into the sandbox"
+    );
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("plaintext"),
+        "the real file was taken for a project's: {}",
+        text(&output)
+    );
+}
+
 /// Both set: the flag wins, and the variable's folder is never created.
 #[tokio::test]
 async fn the_flag_wins_over_the_environment() {
@@ -153,7 +195,7 @@ async fn the_flag_wins_over_the_environment() {
     let unused = by_env.path().join("never-made");
     let workspace = tempfile::tempdir().expect("a workspace");
 
-    let mut command = lulu(Some(real.path()));
+    let mut command = lulu(real.path());
     command
         .env("LULU_HOME", &unused)
         .arg("--home")
@@ -180,17 +222,17 @@ async fn a_bad_home_exits_two_with_a_message() {
 
     for (what, mut command) in [
         ("a file", {
-            let mut command = lulu(Some(real.path()));
+            let mut command = lulu(real.path());
             command.arg("--home").arg(&file);
             command
         }),
         ("under a file", {
-            let mut command = lulu(Some(real.path()));
+            let mut command = lulu(real.path());
             command.env("LULU_HOME", file.join("home"));
             command
         }),
         ("empty flag", {
-            let mut command = lulu(Some(real.path()));
+            let mut command = lulu(real.path());
             command.args(["--home", ""]);
             command
         }),
@@ -214,10 +256,14 @@ async fn a_bad_home_exits_two_with_a_message() {
         assert!(!real.path().join(".lulu").exists(), "{what}");
     }
     // An empty `LULU_HOME` is unset: the default home is used.
-    let mut command = lulu(Some(real.path()));
+    let mut command = lulu(real.path());
     command.env("LULU_HOME", "");
     let output = one_shot(command, workspace.path()).await;
     assert_ne!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(
+        real.path().join(".lulu").is_dir(),
+        "an empty LULU_HOME is unset: the default home was used"
+    );
 }
 
 /// `lulu acp` follows `LULU_HOME` too: its session lives there.
@@ -228,7 +274,7 @@ async fn acp_keeps_its_files_in_the_lulu_home() {
     let sandbox = lulu_home_for(&fake);
     let workspace = tempfile::tempdir().expect("a workspace");
 
-    let mut child = lulu(Some(real.path()))
+    let mut child = lulu(real.path())
         .env("LULU_HOME", sandbox.path())
         .arg("acp")
         .current_dir(workspace.path())
@@ -274,7 +320,8 @@ async fn acp_keeps_its_files_in_the_lulu_home() {
         assert!(answered.get("result").is_some(), "{answered}");
     }
     let _ = child.start_kill();
-    assert!(sandbox.path().join("config.yaml").is_file());
+    // What lulu itself made there (the config is the test's own).
+    assert!(sandbox.path().join("logs").is_dir(), "logs/");
     assert!(!real.path().join(".lulu").exists());
 }
 
@@ -287,7 +334,7 @@ async fn engine_check_follows_the_lulu_home() {
     let sandbox = lulu_home_for(&fake);
     let workspace = tempfile::tempdir().expect("a workspace");
 
-    let mut command = lulu(Some(real.path()));
+    let mut command = lulu(real.path());
     command
         .env("LULU_HOME", sandbox.path())
         .args(["engine", "check", "-m", "openai:fake"])
