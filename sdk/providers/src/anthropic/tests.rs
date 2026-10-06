@@ -315,7 +315,7 @@ fn anthropic_model_reports_its_provider_regardless_of_the_model_id() {
     let provider = AnthropicProvider::with_base_url("http://127.0.0.1:9", "k");
     for id in ["claude-x", "qwen3:latest", "openai:gpt-5"] {
         let model = provider.model(id);
-        assert_eq!(model.provider(), Some(BackendProtocol::Anthropic), "{id}");
+        assert_eq!(model.protocol(), Some(BackendProtocol::Anthropic), "{id}");
         assert_eq!(model.system(), "anthropic", "{id}");
         assert_eq!(model.name(), id, "the bare id is reported verbatim");
     }

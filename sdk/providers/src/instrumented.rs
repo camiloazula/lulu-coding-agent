@@ -257,7 +257,11 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.name()
     }
 
-    fn provider(&self) -> Option<model::BackendProtocol> {
+    fn protocol(&self) -> Option<model::BackendProtocol> {
+        self.inner.protocol()
+    }
+
+    fn provider(&self) -> Option<&model::ProviderName> {
         self.inner.provider()
     }
 
@@ -576,20 +580,23 @@ mod tests {
     /// `InstrumentedModel` wraps EVERY production model (`resolve_model` is the
     /// only place a model becomes `Arc<dyn Model>`), and the `Model` trait
     /// requires decorators to forward each default-bodied method by hand. A
-    /// missed `provider()` forward would silently return `None` through the trait
+    /// missed `protocol()`/`provider()` forward would silently return `None` through the trait
     /// object, so `CapabilityContext::provider` would be `None` for every real
     /// run and reasoning effort would never ship — the exact failure this
     /// accessor replaced, reintroduced one layer up.
     #[test]
     fn instrumentation_forwards_the_provider_and_its_rendering() {
-        struct Inner;
+        struct Inner(model::ProviderName);
         #[async_trait]
         impl Model for Inner {
             fn name(&self) -> &'static str {
                 "inner"
             }
-            fn provider(&self) -> Option<BackendProtocol> {
+            fn protocol(&self) -> Option<BackendProtocol> {
                 Some(BackendProtocol::OpenAi)
+            }
+            fn provider(&self) -> Option<&model::ProviderName> {
+                Some(&self.0)
             }
             async fn complete(
                 &self,
@@ -602,14 +609,17 @@ mod tests {
             }
         }
 
-        let wrapped = InstrumentedModel::new(Inner);
-        assert_eq!(wrapped.provider(), Some(BackendProtocol::OpenAi));
+        let name = model::ProviderName::new("Work OpenAI").unwrap();
+        let wrapped = InstrumentedModel::new(Inner(name.clone()));
+        assert_eq!(wrapped.protocol(), Some(BackendProtocol::OpenAi));
+        assert_eq!(wrapped.provider(), Some(&name));
         // `system()` is a rendering of `provider()`, so it must survive the
         // decorator too (it is the OTel `gen_ai.system` attribute).
         assert_eq!(wrapped.system(), "openai");
 
         // And through the trait object, which is how the agent actually holds it.
         let erased: std::sync::Arc<dyn Model> = std::sync::Arc::new(wrapped);
-        assert_eq!(erased.provider(), Some(BackendProtocol::OpenAi));
+        assert_eq!(erased.protocol(), Some(BackendProtocol::OpenAi));
+        assert_eq!(erased.provider(), Some(&name));
     }
 }

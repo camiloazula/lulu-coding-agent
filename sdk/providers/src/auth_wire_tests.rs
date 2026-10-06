@@ -290,16 +290,21 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             | Path::AnthropicListModelsWithKey => {
                 let mut config = config::Config::default();
                 config.providers.insert(
-                    case.provider,
+                    model::ProviderName::new("wire").unwrap(),
                     config::schema::ProviderConfig {
+                        protocol: Some(case.provider),
                         base_url: Some(root.clone()),
                         api_key: api_key.clone(),
                         ..Default::default()
                     },
                 );
-                crate::resolver::list_models(case.provider, &config, Duration::from_secs(4))
-                    .await
-                    .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+                crate::resolver::list_models(
+                    &model::ProviderName::new("wire").unwrap(),
+                    &config,
+                    Duration::from_secs(4),
+                )
+                .await
+                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
             }
             Path::EngineDetectionAndProbes
             | Path::OpenAiEngineDetectionAndProbesWithKey
@@ -321,8 +326,9 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
             Path::EngineCheck | Path::OpenAiEngineCheckWithKey => {
                 let mut config = config::Config::default();
                 config.providers.insert(
-                    case.provider,
+                    model::ProviderName::new("wire").unwrap(),
                     config::schema::ProviderConfig {
+                        protocol: Some(case.provider),
                         base_url: Some(if case.provider == BackendProtocol::OpenAi {
                             openai_url.clone()
                         } else {
@@ -334,7 +340,7 @@ async fn every_provider_request_path_sends_only_the_expected_auth_headers() {
                     },
                 );
                 crate::resolver::check_model_engine(
-                    &ModelRef::new(BackendProtocol::OpenAi, "m"),
+                    &ModelRef::new(model::ProviderName::new("wire").unwrap(), "m"),
                     &config,
                 )
                 .await
