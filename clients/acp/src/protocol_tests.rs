@@ -8,6 +8,7 @@
 //! `/clear` that must keep a thread's id. The unit tests in `tests.rs` cover
 //! the pieces; these cover the seams between them, where the bugs were.
 
+use agent::ProviderName;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -679,7 +680,7 @@ async fn run_in<R: Send + 'static>(
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(BackendProtocol::OpenAi, provider);
+    cfg.providers.insert(ProviderName::openai(), provider);
     let cfg = Arc::new(cfg);
     let state = AcpState::new(
         op_tx,
@@ -2266,7 +2267,7 @@ async fn settings_show_the_engine_and_limits_in_the_shared_words() {
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(BackendProtocol::OpenAi, provider);
+    cfg.providers.insert(ProviderName::openai(), provider);
     let alpha: ModelRef = "openai:alpha".parse().unwrap();
     let rows =
         agent::present::model_fact_rows(&agent::model_facts::ModelFacts::for_model(&alpha, &cfg));

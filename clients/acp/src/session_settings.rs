@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use agent::config::Profile;
-use agent::BackendProtocol;
+use agent::ProviderName;
 use capability_permission::Mode;
 
 /// One conversation's settings and the counts that order the two sources
@@ -36,7 +36,7 @@ struct Entry {
     mode: Option<Mode>,
     /// The effort it chose, per provider; a provider missing here runs at
     /// the configured default.
-    efforts: HashMap<BackendProtocol, String>,
+    efforts: HashMap<ProviderName, String>,
     /// The profile it chose, or `None` for the configured default.
     profile: Option<Profile>,
     /// Changes sent to the agent and not rejected: each one emits one
@@ -96,24 +96,19 @@ impl SessionSettings {
 
     /// The effort `conversation` chose for `provider`, or `None` when it runs
     /// at the default.
-    pub(crate) fn effort(&self, conversation: &str, provider: BackendProtocol) -> Option<String> {
+    pub(crate) fn effort(&self, conversation: &str, provider: &ProviderName) -> Option<String> {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(conversation)
-            .and_then(|entry| entry.efforts.get(&provider).cloned())
+            .and_then(|entry| entry.efforts.get(provider).cloned())
     }
 
     /// The agent accepted `level` as `conversation`'s effort for `provider`.
     /// Call with its order lock held.
-    pub(crate) fn effort_answered(
-        &self,
-        conversation: &str,
-        provider: BackendProtocol,
-        level: &str,
-    ) {
+    pub(crate) fn effort_answered(&self, conversation: &str, provider: &ProviderName, level: &str) {
         self.with(conversation, |entry| {
-            entry.efforts.insert(provider, level.to_string());
+            entry.efforts.insert(provider.clone(), level.to_string());
         });
     }
 
@@ -177,17 +172,17 @@ mod tests {
     #[test]
     fn effort_is_per_conversation_and_provider_and_a_boundary_drops_it() {
         let settings = SessionSettings::default();
-        settings.effort_answered("a", BackendProtocol::OpenAi, "high");
-        settings.effort_answered("b", BackendProtocol::OpenAi, "none");
+        settings.effort_answered("a", &ProviderName::openai(), "high");
+        settings.effort_answered("b", &ProviderName::openai(), "none");
         assert_eq!(
-            settings.effort("a", BackendProtocol::OpenAi).as_deref(),
+            settings.effort("a", &ProviderName::openai()).as_deref(),
             Some("high")
         );
-        assert_eq!(settings.effort("a", BackendProtocol::Anthropic), None);
+        assert_eq!(settings.effort("a", &ProviderName::anthropic()), None);
         settings.boundary("a");
-        assert_eq!(settings.effort("a", BackendProtocol::OpenAi), None);
+        assert_eq!(settings.effort("a", &ProviderName::openai()), None);
         assert_eq!(
-            settings.effort("b", BackendProtocol::OpenAi).as_deref(),
+            settings.effort("b", &ProviderName::openai()).as_deref(),
             Some("none")
         );
     }

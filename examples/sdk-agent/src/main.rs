@@ -1,6 +1,8 @@
 //! A local agent on `lulu-sdk` alone: Lulu's default capabilities plus one
 //! tool of its own. `cargo run -p sdk-agent -- [--model PROVIDER:ID]
-//! [--base-url URL] PROMPT...` runs one turn and prints the answer.
+//! [--base-url URL] [--protocol openai-compatible|anthropic-compatible]
+//! PROMPT...` runs one turn and prints the answer. `PROVIDER` is any name you
+//! like; only `anthropic` and `openai` know their protocol without `--protocol`.
 
 use std::sync::Arc;
 
@@ -36,12 +38,17 @@ impl Tally {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (mut model, mut base_url, mut prompt) = ("openai:local".to_owned(), None, Vec::new());
+    let (mut model, mut base_url, mut protocol, mut prompt) =
+        ("openai:local".to_owned(), None, None, Vec::new());
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--model" => model = args.next().ok_or("--model needs PROVIDER:ID")?,
             "--base-url" => base_url = Some(args.next().ok_or("--base-url needs a URL")?),
+            "--protocol" => {
+                let text = args.next().ok_or("--protocol needs a protocol")?;
+                protocol = Some(text.parse::<BackendProtocol>()?);
+            }
             _ => prompt.push(arg),
         }
     }
@@ -51,10 +58,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tool(Tally::default().add_tool());
     if let Some(base_url) = base_url {
         let settings = ProviderConfig {
+            protocol,
             base_url: Some(base_url),
             ..ProviderConfig::default()
         };
-        agent = agent.provider(model.provider, settings);
+        agent = agent.provider(model.provider.clone(), settings);
     }
     // Building runs the capabilities' setup: keep it off the async workers.
     let bundle = tokio::task::spawn_blocking(move || agent.build()).await??;
