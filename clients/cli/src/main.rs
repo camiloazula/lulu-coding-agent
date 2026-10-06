@@ -3,6 +3,7 @@
 
 mod app;
 mod aside;
+mod boot_keys;
 mod config_writer;
 mod engine_check;
 mod events;
@@ -305,28 +306,32 @@ async fn main() -> Result<std::process::ExitCode> {
     // stay unset until set from the `/model` settings drill-in; the heuristic window is not
     // frozen into the file.)
     let mut global_cfg = agent::config::load_global_config();
-    if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
-        let _ = agent::config::save_user_config(&global_cfg);
-    }
-    // Provider keys live in the OS keyring, never in the config file. Fetch
-    // them for the providers the global file marks (and no others: a provider
-    // that never had a key never touches the keyring) on a blocking thread,
-    // before anything lists models.
-    let credentials: std::sync::Arc<dyn agent::credentials::CredentialStore> =
-        std::sync::Arc::new(agent::credentials::KeyringStore::default());
-    let (cfg, global_cfg) = {
-        let store = std::sync::Arc::clone(&credentials);
+    // Provider keys live in the OS keyring, never in the config file. On a
+    // blocking thread (a Keychain prompt may wait on the user), before anything
+    // lists models: fetch the keys of the providers the global file marks (and
+    // no others: a provider that never had a key never touches the keyring), and
+    // move an older file's plaintext keys into the keyring, each verified by
+    // reading it back before the file is rewritten without it.
+    let key_source = boot_keys::KeySource::from_env();
+    let credentials = std::sync::Arc::clone(&key_source.store);
+    let (cfg, mut global_cfg, key_notices) = {
+        let project_keys = agent::config::project_plaintext_keys();
         tokio::task::spawn_blocking(move || {
-            let outcome =
-                agent::credentials::hydrate_pair(&mut cfg, &mut global_cfg, store.as_ref());
-            if !outcome.is_complete() {
-                tracing::warn!(?outcome, "some provider keys could not be fetched");
-            }
-            (cfg, global_cfg)
+            let boot = boot_keys::prepare(
+                &mut cfg,
+                &mut global_cfg,
+                &key_source,
+                |cfg| agent::config::save_user_config(cfg).map_err(|error| error.to_string()),
+                project_keys,
+            );
+            (cfg, global_cfg, boot.notices)
         })
         .await
         .map_err(|error| anyhow!("fetching provider keys failed unexpectedly: {error}"))?
     };
+    if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) {
+        let _ = agent::config::save_user_config(&global_cfg);
+    }
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -405,8 +410,11 @@ async fn main() -> Result<std::process::ExitCode> {
                 op_tx.clone(),
                 event_rx,
                 model.clone(),
-                cfg.clone(),
-                std::sync::Arc::new(global_cfg.clone()),
+                acp::ServeConfig {
+                    config: cfg.clone(),
+                    global_config: std::sync::Arc::new(global_cfg.clone()),
+                    startup_notices: key_notices.clone(),
+                },
                 session_memory.clone(),
                 std::sync::Arc::clone(&registry),
             ),
@@ -444,6 +452,10 @@ async fn main() -> Result<std::process::ExitCode> {
     // text-only drain loop that doesn't touch the TUI terminal at all —
     // separating it keeps runtime::run focused on the interactive path.
     if let Some(text) = cli.one_shot {
+        // One-time key notices go to stderr, never into the answer on stdout.
+        for notice in &key_notices {
+            eprintln!("{notice}");
+        }
         let permission_mode = cli.permission_mode;
         let outcome = run_headless_until_termination(
             async {
@@ -539,6 +551,7 @@ async fn main() -> Result<std::process::ExitCode> {
             runtime: cfg,
             global: global_cfg,
             credentials,
+            notices: key_notices,
             workspace_dirs,
             capabilities: app::CapabilityHandles::new(
                 browser_capability.clone(),

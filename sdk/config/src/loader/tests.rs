@@ -1017,3 +1017,43 @@ fn a_project_files_plaintext_key_serves_the_session_but_is_not_migratable() {
     std::fs::remove_file(&global_path).ok();
     std::fs::remove_file(&project_path).ok();
 }
+
+/// A project file's plaintext key is found (and named) so the client can warn;
+/// a project file without one, and the global file itself, are not.
+#[test]
+fn a_project_files_plaintext_keys_are_found_by_name() {
+    let root = std::env::temp_dir().join(format!(
+        "lulu-project-keys-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let nested = root.join("src/deep");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir_all(root.join(".lulu")).unwrap();
+    let project = root.join(".lulu/config.yaml");
+    let global = root.join("elsewhere.yaml");
+
+    std::fs::write(
+        &project,
+        "providers:\n  openai:\n    base_url: http://x/v1\n",
+    )
+    .unwrap();
+    assert!(project_plaintext_keys_from(&nested, &global).is_none());
+
+    std::fs::write(
+        &project,
+        "providers:\n  openai:\n    api_key: sk-in-project\n  anthropic:\n    api_key: sk-two\n",
+    )
+    .unwrap();
+    let (path, names) = project_plaintext_keys_from(&nested, &global).expect("a plaintext key");
+    assert_eq!(path, project);
+    assert_eq!(names, [ProviderName::anthropic(), ProviderName::openai()]);
+    // The project file is the user-global one: not a project's to warn about,
+    // however either path is spelled.
+    assert!(project_plaintext_keys_from(&nested, &project).is_none());
+    let respelled = root.join("src").join("..").join(".lulu/config.yaml");
+    assert!(project_plaintext_keys_from(&nested, &respelled).is_none());
+    std::fs::remove_dir_all(&root).ok();
+}

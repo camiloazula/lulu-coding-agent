@@ -39,8 +39,11 @@ config file `~/.lulu/config.yaml` cannot hold a key: its schema has no
 field that is written for one, and it records only whether a provider has
 one (`has_keyring_secret`). lulu fetches a key at start-up for the providers
 that record one, and for no other, so a keyless local server never touches
-the keyring. When no keyring is available lulu never falls back to writing a
-key to a file: the key is unset, and the environment variables
+the keyring. A plaintext key an older config file holds is moved into the
+keyring on the first start: it is written, read back and compared, and only
+then removed from the file; a key that does not verify stays where it was and
+is tried again at the next start. When no keyring is available lulu never
+falls back to writing a key to a file: the key is unset, and the environment variables
 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
 `anthropic` and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
 entry is read or written. Search-provider keys are still kept in the config

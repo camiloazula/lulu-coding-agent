@@ -35,7 +35,7 @@ use turn::{
 };
 use turn::{requested_permission_mode, route_agent_events};
 
-pub use server::serve;
+pub use server::{serve, ServeConfig};
 
 /// Every name and alias of the commands ACP advertises before any skill's:
 /// the builtin table's, less the terminal's own. The `lulu` catalog test
@@ -156,6 +156,9 @@ struct AcpState {
     /// a local server's whole catalogue is selectable. Fetched at session
     /// start and again when the selection moves to another provider.
     live_models: StdMutex<BTreeMap<ProviderName, Vec<String>>>,
+    /// One-time notices from the client's boot (a key moved into the keyring,
+    /// or could not be), shown at the start of the first reply and then gone.
+    startup_notices: StdMutex<Vec<String>>,
     /// The bundle's session memory: where `session/load`, `session/list` and
     /// the `/session` command list, load, and delete saved sessions. The
     /// user's store in production, a scratch one in tests.
@@ -221,6 +224,7 @@ impl AcpState {
             active_session: Arc::clone(&active_session),
             model: StdMutex::new(model),
             live_models: StdMutex::new(BTreeMap::new()),
+            startup_notices: StdMutex::new(Vec::new()),
             memory,
             registry,
             config: StdMutex::new((*config).clone()),

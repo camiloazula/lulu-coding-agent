@@ -1573,3 +1573,29 @@ async fn a_cancel_stops_an_aside_in_flight() {
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Cancel)));
     held.abort();
 }
+
+/// The boot's one-time notices (a key moved into the keyring, or could not be)
+/// reach the first reply and no other.
+#[tokio::test]
+async fn startup_notices_are_taken_once() {
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    assert!(state.take_startup_notices().is_empty());
+    state.set_startup_notices(vec![
+        "Moved 1 API key from config.yaml to the OS keyring (Groq).".to_string(),
+    ]);
+    assert_eq!(state.take_startup_notices().len(), 1);
+    assert!(
+        state.take_startup_notices().is_empty(),
+        "shown once, then gone"
+    );
+}

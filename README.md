@@ -190,7 +190,13 @@ The setup path is the TUI: `/model`, move to a model under its provider,
 choose the model. For a local server, enter whatever key value it expects.
 The key goes to the OS keyring; the config file only records that the
 provider has one (`has_keyring_secret`). An older config file's plaintext
-`api_key:` still loads and serves the session, but is never written back.
+`api_key:` is moved into the keyring on the first start (each key is read
+back from the keyring before it is removed from the file, and lulu tells you
+what moved); if the keyring cannot take it, it stays in the file, keeps
+working, and the move is tried again on the next start. A key in a
+project's `.lulu/config.yaml` is never moved or rewritten: lulu warns once.
+`LULU_KEYRING=memory` keeps keys in memory only and moves nothing (for
+tests and machines where the keyring must not be touched).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
 providers named `anthropic` and `openai` only (a key from the environment
 is never sent to another provider's endpoint).

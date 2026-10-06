@@ -74,6 +74,40 @@ fn check_protocols(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
     }
 }
 
+/// The project config file holding a plaintext `api_key`, with the providers
+/// it names, or `None`. Such a key serves the session but is never moved into
+/// the keyring and never rewritten (a project file is not the user's to
+/// migrate); the client warns once, naming the file.
+#[must_use]
+pub fn project_plaintext_keys() -> Option<(PathBuf, Vec<model::ProviderName>)> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    project_plaintext_keys_from(&cwd, &crate::StorageDirs::lulu_home().config_file())
+}
+
+/// [`project_plaintext_keys`] for the project found from `start`, where
+/// `global` is the user-global file (never a project file, even when lulu runs
+/// in the home directory).
+fn project_plaintext_keys_from(
+    start: &Path,
+    global: &Path,
+) -> Option<(PathBuf, Vec<model::ProviderName>)> {
+    let path = find_project_config(start)?;
+    // The same file may be spelled two ways (`/var/...` and `/private/var/...`
+    // on macOS): compare what they resolve to.
+    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if resolved(&path) == resolved(global) {
+        return None;
+    }
+    let project = parse_file(&path).ok()?;
+    let names: Vec<model::ProviderName> = project
+        .providers
+        .iter()
+        .filter(|(_, section)| section.has_legacy_api_key())
+        .map(|(name, _)| name.clone())
+        .collect();
+    (!names.is_empty()).then_some((path, names))
+}
+
 /// Find nearest .lulu/config.yaml by walking up from `start`.
 pub(crate) fn find_project_config(start: &Path) -> Option<PathBuf> {
     let mut dir = start.to_path_buf();
