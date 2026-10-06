@@ -270,7 +270,7 @@ fn session_config() -> Config {
 }
 
 /// The session's local server, and two more providers the user named: a cloud
-/// one on the OpenAI protocol and one on Anthropic's, each with its key.
+/// one on the `OpenAI` protocol and one on Anthropic's, each with its key.
 fn providers_config() -> Config {
     use agent::config::schema::ProviderConfig;
     use agent::BackendProtocol;
