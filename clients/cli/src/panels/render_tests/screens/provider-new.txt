@@ -22,9 +22,9 @@
 │                                                                                                                      │
 │    Create provider                                                                                                   │
 │                                                                                                                      │
-│ Typed fresh and never shown. Saved to the OS keyring as provider:Groq, never to config.yaml.                         │
+│ Typed fresh; a saved key is never shown. Saved to the OS keyring as provider:Groq, never to config.yaml.             │
 │                                                                                                                      │
-│ enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field                                              │
+│ enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field  ·  ctrl+r show                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
 

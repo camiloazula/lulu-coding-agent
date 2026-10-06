@@ -440,6 +440,8 @@ fn only_moves(app: &App, key: KeyEvent) -> bool {
                 | Action::Close
                 | Action::CancelEdit
                 | Action::Keep
+                | Action::RevealField
+                | Action::HideField
         )
     )
 }

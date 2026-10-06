@@ -232,6 +232,8 @@ pub(crate) enum Action {
     SaveField,
     CancelEdit,
     ClearField,
+    RevealField,
+    HideField,
     Open,
     Keep,
     // ── the detail view (§9.15) ──
@@ -291,6 +293,8 @@ impl Action {
             Self::SaveField => "save the field",
             Self::CancelEdit => "cancel the edit",
             Self::ClearField => "clear the field",
+            Self::RevealField => "show",
+            Self::HideField => "hide",
             Self::Open => "open",
             Self::Keep => "keep",
             Self::Step => "previous or next step",
