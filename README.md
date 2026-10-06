@@ -325,12 +325,15 @@ Everything that lives in `~/.lulu` (the `config.yaml`, the `sessions/` and the
 first start there writes its own default config. The flag wins over the
 variable, a relative path starts at the working directory, and a path that is a
 file or cannot be created exits with status 2 before anything runs. `/status`
-shows the home (a `home` row) and every sheet's title names it (`saved to
+shows the home (a `home` row) and the title of every sheet that saves names it (`saved to
 /tmp/agent-1/config.yaml`). What does **not** move: the workspace's own
 `.lulu/` (project config, spilled output), the global skill roots in your real
 home (`~/.claude`, `~/.agents`, `~/.codex`, still readable by the sandbox), and
 for now the provider keys, which stay in the OS keyring entry every home shares
-(each home gets its own in a later change).
+(each home gets its own in a later change): a key saved from a sandbox, or a
+plaintext `api_key` in its `config.yaml` that the first start moves into the
+keyring, replaces the real home's key for a provider of the same name, so give
+a sandbox's providers names of their own until then.
 
 ## What to know before pointing it at a workspace
 

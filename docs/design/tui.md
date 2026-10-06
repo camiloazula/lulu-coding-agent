@@ -754,7 +754,7 @@ command naming one). An entry may name the key that does the same
 
 | Command | Opens or does |
 |---|---|
-| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of `~/.lulu/config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
+| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of the Lulu home's `config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
 | `/provider` (`/providers`) | Settings › Providers: the configured providers as links (name, protocol · base URL, whether it has a key), `Add provider`, and `ctrl+d` to delete one (§9.12). In ACP a read-only table |
 | `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
 | `/effort [level] [--save]` | Settings › Effort; alias `/thinking` |

@@ -845,6 +845,9 @@ mod tests {
                 error.contains("providers.anthropic.allow_insecure_http"),
                 "{error}"
             );
+            // It names the config file that is really in force.
+            let file = config::StorageDirs::lulu_home().config_file();
+            assert!(error.contains(&file.display().to_string()), "{error}");
             // The documented opt-in lifts the refusal.
             assert!(check_base_url_transport(&ProviderName::anthropic(), url, true).is_ok());
         }

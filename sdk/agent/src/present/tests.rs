@@ -498,3 +498,29 @@ fn an_unknown_setting_names_its_choices_and_how_to_save() {
         "Unknown profile 'x'. Use one of: agents, claude (add --save to make it the default)"
     );
 }
+
+/// A folder under the home starts with `~`, a sandbox elsewhere is whole, and
+/// an empty or relative "home" (`HOME=""`) shortens nothing.
+#[test]
+fn a_folder_is_named_with_a_tilde_under_the_real_home() {
+    use std::path::Path;
+    let home = Path::new("/Users/me");
+    assert_eq!(
+        super::folder(Path::new("/Users/me/.lulu"), Some(home)),
+        "~/.lulu"
+    );
+    assert_eq!(super::folder(home, Some(home)), "~");
+    assert_eq!(
+        super::folder(Path::new("/tmp/agent-1"), Some(home)),
+        "/tmp/agent-1"
+    );
+    assert_eq!(
+        super::folder(Path::new("/tmp/agent-1"), None),
+        "/tmp/agent-1"
+    );
+    assert_eq!(
+        super::folder(Path::new(".lulu"), Some(Path::new(""))),
+        ".lulu",
+        "an empty home is no home"
+    );
+}

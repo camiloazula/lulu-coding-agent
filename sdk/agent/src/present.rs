@@ -737,6 +737,8 @@ pub fn model_fact_summary(facts: &crate::model_facts::ModelFacts) -> String {
 /// with `~` (`~/Development/lulu-coding-agent`), elsewhere it is whole.
 #[must_use]
 pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    // An empty or relative "home" (`HOME=""`) is no home to shorten under.
+    let home = home.filter(|home| home.is_absolute());
     match home.and_then(|home| path.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
         Some(rest) => format!("~/{}", rest.to_string_lossy()),
