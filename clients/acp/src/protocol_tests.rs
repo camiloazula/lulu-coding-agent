@@ -666,6 +666,23 @@ async fn run_in<R: Send + 'static>(
     model: Option<&str>,
     scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
 ) -> (R, Harness) {
+    let mut cfg = Config::default();
+    let mut provider = agent::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    cfg.providers.insert(ProviderName::openai(), provider);
+    run_with(cfg, default_mode, decision, model, scenario).await
+}
+
+/// [`run_in`] over `cfg`, the configuration the server starts with.
+async fn run_with<R: Send + 'static>(
+    mut cfg: Config,
+    default_mode: &'static str,
+    decision: &'static str,
+    model: Option<&str>,
+    scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
+) -> (R, Harness) {
     use capability_permission::PermissionConfigExt;
     let dir = TempDir::new();
     let store: Arc<dyn agent::capabilities_core::SessionMemory> = Arc::new(
@@ -674,13 +691,7 @@ async fn run_in<R: Send + 'static>(
     let (op_tx, op_rx) = mpsc::channel(16);
     let (event_tx, event_rx) = mpsc::channel(16);
     let seen = scripted_agent(op_rx, event_tx, default_mode);
-    let mut cfg = Config::default();
     cfg.set_permission_mode(default_mode);
-    let mut provider = agent::ProviderConfig::default();
-    provider
-        .models
-        .insert("alpha".to_string(), agent::config::ModelSettings::default());
-    cfg.providers.insert(ProviderName::openai(), provider);
     let cfg = Arc::new(cfg);
     let state = AcpState::new(
         op_tx,
@@ -2677,4 +2688,135 @@ async fn loaded_diff_paths(saved_in: &'static str) -> (Vec<PathBuf>, PathBuf) {
         })
         .collect();
     (paths, harness.dir.0.clone())
+}
+
+/// A configured provider's name as the editor lists it: a keyless local one and
+/// a keyed cloud one, each model labelled `provider · id` and valued
+/// `provider:id` (a name with a space included).
+async fn named_providers_config() -> Config {
+    let mut cfg = Config::default();
+    for (name, model) in [("Local Ollama", "qwen3:latest"), ("Groq", "llama-3.3-70b")] {
+        // Each provider's own loopback server lists its model: no network.
+        let url = serve_model_list(model).await;
+        let mut section = agent::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some(url),
+            ..Default::default()
+        };
+        section
+            .models
+            .insert(model.to_string(), agent::config::ModelSettings::default());
+        cfg.providers
+            .insert(ProviderName::new(name).unwrap(), section);
+    }
+    cfg.set_resolved_key(
+        &ProviderName::new("Groq").unwrap(),
+        Some("sk-secret-CANARY-0123456789".to_string().into()),
+    );
+    cfg
+}
+
+/// A loopback server answering `GET /models` with one model, `id`; its base
+/// URL.
+async fn serve_model_list(id: &'static str) -> String {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind a model-list listener");
+    let addr = listener.local_addr().expect("listener address");
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let _ = socket.read(&mut buf).await;
+                let body = format!(r#"{{"data":[{{"id":"{id}"}}]}}"#);
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    format!("http://{addr}/v1")
+}
+
+/// The (value, label) pairs of the select option `id`.
+fn select_choices(options: &[SessionConfigOption], id: &str) -> Vec<(String, String)> {
+    let option = options
+        .iter()
+        .find(|o| o.id.0.as_ref() == id)
+        .unwrap_or_else(|| panic!("{id} option"));
+    let choices = serde_json::to_value(option).unwrap()["options"].clone();
+    choices
+        .as_array()
+        .unwrap_or_else(|| panic!("{id} choices: {choices}"))
+        .iter()
+        .map(|choice| {
+            (
+                choice["value"].as_str().unwrap().to_string(),
+                choice["name"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// With a keyless local provider and a keyed cloud one, `session/new`
+/// advertises a model select with both providers' models, labelled by provider;
+/// choosing a model of the one with a space in its name works over the wire,
+/// reaches the agent whole and is saved as the default, and the saved config
+/// holds no key.
+#[tokio::test]
+async fn every_named_providers_models_are_offered_and_a_switch_is_saved_without_keys() {
+    let ((advertised, after), harness) = run_with(
+        named_providers_config().await,
+        "default",
+        "allow",
+        Some("Groq:llama-3.3-70b"),
+        async |cx, harness| {
+            let response = cx
+                .send_request(InitializeRequest::new(ProtocolVersion::V1))
+                .block_task()
+                .await?;
+            drop(response);
+            let advertised = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            let after = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    advertised.session_id.clone(),
+                    "model",
+                    "Local Ollama:qwen3:latest",
+                ))
+                .block_task()
+                .await?;
+            Ok((advertised.config_options.unwrap_or_default(), after))
+        },
+    )
+    .await;
+    assert_eq!(
+        select_choices(&advertised, "model"),
+        [
+            (
+                "Groq:llama-3.3-70b".to_string(),
+                "Groq · llama-3.3-70b".to_string()
+            ),
+            (
+                "Local Ollama:qwen3:latest".to_string(),
+                "Local Ollama · qwen3:latest".to_string()
+            ),
+        ]
+    );
+    assert_eq!(
+        option_value(&after.config_options, "model"),
+        "Local Ollama:qwen3:latest"
+    );
+    let saved = std::fs::read_to_string(harness.dir.0.join("config.yaml"))
+        .expect("the default model was saved");
+    assert!(saved.contains("Local Ollama"), "{saved}");
+    assert!(
+        !saved.contains("sk-secret") && !saved.contains("api_key"),
+        "no key reaches the saved config: {saved}"
+    );
 }

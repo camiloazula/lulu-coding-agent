@@ -420,3 +420,99 @@ async fn the_first_start_offers_its_providers_beside_a_projects() {
         assert!(table.contains(&format!("| {provider} |")), "{table}");
     }
 }
+
+/// Two named providers, each against its own loopback server: the model picker
+/// lists both providers' models (labelled `provider · id`), switching to the
+/// second provider's over the wire works, and the next turn is served by the
+/// second server with the second provider's own key.
+#[tokio::test]
+async fn a_model_of_the_second_named_provider_can_be_picked_and_serves_the_turn() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = common::fake_openai::home_with(&format!(
+        "model: {{provider: Fast One, id: fake}}\n\
+         providers:\n\
+         \x20 Fast One: {{protocol: openai-compatible, api_key: key-one, base_url: {}}}\n\
+         \x20 Fast Two: {{protocol: openai-compatible, api_key: key-two, base_url: {}}}\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
+        one.base_url, two.base_url
+    ));
+    let mut editor = Editor::launch(home.path(), home.path());
+    editor
+        .request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+            }),
+        )
+        .await;
+    editor.response_to(1, |_| {}).await;
+    editor
+        .request(
+            2,
+            "session/new",
+            json!({"cwd": home.path(), "mcpServers": []}),
+        )
+        .await;
+    let session = editor.response_to(2, |_| {}).await;
+    let session_id = session["result"]["sessionId"].clone();
+    let model_option = session["result"]["configOptions"]
+        .as_array()
+        .and_then(|options| options.iter().find(|option| option["id"] == "model"))
+        .expect("a model option")
+        .clone();
+    let choices: Vec<(String, String)> = model_option["options"]
+        .as_array()
+        .expect("the choices")
+        .iter()
+        .map(|choice| {
+            (
+                choice["value"].as_str().unwrap().to_string(),
+                choice["name"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        choices,
+        [
+            ("Fast One:fake".to_string(), "Fast One · fake".to_string()),
+            ("Fast Two:fake".to_string(), "Fast Two · fake".to_string()),
+        ],
+        "both providers' models are offered"
+    );
+
+    editor
+        .request(
+            3,
+            "session/set_config_option",
+            json!({"sessionId": session_id, "configId": "model", "value": "Fast Two:fake"}),
+        )
+        .await;
+    let switched = editor.response_to(3, |_| {}).await;
+    assert!(switched.get("result").is_some(), "{switched}");
+
+    editor
+        .request(
+            4,
+            "session/prompt",
+            json!({"sessionId": session_id, "prompt": [{"type": "text", "text": "hello"}]}),
+        )
+        .await;
+    let seen = tokio::time::timeout(DEADLINE, read_prompt(&mut editor, 4, "allow"))
+        .await
+        .expect("the prompt finishes");
+    assert_eq!(seen.stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
+    let _ = editor.child.start_kill();
+
+    assert!(!two.requests().is_empty(), "the second server got the turn");
+    assert!(
+        two.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer key-two")),
+        "{:?}",
+        two.authorizations()
+    );
+    assert!(one.requests().is_empty(), "the first server saw no turn");
+}
