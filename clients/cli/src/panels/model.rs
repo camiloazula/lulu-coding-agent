@@ -18,13 +18,12 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use agent::config::{BackendProtocol, Config, ModelRef, ProviderName};
-use agent::model::{Engine, EngineChoice};
-
+use super::providers::form::{self, ProviderForm};
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::config_writer::ConfigWriter;
 use crate::format::{Unset, FACT_SEPARATOR};
+use agent::config::{BackendProtocol, Config, ModelRef, ProviderName};
 
 mod settings;
 
@@ -34,14 +33,6 @@ const MODEL: &str = "model:";
 const PROVIDER: &str = "provider:";
 /// The link to the settings of the model in use.
 const SETTINGS: &str = "settings";
-/// The provider sub-screen's rows.
-const API_KEY: &str = "api-key";
-const BASE_URL: &str = "base-url";
-const STRICT_TOOLS: &str = "strict-tools";
-const ENGINE: &str = "engine";
-/// An engine picker row's id starts with this, then `auto` or the engine.
-const ENGINE_CHOICE: &str = "engine:";
-const AUTO: &str = "auto";
 /// The link to what is known of the model in use's engine and limits.
 const LIMITS: &str = "limits";
 
@@ -73,12 +64,10 @@ impl Drop for ProviderEntry {
 /// The sub-screen open over the list.
 #[derive(Debug)]
 enum Sub {
-    /// A provider's details (`ctrl+e`).
-    Provider(ProviderName, Sheet),
+    /// A provider's form (`ctrl+e`).
+    Provider(Box<ProviderForm>),
     /// The sampling settings of this model.
     Settings(ModelRef, Sheet),
-    /// A provider's engine picker, over its details.
-    Engine(ProviderName, Sheet),
     /// What is known of the model in use's engine and limits (read-only):
     /// read from config on each refresh, unless the facts were given.
     Limits(Sheet, Option<agent::model_facts::ModelFacts>),
@@ -167,22 +156,6 @@ impl ModelSheet {
                 ModelListState::Error(message.to_string());
         }
         self.refresh_list(cfg);
-    }
-
-    /// `provider`'s details alone (API key, base URL, strict tool calls, the
-    /// engine picker under them), with no model list fetched: what the
-    /// Providers tab opens from one of its rows. [`Self::details_open`] turns
-    /// false when `esc` goes back out of them.
-    pub(crate) fn provider_details(provider: ProviderName, cfg: &Config) -> Self {
-        let mut sheet = Self::with_providers(Vec::new(), cfg);
-        sheet.open_provider(provider, cfg);
-        sheet
-    }
-
-    /// Whether a sub-screen (a provider's details, its engine picker, the
-    /// model's settings or limits) is open over the list.
-    pub(crate) fn details_open(&self) -> bool {
-        self.sub.is_some()
     }
 
     /// Open focused on the model in use.
@@ -277,7 +250,7 @@ impl ModelSheet {
     pub(crate) fn palette_rows(cfg: &Config) -> Vec<Row> {
         let mut rows = Vec::new();
         for provider in cfg.provider_names() {
-            for row in provider_rows(&provider, cfg) {
+            for row in form::rows_for(&provider, cfg) {
                 let id = format!("{}/{}", provider_id(&provider), row.id);
                 rows.push(Row { id, ..row }.describe(&provider_name(&provider)));
             }
@@ -325,19 +298,9 @@ impl ModelSheet {
         }
     }
 
-    /// Open `provider`'s details over the list.
+    /// Open `provider`'s form over the list.
     fn open_provider(&mut self, provider: ProviderName, cfg: &Config) {
-        let title = format!("{} provider", provider_name(&provider));
-        let sheet = Sheet::new(&title, Scope::Saved, provider_rows(&provider, cfg)).going_back();
-        self.sub = Some(Sub::Provider(provider, sheet));
-    }
-
-    /// Open `provider`'s engine picker over its details.
-    fn open_engine(&mut self, provider: ProviderName, cfg: &Config) {
-        let title = format!("{} engine", provider_name(&provider));
-        let mut sheet = Sheet::new(&title, Scope::Saved, engine_rows(&provider, cfg)).going_back();
-        sheet.set_focus(&engine_choice_id(cfg.provider_engine(&provider)));
-        self.sub = Some(Sub::Engine(provider, sheet));
+        self.sub = Some(Sub::Provider(Box::new(ProviderForm::edit(provider, cfg))));
     }
 
     /// Open what is known of the model in use's engine and limits.
@@ -359,47 +322,24 @@ impl ModelSheet {
         sheet
     }
 
-    /// Choose `row` in `provider`'s engine picker: save it to the provider
-    /// section, and an empty base URL takes the engine's usual address.
-    fn save_engine(
-        &mut self,
-        provider: &ProviderName,
-        row: &str,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let Some(name) = row.strip_prefix(ENGINE_CHOICE) else {
-            return PanelAction::None;
-        };
-        let engine = if name == AUTO {
-            None
-        } else {
-            match name.parse::<Engine>() {
-                Ok(engine) => Some(engine),
-                Err(_) => return PanelAction::None,
+    /// Keep the providers listed as `cfg` has them: one deleted or renamed
+    /// elsewhere goes, one the config gained starts its model-list fetch.
+    fn sync_providers(&mut self, cfg: &Config) {
+        let names = cfg.provider_names();
+        self.providers
+            .retain(|entry| names.contains(&entry.provider));
+        for name in names {
+            if !self.providers.iter().any(|entry| entry.provider == name) {
+                let state = Arc::new(Mutex::new(ModelListState::Loading));
+                let fetch = spawn_models_fetch(Arc::clone(&state), &name, cfg);
+                self.providers.push(ProviderEntry {
+                    provider: name,
+                    state,
+                    fetch,
+                });
             }
-        };
-        // Whether the base URL is empty is the merged config's answer, the
-        // one the person sees: a project's base URL is not overwritten in the
-        // global file behind it.
-        let preset = engine
-            .filter(|_| cfg.provider_base_url(provider).is_none())
-            .zip(cfg.protocol_of(provider))
-            .and_then(|(engine, protocol)| {
-                agent::providers::engine::preset_base_url(engine, protocol)
-            });
-        super::apply_config_change(cfg, global_cfg, writer, |c| {
-            let section = c.providers.entry(provider.clone()).or_default();
-            section.engine = engine.map(EngineChoice::Named);
-            if let Some(url) = preset {
-                section.base_url = Some(url.to_string());
-            }
-        });
-        self.refetch(provider, cfg);
-        self.open_provider(provider.clone(), cfg);
-        self.sheet_mut().set_focus(ENGINE);
-        PanelAction::ReloadConfig
+        }
+        self.providers.sort_by(|a, b| a.provider.cmp(&b.provider));
     }
 
     /// Restart one provider's model-list fetch after its details changed: a
@@ -416,92 +356,6 @@ impl ModelSheet {
             *entry.state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Loading;
             entry.fetch = spawn_models_fetch(Arc::clone(&entry.state), provider, cfg);
         }
-    }
-
-    /// Enter in a provider field: an empty key keeps the one saved (it is
-    /// never cleared by accident); an empty base URL clears the override.
-    fn save_provider_field(
-        &mut self,
-        provider: &ProviderName,
-        row: &str,
-        value: &str,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let value = value.trim().to_string();
-        match row {
-            API_KEY if value.is_empty() => return PanelAction::None,
-            API_KEY if cfg.keyring_unavailable() => {
-                // Nothing is stored: a key is never written anywhere but the
-                // keyring.
-                return PanelAction::Message(cfg.keyring_unavailable_note(provider));
-            }
-            API_KEY => {
-                // A provider with no protocol could not have its mark saved,
-                // so its key would sit in the keyring and never be fetched.
-                if let Err(error) = agent::credentials::ensure_recordable(cfg, provider) {
-                    return PanelAction::Message(format!(
-                        "Could not save the API key for {provider}: {error}."
-                    ));
-                }
-                // Writing the keyring may block (a Keychain prompt, an unlock
-                // dialog): this is a settings save, a place the credential
-                // store allows it. The keyring first: a key is never written anywhere else, and
-                // when it cannot be written nothing changes and the sheet stays
-                // open with the reason.
-                let key = agent::credentials::SecretString::from(value.clone());
-                if let Err(error) = agent::credentials::write_provider_key(
-                    writer.credentials().as_ref(),
-                    provider,
-                    Some(&key),
-                ) {
-                    if matches!(error, agent::credentials::CredentialError::Unavailable(_)) {
-                        // Now known: the row says so and the next edit is refused
-                        // up front.
-                        Arc::make_mut(cfg).set_keyring_unavailable(true);
-                        Arc::make_mut(global_cfg).set_keyring_unavailable(true);
-                    }
-                    return PanelAction::Message(format!(
-                        "Could not save the API key for {provider}: {error}. \
-                         It was not saved anywhere."
-                    ));
-                }
-                super::apply_config_change(cfg, global_cfg, writer, |c| {
-                    c.apply_key_change(
-                        provider,
-                        Some(agent::credentials::SecretString::from(value.clone())),
-                    );
-                });
-            }
-            BASE_URL => super::apply_config_change(cfg, global_cfg, writer, |c| {
-                c.providers.entry(provider.clone()).or_default().base_url =
-                    (!value.is_empty()).then(|| value.clone());
-            }),
-            _ => return PanelAction::None,
-        }
-        self.refetch(provider, cfg);
-        // The running agent takes the new details at once, so a 401 clears
-        // without a restart.
-        PanelAction::ReloadConfig
-    }
-
-    /// Enter on `Strict tool calls`: save the other value explicitly; the
-    /// agent rebuilds the provider on reload.
-    fn toggle_strict_tools(
-        provider: &ProviderName,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let on = !strict_tools(provider, cfg);
-        super::apply_config_change(cfg, global_cfg, writer, |c| {
-            c.providers
-                .entry(provider.clone())
-                .or_default()
-                .constrain_tools = Some(on);
-        });
-        PanelAction::ReloadConfig
     }
 }
 
@@ -532,14 +386,6 @@ fn is_openai(provider: &ProviderName, cfg: &Config) -> bool {
     cfg.protocol_of(provider) == Some(BackendProtocol::OpenAi)
 }
 
-/// Whether `provider`'s tool calls are constrained to their schemas: the
-/// saved choice, else the default for its endpoint.
-fn strict_tools(provider: &ProviderName, cfg: &Config) -> bool {
-    let custom_endpoint = cfg.provider_base_url(provider).is_some();
-    cfg.constrain_tools(provider)
-        .unwrap_or_else(|| agent::providers::strict_tools_default(custom_endpoint))
-}
-
 /// A provider's rows' detail line: what `ctrl+e` edits, as it stands.
 pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     let base_url = cfg
@@ -555,7 +401,7 @@ pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     let mut facts = vec![format!("base URL {base_url}"), key.to_string()];
     // The Anthropic protocol has no strict tool calls.
     if is_openai(provider, cfg) {
-        let calls = if strict_tools(provider, cfg) {
+        let calls = if form::strict_tools(provider, cfg) {
             "strict"
         } else {
             "native"
@@ -563,101 +409,6 @@ pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
         facts.push(format!("{calls} tool calls"));
     }
     format!("Provider  {}", facts.join(FACT_SEPARATOR))
-}
-
-/// The provider sub-screen's rows. A stored key shows only that it is set,
-/// never its value or length, and is typed fresh.
-fn provider_rows(provider: &ProviderName, cfg: &Config) -> Vec<Row> {
-    let unavailable = cfg.keyring_unavailable();
-    let key = if cfg.api_key(provider).is_some() {
-        Unset::Secret
-    } else if unavailable {
-        Unset::KeyringUnavailable
-    } else {
-        Unset::NotSet
-    };
-    let key_row = Row::value(API_KEY, "API key", None, key).secret();
-    let key_row = if unavailable {
-        // Without a keyring a key cannot be kept: say where one can come from.
-        let row = key_row.detail(&cfg.keyring_unavailable_note(provider));
-        if cfg.api_key(provider).is_some() {
-            row
-        } else {
-            row.failing()
-        }
-    } else {
-        key_row.detail("Typed fresh and never shown; saving it empty keeps the saved key.")
-    };
-    let mut rows = vec![
-        key_row,
-        Row::value(
-            BASE_URL,
-            "Base URL",
-            cfg.provider_base_url(provider).as_deref(),
-            Unset::Default(None),
-        )
-        .detail("Any server speaking this provider's protocol; empty is the provider's own."),
-    ];
-    if is_openai(provider, cfg) {
-        rows.push(
-            Row::toggle(
-                STRICT_TOOLS,
-                "Strict tool calls",
-                strict_tools(provider, cfg),
-            )
-            .detail("Constrain each tool call to its schema; off sends native tool calls."),
-        );
-    }
-    rows.push(
-        Row::link(ENGINE, "Engine", &engine_words(cfg.provider_engine(provider))).detail(
-            "The server behind the base URL: auto detects it from its answers; naming one skips detection.",
-        ),
-    );
-    rows
-}
-
-/// A provider's engine as the picker names it: `auto`, or the engine.
-fn engine_words(choice: EngineChoice) -> String {
-    choice
-        .named()
-        .map_or_else(|| AUTO.to_string(), |engine| engine.label().to_string())
-}
-
-/// The picker row id of `choice`.
-fn engine_choice_id(choice: EngineChoice) -> String {
-    let name = choice.named().map_or(AUTO, Engine::as_str);
-    format!("{ENGINE_CHOICE}{name}")
-}
-
-/// The engine picker's rows: `auto`, then every engine lulu knows, each with
-/// the address it is usually on when this provider's protocol is its own.
-fn engine_rows(provider: &ProviderName, cfg: &Config) -> Vec<Row> {
-    let chosen = cfg.provider_engine(provider);
-    let mut rows = vec![Row::choice(
-        &engine_choice_id(EngineChoice::Auto),
-        AUTO,
-        chosen == EngineChoice::Auto,
-    )
-    .detail("Detect the engine from the server's own answers when the model loads.")];
-    // Only the engines that serve this provider's protocol.
-    let Some(protocol) = cfg.protocol_of(provider) else {
-        return rows;
-    };
-    for engine in Engine::ALL
-        .into_iter()
-        .filter(|engine| agent::providers::engine::serves(*engine, protocol))
-    {
-        let choice = EngineChoice::Named(engine);
-        let row = Row::choice(&engine_choice_id(choice), engine.label(), chosen == choice);
-        let row = match agent::providers::engine::preset_base_url(engine, protocol) {
-            Some(url) => row
-                .aside(url)
-                .detail(&format!("Skip detection; an empty base URL takes {url}.")),
-            None => row.detail("Skip detection."),
-        };
-        rows.push(row);
-    }
-    rows
 }
 
 /// What is known of `model`'s engine and limits, a fact each, in the words
@@ -696,34 +447,29 @@ fn limits_summary(model: &ModelRef, cfg: &Config) -> String {
 impl SheetOwner for ModelSheet {
     fn sheet(&self) -> &Sheet {
         match &self.sub {
-            Some(
-                Sub::Provider(_, sheet)
-                | Sub::Settings(_, sheet)
-                | Sub::Engine(_, sheet)
-                | Sub::Limits(sheet, _),
-            ) => sheet,
+            Some(Sub::Provider(form)) => form.sheet(),
+            Some(Sub::Settings(_, sheet) | Sub::Limits(sheet, _)) => sheet,
             None => &self.list,
         }
     }
 
     fn sheet_mut(&mut self) -> &mut Sheet {
         match &mut self.sub {
-            Some(
-                Sub::Provider(_, sheet)
-                | Sub::Settings(_, sheet)
-                | Sub::Engine(_, sheet)
-                | Sub::Limits(sheet, _),
-            ) => sheet,
+            Some(Sub::Provider(form)) => form.sheet_mut(),
+            Some(Sub::Settings(_, sheet) | Sub::Limits(sheet, _)) => sheet,
             None => &mut self.list,
         }
     }
 
     fn refresh(&mut self, cfg: &Config, _global_cfg: &Config) {
+        self.sync_providers(cfg);
         self.refresh_list(cfg);
+        if matches!(&self.sub, Some(Sub::Provider(form)) if form.gone(cfg)) {
+            self.sub = None;
+        }
         match &mut self.sub {
-            Some(Sub::Provider(provider, sheet)) => sheet.set_rows(provider_rows(provider, cfg)),
+            Some(Sub::Provider(form)) => form.refresh(cfg),
             Some(Sub::Settings(model, sheet)) => sheet.set_rows(settings::rows(model, cfg)),
-            Some(Sub::Engine(provider, sheet)) => sheet.set_rows(engine_rows(provider, cfg)),
             Some(Sub::Limits(sheet, None)) => {
                 if let Some(model) = &cfg.model {
                     sheet.set_rows(limits_rows(model, cfg));
@@ -742,32 +488,25 @@ impl SheetOwner for ModelSheet {
     ) -> PanelAction {
         let action = match (&self.sub, event) {
             (_, SheetEvent::Close) => return PanelAction::Close,
-            // The engine picker sits over its provider's details.
-            (Some(Sub::Engine(provider, _)), SheetEvent::Back) => {
-                let provider = provider.clone();
-                self.open_provider(provider, cfg);
-                self.sheet_mut().set_focus(ENGINE);
-                PanelAction::None
+            // A provider's form answers its own events, pickers included.
+            (Some(Sub::Provider(_)), event) => {
+                let Some(Sub::Provider(form)) = &mut self.sub else {
+                    return PanelAction::None;
+                };
+                let provider = form.provider().cloned();
+                let answer = form.answer(event, cfg, global_cfg, writer);
+                if matches!(answer.outcome, form::Outcome::Left | form::Outcome::Deleted) {
+                    self.sub = None;
+                }
+                // A new key or base URL can change which models are listed.
+                if let (Some(provider), PanelAction::ReloadConfig) = (&provider, &answer.action) {
+                    self.refetch(provider, cfg);
+                }
+                answer.action
             }
             (Some(_), SheetEvent::Back) => {
                 self.sub = None;
                 PanelAction::None
-            }
-            (Some(Sub::Provider(provider, _)), SheetEvent::Open(row)) if row == ENGINE => {
-                let provider = provider.clone();
-                self.open_engine(provider, cfg);
-                PanelAction::None
-            }
-            (Some(Sub::Engine(provider, _)), SheetEvent::Choose(row)) => {
-                let provider = provider.clone();
-                self.save_engine(&provider, &row, cfg, global_cfg, writer)
-            }
-            (Some(Sub::Provider(provider, _)), SheetEvent::Save { row, value }) => {
-                let provider = provider.clone();
-                self.save_provider_field(&provider, &row, &value, cfg, global_cfg, writer)
-            }
-            (Some(Sub::Provider(provider, _)), SheetEvent::Toggle(row)) if row == STRICT_TOOLS => {
-                Self::toggle_strict_tools(&provider.clone(), cfg, global_cfg, writer)
             }
             (Some(Sub::Settings(model, _)), SheetEvent::Save { row, value }) => {
                 settings::save(&model.clone(), &row, &value, cfg, global_cfg, writer)

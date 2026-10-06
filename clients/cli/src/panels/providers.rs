@@ -3,10 +3,9 @@
 //!
 //! One link row per configured provider (its name, its protocol and base
 //! URL, whether it has a key), then the action `Add provider`. `enter` opens
-//! a provider's details, which are the Model tab's (API key, base URL, strict
-//! tool calls, the engine picker); `ctrl+d` deletes the provider with its
-//! entry in the OS keyring, and clears the model in use when it belonged to
-//! that provider.
+//! a provider's form and `Add provider` a new one ([`ProviderForm`]); `ctrl+d`
+//! deletes the provider with its entry in the OS keyring, and clears the model
+//! in use when it belonged to that provider.
 
 use std::sync::Arc;
 
@@ -14,11 +13,16 @@ use agent::config::{ProviderName, Removal};
 use agent::present::{provider_summaries, ProviderKey};
 use agent::Config;
 
-use super::model::{provider_note, ModelSheet};
+use super::model::provider_note;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::config_writer::ConfigWriter;
 use crate::format::FACT_SEPARATOR;
+
+pub(crate) mod form;
+
+use form::Outcome;
+pub(crate) use form::ProviderForm;
 
 /// A provider row's id starts with this, then the provider's name.
 const PROVIDER: &str = "provider:";
@@ -28,8 +32,8 @@ const ADD: &str = "add";
 #[derive(Debug)]
 pub(crate) struct ProvidersSheet {
     list: Sheet,
-    /// A provider's details over the list: the Model tab's own sub-screens.
-    details: Option<ModelSheet>,
+    /// A provider's form over the list.
+    details: Option<ProviderForm>,
 }
 
 impl ProvidersSheet {
@@ -46,126 +50,128 @@ impl ProvidersSheet {
     }
 
     fn open(&mut self, provider: ProviderName, cfg: &Config) {
-        self.details = Some(ModelSheet::provider_details(provider, cfg));
+        self.details = Some(ProviderForm::edit(provider, cfg));
     }
+}
 
-    /// Delete `provider`: its entry in the OS keyring first (a key the keyring
-    /// cannot give up keeps the provider, so no secret is left behind with
-    /// nothing to find it by), then its section; and the model in use goes
-    /// with it when it was this provider's. The last provider can go too: this
-    /// is the user's own action, so the write's fail-safes are told so.
-    fn delete(
-        &mut self,
-        provider: &ProviderName,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let Some(section) = global_cfg.providers.get(provider) else {
-            return PanelAction::Message(format!(
+/// Delete `provider`: its entry in the OS keyring first (a key the keyring
+/// cannot give up keeps the provider, so no secret is left behind with
+/// nothing to find it by), then its section; and the model in use goes
+/// with it when it was this provider's. The last provider can go too: this
+/// is the user's own action, so the write's fail-safes are told so. Whether it
+/// was deleted comes with the action.
+pub(super) fn delete_provider(
+    provider: &ProviderName,
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> (PanelAction, bool) {
+    let Some(section) = global_cfg.providers.get(provider) else {
+        return (
+            PanelAction::Message(format!(
                 "{provider} comes from this project's config; remove it there."
-            ));
-        };
-        // A keyring that cannot be reached must not make a provider
-        // undeletable: it goes, and the message says its key may remain there.
-        let mut remains = false;
-        let section_marked = section.has_keyring_secret;
-        if section_marked {
-            match agent::credentials::write_provider_key(
-                writer.credentials().as_ref(),
-                provider,
-                None,
-            ) {
-                Ok(()) => {}
-                Err(agent::credentials::CredentialError::Unavailable(_)) => remains = true,
-                Err(error) => {
-                    return PanelAction::Message(format!(
+            )),
+            false,
+        );
+    };
+    // A keyring that cannot be reached must not make a provider
+    // undeletable: it goes, and the message says its key may remain there.
+    let mut remains = false;
+    let section_marked = section.has_keyring_secret;
+    if section_marked {
+        match agent::credentials::write_provider_key(writer.credentials().as_ref(), provider, None)
+        {
+            Ok(()) => {}
+            Err(agent::credentials::CredentialError::Unavailable(_)) => remains = true,
+            Err(error) => {
+                return (
+                    PanelAction::Message(format!(
                         "Could not remove the key of {provider} from the OS keyring: {error}. \
                          It was not deleted."
-                    ));
-                }
+                    )),
+                    false,
+                );
             }
         }
-        let forget = |config: &mut Config| {
-            config.providers.remove(provider);
-            config.set_resolved_key(provider, None);
-            config.clear_effort(provider);
-            if config
-                .model
-                .as_ref()
-                .is_some_and(|model| model.provider == *provider)
-            {
-                config.model = None;
-            }
-        };
-        let mut new_cfg = (**cfg).clone();
-        forget(&mut new_cfg);
-        let mut new_global = (**global_cfg).clone();
-        let removal = Removal {
-            every_provider: new_global.providers.len() == 1,
-            model: new_global
-                .model
-                .as_ref()
-                .is_some_and(|model| model.provider == *provider),
-        };
-        forget(&mut new_global);
-        writer.save_removing(new_global.clone(), removal);
-        // The one place a panel waits for the write: a deletion that did not
-        // reach the file must not look done.
-        if let Err(error) = writer.flush() {
-            // The file still has the provider, marked as having a key: put the
-            // key back so that is true, rather than leave a mark with nothing
-            // behind it.
-            // Only the key held in memory goes back, never one from the
-            // environment.
-            let held = cfg.resolved_keys.get(provider).map(|key| {
-                agent::credentials::SecretString::from(
-                    agent::credentials::ExposeSecret::expose_secret(key).to_string(),
-                )
-            });
-            let restored = !section_marked
-                || remains
-                || held.is_none_or(|key| {
-                    agent::credentials::write_provider_key(
-                        writer.credentials().as_ref(),
-                        provider,
-                        Some(&key),
-                    )
-                    .is_ok()
-                });
-            let outcome = if restored {
-                "It was not deleted."
-            } else {
-                "Its key could not be put back in the OS keyring."
-            };
-            return PanelAction::Message(format!(
-                "Could not save the deletion of {provider}: {error}. {outcome}"
-            ));
-        }
-        let cleared_model = cfg
+    }
+    let forget = |config: &mut Config| {
+        config.providers.remove(provider);
+        config.set_resolved_key(provider, None);
+        config.clear_effort(provider);
+        if config
             .model
             .as_ref()
-            .is_some_and(|model| model.provider == *provider);
-        *global_cfg = Arc::new(new_global);
-        *cfg = Arc::new(new_cfg);
-        self.list.set_rows(rows(cfg));
-        if cfg.provider_names().is_empty() {
-            self.list.set_focus(ADD);
+            .is_some_and(|model| model.provider == *provider)
+        {
+            config.model = None;
         }
-        let mut message = format!("Deleted provider {provider}.");
-        if cleared_model {
-            // No model selected is the state a fresh install starts in; the
-            // agent is rebuilt into it.
-            message.push_str(" It served the model in use: pick another in the Model tab.");
-        }
-        if remains {
-            message.push_str(
-                " The OS keyring is unavailable, so its key may remain there: \
-                 remove it from the keyring itself.",
-            );
-        }
-        PanelAction::ReloadConfigWithMessage(message)
+    };
+    let mut new_cfg = (**cfg).clone();
+    forget(&mut new_cfg);
+    let mut new_global = (**global_cfg).clone();
+    let removal = Removal {
+        every_provider: new_global.providers.len() == 1,
+        model: new_global
+            .model
+            .as_ref()
+            .is_some_and(|model| model.provider == *provider),
+    };
+    forget(&mut new_global);
+    writer.save_removing(new_global.clone(), removal);
+    // The one place a panel waits for the write: a deletion that did not
+    // reach the file must not look done.
+    if let Err(error) = writer.flush() {
+        // The file still has the provider, marked as having a key: put the
+        // key back so that is true, rather than leave a mark with nothing
+        // behind it.
+        // Only the key held in memory goes back, never one from the
+        // environment.
+        let held = cfg.resolved_keys.get(provider).map(|key| {
+            agent::credentials::SecretString::from(
+                agent::credentials::ExposeSecret::expose_secret(key).to_string(),
+            )
+        });
+        let restored = !section_marked
+            || remains
+            || held.is_none_or(|key| {
+                agent::credentials::write_provider_key(
+                    writer.credentials().as_ref(),
+                    provider,
+                    Some(&key),
+                )
+                .is_ok()
+            });
+        let outcome = if restored {
+            "It was not deleted."
+        } else {
+            "Its key could not be put back in the OS keyring."
+        };
+        return (
+            PanelAction::Message(format!(
+                "Could not save the deletion of {provider}: {error}. {outcome}"
+            )),
+            false,
+        );
     }
+    let cleared_model = cfg
+        .model
+        .as_ref()
+        .is_some_and(|model| model.provider == *provider);
+    *global_cfg = Arc::new(new_global);
+    *cfg = Arc::new(new_cfg);
+    let mut message = format!("Deleted provider {provider}.");
+    if cleared_model {
+        // No model selected is the state a fresh install starts in; the
+        // agent is rebuilt into it.
+        message.push_str(" It served the model in use: pick another in the Model tab.");
+    }
+    if remains {
+        message.push_str(
+            " The OS keyring is unavailable, so its key may remain there: \
+             remove it from the keyring itself.",
+        );
+    }
+    (PanelAction::ReloadConfigWithMessage(message), true)
 }
 
 /// Every provider, a link to its details, then `Add provider`.
@@ -202,6 +208,17 @@ fn rows(cfg: &Config) -> Vec<Row> {
     rows
 }
 
+impl ProvidersSheet {
+    /// The list as `cfg` has it, with the cursor on the action when there is
+    /// no provider to rest on.
+    fn rebuild(&mut self, cfg: &Config) {
+        self.list.set_rows(rows(cfg));
+        if cfg.provider_names().is_empty() {
+            self.list.set_focus(ADD);
+        }
+    }
+}
+
 impl SheetOwner for ProvidersSheet {
     fn sheet(&self) -> &Sheet {
         self.details
@@ -216,10 +233,13 @@ impl SheetOwner for ProvidersSheet {
         }
     }
 
-    fn refresh(&mut self, cfg: &Config, global_cfg: &Config) {
+    fn refresh(&mut self, cfg: &Config, _global_cfg: &Config) {
         self.list.set_rows(rows(cfg));
+        if self.details.as_ref().is_some_and(|form| form.gone(cfg)) {
+            self.details = None;
+        }
         if let Some(details) = &mut self.details {
-            details.refresh(cfg, global_cfg);
+            details.refresh(cfg);
         }
     }
 
@@ -231,12 +251,18 @@ impl SheetOwner for ProvidersSheet {
         writer: &ConfigWriter,
     ) -> PanelAction {
         if let Some(details) = &mut self.details {
-            let action = details.answer(event, cfg, global_cfg, writer);
-            if !details.details_open() {
-                self.details = None;
+            let answer = details.answer(event, cfg, global_cfg, writer);
+            match answer.outcome {
+                Outcome::Stay => {}
+                Outcome::Left | Outcome::Deleted => self.details = None,
+                Outcome::Created(name) => {
+                    self.details = None;
+                    self.list.set_rows(rows(cfg));
+                    self.list.set_focus(&format!("{PROVIDER}{name}"));
+                }
             }
-            self.list.set_rows(rows(cfg));
-            return action;
+            self.rebuild(cfg);
+            return answer.action;
         }
         let action = match event {
             SheetEvent::Close => PanelAction::Close,
@@ -248,17 +274,17 @@ impl SheetOwner for ProvidersSheet {
                 }
                 PanelAction::None
             }
-            SheetEvent::Run(row) if row == ADD => PanelAction::Message(
-                "Adding providers arrives in the next change; edit config.yaml for now."
-                    .to_string(),
-            ),
+            SheetEvent::Run(row) if row == ADD => {
+                self.details = Some(ProviderForm::new_provider(cfg));
+                PanelAction::None
+            }
             SheetEvent::Delete(row) => match row.strip_prefix(PROVIDER).map(ProviderName::new) {
-                Some(Ok(provider)) => self.delete(&provider, cfg, global_cfg, writer),
+                Some(Ok(provider)) => delete_provider(&provider, cfg, global_cfg, writer).0,
                 _ => PanelAction::None,
             },
             _ => PanelAction::None,
         };
-        self.list.set_rows(rows(cfg));
+        self.rebuild(cfg);
         action
     }
 }

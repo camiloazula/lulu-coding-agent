@@ -451,6 +451,9 @@ enum Item<'a> {
 pub(crate) struct Sheet {
     title: String,
     scope: Scope,
+    /// Further sheets this one sits under, below the settings sheet's own
+    /// `Settings › <tab>` (a provider's name above its engine picker).
+    beneath: Vec<String>,
     /// The titles of the sheets this one sits under (`Settings`, a tab),
     /// drawn before its own title as a trail.
     trail: Vec<String>,
@@ -503,6 +506,7 @@ impl std::fmt::Debug for Sheet {
             .debug_struct("Sheet")
             .field("title", &self.title)
             .field("scope", &self.scope)
+            .field("beneath", &self.beneath)
             .field("trail", &self.trail)
             .field("tabs", &self.tabs)
             .field("tab", &self.tab)
@@ -585,6 +589,7 @@ impl Sheet {
         Self {
             title: title.to_string(),
             scope,
+            beneath: Vec::new(),
             trail: Vec::new(),
             tabs: Vec::new(),
             tab: 0,
@@ -645,6 +650,18 @@ impl Sheet {
     /// A new title (a page of a sheet with tabs takes the sheet's).
     pub(crate) fn set_title(&mut self, title: &str) {
         self.title = title.to_string();
+    }
+
+    /// Name the sheets this sub-screen sits under after the settings sheet's
+    /// own (`Settings › Providers › Groq › Engine`: `["Groq"]`).
+    pub(crate) fn beneath(mut self, titles: &[&str]) -> Self {
+        self.beneath = titles.iter().map(|title| (*title).to_string()).collect();
+        self
+    }
+
+    /// The sheets this one sits under below the settings sheet's own.
+    pub(crate) fn beneath_titles(&self) -> &[String] {
+        &self.beneath
     }
 
     /// The sheets this one sits under, drawn before its title:

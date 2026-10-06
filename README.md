@@ -185,9 +185,12 @@ spaces, so quote it for `-m`). The names `anthropic` and `openai` need no
 - `openai:<model>` for OpenAI's cloud, or any OpenAI-compatible server
   (Ollama, llama.cpp, vLLM and the like) with a custom `base_url`.
 
-The setup path is the TUI: `/model`, move to a model under its provider,
-`ctrl+e` to edit that provider's API key and optional `base_url`, then
-choose the model. For a local server, enter whatever key value it expects.
+The setup path is the TUI: `/provider` lists the providers; `Add provider`
+opens a form for the name, protocol, base URL, API key, strict tool calls and
+engine, and `enter` on a provider edits the same fields (renaming one moves its
+key, its model and its saved effort with it; `ctrl+d` deletes one). Then
+`/model` and choose a model. `ctrl+e` on a model in `/model` opens its
+provider's form too. For a local server, enter whatever key value it expects.
 The key goes to the OS keyring; the config file only records that the
 provider has one (`has_keyring_secret`). An older config file's plaintext
 `api_key:` is moved into the keyring on the first start (each key is read

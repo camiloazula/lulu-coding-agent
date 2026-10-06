@@ -233,6 +233,35 @@ impl Config {
         self.providers.keys().cloned().collect()
     }
 
+    /// Rename provider `old` to `new` everywhere this config names it: its
+    /// section (with its models), the model in use when it is `old`'s, the
+    /// saved reasoning effort and the key this process holds. The keyring entry
+    /// is not touched here (see `credentials`). Nothing changes, and `false`
+    /// comes back, when `old` is not configured or `new` is.
+    pub fn rename_provider(&mut self, old: &ProviderName, new: &ProviderName) -> bool {
+        if self.providers.contains_key(new) {
+            return false;
+        }
+        let Some(section) = self.providers.remove(old) else {
+            return false;
+        };
+        self.providers.insert(new.clone(), section);
+        if let Some(key) = self.resolved_keys.remove(old) {
+            self.resolved_keys.insert(new.clone(), key);
+        }
+        if let Some(model) = self.model.as_mut().filter(|model| model.provider == *old) {
+            model.provider = new.clone();
+        }
+        if let Some(effort) = self
+            .capability_config_value("thinking", old.as_str())
+            .cloned()
+        {
+            self.set_capability_config_value("thinking", new.as_str(), effort);
+            self.clear_effort(old);
+        }
+        true
+    }
+
     /// A config that holds no provider yet, given the two the first start
     /// offers: `anthropic` and `openai`, each with its protocol and no key.
     /// `true` when it added them (only ever to a config with no provider).

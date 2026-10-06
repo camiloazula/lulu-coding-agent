@@ -538,6 +538,28 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   get started.` (the Model tab says `no providers yet: add one in the
   Providers tab`). The hint row is `↑↓
   move · ←→ section · enter open · ctrl+d delete · esc close`.
+- The provider form (`panels/providers/form.rs`) is what `enter` on a
+  provider and `Add provider` open, and what the Model tab's `ctrl+e` opens: a
+  sub-screen titled with the provider's name (`Settings › Providers › Work
+  OpenAI`) or `New provider`, one row each for Name (value), Protocol (link:
+  `openai-compatible` / `anthropic-compatible`, a two-row picker under it),
+  Base URL (value; empty is the protocol's own address), API key (value,
+  masked as typed, saved to the OS keyring, never to the file; empty keeps the
+  saved one), Strict tool calls (toggle, OpenAI protocol only) and Engine
+  (link: a picker of `auto`, `generic` and the engines that serve the
+  protocol, each with its usual address; one chosen with an empty base URL
+  fills it). A new provider holds its fields until `Create provider` (a blank
+  row above it) validates and writes them: a name that is valid and not taken,
+  a protocol, a base URL unless the name is `anthropic` or `openai` or the
+  engine supplies one; a key typed before it is held in memory only. An
+  existing provider saves each field on `enter`, and ends in `Delete this
+  provider` (`err`, a blank row above it, asked on the detail line like the
+  list's). A plain `http://` base URL to a host outside the local network is
+  refused with the transport check's words. Renaming one moves everything
+  that names it, or none: the keyring entry (copied, read back, the old one
+  removed), the model in use, its saved effort; a failure puts it all back.
+  Changing the protocol resets an engine that does not serve the new one to
+  `auto`. Pickers state their trail (`Settings › Providers › Groq › Engine`).
 - A provider's API key row (Settings › Model › `ctrl+e`) on a machine with no
   OS keyring says `keyring unavailable` in `err` instead of `not set`, and its
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
@@ -771,6 +793,9 @@ when the redesign landed (they, the spec they illustrated and its
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups, the model in use's two links |
 | `providers` | Settings › Providers: three providers, one with no key, `Add provider`, the detail line |
+| `provider-new` | A new provider's form, the API key being typed (masked, the caret shown) |
+| `provider-edit` | An existing provider's form, with `Delete this provider` |
+| `provider-engine` | The engine picker over a provider, each engine with its usual address |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |

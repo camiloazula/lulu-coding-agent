@@ -191,7 +191,7 @@ fn enter_opens_the_providers_details_and_esc_goes_back_then_closes() {
     let mut setup = Setup::new(config(None));
     setup.focus("provider:Groq");
     assert!(matches!(setup.press(KeyCode::Enter), PanelAction::None));
-    assert_eq!(setup.sheet.sheet().title(), "Groq provider");
+    assert_eq!(setup.sheet.sheet().title(), "Groq");
     let ids: Vec<&str> = setup
         .sheet
         .sheet()
@@ -199,21 +199,22 @@ fn enter_opens_the_providers_details_and_esc_goes_back_then_closes() {
         .iter()
         .map(|row| row.id.as_str())
         .collect();
-    assert_eq!(ids, ["api-key", "base-url", "strict-tools", "engine"]);
+    assert_eq!(
+        ids,
+        [
+            "name",
+            "protocol",
+            "base-url",
+            "api-key",
+            "strict-tools",
+            "engine",
+            "delete"
+        ]
+    );
 
     assert!(matches!(setup.press(KeyCode::Esc), PanelAction::None));
     assert_eq!(setup.sheet.sheet().title(), "Providers", "back to the list");
     assert!(matches!(setup.press(KeyCode::Esc), PanelAction::Close));
-}
-
-#[test]
-fn add_provider_says_it_comes_next() {
-    let mut setup = Setup::new(config(None));
-    setup.focus("add");
-    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
-        panic!("a message");
-    };
-    assert!(text.contains("edit config.yaml for now"), "{text}");
 }
 
 #[test]
@@ -448,4 +449,551 @@ fn a_failed_write_puts_the_key_back_in_the_keyring() {
         agent::credentials::ExposeSecret::expose_secret(&back.expect("the key is back")),
         "sk-groq"
     );
+}
+
+// --- The provider form ------------------------------------------------------
+
+impl Setup {
+    /// Type `text` into field `row` of the open form and save it.
+    fn edit(&mut self, row: &str, text: &str) -> PanelAction {
+        self.focus(row);
+        self.press(KeyCode::Enter);
+        // The field starts from what is saved: clear it first.
+        self.press_with(KeyCode::Char('u'), KeyModifiers::CONTROL);
+        for ch in text.chars() {
+            self.press(KeyCode::Char(ch));
+        }
+        self.press(KeyCode::Enter)
+    }
+
+    /// Choose `row` in the picker that `link` opens.
+    fn pick(&mut self, link: &str, row: &str) -> PanelAction {
+        self.focus(link);
+        self.press(KeyCode::Enter);
+        self.focus(row);
+        self.press(KeyCode::Enter)
+    }
+
+    fn row(&self, id: &str) -> Row {
+        self.sheet
+            .sheet()
+            .rows()
+            .iter()
+            .find(|row| row.id == id)
+            .unwrap_or_else(|| panic!("no row {id}: {:?}", self.ids()))
+            .clone()
+    }
+
+    /// Open `Add provider`.
+    fn add(&mut self) {
+        self.focus("add");
+        self.press(KeyCode::Enter);
+        assert_eq!(self.sheet.sheet().title(), "New provider");
+    }
+
+    /// Create a provider `name` at `base_url` with `key`, through the form.
+    fn create(&mut self, name: &str, base_url: &str, key: Option<&str>) -> PanelAction {
+        self.add();
+        self.edit("name", name);
+        self.edit("base-url", base_url);
+        if let Some(key) = key {
+            self.edit("api-key", key);
+        }
+        self.focus("create");
+        self.press(KeyCode::Enter)
+    }
+}
+
+fn empty_setup() -> Setup {
+    Setup::new(Config::default())
+}
+
+/// From an empty list: Add provider, the four fields, Create provider. The
+/// file has the provider with its protocol, base URL and the mark and NO key;
+/// the keyring holds the key; the list shows the new row focused.
+#[test]
+fn creating_a_provider_writes_the_section_and_the_key_to_the_keyring() {
+    const KEY: &str = "sk-new-CANARY-0123456789";
+    let mut setup = empty_setup();
+    assert_eq!(setup.ids(), ["add"]);
+    let action = setup.create("Groq", "https://api.groq.com/openai/v1", Some(KEY));
+    assert!(matches!(
+        action,
+        PanelAction::ReloadConfigWithMessage(ref text) if text == "Created provider Groq."
+    ));
+    assert_eq!(setup.sheet.sheet().title(), "Providers", "back on the list");
+    assert_eq!(setup.ids(), ["provider:Groq", "add"]);
+    assert_eq!(
+        setup.sheet.sheet().focused().map(|row| row.id.as_str()),
+        Some("provider:Groq")
+    );
+    assert_eq!(
+        setup.row("provider:Groq").kind,
+        RowKind::Link {
+            value: "API key set".to_string()
+        }
+    );
+
+    setup.writer.flush().unwrap();
+    let text = std::fs::read_to_string(&setup.path).unwrap();
+    assert!(!text.contains(KEY) && !text.contains("api_key"), "{text}");
+    assert!(text.contains("has_keyring_secret: true"), "{text}");
+    let saved = setup.on_disk();
+    let groq = &saved.providers[&name("Groq")];
+    assert_eq!(groq.protocol, Some(agent::BackendProtocol::OpenAi));
+    assert_eq!(
+        groq.base_url.as_deref(),
+        Some("https://api.groq.com/openai/v1")
+    );
+    assert!(groq.has_keyring_secret);
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(
+            &setup
+                .writer
+                .credentials()
+                .get("provider:Groq")
+                .unwrap()
+                .expect("the keyring holds it")
+        ),
+        KEY
+    );
+}
+
+/// Five providers of one protocol, back to back, none overwriting another; a
+/// name taken is refused with a message.
+#[test]
+fn five_providers_coexist_and_a_duplicate_name_is_refused() {
+    let mut setup = empty_setup();
+    for (provider, url) in [
+        ("Local Ollama", "http://localhost:11434/v1"),
+        ("oMLX", "http://localhost:8000/v1"),
+        ("Groq", "https://api.groq.com/openai/v1"),
+        ("Work OpenAI", "https://api.openai.com/v1"),
+        ("OpenRouter", "https://openrouter.ai/api/v1"),
+    ] {
+        let key = (provider != "Local Ollama").then_some("sk-x");
+        assert!(matches!(
+            setup.create(provider, url, key),
+            PanelAction::ReloadConfigWithMessage(_)
+        ));
+    }
+    let saved = setup.on_disk();
+    assert_eq!(saved.providers.len(), 5);
+    for (provider, url) in [
+        ("Groq", "https://api.groq.com/openai/v1"),
+        ("oMLX", "http://localhost:8000/v1"),
+    ] {
+        assert_eq!(
+            saved.provider_base_url(&name(provider)).as_deref(),
+            Some(url)
+        );
+    }
+    assert!(!saved.providers[&name("Local Ollama")].has_keyring_secret);
+
+    setup.add();
+    let PanelAction::Message(text) = setup.edit("name", "Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("already exists"), "{text}");
+}
+
+/// A name must be a valid provider name; creating needs one, and a base URL
+/// for a custom name unless the engine supplies its usual address.
+#[test]
+fn creating_validates_the_name_and_the_base_url() {
+    let mut setup = empty_setup();
+    setup.add();
+    setup.focus("create");
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("Name the provider"), "{text}");
+
+    let PanelAction::Message(text) = setup.edit("name", "bad:name") else {
+        panic!("a message");
+    };
+    assert!(text.starts_with("Provider name:"), "{text}");
+
+    setup.edit("name", "Groq");
+    setup.focus("create");
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("A base URL is needed"), "{text}");
+    assert!(setup.cfg.providers.is_empty(), "nothing was created");
+
+    // An engine with a usual address supplies it.
+    setup.pick("engine", "engine:ollama");
+    assert_eq!(
+        setup.row("base-url").kind,
+        RowKind::Value {
+            value: Some("http://localhost:11434/v1".to_string()),
+            unset: "default".to_string()
+        }
+    );
+    setup.focus("create");
+    assert!(matches!(
+        setup.press(KeyCode::Enter),
+        PanelAction::ReloadConfigWithMessage(_)
+    ));
+    let saved = setup.on_disk();
+    assert_eq!(
+        saved.provider_engine(&name("Groq")),
+        agent::model::EngineChoice::Named(agent::model::Engine::Ollama)
+    );
+
+    // The two names with an official cloud need no base URL.
+    setup.add();
+    setup.edit("name", "openai");
+    setup.focus("create");
+    assert!(matches!(
+        setup.press(KeyCode::Enter),
+        PanelAction::ReloadConfigWithMessage(_)
+    ));
+}
+
+/// `esc` discards a new provider; a key typed before creation is held in
+/// memory only and never shows in Debug.
+#[test]
+fn escaping_a_new_provider_discards_it_and_its_key() {
+    const KEY: &str = "sk-draft-CANARY-0123456789";
+    let mut setup = empty_setup();
+    setup.add();
+    setup.edit("name", "Brand New");
+    setup.edit("api-key", KEY);
+    assert_eq!(
+        setup.row("api-key").kind,
+        RowKind::Value {
+            value: None,
+            unset: "••••••••  set".to_string()
+        }
+    );
+    assert!(
+        !format!("{:?}", setup.sheet).contains(KEY),
+        "the key never reaches Debug"
+    );
+    setup.press(KeyCode::Esc);
+    assert_eq!(setup.sheet.sheet().title(), "Providers");
+    assert!(setup.cfg.providers.is_empty());
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Brand New")
+        .unwrap()
+        .is_none());
+    assert!(!setup.on_disk().providers.contains_key(&name("Brand New")));
+}
+
+/// With no keyring a key cannot be typed into a new provider either.
+#[test]
+fn a_new_provider_refuses_a_key_without_a_keyring() {
+    let mut setup = empty_setup();
+    Arc::make_mut(&mut setup.cfg).set_keyring_unavailable(true);
+    setup.add();
+    setup.edit("name", "Groq");
+    let PanelAction::Message(text) = setup.edit("api-key", "sk-x") else {
+        panic!("a message");
+    };
+    assert!(text.contains("No OS keyring"), "{text}");
+    assert_eq!(
+        setup.row("api-key").kind,
+        RowKind::Value {
+            value: None,
+            unset: "keyring unavailable".to_string()
+        }
+    );
+}
+
+/// A keyring that refuses leaves the new provider uncreated.
+#[test]
+fn a_keyring_that_refuses_creates_nothing() {
+    let mut setup = empty_setup();
+    setup
+        .writer
+        .set_credentials(Arc::new(MemoryStore::unavailable()));
+    setup.add();
+    setup.edit("name", "Groq");
+    setup.edit("base-url", "https://api.groq.com/openai/v1");
+    // The refusal shows when the key is saved into the draft's creation.
+    Arc::make_mut(&mut setup.cfg).set_keyring_unavailable(false);
+    setup.edit("api-key", "sk-x");
+    setup.focus("create");
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("Nothing was created"), "{text}");
+    assert!(setup.cfg.providers.is_empty());
+    assert!(!setup.on_disk().providers.contains_key(&name("Groq")));
+}
+
+/// The Anthropic protocol has no strict tool calls and its own engine list;
+/// switching an existing provider's protocol resets an engine that does not
+/// serve the new one, and the form follows.
+#[test]
+fn the_protocol_decides_the_rows_and_resets_an_engine_that_does_not_serve_it() {
+    let mut setup = empty_setup();
+    setup.add();
+    assert!(setup.ids().contains(&"strict-tools".to_string()));
+    setup.pick("protocol", "protocol:anthropic-compatible");
+    assert!(
+        !setup.ids().contains(&"strict-tools".to_string()),
+        "{:?}",
+        setup.ids()
+    );
+    assert_eq!(
+        setup.row("protocol").kind,
+        RowKind::Link {
+            value: "anthropic-compatible".to_string()
+        }
+    );
+    // The engines offered are the protocol's.
+    setup.focus("engine");
+    setup.press(KeyCode::Enter);
+    let offered: Vec<String> = setup.ids();
+    assert!(
+        offered.contains(&"engine:anthropic".to_string()),
+        "{offered:?}"
+    );
+    assert!(
+        !offered.contains(&"engine:openai".to_string()),
+        "{offered:?}"
+    );
+    setup.press(KeyCode::Esc);
+    setup.press(KeyCode::Esc);
+
+    // An existing OpenAI-protocol provider on a named engine: switching to
+    // Anthropic resets an engine that does not serve it.
+    let mut cfg = config(None);
+    cfg.providers.get_mut(&name("Groq")).unwrap().engine = Some(agent::model::EngineChoice::Named(
+        agent::model::Engine::MlxLm,
+    ));
+    let mut setup = Setup::new(cfg);
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.pick("protocol", "protocol:anthropic-compatible");
+    assert_eq!(
+        setup.on_disk().protocol_of(&name("Groq")),
+        Some(agent::BackendProtocol::Anthropic)
+    );
+    assert_eq!(
+        setup.on_disk().provider_engine(&name("Groq")),
+        agent::model::EngineChoice::Auto,
+        "mlx_lm does not speak the Anthropic protocol"
+    );
+    assert!(!setup.ids().contains(&"strict-tools".to_string()));
+}
+
+/// A plain `http` base URL to a host outside the local network is refused with
+/// the transport check's words; a local one passes.
+#[test]
+fn a_cleartext_base_url_outside_the_local_network_is_refused() {
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("base-url", "http://api.example.com/v1") else {
+        panic!("a message");
+    };
+    assert!(
+        text.contains("cleartext") || text.contains("http"),
+        "{text}"
+    );
+    assert_eq!(
+        setup.cfg.provider_base_url(&name("Groq")).as_deref(),
+        Some("https://api.groq.com/openai/v1"),
+        "unchanged"
+    );
+    assert!(matches!(
+        setup.edit("base-url", "http://192.168.1.20:8000/v1"),
+        PanelAction::ReloadConfig
+    ));
+}
+
+/// Delete from the form: it asks, then removes the entry and its keyring item
+/// and goes back to the list.
+#[test]
+fn the_forms_delete_asks_then_removes_the_provider_and_its_key() {
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.focus("delete");
+    setup.press(KeyCode::Enter);
+    assert!(
+        setup.cfg.providers.contains_key(&name("Groq")),
+        "it asked first"
+    );
+    let PanelAction::ReloadConfigWithMessage(text) = setup.press(KeyCode::Enter) else {
+        panic!("a reload");
+    };
+    assert_eq!(text, "Deleted provider Groq.");
+    assert_eq!(setup.sheet.sheet().title(), "Providers");
+    assert!(!setup.on_disk().providers.contains_key(&name("Groq")));
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Groq")
+        .unwrap()
+        .is_none());
+}
+
+/// Renaming moves everything that names the provider: the section with its
+/// models, the model in use, the saved effort and the keyring account.
+#[test]
+fn renaming_a_provider_moves_its_model_effort_and_keyring_entry() {
+    let mut fixture = config(Some("Groq:llama"));
+    fixture.set_effort(&name("Groq"), "high");
+    let mut setup = Setup::new(fixture);
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let action = setup.edit("name", "Fast Groq");
+    assert!(matches!(
+        action,
+        PanelAction::ReloadConfigWithMessage(ref text) if text == "Renamed provider Groq to Fast Groq."
+    ));
+    assert_eq!(setup.sheet.sheet().title(), "Fast Groq", "the form follows");
+
+    let saved = setup.on_disk();
+    assert!(!saved.providers.contains_key(&name("Groq")));
+    assert!(saved.providers[&name("Fast Groq")].has_keyring_secret);
+    assert_eq!(saved.model.as_ref().unwrap().to_string(), "Fast Groq:llama");
+    assert_eq!(saved.effort(&name("Fast Groq")), "high");
+    assert_eq!(
+        setup.cfg.model.as_ref().unwrap().to_string(),
+        "Fast Groq:llama"
+    );
+    let store = setup.writer.credentials();
+    assert!(
+        store.get("provider:Groq").unwrap().is_none(),
+        "the old account is gone"
+    );
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(
+            &store
+                .get("provider:Fast Groq")
+                .unwrap()
+                .expect("the new account")
+        ),
+        "sk-groq"
+    );
+    // The key is still held for the session.
+    assert!(setup.cfg.api_key(&name("Fast Groq")).is_some());
+}
+
+/// A rename that cannot finish puts everything back: a keyring that cannot
+/// take the new entry, a name taken, a file that cannot be written.
+#[test]
+fn a_rename_that_fails_changes_nothing() {
+    // The keyring cannot hold the new account.
+    struct NoNewAccounts(MemoryStore);
+    impl CredentialStore for NoNewAccounts {
+        fn get(
+            &self,
+            account: &str,
+        ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+            self.0.get(account)
+        }
+        fn set(
+            &self,
+            account: &str,
+            secret: &agent::credentials::SecretString,
+        ) -> Result<(), CredentialError> {
+            if account == "provider:Fast Groq" {
+                return Err(CredentialError::Backend("full".into()));
+            }
+            self.0.set(account, secret)
+        }
+        fn delete(&self, account: &str) -> Result<(), CredentialError> {
+            self.0.delete(account)
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+    let mut setup = Setup::with_store(
+        config(Some("Groq:llama")),
+        NoNewAccounts(MemoryStore::new()),
+    );
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("It was not renamed"), "{text}");
+    assert!(setup.cfg.providers.contains_key(&name("Groq")));
+    assert_eq!(setup.cfg.model.as_ref().unwrap().to_string(), "Groq:llama");
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Groq")
+        .unwrap()
+        .is_some());
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Fast Groq")
+        .unwrap()
+        .is_none());
+    assert_eq!(setup.sheet.sheet().title(), "Groq");
+
+    // A name that is taken.
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Local Ollama") else {
+        panic!("a message");
+    };
+    assert!(text.contains("already exists"), "{text}");
+
+    // The file cannot be written: the new keyring entry is removed again.
+    let mut setup = Setup::new(config(None));
+    std::fs::write(&setup.path, "providers: [not: valid").unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("It was not renamed"), "{text}");
+    let store = setup.writer.credentials();
+    assert!(
+        store.get("provider:Fast Groq").unwrap().is_none(),
+        "rolled back"
+    );
+    assert!(store.get("provider:Groq").unwrap().is_some());
+    assert!(setup.cfg.providers.contains_key(&name("Groq")));
+}
+
+/// A provider only the project config declares is renamed there, not here.
+#[test]
+fn a_projects_provider_is_not_renamed_from_here() {
+    let mut setup = Setup::new(config(None));
+    Arc::make_mut(&mut setup.cfg).providers.insert(
+        name("Project Only"),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            ..Default::default()
+        },
+    );
+    setup.sheet.refresh(&setup.cfg, &setup.global);
+    setup.focus("provider:Project Only");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Renamed") else {
+        panic!("a message");
+    };
+    assert!(text.contains("comes from this project's config"), "{text}");
+}
+
+/// The pickers state their trail under the provider they belong to, and `esc`
+/// goes back one level at a time.
+#[test]
+fn a_picker_states_its_trail_and_esc_goes_back_one_level() {
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.focus("engine");
+    setup.press(KeyCode::Enter);
+    assert_eq!(setup.sheet.sheet().title(), "Engine");
+    assert_eq!(setup.sheet.sheet().beneath_titles(), ["Groq"]);
+    setup.press(KeyCode::Esc);
+    assert_eq!(setup.sheet.sheet().title(), "Groq");
+    setup.press(KeyCode::Esc);
+    assert_eq!(setup.sheet.sheet().title(), "Providers");
 }

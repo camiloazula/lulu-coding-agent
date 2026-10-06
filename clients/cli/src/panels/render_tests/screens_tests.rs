@@ -56,6 +56,12 @@ enum Screen {
     Palette,
     Model,
     Providers,
+    /// A new provider's form, its API key being typed.
+    ProviderNew,
+    /// An existing provider's form.
+    ProviderEdit,
+    /// The engine picker over a provider.
+    ProviderEngine,
     Settings,
     Form,
     Files,
@@ -80,7 +86,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 18] = [
+    const ALL: [Screen; 21] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -90,6 +96,9 @@ impl Screen {
         Screen::Palette,
         Screen::Model,
         Screen::Providers,
+        Screen::ProviderNew,
+        Screen::ProviderEdit,
+        Screen::ProviderEngine,
         Screen::Settings,
         Screen::Form,
         Screen::Files,
@@ -112,6 +121,9 @@ impl Screen {
             Screen::Palette => "palette",
             Screen::Model => "model",
             Screen::Providers => "providers",
+            Screen::ProviderNew => "provider-new",
+            Screen::ProviderEdit => "provider-edit",
+            Screen::ProviderEngine => "provider-engine",
             Screen::Settings => "settings",
             Screen::Form => "form",
             Screen::Files => "files",
@@ -129,6 +141,9 @@ impl Screen {
             Screen::Narrow => NARROW,
             Screen::Model
             | Screen::Providers
+            | Screen::ProviderNew
+            | Screen::ProviderEdit
+            | Screen::ProviderEngine
             | Screen::Settings
             | Screen::Form
             | Screen::LimitsDetected
@@ -275,6 +290,26 @@ impl Screen {
                 ("›", Fg(Accent)),
                 ("Work OpenAI", Bg(Raised)),
             ],
+            Screen::ProviderNew => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("Providers", Fg(Hint)),
+                ("Permissions", Fg(Muted)),
+            ],
+            Screen::ProviderEdit => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("Delete this provider", Fg(Err)),
+            ],
+            Screen::ProviderEngine => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("●", Fg(Accent)),
+                ("○", Fg(Hint)),
+            ],
             Screen::Settings => &[
                 ("╭", Fg(Rule)),
                 ("Capabilities", Bold(Accent)),
@@ -371,6 +406,48 @@ impl Screen {
                 app.panel = crate::panels::ActivePanel::settings(page);
                 terminal(&mut app, Vec::new(), size)
             }
+            Screen::ProviderNew => {
+                let mut app = after_a_turn(Config::default());
+                app.panel = crate::panels::ActivePanel::settings(
+                    crate::panels::ProvidersSheet::new(&Config::default()),
+                );
+                // `Add provider`, then the fields of the mockup, the key last.
+                press(&mut app, KeyCode::Enter);
+                for (row, text) in [
+                    ("name", "Groq"),
+                    ("base-url", "https://api.groq.com/openai/v1"),
+                ] {
+                    focus(&mut app, row);
+                    press(&mut app, KeyCode::Enter);
+                    type_text(&mut app, text);
+                    press(&mut app, KeyCode::Enter);
+                }
+                focus(&mut app, "api-key");
+                press(&mut app, KeyCode::Enter);
+                type_text(&mut app, "sk-groq-0123456789abcdefghij");
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::ProviderEdit => {
+                let cfg = providers_cfg();
+                let mut app = after_a_turn(cfg.clone());
+                let mut page = crate::panels::ProvidersSheet::new(&cfg);
+                SheetOwner::sheet_mut(&mut page).set_focus("provider:Work OpenAI");
+                app.panel = crate::panels::ActivePanel::settings(page);
+                press(&mut app, KeyCode::Enter);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::ProviderEngine => {
+                let cfg = providers_cfg();
+                let mut app = after_a_turn(cfg.clone());
+                let mut page = crate::panels::ProvidersSheet::new(&cfg);
+                SheetOwner::sheet_mut(&mut page).set_focus("provider:Groq");
+                app.panel = crate::panels::ActivePanel::settings(page);
+                press(&mut app, KeyCode::Enter);
+                focus(&mut app, "engine");
+                press(&mut app, KeyCode::Enter);
+                focus(&mut app, "engine:ollama");
+                terminal(&mut app, Vec::new(), size)
+            }
             Screen::Settings => {
                 let mut app = after_a_turn(Config::default());
                 let registry = std::sync::Arc::new(crate::registration::capability_registry(
@@ -448,6 +525,20 @@ fn on_model(percent: usize) -> App {
     let mut app = status_app();
     app.turn.context_used_tokens = percent * 1_000;
     app
+}
+
+/// Focus row `id` of the open sheet.
+fn focus(app: &mut App, id: &str) {
+    if let Some(sheet) = app.panel.sheet_mut() {
+        sheet.set_focus(id);
+    }
+}
+
+/// Type `text` as the run loop would.
+fn type_text(app: &mut App, text: &str) {
+    for ch in text.chars() {
+        press(app, KeyCode::Char(ch));
+    }
 }
 
 /// Press `code` as the run loop would.
