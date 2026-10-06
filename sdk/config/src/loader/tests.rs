@@ -1,6 +1,7 @@
 use super::*;
 use crate::loader::merge::append_instructions;
-use model::BackendProtocol;
+use crate::schema::ProviderConfig;
+use model::ProviderName;
 use secrecy::ExposeSecret;
 
 #[test]
@@ -18,7 +19,7 @@ fn overlay_merges_per_model_settings_under_provider() {
     let mut overlay = Config::default();
     overlay
         .providers
-        .entry(BackendProtocol::OpenAi)
+        .entry(ProviderName::openai())
         .or_default()
         .api_key = Some("k".into());
     overlay.set_model_settings(
@@ -44,7 +45,7 @@ fn overlay_merges_per_model_settings_under_provider() {
         "overlay model added"
     );
     let key = merged
-        .api_key(BackendProtocol::OpenAi)
+        .api_key(&ProviderName::openai())
         .expect("overlay credential wins");
     assert_eq!(key.expose_secret(), "k");
 }
@@ -607,4 +608,234 @@ fn save_preserves_global_own_instructions_and_prompt() {
     assert_eq!(reloaded.system_prompt.as_deref(), Some("KEEP_PROMPT"));
     assert_eq!(reloaded.model, Some("anthropic:x".parse().unwrap()));
     std::fs::remove_file(&path).ok();
+}
+
+fn named(name: &str) -> ProviderName {
+    ProviderName::new(name).unwrap()
+}
+
+const FIVE_PROVIDERS: &str = "\
+providers:
+  Local Ollama:
+    protocol: openai-compatible
+    base_url: http://localhost:11434/v1
+  Work OpenAI:
+    protocol: openai-compatible
+    api_key: sk-work
+  Groq:
+    protocol: openai-compatible
+    base_url: https://api.groq.com/openai/v1
+  LM Studio:
+    protocol: openai-compatible
+    base_url: http://localhost:1234/v1
+  Claude Proxy:
+    protocol: anthropic-compatible
+    base_url: https://claude.example/v1
+";
+
+#[test]
+fn five_named_providers_load_round_trip_and_are_listed() {
+    let path = unique_tmp_path();
+    std::fs::write(&path, FIVE_PROVIDERS).unwrap();
+    let cfg = parse_file(&path).expect("five named providers load");
+    check_protocols(&path, &cfg).expect("every protocol resolves");
+    assert_eq!(cfg.providers.len(), 5);
+    assert_eq!(
+        cfg.protocol_of(&named("Claude Proxy")),
+        Some(model::BackendProtocol::Anthropic)
+    );
+    assert_eq!(
+        cfg.provider_base_url(&named("Groq")).as_deref(),
+        Some("https://api.groq.com/openai/v1")
+    );
+    let listed: Vec<String> = cfg
+        .provider_names()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for name in [
+        "Local Ollama",
+        "Work OpenAI",
+        "Groq",
+        "LM Studio",
+        "Claude Proxy",
+    ] {
+        assert!(
+            listed.iter().any(|n| n == name),
+            "{name} missing from {listed:?}"
+        );
+    }
+    assert!(listed.iter().any(|n| n == "anthropic") && listed.iter().any(|n| n == "openai"));
+
+    // Saving and reloading loses nothing.
+    let saved = unique_tmp_path();
+    save_config_to_path(&saved, &cfg).expect("a valid config saves");
+    let again = parse_file(&saved).unwrap();
+    assert_eq!(again.providers.len(), 5);
+    for (name, original) in &cfg.providers {
+        let reloaded = &again.providers[name];
+        assert_eq!(reloaded.protocol, original.protocol, "{name}");
+        assert_eq!(reloaded.base_url, original.base_url, "{name}");
+    }
+    assert_eq!(
+        again
+            .api_key(&named("Work OpenAI"))
+            .unwrap()
+            .expose_secret(),
+        "sk-work"
+    );
+    std::fs::remove_file(&path).ok();
+    std::fs::remove_file(&saved).ok();
+}
+
+/// An existing config (`providers.openai` with no `protocol`) loads unchanged
+/// and is written back without gaining a `protocol` line.
+#[test]
+fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
+    let path = unique_tmp_path();
+    let yaml =
+        "providers:\n  openai:\n    api_key: sk-legacy\nmodel:\n  provider: openai\n  id: gpt-5\n";
+    std::fs::write(&path, yaml).unwrap();
+    let cfg = parse_file(&path).unwrap();
+    check_protocols(&path, &cfg).unwrap();
+    assert_eq!(
+        cfg.protocol_of(&ProviderName::openai()),
+        Some(model::BackendProtocol::OpenAi)
+    );
+    assert_eq!(cfg.model.as_ref().unwrap().to_string(), "openai:gpt-5");
+    let out = unique_tmp_path();
+    save_config_to_path(&out, &cfg).unwrap();
+    let written = std::fs::read_to_string(&out).unwrap();
+    assert!(!written.contains("protocol"), "{written}");
+    assert!(written.contains("sk-legacy"), "{written}");
+    std::fs::remove_file(&path).ok();
+    std::fs::remove_file(&out).ok();
+}
+
+#[test]
+fn a_provider_without_a_resolvable_protocol_is_a_load_error_naming_it() {
+    let path = unique_tmp_path();
+    std::fs::write(
+        &path,
+        "providers:\n  Groq:\n    base_url: https://x.example/v1\n",
+    )
+    .unwrap();
+    let cfg = parse_file(&path).expect("it parses; the protocol check is separate");
+    let error = check_protocols(&path, &cfg).expect_err("no protocol for `Groq`");
+    let text = error.to_string();
+    assert!(
+        text.contains("provider \"Groq\" has no `protocol`"),
+        "{text}"
+    );
+    assert!(text.contains("openai-compatible"), "{text}");
+
+    // A save of such a config is refused too: it would not load back.
+    let out = unique_tmp_path();
+    assert!(matches!(
+        save_config_to_path(&out, &cfg),
+        Err(ConfigError::UnresolvedProtocol { .. })
+    ));
+    assert!(!out.exists());
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn a_bad_provider_name_or_protocol_is_a_load_error_naming_it() {
+    for (yaml, fragment) in [
+        (
+            "providers:\n  \"a:b\":\n    protocol: openai-compatible\n",
+            "a:b",
+        ),
+        (
+            "providers:\n  \"tab\\tname\":\n    protocol: openai-compatible\n",
+            "tab",
+        ),
+        ("providers:\n  Groq:\n    protocol: grpc\n", "grpc"),
+    ] {
+        let path = unique_tmp_path();
+        std::fs::write(&path, yaml).unwrap();
+        let error = parse_file(&path).expect_err(yaml).to_string();
+        assert!(error.contains(fragment), "{yaml}: {error}");
+        std::fs::remove_file(&path).ok();
+    }
+}
+
+/// The project overlay may restate a global provider without repeating its
+/// `protocol`: the check runs on the merged view, so this is fine; a project
+/// provider that is nowhere declared is not.
+#[test]
+fn the_protocol_check_sees_the_merged_view() {
+    let mut base = Config::default();
+    base.providers.insert(
+        named("Groq"),
+        ProviderConfig {
+            protocol: Some(model::BackendProtocol::OpenAi),
+            ..Default::default()
+        },
+    );
+    let mut overlay = Config::default();
+    overlay.providers.insert(
+        named("Groq"),
+        ProviderConfig {
+            base_url: Some("https://proxy.example/v1".into()),
+            ..Default::default()
+        },
+    );
+    let merged = merge(base, overlay);
+    assert!(check_protocols(Path::new("merged"), &merged).is_ok());
+    assert_eq!(
+        merged.protocol_of(&named("Groq")),
+        Some(model::BackendProtocol::OpenAi)
+    );
+
+    let mut stray = Config::default();
+    stray
+        .providers
+        .insert(named("Elsewhere"), ProviderConfig::default());
+    assert!(check_protocols(Path::new("stray"), &merge(merged, stray)).is_err());
+}
+
+#[test]
+fn overlay_merges_protocol_insecure_http_and_engine() {
+    let mut base = Config::default();
+    base.providers.insert(
+        named("Lab"),
+        ProviderConfig {
+            protocol: Some(model::BackendProtocol::OpenAi),
+            base_url: Some("http://base".into()),
+            allow_insecure_http: Some(false),
+            engine: Some(model::EngineChoice::Auto),
+            ..Default::default()
+        },
+    );
+    // An overlay that omits the three leaves the base's alone.
+    let mut quiet = Config::default();
+    quiet
+        .providers
+        .insert(named("Lab"), ProviderConfig::default());
+    let kept = merge(base.clone(), quiet);
+    let lab = &kept.providers[&named("Lab")];
+    assert_eq!(lab.protocol, Some(model::BackendProtocol::OpenAi));
+    assert_eq!(lab.allow_insecure_http, Some(false));
+    assert_eq!(lab.engine, Some(model::EngineChoice::Auto));
+
+    // An overlay that sets them wins.
+    let mut loud = Config::default();
+    loud.providers.insert(
+        named("Lab"),
+        ProviderConfig {
+            protocol: Some(model::BackendProtocol::Anthropic),
+            allow_insecure_http: Some(true),
+            engine: Some(model::EngineChoice::Named(model::Engine::Ollama)),
+            ..Default::default()
+        },
+    );
+    let won = merge(base, loud);
+    let lab = &won.providers[&named("Lab")];
+    assert_eq!(lab.protocol, Some(model::BackendProtocol::Anthropic));
+    assert_eq!(lab.allow_insecure_http, Some(true));
+    assert_eq!(
+        lab.engine,
+        Some(model::EngineChoice::Named(model::Engine::Ollama))
+    );
 }

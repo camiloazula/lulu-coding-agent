@@ -1,5 +1,5 @@
 use super::*;
-use model::BackendProtocol;
+use model::{BackendProtocol, ProviderName};
 use secrecy::ExposeSecret;
 
 #[test]
@@ -38,7 +38,7 @@ fn set_model_settings_round_trips_and_clears() {
         cfg.model_settings(&"openai:m".parse().unwrap()).max_tokens,
         Some(2048)
     );
-    assert!(cfg.providers[&BackendProtocol::OpenAi]
+    assert!(cfg.providers[&ProviderName::openai()]
         .models
         .contains_key("m"));
     // Empty settings remove the model entry.
@@ -46,7 +46,7 @@ fn set_model_settings_round_trips_and_clears() {
         &"openai:m".parse().unwrap(),
         model::ModelSettings::default(),
     );
-    assert!(!cfg.providers[&BackendProtocol::OpenAi]
+    assert!(!cfg.providers[&ProviderName::openai()]
         .models
         .contains_key("m"));
 }
@@ -100,16 +100,16 @@ fn capability_config_strings_are_isolated_by_key_with_a_caller_owned_default() {
 #[test]
 fn effort_defaults_are_per_provider_and_read_existing_configs() {
     let mut cfg = Config::default();
-    assert_eq!(cfg.effort(BackendProtocol::Anthropic), DEFAULT_EFFORT);
-    cfg.set_effort(BackendProtocol::OpenAi, "xhigh");
-    assert_eq!(cfg.effort(BackendProtocol::OpenAi), "xhigh");
-    assert_eq!(cfg.effort(BackendProtocol::Anthropic), DEFAULT_EFFORT);
+    assert_eq!(cfg.effort(&ProviderName::anthropic()), DEFAULT_EFFORT);
+    cfg.set_effort(&ProviderName::openai(), "xhigh");
+    assert_eq!(cfg.effort(&ProviderName::openai()), "xhigh");
+    assert_eq!(cfg.effort(&ProviderName::anthropic()), DEFAULT_EFFORT);
 
     let existing: Config = serde_yaml::from_str(
         "capabilities:\n  thinking:\n    configurations:\n      anthropic: max\n",
     )
     .unwrap();
-    assert_eq!(existing.effort(BackendProtocol::Anthropic), "max");
+    assert_eq!(existing.effort(&ProviderName::anthropic()), "max");
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn legacy_telemetry_bool_still_parses() {
     // endpoint has no default, so it stays empty.
     assert!(cfg.telemetry.endpoint().is_empty());
     // Crucially, the providers section survives.
-    assert!(cfg.providers.contains_key(&BackendProtocol::Anthropic));
+    assert!(cfg.providers.contains_key(&ProviderName::anthropic()));
 }
 
 #[test]
@@ -263,9 +263,9 @@ fn constrain_tools_reads_per_provider_override() {
                       anthropic:\n    \
                         api_key: secret\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
-    assert_eq!(cfg.constrain_tools(BackendProtocol::OpenAi), Some(true));
+    assert_eq!(cfg.constrain_tools(&ProviderName::openai()), Some(true));
     // Absent flag → None (caller applies its own default).
-    assert_eq!(cfg.constrain_tools(BackendProtocol::Anthropic), None);
+    assert_eq!(cfg.constrain_tools(&ProviderName::anthropic()), None);
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn provider_api_key_round_trips_but_debug_is_redacted() {
                         api_key: fixture-provider-key\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
     let key = cfg
-        .api_key(BackendProtocol::Anthropic)
+        .api_key(&ProviderName::anthropic())
         .expect("api key parsed");
     assert_eq!(key.expose_secret(), "fixture-provider-key");
 
@@ -305,14 +305,14 @@ fn extra_body_reads_per_provider() {
                           guided_decoding_backend: outlines\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
     let extra = cfg
-        .provider_extra_body(BackendProtocol::OpenAi)
+        .provider_extra_body(&ProviderName::openai())
         .expect("extra_body set");
     assert_eq!(
         extra.get("guided_decoding_backend"),
         Some(&serde_json::json!("outlines"))
     );
     // Absent → None.
-    assert_eq!(cfg.provider_extra_body(BackendProtocol::Anthropic), None);
+    assert_eq!(cfg.provider_extra_body(&ProviderName::anthropic()), None);
 }
 
 #[test]
@@ -320,9 +320,10 @@ fn every_provider_key_variable_is_scrubbed_from_child_environments() {
     // `SECRET_ENV_VARS` is what the shell tool removes from a child's
     // environment; a provider whose fallback variable is missing from it would
     // leak its key to every `bash` call.
-    for provider in [BackendProtocol::Anthropic, BackendProtocol::OpenAi] {
+    for provider in [ProviderName::anthropic(), ProviderName::openai()] {
+        let var = api_key_env_var(&provider).expect("a legacy name has a key variable");
         assert!(
-            SECRET_ENV_VARS.contains(&api_key_env_var(provider)),
+            SECRET_ENV_VARS.contains(&var),
             "{provider} key variable is not scrubbed"
         );
     }
@@ -336,14 +337,14 @@ fn every_provider_key_variable_is_scrubbed_from_child_environments() {
 
 #[test]
 fn allow_insecure_http_is_off_unless_set_and_survives_a_round_trip() {
-    assert!(!Config::default().allow_insecure_http(BackendProtocol::OpenAi));
+    assert!(!Config::default().allow_insecure_http(&ProviderName::openai()));
     let yaml = "providers:\n  \
                       openai:\n    \
                         base_url: http://proxy.example.com/v1\n    \
                         allow_insecure_http: true\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("opt-in parses");
-    assert!(cfg.allow_insecure_http(BackendProtocol::OpenAi));
-    assert!(!cfg.allow_insecure_http(BackendProtocol::Anthropic));
+    assert!(cfg.allow_insecure_http(&ProviderName::openai()));
+    assert!(!cfg.allow_insecure_http(&ProviderName::anthropic()));
     let written = serde_yaml::to_string(&cfg).expect("serializes");
     assert!(written.contains("allow_insecure_http: true"), "{written}");
     // Unset stays absent on disk rather than written as `null`.
@@ -358,15 +359,15 @@ fn a_provider_names_its_engine_or_detects_it() {
     let yaml = "providers:\n  openai:\n    base_url: http://localhost:8000/v1\n    engine: vllm\n  anthropic:\n    engine: auto\n";
     let cfg: Config = serde_yaml::from_str(yaml).expect("engine config parses");
     assert_eq!(
-        cfg.provider_engine(BackendProtocol::OpenAi),
+        cfg.provider_engine(&ProviderName::openai()),
         model::EngineChoice::Named(model::Engine::Vllm)
     );
     assert_eq!(
-        cfg.provider_engine(BackendProtocol::Anthropic),
+        cfg.provider_engine(&ProviderName::anthropic()),
         model::EngineChoice::Auto
     );
     assert_eq!(
-        Config::default().provider_engine(BackendProtocol::OpenAi),
+        Config::default().provider_engine(&ProviderName::openai()),
         model::EngineChoice::Auto,
         "unset is auto"
     );
@@ -397,4 +398,77 @@ fn a_removed_engine_name_fails_with_the_valid_ones() {
             assert!(error.contains(engine.as_str()), "{error}");
         }
     }
+}
+
+/// A key from the environment must never reach another provider's endpoint, so
+/// the variables apply to the names `anthropic` / `openai` only.
+#[test]
+fn the_env_fallback_applies_only_to_the_two_legacy_names() {
+    assert_eq!(
+        api_key_env_var(&ProviderName::anthropic()),
+        Some("ANTHROPIC_API_KEY")
+    );
+    assert_eq!(
+        api_key_env_var(&ProviderName::openai()),
+        Some("OPENAI_API_KEY")
+    );
+    for other in ["Groq", "OpenAI", "Work OpenAI", "openai2"] {
+        let name = ProviderName::new(other).unwrap();
+        assert_eq!(api_key_env_var(&name), None, "{other}");
+    }
+}
+
+#[test]
+fn protocol_of_prefers_the_entry_then_the_legacy_name() {
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::openai(),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::Anthropic),
+            ..Default::default()
+        },
+    );
+    cfg.providers.insert(
+        ProviderName::new("Groq").unwrap(),
+        ProviderConfig::default(),
+    );
+    // An explicit protocol wins even over a legacy name.
+    assert_eq!(
+        cfg.protocol_of(&ProviderName::openai()),
+        Some(BackendProtocol::Anthropic)
+    );
+    // No entry: only the legacy names resolve.
+    assert_eq!(
+        cfg.protocol_of(&ProviderName::anthropic()),
+        Some(BackendProtocol::Anthropic)
+    );
+    assert_eq!(cfg.protocol_of(&ProviderName::new("Nope").unwrap()), None);
+    // An entry with no protocol under a custom name is the unresolved case.
+    assert_eq!(cfg.protocol_of(&ProviderName::new("Groq").unwrap()), None);
+    assert_eq!(
+        cfg.unresolved_protocol().map(ProviderName::as_str),
+        Some("Groq")
+    );
+}
+
+/// The effort a user chose is kept per provider NAME, so two providers on one
+/// protocol can differ, and the legacy keys are the old ones.
+#[test]
+fn effort_is_stored_per_provider_name() {
+    let mut cfg = Config::default();
+    let groq = ProviderName::new("Groq").unwrap();
+    let work = ProviderName::new("Work OpenAI").unwrap();
+    cfg.set_effort(&groq, "high");
+    cfg.set_effort(&work, "low");
+    cfg.set_effort(&ProviderName::openai(), "medium");
+    assert_eq!(cfg.effort(&groq), "high");
+    assert_eq!(cfg.effort(&work), "low");
+    assert_eq!(cfg.effort(&ProviderName::openai()), "medium");
+    assert_eq!(cfg.effort(&ProviderName::anthropic()), DEFAULT_EFFORT);
+    // The legacy key is exactly where older configs kept it.
+    assert_eq!(
+        cfg.capability_config_value("thinking", "openai")
+            .and_then(|v| v.as_str()),
+        Some("medium")
+    );
 }

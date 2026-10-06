@@ -14,4 +14,4 @@ pub use storage::StorageDirs;
 
 /// Re-exported so config consumers (e.g. the CLI's model-settings editor) can
 /// name the per `provider:model` sampling bag without depending on `model`.
-pub use model::{BackendProtocol, ModelRef, ModelSettings};
+pub use model::{BackendProtocol, ModelRef, ModelSettings, ProviderName};

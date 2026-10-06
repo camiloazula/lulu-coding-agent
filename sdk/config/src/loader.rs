@@ -23,6 +23,12 @@ pub enum ConfigError {
         source: serde_yaml::Error,
     },
     #[error(
+        "{}: provider \"{name}\" has no `protocol`; set `protocol: openai-compatible` \
+         or `anthropic-compatible`",
+        path.display()
+    )]
+    UnresolvedProtocol { path: PathBuf, name: String },
+    #[error(
         "{}: refusing a config write that would remove every configured provider \
          (it would drop the stored API keys); edit the file directly if this is intentional",
         path.display()
@@ -50,6 +56,20 @@ impl ConfigError {
             path: path.to_path_buf(),
             source,
         }
+    }
+}
+
+/// A provider with an entry whose protocol cannot be resolved is a load error:
+/// the enum key that used to guarantee a protocol is now a free-form name.
+/// Checked on the MERGED view (a project file may restate a global provider
+/// without repeating its `protocol`) and before a save.
+fn check_protocols(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
+    match cfg.unresolved_protocol() {
+        Some(name) => Err(ConfigError::UnresolvedProtocol {
+            path: path.to_path_buf(),
+            name: name.to_string(),
+        }),
+        None => Ok(()),
     }
 }
 
@@ -162,6 +182,7 @@ pub fn try_load_global_config() -> Result<Config, ConfigError> {
     if path.exists() {
         let global = parse_file(&path)?;
         cfg = merge(cfg, global);
+        check_protocols(&path, &cfg)?;
     }
     Ok(cfg)
 }
@@ -229,8 +250,11 @@ fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
 
     let cwd = std::env::current_dir().unwrap_or_default();
     if let Some(path) = find_project_config(&cwd) {
-        match parse_file(&path) {
-            Ok(project) => cfg = merge(cfg, project),
+        match parse_file(&path).and_then(|project| {
+            let merged = merge(cfg.clone(), project);
+            check_protocols(&path, &merged).map(|()| merged)
+        }) {
+            Ok(merged) => cfg = merged,
             Err(e) if strict => return Err(e),
             Err(e) => {
                 tracing::error!(

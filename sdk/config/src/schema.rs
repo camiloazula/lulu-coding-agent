@@ -1,4 +1,4 @@
-use model::{BackendProtocol, ModelRef};
+use model::{BackendProtocol, ModelRef, ProviderName};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -69,11 +69,13 @@ pub struct Config {
     /// (models carry their own settings). Read via the `api_key` /
     /// `provider_base_url` / `constrain_tools` / `model_settings` accessors.
     ///
-    /// Keyed by the [`BackendProtocol`] enum, so an unsupported provider name is a
-    /// load-time error rather than an entry that silently never matches. Ordered
-    /// (`BTreeMap`) so the written document has a stable key order.
+    /// Keyed by the user's [`ProviderName`] (any number, over the two wire
+    /// protocols), so a bad name is a load-time error naming the key; a provider
+    /// whose protocol cannot be resolved is one too (see
+    /// [`Config::protocol_of`]). Ordered (`BTreeMap`) so the written document has
+    /// a stable key order.
     #[serde(default)]
-    pub providers: BTreeMap<BackendProtocol, ProviderConfig>,
+    pub providers: BTreeMap<ProviderName, ProviderConfig>,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -99,6 +101,43 @@ pub struct Config {
     pub instructions: Option<String>,
     #[serde(default)]
     pub system_prompt: Option<String>,
+}
+
+impl Config {
+    /// The wire protocol of a configured provider: the entry's `protocol`, else
+    /// the protocol the legacy names `anthropic` / `openai` stand for, else
+    /// `None`. Loading refuses a config where this is `None` for a provider that
+    /// has an entry; for a name with no entry it is only the legacy answer.
+    #[must_use]
+    pub fn protocol_of(&self, name: &ProviderName) -> Option<BackendProtocol> {
+        self.providers
+            .get(name)
+            .and_then(|config| config.protocol)
+            .or_else(|| name.legacy_protocol())
+    }
+
+    /// The first configured provider whose protocol cannot be resolved, if any.
+    #[must_use]
+    pub fn unresolved_protocol(&self) -> Option<&ProviderName> {
+        self.providers
+            .keys()
+            .find(|name| self.protocol_of(name).is_none())
+    }
+
+    /// The providers a user can pick from: every configured name, plus
+    /// `anthropic` and `openai` when absent (the Model tab always lists both
+    /// until the Providers tab owns the list), in name order.
+    #[must_use]
+    pub fn provider_names(&self) -> Vec<ProviderName> {
+        let mut names: Vec<ProviderName> = self.providers.keys().cloned().collect();
+        for default in [ProviderName::anthropic(), ProviderName::openai()] {
+            if !names.contains(&default) {
+                names.push(default);
+            }
+        }
+        names.sort();
+        names
+    }
 }
 
 /// `Debug` for `Config` is hand-written (not derived) so provider

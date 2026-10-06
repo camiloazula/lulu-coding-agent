@@ -7,6 +7,12 @@ use std::collections::HashMap;
 /// Replaces the old loose `HashMap<String, Value>` provider blob.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct ProviderConfig {
+    /// The wire protocol this provider speaks: `openai-compatible` or
+    /// `anthropic-compatible`. Optional only for the two legacy names
+    /// (`anthropic`, `openai`), which stand for their namesake protocol; read it
+    /// through [`Config::protocol_of`](super::Config::protocol_of).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<model::BackendProtocol>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -72,6 +78,7 @@ where
 impl std::fmt::Debug for ProviderConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProviderConfig")
+            .field("protocol", &self.protocol)
             .field("api_key", &self.api_key.as_ref().map(|_| "***"))
             .field("base_url", &self.base_url)
             .field("allow_insecure_http", &self.allow_insecure_http)
