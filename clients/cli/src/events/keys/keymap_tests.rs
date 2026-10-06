@@ -1127,8 +1127,8 @@ fn drawn(setup: fn() -> App) -> App {
 /// Every key a hint row shows does something in that context, and every key
 /// that does something is on the row, unless it types into a field or is an
 /// app key (quit, stop, clear the screen), which the spec's rows leave out.
-#[test]
-fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
+#[tokio::test]
+async fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown() {
     let events = universe();
     for (name, setup) in states() {
         let keymap = keymap(&setup());
