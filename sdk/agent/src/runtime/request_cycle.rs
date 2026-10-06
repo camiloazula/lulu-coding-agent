@@ -93,11 +93,10 @@ where
             // (surfacing as the opaque "node produced no output"). Fail fast
             // with an actionable message instead of spinning to nothing.
             if budget_ladder.is_bounded() {
-                // Measured as the working copy can be sent (`ROADMAP.md` loose
-                // ends, PR 4): the shedding below goes down to every body once
-                // there are more than it keeps, and sheds none of a few, so
-                // they are shed here the same way, the carried conversation's
-                // included.
+                // Measured as the working copy can be sent: the shedding below goes
+                // down to every body once there are more than it keeps, and
+                // sheds none of a few, so they are shed here the same way,
+                // the carried conversation's included.
                 let shed = |mut messages: Vec<Message>| {
                     let results = messages
                         .iter()
@@ -321,7 +320,7 @@ where
 /// Why a request cannot be sent: it does not leave room for an answer. The
 /// person can shrink the conversation or give the model a bigger window.
 /// Why a request is refused for size, and what makes room. A limit learned
-/// from the server running out of memory (`ROADMAP.md`, PR 3) is named when it
+/// from the server running out of memory is named when it
 /// is what binds: raising the window would not help, setting it drops that
 /// limit.
 fn context_full(

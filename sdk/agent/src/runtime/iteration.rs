@@ -192,8 +192,7 @@ where
     }
 
     /// The server refused a request of `refused` tokens for memory: keep the
-    /// next ones a margin under it, below any limit learned before
-    /// (`ROADMAP.md`, PR 3).
+    /// next ones a margin under it, below any limit learned before.
     fn learn_memory_limit(&self, refused: usize) {
         let learned = refused - refused / MEMORY_MARGIN_DIVISOR;
         let limit = self

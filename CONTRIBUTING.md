@@ -55,9 +55,9 @@ locally or start the Coverage workflow by hand on that branch.
 - `cargo lint` (the clippy alias in `.cargo/config.toml`) must pass with
   zero warnings; don't re-enable the documented per-lint opt-outs.
 - Keep the MSRV at 1.95: don't use newer APIs without discussing a bump.
-- `main` takes pull requests only. A release is a version bump pull
-  request, a tag that is never moved, release notes on GitHub, and a
-  Homebrew formula bump.
+- `main` takes pull requests only. Nothing is released yet; when there is a
+  release, it is a version bump pull request, a tag that is never moved,
+  release notes on GitHub, and a Homebrew formula bump.
 - Commit messages describe the change and why; no tool trailers.
 
 ## Reporting issues

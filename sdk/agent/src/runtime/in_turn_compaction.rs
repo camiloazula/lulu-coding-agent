@@ -1,4 +1,4 @@
-//! Compaction inside a turn (`ROADMAP.md`, PR 1): when a request would be
+//! Compaction inside a turn: when a request would be
 //! refused "context full" and the conversation saved before the turn is the
 //! larger part of it, the session's history maintainer compacts that saved
 //! conversation (it is committed; the turn in progress lives in the run and

@@ -231,9 +231,8 @@ where
             // length (our window estimate was too high, or proactive shedding
             // didn't fire). Shed every stale tool-result body and retry this
             // iteration. With nothing left to shed, compact the saved
-            // conversation once, as a refusal before sending would (`ROADMAP.md`
-            // loose ends, PR 5), and retry; past that the overflow is
-            // irreducible: propagate it rather than spin.
+            // conversation once, as a refusal before sending would, and retry; past
+            // that the overflow is irreducible: propagate it rather than spin.
             if matches!(
                 &stream_result,
                 Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))

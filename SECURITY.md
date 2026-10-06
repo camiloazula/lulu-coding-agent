@@ -32,8 +32,8 @@ removed. A pattern it misses is a welcome report, not a vulnerability.
 
 ## Supported versions
 
-Fixes go to the latest release only. Install with `cargo install --locked`
-or the Homebrew tap and update by running the same command again.
+Nothing is released yet. Fixes go to `main` only; build from source with
+`cargo install --locked` and update by running the same command again.
 
 ## Dependencies
 

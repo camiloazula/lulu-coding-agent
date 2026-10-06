@@ -1,5 +1,5 @@
 //! Tier 2 and Tier 3 adapters against loopback servers replaying each
-//! engine's recorded answers (`ROADMAP.md`, PR 8): `vLLM`, `SGLang`, the two
+//! engine's recorded answers: `vLLM`, `SGLang`, the two
 //! official clouds, `OpenRouter` and `LiteLLM` are detected, their limits read
 //! with the source each deserves, their count endpoints used where they have
 //! one, and their errors classified; the rest of Tier 3 is named, and read

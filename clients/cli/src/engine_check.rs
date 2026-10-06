@@ -1,4 +1,4 @@
-//! `lulu engine check` (`ROADMAP.md`, PR 9): point lulu at one server and
+//! `lulu engine check`: point lulu at one server and
 //! print what it found; with `--record <dir>`, save every answer as live
 //! fixtures (`<dir>/<engine>/`) in the layout the adapters' tests read. This
 //! is what the live checks on other machines run.

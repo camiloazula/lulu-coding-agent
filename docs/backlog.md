@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-03, after the prompts roadmap (#165–#188 and its closing PR).
+Last updated 2026-10-06, after the prompts roadmap (#165–#188 and its closing PR).
 
 ## 1. Ready to build
 
@@ -223,6 +223,53 @@ Not planned. Each reopens only if its reason changes.
 - **Tier 3 adapters.** Only if someone uses one. *From:* engines PR 2.
 - **A moving gauge is pinned only by tests.** One-shot shows no meter.
   *From:* engines PR 3, PR 12.
+
+## 5. For the day there is a release
+
+Nothing is released and the repository is private; the docs say so. This is
+the text that came out of them, kept so a first release does not start from
+nothing. Re-add each piece to its file in the release PR.
+
+- **README, Install:** a Homebrew way beside the Cargo one: `brew install
+  camiloazula/lulu/lulu`, a formula that builds the tagged source of the
+  latest release (it installs a Rust toolchain for the build if there is
+  none), `brew upgrade lulu` to follow releases, the tap at
+  `camiloazula/homebrew-lulu` (it does not exist yet). The "One binary, no
+  runtime" bullet then says "installed with Cargo or Homebrew".
+- **SECURITY, supported versions:** "Fixes go to the latest release only.
+  Install with `cargo install --locked` or the Homebrew tap and update by
+  running the same command again."
+- **CHANGELOG:** the first entry, drafted below, dated on the release day.
+
+  The draft (written 2026-09-18, before many later changes, so rewrite it
+  from `git log` before using it):
+
+  ```markdown
+  ## 0.1.0 — 2026-09-18
+
+  First public release.
+
+  - One flat tool-using agent loop with a terminal UI, and every feature a
+    pluggable capability: permission gating, workspace IO and shell, code
+    maps and AST search, web search (DuckDuckGo, Exa, Tavily) and fetch
+    behind an SSRF gate, browser control, thinking effort, context
+    compaction, secret redaction, vision, session context, grounding, Agent
+    Skills, MCP servers and deferred tool loading.
+  - Anthropic and OpenAI providers, each with a `base_url` override for
+    compatible endpoints, so local servers such as Ollama, llama.cpp and vLLM
+    run through the OpenAI protocol.
+  - Three modes of one binary: the TUI, `--one-shot`, and `acp` for editors
+    that speak the Agent Client Protocol, with saved sessions reopened from
+    the editor.
+  - Telemetry is inert by default: nothing leaves the machine until an OTLP
+    endpoint is configured, and payloads are exported only when
+    `capture_payloads` is on.
+  - Everything the agent writes under the home directory and the workspace
+    is owner-only.
+  ```
+- **CONTRIBUTING, release steps:** a version bump pull request, a tag that is
+  never moved, release notes on GitHub, and a Homebrew formula bump (already
+  stated there as the plan).
 
 ## Not planned at all
 

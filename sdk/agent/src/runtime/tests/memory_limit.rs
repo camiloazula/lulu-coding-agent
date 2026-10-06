@@ -1,6 +1,6 @@
-//! The input limit learned from a server out of memory (`ROADMAP.md`,
-//! PR 3): a refused request leaves a limit a margin under its size, the next
-//! requests are kept under it, and a larger request that succeeds forgets it.
+//! The input limit learned from a server out of memory: a refused request
+//! leaves a limit a margin under its size, the next requests are kept under
+//! it, and a larger request that succeeds forgets it.
 
 use super::*;
 

@@ -1,4 +1,4 @@
-//! `lulu engine check` end to end (`ROADMAP.md`, PR 9): the real binary,
+//! `lulu engine check` end to end: the real binary,
 //! pointed with `--base-url` at a loopback server replaying oMLX's recorded
 //! answers, reports the engine, its limits, its count endpoint and its
 //! refusal of an oversized request; with `--record` it writes those answers

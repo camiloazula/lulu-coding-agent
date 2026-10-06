@@ -1,4 +1,4 @@
-//! `lulu engine check` (`ROADMAP.md`, PR 9): point lulu at one server and
+//! `lulu engine check`: point lulu at one server and
 //! report what it finds — the engine, each limit with its source, whether
 //! the count endpoint answers, and the server's answer to a request over its
 //! window — keeping every answer so it can be saved as live fixtures in the
