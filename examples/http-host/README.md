@@ -19,6 +19,8 @@ request reaches a host process that was just started.
 cargo run -p http-host -- --model openai:my-model --base-url http://localhost:8000/v1
 cargo run -p http-host -- --model openai:my-model --base-url http://localhost:8000/v1 '[::1]:9000'
 cargo run -p http-host -- --model anthropic:claude-model --storage ./host-data
+# a provider under a name of your own: it says its protocol
+cargo run -p http-host -- --model "Local Llama:my-model" --protocol openai-compatible --base-url http://localhost:8000/v1
 ```
 
 The address must be a loopback IP. The host refuses to listen on anything
@@ -28,7 +30,8 @@ The agent is built in code (`Agent::builder()` in `src/main.rs`), so the host
 reads no configuration file and writes nothing to `~/.lulu`.
 
 - **Model:** `--model provider:id`, with `--base-url` for a local server. A
-  cloud provider's key comes from `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`.
+  cloud provider's key comes from `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`,
+  for the providers named `openai` and `anthropic` only.
 - **Storage:** what the agent stores goes under `--storage`, or a temporary
   directory removed when the host exits.
 - **Workspace:** the tools work in the directory you start the host from.

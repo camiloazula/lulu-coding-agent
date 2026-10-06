@@ -58,8 +58,8 @@ exactly those paths into scope.
 - Nothing is read from or written to the Lulu home (`~/.lulu`, or the folder a client's `--home` / `LULU_HOME` names): give the builder a model, a
   provider's settings (`.provider(ProviderName::new("Local")?, ProviderConfig { protocol:
   Some(BackendProtocol::OpenAi), base_url, .. })` for a local server; any
-  number of named providers coexist, and only `anthropic` and `openai` may
-  leave `protocol` out; `build()` refuses any other provider that has none) and its API key (`.provider_key(name, key)`, held in memory and never written; or `.credentials(store)` to fetch the keys of the providers the config marks `has_keyring_secret` from a `credentials::CredentialStore` you pick: the SDK never opens the OS keyring on its own) and, if you want sessions kept, a storage directory
+  number of named providers coexist, and `protocol` may be left out for the
+  names `anthropic` and `openai` alone; `build()` refuses any other provider that has none) and its API key (`.provider_key(name, key)`, held in memory and never written; the providers named `anthropic` and `openai` also take `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment; or `.credentials(store)` to fetch the keys of the providers the config marks `has_keyring_secret` from a `credentials::CredentialStore` you pick: the SDK never opens the OS keyring on its own) and, if you want sessions kept, a storage directory
   (`.storage_dir(dir)`).
 - Run turns on `bundle.runner` (you keep the conversation), or put the bundle
   behind the op queue with `Agent::new` (ops in, events out).

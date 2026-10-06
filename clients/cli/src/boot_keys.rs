@@ -19,7 +19,7 @@ use agent::{Config, ProviderName};
 /// The environment variable that keeps provider keys in memory only: nothing is
 /// written to the OS keyring and an older file's plaintext keys are NOT moved.
 /// For a spawned `lulu` in a test, or a machine where the keyring must not be
-/// touched. A key typed in the Model tab is refused in this mode (there is
+/// touched. A key typed in a settings sheet is refused in this mode (there is
 /// nowhere to keep it that outlives the process, and the file must not claim it
 /// is in the keyring). `unavailable` behaves as a machine with no OS keyring
 /// (for tests of that path, and CI that must never reach one): nothing is moved
@@ -106,7 +106,7 @@ impl KeySource {
 
     /// The store a running session writes keys to: the keyring, or in memory
     /// mode one that refuses ("no OS keyring is available") so a key typed in
-    /// the Model tab fails loudly instead of being marked as kept in a file.
+    /// a settings sheet fails loudly instead of being marked as kept in a file.
     pub(crate) fn run_store(&self) -> Arc<dyn CredentialStore> {
         if self.writable {
             Arc::clone(&self.store)

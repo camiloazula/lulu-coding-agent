@@ -28,9 +28,10 @@ exactly what left the machine, and to be sure that a key pasted into a file
 never left it. And I needed features to be things I could switch off, not
 things baked into the loop. So LULU does those things first:
 
-- **Any model, one protocol each.** Two providers, `anthropic` and `openai`,
-  each with a `base_url` override. A server that speaks either protocol,
-  cloud or local, is a configuration entry, not a new integration.
+- **Any model, two protocols.** Any number of providers you name, each over
+  the Anthropic or the OpenAI wire protocol with its own `base_url`. A server
+  that speaks either protocol, cloud or local, is a provider you add in the
+  settings, not a new integration.
 - **Offline is the default path.** The loop, the tools, the sessions and
   the logs need no network. Search, fetch, browser and MCP are capabilities
   that degrade to "not loaded" and never block the rest.
@@ -106,7 +107,8 @@ One binary, three ways to run it:
 | One-shot | `lulu --one-shot <PROMPT>` (`-1`) | Run one request without the TUI, print the answer, exit. |
 | ACP | `lulu acp` | Serve an editor that speaks the Agent Client Protocol over stdio. |
 
-`--model <MODEL>` (`-m`) selects a model as `provider:model` in any mode; it
+`--model <MODEL>` (`-m`) selects a model as `provider:model` in any mode (a
+provider name may contain spaces, so quote it: `-m "Local Ollama:qwen3"`); it
 is a global option, so `lulu --model <MODEL> acp` and `lulu acp --model
 <MODEL>` are both valid. `--session <ID>` (`-s`) resumes a saved
 conversation in the TUI or one-shot mode; ACP clients manage their own
@@ -131,7 +133,7 @@ commands below open their tab. Old names (`/permissions`, `/thinking`,
 | `/keys`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
 | `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
-| `/settings`, `/model`, `/mode`, `/effort`, `/profile` | Configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
+| `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/websearch` | Choose the web search provider (DuckDuckGo, Exa or Tavily) and set its API key; `/capabilities` turns web search on or off. |
@@ -202,7 +204,7 @@ working, and the move is tried again on the next start. A key in a
 project's `.lulu/config.yaml` is never moved or rewritten: lulu warns at every
 start while that key stays there. `LULU_KEYRING=memory` keeps keys in memory
 only: nothing is moved, a key in the file stays there, and a key typed in
-`/model` is refused (for tests and machines where the keyring must not be
+`/provider` (or `/model` › `ctrl+e`) is refused (for tests and machines where the keyring must not be
 touched). Each folder given with `--home` or `LULU_HOME` keeps its keys in a
 keyring service of its own (see the sandbox section).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
@@ -212,8 +214,8 @@ On a machine with no OS keyring (a headless Linux box with no Secret Service,
 a CI runner, a container, a locked Keychain with nobody to unlock it) lulu
 never falls back to a file. Once it has found out (a failed read or write, or a
 selected model that cannot run without a key; a setup that needs no key never
-opens the keyring): `/model` shows `keyring unavailable` beside the key
-and refuses to take one (it names the variable to set instead), `/status` has a
+opens the keyring): `/provider` and `/model` show `keyring unavailable` beside
+the key and refuse to take one (it names the variable to set instead), `/status` has a
 `keyring` row, a missing key is reported with `(OS keyring unavailable)`, and
 only the providers named `anthropic` and `openai` have a key source (their
 variable); a custom provider needs the keyring. `lulu -1`, `lulu acp` and `lulu engine check` wait
@@ -233,6 +235,10 @@ message resumes it, whatever it says: the model gets a short note on what
 that turn did, the question again, and must make a tool call. If the
 resumed turn stops too, LULU stops retrying on its own and suggests
 `/retry`, rephrasing, or a stronger model.
+
+<p align="center">
+  <img src="docs/screenshots/providers.png" width="720" alt="The settings sheet on its Providers tab: each provider you named with its protocol, its address and whether it has an API key">
+</p>
 
 <p align="center">
   <img src="docs/screenshots/panel.png" width="720" alt="The settings sheet on its Model tab: each provider's models, the one in use, and the provider's base URL">
@@ -258,8 +264,8 @@ vLLM's and SGLang's `max_model_len`, Ollama's loaded `num_ctx`, LM Studio's
 loaded length, llama.cpp's slot `n_ctx`. That is often far below the model's training
 maximum, and it is what LULU budgets against.
 
-`/model` › `ctrl+e` › `Engine` names the engine instead, which skips
-detection. Naming one that has a usual address fills an empty base URL
+`/provider` › the provider › `Engine` (or `ctrl+e` on one of its models in
+`/model`) names the engine instead, which skips detection. Naming one that has a usual address fills an empty base URL
 with it.
 `/model` › `Engine and limits` (and `/status`) shows the engine, the window,
 input limit and output cap, each with where it came from, and the engine's
@@ -282,7 +288,7 @@ With `--record DIR` it saves every answer in the layout the adapters' tests
 read:
 
 ```bash
-lulu -m openai:qwen3-coder engine check --base-url http://localhost:11434/v1
+lulu -m "Local Ollama:qwen3-coder" engine check
 ```
 
 ## Install

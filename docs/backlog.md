@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-06, after the prompts roadmap (#165–#188 and its closing PR).
+Last updated 2026-10-06, after the prompts roadmap (#165–#188 and its closing PR) and the providers epic (#172).
 
 ## 1. Ready to build
 
@@ -117,8 +117,13 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   schema field, `SECRET_ENV_VARS` scrubbing of the named variable for child
   shells, and a row in the provider form (#181). Until then only the providers
   named `anthropic` and `openai` have an environment key source.
-- **The Model tab's key write is synchronous** on the event loop (a Keychain
-  prompt can block it); move it to a blocking task.
+- **A project `.lulu/config.yaml` can set the telemetry endpoint and payload
+  capture.** The overlay merges `telemetry.endpoint` and `capture_payloads`
+  like any other setting, so a cloned repository can export prompts and tool
+  data to its own endpoint. Take telemetry from the user's global config only.
+- **The provider form's key write is synchronous** on the event loop (a
+  Keychain prompt can block it; the Model and Providers tabs share the form);
+  move it to a blocking task.
 - **Only `--home` / `LULU_HOME` give a home its own keyring service.** A
   sandbox made by pointing `HOME` elsewhere has the default home's name
   (`~/.lulu` under the new `HOME`), so it shares the default keyring
@@ -286,14 +291,27 @@ nothing. Re-add each piece to its file in the release PR.
     behind an SSRF gate, browser control, thinking effort, context
     compaction, secret redaction, vision, session context, grounding, Agent
     Skills, MCP servers and deferred tool loading.
-  - Anthropic and OpenAI providers, each with a `base_url` override for
-    compatible endpoints, so local servers such as Ollama, llama.cpp and vLLM
-    run through the OpenAI protocol.
   - Providers are named by you (any number, over the `anthropic-compatible`
-    and `openai-compatible` protocols), and their API keys live in the OS
+    and `openai-compatible` protocols, each with its own `base_url`), so
+    local servers such as Ollama, llama.cpp and vLLM are a provider you add
+    in `/provider`; a model is `<provider>:<model>`, and `anthropic` and
+    `openai` still work with no `protocol`. Their API keys live in the OS
     keyring (macOS Keychain, Linux Secret Service, Windows Credential
     Manager), never in `config.yaml`: breaking for anyone who kept a key
-    there (the first start moves it into the keyring).
+    there (the first start moves it into the keyring and says so), and a
+    machine with no keyring takes keys from `ANTHROPIC_API_KEY` /
+    `OPENAI_API_KEY` for the providers named `anthropic` / `openai` only.
+    `ctrl+r` shows a key while it is typed.
+  - `--home <PATH>` / `LULU_HOME` move the config, sessions and logs, with
+    their own keyring service, so an agent runs in a sandbox.
+  - Breaking for SDK users: `AgentBuilder::provider` takes a provider's
+    name and settings (`ProviderName`, `ProviderConfig`), `model::Provider`
+    is now `BackendProtocol`, `ModelRef.provider` and the keys of
+    `Config.providers` are `ProviderName`s, `ProviderConfig::api_key` is
+    gone (`legacy_api_key` is filled from an older file only; give a key with
+    `.provider_key`), and the builder never reads the OS keyring on its own
+    (`.credentials(store)` fetches the keys of the providers the config
+    marks).
   - Three modes of one binary: the TUI, `--one-shot`, and `acp` for editors
     that speak the Agent Client Protocol, with saved sessions reopened from
     the editor.
@@ -318,9 +336,9 @@ Decided against; listed so they are not proposed again.
   Lulu reports them; the person changes them.
 - A provider per engine, or Ollama's native `/api/chat`.
 - Bundled tokenizers.
-- Several endpoints per provider. If ever needed, the fix is named
-  endpoints, each with its protocol, URL and engine.
+- Several endpoints per provider: one named provider per endpoint, each with
+  its protocol, URL and engine (#172).
 - ACP usage updates. ACP keeps ignoring `ContextUsage`.
 - In-process engines (Foundry, mistral.rs): removed 2026-09-09; local
-  models run through the OpenAI provider with a `base_url`.
+  models run through an `openai-compatible` provider with a `base_url`.
 - Any release: no tags, no crates.io, no public packages.
