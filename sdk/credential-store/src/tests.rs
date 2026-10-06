@@ -148,6 +148,25 @@ impl Shared {
         }
     }
 
+    /// `Ambiguous`, once, when duplicates were scripted: the entries the
+    /// platform would list for the account.
+    fn ambiguity(self: &Arc<Self>) -> keyring_core::Result<()> {
+        let duplicates = std::mem::take(&mut *self.duplicates.lock().unwrap());
+        if duplicates.is_empty() {
+            return Ok(());
+        }
+        let entries = duplicates
+            .into_iter()
+            .map(|key| {
+                keyring_core::Entry::new_with_credential(Arc::new(FakeCred {
+                    key,
+                    shared: Arc::clone(self),
+                }))
+            })
+            .collect();
+        Err(keyring_core::Error::Ambiguous(entries))
+    }
+
     fn keys(&self) -> Vec<(String, String)> {
         let mut keys: Vec<_> = self.secrets.lock().unwrap().keys().cloned().collect();
         keys.sort();
@@ -163,6 +182,7 @@ struct FakeCred {
 impl CredentialApi for FakeCred {
     fn set_secret(&self, secret: &[u8]) -> keyring_core::Result<()> {
         self.shared.scripted()?;
+        self.shared.ambiguity()?;
         self.shared
             .secrets
             .lock()
@@ -182,19 +202,7 @@ impl CredentialApi for FakeCred {
 
     fn delete_credential(&self) -> keyring_core::Result<()> {
         self.shared.scripted()?;
-        let duplicates = std::mem::take(&mut *self.shared.duplicates.lock().unwrap());
-        if !duplicates.is_empty() {
-            let entries = duplicates
-                .into_iter()
-                .map(|key| {
-                    keyring_core::Entry::new_with_credential(Arc::new(FakeCred {
-                        key,
-                        shared: Arc::clone(&self.shared),
-                    }))
-                })
-                .collect();
-            return Err(keyring_core::Error::Ambiguous(entries));
-        }
+        self.shared.ambiguity()?;
         match self.shared.secrets.lock().unwrap().remove(&self.key) {
             Some(_) => Ok(()),
             None => Err(keyring_core::Error::NoEntry),
@@ -371,6 +379,42 @@ fn delete_forgets_every_item_an_account_resolves_to() {
     assert!(shared.keys().is_empty(), "{:?}", shared.keys());
 }
 
+/// `set` keeps its "replacing what was there" contract when two items answer
+/// to the account: it forgets them all, then writes once.
+#[test]
+fn set_replaces_every_item_an_account_resolves_to() {
+    let (store, shared, _) = fake_keyring(0);
+    let service = "lulu-coding-agent-fake".to_string();
+    shared.secrets.lock().unwrap().insert(
+        (service.clone(), "provider:a-twin".to_string()),
+        b"old".to_vec(),
+    );
+    *shared.duplicates.lock().unwrap() = vec![
+        (service.clone(), "provider:a".to_string()),
+        (service.clone(), "provider:a-twin".to_string()),
+    ];
+    store.set("provider:a", &secret("fresh")).unwrap();
+    assert_eq!(shared.keys(), [(service, "provider:a".to_string())]);
+    assert_eq!(
+        exposed(store.get("provider:a").unwrap()),
+        Some("fresh".to_string())
+    );
+}
+
+/// A refusal by the user says the connection is fine: it keeps the open
+/// store. A backend failure does not.
+#[test]
+fn only_a_failure_that_may_mean_a_lost_connection_reopens_the_store() {
+    let (store, shared, opens) = fake_keyring(0);
+    store.set("provider:a", &secret("k")).unwrap();
+    shared.fail_next(|| keyring_core::Error::NoStorageAccess("user canceled".into()));
+    assert!(matches!(
+        store.get("provider:a"),
+        Err(CredentialError::Denied(_))
+    ));
+    assert_eq!(opens.load(Ordering::SeqCst), 1, "a refusal keeps the store");
+}
+
 #[test]
 fn a_backend_refusal_is_reported_not_swallowed() {
     let (store, shared, _) = fake_keyring(0);
@@ -470,21 +514,38 @@ fn macos_statuses_are_classified_by_code() {
 #[test]
 fn secret_service_errors_are_classified_by_type() {
     use keyring_core::Error as E;
-    let boxed = |error: secret_service::Error| -> Box<dyn std::error::Error + Send + Sync> {
-        Box::new(error)
-    };
+    use secret_service::Error as S;
+    let boxed = |error: S| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) };
+
+    // The platform module decides by type, before any words are read: the
+    // downcast would silently stop working if a second `secret-service`
+    // version were ever linked.
     assert!(matches!(
-        classify(E::NoStorageAccess(boxed(secret_service::Error::Prompt))),
-        CredentialError::Denied(_)
+        platform::refine(boxed(S::Prompt).as_ref(), "x"),
+        Some(CredentialError::Denied(_))
     ));
     for error in [
-        secret_service::Error::Locked,
-        secret_service::Error::NoResult,
-        secret_service::Error::Unavailable,
-        secret_service::Error::PromptDisconnected,
+        S::Locked,
+        S::NoResult,
+        S::Unavailable,
+        S::PromptDisconnected,
     ] {
         assert!(matches!(
-            classify(E::NoStorageAccess(boxed(error))),
+            platform::refine(boxed(error).as_ref(), "x"),
+            Some(CredentialError::Unavailable(_))
+        ));
+    }
+    assert!(platform::refine(boxed(S::Crypto("x")).as_ref(), "x").is_none());
+
+    // And end to end, wrapped as the real store wraps them: a dismissed prompt
+    // arrives as `NoStorageAccess`, a vanished service as `PlatformFailure`.
+    assert!(matches!(
+        classify(E::NoStorageAccess(boxed(S::Prompt))),
+        CredentialError::Denied(_)
+    ));
+    for error in [S::Unavailable, S::PromptDisconnected] {
+        assert!(matches!(
+            classify(E::PlatformFailure(boxed(error))),
             CredentialError::Unavailable(_)
         ));
     }

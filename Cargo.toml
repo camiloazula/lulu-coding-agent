@@ -138,8 +138,8 @@ schemars      = { version = "1",    features = ["derive"] }
 # platform, named explicitly: the `keyring` crate's own default mode installs a
 # process-wide default store, and its docs steer an application that wants
 # control over which store it uses to these crates. The Secret Service store
-# uses its pure-Rust crypto (`rt-async-io-crypto-rust`), so a Linux build needs no system
-# package (no libdbus).
+# uses its pure-Rust crypto (`rt-async-io-crypto-rust`), so a Linux build needs
+# no system package (no libdbus).
 keyring-core                      = { version = "1" }
 apple-native-keyring-store        = { version = "1", features = ["keychain"] }
 windows-native-keyring-store      = { version = "1" }
