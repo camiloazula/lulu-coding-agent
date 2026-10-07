@@ -87,6 +87,14 @@ pub(super) fn delete_provider(
     // undeletable: it goes, and the message says its key may remain there.
     let mut remains = false;
     let section_marked = section.has_keyring_secret;
+    // The entry as it is now, to put back exactly if the deletion cannot be
+    // saved: whatever it holds (a key another process just entered, one bound to
+    // another address) is not for this process to rewrite.
+    let entry = section_marked.then(|| {
+        writer
+            .credentials()
+            .get(&agent::credentials::provider_account(provider.as_str()))
+    });
     if section_marked {
         match agent::credentials::write_provider_key(writer.credentials().as_ref(), provider, None)
         {
@@ -134,23 +142,41 @@ pub(super) fn delete_provider(
         // The file still has the provider, marked as having a key: put the
         // key back so that is true, rather than leave a mark with nothing
         // behind it.
-        // Only the key held in memory goes back, never one from the
-        // environment.
-        let held = cfg.resolved_keys.get(provider).map(|key| {
-            agent::credentials::SecretString::from(
-                agent::credentials::ExposeSecret::expose_secret(key).to_string(),
-            )
-        });
+        // What the entry held goes back as it was read. Only when it could not be
+        // read does the key held in memory stand in (never one from the
+        // environment): bound to the address the provider had, which the
+        // untouched global document still says. The user's own document holds
+        // the key entered for the address it has; the merged view may hold one a
+        // project withheld.
+        let account = agent::credentials::provider_account(provider.as_str());
         let restored = !section_marked
             || remains
-            || held.is_none_or(|key| {
-                agent::credentials::write_provider_key(
-                    writer.credentials().as_ref(),
-                    provider,
-                    Some(&key),
-                )
-                .is_ok()
-            });
+            || match entry {
+                Some(Ok(Some(raw))) => writer.credentials().set(&account, &raw).is_ok(),
+                // There was nothing to lose.
+                Some(Ok(None)) | None => true,
+                Some(Err(_)) => global_cfg
+                    .resolved_keys
+                    .get(provider)
+                    .and_then(|key| {
+                        agent::credentials::bound_key(
+                            global_cfg,
+                            provider,
+                            agent::credentials::SecretString::from(
+                                agent::credentials::ExposeSecret::expose_secret(key).to_string(),
+                            ),
+                        )
+                        .ok()
+                    })
+                    .is_none_or(|bound| {
+                        agent::credentials::write_provider_key(
+                            writer.credentials().as_ref(),
+                            provider,
+                            Some(&bound),
+                        )
+                        .is_ok()
+                    }),
+            };
         let outcome = if restored {
             "It was not deleted."
         } else {

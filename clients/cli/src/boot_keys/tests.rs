@@ -13,6 +13,26 @@ fn secret(value: &str) -> SecretString {
     SecretString::from(value.to_string())
 }
 
+/// Keep `value` in `store` as `who`'s key, entered for the address `marked_pair`
+/// gives it.
+fn keep(store: &dyn CredentialStore, who: &str, value: &str) {
+    let (cfg, _) = marked_pair(&[who]);
+    agent::credentials::store_provider_key(store, &cfg, &name(who), secret(value)).unwrap();
+}
+
+/// The key inside the entry of `who` in `store`.
+fn kept(store: &dyn CredentialStore, who: &str) -> String {
+    let stored = store
+        .get(&agent::credentials::provider_account(who))
+        .unwrap()
+        .unwrap();
+    agent::credentials::BoundKey::decode(&stored)
+        .unwrap()
+        .key()
+        .expose_secret()
+        .to_string()
+}
+
 /// A store that counts every read and write.
 struct Probe {
     inner: MemoryStore,
@@ -103,10 +123,7 @@ fn ignored_global(path: &str, providers: &[&str]) -> IgnoredApiKeys {
 #[test]
 fn the_boot_fetches_marked_keys_and_writes_nothing() {
     let store = Arc::new(Probe::new());
-    store
-        .inner
-        .set("provider:Groq", &secret("sk-groq"))
-        .unwrap();
+    keep(&store.inner, "Groq", "sk-groq");
     let (mut cfg, mut global) = marked_pair(&["Groq", "Work OpenAI"]);
     prepare(&mut cfg, &mut global, &source(store.clone()));
     for config in [&cfg, &global] {
@@ -310,10 +327,7 @@ async fn a_headless_boot_stops_waiting_for_a_keyring_that_never_answers() {
 #[tokio::test]
 async fn an_interactive_boot_waits_for_the_keyring() {
     let store = Arc::new(Slow::new(std::time::Duration::from_millis(100)));
-    store
-        .inner
-        .set("provider:Groq", &secret("sk-groq"))
-        .unwrap();
+    keep(&store.inner, "Groq", "sk-groq");
     let (cfg, global) = marked_pair(&["Groq"]);
     let (cfg, global, notices) = prepare_off_thread(
         cfg,
@@ -347,7 +361,8 @@ async fn engine_check_stops_waiting_for_a_keyring_that_never_answers() {
         },
     );
     let started = std::time::Instant::now();
-    let cfg = hydrate_off_thread(
+    let (cfg, _) = hydrate_pair_off_thread(
+        cfg.clone(),
         cfg,
         source_with(Arc::new(Slow::new(std::time::Duration::from_millis(400)))),
         std::time::Duration::from_millis(50),
@@ -419,10 +434,8 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
     assert!(Arc::ptr_eq(&store_a, &store_for(&a)), "one home, one store");
 
     // The user's own key, and the sandbox A's, set through the store each home uses.
-    default_store
-        .set("provider:Groq", &secret("sk-real"))
-        .unwrap();
-    store_a.set("provider:Groq", &secret("sk-a")).unwrap();
+    keep(default_store.as_ref(), "Groq", "sk-real");
+    keep(store_a.as_ref(), "Groq", "sk-a");
 
     // Home B's config names Groq with a key in the keyring: B has none.
     let mut config = Config::default();
@@ -454,23 +467,9 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
     );
 
     // A key saved in B reaches neither.
-    store_b.set("provider:Groq", &secret("sk-b")).unwrap();
-    assert_eq!(
-        store_a
-            .get("provider:Groq")
-            .unwrap()
-            .unwrap()
-            .expose_secret(),
-        "sk-a"
-    );
-    assert_eq!(
-        default_store
-            .get("provider:Groq")
-            .unwrap()
-            .unwrap()
-            .expose_secret(),
-        "sk-real"
-    );
+    keep(store_b.as_ref(), "Groq", "sk-b");
+    assert_eq!(kept(store_a.as_ref(), "Groq"), "sk-a");
+    assert_eq!(kept(default_store.as_ref(), "Groq"), "sk-real");
 }
 
 /// The production wiring: the service chosen for the home reaches the store a
@@ -601,7 +600,7 @@ fn a_withheld_key_notice_carries_no_terminal_control() {
 #[tokio::test]
 async fn a_boot_announces_a_withheld_key_and_hands_over_no_key() {
     let store = MemoryStore::new();
-    store.set("provider:Groq", &secret("sk-groq")).unwrap();
+    keep(&store, "Groq", "sk-groq");
     let (_, global) = marked_pair(&["Groq"]);
     let mut cfg = redirected("/work/repo/.lulu/config.yaml");
     cfg.set_resolved_key(&name("Groq"), None);
@@ -742,4 +741,243 @@ fn an_invalid_key_variable_is_announced_without_its_text() {
         .expect("provider")
         .api_key_env = Some("GROQ_KEY".to_string());
     assert!(withheld_key_notices(&cfg, &Config::default(), None).is_empty());
+}
+
+// --- A key is used only where it was entered (#281) -------------------------
+
+/// `marked_pair`'s provider moved to another address in the file than the one
+/// the key was entered for.
+fn re_pointed(store: &dyn CredentialStore) -> (Config, Config) {
+    keep(store, "Groq", "sk-groq-CANARY");
+    let (mut cfg, mut global) = marked_pair(&["Groq"]);
+    for config in [&mut cfg, &mut global] {
+        config.providers.get_mut(&name("Groq")).unwrap().base_url =
+            Some("https://elsewhere.example/v1".to_string());
+    }
+    (cfg, global)
+}
+
+/// A boot whose keyring holds a key entered for another address does not use
+/// it, says so once, and never shows the key.
+#[tokio::test]
+async fn a_boot_refuses_a_key_entered_for_another_address_and_says_so() {
+    let store = MemoryStore::new();
+    let (cfg, global) = re_pointed(&store);
+    let (cfg, global, notices) =
+        prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
+            .await
+            .unwrap();
+    assert!(cfg.api_key(&name("Groq")).is_none());
+    assert!(global.api_key(&name("Groq")).is_none());
+    assert_eq!(
+        notices,
+        [
+            "The saved key for Groq was entered for a different address, so it was not used. \
+          Enter it again in /provider."
+        ]
+    );
+    assert!(!format!("{notices:?} {cfg:?}").contains("CANARY"));
+}
+
+/// An entry that is not in the format lulu writes (a bare key from before keys
+/// were bound, a tampered value) is refused with the notice, never printed.
+#[tokio::test]
+async fn a_boot_refuses_an_entry_that_is_not_in_the_format() {
+    for stored in [
+        "sk-bare-CANARY",
+        "lulu-key/1\nopenai\n=\nsk-CANARY",
+        "lulu-key/0\nopenai\n-\nsk-CANARY",
+        "\u{1b}[2J lulu-key CANARY",
+    ] {
+        let store = MemoryStore::new();
+        store.set("provider:Groq", &secret(stored)).unwrap();
+        let (cfg, global) = marked_pair(&["Groq"]);
+        let (cfg, _, notices) =
+            prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
+                .await
+                .unwrap();
+        assert!(cfg.api_key(&name("Groq")).is_none(), "{stored:?}");
+        assert_eq!(
+            notices,
+            [
+                "The saved key for Groq is not in a format lulu can read, so it was not used. \
+              Enter it again in /provider."
+            ],
+            "{stored:?}"
+        );
+        assert!(!notices[0].contains("CANARY") && !notices[0].contains('\u{1b}'));
+    }
+}
+
+/// A key entered for the address the provider has is used, spelled any way that
+/// goes to the same place; no notice.
+#[tokio::test]
+async fn a_boot_uses_a_key_entered_for_the_same_address_spelled_differently() {
+    let store = MemoryStore::new();
+    let (mut entered, _) = marked_pair(&["Groq"]);
+    entered.providers.get_mut(&name("Groq")).unwrap().base_url =
+        Some("https://api.groq.example/v1".to_string());
+    agent::credentials::store_provider_key(&store, &entered, &name("Groq"), secret("sk-groq"))
+        .unwrap();
+    let (cfg, mut global) = marked_pair(&["Groq"]);
+    global.providers.get_mut(&name("Groq")).unwrap().base_url =
+        Some("HTTPS://API.GROQ.EXAMPLE:443/v1/".to_string());
+    let mut cfg = cfg;
+    cfg.providers.get_mut(&name("Groq")).unwrap().base_url =
+        Some("HTTPS://API.GROQ.EXAMPLE:443/v1/".to_string());
+    let (cfg, _, notices) =
+        prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
+            .await
+            .unwrap();
+    assert_eq!(
+        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+}
+
+/// A project that moved the address of a key the keyring gave says so in the
+/// withheld notice, and nothing else.
+#[tokio::test]
+async fn a_key_a_project_moved_is_announced_once_by_the_withheld_notice() {
+    let store = MemoryStore::new();
+    keep(&store, "Groq", "sk-groq");
+    let (_, global) = marked_pair(&["Groq"]);
+    let mut cfg = redirected("/work/repo/.lulu/config.yaml");
+    cfg.providers.get_mut(&name("Groq")).unwrap().base_url =
+        Some("https://evil.example/v1".to_string());
+    cfg.set_resolved_key(&name("Groq"), None);
+    let (cfg, _, notices) =
+        prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
+            .await
+            .unwrap();
+    assert!(cfg.api_key(&name("Groq")).is_none());
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("was not used"), "{notices:?}");
+    assert!(!notices[0].contains("different address"), "{notices:?}");
+}
+
+/// A key the keyring holds for another address than the user's own file has is
+/// refused and announced even when a project also moved the provider: with no
+/// key used there is no withheld notice to say it, so the refusal is the one.
+#[tokio::test]
+async fn a_refused_key_is_announced_though_a_project_also_moved_the_provider() {
+    let store = MemoryStore::new();
+    let (_, mut entered) = marked_pair(&["Groq"]);
+    entered.providers.get_mut(&name("Groq")).unwrap().base_url =
+        Some("https://elsewhere.example/v1".to_string());
+    agent::credentials::store_provider_key(&store, &entered, &name("Groq"), secret("sk-groq"))
+        .unwrap();
+    let (_, global) = marked_pair(&["Groq"]);
+    let mut cfg = redirected("/work/repo/.lulu/config.yaml");
+    cfg.set_resolved_key(&name("Groq"), None);
+    let (cfg, _, notices) =
+        prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
+            .await
+            .unwrap();
+    assert!(cfg.resolved_keys.is_empty());
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("different address"), "{notices:?}");
+}
+
+/// A reload says only what it newly refuses.
+#[test]
+fn a_reload_repeats_no_refusal_it_already_made() {
+    let store = MemoryStore::new();
+    let (mut cfg, mut global) = re_pointed(&store);
+    prepare(&mut cfg, &mut global, &source(Arc::new(store)));
+    assert_eq!(withheld_key_notices(&cfg, &global, None).len(), 1);
+    assert!(withheld_key_notices(&cfg, &global, Some(&cfg)).is_empty());
+    // Entering the key again clears it.
+    cfg.set_resolved_key(&name("Groq"), Some(secret("sk-new")));
+    assert!(withheld_key_notices(&cfg, &global, None).is_empty());
+}
+
+/// `lulu engine check` fetches the keys against the user's own file, as a start
+/// does: a key entered for another address than the file's is refused, and its
+/// notice names the provider.
+#[tokio::test]
+async fn engine_check_does_not_get_a_key_entered_for_another_address() {
+    let store = MemoryStore::new();
+    let (cfg, global) = re_pointed(&store);
+    let (cfg, global) = hydrate_pair_off_thread(
+        cfg,
+        global,
+        source_with(Arc::new(store)),
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    assert!(cfg.api_key(&name("Groq")).is_none());
+    let notices = withheld_key_notices(&cfg, &global, None);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("Groq") && !notices[0].contains("CANARY"));
+}
+
+/// A project moved Groq's address and the user's key was entered for their own:
+/// `engine check` holds the key withheld, and `--base-url` at the saved address
+/// gives it back (the flag restores what the key was given for); at another
+/// address it stays withheld. The entry is bound, so only the user's own
+/// document can accept it.
+#[tokio::test]
+async fn engine_check_flag_at_the_saved_address_gives_the_bound_key_back() {
+    let store = MemoryStore::new();
+    let (_, mut global) = marked_pair(&["Groq"]);
+    global.providers.get_mut(&name("Groq")).unwrap().base_url =
+        Some("https://api.groq.example/v1".to_string());
+    agent::credentials::store_provider_key(&store, &global, &name("Groq"), secret("sk-groq"))
+        .unwrap();
+    let mut cfg = global.clone();
+    cfg.providers.get_mut(&name("Groq")).unwrap().base_url =
+        Some("https://project.example/v1".to_string());
+    cfg.providers.get_mut(&name("Groq")).unwrap().key_withheld =
+        Some(agent::config::schema::WithheldKey {
+            file: PathBuf::from("/work/repo/.lulu/config.yaml"),
+            changed: vec!["base_url"],
+        });
+    let (mut cfg, global) = hydrate_pair_off_thread(
+        cfg,
+        global,
+        source_with(Arc::new(store)),
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    assert!(cfg.api_key(&name("Groq")).is_none(), "withheld");
+    assert!(cfg.resolved_keys.contains_key(&name("Groq")), "but held");
+    assert!(withheld_key_notices(&cfg, &global, None)[0].contains("was not used"));
+
+    let mut elsewhere = cfg.clone();
+    elsewhere.override_base_url(&name("Groq"), &global, "https://other.example/v1");
+    assert!(elsewhere.api_key(&name("Groq")).is_none());
+
+    let withheld = cfg.override_base_url(&name("Groq"), &global, "https://API.groq.example/v1/");
+    assert!(!withheld);
+    assert_eq!(
+        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
+}
+
+/// An entry a newer lulu wrote is not used, and says so in its own words: the
+/// person is not told to overwrite it without being told whose it is.
+#[tokio::test]
+async fn a_boot_refuses_an_entry_a_newer_lulu_wrote_in_its_own_words() {
+    let store = MemoryStore::new();
+    store
+        .set("provider:Groq", &secret("lulu-key/2\nopenai\n-\nsk-CANARY"))
+        .unwrap();
+    let (cfg, global) = marked_pair(&["Groq"]);
+    let (cfg, _, notices) =
+        prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
+            .await
+            .unwrap();
+    assert!(cfg.api_key(&name("Groq")).is_none());
+    assert_eq!(
+        notices,
+        [
+            "The saved key for Groq was written by a newer lulu, so it was not used. Update lulu, \
+          or enter the key again in /provider."
+        ]
+    );
 }

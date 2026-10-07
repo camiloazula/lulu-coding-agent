@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use agent::config::IgnoredApiKeys;
 use agent::credentials::{
-    hydrate_pair_for, CredentialError, CredentialStore, KeyringStore, MemoryStore, SecretString,
+    hydrate_pair_for, CredentialError, CredentialStore, KeyRefusal, KeyringStore, MemoryStore,
+    SecretString,
 };
 use agent::{Config, ProviderName};
 
@@ -231,6 +232,7 @@ pub(crate) fn withheld_key_notices(
 ) -> Vec<String> {
     let mut notices = withheld_notices(cfg, global, known);
     notices.extend(key_variable_notices(cfg, global, known));
+    notices.extend(refused_key_notices(cfg, known));
     notices
 }
 
@@ -254,6 +256,41 @@ pub(crate) fn withheld_key_notice_for(
     withheld_entries(cfg, global, None)
         .into_iter()
         .find_map(|(name, notice)| (name == provider).then_some(notice))
+}
+
+/// The notices of saved keys that were found and not used: the entry in the
+/// keyring says the key was entered for another address than the provider has
+/// now, or is not in the format lulu writes (`Config::refused_keys`). Said once
+/// for each provider, except those `known` (the config in force before a reload)
+/// already refused. A refusal is the keyring entry against the user's own file
+/// ([`hydrate_pair_for`] checks the global document), so it is never a project's
+/// doing, and a withheld notice cannot name a provider that has no saved entry
+/// to refuse (that one is said for a key that was held, this one for a saved
+/// key that was not). Both can appear for a provider whose saved entry is
+/// refused while a key from the environment (a legacy name's variable) is
+/// withheld by a project: two different keys, and both notices are true. The key and what the entry holds are never
+/// shown; the provider's name is a validated `ProviderName`, and the text still
+/// passes through the sanitiser.
+fn refused_key_notices(cfg: &Config, known: Option<&Config>) -> Vec<String> {
+    cfg.refused_keys
+        .iter()
+        .filter(|(name, refusal)| {
+            known.is_none_or(|known| known.refused_keys.get(*name) != Some(*refusal))
+        })
+        .map(|(name, refusal)| {
+            let why = match refusal {
+                KeyRefusal::OtherAddress => "was entered for a different address",
+                KeyRefusal::Unreadable => "is not in a format lulu can read",
+                KeyRefusal::NewerLulu => "was written by a newer lulu",
+            };
+            let advice = match refusal {
+                KeyRefusal::NewerLulu => "Update lulu, or enter the key again in /provider.",
+                _ => "Enter it again in /provider.",
+            };
+            let notice = format!("The saved key for {name} {why}, so it was not used. {advice}");
+            crate::sanitize::sanitize_text(&notice).into_owned()
+        })
+        .collect()
 }
 
 /// [`withheld_key_notices`]'s notices of withheld keys.
@@ -407,35 +444,36 @@ pub(crate) async fn prepare_off_thread(
     Ok((cfg, global, notices))
 }
 
-/// Fetch the keys of `cfg`'s marked providers on an OS thread, for at most
-/// `wait` (`lulu engine check`: a non-interactive command that must not hang on
-/// a keyring that never answers). Past the limit `cfg` comes back without them,
-/// the keyring marked unavailable.
-pub(crate) async fn hydrate_off_thread(
+/// Fetch the keys of the providers the user's own config (`global`) marks into
+/// it and into `cfg`, the merged view, on an OS thread, for at most `wait`
+/// (`lulu engine check`: a non-interactive command that must not hang on a
+/// keyring that never answers). A key was entered for the address of the user's
+/// own file, so that is the document it is checked against; `cfg` takes it by
+/// the same rule as at boot ([`prepare`]). Past the limit both come back without
+/// keys, the keyring marked unavailable.
+pub(crate) async fn hydrate_pair_off_thread(
     cfg: Config,
+    global: Config,
     source: KeySource,
     wait: std::time::Duration,
-) -> Result<Config, String> {
-    let fallback = cfg.clone();
+) -> Result<(Config, Config), String> {
+    let fallback = (cfg.clone(), global.clone());
     let (reply, result) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("lulu-engine-keys".to_string())
         .spawn(move || {
-            let mut cfg = cfg;
-            agent::credentials::hydrate_keys_for(
-                &mut cfg,
-                source.store.as_ref(),
-                source.selected.as_ref(),
-            );
-            let _ = reply.send(cfg);
+            let (mut cfg, mut global) = (cfg, global);
+            prepare(&mut cfg, &mut global, &source);
+            let _ = reply.send((cfg, global));
         })
         .map_err(|error| format!("could not start the key thread: {error}"))?;
     if let Ok(outcome) = tokio::time::timeout(wait, result).await {
         return outcome.map_err(|_| "fetching provider keys failed unexpectedly".to_string());
     }
-    let mut cfg = fallback;
+    let (mut cfg, mut global) = fallback;
     cfg.set_keyring_unavailable(true);
-    Ok(cfg)
+    global.set_keyring_unavailable(true);
+    Ok((cfg, global))
 }
 
 #[cfg(test)]

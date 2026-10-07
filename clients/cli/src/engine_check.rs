@@ -28,10 +28,14 @@ pub(crate) async fn run(
     if let Some(warning) = source.warning() {
         eprintln!("{warning}");
     }
-    let mut cfg =
-        crate::boot_keys::hydrate_off_thread(cfg, source, crate::boot_keys::HEADLESS_WAIT)
-            .await
-            .map_err(|error| anyhow!(error))?;
+    let (mut cfg, global) = crate::boot_keys::hydrate_pair_off_thread(
+        cfg,
+        global,
+        source,
+        crate::boot_keys::HEADLESS_WAIT,
+    )
+    .await
+    .map_err(|error| anyhow!(error))?;
     let reference = model.or_else(|| cfg.model.clone()).ok_or_else(|| {
         anyhow!("no model to check: pass -m provider:model or set `model` in config")
     })?;

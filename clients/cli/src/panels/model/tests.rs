@@ -281,14 +281,18 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     assert!(cfg.api_key(&ProviderName::anthropic()).is_some());
     assert!(global.api_key(&ProviderName::anthropic()).is_some());
     // The key went to the keyring, and the config holds only the mark.
+    let bound = agent::credentials::read_provider_key(
+        writer.credentials().as_ref(),
+        &ProviderName::anthropic(),
+    )
+    .unwrap()
+    .expect("the key is in the store")
+    .expect("in the format lulu writes");
+    assert_eq!(bound.key().expose_secret(), "sk-1");
     assert_eq!(
-        writer
-            .credentials()
-            .get("provider:anthropic")
-            .unwrap()
-            .expect("the key is in the store")
-            .expose_secret(),
-        "sk-1"
+        bound.address().base_url.as_deref(),
+        Some("http://127.0.0.1:9"),
+        "bound to the address the provider has"
     );
     assert!(global.providers[&ProviderName::anthropic()].has_keyring_secret);
     assert_eq!(

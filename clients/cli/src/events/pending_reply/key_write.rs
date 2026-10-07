@@ -34,7 +34,7 @@ pub(crate) fn start_key_write(app: &mut App, pending_tx: &PendingReplySender, jo
         let label = app.pending_agent_reply_label().unwrap_or_default();
         sys_msg(
             app,
-            format!("Still waiting for {label}; the API key was not saved."),
+            format!("Still waiting for {label}; {}", job.not_started()),
         );
         let settled = Settled {
             provider: job.provider().clone(),

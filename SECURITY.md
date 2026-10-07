@@ -46,7 +46,19 @@ config file `config.yaml` in the Lulu home (`~/.lulu`) cannot be given a key by 
 only whether a provider has one (`has_keyring_secret`), and no code path writes
 a provider key to a file. lulu fetches a key at start-up for the providers
 that record one, and for no other, so a keyless local server never touches
-the keyring. An `api_key:` line under a provider in a config file (an older
+the keyring. The entry holds more than the key: it records the `base_url` and the
+protocol the key was entered for, and lulu uses a key only where the entry says it
+was entered (the same address, spelled any way that does not change the destination;
+no `base_url`, the protocol's own cloud, is not the same as that cloud written out).
+So the file's `has_keyring_secret` and the entry cannot disagree about where a key
+goes, whatever two lulu processes did to the file and the keyring at once: a key whose
+recorded address is not the provider's, or an entry that is not in the format lulu writes
+(a bare key, a damaged or tampered value), is not used, and lulu says so once per start
+and never shows it. Changing a provider's address in `/provider` moves the saved key's
+recorded address with it; a change made by editing the file means entering the key
+again. A key typed in `/provider` for a provider whose address only a project's
+config gives is refused until you set the address in your own config, since it
+would be saved for an address you never saw. An `api_key:` line under a provider in a config file (an older
 file's, or a project's) is not a key: lulu ignores it, says so once per
 start, and never reads, moves or copies it. A project file is never written by
 lulu; the global file is saved by lulu, and the line is dropped with its next

@@ -200,7 +200,12 @@ address typed there and says what came back (`reachable · 12 models`, `401: the
 key was refused`, a timeout after 10 s); it saves nothing and never sends a key to an
 address it was not typed or saved for.
 The key goes to the OS keyring; the config file only records that the
-provider has one (`has_keyring_secret`). A config file cannot hold a key: an
+provider has one (`has_keyring_secret`). The keyring entry also records the address
+the key was entered for, and lulu sends the key only there: if the provider's
+`base_url` or protocol is changed outside `/provider` (editing the file, another lulu
+process), the saved key is not used and lulu says once at start to enter it again;
+`/provider` moves the key with the address you change, and refuses a key for a provider
+whose address only a project's config gives until you set the address in your own. A config file cannot hold a key: an
 `api_key:` line under a provider, in the global file or in a project's
 `.lulu/config.yaml`, is ignored, and lulu says so with one notice at every
 start. It never reads, moves or copies the line. A project file is never

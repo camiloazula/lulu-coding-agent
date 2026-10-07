@@ -102,18 +102,17 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   saving document still holds it, most likely in a long-running `lulu acp`.
   Additions are not recorded, so a deletion elsewhere cannot be told from a
   provider this process simply has; the real fix records additions too
-  (`save_config_to_path` documents what is guaranteed: a save never marks a
-  provider at an address its key was not entered for; what remains is
-  last-writer-wins settings and the residuals listed there: the keyring write
-  and the config save are two steps, a failed save after a keyring write is not
-  rolled back, a rename copies what the keyring holds under the old name, a
-  write that times out in the client (2 s) may still land later against a
-  newer file and refill the settlement slot: a generation counter would guard
-  the slot, only the structural fix the in-flight snapshot). A
+  (`save_config_to_path` documents what is guaranteed; what remains is
+  last-writer-wins settings and the residuals listed there: a write that times
+  out in the client (2 s) may still land later against a newer file and refill
+  the settlement slot, which a generation counter would guard). A
   provider whose address another process changed loses its mark when the older
-  document is saved (entering the key again). The structural fix, an address
-  stored with the secret in the keyring entry and a fetch that refuses a key
-  whose address differs, is its own ticket (#281).
+  document is saved (entering the key again). A key can no longer reach an
+  address it was not entered for: the keyring entry records it (#281). What
+  is left of the two-step writes costs a key that is not used, never one sent
+  elsewhere: quitting between a re-pointing's keyring write and its config save,
+  or a re-pointing save that times out, leave the entry and the file at
+  different addresses, and the next start refuses the key and says so.
 - **The external-edit reload reads the keyring on the event loop's await:**
   `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
   and awaits it, the freeze and the quit-hang the off-loop key write avoids.

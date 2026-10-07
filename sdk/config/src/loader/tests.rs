@@ -1078,10 +1078,13 @@ fn the_loaders_honour_the_global_mark_and_ignore_the_projects() {
     );
 
     let store = Recording(MemoryStore::new(), Mutex::new(Vec::new()));
-    store
-        .0
-        .set("provider:Groq", &SecretString::from("sk-groq".to_string()))
-        .unwrap();
+    crate::credentials::store_provider_key(
+        &store,
+        &global,
+        &named("Groq"),
+        SecretString::from("sk-groq".to_string()),
+    )
+    .unwrap();
     store
         .0
         .set("provider:Evil", &SecretString::from("stolen".to_string()))
