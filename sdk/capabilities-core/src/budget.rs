@@ -651,38 +651,51 @@ mod tests {
         assert!(plan.compact_trigger <= 922_000, "{plan:?}");
     }
 
-    /// A reasoning request asks for the model's whole output cap (at most
-    /// half the window): its thinking counts against `max_tokens`. Without a
-    /// known cap, or with a configured `max_tokens`, it asks for the reply.
+    /// A reasoning request asks for the answer's room plus the thinking
+    /// allowance, never past the output cap nor half the window: its thinking
+    /// counts against `max_tokens`.
     #[test]
-    fn a_reasoning_request_asks_for_the_output_cap() {
+    fn a_reasoning_request_asks_for_the_answers_room_plus_the_allowance() {
         let cloud = ModelLimits {
             output_cap: Some(Limit::new(128_000, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(1_050_000, LimitSource::CloudFacts)
         };
         let plan = WindowPlan::compute(&cloud, &EngineProfile::UNKNOWN);
         assert_eq!(plan.max_tokens_for(10_000, false), 32_768);
-        assert_eq!(plan.max_tokens_for(10_000, true), 128_000);
+        // The answer's 32,768 and a quarter of the 128,000 cap.
+        assert_eq!(plan.max_tokens_for(10_000, true), 64_768);
+        assert_eq!(plan.reasoning_allowance, 32_000);
         let small_cap_window = ModelLimits {
             output_cap: Some(Limit::new(128_000, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(100_000, LimitSource::CloudFacts)
         };
+        // The cap counted at half the window (50,000): a quarter is 12,500
+        // on top of the answer's 20,000.
         assert_eq!(
             WindowPlan::compute(&small_cap_window, &EngineProfile::UNKNOWN)
                 .max_tokens_for(1_000, true),
-            50_000,
-            "at most half the window"
+            32_500
         );
+        // No cap: a quarter of the plain reply beyond it.
         let local = WindowPlan::new(262_144);
-        assert_eq!(local.max_tokens_for(10_000, true), 32_768);
+        assert_eq!(local.max_tokens_for(10_000, true), 40_960);
         let configured = ModelLimits {
             output_cap: Some(Limit::new(4_000, LimitSource::Configured)),
             ..ModelLimits::with_window(1_050_000, LimitSource::Configured)
         };
         assert_eq!(
             WindowPlan::compute(&configured, &EngineProfile::UNKNOWN).max_tokens_for(10_000, true),
-            4_000
+            4_000,
+            "a configured `max_tokens` is the whole reply"
         );
+        // A configured budget replaces the default allowance.
+        let budgeted = ModelLimits {
+            reasoning_budget: Some(Limit::new(1_000, LimitSource::Configured)),
+            ..ModelLimits::with_window(262_144, LimitSource::Engine)
+        };
+        let plan = WindowPlan::compute(&budgeted, &EngineProfile::UNKNOWN);
+        assert_eq!(plan.max_tokens_for(10_000, true), 33_768);
+        assert_eq!(plan.reasoning_allowance, 1_000);
     }
 
     /// Near the end of the window the request asks for what is left.
