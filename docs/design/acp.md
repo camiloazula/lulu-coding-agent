@@ -106,8 +106,10 @@ event, which reaches the next prompt before that turn's `Done` and is not
 without keys: `✗ <message>`.
 
 The boot's key notices (the TUI's `→ ` notices of §9.9: an `api_key:` line in a
-config file, which is ignored) are one `agent_message_chunk` each, ahead of the first reply of the first
-prompt, once per process: the second reply starts with its answer. A keyring
+config file, which is ignored, and the warning for an unrecognised
+`LULU_KEYRING` value) are one `agent_message_chunk` each, ahead of the first
+reply of the first prompt, once per process: the second reply starts with its
+answer. Their text is sanitised like any other untrusted text. A keyring
 that does not answer within 15 seconds adds one: `The OS keyring did not
 answer within 15 s; keys come from the environment this time.` They never
 enter the transcript or a model request.

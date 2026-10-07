@@ -156,8 +156,8 @@ struct AcpState {
     /// a local server's whole catalogue is selectable. Fetched at session
     /// start and again when the selection moves to another provider.
     live_models: StdMutex<BTreeMap<ProviderName, Vec<String>>>,
-    /// One-time notices from the client's boot (a key moved into the keyring,
-    /// or could not be), shown at the start of the first reply and then gone.
+    /// One-time notices from the client's boot (an ignored `api_key:` line, the
+    /// keyring warnings), shown at the start of the first reply and then gone.
     startup_notices: StdMutex<Vec<String>>,
     /// The bundle's session memory: where `session/load`, `session/list` and
     /// the `/session` command list, load, and delete saved sessions. The

@@ -307,6 +307,33 @@ mod tests {
         std::fs::remove_file(path).ok();
     }
 
+    /// The documented fate of an ignored `api_key:` line in the global file: the
+    /// next save the user asks for (a model pick through the writer) writes the
+    /// file from lulu's settings, and the line is gone.
+    #[test]
+    fn a_save_through_the_writer_drops_an_api_key_line_from_the_file() {
+        let path = unique_tmp_path();
+        let text = "providers:\n  Groq:\n    protocol: openai-compatible\n    api_key: sk-line\n\
+                    model:\n  provider: Groq\n  id: first\n";
+        std::fs::write(&path, text).unwrap();
+        let writer = ConfigWriter::new(path.clone());
+        let mut cfg = agent::config::read_config_file(&path).unwrap();
+        cfg.model = Some("Groq:second".parse().unwrap());
+        writer.save(cfg);
+        writer.flush().expect("the save lands");
+
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !saved.contains("sk-line") && !saved.contains("api_key"),
+            "{saved}"
+        );
+        assert!(
+            saved.contains("second") && saved.contains("Groq"),
+            "{saved}"
+        );
+        std::fs::remove_file(path).ok();
+    }
+
     #[test]
     fn pending_write_flushes_on_drop() {
         let path = unique_tmp_path();

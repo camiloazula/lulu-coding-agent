@@ -1151,14 +1151,29 @@ fn api_key_lines_are_found_by_file_and_provider() {
         [
             IgnoredApiKeys {
                 path: global.clone(),
-                providers: vec!["Groq".to_string()],
+                providers: vec![named("Groq")],
+                global: true,
             },
             IgnoredApiKeys {
                 path: project.clone(),
-                providers: vec!["openai".to_string(), "anthropic".to_string()],
+                providers: vec![named("openai"), named("anthropic")],
+                global: false,
             },
         ]
     );
+
+    // A name that is not a valid provider name (escape sequences would reach a
+    // terminal) is left out, and a file with only such names says nothing.
+    std::fs::write(
+        &project,
+        "providers:\n  \"\\e]0;PWNED\\a\\e[2K\":\n    api_key: x\n  Fine:\n    api_key: y\n",
+    )
+    .unwrap();
+    let found = ignored_api_keys_in(&missing, Some(&project));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].providers, [named("Fine")]);
+    std::fs::write(&project, "providers:\n  \"\\e[2K\":\n    api_key: x\n").unwrap();
+    assert!(ignored_api_keys_in(&missing, Some(&project)).is_empty());
 
     std::fs::write(&project, "providers: [unbalanced\n").unwrap();
     assert_eq!(ignored_api_keys_in(&global, Some(&project)).len(), 1);

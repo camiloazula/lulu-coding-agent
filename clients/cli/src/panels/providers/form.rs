@@ -503,7 +503,7 @@ impl ProviderForm {
         if marked {
             let key = match cfg.resolved_keys.get(old) {
                 Some(held) => Some(SecretString::from(held.expose_secret().to_string())),
-                None if marked => match store.get(&old_account) {
+                None => match store.get(&old_account) {
                     Ok(found) => found,
                     Err(error) => {
                         return PanelAction::Message(format!(
@@ -512,7 +512,6 @@ impl ProviderForm {
                         ));
                     }
                 },
-                None => None,
             };
             if let Some(key) = key {
                 let verified = store.set(&new_account, &key).is_ok()
@@ -550,7 +549,7 @@ impl ProviderForm {
         *global_cfg = Arc::new(new_global);
         *cfg = Arc::new(new_cfg);
         let mut message = format!("Renamed provider {old} to {new}.");
-        if moved && marked && !same_entry && store.delete(&old_account).is_err() {
+        if moved && !same_entry && store.delete(&old_account).is_err() {
             message.push_str(" Its old keyring entry could not be removed.");
         }
         self.mode = Mode::Edit(new);

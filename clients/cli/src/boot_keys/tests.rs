@@ -81,10 +81,20 @@ fn marked_pair(providers: &[&str]) -> (Config, Config) {
     (global.clone(), global)
 }
 
+/// A project file's ignored `api_key:` line.
 fn ignored(path: &str, providers: &[&str]) -> IgnoredApiKeys {
     IgnoredApiKeys {
         path: PathBuf::from(path),
-        providers: providers.iter().map(ToString::to_string).collect(),
+        providers: providers.iter().map(|provider| name(provider)).collect(),
+        global: false,
+    }
+}
+
+/// The global file's.
+fn ignored_global(path: &str, providers: &[&str]) -> IgnoredApiKeys {
+    IgnoredApiKeys {
+        global: true,
+        ..ignored(path, providers)
     }
 }
 
@@ -133,23 +143,49 @@ fn an_unmarked_provider_never_touches_the_keyring() {
 }
 
 /// One notice per file that holds an `api_key:` line: the file, the providers
-/// and what to do. Nothing in the list, nothing said.
+/// and what to do. A project's file is never written by lulu, so the person
+/// removes the line; the global file is saved by lulu, and the notice says the
+/// line goes with its next save. Nothing in the list, nothing said.
 #[test]
 fn an_ignored_api_key_is_announced_once_per_file() {
     assert!(ignored_key_notices(&[]).is_empty());
     let notices = ignored_key_notices(&[
-        ignored("/home/me/.lulu/config.yaml", &["Groq", "Work OpenAI"]),
+        ignored_global("/home/me/.lulu/config.yaml", &["Groq", "Work OpenAI"]),
         ignored("/work/repo/.lulu/config.yaml", &["openai"]),
     ]);
     assert_eq!(
         notices,
         [
-            "`api_key` in /home/me/.lulu/config.yaml (Groq, Work OpenAI) is ignored; enter the \
-             key in /provider and remove the line.",
+            "`api_key` in /home/me/.lulu/config.yaml (Groq, Work OpenAI) is ignored: lulu does \
+             not read it, and drops the line the next time it saves this file. Enter the key \
+             in /provider.",
             "`api_key` in /work/repo/.lulu/config.yaml (openai) is ignored; enter the key in \
              /provider and remove the line.",
         ]
     );
+}
+
+/// The notice is text from files someone else may have written (a project's):
+/// whatever terminal control reaches it, in the path, is removed.
+#[test]
+fn an_ignored_key_notice_carries_no_terminal_control() {
+    for global in [false, true] {
+        let hostile = IgnoredApiKeys {
+            path: PathBuf::from("/work/\u{1b}]0;PWNED\u{7}\u{1b}[2Krepo/.lulu/config.yaml"),
+            providers: vec![name("Groq")],
+            global,
+        };
+        let notices = ignored_key_notices(&[hostile]);
+        assert_eq!(notices.len(), 1);
+        assert!(
+            notices[0]
+                .chars()
+                .all(|ch| !crate::sanitize::is_hostile(ch)),
+            "{:?}",
+            notices[0]
+        );
+        assert!(notices[0].contains("Groq"), "{:?}", notices[0]);
+    }
 }
 
 /// Only `memory` is a recognised setting; a typo is reported and the OS

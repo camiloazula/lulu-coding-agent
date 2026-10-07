@@ -199,9 +199,10 @@ The key goes to the OS keyring; the config file only records that the
 provider has one (`has_keyring_secret`). A config file cannot hold a key: an
 `api_key:` line under a provider, in the global file or in a project's
 `.lulu/config.yaml`, is ignored, and lulu says so with one notice at every
-start. It never reads, moves or copies the line (enter the key in `/provider`
-and remove the line; like any line it does not know, it goes the next time lulu
-saves that file). `LULU_KEYRING=memory` keeps keys in memory only: a key typed
+start. It never reads, moves or copies the line. A project file is never
+written by lulu (remove the line yourself); the global file is: the start that
+announces the line does not save it, and the line is dropped the next time lulu
+saves that file (a model pick, a setting), so enter the key in `/provider` first. `LULU_KEYRING=memory` keeps keys in memory only: a key typed
 in `/provider` (or `/model` › `ctrl+e`) is refused (for tests and machines
 where the keyring must not be touched). Each folder given with `--home` or `LULU_HOME` keeps its keys in a
 keyring service of its own (see the sandbox section).

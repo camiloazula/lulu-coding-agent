@@ -1,4 +1,5 @@
 use crate::schema::Config;
+use model::ProviderName;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -84,8 +85,13 @@ fn check_protocols(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
 pub struct IgnoredApiKeys {
     /// The file that holds the line.
     pub path: PathBuf,
-    /// The providers whose section holds an `api_key`, in file order.
-    pub providers: Vec<String>,
+    /// The providers whose section holds an `api_key`, in file order. A name
+    /// that is not a valid provider name (it would be echoed into a terminal)
+    /// is left out.
+    pub providers: Vec<ProviderName>,
+    /// Whether this is the user-global file (lulu saves it, and the line goes
+    /// with the next save) rather than a project's (lulu never writes it).
+    pub global: bool,
 }
 
 /// The config files in force (the user-global one, then the nearest project's)
@@ -103,18 +109,18 @@ pub fn ignored_api_keys() -> Vec<IgnoredApiKeys> {
 /// [`ignored_api_keys`] for the given `global` file and the `project` file, if
 /// any.
 fn ignored_api_keys_in(global: &Path, project: Option<&Path>) -> Vec<IgnoredApiKeys> {
-    std::iter::once(global)
-        .chain(project)
-        .filter_map(api_keys_in_file)
+    api_keys_in_file(global, true)
+        .into_iter()
+        .chain(project.and_then(|path| api_keys_in_file(path, false)))
         .collect()
 }
 
 /// The providers of the config file at `path` that hold an `api_key:`, or
 /// `None` when it has none or cannot be read.
-fn api_keys_in_file(path: &Path) -> Option<IgnoredApiKeys> {
+fn api_keys_in_file(path: &Path, global: bool) -> Option<IgnoredApiKeys> {
     let text = std::fs::read_to_string(path).ok()?;
     let doc: serde_yaml::Value = serde_yaml::from_str(&text).ok()?;
-    let providers: Vec<String> = doc
+    let providers: Vec<ProviderName> = doc
         .get("providers")?
         .as_mapping()?
         .iter()
@@ -125,11 +131,12 @@ fn api_keys_in_file(path: &Path) -> Option<IgnoredApiKeys> {
                 _ => true,
             })
         })
-        .filter_map(|(name, _)| name.as_str().map(str::to_string))
+        .filter_map(|(name, _)| ProviderName::new(name.as_str()?).ok())
         .collect();
     (!providers.is_empty()).then(|| IgnoredApiKeys {
         path: path.to_path_buf(),
         providers,
+        global,
     })
 }
 

@@ -46,7 +46,9 @@ a provider key to a file. lulu fetches a key at start-up for the providers
 that record one, and for no other, so a keyless local server never touches
 the keyring. An `api_key:` line under a provider in a config file (an older
 file's, or a project's) is not a key: lulu ignores it, says so once per
-start, and never reads, moves or copies it. When no keyring is available (or in a
+start, and never reads, moves or copies it. A project file is never written by
+lulu; the global file is saved by lulu, and the line is dropped with its next
+save (the start that announces it does not save the file). When no keyring is available (or in a
 non-interactive run it does not answer within 15 seconds) lulu never
 falls back to writing a key to a file, by design: the key is unset, and the environment variables
 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named

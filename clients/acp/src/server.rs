@@ -106,8 +106,8 @@ pub async fn serve(
         memory,
         registry,
     );
-    // One-time notices from the boot (a key moved into the keyring, or could
-    // not be): shown once, at the start of the first reply.
+    // One-time notices from the boot (an ignored `api_key:` line, the keyring
+    // warnings): shown once, at the start of the first reply.
     state.set_startup_notices(settings.startup_notices);
     serve_on(Stdio::new(), state).await
 }

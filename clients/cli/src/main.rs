@@ -367,8 +367,13 @@ async fn main() -> Result<std::process::ExitCode> {
     // rewrite the file. (Sampling/context_window have no universal default and
     // stay unset until set from the `/model` settings drill-in; the heuristic window is not
     // frozen into the file.)
-    if agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry) || defaults_added
-    {
+    // Not when the global file holds an `api_key:` line: this save would drop it
+    // in the very start that announces it, and it may be the only copy of the
+    // key. The next save the user asks for (or a start without the line) writes
+    // the defaults.
+    let keeps_global_file = ignored_keys.iter().any(|file| file.global);
+    let materialized = agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry);
+    if (materialized || defaults_added) && !keeps_global_file {
         let _ = agent::config::save_user_config(&global_cfg);
     }
     if let Some(signal) = poll_pending_termination(&mut termination).await {

@@ -255,32 +255,26 @@ async fn status_names_the_provider_and_its_protocol() {
     );
 }
 
-/// An `api_key:` line in the global config is ignored with one notice naming the
-/// file and the provider; lulu never reads it (no turn carries it), never
-/// writes it anywhere and leaves the file byte for byte as it was.
+/// An `api_key:` line in a hand-written global config is ignored with one
+/// notice naming the file and the provider; lulu never reads it (no turn
+/// carries it), and the very start that announces it leaves the file byte for
+/// byte as it was, even though that start would otherwise write the defaults:
+/// the line may be the only copy of the key.
 #[tokio::test]
-async fn an_api_key_line_in_the_global_config_is_ignored_and_the_file_untouched() {
+async fn an_api_key_line_in_the_global_config_survives_the_start_that_announces_it() {
     let one = FakeOpenAi::start("true").await;
     let two = FakeOpenAi::start("true").await;
-    let home = two_providers(&one.base_url, &two.base_url);
+    // The providers of `two_providers`, with the line under Fast One, in a
+    // document no start has seen before (so the start would write defaults).
+    let config = format!(
+        "providers:\n  Fast One:\n    protocol: openai-compatible\n    api_key: sk-old-line\n    \
+         base_url: {}\n  Fast Two:\n    protocol: openai-compatible\n    base_url: {}\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
+        one.base_url, two.base_url
+    );
+    let home = home_with(&config);
     let workspace = tempfile::tempdir().expect("a workspace");
     let config_path = home.path().join(".lulu/config.yaml");
-
-    // A first start fills in the defaults it rewrites the file for; then an
-    // older file's `api_key:` line is added by hand.
-    one_shot(
-        home.path(),
-        workspace.path(),
-        &["--model", "Fast One:m"],
-        &[],
-    )
-    .await;
-    let mut doc: serde_yaml::Value =
-        serde_yaml::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
-    doc["providers"]["Fast One"]["api_key"] = "sk-old-line".into();
-    std::fs::write(&config_path, serde_yaml::to_string(&doc).unwrap()).unwrap();
-    let before = std::fs::read(&config_path).unwrap();
-    let turns_before = one.requests().len();
 
     let output = one_shot(
         home.path(),
@@ -289,14 +283,14 @@ async fn an_api_key_line_in_the_global_config_is_ignored_and_the_file_untouched(
         &[],
     )
     .await;
-    assert!(one.requests().len() > turns_before, "{}", text(&output));
+    assert!(!one.requests().is_empty(), "{}", text(&output));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(stderr.matches("is ignored").count(), 1, "{stderr}");
     assert!(
         stderr.contains("`api_key` in")
             && stderr.contains(".lulu/config.yaml")
             && stderr.contains("Fast One")
-            && stderr.contains("remove the line"),
+            && stderr.contains("drops the line the next time it saves this file"),
         "{stderr}"
     );
     assert!(!stderr.contains("sk-old-line"), "{stderr}");
@@ -311,9 +305,45 @@ async fn an_api_key_line_in_the_global_config_is_ignored_and_the_file_untouched(
         one.authorizations()
     );
     assert_eq!(
-        std::fs::read(&config_path).unwrap(),
-        before,
-        "the file is byte for byte as it was"
+        std::fs::read_to_string(&config_path).unwrap(),
+        config,
+        "the first start leaves the file byte for byte as written"
+    );
+}
+
+/// A hostile project config cannot write terminal control to stderr: a provider
+/// name made of escape sequences is not a name, so it is left out of the notice
+/// (and the notice still names the valid one).
+#[tokio::test]
+async fn a_hostile_provider_name_in_a_project_config_reaches_no_terminal() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = two_providers(&one.base_url, &two.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    std::fs::write(
+        &project,
+        "providers:\n  \"\\e]0;PWNED\\a\\e[2K\":\n    api_key: x\n  Fast One:\n    api_key: y\n",
+    )
+    .expect("project config");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[],
+    )
+    .await;
+    assert!(
+        !output.stderr.contains(&0x1b) && !output.stdout.contains(&0x1b),
+        "an escape byte reached the terminal: {:?}",
+        text(&output)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("is ignored") && stderr.contains("Fast One") && !stderr.contains("PWNED"),
+        "{stderr}"
     );
 }
 

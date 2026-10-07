@@ -13,7 +13,7 @@ use agent::config::IgnoredApiKeys;
 use agent::credentials::{
     hydrate_pair_for, CredentialError, CredentialStore, KeyringStore, MemoryStore, SecretString,
 };
-use agent::Config;
+use agent::{Config, ProviderName};
 
 /// The environment variable that keeps provider keys in memory only: nothing is
 /// read from or written to the OS keyring.
@@ -163,18 +163,31 @@ fn keyring_service_for(home: &std::path::Path, default_home: &std::path::Path) -
 }
 
 /// The one-time notice for each config file that still holds an `api_key:`
-/// under a provider. The line does nothing (a key is read from the OS keyring
-/// only) and lulu never reads, moves or deletes it; the person enters the key
-/// in `/provider` and removes the line.
+/// under a provider. The line does nothing: a key is read from the OS keyring
+/// only, and lulu never reads, moves or copies it. A project file is never
+/// written by lulu, so the person removes the line; the global file is saved by
+/// lulu, and the line goes with its next save (the start that announces it
+/// never saves that file). The text is untrusted (it holds a path and names
+/// from a file), so it passes through the sanitiser.
 pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
     ignored
         .iter()
         .map(|file| {
-            format!(
-                "`api_key` in {} ({}) is ignored; enter the key in /provider and remove the line.",
+            let names: Vec<&str> = file.providers.iter().map(ProviderName::as_str).collect();
+            let what = format!(
+                "`api_key` in {} ({}) is ignored",
                 file.path.display(),
-                file.providers.join(", ")
-            )
+                names.join(", ")
+            );
+            let notice = if file.global {
+                format!(
+                    "{what}: lulu does not read it, and drops the line the next time it saves \
+                     this file. Enter the key in /provider."
+                )
+            } else {
+                format!("{what}; enter the key in /provider and remove the line.")
+            };
+            crate::sanitize::sanitize_text(&notice).into_owned()
         })
         .collect()
 }
