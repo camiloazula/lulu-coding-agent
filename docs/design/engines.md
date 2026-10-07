@@ -429,6 +429,31 @@ an effort level goes out as `reasoning_effort` (Chat Completions) or
 field (the engine adapters of #202 write the engine's own off and cap). A
 test per protocol pins the bodies.
 
+### The engine writes the thinking setting (#202)
+
+The reasoning instruction of the request is written into the body by the
+engine's adapter (`providers::engine::thinking`, beside `adjust_request`), and
+**only from a fact the engine's profile holds** (D1, D13): an engine with no
+recorded fact, or an instruction the profile has no fact for, sends today's
+request. oMLX is the first (its thinking row, measured 2026-10-05):
+
+| API | Instruction | Written |
+|---|---|---|
+| Chat Completions | `Off` | `chat_template_kwargs: {enable_thinking: false}`, alone (with the top-level `enable_thinking` too, oMLX answers 422) |
+| Chat Completions | `Capped(n)` | nothing: the cap fact covers the engine but only Messages was measured with a cap (`thinking_budget` is documented, not measured), so the client-side cut-off (#206) bounds it |
+| Messages | `Off` | `thinking: {type: disabled}` |
+| Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` |
+| either | effort level | today's `reasoning_effort` / `output_config.effort` (oMLX ignores them) |
+
+The adapter writes on top of the body a configured `extra_body` leaves: its
+flag joins a person's own `chat_template_kwargs`, and a person who sets the
+flag themselves (either form) keeps their value and nothing is written. **Fails soft** (D13): when the engine answers HTTP 400 or 422 whose
+words name a field the adapter wrote, the request is sent once more without the
+adapter's fields and one line is logged, so a wrong adapter costs one extra
+request, not a failed turn; any other error, or a second rejection, is the
+turn's. The same off switch serves `thinking off` (#203) and the length-limit
+retry (#204).
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported

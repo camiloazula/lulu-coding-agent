@@ -1,0 +1,302 @@
+//! What an engine's thinking adapter writes on the wire, per API, and the
+//! fail-soft retry (D4 and D13 of epic #218): oMLX's measured rows are
+//! written, an engine with no recorded fact gets today's request, and an
+//! engine that rejects the field gets the request once more without it.
+
+use futures::StreamExt;
+use model::{
+    BackendProtocol, CompletionRequest, Engine, Message, Model, ModelError, Reasoning, StreamEvent,
+    ToolChoice,
+};
+use serde_json::{json, Value};
+
+use crate::{AnthropicProvider, OpenAIProvider};
+
+const OPENAI_SSE: &str = concat!(
+    "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\n",
+    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: [DONE]\n\n",
+);
+
+const ANTHROPIC_SSE: &str = concat!(
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+    "data: {\"type\":\"message_stop\"}\n\n",
+);
+
+fn request(reasoning: Option<Reasoning>) -> CompletionRequest {
+    CompletionRequest {
+        messages: vec![Message::user("hi")],
+        tools: Vec::new(),
+        reasoning,
+        max_tokens: Some(256),
+        tool_choice: ToolChoice::Auto,
+    }
+}
+
+type Responses = Vec<(u16, &'static str, String)>;
+
+/// A path no other test's endpoint shares: the engine a test names is
+/// remembered per endpoint for the whole process, and the server ignores the
+/// path.
+fn unique(root: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    format!(
+        "{root}/thinking-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    )
+}
+
+fn bodies_seen(mut seen: tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<Value> {
+    let mut bodies = Vec::new();
+    while let Ok(body) = seen.try_recv() {
+        bodies.push(serde_json::from_str(&body).expect("a JSON body"));
+    }
+    bodies
+}
+
+/// Run one OpenAI-protocol request against `responses` on an endpoint that
+/// runs `engine` (`None`: an unknown server) with a person's `extra_body`;
+/// the bodies the server saw and the stream's events.
+async fn openai_run_with(
+    engine: Option<Engine>,
+    responses: Responses,
+    reasoning: Option<Reasoning>,
+    extra: serde_json::Map<String, Value>,
+) -> (Vec<Value>, Vec<Result<StreamEvent, ModelError>>) {
+    let (root, seen) = crate::http::serve_scripted(responses).await;
+    let base_url = unique(&root);
+    if let Some(engine) = engine {
+        crate::engine::remember_engine(BackendProtocol::OpenAi, &base_url, engine);
+    }
+    let model = OpenAIProvider::with_base_url(&base_url, "k")
+        .model("m")
+        .with_extra_body(extra);
+    let events: Vec<_> = model.stream(request(reasoning)).collect().await;
+    (bodies_seen(seen), events)
+}
+
+async fn openai_run(
+    engine: Option<Engine>,
+    responses: Responses,
+    reasoning: Option<Reasoning>,
+) -> (Vec<Value>, Vec<Result<StreamEvent, ModelError>>) {
+    openai_run_with(engine, responses, reasoning, serde_json::Map::new()).await
+}
+
+async fn anthropic_run(
+    engine: Option<Engine>,
+    responses: Responses,
+    reasoning: Option<Reasoning>,
+) -> (Vec<Value>, Vec<Result<StreamEvent, ModelError>>) {
+    let (root, seen) = crate::http::serve_scripted(responses).await;
+    let base_url = unique(&root);
+    if let Some(engine) = engine {
+        crate::engine::remember_engine(BackendProtocol::Anthropic, &base_url, engine);
+    }
+    let model = AnthropicProvider::with_base_url(&base_url, "k").model("m");
+    let events: Vec<_> = model.stream(request(reasoning)).collect().await;
+    (bodies_seen(seen), events)
+}
+
+fn ok_openai() -> Vec<(u16, &'static str, String)> {
+    vec![(200, "text/event-stream", OPENAI_SSE.to_string())]
+}
+
+fn ok_anthropic() -> Vec<(u16, &'static str, String)> {
+    vec![(200, "text/event-stream", ANTHROPIC_SSE.to_string())]
+}
+
+/// oMLX, Chat Completions (measured 2026-10-05): off is the template flag
+/// alone, with no effort hint and no top-level `enable_thinking`.
+#[tokio::test]
+async fn omlx_chat_completions_is_told_thinking_is_off_with_the_template_flag() {
+    let (bodies, events) = openai_run(Some(Engine::Omlx), ok_openai(), Some(Reasoning::Off)).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(
+        bodies[0]["chat_template_kwargs"],
+        json!({"enable_thinking": false})
+    );
+    assert!(bodies[0].get("enable_thinking").is_none());
+    assert!(bodies[0].get("reasoning_effort").is_none());
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+}
+
+/// oMLX ignores the effort hint, so an effort level is sent as today: the
+/// hint and no template flag.
+#[tokio::test]
+async fn omlx_chat_completions_keeps_todays_effort_request() {
+    let (bodies, _) = openai_run(
+        Some(Engine::Omlx),
+        ok_openai(),
+        Some(Reasoning::Effort("high".into())),
+    )
+    .await;
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    assert!(bodies[0].get("chat_template_kwargs").is_none());
+}
+
+/// oMLX, Messages: `thinking: {type: disabled}` and `{type: enabled,
+/// budget_tokens}`.
+#[tokio::test]
+async fn omlx_messages_is_told_thinking_is_off_and_how_much_it_may_use() {
+    let (bodies, _) = anthropic_run(Some(Engine::Omlx), ok_anthropic(), Some(Reasoning::Off)).await;
+    assert_eq!(bodies[0]["thinking"], json!({"type": "disabled"}));
+    assert!(bodies[0].get("output_config").is_none());
+    let (bodies, _) = anthropic_run(
+        Some(Engine::Omlx),
+        ok_anthropic(),
+        Some(Reasoning::Capped(1_024)),
+    )
+    .await;
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 1_024})
+    );
+}
+
+/// An engine with no recorded fact, or no engine known, sends today's
+/// request for every instruction.
+#[tokio::test]
+async fn an_engine_with_no_recorded_fact_sends_todays_request() {
+    let (baseline_openai, _) = openai_run(None, ok_openai(), None).await;
+    let (baseline_anthropic, _) = anthropic_run(None, ok_anthropic(), None).await;
+    for engine in [None, Some(Engine::Generic), Some(Engine::Vllm)] {
+        for reasoning in [Reasoning::Off, Reasoning::Capped(64)] {
+            let (bodies, _) = openai_run(engine, ok_openai(), Some(reasoning.clone())).await;
+            assert_eq!(bodies, baseline_openai, "{engine:?} {reasoning:?}");
+            let (bodies, _) = anthropic_run(engine, ok_anthropic(), Some(reasoning.clone())).await;
+            assert_eq!(bodies, baseline_anthropic, "{engine:?} {reasoning:?}");
+        }
+    }
+}
+
+/// Fail soft: an engine that answers 422 naming the field gets the request
+/// once more without it, and the turn goes on.
+#[tokio::test]
+async fn a_rejected_thinking_field_is_retried_once_without_it() {
+    let rejection = (
+        422,
+        "application/json",
+        json!({"detail": "conflicting enable_thinking values"}).to_string(),
+    );
+    let mut responses = vec![rejection];
+    responses.extend(ok_openai());
+    let (bodies, events) = openai_run(Some(Engine::Omlx), responses, Some(Reasoning::Off)).await;
+    assert_eq!(bodies.len(), 2, "one retry");
+    assert!(bodies[0].get("chat_template_kwargs").is_some());
+    assert!(
+        bodies[1].get("chat_template_kwargs").is_none(),
+        "the retry carries today's request: {}",
+        bodies[1]
+    );
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+
+    let rejection = (
+        400,
+        "application/json",
+        json!({"error": {"message": "thinking: Extra inputs are not permitted"}}).to_string(),
+    );
+    let mut responses = vec![rejection];
+    responses.extend(ok_anthropic());
+    let (bodies, events) = anthropic_run(Some(Engine::Omlx), responses, Some(Reasoning::Off)).await;
+    assert_eq!(bodies.len(), 2);
+    assert!(bodies[0].get("thinking").is_some());
+    assert!(bodies[1].get("thinking").is_none());
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+}
+
+/// Any other 400 is the turn's error, not a reason to resend.
+#[tokio::test]
+async fn another_rejection_is_not_retried() {
+    let other = vec![(
+        400,
+        "application/json",
+        json!({"error": {"message": "max_tokens is too large"}}).to_string(),
+    )];
+    let (bodies, events) = openai_run(Some(Engine::Omlx), other, Some(Reasoning::Off)).await;
+    assert_eq!(bodies.len(), 1);
+    assert!(
+        matches!(events.last(), Some(Err(ModelError::InvalidRequest { .. }))),
+        "{events:?}"
+    );
+}
+
+fn extra(value: Value) -> serde_json::Map<String, Value> {
+    value.as_object().expect("an object").clone()
+}
+
+/// A person's own `chat_template_kwargs` keep their keys: the flag joins them.
+#[tokio::test]
+async fn the_template_flag_joins_a_persons_own_chat_template_kwargs() {
+    let (bodies, _) = openai_run_with(
+        Some(Engine::Omlx),
+        ok_openai(),
+        Some(Reasoning::Off),
+        extra(json!({"chat_template_kwargs": {"preserve_thinking": true}})),
+    )
+    .await;
+    assert_eq!(
+        bodies[0]["chat_template_kwargs"],
+        json!({"preserve_thinking": true, "enable_thinking": false})
+    );
+}
+
+/// A person who sets the flag themselves, in either form, keeps their value
+/// and the adapter writes nothing (no 422 conflict, no second request).
+#[tokio::test]
+async fn a_persons_own_thinking_flag_is_left_as_they_set_it() {
+    for own in [
+        json!({"enable_thinking": true}),
+        json!({"chat_template_kwargs": {"enable_thinking": true}}),
+    ] {
+        let (bodies, _) = openai_run_with(
+            Some(Engine::Omlx),
+            ok_openai(),
+            Some(Reasoning::Off),
+            extra(own.clone()),
+        )
+        .await;
+        assert_eq!(bodies.len(), 1, "{own}");
+        for (key, value) in own.as_object().unwrap() {
+            assert_eq!(bodies[0][key], *value, "{own}");
+        }
+        assert!(
+            bodies[0]["chat_template_kwargs"]["enable_thinking"] != json!(false),
+            "{own}"
+        );
+    }
+}
+
+/// The retry carries a person's `extra_body` too, and the log says one line,
+/// naming the protocol and endpoint.
+#[tokio::test]
+async fn the_retry_keeps_a_persons_extra_fields_and_logs_one_line() {
+    let (log, _guard) = crate::test_log::Captured::install();
+    let mut responses = vec![(
+        422,
+        "application/json",
+        json!({"detail": "enable_thinking not permitted"}).to_string(),
+    )];
+    responses.extend(ok_openai());
+    let (bodies, _) = openai_run_with(
+        Some(Engine::Omlx),
+        responses,
+        Some(Reasoning::Off),
+        extra(json!({"top_k": 20})),
+    )
+    .await;
+    assert_eq!(bodies.len(), 2);
+    for body in &bodies {
+        assert_eq!(body["top_k"], 20, "{body}");
+    }
+    let warnings = log.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0]["message"].contains("thinking"), "{warnings:?}");
+    assert_eq!(warnings[0]["protocol"], BackendProtocol::OpenAi.to_string());
+    assert!(
+        warnings[0]["endpoint"].contains("/thinking-"),
+        "{warnings:?}"
+    );
+}
