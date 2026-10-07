@@ -199,7 +199,7 @@ pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
             let names: Vec<&str> = file.providers.iter().map(ProviderName::as_str).collect();
             let what = format!(
                 "`api_key` in {} ({}) is ignored",
-                file.path.display(),
+                crate::sanitize::path_text(&file.path),
                 names.join(", ")
             );
             let notice = if file.global {
@@ -234,8 +234,43 @@ pub(crate) fn withheld_key_notices(
     notices
 }
 
+/// The settings a project changed, as a phrase: `base_url`, or `base_url and protocol`.
+pub(crate) fn settings_words(changed: &[&str]) -> String {
+    match changed.split_last() {
+        None => String::new(),
+        Some((last, [])) => (*last).to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The notice for `provider` alone when a project config took its key away and
+/// it had one to lose, whether or not it was announced before: what `/provider`
+/// says when a key is saved for a provider whose key is withheld.
+pub(crate) fn withheld_key_notice_for(
+    cfg: &Config,
+    global: &Config,
+    provider: &ProviderName,
+) -> Option<String> {
+    withheld_entries(cfg, global, None)
+        .into_iter()
+        .find_map(|(name, notice)| (name == provider).then_some(notice))
+}
+
 /// [`withheld_key_notices`]'s notices of withheld keys.
 fn withheld_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
+    withheld_entries(cfg, global, known)
+        .into_iter()
+        .map(|(_, notice)| notice)
+        .collect()
+}
+
+/// Each withheld provider that had a key to lose (and `known` did not already
+/// have withheld), with its notice.
+fn withheld_entries<'a>(
+    cfg: &'a Config,
+    global: &Config,
+    known: Option<&Config>,
+) -> Vec<(&'a ProviderName, String)> {
     cfg.withheld_keys_in_use(global)
         .into_iter()
         // A key withheld from a flag's address (no file) is for the flag's
@@ -243,22 +278,13 @@ fn withheld_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Ve
         .filter(|(_, withheld)| !withheld.file.as_os_str().is_empty())
         .filter(|(name, _)| known.is_none_or(|known| known.key_withheld(name).is_none()))
         .map(|(name, withheld)| {
-            let (last, rest) = withheld
-                .changed
-                .split_last()
-                .map_or(("", &[][..]), |(l, r)| (*l, r));
-            let settings = if rest.is_empty() {
-                last.to_string()
-            } else {
-                format!("{} and {last}", rest.join(", "))
-            };
             let notice = format!(
                 "{} changes the {} of {name}, so the key held for {name} was not used. Set them \
                  in your own config file, or give this project a provider of its own.",
-                withheld.file.display(),
-                settings
+                crate::sanitize::path_text(&withheld.file),
+                settings_words(&withheld.changed)
             );
-            crate::sanitize::sanitize_text(&notice).into_owned()
+            (name, crate::sanitize::sanitize_text(&notice).into_owned())
         })
         .collect()
 }
@@ -284,7 +310,7 @@ fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -
         .map(|(name, asked)| {
             let whose = asked.file.as_ref().map_or_else(
                 || "A project config".to_string(),
-                |file| file.display().to_string(),
+                |file| crate::sanitize::path_text(file),
             );
             format!(
                 "{whose} sets api_key_env for {name}, which lulu ignores: which environment \

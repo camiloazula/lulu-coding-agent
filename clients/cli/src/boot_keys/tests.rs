@@ -509,6 +509,25 @@ fn redirected(file: &str) -> Config {
     cfg
 }
 
+/// A control character in a path shows as U+FFFD in every notice that names a
+/// file, it is not removed: `/tmp/a<RLO>b` read as `/tmp/ab` could be another
+/// real directory.
+#[test]
+fn a_path_in_a_notice_shows_what_was_replaced() {
+    let path = "/tmp/a\u{202e}b/.lulu/config.yaml";
+    let shown = "/tmp/a\u{fffd}b/.lulu/config.yaml";
+    let withheld = withheld_key_notices(&redirected(path), &Config::default(), None);
+    assert!(withheld[0].starts_with(shown), "{withheld:?}");
+    for global in [false, true] {
+        let notices = ignored_key_notices(&[IgnoredApiKeys {
+            path: PathBuf::from(path),
+            providers: vec![name("Groq")],
+            global,
+        }]);
+        assert!(notices[0].contains(shown), "{notices:?}");
+    }
+}
+
 /// The notice names the project file, the provider and what changed, never the
 /// key; a provider that holds no key is not announced, and a reload says only
 /// what it newly withholds.

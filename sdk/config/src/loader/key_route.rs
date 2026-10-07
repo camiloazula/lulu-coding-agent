@@ -48,7 +48,7 @@ use crate::schema::{Config, WithheldKey};
 /// The settings of `name` (as a file spells them) that the project changed
 /// from `global` to `merged` and that decide where its key is sent. Empty: the
 /// key goes where it always went, or there is no key to send.
-pub(super) fn changed_route(
+pub(crate) fn changed_route(
     global: &Config,
     merged: &Config,
     name: &ProviderName,

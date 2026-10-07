@@ -142,6 +142,12 @@ struct View {
     key_held: bool,
     /// The `api_key_env` as the file spells it (it may be no valid name).
     key_env: Option<String>,
+    /// A project config took the key away: its file and what it changed, as a
+    /// phrase (sanitised). The key and the variable are not used here.
+    withheld: Option<String>,
+    /// The withheld provider has a key to lose: only then is the key row a
+    /// warning.
+    key_lost: bool,
     strict: bool,
     engine: EngineChoice,
 }
@@ -217,6 +223,9 @@ impl ProviderForm {
     /// Read the rows again as `cfg` stands now.
     pub(crate) fn refresh(&mut self, cfg: &Config) {
         self.form.set_title(&title(&self.mode));
+        // While a key is written the hint row offers no edit: nothing changes
+        // until the keyring answers.
+        self.form.set_busy(self.saving);
         let mut form_rows = rows(&self.mode, cfg, self.saving);
         self.test.show(&mut form_rows);
         self.form.set_rows(form_rows);
@@ -776,7 +785,6 @@ impl ProviderForm {
                 PanelAction::None
             }
             Mode::Edit(provider) => {
-                let in_global = global_cfg.providers.contains_key(provider);
                 apply_config_change(cfg, global_cfg, writer, |config| {
                     config
                         .providers
@@ -785,16 +793,20 @@ impl ProviderForm {
                         .api_key_env
                         .clone_from(&value);
                 });
-                // A provider only the project defines still has the project's address in
-                // the merged view: until the reload re-merges the files (and withholds the
-                // key, as for any provider whose address the project set) the variable
-                // must not be a key source for it there.
-                if !in_global {
-                    if let Some(section) = Arc::make_mut(cfg).providers.get_mut(provider) {
-                        section.api_key_env = None;
-                    }
+                // The name is the user's, saved in their own file, for the address
+                // that file gives. A provider whose address only a project file sets
+                // has none there, and the next start withholds the variable like a
+                // key; no reload re-reads the files before that, so the same route
+                // test decides here (not whether the file has a section: any other
+                // edit gives it one), and the session withholds it too.
+                let withheld = Arc::make_mut(cfg).withhold_by_route(global_cfg, provider);
+                match withheld
+                    .then(|| crate::boot_keys::withheld_key_notice_for(cfg, global_cfg, provider))
+                    .flatten()
+                {
+                    Some(notice) => PanelAction::ReloadConfigWithMessage(notice),
+                    None => PanelAction::ReloadConfig,
                 }
-                PanelAction::ReloadConfig
             }
         }
     }
@@ -937,7 +949,20 @@ pub(crate) fn strict_tools(provider: &ProviderName, cfg: &Config) -> bool {
         .unwrap_or_else(|| agent::providers::strict_tools_default(custom_endpoint))
 }
 
+/// How the form reads an environment variable: the process's, or a test's own.
+pub(crate) type EnvReader<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+/// The process's environment.
+fn process_env(var: &str) -> Option<String> {
+    std::env::var(var).ok()
+}
+
 fn view(mode: &Mode, cfg: &Config) -> View {
+    view_in(mode, cfg, &process_env)
+}
+
+/// [`view`] reading variables through `env`.
+fn view_in(mode: &Mode, cfg: &Config, env: EnvReader) -> View {
     match mode {
         Mode::New(draft) => View {
             name: draft.name.as_ref().map(ToString::to_string),
@@ -947,6 +972,8 @@ fn view(mode: &Mode, cfg: &Config) -> View {
             from_variable: None,
             key_held: false,
             key_env: draft.key_env.clone(),
+            withheld: None,
+            key_lost: false,
             strict: draft.strict.unwrap_or_else(|| {
                 agent::providers::strict_tools_default(draft.base_url.is_some())
             }),
@@ -957,12 +984,21 @@ fn view(mode: &Mode, cfg: &Config) -> View {
             protocol: cfg.protocol_of(provider),
             base_url: cfg.provider_base_url(provider),
             key_set: cfg.api_key(provider).is_some(),
-            from_variable: cfg.key_from_variable(provider).map(str::to_string),
+            from_variable: cfg.key_from_variable_in(provider, env).map(str::to_string),
             key_held: cfg.resolved_keys.contains_key(provider),
             key_env: cfg
                 .providers
                 .get(provider)
                 .and_then(|section| section.api_key_env.clone()),
+            withheld: cfg.key_withheld(provider).map(|withheld| {
+                let words = format!(
+                    "{} changes the {}",
+                    crate::sanitize::path_text(&withheld.file),
+                    crate::boot_keys::settings_words(&withheld.changed)
+                );
+                crate::sanitize::sanitize_text(&words).into_owned()
+            }),
+            key_lost: cfg.key_withheld_in_use_in(provider, env).is_some(),
             strict: strict_tools(provider, cfg),
             engine: cfg.provider_engine(provider),
         },
@@ -972,7 +1008,12 @@ fn view(mode: &Mode, cfg: &Config) -> View {
 /// The form's rows. The provider is `provider` for the notes about its key;
 /// `saving` says its key is being written, which the key row shows.
 fn rows(mode: &Mode, cfg: &Config, saving: bool) -> Vec<Row> {
-    let view = view(mode, cfg);
+    rows_in(mode, cfg, saving, &process_env)
+}
+
+/// [`rows`] reading variables through `env`.
+fn rows_in(mode: &Mode, cfg: &Config, saving: bool, env: EnvReader) -> Vec<Row> {
+    let view = view_in(mode, cfg, env);
     let creating = matches!(mode, Mode::New(_));
     let provider_for_notes = match mode {
         Mode::Edit(provider) => ProviderName::new(provider.as_str()).ok(),
@@ -1015,6 +1056,18 @@ fn rows(mode: &Mode, cfg: &Config, saving: bool) -> Vec<Row> {
     } else {
         key_row
             .detail("Typed fresh; a saved key is never shown. Saving it empty keeps the saved key.")
+    };
+    // A key a project config took away is not used here, though one is saved:
+    // the row would otherwise say only `not set`.
+    let key_row = match (&view.withheld, view.key_lost) {
+        (Some(words), true) => key_row
+            .detail(&format!(
+                "Not used in this project: {words}. A key is used only with the address your \
+                 own config gives; set the address here, or give this project a provider of \
+                 its own."
+            ))
+            .failing(),
+        _ => key_row,
     };
     // A set variable is the key in use, whatever else is saved: say so, never the
     // value.
@@ -1121,7 +1174,15 @@ fn key_env_row(view: &View) -> Row {
         .key_env
         .as_deref()
         .is_none_or(agent::config::is_key_variable_name);
-    let detail = if valid {
+    let withheld = view.withheld.as_ref().map(|words| {
+        format!(
+            "Not used in this project: {words}, so the variable is not read here until your own \
+             config gives the address. Only the name is saved, in your own config file."
+        )
+    });
+    let detail = if let (true, Some(words)) = (valid, withheld.as_deref()) {
+        words
+    } else if valid {
         "Read the key from this environment variable when it is set; it wins over the keyring. \
          Only the name is saved."
     } else {
@@ -1145,6 +1206,13 @@ fn key_env_row(view: &View) -> Row {
 /// The rows of `provider`'s form, for the palette.
 pub(crate) fn rows_for(provider: &ProviderName, cfg: &Config) -> Vec<Row> {
     rows(&Mode::Edit(provider.clone()), cfg, false)
+}
+
+/// [`rows_for`] reading variables through `env`, so a test can set one without
+/// touching the process's environment.
+#[cfg(test)]
+pub(crate) fn rows_for_in(provider: &ProviderName, cfg: &Config, env: EnvReader) -> Vec<Row> {
+    rows_in(&Mode::Edit(provider.clone()), cfg, false, env)
 }
 
 fn protocol_words(protocol: Option<BackendProtocol>) -> &'static str {

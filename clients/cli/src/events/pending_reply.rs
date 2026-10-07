@@ -872,6 +872,57 @@ mod tests {
         }
     }
 
+    /// The notice asks the reload's OWN global config whether the provider had
+    /// a key to lose: the runtime config holds none for Groq (the project's
+    /// address took it), the user's holds one. Asking any other config says
+    /// nothing, and a withheld key goes unannounced.
+    #[tokio::test]
+    async fn a_reload_notice_asks_the_commits_global_config_for_the_key() {
+        let name = agent::ProviderName::new("Groq").unwrap();
+        let section = |withheld: bool| agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            key_withheld: withheld.then(|| agent::config::schema::WithheldKey {
+                file: "/work/repo/.lulu/config.yaml".into(),
+                changed: vec!["base_url"],
+            }),
+            ..Default::default()
+        };
+        let mut runtime = agent::Config::default();
+        runtime.providers.insert(name.clone(), section(true));
+        let mut global = agent::Config::default();
+        global.providers.insert(name.clone(), section(false));
+        global.set_resolved_key(&name, Some("sk-held".to_string().into()));
+
+        let mut app = test_app();
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
+            .unwrap();
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::ConfigReload {
+                    success_message: None,
+                    commit: Some(Box::new(ConfigCommit::new(runtime, global))),
+                    renames: Vec::new(),
+                    result: Ok(Ok(Some("openai:old".parse().unwrap()))),
+                },
+            ),
+        )
+        .await;
+
+        let notices = app
+            .conversation
+            .pending_blocks
+            .iter()
+            .filter(|block| {
+                matches!(block, crate::turn::TurnBlock::System { text }
+                    if text.contains("was not used"))
+            })
+            .count();
+        assert_eq!(notices, 1);
+    }
+
     /// The user deleted the provider of the model in use: the config has no
     /// model and the agent reports none, so the status line stops naming it. A
     /// reload that merely reports none while the config has one leaves the

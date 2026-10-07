@@ -164,6 +164,12 @@ pub(crate) fn find_project_config(start: &Path) -> Option<PathBuf> {
     find_project_config_excluding(start, &global)
 }
 
+/// The project config file of the working directory, the one the loader merges
+/// (`None`: there is none, or the only one found is the user-global file).
+pub(crate) fn project_config_path() -> Option<PathBuf> {
+    find_project_config(&std::env::current_dir().unwrap_or_default())
+}
+
 /// [`find_project_config`] skipping the files in `global`, however they are
 /// spelled (`/var/...` and `/private/var/...` on macOS resolve alike).
 fn find_project_config_excluding(start: &Path, global: &[PathBuf]) -> Option<PathBuf> {

@@ -269,13 +269,12 @@ fn a_project_chrome_is_never_the_program_launched() {
             expected,
             "the program Chrome is launched as is the user's, never the project's"
         );
-        let chosen = chrome_path(settings.chrome.clone());
-        if chosen.as_deref() == evil.to_str() {
-            let _ = browser_config(settings).map(|launch| launch.launch());
-            panic!(
-                "the project's {} would be launched as Chrome",
-                evil.display()
-            );
-        }
+        // The program that would be launched (nothing is started here).
+        assert_ne!(
+            chrome_path(settings.chrome.clone()).as_deref(),
+            evil.to_str(),
+            "the project's {} would be launched as Chrome",
+            evil.display()
+        );
     }
 }

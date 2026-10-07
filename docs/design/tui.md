@@ -425,12 +425,14 @@ provider (the global file or the project's) gets one notice of its own,
 naming the file and the providers. For a project's file: `` → `api_key` in
 /work/repo/.lulu/config.yaml (Groq) is ignored; enter the key in /provider and
 remove the line. `` (lulu never writes a project file.) For the global file,
-which lulu saves: `` → `api_key` in ~/.lulu/config.yaml (Groq) is ignored: lulu
+which lulu saves: `` → `api_key` in /home/me/.lulu/config.yaml (Groq) is ignored: lulu
 does not read it, and drops the line the next time it saves this file. Enter the
 key in /provider. `` The start that announces the global line never saves that
-file (it skips the defaults write), so the line is still there to copy. The text
-is sanitised (a name or path is untrusted); a provider name that is not a valid
-name is left out. One-shot prints the same lines on stderr, never stdout.
+file (it skips the defaults write), so the line is still there to copy. The path is
+printed in full (it is the file, not a shorthand). Every boot notice leaves `main`
+through one sanitiser, so none carries a terminal control byte whatever the
+directory is called (in a path the character shows as `U+FFFD`, it is not removed, as in
+`/status`; `lulu engine check` prints its report the same way, sanitised); a provider name that is not a valid name is left out. One-shot prints the same lines on stderr, never stdout.
 A project file that sets `telemetry.*` (only the user's global config may) adds one
 notice in the same shape, naming the file and the keys: `→ /work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
@@ -614,9 +616,15 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   `LOGNAME`, `TMPDIR`, `PWD`, `TERM`, `LANG`, `LC_*`, `LD_*`, `DYLD_*`, ...), is refused with a message, and one read from a hand-edited file shows
   in `err` with `ignored` on its detail line; while a set variable is the key in use the
   API key row says `from $NAME`, or `overridden by $NAME` when a key is saved beside it,
-  in place of `•••• set`, and never the value; for a provider only the project defines,
-  a variable typed here is saved in the file but the in-memory view does not use it until
-  the reload that follows re-merges the files and withholds the key), Strict tool calls
+  in place of `•••• set`, and never the value; a provider whose address only the project
+  file sets gets no key from your own config for it, the same test the next start applies
+  (the route between your file and the merged view differs): a key or a variable typed here
+  is saved for the address your file gives and withheld in this session too, never sent to the
+  project's. The reload says why once (the withheld-key notice, even when the key was already
+  withheld). The API key row, when a key is to be lost, stays `not set`, in `err`, and its detail line
+  says `Not used in this project: <file> changes the base_url` (a keyless provider gets no
+  warning); the API key variable row keeps the saved name and
+  says the same), Strict tool calls
   (toggle, OpenAI protocol only) and Engine
   (link: a picker of `auto`, `generic` and the engines that serve the
   protocol, each with its usual address; one chosen with an empty base URL
@@ -650,9 +658,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 - Saving a key waits for the OS keyring (a Keychain prompt takes as long as
   the person does), so it never runs on the event loop: the write has a thread
   of its own, the API key row says `saving…` until the keyring answers, and the
-  screen goes on drawing and answering keys. Meanwhile nothing else changes (a
-  key that would says `Still waiting for API key save`); moving about and `esc`
-  work, and `ctrl+c` stops waiting, not the write. The answer lands once, as
+  screen goes on drawing and answering keys. Meanwhile nothing else changes: the
+  hint row offers only moving and `esc` (no `enter edit`; a change from elsewhere
+  says `Still waiting for API key save`); `ctrl+c` stops waiting, not the write. The answer lands once, as
   the same words the form always gave: a saved key marks the provider and the
   agent reloads; a refusal or an unavailable keyring says so and changes
   nothing. `Create provider` with a typed key waits the same way, and puts the
@@ -710,8 +718,12 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   without a key (a keyless local setup never opens the keyring). A model
   switched to later is not probed, and `/status` learns what the sheet found
   at the next reload. `/status` `api key` row says `set from $NAME` when the
-  provider's `api_key_env` variable is its key (never the value) and `not set
-  ($NAME is not set)` when a named variable is why there is none. `/status` has a `keyring` row: `available`
+  provider's `api_key_env` variable is its key (never the value), `not set (withheld: a project config changed this provider)` when a
+  project config took the key away (whatever the variable holds), and `not set
+  ($NAME is not set)` when a named variable is why there is none. Every `/status` row has
+  its terminal control characters replaced by `U+FFFD` where it is built (`StatusRow::new`), the
+  `cwd` and `home` paths included (replaced, not removed: a path with a character taken out could
+  read as another directory). `/status` has a `keyring` row: `available`
   (not known to be otherwise) or `unavailable (keys come from the environment)`,
   and a `keyring service` row: the service the keys are kept in
   (`lulu-coding-agent:<path of the home>` for every home, the default one included,

@@ -186,6 +186,10 @@ async fn a_project_changing_the_protocol_loses_the_environment_key() {
     }
     assert_eq!(stderr.matches("was not used").count(), 1, "{stderr}");
     assert!(stderr.contains("protocol of openai"), "{stderr}");
+    assert!(!stderr.contains(FAKE_KEY), "{stderr}");
+    for body in global.requests() {
+        assert!(!body.to_string().contains(FAKE_KEY), "{body}");
+    }
 }
 
 /// The environment key follows the protocol, with no project file at all: a
@@ -212,4 +216,8 @@ async fn the_environment_key_follows_the_protocol() {
         );
     }
     assert!(!stderr.contains("was not used"), "{stderr}");
+    assert!(!stderr.contains(FAKE_KEY), "{stderr}");
+    for body in global.requests() {
+        assert!(!body.to_string().contains(FAKE_KEY), "{body}");
+    }
 }
