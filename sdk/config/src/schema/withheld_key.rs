@@ -19,7 +19,9 @@ use super::Config;
 /// changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithheldKey {
-    /// The project config file that changed them.
+    /// The project config file that changed them. Empty when no file did: the
+    /// key was withheld from an address a flag of this run chose
+    /// (`Config::override_base_url`), which its caller says itself.
     pub file: PathBuf,
     /// The settings of the provider the project changed, as the file spells
     /// them (`base_url`, `protocol`).

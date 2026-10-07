@@ -44,6 +44,12 @@ pub struct ProviderConfig {
     /// or written to a file.
     #[serde(skip)]
     pub project_api_key_env: Option<super::ProjectKeyVariable>,
+    /// A PROJECT config file has a section for this provider, whatever it sets in
+    /// it (even the user's own values again). Lets a panel see that a rename done
+    /// in the user's file alone would leave that section without a protocol of its
+    /// own. Never read from or written to a file.
+    #[serde(skip)]
+    pub in_project_config: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     /// Allow a plain-`http` `base_url` to a host that is not loopback or on a

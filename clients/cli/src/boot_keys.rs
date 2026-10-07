@@ -238,6 +238,9 @@ pub(crate) fn withheld_key_notices(
 fn withheld_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
     cfg.withheld_keys_in_use(global)
         .into_iter()
+        // A key withheld from a flag's address (no file) is for the flag's
+        // caller to say.
+        .filter(|(_, withheld)| !withheld.file.as_os_str().is_empty())
         .filter(|(name, _)| known.is_none_or(|known| known.key_withheld(name).is_none()))
         .map(|(name, withheld)| {
             let (last, rest) = withheld

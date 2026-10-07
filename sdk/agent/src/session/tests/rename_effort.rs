@@ -254,3 +254,33 @@ async fn a_reload_that_fails_moves_nothing() {
     assert_eq!(fake.efforts(), levels(&["high", "high"]));
     stop(op_tx, task).await;
 }
+
+/// A model the session runs that is not the config's (`-m "Work:other"`) follows
+/// its provider through a rename: the reload answers the renamed selection, not
+/// the config's own model (and not "no model" when the config has none).
+#[tokio::test]
+async fn a_runtime_model_follows_its_provider_through_a_rename() {
+    let fake = FakeOllama::start().await;
+    let cfg = config_with("Work", &fake.base_url);
+    let runtime = ModelRef::new(name("Work"), "chosen-on-the-command-line");
+    let options = build_main_agent_options(Some(runtime.clone()), cfg.clone(), None);
+    let (op_tx, _event_rx, task) = start(options);
+
+    let adopted = reload_with(&op_tx, renamed(&cfg, "Work", "Home"), &[("Work", "Home")])
+        .await
+        .expect("the reload applies");
+    assert_eq!(
+        adopted,
+        Some(ModelRef::new(name("Home"), "chosen-on-the-command-line")),
+        "not the config's own model, which also moved: {:?}",
+        cfg.model
+    );
+
+    // Without the rename named (a hand edit of the YAML) the old provider is
+    // gone from the config: the selection falls back to the config's model.
+    let adopted = reload_with(&op_tx, config_with("Elsewhere", &fake.base_url), &[])
+        .await
+        .expect("the reload applies");
+    assert_eq!(adopted, Some(ModelRef::new(name("Elsewhere"), MODEL)));
+    stop(op_tx, task).await;
+}

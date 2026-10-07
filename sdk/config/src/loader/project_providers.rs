@@ -67,6 +67,7 @@ pub(super) fn keep_project_providers(overlay: &mut Config) {
             extra_body: _,
             models,
             key_withheld,
+            in_project_config: _,
         } = std::mem::take(section);
         *section = ProviderConfig {
             protocol,
@@ -83,6 +84,8 @@ pub(super) fn keep_project_providers(overlay: &mut Config) {
                 .map(|(name, settings)| (name, keep_model_settings(settings)))
                 .collect(),
             key_withheld,
+            // Set by the merge, which knows the overlay is a project's.
+            in_project_config: false,
         };
     }
 }

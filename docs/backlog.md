@@ -144,12 +144,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   never chose an effort the status bar can show a default that differs from
   what the agent still sends. The same gap exists for any skipped config edit;
   re-queueing the skipped reload would close it.
-- **Rename edges noted in review (verify before acting):** a case-only rename
-  on a case-sensitive keyring backend; the message when a runtime `-m` model names a
-  provider that was renamed.
-- **`lulu engine check --base-url` with a named provider** (not `openai`): the
-  order of the base-URL override and the key hydration was flagged in review;
-  check that the key still reaches the overridden address as intended.
 
 ### Prompts and requests
 
