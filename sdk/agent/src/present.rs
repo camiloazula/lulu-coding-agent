@@ -545,6 +545,28 @@ pub fn thinking_cut(thought: usize, limit: usize) -> String {
     )
 }
 
+/// Cut `bytes` off the end of `text`, back to a character boundary: the tail a
+/// frontend still holds of a reply the run stopped for repeating itself. More
+/// than the text holds empties it.
+pub fn drop_tail(text: &mut String, bytes: usize) {
+    let mut keep = text.len().saturating_sub(bytes);
+    while !text.is_char_boundary(keep) {
+        keep -= 1;
+    }
+    text.truncate(keep);
+}
+
+/// A repeating reply's notice words (§9.9): `The reply began to repeat itself;
+/// it was stopped and about 600 tokens of the loop dropped`. What streamed of
+/// the loop is still on screen; the saved reply ends where it began.
+#[must_use]
+pub fn repeat_cut(dropped: usize) -> String {
+    format!(
+        "The reply began to repeat itself; it was stopped and about {} tokens of the loop dropped",
+        tokens(dropped as u64)
+    )
+}
+
 /// A silent cut's notice words (§9.9): `The server read 4k of 9.1k tokens
 /// and dropped the rest; old tool output was shed to fit`. The server cut the
 /// conversation without an error (some engines do), so the person

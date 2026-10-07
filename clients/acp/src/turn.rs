@@ -140,9 +140,11 @@ impl AcpState {
             };
             match event {
                 AgentEvent::TextDelta { data } => {
-                    // Text after a held thought: the two go out in the order
-                    // they came before this text is held.
-                    if !pending.thought.is_empty() {
+                    // Text after a held thought or notice: they go out in the
+                    // order they came before this text is held. A notice with
+                    // new text after it means no gate rejected the text it
+                    // followed.
+                    if !pending.thought.is_empty() || !pending.notices.is_empty() {
                         self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     }
                     pending.text.push_str(&data);
@@ -150,17 +152,25 @@ impl AcpState {
                 // A thought that follows held text waits behind it: the text
                 // may be a draft a capability, or a thinking cut-off, rejects,
                 // and ACP cannot take a message chunk back.
-                AgentEvent::ThinkingDelta { data } if !pending.text.trim().is_empty() => {
-                    pending.thought.push_str(&data);
-                }
                 AgentEvent::ThinkingDelta { data } => {
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentThoughtChunk(text_chunk(data)),
-                        &mut rx,
-                    )
-                    .await?;
+                    // A thought after a queued notice belongs to a new
+                    // response (the cut stream ended at the notice, and a
+                    // rejection of its text would have come first): text and
+                    // notice go out before it.
+                    if !pending.notices.is_empty() {
+                        self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    }
+                    if pending.text.trim().is_empty() {
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            sid,
+                            SessionUpdate::AgentThoughtChunk(text_chunk(data)),
+                            &mut rx,
+                        )
+                        .await?;
+                    } else {
+                        pending.thought.push_str(&data);
+                    }
                 }
                 // The held-back text was a draft a capability rejected: it
                 // goes to the thought stream, under the reason, so the only
@@ -468,6 +478,17 @@ impl AcpState {
                     )
                     .await?;
                 }
+                // The reply repeated itself and was stopped: the TUI's notice,
+                // after the text held back so far.
+                AgentEvent::RepeatCut { dropped, bytes } => {
+                    // The held text ends where the loop began. The notice
+                    // waits behind it: a gate may still reject the text,
+                    // and it must not have been sent already.
+                    present::drop_tail(&mut pending.text, bytes);
+                    pending
+                        .notices
+                        .push(present::notice(&present::repeat_cut(dropped)));
+                }
                 AgentEvent::TurnIdle => {
                     if !output_done {
                         tracing::warn!("agent reported TurnIdle before Done");
@@ -536,7 +557,8 @@ impl AcpState {
         self.release_thought(cx, sid, pending, rx).await
     }
 
-    /// Send the thought held behind the text, once the text is settled.
+    /// Send the thought held behind the text, then the notices held behind
+    /// both, once the text is settled.
     async fn release_thought(
         &self,
         cx: &ConnectionTo<Client>,
@@ -544,17 +566,26 @@ impl AcpState {
         pending: &mut Held,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        if pending.thought.is_empty() {
-            return Ok(());
+        if !pending.thought.is_empty() {
+            let thought = std::mem::take(&mut pending.thought);
+            self.chunk_or_cancel_turn(
+                cx,
+                sid,
+                SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
+                rx,
+            )
+            .await?;
         }
-        let thought = std::mem::take(&mut pending.thought);
-        self.chunk_or_cancel_turn(
-            cx,
-            sid,
-            SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
-            rx,
-        )
-        .await
+        for notice in std::mem::take(&mut pending.notices) {
+            self.chunk_or_cancel_turn(
+                cx,
+                sid,
+                SessionUpdate::AgentMessageChunk(text_chunk(notice)),
+                rx,
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Send the held-back answer text once the turn has ended.
@@ -574,6 +605,13 @@ impl AcpState {
                 cx,
                 sid,
                 SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
+            )?;
+        }
+        for notice in std::mem::take(&mut pending.notices) {
+            self.chunk(
+                cx,
+                sid,
+                SessionUpdate::AgentMessageChunk(text_chunk(notice)),
             )?;
         }
         Ok(())
@@ -804,6 +842,9 @@ const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 struct Held {
     text: String,
     thought: String,
+    /// Notices that came while the text was held: they follow it, wherever
+    /// it goes (a message, or the thoughts when it was a rejected draft).
+    notices: Vec<String>,
 }
 
 /// A call as it started: its tool, its label and when.
@@ -954,9 +995,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // A compaction inside the turn is relayed as its notice.
         | AgentEvent::Compacted { .. }
         | AgentEvent::Compacting
-        // So is a silent cut, and a thinking cut-off.
+        // So is a silent cut, a thinking cut-off and a repeating reply.
         | AgentEvent::PromptCut { .. }
         | AgentEvent::ThinkingCut { .. }
+        | AgentEvent::RepeatCut { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }
         | AgentEvent::TurnIdle

@@ -172,6 +172,12 @@ impl AcpState {
     /// answers for the picker. A provider that fails or times out keeps
     /// whatever it listed before; the config's own entries always show.
     pub(super) async fn refresh_live_models(&self) {
+        self.refresh_live_models_within(LIVE_MODELS_TIMEOUT).await;
+    }
+
+    /// [`Self::refresh_live_models`] with each endpoint given `timeout` to
+    /// answer (a test on a loaded machine gives a long one).
+    pub(super) async fn refresh_live_models_within(&self, timeout: std::time::Duration) {
         let cfg = self.current_config();
         let providers: Vec<ProviderName> = cfg
             .provider_names()
@@ -182,8 +188,7 @@ impl AcpState {
             let cfg = cfg.clone();
             async move {
                 let result =
-                    agent::providers::resolver::list_models(&provider, &cfg, LIVE_MODELS_TIMEOUT)
-                        .await;
+                    agent::providers::resolver::list_models(&provider, &cfg, timeout).await;
                 (provider, result)
             }
         });

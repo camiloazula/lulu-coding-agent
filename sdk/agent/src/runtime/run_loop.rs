@@ -226,6 +226,7 @@ where
                 last_stop,
                 usage_delta: _usage_delta,
                 thinking_cut,
+                repeat_cut,
             } = stream;
 
             // The model thought past its limit and the stream was stopped:
@@ -237,6 +238,20 @@ where
                 self.cut_thinking(&mut state, iteration_n, cut, &text_buf, &tx)
                     .await;
                 continue;
+            }
+
+            // The reply started repeating itself and the stream was stopped:
+            // the text is already cut back to where the loop began, and the
+            // reply goes on as a finished one.
+            if let Some((dropped, bytes)) = repeat_cut {
+                tracing::warn!(
+                    run_id = %state.run_id,
+                    step = iteration_n,
+                    dropped,
+                    bytes,
+                    "the reply repeated itself; stopped it and dropped the loop"
+                );
+                let _ = tx.send(RunEvent::RepeatCut { dropped, bytes }).await;
             }
 
             // Reactive overflow recovery: the server rejected the request for

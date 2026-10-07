@@ -419,7 +419,10 @@ effort high for openai`. A server that read far less of a request than was sent
 and dropped the rest; old tool output was shed to fit`. A model that thinks
 past its limit is stopped (`ThinkingCut`, `present::thinking_cut`): `→ The
 model thought for 2.5k tokens, past its 2k limit; asked again without
-thinking`. Errors from a command take the problem shape without keys.
+thinking`. A reply that begins to repeat itself is stopped (`RepeatCut`,
+`present::repeat_cut`): `→ The reply began to repeat itself; it was stopped
+and about 600 tokens of the loop dropped`; what had streamed of the loop stays
+on screen, and `/copy` and the saved reply end before it. Errors from a command take the problem shape without keys.
 
 The boot's key notices (`boot_keys`) are the first notices of the session,
 above the first prompt, in the same muted `→ ` shape (nothing broke, so no

@@ -103,7 +103,11 @@ as a thought, since the result follows it. A silent cut
 tokens and dropped the rest; old tool output was shed to fit`, after the
 answer text held back so far. A thinking cut-off (`ThinkingCut`) is relayed
 the same way: `→ The model thought for 2.5k tokens, past its 2k limit;
-asked again without thinking`. ACP has no context meter, so `ContextUsage`
+asked again without thinking`. A reply stopped for repeating itself
+(`RepeatCut`) is relayed the same way: `→ The reply began to repeat itself; it
+was stopped and about 600 tokens of the loop dropped`. The held text is cut
+back to where the loop began, and the notice waits behind it, so a gate that
+rejects the text still finds it to reject. ACP has no context meter, so `ContextUsage`
 is not sent. A `/compact` between
 turns says the same words in its own reply (`present::compacted`), so its
 event, which reaches the next prompt before that turn's `Done` and is not

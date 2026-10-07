@@ -365,17 +365,42 @@ Decided against; listed so they are not proposed again.
   window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
   count, not a share of the window, left outside the plan.
 
+## Left by stopping a repeating reply (#207)
+
+- **The rule sees only lines in one stream.** A loop on one unbroken line, or on
+  lines under 60 characters, or inside a fenced block, or whose copies straddle
+  a length-limit continuation (the watch is per stream), is not caught (the
+  length limit still ends it), and the watch is off once a tool call has begun
+  in the stream. A call written as text inside a fence or inline code is read
+  as a mention, so the watch stays on in its body (the tool recovery reads such
+  a call all the same): three back-to-back copies of a long line in it would
+  cut it. *From:* #207. *Where:*
+  `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
+  loops that way exists and a test stops it without a false positive on the
+  repository's prose. The 2026-10-04 reply that motivated the ticket was not
+  kept; keep the next one (`~/.lulu/sessions` holds only the last days).
+- **The TUI's screen keeps the loop it showed.** The copies already drawn stay
+  (the saved reply, `/copy`, one-shot's stdout and ACP's message end before the
+  loop). *From:* #207. *Where:* `RepeatCut` in
+  `clients/cli/src/events/agent_events.rs`. *Done when:* the TUI collapses the
+  loop it showed into the notice, as it does a rejected draft.
+
 ## Left by the thinking cut-off (#206)
 
 - **A draft split by a thought still shows its first piece as the answer.**
   Text, a thought, more text, then a rejection (a gate's, or a cut): ACP sends
-  the first piece as a message once the second arrives, and the TUI reclaims
-  printed text only up to the printed thought cell; one-shot drops both. Hold an
-  ordered list of segments in ACP and let the TUI step over printed thought
-  cells (put back behind the row). *From:* #206 review. *Where:*
+  the first piece as a message once the second arrives, and the TUI leaves it
+  when the first text is printed but the thought and the second text are still
+  live (a reply with all of it printed, or none, is taken back whole);
+  one-shot drops both. Hold an ordered list of segments in ACP and let the TUI
+  see past a live thought to the printed text before it. The same goes for a
+  repeat-cut notice with new text after it (a stall nudge after a cut reply)
+  and then a rejection: ACP sends the first text as the answer, the TUI may
+  take it back with the draft. *From:* #206 review. *Where:*
   `clients/acp/src/turn.rs` (`Held`), `clients/cli/src/app/state/stream.rs`
-  (`reject_draft`). *Done when:* a test in each frontend scripts text, thought,
-  text, rejection and shows no message from the draft.
+  (`reject_draft`). *Done when:* a test in each frontend scripts text, thought
+  (or a repeat-cut notice), text, rejection and shows no message from the
+  draft.
 - **A rejection after a length-limit continuation hides text the run keeps.**
   The run joins the earlier reply to the retry's text (`continued_text`), but a
   rejection (a thinking cut, or the broken-stream re-send that came first)

@@ -78,7 +78,7 @@ async fn forward_agent_events(
 ) {
     // Weak local models sometimes leak `<thinking>` / `</thinking>` / tool-call
     // markers as raw text; strip them from what reaches the screen.
-    let mut filter = StreamFilter::new();
+    let mut filter = ShownText::new();
     while let Some(event) = rx.recv().await {
         match event {
             RunEvent::TextDelta(d) => {
@@ -131,6 +131,12 @@ async fn forward_agent_events(
             RunEvent::ThinkingCut { thought, limit } => {
                 let _ = tx.send(AgentEvent::ThinkingCut { thought, limit }).await;
             }
+            // The run counts the loop in the bytes of the raw stream; the
+            // frontends hold the filtered text, so the count is translated.
+            RunEvent::RepeatCut { dropped, bytes } => {
+                let bytes = filter.cut(bytes);
+                let _ = tx.send(AgentEvent::RepeatCut { dropped, bytes }).await;
+            }
             RunEvent::Compacting => {
                 let _ = tx.send(AgentEvent::Compacting).await;
             }
@@ -165,8 +171,72 @@ async fn forward_agent_events(
     flush_text(&mut filter, &tx).await;
 }
 
+/// The leak filter, and what is needed to translate a byte count of the raw
+/// stream into one of the text the frontends hold: the raw text since the
+/// filter was last flushed, and how much of it the filter let through.
+struct ShownText {
+    filter: StreamFilter,
+    /// The raw pieces since the last flush, as they arrived: the filter's
+    /// output depends on where a marker is split, so they are kept apart.
+    raw: Vec<String>,
+    shown: usize,
+}
+
+impl ShownText {
+    fn new() -> Self {
+        Self {
+            filter: StreamFilter::new(),
+            raw: Vec::new(),
+            shown: 0,
+        }
+    }
+
+    /// Filter the next piece of the raw stream.
+    fn push(&mut self, delta: &str) -> String {
+        self.raw.push(delta.to_string());
+        let safe = self.filter.push(delta);
+        self.shown += safe.len();
+        safe
+    }
+
+    /// Whatever the filter still holds back; the filter starts clean.
+    fn flush(&mut self) -> String {
+        let remainder = self.filter.flush();
+        self.raw.clear();
+        self.shown = 0;
+        remainder
+    }
+
+    /// The last `raw_bytes` of the raw stream are a loop the run dropped: how
+    /// many bytes of the filtered text that has reached the frontends are
+    /// that loop. The raw pieces before it are filtered afresh, at the
+    /// boundaries they arrived with, to tell, and the filter starts clean (what
+    /// it held of the loop is dropped with it).
+    fn cut(&mut self, raw_bytes: usize) -> usize {
+        let total: usize = self.raw.iter().map(String::len).sum();
+        let mut left = total.saturating_sub(raw_bytes);
+        let mut kept = StreamFilter::new();
+        let mut kept_len = 0;
+        for piece in &self.raw {
+            if left == 0 {
+                break;
+            }
+            let mut end = piece.len().min(left);
+            while !piece.is_char_boundary(end) {
+                end -= 1;
+            }
+            kept_len += kept.push(&piece[..end]).len();
+            left -= end;
+        }
+        kept_len += kept.flush().len();
+        let dropped = self.shown.saturating_sub(kept_len);
+        *self = Self::new();
+        dropped
+    }
+}
+
 /// Send whatever text `filter` still holds back.
-async fn flush_text(filter: &mut StreamFilter, tx: &mpsc::Sender<AgentEvent>) {
+async fn flush_text(filter: &mut ShownText, tx: &mpsc::Sender<AgentEvent>) {
     let remainder = filter.flush();
     if !remainder.is_empty() {
         let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;

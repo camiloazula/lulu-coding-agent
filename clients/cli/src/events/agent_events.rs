@@ -252,6 +252,14 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.flush_active();
             crate::slash::sys_msg(app, agent::present::thinking_cut(thought, limit));
         }
+        // The reply began repeating itself and was stopped: a notice (§9.9).
+        // What streamed of the loop stays on screen; the saved reply ends
+        // before it, and so does what `/copy` holds.
+        AgentEvent::RepeatCut { dropped, bytes } => {
+            agent::present::drop_tail(&mut app.conversation.last_response, bytes);
+            app.flush_active();
+            crate::slash::sys_msg(app, agent::present::repeat_cut(dropped));
+        }
         AgentEvent::ContextUsage {
             used_tokens,
             window_tokens,
@@ -974,6 +982,152 @@ mod tests {
             capability: "grounding".to_string(),
             reason: "unsupported claim\nquote the search".to_string(),
         }
+    }
+
+    /// A repeating reply that was stopped is a notice (§9.9) in the turn.
+    #[tokio::test]
+    async fn a_repeat_cut_is_a_notice() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("answerLOOP")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
+        )
+        .await;
+        assert_eq!(
+            app.conversation.last_response, "answer",
+            "`/copy` has no loop"
+        );
+        // What streamed of the loop stays on screen, then the notice.
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::Text { text: shown }, TurnBlock::System { text }]
+                    if shown == "answerLOOP"
+                        && text == "The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+    }
+
+    /// Text, a thought, more text, all printed (the thought settled when the
+    /// second text began), then a rejection: the printed thought cell does not
+    /// end the draft, and it stays behind the row.
+    #[tokio::test]
+    async fn a_printed_draft_with_a_thought_inside_is_rejected_whole() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("First part.")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("Second part.")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .chain(app.conversation.pending_blocks.iter())
+            .collect();
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::RejectedDraft { text, .. }, TurnBlock::Thinking { .. }]
+                    if text == "First part.Second part."
+            ),
+            "{shown:?}"
+        );
+    }
+
+    /// The same, with a frame drawn between the notice and the veto (a gate
+    /// runs between them, so one almost always is): the draft and the notice
+    /// are printed by then, and the draft is still taken back.
+    #[tokio::test]
+    async fn a_printed_repeat_cut_reply_that_is_then_rejected_is_still_a_draft() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("answerLOOP")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
+        )
+        .await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        assert!(
+            app.conversation
+                .transcript_cells
+                .iter()
+                .any(|cell| matches!(cell.block, TurnBlock::Text { .. })),
+            "the draft is on screen"
+        );
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let cells: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .collect();
+        assert!(
+            matches!(
+                cells.as_slice(),
+                [TurnBlock::RejectedDraft { text, .. }, TurnBlock::System { .. }]
+                    if text == "answerLOOP"
+            ),
+            "{cells:?}"
+        );
+        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.reflow.pending_until().is_some());
+    }
+
+    /// A cut reply a gate then vetoes is still a draft: the notice that came
+    /// between does not keep it standing as the answer.
+    #[tokio::test]
+    async fn a_repeat_cut_reply_that_is_then_rejected_is_still_a_draft() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("answerLOOP")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let blocks = &app.conversation.pending_blocks;
+        assert!(
+            matches!(
+                blocks.as_slice(),
+                [TurnBlock::RejectedDraft { .. }, TurnBlock::System { .. }]
+            ),
+            "{blocks:?}"
+        );
+        assert!(
+            !blocks
+                .iter()
+                .any(|block| matches!(block, TurnBlock::Text { .. })),
+            "no draft is left standing as the answer: {blocks:?}"
+        );
     }
 
     /// Text, then a thought, then the rejection: the thought streamed after

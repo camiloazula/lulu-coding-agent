@@ -545,6 +545,54 @@ arguments streamed before the cut are not). Its input is counted only when the
 stream reported it before the cut: a Messages `message_start` does, a Chat
 Completions stream typically reports usage only at the end.
 
+### Stopping a repeating reply (#207)
+
+A weak local model sometimes says one paragraph again and again until the
+length limit ends it (the 2026-10-04 session; the session itself was not kept,
+and the sessions lulu still keeps hold no loop, so the tests script a reply of
+that shape). The same stream check that counts thinking also watches the text
+(`runtime::repetition::RepeatWatch`). The unit is a line of prose of at least
+60 non-space characters, outside a fenced code block and not a table row. A
+loop is such a line said a third time with the same lines between its copies
+each time: a block coming round, back to back. The same line said again
+elsewhere in a reply (a log line in unfenced test output, a bullet shared by
+three entries) is not a loop, and nothing between the copies is dropped.
+
+The values (60 characters, the third copy) are conservative choices, not
+fitted to data. The data only guards them: the repository's own markdown (the
+files in `docs/` and at the top, the longest real prose to hand) is fed
+through the watch in a test and must never trip it, and the replies kept in a
+developer's session store were run through it once with the same result (that
+store is not committed). A loop on one unbroken line, or on lines under 60
+characters, or whose copies straddle a length-limit continuation, or that sits
+inside a fenced block, is not caught; the length limit still ends it.
+
+On a loop the run drops the stream (an engine stops generating when its
+connection closes), cuts the reply back to where the block's second copy began
+(taking back a heading the block opens with), and goes on as with a finished
+reply: the stream ends with no stop reason, so the continuation for a reply
+cut at the length limit does not run, and the gates (`before_finish`) judge
+the shortened reply. It says so once (`RepeatCut`, `present::repeat_cut`: *The
+reply began to repeat itself; it was stopped and about 600 tokens of the loop
+dropped*), a notice in the TUI, an agent message in ACP, a line on stderr in
+one-shot and a `repeat_cut` frame in the HTTP host. The event also carries the
+loop's size in bytes (the session layer translates the run's count of raw
+stream bytes into the text its leak filter let through, so a loop that carried
+leaked markup does not make a frontend cut into the reply it keeps), so a
+frontend that still holds the text cuts it back (`present::drop_tail`):
+one-shot's stdout and ACP's message end where the loop began, and the TUI's
+`/copy` too. The TUI's screen keeps what had already streamed of the loop,
+since a frontend cannot take back what it showed. ACP queues the notice behind
+the held text so that a gate rejecting the text afterwards still finds it to
+reject (the notice follows the draft); the TUI's rejected-draft row sees past
+a trailing notice for the same reason. The watch stops once a tool call has
+begun in the stream, whether a native call or one written as text (a line
+opening `<function=…>` or `<tool_call>`, outside inline code and fences,
+where it is a mention): the call is the point of that reply, and its arguments
+(a file's lines) may repeat. A call opened after a loop in the same reply does
+not undo the cut of that loop. What the cut stream spent is counted as for the
+thinking cut-off, text and thinking together.
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported

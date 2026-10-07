@@ -102,6 +102,16 @@ pub enum AgentEvent {
         thought: usize,
         limit: usize,
     },
+    /// The reply started repeating itself and the run stopped the stream:
+    /// the saved reply ends where the loop began, and the last `bytes` of the
+    /// text streamed (`dropped` tokens, estimated) are the loop. A frontend
+    /// that still holds the text cuts it back ([`crate::present::drop_tail`]);
+    /// what it already showed stays shown. Every frontend shows
+    /// [`crate::present::repeat_cut`] as a notice.
+    RepeatCut {
+        dropped: usize,
+        bytes: usize,
+    },
     /// Estimated size of the next turn's request (carried history +
     /// system prompt + tool schemas) vs. the model's input context
     /// window. Emitted after `Compacted`, after each completed turn, after a

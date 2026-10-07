@@ -121,6 +121,20 @@ const THINKING_CUT_PROMPT: &str = "the model thinks too long";
 /// the answer.
 const BLANK_THEN_THOUGHT_PROMPT: &str = "the model starts with a blank line";
 
+/// A prompt the scripted agent answers with a reply the run stopped for
+/// repeating itself.
+const REPEAT_CUT_PROMPT: &str = "the model repeats itself";
+
+/// The same, and a gate then rejects what is left of the reply.
+const REPEAT_CUT_REJECTED_PROMPT: &str = "the model repeats itself and is vetoed";
+
+/// The same, and the run goes on with new text, no gate having rejected the
+/// cut text (a stall nudge, say).
+const REPEAT_CUT_THEN_TEXT_PROMPT: &str = "the model repeats itself and goes on";
+
+/// The same, and the new response starts with a thought.
+const REPEAT_CUT_THEN_THOUGHT_PROMPT: &str = "the model repeats itself and thinks";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -299,6 +313,10 @@ fn scripted_agent(
                     let cut = text == CUT_PROMPT;
                     let thinking_cut = text == THINKING_CUT_PROMPT;
                     let blank_then_thought = text == BLANK_THEN_THOUGHT_PROMPT;
+                    let repeat_cut = text == REPEAT_CUT_PROMPT;
+                    let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
+                    let repeat_cut_then_text = text == REPEAT_CUT_THEN_TEXT_PROMPT;
+                    let repeat_cut_then_thought = text == REPEAT_CUT_THEN_THOUGHT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -329,6 +347,98 @@ fn scripted_agent(
                             })
                             .await;
                         return;
+                    }
+                    if repeat_cut_then_thought {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "First.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::ThinkingDelta {
+                                data: "hmm".to_string(),
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Then.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if repeat_cut_then_text {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "First.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Then.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if repeat_cut_rejected {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "Draft.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::DraftRejected {
+                                capability: "grounding".to_string(),
+                                reason: "unsupported claim".to_string(),
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Final.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if repeat_cut {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "Answered.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if blank_then_thought {
                         for event in [
@@ -2637,6 +2747,133 @@ async fn a_thought_after_blank_text_is_not_held() {
         .collect();
     // The thought, the answer (blank line and all), then the footer.
     assert_eq!(kinds, ["thought", "agent", "thought"]);
+}
+
+/// A reply stopped for repeating itself reaches the editor as the TUI's
+/// notice (§9.9), after the text held back so far.
+#[tokio::test]
+async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(REPEAT_CUT_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "Answered.",
+            "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
+        ]
+    );
+}
+
+/// A cut reply that a gate then rejects is still a draft: it goes to the
+/// thoughts (without the loop), the notice follows it, and the only answer is
+/// the one that was accepted.
+#[tokio::test]
+async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                REPEAT_CUT_REJECTED_PROMPT,
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped",
+            "Final."
+        ]
+    );
+    let thoughts: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentThoughtChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert!(
+        thoughts[0].contains("rejected this draft")
+            && thoughts[0].contains("Draft.")
+            && !thoughts[0].contains("LOOP"),
+        "{thoughts:?}"
+    );
+}
+
+/// New text after a cut reply, with no rejection between, follows the notice:
+/// the editor reads the cut text, the notice, then the new text, as the TUI
+/// shows them.
+#[tokio::test]
+async fn text_after_a_repeat_cut_follows_its_notice() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                REPEAT_CUT_THEN_TEXT_PROMPT,
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "First.",
+            "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped",
+            "Then."
+        ]
+    );
+}
+
+/// A thought in the response after a cut reply follows the notice, as the TUI
+/// shows it: text, notice, thought, then the new text.
+#[tokio::test]
+async fn a_thought_after_a_repeat_cut_follows_its_notice() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                REPEAT_CUT_THEN_THOUGHT_PROMPT,
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let kinds: Vec<_> = update_kinds(&client.updates)
+        .into_iter()
+        .filter(|kind| matches!(*kind, "thought" | "agent"))
+        .collect();
+    // The text, its notice, the thought, the new text, then the footer.
+    assert_eq!(kinds, ["agent", "agent", "thought", "agent", "thought"]);
 }
 
 /// A thinking cut-off mid-turn reaches the editor as the TUI's notice (§9.9)

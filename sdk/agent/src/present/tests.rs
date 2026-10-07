@@ -345,6 +345,33 @@ fn a_thinking_cut_off_reads_in_tokens() {
     );
 }
 
+/// The tail of a held reply is cut back to a character boundary, and more
+/// than the text holds empties it.
+#[test]
+fn the_tail_of_a_held_reply_is_cut_on_a_character_boundary() {
+    let mut text = String::from("abcdé");
+    super::drop_tail(&mut text, 1);
+    assert_eq!(text, "abcd", "the cut falls inside é, so é goes");
+    super::drop_tail(&mut text, 2);
+    assert_eq!(text, "ab");
+    super::drop_tail(&mut text, 99);
+    assert_eq!(text, "");
+}
+
+/// A repeating reply's notice words name how much of the loop was dropped,
+/// in the shared token style.
+#[test]
+fn a_repeat_cut_reads_in_tokens() {
+    assert_eq!(
+        super::repeat_cut(600),
+        "The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
+    );
+    assert_eq!(
+        super::repeat_cut(2_500),
+        "The reply began to repeat itself; it was stopped and about 2.5k tokens of the loop dropped"
+    );
+}
+
 /// The notice words a compaction and a notice read as (§9.9).
 #[test]
 fn a_compaction_reads_as_its_notice() {

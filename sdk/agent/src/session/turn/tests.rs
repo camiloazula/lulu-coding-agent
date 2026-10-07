@@ -395,6 +395,10 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             thought: 2_500,
             limit: 2_000,
         },
+        RunEvent::RepeatCut {
+            dropped: 600,
+            bytes: 2_400,
+        },
         RunEvent::RequestCounted {
             tokens: 9_100,
             window: 32_768,
@@ -416,6 +420,7 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             AgentEvent::ThinkingCut { thought, limit } => {
                 format!("thought {thought}/{limit}")
             }
+            AgentEvent::RepeatCut { dropped, bytes } => format!("repeat {dropped}/{bytes}"),
             other => panic!("unexpected event: {other:?}"),
         });
     }
@@ -425,9 +430,88 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             "gauge 1200/32768",
             "cut 4000/9100",
             "thought 2500/2000",
+            // No text had reached the frontends, so none of it is the loop.
+            "repeat 600/0",
             "gauge 9100/32768"
         ]
     );
+}
+
+/// The run counts a loop in raw stream bytes, but the frontends hold the
+/// text the leak filter let through: the count is translated, so a loop whose
+/// copies carry a leaked closing tag does not make a frontend cut into the
+/// reply it keeps.
+#[tokio::test]
+async fn a_repeat_cut_counts_in_the_filtered_text_the_frontends_hold() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    // What reached the frontends: "keep\n" and "LOOP\n" (the closing tag
+    // is stripped). The loop is the raw "LOOP</think>\n": 13 bytes.
+    for event in [
+        RunEvent::TextDelta("keep\n".into()),
+        RunEvent::TextDelta("LOOP</think>\n".into()),
+        RunEvent::RepeatCut {
+            dropped: 3,
+            bytes: 13,
+        },
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut text = String::new();
+    let mut cut = None;
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::TextDelta { data } => text.push_str(&data),
+            AgentEvent::RepeatCut { bytes, .. } => cut = Some(bytes),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert_eq!(text, "keep\nLOOP\n");
+    assert_eq!(cut, Some(5), "the loop as the frontends hold it");
+    // A frontend cutting that many bytes keeps exactly the reply before it.
+    let mut held = text;
+    crate::present::drop_tail(&mut held, 5);
+    assert_eq!(held, "keep\n");
+}
+
+/// A leaked marker split across pieces is let through by the live filter
+/// (it holds back only what could still become one), where one piece is
+/// stripped whole: the count follows what the frontends actually got, so it is
+/// worked out over the pieces as they arrived.
+#[tokio::test]
+async fn a_repeat_cut_counts_a_marker_that_was_split_across_pieces() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in [
+        RunEvent::TextDelta("[Calling tool:".into()),
+        RunEvent::TextDelta(" read_file]\n".into()),
+        RunEvent::TextDelta("LOOP\n".into()),
+        RunEvent::RepeatCut {
+            dropped: 1,
+            bytes: 5,
+        },
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut text = String::new();
+    let mut cut = None;
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::TextDelta { data } => text.push_str(&data),
+            AgentEvent::RepeatCut { bytes, .. } => cut = Some(bytes),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert_eq!(cut, Some(5), "the loop as the frontends hold it: {text:?}");
+    let mut held = text;
+    crate::present::drop_tail(&mut held, 5);
+    assert!(held.ends_with("read_file]\n"), "{held:?}");
 }
 
 /// A compaction inside the turn reaches the frontends as a compaction,

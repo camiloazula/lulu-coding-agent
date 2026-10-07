@@ -1282,7 +1282,7 @@ async fn the_model_picker_lists_a_keyless_custom_endpoint() {
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    state.refresh_live_models().await;
+    state.refresh_live_models_within(LOOPBACK_TIMEOUT).await;
     let option = state
         .config_options("")
         .into_iter()
@@ -1376,7 +1376,7 @@ async fn the_model_picker_lists_every_configured_providers_models() {
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    state.refresh_live_models().await;
+    state.refresh_live_models_within(LOOPBACK_TIMEOUT).await;
     let option = state
         .config_options("")
         .into_iter()
@@ -1519,7 +1519,7 @@ async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider()
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
-    state.refresh_live_models().await;
+    state.refresh_live_models_within(LOOPBACK_TIMEOUT).await;
     let text = state.model_command("").await;
     // Each provider's group, its models as `provider:id`.
     let short = text.find("### Dead\n").expect("a group each");
@@ -1533,6 +1533,11 @@ async fn an_unreachable_provider_keeps_the_others_and_model_groups_by_provider()
         "the reachable provider's models survive: {text}"
     );
 }
+
+/// How long a loopback server gets to list its models in a test: far past what
+/// it takes, so a busy machine does not turn a slow answer into a failure (the
+/// picker's own budget is for a person waiting).
+const LOOPBACK_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// Session memory on a directory that is never created unless a test saves:
 /// these tests must never touch the user's `~/.lulu/sessions`.
@@ -1603,6 +1608,10 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             thought: 2_500,
             limit: 2_000,
         },
+        AgentEvent::RepeatCut {
+            dropped: 600,
+            bytes: 2_400,
+        },
         AgentEvent::ContextUsage {
             used_tokens: 1,
             window_tokens: 2,
@@ -1645,6 +1654,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::Compacting => "Compacting",
                 AgentEvent::PromptCut { .. } => "PromptCut",
                 AgentEvent::ThinkingCut { .. } => "ThinkingCut",
+                AgentEvent::RepeatCut { .. } => "RepeatCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
@@ -1707,6 +1717,7 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "Compacting",
             "PromptCut",
             "ThinkingCut",
+            "RepeatCut",
             "ApprovalRequest",
         ]
     );
