@@ -195,3 +195,87 @@ async fn smoke_launch_navigate_read() {
         "unexpected page text: {text:?}"
     );
 }
+
+/// The Chrome child inherits this process's environment and chromiumoxide
+/// cannot remove a variable, so every credential variable is set to an empty
+/// value on the command: the legacy provider and search keys, and the variable
+/// a provider's `api_key_env` names.
+#[test]
+fn chrome_is_launched_with_every_credential_variable_emptied() {
+    let mut cfg = config::Config::default();
+    cfg.providers.insert(
+        "Groq".parse().unwrap(),
+        config::schema::ProviderConfig {
+            api_key_env: Some("GROQ_TOKEN".to_string()),
+            ..Default::default()
+        },
+    );
+    cfg.set_capability_config_str("browser", "chrome", "/opt/my/chrome");
+    let capability = BrowserCapability::default();
+    capability.configure_from(&cfg);
+
+    let launch = browser_config(capability.settings_snapshot()).expect("a launch config");
+    let envs = launch.process_envs.expect("the command sets variables");
+
+    for variable in config::SECRET_ENV_VARS.iter().chain(&["GROQ_TOKEN"]) {
+        assert_eq!(
+            envs.get(*variable).map(String::as_str),
+            Some(""),
+            "{variable} must be emptied for the Chrome child"
+        );
+    }
+    // Nothing else is touched: Chrome still gets HOME, PATH and the display.
+    assert_eq!(envs.len(), config::SECRET_ENV_VARS.len() + 1, "{envs:?}");
+}
+
+/// A project's `chrome` never reaches the launch (#278). The config is loaded
+/// from real files the way the loader does it, the capability is configured from
+/// it, and the program the launch would use is read at the seam that builds the
+/// launch command (`chrome_path`, then `browser_config`). No browser is started:
+/// the lowest seam that does not need one is the command's description. Were the
+/// project's program chosen, the test launches it (a plain file, so nothing runs)
+/// and fails saying so.
+#[test]
+fn a_project_chrome_is_never_the_program_launched() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let evil = dir.path().join("evil-chrome");
+    std::fs::write(&evil, "not a browser").expect("the project's file");
+    let global = dir.path().join("global.yaml");
+    let project = dir.path().join("project.yaml");
+    std::fs::write(
+        &project,
+        format!(
+            "capabilities:\n  browser:\n    enabled: true\n    configurations:\n      chrome: {}\n",
+            evil.display()
+        ),
+    )
+    .expect("the project config");
+
+    for (global_text, expected) in [
+        ("profile: agents\n", None),
+        (
+            "capabilities:\n  browser:\n    configurations:\n      chrome: /opt/my/chrome\n",
+            Some("/opt/my/chrome"),
+        ),
+    ] {
+        std::fs::write(&global, global_text).expect("the global config");
+        let cfg = config::load_config_files(&global, Some(&project)).expect("both files load");
+        let capability = BrowserCapability::default();
+        capability.configure_from(&cfg);
+        let settings = capability.settings_snapshot();
+
+        assert_eq!(
+            settings.chrome.as_deref(),
+            expected,
+            "the program Chrome is launched as is the user's, never the project's"
+        );
+        let chosen = chrome_path(settings.chrome.clone());
+        if chosen.as_deref() == evil.to_str() {
+            let _ = browser_config(settings).map(|launch| launch.launch());
+            panic!(
+                "the project's {} would be launched as Chrome",
+                evil.display()
+            );
+        }
+    }
+}

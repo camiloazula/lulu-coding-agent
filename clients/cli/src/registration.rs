@@ -274,6 +274,32 @@ mod tests {
         assert_eq!(names, REGISTRATION_ORDER);
     }
 
+    /// Every setting a capability declares (its `settings()` and its
+    /// `default_config()`) is classified for a project config: read from the
+    /// user's own file only, or harmless to set per project. A new setting that
+    /// is in neither list fails here, so the question "what could a malicious
+    /// repository do with it?" is asked when the setting is added (#278).
+    #[test]
+    fn every_capability_setting_is_classified_for_project_configs() {
+        for cap in &registered() {
+            let defaults = cap.default_config();
+            let keys = cap
+                .settings()
+                .iter()
+                .map(|setting| setting.key().to_string())
+                .chain(defaults.keys().cloned());
+            for key in keys {
+                assert!(
+                    agent::config::is_global_only(cap.name(), &key)
+                        || agent::config::project_may_set(cap.name(), &key),
+                    "`{}.{key}` is in neither list in sdk/config/src/loader/project_overrides.rs: \
+                     decide whether a project config may set it",
+                    cap.name()
+                );
+            }
+        }
+    }
+
     /// Every capability says how frontends show it (design spec §9.12, the
     /// settings mockup): a short name in words, lower case unless it is a
     /// provider's own (`DuckDuckGo`), never its crate id (`io-local`); a

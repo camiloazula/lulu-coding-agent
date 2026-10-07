@@ -1,3 +1,4 @@
+use super::project_overrides::keep_project_settings;
 use crate::schema::{
     CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig, TelemetrySettings,
 };
@@ -26,12 +27,15 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 /// ignored, and so is its `api_key_env` (only remembered, in
 /// `project_api_key_env`). Nor can it set `telemetry.*`: where spans and prompts
 /// are exported is the user's alone (`project_telemetry` finds what a project file tried to
-/// set, for the notice).
+/// set, for the notice). Of a capability's settings it keeps only the harmless ones
+/// (`project_overrides::PROJECT_MAY_SET`; any other key is dropped, so what nobody
+/// classified fails closed), and it may switch a capability off but never back on.
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
-    let overlay = Config {
+    let mut overlay = Config {
         telemetry: TelemetrySettings::default(),
         ..overlay
     };
+    keep_project_settings(&mut overlay);
     merge_with(base, overlay, false)
 }
 
@@ -81,7 +85,9 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     // A key the overlay holds (a host's: no file fills it) wins; `hydrate_keys`
     // then leaves a held key alone.
     base.resolved_keys.extend(resolved_keys);
-    merge_capabilities(&mut base, capabilities);
+    // The user-global file is the only one whose `enabled` may switch a
+    // capability on over what is already there.
+    merge_capabilities(&mut base, capabilities, honour_keyring_flags);
 
     if let Some(extra) = instructions {
         append_instructions(&mut base.instructions, &extra);
@@ -154,12 +160,22 @@ fn merge_providers(
     }
 }
 
-fn merge_capabilities(base: &mut Config, overlay: HashMap<String, CapabilityEntry>) {
+fn merge_capabilities(
+    base: &mut Config,
+    overlay: HashMap<String, CapabilityEntry>,
+    user_global: bool,
+) {
     // A shallow insert replaced the whole entry, so overlays that only restated
     // `enabled` wiped persisted configuration such as permission mode.
     for (name, entry) in overlay {
         if let Some(existing) = base.capabilities.get_mut(&name) {
-            existing.enabled = entry.enabled;
+            // A project file may switch a capability off, never back on: an
+            // entry that only restates its settings reads as `enabled: true`.
+            existing.enabled = if user_global {
+                entry.enabled
+            } else {
+                existing.enabled && entry.enabled
+            };
             existing.configurations.extend(entry.configurations);
         } else {
             base.capabilities.insert(name, entry);

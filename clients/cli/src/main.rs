@@ -430,6 +430,17 @@ async fn main() -> Result<std::process::ExitCode> {
         .await
         .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
     key_notices.extend(ignored_telemetry.map(|ignored| ignored.notice()));
+    // Nor can it name a program, an address, a credential or a permission for a
+    // capability, or switch one on that the user turned off: say so too. The
+    // text holds a path from disk, so it passes through the sanitiser.
+    let global_for_notice = global_cfg.clone();
+    let ignored_settings =
+        tokio::task::spawn_blocking(move || agent::config::project_settings(&global_for_notice))
+            .await
+            .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
+    key_notices.extend(
+        ignored_settings.map(|ignored| sanitize::sanitize_text(&ignored.notice()).into_owned()),
+    );
     // Make the GLOBAL config file explicit: fill each capability's declared
     // defaults and write it back — but operate on the global doc IN ISOLATION
     // (not the merged runtime `cfg`), so a project's local provider keys /

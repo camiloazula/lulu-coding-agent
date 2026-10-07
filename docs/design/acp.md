@@ -117,6 +117,13 @@ enter the transcript or a model request.
 A project file that sets `telemetry.*` (only the user's global config may) adds
 one such notice, naming the file and the keys: `/work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
+A project file that sets a capability setting a project may not set (one that names a
+program, an address, a credential or a permission: `browser.chrome`, `permission.mode`, …;
+`sanitizer.enabled` and `capabilities_active` too) adds one more,
+naming the file and the settings: `… sets capabilities.browser.chrome, which lulu
+ignores: a project may set only harmless capability settings; one that names a program,
+an address, a credential or a permission is read from your own config file only.` (Never a
+value; at most eight settings are named, then `and N more`.)
 
 A project file that changes a global provider's `base_url` or `protocol`, or
 turns `allow_insecure_http` on, or names an `api_key_env`, takes that provider's key away; for each

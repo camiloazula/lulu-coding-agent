@@ -80,6 +80,18 @@ Telemetry is off until you configure an endpoint, and only your own config
 file can: a project's `telemetry.*` settings are ignored, with a notice naming
 the file and the keys.
 
+A project's `.lulu/config.yaml` may set only a short list of harmless capability
+settings (window size, result counts, extra redaction passes); every other capability
+setting, one this version does not know included, is ignored, with one notice naming the
+file and the settings (never a value). Among those: `browser.chrome` (the program
+launched as Chrome), `mcp.servers`, `permission.mode`, `skills.trust_project_skills`,
+`skills.trusted` and the `web-search-exa` and `web-search-tavily` `api_key` are read from your own
+config file only. A project may switch a capability off, never back on, except the
+`sanitizer` (which checks tool output) and the master `capabilities_active` switch, which
+are yours alone.
+Chrome is started with the provider and search key variables set to empty, so a key
+in lulu's environment does not reach the browser process.
+
 A project's `.lulu/config.yaml` may change where a model request goes (it may
 set a provider's `base_url` or `protocol`, or turn `allow_insecure_http` on),
 but never with a key: a provider the project moves (or gives an `api_key_env`) runs without the key the
