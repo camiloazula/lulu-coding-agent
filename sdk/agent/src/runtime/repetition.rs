@@ -10,7 +10,8 @@
 //!
 //! The values are conservative choices, not fitted to data: a line must be at
 //! least [`MIN_LINE_CHARS`] long to count (a heading, a bullet or a label may
-//! repeat) and a block must come round three times ([`LOOP_AT`]). The
+//! repeat) and a block must come round three times (the first copy is the model
+//! saying it, the second may be it quoting itself, the third is a loop). The
 //! repository's own markdown and the replies kept in a developer's session
 //! store were run through the rule and none trips it; the markdown is kept as a
 //! guard (see the corpus test) so that a change to the rule that makes it
@@ -22,10 +23,6 @@ use std::collections::HashMap;
 /// A line with fewer non-space characters than this may repeat freely: a
 /// heading, a bullet, a table cell, a `}`.
 const MIN_LINE_CHARS: usize = 60;
-
-/// The copy of a line at which the reply is a loop: the first is the model
-/// saying it, the second may be it quoting itself, the third is a loop.
-const LOOP_AT: usize = 3;
 
 /// A finished line: its words, spaced singly, and where it began in the reply.
 struct Line {
@@ -93,13 +90,11 @@ impl RepeatWatch {
         }
         let places = self.said.entry(words).or_default();
         places.push(index);
+        // The third copy of the line, the last three places it was said.
         let [.., first, second, third] = places.as_slice() else {
             return None;
         };
         let (first, second, third) = (*first, *second, *third);
-        if places.len() < LOOP_AT {
-            return None;
-        }
         self.loop_start(first, second, third)
     }
 

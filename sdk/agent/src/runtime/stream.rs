@@ -65,8 +65,8 @@ where
     /// already folded in here.
     ///
     /// A reply that starts repeating itself is stopped too: once the text has
-    /// said a line of prose a third time (`RepeatWatch`) the stream is dropped
-    /// and the text is cut back to where the loop began
+    /// said a block of prose a third time, back to back (`RepeatWatch`), the
+    /// stream is dropped and the text is cut back to where the loop began
     /// ([`StreamOutcome::repeat_cut`]). It is not watched once a tool call has
     /// begun.
     ///

@@ -140,9 +140,11 @@ impl AcpState {
             };
             match event {
                 AgentEvent::TextDelta { data } => {
-                    // Text after a held thought: the two go out in the order
-                    // they came before this text is held.
-                    if !pending.thought.is_empty() {
+                    // Text after a held thought or notice: they go out in the
+                    // order they came before this text is held. A notice with
+                    // new text after it means no gate rejected the text it
+                    // followed.
+                    if !pending.thought.is_empty() || !pending.notices.is_empty() {
                         self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     }
                     pending.text.push_str(&data);

@@ -221,9 +221,9 @@ impl App {
 
     /// Collapse the draft a capability's `before_finish` just rejected into
     /// one [`TurnBlock::RejectedDraft`]. The draft is every `Text` block since
-    /// the last block that is neither text nor a thought (a thought before its
-    /// first text is not part of it, and one after is put back behind the
-    /// row), and it may sit in three places, oldest first:
+    /// the last block that is none of text, a thought or a notice (a thought
+    /// or notice before its first text is not part of it, and one after is put
+    /// back behind the row), and it may sit in three places, oldest first:
     /// paragraphs already peeled into `transcript_cells` (and printed), blocks
     /// finalized into `pending_blocks`, and the active block's tail. When
     /// printed cells are replaced, a reflow reprints scrollback without them.
@@ -265,16 +265,36 @@ impl App {
         // Printed cells are part of the draft only when nothing else is
         // waiting between them and the tail.
         let mut reprint = false;
+        // Printed thoughts and notices after the draft's first printed text
+        // are set aside the same way, and put back behind the row.
+        let mut printed_aside = Vec::new();
         if pending.is_empty() {
             let cells = &mut self.conversation.transcript_cells;
-            while cells
-                .last()
-                .is_some_and(|cell| matches!(cell.block, TurnBlock::Text { .. }))
-            {
-                if let Some(TurnBlock::Text { text }) = cells.pop().map(|cell| cell.block) {
-                    pieces.push(text);
-                    reprint = true;
+            let run_start = cells
+                .iter()
+                .rposition(|cell| {
+                    !matches!(
+                        cell.block,
+                        TurnBlock::Text { .. }
+                            | TurnBlock::Thinking { .. }
+                            | TurnBlock::System { .. }
+                    )
+                })
+                .map_or(0, |at| at + 1);
+            let first_text = cells[run_start..]
+                .iter()
+                .position(|cell| matches!(cell.block, TurnBlock::Text { .. }));
+            if let Some(offset) = first_text {
+                reprint = true;
+                let mut printed = Vec::new();
+                for cell in cells.split_off(run_start + offset) {
+                    match cell.block {
+                        TurnBlock::Text { text } => printed.push(text),
+                        block => printed_aside.push(block),
+                    }
                 }
+                // Newest first, as the unprinted pieces are.
+                pieces.extend(printed.into_iter().rev());
             }
         }
         pieces.reverse();
@@ -287,6 +307,9 @@ impl App {
             // `pending_blocks` is empty, so the row belongs right after the
             // remaining cells; the reflow prints it in place of the draft.
             self.push_transcript_cell(block);
+            for aside in printed_aside {
+                self.push_transcript_cell(aside);
+            }
             self.conversation.reflow.schedule(None);
         } else {
             self.conversation.pending_blocks.push(block);

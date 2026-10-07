@@ -128,6 +128,10 @@ const REPEAT_CUT_PROMPT: &str = "the model repeats itself";
 /// The same, and a gate then rejects what is left of the reply.
 const REPEAT_CUT_REJECTED_PROMPT: &str = "the model repeats itself and is vetoed";
 
+/// The same, and the run goes on with new text, no gate having rejected the
+/// cut text (a stall nudge, say).
+const REPEAT_CUT_THEN_TEXT_PROMPT: &str = "the model repeats itself and goes on";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -308,6 +312,7 @@ fn scripted_agent(
                     let blank_then_thought = text == BLANK_THEN_THOUGHT_PROMPT;
                     let repeat_cut = text == REPEAT_CUT_PROMPT;
                     let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
+                    let repeat_cut_then_text = text == REPEAT_CUT_THEN_TEXT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -338,6 +343,28 @@ fn scripted_agent(
                             })
                             .await;
                         return;
+                    }
+                    if repeat_cut_then_text {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "First.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Then.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if repeat_cut_rejected {
                         for event in [
@@ -2762,6 +2789,35 @@ async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
             && thoughts[0].contains("Draft.")
             && !thoughts[0].contains("LOOP"),
         "{thoughts:?}"
+    );
+}
+
+/// New text after a cut reply, with no rejection between, follows the notice:
+/// the editor reads the cut text, the notice, then the new text, as the TUI
+/// shows them.
+#[tokio::test]
+async fn text_after_a_repeat_cut_follows_its_notice() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                REPEAT_CUT_THEN_TEXT_PROMPT,
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "First.",
+            "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped",
+            "Then."
+        ]
     );
 }
 

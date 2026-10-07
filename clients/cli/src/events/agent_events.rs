@@ -1015,6 +1015,51 @@ mod tests {
         );
     }
 
+    /// The same, with a frame drawn between the notice and the veto (a gate
+    /// runs between them, so one almost always is): the draft and the notice
+    /// are printed by then, and the draft is still taken back.
+    #[tokio::test]
+    async fn a_printed_repeat_cut_reply_that_is_then_rejected_is_still_a_draft() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("answerLOOP")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
+        )
+        .await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        assert!(
+            app.conversation
+                .transcript_cells
+                .iter()
+                .any(|cell| matches!(cell.block, TurnBlock::Text { .. })),
+            "the draft is on screen"
+        );
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let cells: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .collect();
+        assert!(
+            matches!(
+                cells.as_slice(),
+                [TurnBlock::RejectedDraft { text, .. }, TurnBlock::System { .. }]
+                    if text == "answerLOOP"
+            ),
+            "{cells:?}"
+        );
+        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.reflow.pending_until().is_some());
+    }
+
     /// A cut reply a gate then vetoes is still a draft: the notice that came
     /// between does not keep it standing as the answer.
     #[tokio::test]

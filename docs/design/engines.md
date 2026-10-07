@@ -576,16 +576,18 @@ the shortened reply. It says so once (`RepeatCut`, `present::repeat_cut`: *The
 reply began to repeat itself; it was stopped and about 600 tokens of the loop
 dropped*), a notice in the TUI, an agent message in ACP, a line on stderr in
 one-shot and a `repeat_cut` frame in the HTTP host. The event also carries the
-loop's size in bytes, so a frontend that still holds the text cuts it back
-(`present::drop_tail`): one-shot's stdout and ACP's message end where the loop
-began, and the TUI's `/copy` too. The TUI's screen keeps what had already
-streamed of the loop, since a frontend cannot take back what it showed. ACP
-queues the notice behind the held text so that a gate rejecting the text
-afterwards still finds it to reject (the notice follows the draft); the TUI's
-rejected-draft row sees past a trailing notice for the same reason. The watch
-stops once a tool call has begun in the stream: the call is the point of that
-reply. What the cut stream spent is counted as for the thinking cut-off, text
-and thinking together.
+loop's size in bytes (the session layer translates the run's count of raw
+stream bytes into the text its leak filter let through, so a loop that carried
+leaked markup does not make a frontend cut into the reply it keeps), so a
+frontend that still holds the text cuts it back (`present::drop_tail`):
+one-shot's stdout and ACP's message end where the loop began, and the TUI's
+`/copy` too. The TUI's screen keeps what had already streamed of the loop,
+since a frontend cannot take back what it showed. ACP queues the notice behind
+the held text so that a gate rejecting the text afterwards still finds it to
+reject (the notice follows the draft); the TUI's rejected-draft row sees past
+a trailing notice for the same reason. The watch stops once a tool call has
+begun in the stream: the call is the point of that reply. What the cut stream
+spent is counted as for the thinking cut-off, text and thinking together.
 
 ### Counting (PR 3, PR 10)
 
