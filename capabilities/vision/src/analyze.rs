@@ -57,7 +57,7 @@ pub(crate) async fn describe(
             vec![image],
         )],
         tools: Vec::new(),
-        thinking: None,
+        reasoning: None,
         max_tokens: Some(MAX_DESCRIPTION_TOKENS),
         tool_choice: ToolChoice::Auto,
     };

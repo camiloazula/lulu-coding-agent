@@ -14,7 +14,7 @@
 
 use capabilities_core::{LiveSetting, SessionState};
 use config::Config;
-use model::ProviderName;
+use model::{ProviderName, Reasoning};
 
 /// The name frontends change the reasoning effort by.
 pub const EFFORT_SETTING: &str = "effort";
@@ -58,11 +58,21 @@ pub fn effort_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSetti
     Some(LiveSetting { default, ..setting })
 }
 
-/// The effort value a request carries for a session in `state`: its level,
-/// verbatim, or `None` for `off`.
-pub(crate) fn request_effort(setting: &LiveSetting, state: &SessionState) -> Option<String> {
+/// What a request means to do about reasoning for a session in `state`:
+/// `Off` for the `off` level, or when the run asks for an answer without
+/// reasoning (`answer_without_reasoning`, the retry after a reply that was
+/// only reasoning), else the level, verbatim.
+pub(crate) fn request_reasoning(
+    setting: &LiveSetting,
+    state: &SessionState,
+    answer_without_reasoning: bool,
+) -> Reasoning {
     let level = setting.current(state);
-    (level != OFF).then(|| level.to_string())
+    if answer_without_reasoning || level == OFF {
+        Reasoning::Off
+    } else {
+        Reasoning::Effort(level.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -144,15 +154,24 @@ mod tests {
     fn off_sends_nothing_and_every_other_level_is_sent_verbatim() {
         let setting = setting(&Config::default(), &ProviderName::openai());
         let state = SessionState::new();
-        assert_eq!(request_effort(&setting, &state), Some("low".to_string()));
+        let reasoning = |answer_without_reasoning| {
+            request_reasoning(&setting, &state, answer_without_reasoning)
+        };
+        assert_eq!(reasoning(false), Reasoning::Effort("low".into()));
         setting.set(&state, "none");
         assert_eq!(
-            request_effort(&setting, &state),
-            Some("none".to_string()),
+            reasoning(false),
+            Reasoning::Effort("none".into()),
             "OpenAI's own `none` is sent"
         );
         setting.set(&state, "off");
-        assert_eq!(request_effort(&setting, &state), None);
+        assert_eq!(reasoning(false), Reasoning::Off);
+        setting.set(&state, "high");
+        assert_eq!(
+            reasoning(true),
+            Reasoning::Off,
+            "a retry that answers without reasoning is off at any level"
+        );
     }
 
     /// A session keeps one level per provider: a model switch reads the new

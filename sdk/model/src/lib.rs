@@ -30,7 +30,7 @@ pub use engine_profile::{
 pub use error::{ModelError, StreamErrorKind};
 pub use history::normalize_messages_default;
 pub use inference::{
-    BoxStream, CompletionRequest, CompletionResponse, Model, StopReason, ToolChoice,
+    BoxStream, CompletionRequest, CompletionResponse, Model, Reasoning, StopReason, ToolChoice,
 };
 pub use limits::{Limit, LimitSource, ModelLimits};
 pub use messages::{Message, Part, Role};

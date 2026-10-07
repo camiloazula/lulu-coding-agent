@@ -499,7 +499,7 @@ async fn openrouter() {
     let request = model::CompletionRequest {
         messages: vec![model::Message::user("hi")],
         tools: Vec::new(),
-        thinking: None,
+        reasoning: None,
         max_tokens: Some(64),
         tool_choice: model::ToolChoice::Auto,
     };
@@ -784,7 +784,7 @@ async fn a_model_counts_through_its_engine() {
     let request = model::CompletionRequest {
         messages: vec![model::Message::system("sys"), model::Message::user("hi")],
         tools: Vec::new(),
-        thinking: None,
+        reasoning: None,
         max_tokens: Some(64),
         tool_choice: model::ToolChoice::Auto,
     };

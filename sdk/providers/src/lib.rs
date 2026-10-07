@@ -20,6 +20,8 @@ pub mod engine;
 pub(crate) mod http;
 pub mod instrumented;
 pub mod openai;
+#[cfg(test)]
+mod reasoning_wire_tests;
 pub mod resolver;
 #[cfg(test)]
 mod test_log;

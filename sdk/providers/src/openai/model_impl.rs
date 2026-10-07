@@ -77,7 +77,7 @@ impl model::Model for OpenAIModel {
         // count endpoint applies its own template (`engine::count_request_tokens`).
         let mut body = json!({
             "model": self.model_name,
-            "messages": self.build_messages(&req.messages, req.thinking.is_some()),
+            "messages": self.build_messages(&req.messages, req.reasoning.as_ref().is_some_and(model::Reasoning::is_on)),
         });
         let tools = self.build_tools(&req.tools);
         if !tools.is_empty() {
@@ -103,7 +103,7 @@ impl model::Model for OpenAIModel {
         let client = self.client.clone();
         let base_url = self.base_url.clone();
         let api_key = self.api_key.clone();
-        let thinking_active = req.thinking.is_some();
+        let thinking_active = req.reasoning.as_ref().is_some_and(model::Reasoning::is_on);
         let messages = self.build_messages(&req.messages, thinking_active);
         let tools = self.build_tools(&req.tools);
         let settings = self.settings.clone();
@@ -111,7 +111,11 @@ impl model::Model for OpenAIModel {
         let req_max_tokens = req.max_tokens;
         let official_cloud = self.official_cloud;
         let keyring_unavailable = self.keyring_unavailable;
-        let effort = req.thinking;
+        let effort = req
+            .reasoning
+            .as_ref()
+            .and_then(model::Reasoning::effort)
+            .map(str::to_owned);
         let tool_choice = req.tool_choice;
         let model_name = self.model_name.clone();
 

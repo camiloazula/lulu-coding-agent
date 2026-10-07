@@ -103,7 +103,11 @@ impl model::Model for AnthropicModel {
         let model_name = self.model_name.clone();
         let (system, messages) = self.build_messages(&req.messages);
         let tools = self.build_tools(&req.tools);
-        let thinking = req.thinking;
+        let effort = req
+            .reasoning
+            .as_ref()
+            .and_then(model::Reasoning::effort)
+            .map(str::to_owned);
         let official_cloud = self.official_cloud;
         let keyring_unavailable = self.keyring_unavailable;
         let settings = self.settings.clone();
@@ -113,7 +117,7 @@ impl model::Model for AnthropicModel {
         let stream = async_stream::try_stream! {
             crate::validate_effort(
                 BackendProtocol::Anthropic.as_str(),
-                thinking.as_deref(),
+                effort.as_deref(),
                 ANTHROPIC_EFFORTS,
             )?;
             if official_cloud && api_key.is_none() {
@@ -155,7 +159,7 @@ impl model::Model for AnthropicModel {
             // deprecated and 400s on the newest models, e.g. Opus 4.8.) `None`
             // omits it (reasoning off); the value is Anthropic's own
             // (low/medium/high/xhigh/max), sent verbatim.
-            if let Some(effort) = thinking {
+            if let Some(effort) = effort {
                 body["output_config"] = json!({ "effort": effort });
             }
             // What the engine needs (OpenRouter: no silent compression).

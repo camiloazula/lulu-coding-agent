@@ -626,8 +626,15 @@ async fn a_reply_cut_off_while_reasoning_is_retried_without_reasoning() {
         RunEnd::Output("notes.md says alpha-marker.".into())
     );
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].thinking.as_deref(), Some("high"));
-    assert_eq!(requests[1].thinking, None, "the retry does not reason");
+    assert_eq!(
+        requests[0].reasoning,
+        Some(model::Reasoning::Effort("high".into()))
+    );
+    assert_eq!(
+        requests[1].reasoning,
+        Some(model::Reasoning::Off),
+        "the retry does not reason"
+    );
     let last = requests[1].messages.last().expect("a nudge");
     assert_eq!(last.text_content(), finish::MAX_TOKENS_ANSWER_NUDGE);
 }
@@ -642,7 +649,10 @@ async fn a_reply_cut_off_in_its_answer_keeps_its_effort() {
     ])
     .await;
 
-    assert_eq!(requests[1].thinking.as_deref(), Some("high"));
+    assert_eq!(
+        requests[1].reasoning,
+        Some(model::Reasoning::Effort("high".into()))
+    );
     assert_eq!(continue_nudges(&requests[1]), 1);
 }
 

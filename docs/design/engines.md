@@ -415,6 +415,20 @@ plan is the plan of its limits alone. A golden test
 (`sdk/agent/src/window_plan_tests.rs`) pins today's numbers for every engine
 over eight windows and five limit shapes.
 
+### The reasoning instruction (#201)
+
+`CompletionRequest::reasoning` (`model::Reasoning`) says what a request means
+to do about the model's reasoning, in place of the old provider-native
+`thinking` string: `Off`, `Effort(level)` (the provider's own value, verbatim)
+or `Capped(tokens)`; `None` is no instruction (an auxiliary call). The run loop
+makes it from the session's effort (`effort::request_reasoning`): the `off`
+level and the retry after a reply that was only reasoning
+(`answer_without_reasoning`) are `Off`. The providers write today's wire from it:
+an effort level goes out as `reasoning_effort` (Chat Completions) or
+`output_config.effort` (Messages); `Off`, `Capped` and `None` write no effort
+field (the engine adapters of #202 write the engine's own off and cap). A
+test per protocol pins the bodies.
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported

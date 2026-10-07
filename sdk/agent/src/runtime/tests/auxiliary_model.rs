@@ -70,7 +70,7 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
                 "Arguments: {{\"content\":\"{key}\"}}"
             ))],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: ToolChoice::Auto,
         })

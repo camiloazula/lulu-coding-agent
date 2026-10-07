@@ -156,7 +156,7 @@ mod settings_tests {
         let req = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
@@ -199,7 +199,7 @@ mod settings_tests {
         let req = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
@@ -235,7 +235,7 @@ mod settings_tests {
         let req = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
-            thinking: Some("turbo".into()),
+            reasoning: Some(model::Reasoning::Effort("turbo".into())),
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
@@ -270,7 +270,7 @@ mod settings_tests {
         let req = CompletionRequest {
             messages: vec![Message::system("system prompt"), Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
@@ -431,7 +431,7 @@ mod learning_tests {
         let req = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };

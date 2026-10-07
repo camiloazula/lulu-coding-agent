@@ -411,7 +411,7 @@ fn request() -> CompletionRequest {
     CompletionRequest {
         messages: vec![model::Message::user("hi")],
         tools: Vec::new(),
-        thinking: None,
+        reasoning: None,
         max_tokens: Some(8),
         tool_choice: ToolChoice::Auto,
     }
