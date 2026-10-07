@@ -87,9 +87,21 @@ impl SheetOwner for PermissionsSheet {
     }
 }
 
-/// `/thinking`: the session's reasoning effort for the active model's
-/// provider. The levels are that provider's own (plus the universal `off`),
-/// so the sheet shows only levels valid for the current model.
+/// The group heading of the thinking rows.
+const THINKING_GROUP: &str = "Thinking";
+
+/// The group heading of the effort levels.
+const EFFORT_GROUP: &str = "Effort";
+
+/// What a thinking row's id starts with (`thinking:on`), so it cannot be
+/// taken for an effort level.
+const THINKING_ID: &str = "thinking:";
+
+/// `/effort` and `/thinking`: the session's reasoning for the active model's
+/// provider, in two groups: **Thinking**, `on` or `off` (only where the
+/// engine has an independent switch, else a locked row says so), and
+/// **Effort**, that provider's own levels, kept while thinking is off. The
+/// sheet shows only what is valid for the current model.
 #[derive(Debug)]
 pub(crate) struct EffortSheet {
     sheet: Sheet,
@@ -99,16 +111,42 @@ impl EffortSheet {
     pub(crate) fn new(levels: &[&'static str], current: &str) -> Self {
         let rows = levels
             .iter()
-            .map(|level| Row::choice(level, level, *level == current))
+            .map(|level| Row::choice(level, level, *level == current).in_group(EFFORT_GROUP))
             .collect();
         let mut sheet = Sheet::new("Effort", Scope::Session, rows)
             .saving_default()
             .with_note(
-                "How much the model reasons before it answers; the levels are its provider's.",
+                "Thinking turns reasoning on or off; effort is how much it reasons, kept \
+                 while thinking is off.",
             );
         // The levels are a provider's: without a model there are none.
         sheet.set_empty("no model yet: choose one on the Model tab", false);
         Self { sheet }
+    }
+
+    /// This sheet with its thinking rows: `on` and `off` where the engine has
+    /// an independent switch (`state` is the session's, `on` or `off`), a
+    /// locked row saying so where it has none (`None`). Without effort
+    /// levels there is no model, and nothing is added.
+    pub(crate) fn with_thinking(mut self, state: Option<&str>) -> Self {
+        if self.sheet.rows().is_empty() {
+            return self;
+        }
+        let mut rows: Vec<Row> = match state {
+            Some(state) => ["on", "off"]
+                .into_iter()
+                .map(|value| {
+                    Row::choice(&format!("{THINKING_ID}{value}"), value, value == state)
+                        .in_group(THINKING_GROUP)
+                })
+                .collect(),
+            None => vec![Row::locked("thinking", "thinking")
+                .describe("this engine has no independent switch")
+                .in_group(THINKING_GROUP)],
+        };
+        rows.extend(self.sheet.rows().iter().cloned());
+        self.sheet.set_rows(rows);
+        self
     }
 }
 
@@ -128,11 +166,18 @@ impl SheetOwner for EffortSheet {
         _global_cfg: &mut Arc<Config>,
         _writer: &ConfigWriter,
     ) -> PanelAction {
-        match event {
-            SheetEvent::Choose(level) => PanelAction::SetThinking { level, save: false },
-            SheetEvent::SaveDefault(level) => PanelAction::SetThinking { level, save: true },
-            SheetEvent::Close => PanelAction::Close,
-            _ => PanelAction::None,
+        let (id, save) = match event {
+            SheetEvent::Choose(id) => (id, false),
+            SheetEvent::SaveDefault(id) => (id, true),
+            SheetEvent::Close => return PanelAction::Close,
+            _ => return PanelAction::None,
+        };
+        match id.strip_prefix(THINKING_ID) {
+            Some(state) => PanelAction::SetThinking {
+                state: state.to_string(),
+                save,
+            },
+            None => PanelAction::SetEffort { level: id, save },
         }
     }
 }

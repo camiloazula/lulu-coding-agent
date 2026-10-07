@@ -203,6 +203,10 @@ pub(crate) struct ConfigState {
     /// agent confirmed it; a provider missing here runs at the configured
     /// default. Reset at every session boundary, as the agent resets it.
     pub(crate) session_effort: HashMap<agent::ProviderName, String>,
+    /// The thinking switch the current session chose, per provider, as the
+    /// agent confirmed it; a provider missing here runs at the configured
+    /// default. Reset at every session boundary, as the agent resets it.
+    pub(crate) session_thinking: HashMap<agent::ProviderName, String>,
     /// The convention profile the current session chose, as the agent
     /// confirmed it; `None` runs at the configured default. Reset at every
     /// session boundary, as the agent resets it.
@@ -413,6 +417,7 @@ impl App {
                 config_mtime,
                 session_permission_mode: None,
                 session_effort: HashMap::new(),
+                session_thinking: HashMap::new(),
                 session_profile: None,
             },
             pending_reply: PendingReplyState {

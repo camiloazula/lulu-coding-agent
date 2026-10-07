@@ -4,14 +4,14 @@
 
                                                     Model   openai · nemotron-3.5-lightning
                                                     Mode    ● default  Confirm every file write/edit and shell comman…
-                                                    Effort  low
+                                                    Reason  effort: low
                                                     Guide   CLAUDE.md → GUIDELINES.md
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯  Ask Lulu anything                                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode
-  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰   0%
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰   0%
 
 
 

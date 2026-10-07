@@ -471,7 +471,7 @@ off is stored and applies then. Where the profile records no off switch
 with that reason rather than mapped onto some effort level, and a stored
 `off` is ignored. A leftover `effort = "off"` in a saved config is an
 invalid level and falls back to the default, with no migration. The TUI and
-ACP surfaces of these two settings are #214.
+ACP surfaces of these two settings are #214: `/thinking` and `/effort` are two commands, the Effort tab has a Thinking group above the levels (a locked row where there is no switch), ACP lists a `thinking` option before `effort` only where the engine has one, and the status line, welcome, `/status` and ACP's `/settings` show `thinking: on · effort: low`, `thinking: off` or `effort: low` (D10; `/thinking` itself opens the sheet or prints the state).
 
 ### Counting (PR 3, PR 10)
 

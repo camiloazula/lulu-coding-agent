@@ -36,6 +36,7 @@ fn all_lists_every_variant_once() {
             | Builtin::Skills
             | Builtin::Status
             | Builtin::Telemetry
+            | Builtin::Thinking
             | Builtin::Websearch => Builtin::Websearch,
         }
     }

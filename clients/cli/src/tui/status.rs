@@ -72,8 +72,11 @@ fn context_percentage(app: &App) -> String {
     format!("{}%", (context_usage_fraction(app) * 100.0).floor() as u32)
 }
 
-pub(crate) fn status_thinking_level_label(app: &App) -> String {
-    app.thinking_level()
+/// The reasoning the status line shows, in the words every frontend uses:
+/// `thinking: on · effort: low`, `thinking: off`, or `effort: low` where the
+/// engine has no independent switch.
+pub(crate) fn status_reasoning_label(app: &App) -> String {
+    app.reasoning_words()
 }
 
 /// What the model slot shows: the model's id, as the mockups show it (the
@@ -162,12 +165,13 @@ fn status_content(
     (left, crate::ui_text::fit_line_to_width(right, right_budget))
 }
 
-/// `● mode  ·  model  ·  effort level  ·  profile name`, as much as the
+/// `● mode  ·  model  ·  reasoning  ·  profile name`, as much as the
 /// tier keeps: compact drops the profile, minimal keeps the mode and the
 /// model's short name. The mode is the current session's, as the agent last
 /// confirmed it (or the configured default before any change): its glyph
-/// and word in its own token, in every tier. The model gives up cells first
-/// when `budget` is short.
+/// and word in its own token, in every tier. The model gives up cells first,
+/// but never below the cells its short name takes: the reasoning is cut before
+/// that, when `budget` is short.
 fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
     let muted = Style::default().fg(theme().muted);
     let hint = Style::default().fg(theme().hint);
@@ -176,7 +180,7 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
 
     let mut tail = Vec::new();
     if tier != WidthTier::Minimal {
-        tail.push(format!("effort {}", status_thinking_level_label(app)));
+        tail.push(status_reasoning_label(app));
     }
     if tier == WidthTier::Full {
         tail.push(format!("profile {}", app.profile().as_str()));
@@ -190,12 +194,30 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
         None => (status_model_label(app), hint),
     };
     let separator = crate::ui_text::display_width(SEPARATOR);
-    let fixed = crate::ui_text::line_width(&Line::from(spans.clone()))
-        + separator
-        + tail
-            .iter()
-            .map(|fact| separator + crate::ui_text::display_width(fact))
-            .sum::<usize>();
+    let width_of = |tail: &[String]| {
+        crate::ui_text::line_width(&Line::from(spans.clone()))
+            + separator
+            + tail
+                .iter()
+                .map(|fact| separator + crate::ui_text::display_width(fact))
+                .sum::<usize>()
+    };
+    let mut fixed = width_of(&tail);
+    // The model's short name outlasts the words beside it: where even that
+    // would not fit, the reasoning (the longest fact) is cut instead, so a
+    // switch engine's `thinking: on · effort: low` never pushes the model
+    // out of the compact tier.
+    if let (Some(selected), Some(reasoning)) = (&app.settings.model, tail.first_mut()) {
+        let floor = crate::ui_text::display_width(short_model_name(&selected.id))
+            .min(crate::ui_text::display_width(&model));
+        // What the line is over `budget` by once the model has its floor.
+        let over = (fixed + floor).saturating_sub(budget);
+        if over > 0 {
+            let keep = crate::ui_text::display_width(reasoning).saturating_sub(over);
+            *reasoning = crate::ui_text::truncate_to_width(reasoning, keep);
+            fixed = width_of(&tail);
+        }
+    }
     let model = crate::ui_text::truncate_to_width(&model, budget.saturating_sub(fixed));
 
     for (fact, style) in
@@ -235,7 +257,7 @@ mod tests {
     fn status_model_label_names_the_unset_state() {
         let app = test_app(None);
         assert_eq!(status_model_label(&app), "not set");
-        assert_eq!(status_thinking_level_label(&app), "not set");
+        assert_eq!(status_reasoning_label(&app), "effort: not set");
         let app = test_app(Some("openai:gpt".parse().unwrap()));
         assert_eq!(status_model_label(&app), "gpt");
     }
@@ -394,21 +416,80 @@ mod tests {
             None,
             Vec::new(),
         );
-        assert_eq!(status_thinking_level_label(&app), "medium", "the default");
+        assert_eq!(
+            status_reasoning_label(&app),
+            "effort: medium",
+            "the default"
+        );
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "effort", "high");
-        assert_eq!(status_thinking_level_label(&app), "high");
+        assert_eq!(status_reasoning_label(&app), "effort: high");
         app.session_setting_changed("s-2", "effort", "none");
-        assert_eq!(status_thinking_level_label(&app), "high", "not ours");
+        assert_eq!(status_reasoning_label(&app), "effort: high", "not ours");
         app.settings.model = Some("anthropic:claude-test".parse().unwrap());
         assert_eq!(
-            status_thinking_level_label(&app),
-            agent::config::DEFAULT_EFFORT,
+            status_reasoning_label(&app),
+            format!("effort: {}", agent::config::DEFAULT_EFFORT),
             "another provider keeps its own level"
         );
         app.reset_session_settings();
         app.settings.model = Some("openai:gpt-test".parse().unwrap());
-        assert_eq!(status_thinking_level_label(&app), "medium");
+        assert_eq!(status_reasoning_label(&app), "effort: medium");
+    }
+
+    /// An app on an oMLX provider (an independent thinking switch recorded).
+    fn switch_app(model: &str) -> App {
+        let mut cfg = agent::Config::default();
+        cfg.providers.insert(
+            agent::ProviderName::openai(),
+            agent::ProviderConfig {
+                engine: Some(agent::model::EngineChoice::Named(
+                    agent::model::Engine::Omlx,
+                )),
+                ..Default::default()
+            },
+        );
+        App::new(
+            Some(model.parse().unwrap()),
+            std::sync::Arc::new(cfg.clone()),
+            std::sync::Arc::new(cfg),
+            None,
+            Vec::new(),
+        )
+    }
+
+    /// On an engine with a thinking switch the reasoning words are longer
+    /// (`thinking: on · effort: low`): the model keeps at least as many cells as
+    /// its short name has, at every tier, the words are cut before it, and the
+    /// full line keeps all.
+    #[test]
+    fn a_switch_engines_longer_words_never_push_the_model_out() {
+        let mut app = switch_app("openai:nemotron-3.5-lightning");
+        let left = |app: &App, width| text(&status_content(app, width, None).0);
+        assert_eq!(
+            left(&app, 120),
+            "  ● default  ·  nemotron-3.5-lightning  ·  thinking: on · effort: low  ·  profile agents"
+        );
+        for width in [60, 70, 99] {
+            let line = left(&app, width);
+            assert!(line.contains("nemotro"), "{width}: {line}");
+            assert!(line.contains("thinking:"), "{width}: {line}");
+            assert!(
+                crate::ui_text::display_width(&line) <= width,
+                "{width}: {line}"
+            );
+        }
+        // Thinking off shows that alone.
+        app.session_id = Some("s-1".to_string());
+        app.session_setting_changed("s-1", "thinking", "off");
+        assert_eq!(
+            left(&app, 120),
+            "  ● default  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents"
+        );
+        // The longest level cannot push the model out either.
+        app.session_setting_changed("s-1", "thinking", "on");
+        app.session_setting_changed("s-1", "effort", "xhigh");
+        assert!(left(&app, 60).contains("nemotro"), "{}", left(&app, 60));
     }
 
     /// Labels without colons, facts apart with `  ·  `; each tier keeps
@@ -417,20 +498,19 @@ mod tests {
     #[test]
     fn each_width_tier_keeps_its_facts() {
         let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
-        let effort = status_thinking_level_label(&app);
+        let effort = status_reasoning_label(&app);
         let left = |width| text(&status_content(&app, width, None).0);
         assert_eq!(
             left(100),
-            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}  ·  profile agents")
+            format!("  ● default  ·  gpt-5-codex  ·  {effort}  ·  profile agents")
         );
         assert_eq!(
             left(99),
-            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}")
+            format!("  ● default  ·  gpt-5-codex  ·  {effort}")
         );
-        assert_eq!(
-            left(60),
-            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}")
-        );
+        // The words are longer than `effort low` was: at 60 columns the model's
+        // name gives way first.
+        assert_eq!(left(60), format!("  ● default  ·  gpt-5-cod…  ·  {effort}"));
         assert_eq!(left(59), "  ● default  ·  gpt");
         for width in [120, 80, 50] {
             assert_eq!(

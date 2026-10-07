@@ -613,11 +613,11 @@ mod tests {
                 .iter()
                 .map(|row| row.id.as_str())
                 .collect();
-            assert_eq!(
-                rows,
-                effort_level_names(BackendProtocol::OpenAi),
-                "{before:?}"
-            );
+            // A locked `thinking` row first (no engine has a switch here), then
+            // the provider's own levels.
+            let mut expected = vec!["thinking"];
+            expected.extend(effort_level_names(BackendProtocol::OpenAi));
+            assert_eq!(rows, expected, "{before:?}");
         }
     }
 
@@ -639,7 +639,15 @@ mod tests {
             let sheet = app.panel.sheet().unwrap();
             sheet.rows().iter().map(|row| row.id.clone()).collect()
         };
-        assert_eq!(rows(&app), effort_level_names(BackendProtocol::Anthropic));
+        let with_thinking = |levels: Vec<&'static str>| {
+            let mut rows = vec!["thinking".to_string()];
+            rows.extend(levels.into_iter().map(str::to_string));
+            rows
+        };
+        assert_eq!(
+            rows(&app),
+            with_thinking(effort_level_names(BackendProtocol::Anthropic))
+        );
 
         deliver(
             &mut app,
@@ -653,7 +661,10 @@ mod tests {
         .await;
         app.refresh_panel();
 
-        assert_eq!(rows(&app), effort_level_names(BackendProtocol::OpenAi));
+        assert_eq!(
+            rows(&app),
+            with_thinking(effort_level_names(BackendProtocol::OpenAi))
+        );
         assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Effort));
     }
 

@@ -187,10 +187,11 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | Command | What ACP does |
 |---|---|
 | `/mode [mode\|cycle] [--save]` (`/permissions`) | Shows the thread's mode, or sets it for the session (`Permission mode is auto for this session`); `--save` also saves the default (`Saved as default: permission mode auto`) and hands the agent the new config |
-| `/effort [level] [--save]` (`/thinking`) | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved has none (the `effort` config option is then not offered) |
+| `/thinking [on\|off] [--save]` | Whether the thread thinks, for the model's provider, by its configured name (`Saved as default: thinking off for Groq`); the effort level is kept while it is off. Only where the engine has an independent switch: elsewhere it says so (`present::THINKING_UNSUPPORTED`). |
+| `/effort [level] [--save]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved has none (the `effort` config option is then not offered) |
 | `/profile [name] [--save]` | The same for the convention profile |
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions; `load <id>` (or the id alone) loads one; `delete <id>` asks first (below) |
-| `/settings` | The thread's settings as a table: model, permission mode, effort, profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
+| `/settings` | The thread's settings as a table: model, permission mode, reasoning (`thinking: on · effort: low`, `thinking: off`, or `effort: low` where the engine has no switch: `present::reasoning`), profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
 | `/provider` (`/providers`) | The configured providers as a table (name, protocol, endpoint, engine, `API key set` / `no API key` / `keyring unavailable`; a key is never printed), read-only: an editor has no sheet, so adding, editing or removing a provider is the TUI's Providers tab or the Lulu home's `config.yaml` (`present::provider_summaries` is shared) |
 | `/model [provider:id]` | Shows the models grouped under each provider's name (`### Groq`, then `- \`Groq:llama-3.3-70b\``), or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
@@ -203,7 +204,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 
 The words a setting's notice says come from `agent::present` (`Setting`,
 `for_this_session`, `saved_as_default`), and so does the error for a value
-`/mode`, `/effort` or `/profile` does not know (`present::unknown_setting`,
+`/mode`, `/effort`, `/thinking` or `/profile` does not know (`present::unknown_setting`,
 the TUI's). Every destructive action asks:
 `/resume delete <id>` sends `session/request_permission` titled `Delete
 session <id>?` (`present::delete_session`, the TUI's confirmation) with the
@@ -217,6 +218,21 @@ user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server: the folder
 `--home` or `LULU_HOME` names for an editor that launches `lulu acp` in a
 sandbox) and
 waits out a model switch in flight.
+
+Thinking and effort in an editor: the `effort` config option lists the model's
+provider's levels (its description says it is used while thinking is on, where
+there is a `thinking` option), and a `thinking` option (id `thinking`, values
+`on` and `off`) is listed **before** it, only where the engine has an
+independent switch recorded (`ModelFacts::has_thinking_switch`). Both apply
+mid-turn, to that session only, like `mode` and `profile` (no prompt lock);
+the options are static, so effort stays listed while thinking is off and its
+stored level applies again when thinking is on (`/effort <level>` while off
+says `; it applies when thinking is on`, `present::applies_when_thinking_is_on`).
+Setting `thinking` where the engine has no switch is an `invalid_params` error
+with `present::THINKING_UNSUPPORTED`. An engine that is detected in the
+background has no switch until detection lands, and the editor is not told
+when it does (the next option change or reply lists it): left for later, in
+`docs/backlog.md`.
 
 Providers in an editor: the `model` config option lists the models of EVERY
 configured provider (the config's own `models:` and what each provider's

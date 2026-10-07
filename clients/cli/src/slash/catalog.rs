@@ -68,6 +68,7 @@ pub(crate) enum BuiltinHandler {
     Skills,
     Status,
     Telemetry,
+    Thinking,
     Websearch,
 }
 
@@ -100,6 +101,7 @@ impl BuiltinCommand {
             Builtin::Skills => (BuiltinHandler::Skills, None),
             Builtin::Status => (BuiltinHandler::Status, None),
             Builtin::Telemetry => (BuiltinHandler::Telemetry, None),
+            Builtin::Thinking => (BuiltinHandler::Thinking, None),
             Builtin::Websearch => (BuiltinHandler::Websearch, None),
         };
         Self {

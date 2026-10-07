@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Settings   applies to this session                                                            ctrl+s save as default │
+│                                                                                                                      │
+│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│ Thinking                                                                                                             │
+│    ○ on                                                                                                              │
+│    ● off                                                                                                             │
+│                                                                                                                      │
+│ Effort                                                                                                               │
+│    ○ none                                                                                                            │
+│  › ● low                                                                                                             │
+│    ○ medium                                                                                                          │
+│    ○ high                                                                                                            │
+│    ○ xhigh                                                                                                           │
+│                                                                                                                      │
+│ Thinking turns reasoning on or off; effort is how much it reasons, kept while thinking is off.                       │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  enter use  ·  esc close                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● default  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents                            ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+

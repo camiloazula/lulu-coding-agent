@@ -121,14 +121,14 @@ fn the_effort_sheet_shows_each_providers_own_levels() {
 #[test]
 fn the_effort_sheet_uses_or_saves_the_focused_level() {
     let mut cfg = Arc::new(Config::default());
-    let mut sheet = EffortSheet::new(&["off", "low", "high"], "low");
+    let mut sheet = EffortSheet::new(&["none", "low", "high"], "low");
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Down), key(KeyCode::Enter)]),
-        PanelAction::SetThinking { level, save: false } if level == "high"
+        PanelAction::SetEffort { level, save: false } if level == "high"
     ));
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Up), key(KeyCode::Up), ctrl_s()]),
-        PanelAction::SetThinking { level, save: true } if level == "off"
+        PanelAction::SetEffort { level, save: true } if level == "none"
     ));
 }
 
@@ -200,4 +200,74 @@ fn the_logs_sheet_saves_the_switch_and_the_level() {
             .binding(crate::keymap::Action::SaveDefault),
         None
     );
+}
+
+/// Move the focus to the row `id` with the arrow keys.
+fn focus(sheet: &mut EffortSheet, cfg: &mut Arc<Config>, id: &str) {
+    for code in [KeyCode::Up, KeyCode::Down] {
+        for _ in 0..8 {
+            if sheet.sheet().focused().is_some_and(|row| row.id == id) {
+                return;
+            }
+            drive(sheet, cfg, &[key(code)]);
+        }
+    }
+    panic!("no row {id}");
+}
+
+/// The effort sheet has a Thinking group above its Effort group where the
+/// engine has an independent switch: `on` and `off`, one chosen, `enter` and
+/// `ctrl+s` using or saving the focused one apart from the effort level.
+#[test]
+fn the_effort_sheet_has_a_thinking_group_that_is_not_an_effort_level() {
+    let mut cfg = Arc::new(Config::default());
+    let mut sheet = EffortSheet::new(&["low", "high"], "high").with_thinking(Some("on"));
+    let groups: Vec<(&str, Option<&str>)> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| (row.id.as_str(), row.group.as_deref()))
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("thinking:on", Some("Thinking")),
+            ("thinking:off", Some("Thinking")),
+            ("low", Some("Effort")),
+            ("high", Some("Effort")),
+        ]
+    );
+    assert_eq!(chosen(sheet.sheet()), ["thinking:on", "high"]);
+    // `enter` on `off` turns thinking off, `ctrl+s` saves it.
+    focus(&mut sheet, &mut cfg, "thinking:off");
+    assert!(matches!(
+        drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]),
+        PanelAction::SetThinking { state, save: false } if state == "off"
+    ));
+    assert!(matches!(
+        drive(&mut sheet, &mut cfg, &[ctrl_s()]),
+        PanelAction::SetThinking { state, save: true } if state == "off"
+    ));
+    // An effort level still answers as one.
+    focus(&mut sheet, &mut cfg, "low");
+    assert!(matches!(
+        drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]),
+        PanelAction::SetEffort { level, save: false } if level == "low"
+    ));
+    let off = EffortSheet::new(&["low"], "low").with_thinking(Some("off"));
+    assert_eq!(chosen(off.sheet()), ["thinking:off", "low"]);
+}
+
+/// Where the engine has no independent switch, a locked row says so instead
+/// of a thinking choice; with no model (no levels) there is nothing at all.
+#[test]
+fn the_thinking_group_is_a_locked_row_where_the_engine_has_no_switch() {
+    let sheet = EffortSheet::new(&["low", "high"], "low").with_thinking(None);
+    let first = &sheet.sheet().rows()[0];
+    assert_eq!(first.id, "thinking");
+    assert_eq!(first.kind, RowKind::Locked);
+    assert_eq!(first.group.as_deref(), Some("Thinking"));
+    assert_eq!(chosen(sheet.sheet()), ["low"]);
+    let none = EffortSheet::new(&[], "").with_thinking(Some("on"));
+    assert!(none.sheet().rows().is_empty());
 }

@@ -306,9 +306,9 @@ typing from 82).
 
 ### 9.3 Status line
 
-`● mode  ·  model  ·  effort level  ·  profile name` on the left (the model
+`● mode  ·  model  ·  reasoning  ·  profile name` on the left (the model
 without its provider), the meter `▰▰▰▰▰▰▰▰▰▰  42%` on the right: 10 cells,
-the used share in accent, the rest in `line`. The mode is its icon and its
+the used share in accent, the rest in `line`. The reasoning is the words every frontend uses (`present::reasoning`): `thinking: on · effort: low`, `thinking: off` (the effort is kept, with none to show), or `effort: low` where the engine has no independent thinking switch. The mode is its icon and its
 word, both in the mode's own token: `● default` in `mode_default`, `◆ auto`
 in `mode_auto`, `▲ bypass` in `mode_bypass`; every width tier keeps them,
 and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
@@ -558,8 +558,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   may remain there), and clears the model in use when it belonged to that
   provider (the agent is left with no model, the state of a fresh install);
   the last provider can be deleted too. A provider the project's own config
-  also declares comes back from there. The deleted provider's saved effort is
-  removed with it. A fresh config starts with `anthropic` and `openai`; nothing
+  also declares comes back from there. The deleted provider's saved effort and
+  thinking default are removed with it. A fresh config starts with `anthropic` and `openai`; nothing
   re-adds a provider the user deleted. With no provider the list is `Add
   provider`, focused, and its detail line says `No providers yet. Add one to
   get started.` (the Model tab says `no providers yet: add one in the
@@ -594,8 +594,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   list's). A plain `http://` base URL to a host outside the local network is
   refused with the transport check's words. Renaming one moves everything
   that names it, or none: the keyring entry (copied, read back, the old one
-  removed), the model in use, its saved effort; a failure puts it all back.
-  The effort this session chose for it follows the name too: the rename
+  removed), the model in use, its saved effort and thinking default; a failure puts it
+  all back. The effort and thinking switch this session chose for it follow
+  the name too: the rename
   rides on the config reload (`AgentOp::ReloadConfig { renames }`), the agent
   moves every session's level once the rebuild succeeds, and the TUI moves its
   own copy (what the status bar shows) when the agent replies that the reload
@@ -699,7 +700,7 @@ recent sessions (they are in `/resume` and `ctrl+k`).
 ██          ██      ██  ██          ██      ██
                                                   Model   openai · nemotron-3.5-lightning
 ██          ██      ██  ██          ██      ██    Mode    ● default  Confirm every file write/edit …
-██          ██      ██  ██          ██      ██    Effort  low
+██          ██      ██  ██          ██      ██    Reason  effort: low
 ██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md → GUIDELINES.md
 ```
 
@@ -709,13 +710,13 @@ recent sessions (they are in `/resume` and `ctrl+k`).
   rows beside the logo's seven: `lulu` (accent bold), the version and
   `coding agent for local LLMs` (hint); the workspace (muted, shortened from
   the left behind `…/`, never past its own name) and its branch and
-  languages (hint); a blank row; Model, Mode (with its blurb), Effort and
+  languages (hint); a blank row; Model, Mode (with its blurb), Reason and
   Guide, labels in hint and values in text (`not set` in hint when unknown);
   the Mode value is the mode's icon and word in its token (§9.3), the blurb
   in hint.
 - **60–99 columns**: the same letters 6 × 5, 1 blank column between them
   (27 columns), and five rows beside them: `lulu`, the workspace, Model,
-  Mode, Effort (no Guide).
+  Mode, Reason (no Guide).
 - **Under 60**: the prompt mark instead of letters, a 10 × 4 rounded box in
   `line` holding `❯` (bold, text) and a two-cell cursor, with `lulu` and
   the version and the workspace beside its middle rows; a blank row; Model
@@ -805,7 +806,8 @@ command naming one). An entry may name the key that does the same
 | `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of the Lulu home's `config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
 | `/provider` (`/providers`) | Settings › Providers: the configured providers as links (name, protocol · base URL, whether it has a key), `Add provider`, and `ctrl+d` to delete one (§9.12). In ACP a read-only table |
 | `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
-| `/effort [level] [--save]` | Settings › Effort; alias `/thinking` |
+| `/effort [level] [--save]` | Settings › Effort: the reasoning effort level, the provider's own levels (no `off`) |
+| `/thinking [on\|off] [--save]` | Settings › Effort: thinking on or off, apart from the effort level, which is kept while it is off and applies again when it is on. Only where the engine has an independent switch (its `EngineProfile`): elsewhere the sheet's Thinking row is locked and the command says so (`present::THINKING_UNSUPPORTED`) instead of mapping `on` or `off` onto an effort level |
 | `/profile [name] [--save]` | Settings › Profile |
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities (web search one toggle) |
@@ -820,12 +822,23 @@ command naming one). An entry may name the key that does the same
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
 | `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
 
+The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
+`on` and `off`, one chosen, only where the engine has an independent switch
+(a locked row, `this engine has no independent switch`, otherwise), and
+**Effort**, the provider's own levels, kept while thinking is off. `enter`
+uses the focused row and `ctrl+s` saves it as the default, for either group;
+`/thinking` opens it on the Thinking row, `/effort` on the level. The note
+under the list says what each is. The status line's reasoning words are cut
+before the model's short name is (`status.rs`): at compact widths on a switch
+engine the model keeps at least the cells of its short name.
+
 Settings tabs: Model · Providers · Permissions · Effort · Profile ·
 Capabilities · Integrations · Logs; `←→` switch them from any level but a field or a
 confirmation. The old names are aliases in every frontend: an editor
-runs `/permissions`, `/thinking` and `/session` as `/mode`, `/effort` and
+runs `/permissions` and `/session` as `/mode` and
 `/resume` (`acp.md` §10). A value `/mode`, `/effort` or `/profile` does not
-know is an error in `present::unknown_setting`'s words, the same in ACP:
+know (`/thinking` among them) is an error in `present::unknown_setting`'s
+words, the same in ACP:
 the value, the choices, and `--save` to make one the default.
 
 ## 11. Screens

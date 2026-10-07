@@ -11,7 +11,7 @@ use super::super::{
     SessionUpdate, SlashOutcome, StopReason, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
     ToolKind,
 };
-use crate::settings::EffortRefusal;
+use crate::settings::{EffortRefusal, ThinkingRefusal};
 
 impl AcpState {
     /// Execute an advertised slash command headlessly (via `AgentOp::Slash`)
@@ -78,6 +78,14 @@ impl AcpState {
             }
             Some(Builtin::Effort) => {
                 let (text, changed) = self.effort_command(&conversation, &arg).await;
+                self.emit_agent_text(cx, sid, text)?;
+                if changed {
+                    self.announce_config_options(cx, sid, &conversation)?;
+                }
+                return Ok(StopReason::EndTurn);
+            }
+            Some(Builtin::Thinking) => {
+                let (text, changed) = self.thinking_command(&conversation, &arg).await;
                 self.emit_agent_text(cx, sid, text)?;
                 if changed {
                     self.announce_config_options(cx, sid, &conversation)?;
@@ -329,11 +337,9 @@ impl AcpState {
                 self.session_mode(conversation).as_str().to_string(),
             ],
         ];
-        if let Some(model) = self.current_model() {
-            rows.push(vec![
-                Setting::Effort.label().to_string(),
-                self.session_effort(conversation, &model.provider),
-            ]);
+        // Thinking and effort in the words every frontend shows them in.
+        if let Some(words) = self.reasoning_words(conversation) {
+            rows.push(vec!["Reasoning".to_string(), words]);
         }
         rows.push(vec![
             Setting::Profile.label().to_string(),
@@ -610,7 +616,83 @@ impl AcpState {
         )
     }
 
-    /// `/effort [level] [--save]` (alias `/thinking`) for the thread whose
+    /// `/thinking [on|off] [--save]` for the thread whose conversation is
+    /// `conversation`: show whether it thinks, or turn thinking on or off for
+    /// this session (the next model request carries it, mid-turn included;
+    /// the effort level is kept and applies when thinking is on); `--save`
+    /// also makes it the provider's configured default. Where the engine has
+    /// no independent thinking switch it says so. Returns the text and
+    /// whether the state changed.
+    pub(crate) async fn thinking_command(&self, conversation: &str, arg: &str) -> (String, bool) {
+        let Some(model) = self.current_model() else {
+            return (
+                command_failure(
+                    "Assign a model first with /model before turning thinking on or off.",
+                ),
+                false,
+            );
+        };
+        let provider = model.provider;
+        let (words, save) = split_save_flag(arg);
+        let current = self.session_thinking(conversation, &provider);
+        let requested = match words.as_slice() {
+            [] if !save => {
+                let Some(current) = current else {
+                    return (command_failure(present::THINKING_UNSUPPORTED), false);
+                };
+                let text = format!(
+                    "{}\n\nUse `/thinking on|off [{SAVE_FLAG}]` or the ACP thinking selector to change it; the effort level is kept while thinking is off.",
+                    markdown_table(
+                        &["Field", "Value"],
+                        &[
+                            vec!["current".to_string(), current],
+                            vec!["provider".to_string(), provider.as_str().to_string()],
+                        ]
+                    ),
+                );
+                return (text, false);
+            }
+            [] => current.unwrap_or_else(|| "on".to_string()),
+            [word] => (*word).to_string(),
+            _ => words.join(" "),
+        };
+        match self.apply_thinking(conversation, &requested).await {
+            Ok((provider, state)) => {
+                let text = if save {
+                    self.save_default(conversation, |cfg| cfg.set_thinking(&provider, &state))
+                        .await;
+                    present::saved_as_default(Setting::Thinking, &state, Some(provider.as_str()))
+                } else {
+                    present::for_this_session(Setting::Thinking, &state)
+                };
+                (text, true)
+            }
+            Err(ThinkingRefusal::NoModel) => (
+                command_failure(
+                    "Assign a model first with /model before turning thinking on or off.",
+                ),
+                false,
+            ),
+            Err(ThinkingRefusal::Unsupported) => {
+                (command_failure(present::THINKING_UNSUPPORTED), false)
+            }
+            Err(ThinkingRefusal::Unknown) => (
+                command_failure(present::unknown_setting(
+                    Setting::Thinking,
+                    &requested,
+                    None,
+                    &["on", "off"],
+                )),
+                false,
+            ),
+            Err(ThinkingRefusal::Agent(error)) => (
+                command_failure(format!("Thinking unchanged: {error}")),
+                false,
+            ),
+        }
+    }
+
+    /// `/effort [level] [--save]` for the thread whose
     /// conversation is `conversation`: show its reasoning effort for the
     /// active provider, or switch it for this session (the next model
     /// request carries it, mid-turn included); `--save` also makes it the
@@ -664,6 +746,13 @@ impl AcpState {
                 } else {
                     present::for_this_session(Setting::Effort, &level)
                 };
+                // Stored while thinking is off, and used again when it is on.
+                let text =
+                    if self.session_thinking(conversation, &provider).as_deref() == Some("off") {
+                        present::applies_when_thinking_is_on(&text)
+                    } else {
+                        text
+                    };
                 (text, true)
             }
             Err(EffortRefusal::NoModel) => (

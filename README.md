@@ -125,7 +125,7 @@ also global, moves the config, sessions and logs out of `~/.lulu` (see
 
 Start `lulu` in a repository and type. Slash commands open a sheet or act on
 the conversation; every setting lives in `/settings`, one tab each, and the
-commands below open their tab. Old names (`/permissions`, `/thinking`,
+commands below open their tab. Old names (`/permissions`,
 `/session`, `/help`) still work as aliases:
 
 | Command | Purpose |
@@ -133,7 +133,7 @@ commands below open their tab. Old names (`/permissions`, `/thinking`,
 | `/keys`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
 | `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
-| `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort and agent conventions. The mode, the effort and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
+| `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/websearch` | Choose the web search provider (DuckDuckGo, Exa or Tavily) and set its API key; `/capabilities` turns web search on or off. |

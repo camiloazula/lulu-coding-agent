@@ -71,7 +71,7 @@ fn expected(width: u16) -> Vec<String> {
                 52,
                 "Mode    ● default  Confirm every file write/edit and shell comman…",
             ),
-            at(52, "Effort  low"),
+            at(52, "Reason  effort: low"),
             at(52, "Guide   CLAUDE.md → GUIDELINES.md"),
             String::new(),
         ],
@@ -81,7 +81,7 @@ fn expected(width: u16) -> Vec<String> {
             at(33, "…/lulu-coding-agent  ·  main  ·  Rust"),
             at(33, "Model   openai · nemotron-3.5-lightning"),
             at(33, "Mode    ● default  Confirm every file write/…"),
-            at(33, "Effort  low"),
+            at(33, "Reason  effort: low"),
             String::new(),
         ],
         _ => vec![
@@ -140,7 +140,7 @@ fn the_details_align_with_the_logo_rows() {
         (2, "~/Development"),
         (4, "Model"),
         (5, "Mode"),
-        (6, "Effort"),
+        (6, "Reason"),
         (7, "Guide"),
     ] {
         assert!(starts(y).starts_with(start), "row {y}: {}", starts(y));

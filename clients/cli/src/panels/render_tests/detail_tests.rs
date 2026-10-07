@@ -172,7 +172,7 @@ fn the_detail_view_matches_the_detail_mockup() {
         assert_eq!(rows[0].chars().count(), usize::from(WIDTH) - 2, "{mode:?}");
         assert!(
             rows[rows.len() - 1].starts_with(
-                "  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents"
+                "  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents"
             ),
             "{mode:?}: the status line: {rows:#?}"
         );

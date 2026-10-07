@@ -80,6 +80,18 @@ impl ModelFacts {
         }
     }
 
+    /// Whether the engine behind `reference` has an independent thinking
+    /// switch its profile records (an off switch beside the effort), so that
+    /// thinking can be turned on and off apart from the effort level. Unknown
+    /// is not a switch.
+    #[must_use]
+    pub fn has_thinking_switch(reference: &ModelRef, cfg: &Config) -> bool {
+        Self::engine_of(reference, cfg)
+            .profile()
+            .thinking
+            .has_off_switch()
+    }
+
     /// How the engine behind `reference`'s endpoint is known.
     #[must_use]
     pub fn engine_of(reference: &ModelRef, cfg: &Config) -> EngineFound {

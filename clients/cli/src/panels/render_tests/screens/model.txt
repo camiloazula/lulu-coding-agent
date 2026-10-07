@@ -27,7 +27,7 @@
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  enter use  ·  ctrl+e edit provider  ·  esc close                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

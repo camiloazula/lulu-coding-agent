@@ -246,12 +246,17 @@ pub(super) async fn dispatch_panel_action(
             // user stays on the list and the active marker moves to the new row.
             pending_reply::start_model_change(app, op_tx, pending_tx, model).await;
         }
-        PanelAction::SetThinking { level, save } => {
-            // Picking a level in the panel IS `/thinking <level> [--save]`:
+        PanelAction::SetEffort { level, save } => {
+            // Picking a level in the panel IS `/effort <level> [--save]`:
             // one code path, so the guards and the transcript row are
             // identical.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::set_thinking(app, op_tx, &level, save).await;
+            crate::slash::permissions::set_effort(app, op_tx, &level, save).await;
+        }
+        PanelAction::SetThinking { state, save } => {
+            // Picking a state in the panel IS `/thinking <state> [--save]`.
+            app.panel = crate::panels::ActivePanel::None;
+            crate::slash::permissions::set_thinking(app, op_tx, &state, save).await;
         }
         PanelAction::SetPermissionMode { mode, save } => {
             // Picking a mode in the panel IS `/permissions <mode> [--save]`.
@@ -416,7 +421,7 @@ mod tests {
 
     use super::*;
     use crate::panels::{ActivePanel, EffortSheet, PermissionsSheet};
-    use crate::tui::status::status_thinking_level_label;
+    use crate::tui::status::status_reasoning_label;
     use capability_permission::PermissionConfigExt;
 
     /// An allow is only the answer; `Deny, and tell Lulu why` also stops the
@@ -572,7 +577,7 @@ mod tests {
             &op_tx,
             &local_tx,
             &pending_tx,
-            PanelAction::SetThinking {
+            PanelAction::SetEffort {
                 level: "high".to_string(),
                 save: false,
             },
@@ -651,7 +656,7 @@ mod tests {
             &op_tx,
             &local_tx,
             &pending_tx,
-            PanelAction::SetThinking {
+            PanelAction::SetEffort {
                 level: "max".to_string(),
                 save: true,
             },
@@ -697,7 +702,7 @@ mod tests {
         );
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "effort", "high");
-        assert_eq!(status_thinking_level_label(&app), "high");
+        assert_eq!(status_reasoning_label(&app), "effort: high");
         let mut renamed = cfg;
         assert!(renamed.rename_provider(&work, &agent::ProviderName::new("Home").unwrap()));
         (app, renamed)
@@ -749,7 +754,7 @@ mod tests {
         pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
 
         assert_eq!(app.model_label(), "Home:m");
-        assert_eq!(status_thinking_level_label(&app), "high");
+        assert_eq!(status_reasoning_label(&app), "effort: high");
         assert!(
             !app.settings
                 .session_effort
@@ -785,7 +790,7 @@ mod tests {
             Some("Work:m".parse().unwrap()),
             "the agent kept its model"
         );
-        assert_eq!(status_thinking_level_label(&app), "high");
+        assert_eq!(status_reasoning_label(&app), "effort: high");
         assert!(app
             .settings
             .session_effort
@@ -811,7 +816,7 @@ mod tests {
         dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, renamed_action()).await;
 
         assert!(op_rx.try_recv().is_err(), "nothing sent to the agent");
-        assert_eq!(status_thinking_level_label(&app), "high");
+        assert_eq!(status_reasoning_label(&app), "effort: high");
         assert!(app
             .settings
             .session_effort

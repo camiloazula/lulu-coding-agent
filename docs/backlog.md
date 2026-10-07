@@ -376,3 +376,14 @@ Decided against; listed so they are not proposed again.
   no in-app remedy but the person's own `extra_body` cannot remove it either.
   Revisit when the engine checks of epic #230 fill the profiles (an engine
   with a measured toggle gets the switch) or if a report shows it hurting.
+
+## Left by the thinking and effort controls (#214)
+
+- **ACP does not announce the `thinking` option when a detected engine lands.**
+  An engine that is not named in config is detected in the background, so its
+  `thinking` option appears at the next option change or reply, not the moment
+  detection finishes (the TUI picks it up on its next draw). Announce the
+  options when the agent reports the engine (or `ModelMetadataReady`).
+- **A provider with no effort levels still shows `effort: low` in the status
+  line and welcome**, where `/status` shows no row; the D10 wording says
+  nothing there. Pass no effort when `agent::effort_setting` is `None`.

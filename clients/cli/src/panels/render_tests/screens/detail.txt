@@ -29,4 +29,4 @@
 
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ↑↓ scroll  ·  ←→ previous or next step  ·  / search  ·  y copy  ·  esc back to the conversation
-  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  42%
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  42%

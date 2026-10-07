@@ -1511,7 +1511,7 @@ fn option_value(options: &[SessionConfigOption], id: &str) -> serde_json::Value 
 /// A different effort on session A leaves session B at the
 /// configured default, over the wire. The change applies without waiting
 /// for the prompt boundary, names A's own session, and each thread reports
-/// its own level through the config options and `/thinking`; `/thinking`
+/// its own level through the config options and `/effort`; `/effort`
 /// tells the editor, so the effort selector follows.
 #[tokio::test]
 async fn effort_on_one_session_leaves_another_at_its_default() {
@@ -1533,9 +1533,9 @@ async fn effort_on_one_session_leaves_another_at_its_default() {
                 .await?
                 .session_id;
             for sid in [&b, &a] {
-                prompt(&cx, sid, "/thinking").await?;
+                prompt(&cx, sid, "/effort").await?;
             }
-            prompt(&cx, &b, "/thinking xhigh").await?;
+            prompt(&cx, &b, "/effort xhigh").await?;
             let b_options = cx
                 .send_request(SetSessionConfigOptionRequest::new(b, "mode", "default"))
                 .block_task()
@@ -2828,5 +2828,153 @@ async fn every_named_providers_models_are_offered_and_a_switch_is_saved_without_
     assert!(
         !saved.contains("sk-secret") && !saved.contains("api_key"),
         "no key reaches the saved config: {saved}"
+    );
+}
+
+/// A server config whose `openai` provider names the oMLX engine, which has
+/// an independent thinking switch recorded, so thinking is a setting there.
+fn omlx_config() -> Config {
+    let mut cfg = Config::default();
+    let mut provider = agent::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    provider.engine = Some(agent::model::EngineChoice::Named(
+        agent::model::Engine::Omlx,
+    ));
+    cfg.providers.insert(ProviderName::openai(), provider);
+    cfg
+}
+
+/// The ids of the config options, in the order the editor lists them.
+fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
+    options.iter().map(|o| o.id.0.to_string()).collect()
+}
+
+/// On an engine with a thinking switch the editor gets a `thinking` option
+/// before the `effort` one; turning it off applies at once to that session,
+/// keeps the effort option listed (and its level), and `/thinking` and
+/// `/settings` say it in the words every frontend uses.
+#[tokio::test]
+async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
+    let (options, harness) = run_with(
+        omlx_config(),
+        "default",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/effort high").await?;
+            let options = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "thinking",
+                    "off",
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            prompt(&cx, &sid, "/thinking").await?;
+            prompt(&cx, &sid, "/effort low").await?;
+            prompt(&cx, &sid, "/settings").await?;
+            Ok(options)
+        },
+    )
+    .await;
+    let ids = option_ids(&options);
+    let at = |id: &str| ids.iter().position(|known| known == id).unwrap();
+    assert!(at("thinking") < at("effort"), "{ids:?}");
+    assert_eq!(option_value(&options, "thinking"), "off");
+    assert_eq!(
+        option_value(&options, "effort"),
+        "high",
+        "the effort is kept while thinking is off"
+    );
+    assert!(harness
+        .seen
+        .lock()
+        .unwrap()
+        .settings
+        .iter()
+        .any(|setting| setting.ends_with("=thinking=off")));
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("| current | off |"), "{text}");
+    assert!(
+        text.contains("Effort is low for this session; it applies when thinking is on"),
+        "{text}"
+    );
+    assert!(text.contains("| Reasoning | thinking: off |"), "{text}");
+}
+
+/// Where the engine has no switch recorded there is no `thinking` option, a
+/// request to turn it off is refused with the reason, `/thinking` says so
+/// instead of picking a level, and `/settings` shows only the effort.
+#[tokio::test]
+async fn thinking_is_refused_where_the_engine_has_no_switch() {
+    let (refusal, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let refusal = cx
+            .send_request(SetSessionConfigOptionRequest::new(
+                sid.clone(),
+                "thinking",
+                "off",
+            ))
+            .block_task()
+            .await;
+        prompt(&cx, &sid, "/thinking off").await?;
+        prompt(&cx, &sid, "/thinking").await?;
+        prompt(&cx, &sid, "/settings").await?;
+        Ok(refusal.is_err())
+    })
+    .await;
+    assert!(refusal, "the option is refused");
+    assert!(
+        harness
+            .seen
+            .lock()
+            .unwrap()
+            .settings
+            .iter()
+            .all(|setting| !setting.contains("thinking")),
+        "nothing reaches the agent"
+    );
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.matches(agent::present::THINKING_UNSUPPORTED).count() >= 2,
+        "{text}"
+    );
+    assert!(text.contains("| Reasoning | effort: low |"), "{text}");
+}
+
+/// `/thinking off --save` saves the state for the model's provider, beside
+/// its effort, as the TUI's does.
+#[tokio::test]
+async fn thinking_takes_save() {
+    let (config_file, harness) = run_with(
+        omlx_config(),
+        "default",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/thinking off --save").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.contains("Saved as default: thinking off for openai"),
+        "{text}"
+    );
+    assert_eq!(harness.seen.lock().unwrap().refreshes, 1);
+    let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
+    assert!(saved.contains("thinking-switch"), "{saved}");
+    assert!(
+        saved.contains("      openai: 'off'\n") || saved.contains("      openai: off\n"),
+        "{saved}"
     );
 }

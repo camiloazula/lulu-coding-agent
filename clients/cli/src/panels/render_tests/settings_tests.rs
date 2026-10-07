@@ -323,3 +323,50 @@ fn a_narrow_title_row_drops_the_trail() {
     let title = inside(&row_at(&buffer, 1)).trim_end().to_string();
     assert_eq!(title, " Browser");
 }
+
+/// The Effort tab drawn at 100 columns: a Thinking group (`on` and `off`,
+/// one chosen `●`) above the Effort levels (one chosen), or a locked Thinking row
+/// where the engine has no independent switch.
+#[test]
+fn the_effort_tab_draws_a_thinking_group_above_the_levels() {
+    let cfg = Config::default();
+    let drawn_with = |thinking: Option<&str>| {
+        let mut context = SettingsContext::for_test();
+        context.thinking = thinking.map(str::to_string);
+        let settings = SettingsSheet::open(
+            context,
+            crate::panels::SettingsTab::Effort,
+            None,
+            &cfg,
+            &cfg,
+        );
+        drawn(&ActivePanel::Settings(Box::new(settings)))
+            .1
+            .join("\n")
+    };
+
+    let with_switch = drawn_with(Some("off"));
+    let thinking_at = with_switch.find("Thinking").expect("a Thinking group");
+    let effort_at = with_switch.rfind("Effort").expect("an Effort group");
+    assert!(thinking_at < effort_at, "{with_switch}");
+    for row in ["on", "off"] {
+        assert!(with_switch.contains(row), "{with_switch}");
+    }
+    // `off` is chosen for thinking; `medium` (the test context's) for effort.
+    let in_use: Vec<&str> = with_switch
+        .lines()
+        .filter(|line| line.contains("●"))
+        .collect();
+    assert_eq!(in_use.len(), 2, "{with_switch}");
+    assert!(in_use[0].contains("off"), "{with_switch}");
+    assert!(in_use[1].contains("medium"), "{with_switch}");
+
+    let locked = drawn_with(None);
+    assert!(locked.contains("no independent switch"), "{locked}");
+    assert!(locked.contains("locked"), "{locked}");
+    assert_eq!(
+        locked.lines().filter(|line| line.contains("●")).count(),
+        1,
+        "only the effort level is chosen: {locked}"
+    );
+}

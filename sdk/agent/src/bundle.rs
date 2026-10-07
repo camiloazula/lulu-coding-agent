@@ -240,11 +240,7 @@ impl AgentBundle {
                 .thinking
                 .has_off_switch()
         {
-            return Err(
-                "thinking cannot be turned off here: lulu has not detected this engine yet or \
-                 has no recorded off switch for it; pick an effort level instead"
-                    .to_string(),
-            );
+            return Err(crate::present::THINKING_UNSUPPORTED.to_string());
         }
         setting
             .set(&self.session_states.get(session_id), value)
@@ -348,16 +344,38 @@ impl AgentBundle {
             .await
     }
 
-    /// `/status` rows for `ctx`'s session: its reasoning effort and its
-    /// profile, then every capability's rows in registration order.
+    /// The reasoning `state`'s session runs at, in the words every frontend
+    /// shows (`present::reasoning`): its thinking switch only on an engine
+    /// that has one, and its effort. `None` when the model has neither
+    /// setting (no provider).
+    #[must_use]
+    pub fn reasoning_words(&self, state: &SessionState) -> Option<String> {
+        let effort = self.runner.effort().map(|setting| setting.current(state));
+        let thinking = self
+            .runner
+            .thinking()
+            .filter(|_| {
+                self.runner
+                    .model()
+                    .engine_profile()
+                    .thinking
+                    .has_off_switch()
+            })
+            .map(|setting| setting.current(state));
+        (effort.is_some() || thinking.is_some())
+            .then(|| crate::present::reasoning(thinking, effort))
+    }
+
+    /// `/status` rows for `ctx`'s session: its reasoning (thinking and
+    /// effort), its profile, then every capability's rows in registration
+    /// order.
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
-        let effort = self
-            .runner
-            .effort()
-            .map(|setting| StatusRow::new("reasoning", setting.current(&ctx.session_state)));
+        let reasoning = self
+            .reasoning_words(&ctx.session_state)
+            .map(|words| StatusRow::new("reasoning", words));
         let profile = ctx.session_state.profile(self.config.profile());
-        effort
+        reasoning
             .into_iter()
             .chain([StatusRow::new("profile", profile.as_str())])
             .chain(self.runner.capability_set().status_rows(ctx))
@@ -1610,7 +1628,7 @@ mod tests {
         assert_eq!(
             bundle.status_rows(&bundle.session_context("s")),
             vec![
-                StatusRow::new("reasoning", "high"),
+                StatusRow::new("reasoning", "effort: high"),
                 StatusRow::new("profile", "agents")
             ]
         );

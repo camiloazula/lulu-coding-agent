@@ -155,6 +155,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Settings => info::settings(app),
         BuiltinHandler::Status => status::status(app, op_tx).await,
         BuiltinHandler::Telemetry => info::telemetry(app),
+        BuiltinHandler::Thinking => permissions::thinking(app, op_tx, arg).await,
         BuiltinHandler::Websearch => info::websearch(app),
     }
     SlashAction::Continue

@@ -46,7 +46,6 @@ fn focused(app: &App) -> Option<String> {
 fn every_alias_names_its_canonical_command() {
     for (alias, name) in [
         ("permissions", "mode"),
-        ("thinking", "effort"),
         ("session", "resume"),
         ("sessions", "resume"),
         ("help", "keys"),
@@ -59,8 +58,13 @@ fn every_alias_names_its_canonical_command() {
         assert_eq!(by_name.name, name);
     }
     assert!(is_builtin_verb("/settings"));
+    // `/thinking` is its own command now: thinking on or off, apart from the
+    // effort level `/effort` sets.
+    let thinking = builtin_for_verb("thinking").expect("/thinking");
+    assert_eq!(thinking.name, "thinking");
+    assert!(COMMANDS.iter().any(|command| command.name == "thinking"));
     // The old names are aliases, not commands of their own.
-    for old in ["permissions", "thinking", "session", "sessions", "help"] {
+    for old in ["permissions", "session", "sessions", "help"] {
         assert!(
             !COMMANDS.iter().any(|command| command.name == old),
             "/{old}"
@@ -112,10 +116,32 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
             );
         }
     }
-    // `/effort` opens on the session's level.
+    // `/effort` opens on the session's level; `/thinking` on the thinking row
+    // where the engine has a switch, else on the level too.
     let mut app = app();
+    run(&mut app, "/effort").await;
+    assert_eq!(focused(&app), Some(app.effort_level()));
     run(&mut app, "/thinking").await;
-    assert_eq!(focused(&app), Some(app.thinking_level()));
+    assert_eq!(focused(&app), Some(app.effort_level()));
+    let mut cfg = agent::Config::default();
+    cfg.providers.insert(
+        agent::ProviderName::openai(),
+        agent::ProviderConfig {
+            engine: Some(agent::model::EngineChoice::Named(
+                agent::model::Engine::Omlx,
+            )),
+            ..Default::default()
+        },
+    );
+    let mut switch = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(cfg.clone()),
+        Arc::new(cfg),
+        None,
+        vec![],
+    );
+    run(&mut switch, "/thinking").await;
+    assert_eq!(focused(&switch).as_deref(), Some("thinking:on"));
     run(&mut app, "/help").await;
     assert!(matches!(app.panel, ActivePanel::Keys(_)));
     run(&mut app, "/sessions").await;

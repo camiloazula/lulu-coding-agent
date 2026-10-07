@@ -559,7 +559,7 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/permissions default --save").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high --save").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high --save").await;
     handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
 
     assert!(app.settings.config.permission_mode().is_none());
@@ -571,7 +571,7 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     assert!(op_rx.try_recv().is_err());
 }
 
-/// `/thinking <level>` switches the current session at once, mid-turn
+/// `/effort <level>` switches the current session at once, mid-turn
 /// included, and never writes the config; a level the selected provider does
 /// not accept is rejected before anything is sent.
 #[tokio::test]
@@ -588,14 +588,14 @@ async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking HIGH").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort HIGH").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
             if session_id == "s-1" && name == "effort" && value == "high"
     ));
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking max").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort max").await;
     assert!(op_rx.try_recv().is_err(), "`max` is not an OpenAI level");
     assert_eq!(
         app.settings
@@ -629,10 +629,10 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking none").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort none").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     // The picker's path.
-    permissions::set_thinking(&mut app, &op_tx, "high", false).await;
+    permissions::set_effort(&mut app, &op_tx, "high", false).await;
 
     assert!(op_rx.try_recv().is_err(), "nothing sent mid-switch");
     assert!(app.settings.session_effort.is_empty());
@@ -647,12 +647,12 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
     let _ = app.finish_agent_reply(generation, crate::app::PendingAgentReplyKind::ModelChange);
     app.settings.model = Some("anthropic:test".parse().unwrap());
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking none").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort none").await;
     assert!(
         op_rx.try_recv().is_err(),
         "`none` is not an Anthropic level"
     );
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking high").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
@@ -1508,4 +1508,145 @@ async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
     handle_slash(&mut app, &op_tx, &pending_tx, "/skills reload").await;
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     assert!(op_rx.try_recv().is_err(), "no op is sent to the agent");
+}
+
+/// An app on the `openai` provider, whose config names the oMLX engine (a
+/// thinking switch is recorded for it, or not).
+fn thinking_app(engine: Option<agent::model::Engine>) -> App {
+    let mut cfg = agent::Config::default();
+    if let Some(engine) = engine {
+        cfg.providers.insert(
+            agent::ProviderName::openai(),
+            agent::ProviderConfig {
+                engine: Some(agent::model::EngineChoice::Named(engine)),
+                ..Default::default()
+            },
+        );
+    }
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(cfg.clone()),
+        Arc::new(cfg),
+        None,
+        vec![],
+    );
+    app.session_id = Some("s-1".to_string());
+    app
+}
+
+/// The notices and errors the transcript holds, in order.
+fn system_rows(app: &App) -> Vec<String> {
+    app.conversation
+        .pending_blocks
+        .iter()
+        .filter_map(|block| match block {
+            TurnBlock::System { text } | TurnBlock::Error { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `/thinking on|off` turns the session's thinking on or off where the
+/// engine has a switch: the agent is asked at once, the effort level is not
+/// touched, and the status line follows what the agent confirms in the words
+/// every frontend uses.
+#[tokio::test]
+async fn thinking_turns_off_and_on_apart_from_the_effort() {
+    let mut app = thinking_app(Some(agent::model::Engine::Omlx));
+    let (op_tx, mut op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    assert_eq!(app.reasoning_words(), "thinking: on · effort: low");
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking OFF").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
+            if session_id == "s-1" && name == "thinking" && value == "off"
+    ));
+    assert!(
+        op_rx.try_recv().is_err(),
+        "the effort is not asked to change"
+    );
+    app.session_setting_changed("s-1", "thinking", "off");
+    assert_eq!(app.reasoning_words(), "thinking: off");
+    assert_eq!(app.effort_level(), "low", "the level is kept");
+    assert_eq!(
+        system_rows(&app),
+        ["Thinking is off for this session".to_string()]
+    );
+
+    // `/effort <level>` while thinking is off is accepted, and shown again
+    // once thinking is on.
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "effort" && value == "high"
+    ));
+    app.session_setting_changed("s-1", "effort", "high");
+    assert_eq!(app.reasoning_words(), "thinking: off");
+    assert_eq!(
+        system_rows(&app).last().map(String::as_str),
+        Some("Effort is high for this session; it applies when thinking is on")
+    );
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking on").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "thinking" && value == "on"
+    ));
+    app.session_setting_changed("s-1", "thinking", "on");
+    assert_eq!(app.reasoning_words(), "thinking: on · effort: high");
+
+    // A word that is neither state is refused before anything is sent.
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking maybe").await;
+    assert!(op_rx.try_recv().is_err());
+    assert!(system_rows(&app)
+        .last()
+        .is_some_and(|row| row.contains("Unknown thinking 'maybe'")));
+}
+
+/// `/thinking off --save` also saves the state for the provider, beside its
+/// effort, without touching the saved effort.
+#[tokio::test]
+async fn thinking_takes_save_and_leaves_the_saved_effort() {
+    let mut app = thinking_app(Some(agent::model::Engine::Omlx));
+    let (op_tx, mut op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high --save").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking off --save").await;
+    let provider = agent::ProviderName::openai();
+    assert_eq!(app.settings.config.thinking(&provider), "off");
+    assert_eq!(app.settings.config.effort(&provider), "high");
+    assert!(system_rows(&app)
+        .iter()
+        .any(|row| row == "Saved as default: thinking off for openai"));
+    let mut sent = Vec::new();
+    while let Ok(op) = op_rx.try_recv() {
+        sent.push(op);
+    }
+    assert!(sent
+        .iter()
+        .any(|op| matches!(op, AgentOp::RefreshConfig { .. })));
+}
+
+/// Where the engine records no thinking switch, `/thinking` says so for
+/// either state, and the status line shows only the effort.
+#[tokio::test]
+async fn thinking_reports_that_an_engine_has_no_switch() {
+    let mut app = thinking_app(None);
+    let (op_tx, mut op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    for command in ["/thinking off", "/thinking on", "/thinking off --save"] {
+        handle_slash(&mut app, &op_tx, &pending_tx, command).await;
+    }
+    assert!(op_rx.try_recv().is_err(), "nothing is sent");
+    assert_eq!(
+        system_rows(&app),
+        vec![agent::present::THINKING_UNSUPPORTED.to_string(); 3]
+    );
+    assert_eq!(app.reasoning_words(), "effort: low");
+    assert_eq!(
+        app.settings.config.thinking(&agent::ProviderName::openai()),
+        agent::config::DEFAULT_THINKING,
+        "nothing is saved"
+    );
 }

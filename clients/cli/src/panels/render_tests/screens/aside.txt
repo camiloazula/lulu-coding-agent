@@ -21,7 +21,7 @@
 │ ❯  Ask Lulu anything                                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   enter keep  ·  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  ctrl+o expand  ·  esc dismiss
-  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  42%
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  42%
 
 
 

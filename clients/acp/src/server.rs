@@ -292,7 +292,10 @@ pub(crate) async fn serve_on(
                     // The mode, effort and profile apply mid-turn (live settings,
                     // like `session/set_mode`); every other option waits for
                     // the prompt boundary.
-                    let _prompt = if matches!(config_id.as_str(), "mode" | "effort" | "profile") {
+                    let _prompt = if matches!(
+                        config_id.as_str(),
+                        "mode" | "effort" | "thinking" | "profile"
+                    ) {
                         None
                     } else {
                         Some(state.prompt.lock().await)
