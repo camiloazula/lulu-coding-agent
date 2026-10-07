@@ -112,7 +112,14 @@ async fn retry_bodies(
     engine: Option<Engine>,
     replies: Vec<&'static str>,
 ) -> Vec<Value> {
-    retry_bodies_with(protocol, engine, replies, model::ModelSettings::default()).await
+    retry_bodies_with(
+        protocol,
+        engine,
+        replies,
+        model::ModelSettings::default(),
+        "go",
+    )
+    .await
 }
 
 /// [`retry_bodies`] for a model with `settings` (a configured reasoning
@@ -122,6 +129,7 @@ async fn retry_bodies_with(
     engine: Option<Engine>,
     replies: Vec<&'static str>,
     settings: model::ModelSettings,
+    prompt: &str,
 ) -> Vec<Value> {
     let (root, mut seen) = serve(replies).await;
     let base_url = unique(&root);
@@ -156,7 +164,7 @@ async fn retry_bodies_with(
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run(CapabilityContext::detached(), prompt, &[])
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("alpha-marker".into()));
@@ -271,6 +279,7 @@ async fn a_configured_reasoning_budget_reaches_the_engines_cap_and_max_tokens() 
         Some(Engine::Omlx),
         vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER],
         settings.clone(),
+        "go",
     )
     .await;
     assert_eq!(
@@ -283,9 +292,79 @@ async fn a_configured_reasoning_budget_reaches_the_engines_cap_and_max_tokens() 
         None,
         vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER],
         settings,
+        "go",
     )
     .await;
     assert_eq!(bodies[0]["output_config"]["effort"], "high");
     assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
     assert_eq!(bodies[0]["max_tokens"], 8_192 + 1_500);
+}
+
+/// A configured `max_tokens` is the whole reply: with no `reasoning_budget`
+/// the plan leaves no allowance, so nothing is capped and today's effort hint
+/// goes out (no `budget_tokens: 0`); with a budget the allowance comes on top
+/// of it.
+#[tokio::test]
+async fn a_configured_max_tokens_is_the_whole_reply_unless_a_budget_comes_on_top() {
+    let answers = vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER];
+    let reply_only = model::ModelSettings {
+        max_tokens: Some(4_000),
+        ..model::ModelSettings::default()
+    };
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        answers.clone(),
+        reply_only.clone(),
+        "go",
+    )
+    .await;
+    assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
+    assert_eq!(bodies[0]["output_config"]["effort"], "high");
+    assert_eq!(bodies[0]["max_tokens"], 4_000);
+    let with_budget = model::ModelSettings {
+        reasoning_budget: Some(1_000),
+        ..reply_only
+    };
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        answers,
+        with_budget,
+        "go",
+    )
+    .await;
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 1_000})
+    );
+    assert_eq!(bodies[0]["max_tokens"], 5_000);
+}
+
+/// Near the window's end `max_tokens` shrinks, and the cap shrinks with it:
+/// `budget_tokens` stays under `max_tokens`, with the answer's room left.
+#[tokio::test]
+async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
+    let settings = model::ModelSettings {
+        context_window: Some(4_096),
+        ..model::ModelSettings::default()
+    };
+    let long = "word ".repeat(1_700);
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        vec![MESSAGES_ANSWER],
+        settings,
+        &long,
+    )
+    .await;
+    let max_tokens = bodies[0]["max_tokens"].as_u64().unwrap_or_else(|| panic!("{}", bodies[0]));
+    // A 4,096 window holds back a 1,024 reply and a 256 allowance (1,280); the
+    // long prompt leaves less than that.
+    assert!(max_tokens < 1_280, "{max_tokens}");
+    let budget = bodies[0]["thinking"]["budget_tokens"].as_u64();
+    assert!(
+        budget.is_none_or(|budget| budget < max_tokens && budget <= 256),
+        "{budget:?} under {max_tokens}"
+    );
 }

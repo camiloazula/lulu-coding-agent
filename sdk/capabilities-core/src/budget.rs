@@ -227,7 +227,12 @@ impl WindowPlan {
                 budget.tokens
             }),
         );
-        let wanted = output_cap.map_or(wanted, |cap| wanted.min(cap.tokens));
+        // A configured `max_tokens` is the answer's room, and a configured
+        // `reasoning_budget` comes on top of it; with no budget it is the
+        // whole reply. Any other cap is the engine's own and always holds.
+        let limit = output_cap
+            .filter(|cap| cap.source != LimitSource::Configured || reasoning_budget.is_none());
+        let wanted = limit.map_or(wanted, |cap| wanted.min(cap.tokens));
         let wanted = if window == 0 {
             wanted
         } else {
@@ -316,6 +321,15 @@ impl WindowPlan {
             usize::MAX
         };
         u32::try_from(reply.min(room)).unwrap_or(u32::MAX)
+    }
+
+    /// The most of a request's `max_tokens` thinking may be capped at: what it
+    /// has beyond the room the answer keeps (the plain reply, or the least a
+    /// request may ask for, whichever is smaller). Near the window's end
+    /// `max_tokens` shrinks and the cap must too, or an engine that wants its
+    /// cap under `max_tokens` rejects the request. `0` leaves none.
+    pub fn thinking_room(self, max_tokens: u32) -> usize {
+        (max_tokens as usize).saturating_sub(self.reply.min(MIN_REPLY_TOKENS))
     }
 
     pub fn is_bounded(self) -> bool {
