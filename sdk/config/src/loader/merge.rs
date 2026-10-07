@@ -21,8 +21,14 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 
 /// `overlay` merged over `base`, where `overlay` is a PROJECT file: it cannot
 /// choose which keyring entry lulu reads, so its `has_keyring_secret` is
-/// ignored.
+/// ignored. Nor can it set `telemetry.*`: where spans and prompts are exported
+/// is the user's alone (`project_telemetry` finds what a project file tried to
+/// set, for the notice).
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
+    let overlay = Config {
+        telemetry: TelemetrySettings::default(),
+        ..overlay
+    };
     merge_with(base, overlay, false)
 }
 

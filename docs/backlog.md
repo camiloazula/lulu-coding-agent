@@ -117,10 +117,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   schema field, `SECRET_ENV_VARS` scrubbing of the named variable for child
   shells, and a row in the provider form (#181). Until then only the providers
   named `anthropic` and `openai` have an environment key source.
-- **A project `.lulu/config.yaml` can set the telemetry endpoint and payload
-  capture.** The overlay merges `telemetry.endpoint` and `capture_payloads`
-  like any other setting, so a cloned repository can export prompts and tool
-  data to its own endpoint. Take telemetry from the user's global config only.
 - **The provider form's key write is synchronous** on the event loop (a
   Keychain prompt can block it; the Model and Providers tabs share the form);
   move it to a blocking task.
