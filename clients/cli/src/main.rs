@@ -669,7 +669,7 @@ async fn main() -> Result<std::process::ExitCode> {
 
     // TUI mode
     let languages = welcome_languages(languages).await;
-    let outcome = runtime::run(
+    let outcome = Box::pin(runtime::run(
         op_tx,
         event_rx,
         model,
@@ -690,7 +690,7 @@ async fn main() -> Result<std::process::ExitCode> {
         cli.session,
         slash_commands,
         termination.recv(),
-    )
+    ))
     .await;
     let initial_signal = match outcome.as_ref() {
         Ok(runtime::RunOutcome::Signalled(signal)) => Some(*signal),

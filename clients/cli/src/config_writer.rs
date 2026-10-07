@@ -6,11 +6,12 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{mpsc, Arc},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::Duration,
 };
 
+use agent::config::schema::{SessionChanges, Settlement};
 use agent::config::Removal;
 use agent::credentials::{CredentialStore, MemoryStore};
 use agent::Config;
@@ -29,6 +30,10 @@ pub(crate) struct ConfigWriter {
     /// Where provider keys are kept: a key is config the YAML cannot hold, so
     /// the handle that persists config also reaches the keyring.
     credentials: Arc<dyn CredentialStore>,
+    /// What the last write put on disk (the keyring marks), for the live
+    /// documents that were saved to take after a flush ([`Self::settle`]).
+    /// `None` before the first write and after a write that failed.
+    settled: Arc<Mutex<Option<Settlement>>>,
 }
 
 impl ConfigWriter {
@@ -60,11 +65,16 @@ impl ConfigWriter {
 
     pub(crate) fn new(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
-        let handle = thread::spawn(move || worker_loop(path, rx));
+        let settled = Arc::new(Mutex::new(None));
+        let handle = thread::spawn({
+            let settled = Arc::clone(&settled);
+            move || worker_loop(path, rx, &settled)
+        });
         Self {
             tx,
             handle: Some(handle),
             credentials: Self::placeholder_credentials(),
+            settled,
         }
     }
 
@@ -104,6 +114,49 @@ impl ConfigWriter {
     /// allow what `removal` says, and nothing else.
     pub(crate) fn save_removing(&self, cfg: Config, removal: Removal) {
         let _ = self.tx.send(Cmd::Save(Box::new(cfg), removal));
+    }
+
+    /// Bring the live documents that were just saved (and flushed without
+    /// error) in line with what the write put on disk: the keyring marks as
+    /// written, and the claims the write acted on ended ([`Config::settle`]).
+    /// Without it a mark the writer dropped stays in the document and the next
+    /// save would put it back.
+    ///
+    /// Single use: what a write settled is taken, so a later flush that wrote
+    /// nothing (a panel key, a reload in between) settles nothing, and never
+    /// puts an old write's marks over a document read from disk since.
+    pub(crate) fn settle_documents(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
+        if let Some(settled) = self.take_settlement() {
+            Arc::make_mut(global).settle(&settled);
+            Arc::make_mut(runtime).settle(&settled);
+        }
+    }
+
+    /// A flush that failed, or did not answer in time (its write may still
+    /// land): the documents were swapped in before the write was known, and the
+    /// claims they hold would license a mark the file may not confirm. They
+    /// end here: the next save then writes the file's marks, where the address
+    /// is the file's, and no other (a dropped mark is the fail-safe).
+    pub(crate) fn abandon_claims(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
+        self.discard_settlement();
+        for document in [global, runtime] {
+            if document.changed_this_session != SessionChanges::default() {
+                Arc::make_mut(document).changed_this_session = SessionChanges::default();
+            }
+        }
+    }
+
+    /// Forget what the last write settled: the documents were replaced by ones
+    /// read from disk (a reload), which already say what the file says.
+    pub(crate) fn discard_settlement(&self) {
+        let _ = self.take_settlement();
+    }
+
+    fn take_settlement(&self) -> Option<Settlement> {
+        self.settled
+            .lock()
+            .ok()
+            .and_then(|mut settled| settled.take())
     }
 
     pub(crate) fn flush(&self) -> Result<(), String> {
@@ -148,7 +201,15 @@ impl Drop for ConfigWriter {
     }
 }
 
-fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
+fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>, settled: &Mutex<Option<Settlement>>) {
+    serve_saves(&path, &rx, settled);
+    // A test writer leaves nothing in the temp directory: production keeps its
+    // lock file in the home (unlinking one races another process's lock).
+    #[cfg(test)]
+    let _ = std::fs::remove_file(agent::config::lock_path(&path));
+}
+
+fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>, settled: &Mutex<Option<Settlement>>) {
     // The latest document, and what the saves coalesced into it may remove.
     let mut pending: Option<(Config, Removal)> = None;
     let mut last_result: Result<(), String> = Ok(());
@@ -160,7 +221,7 @@ fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     if let Some((cfg, removal)) = pending.take() {
-                        let _ = write_config(&path, &cfg, removal);
+                        let _ = write_config(path, &cfg, removal, settled);
                     }
                     break;
                 }
@@ -182,28 +243,37 @@ fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
             }
             Some(Cmd::Flush(reply)) => {
                 if let Some((cfg, removal)) = pending.take() {
-                    last_result = write_config(&path, &cfg, removal);
+                    last_result = write_config(path, &cfg, removal, settled);
                 }
                 let _ = reply.send(last_result.clone());
             }
             Some(Cmd::Shutdown(reply)) => {
                 if let Some((cfg, removal)) = pending.take() {
-                    last_result = write_config(&path, &cfg, removal);
+                    last_result = write_config(path, &cfg, removal, settled);
                 }
                 let _ = reply.send(last_result);
                 break;
             }
             None => {
                 if let Some((cfg, removal)) = pending.take() {
-                    last_result = write_config(&path, &cfg, removal);
+                    last_result = write_config(path, &cfg, removal, settled);
                 }
             }
         }
     }
 }
 
-fn write_config(path: &Path, cfg: &Config, removal: Removal) -> Result<(), String> {
-    agent::config::save_config_to_path_removing(path, cfg, removal).map_err(|e| e.to_string())
+fn write_config(
+    path: &Path,
+    cfg: &Config,
+    removal: Removal,
+    settled: &Mutex<Option<Settlement>>,
+) -> Result<(), String> {
+    let result = agent::config::save_config_to_path_settling(path, cfg, removal);
+    if let Ok(mut slot) = settled.lock() {
+        *slot = result.as_ref().ok().cloned();
+    }
+    result.map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -267,10 +337,12 @@ mod tests {
             },
         );
         let writer = ConfigWriter::new(path.clone());
-        writer.save(with_provider);
+        writer.save(with_provider.clone());
         writer.flush().expect("the first write lands");
 
-        let gone = Config::default();
+        let mut gone = with_provider;
+        gone.remove_provider(&agent::ProviderName::new("Groq").unwrap());
+        gone.model = None;
         writer.save_removing(
             gone.clone(),
             Removal {
@@ -331,6 +403,115 @@ mod tests {
             saved.contains("second") && saved.contains("Groq"),
             "{saved}"
         );
+        std::fs::remove_file(path).ok();
+    }
+
+    /// Two processes, each with its own writer on the one file: the second
+    /// saves an unrelated setting from a document loaded before the first
+    /// saved a key, and the key's mark (and the provider the first added)
+    /// survives it.
+    #[test]
+    fn a_stale_process_does_not_drop_the_mark_or_provider_another_saved() {
+        let path = unique_tmp_path();
+        let groq = agent::ProviderName::new("Groq").unwrap();
+        let section = || agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            ..Default::default()
+        };
+        let mut seed = Config {
+            model: Some("Groq:m".parse().unwrap()),
+            ..Config::default()
+        };
+        seed.providers.insert(groq.clone(), section());
+        let first = ConfigWriter::new(path.clone());
+        first.save(seed);
+        first.flush().unwrap();
+
+        let mut a = agent::config::read_config_file(&path).unwrap();
+        let mut b = agent::config::read_config_file(&path).unwrap();
+        a.providers
+            .insert(agent::ProviderName::new("Fast").unwrap(), section());
+        a.apply_key_change(&groq, Some(agent::credentials::SecretString::from("k")));
+        first.save(a);
+        first.flush().unwrap();
+
+        let second = ConfigWriter::new(path.clone());
+        b.set_permission_mode("bypass");
+        second.save(b);
+        second.flush().unwrap();
+
+        let saved = read_config(&path);
+        assert!(saved.providers[&groq].has_keyring_secret, "the mark");
+        assert!(saved.providers.len() == 2, "the provider the other added");
+        assert_eq!(saved.permission_mode().as_deref(), Some("bypass"));
+        std::fs::remove_file(path).ok();
+    }
+
+    /// What a write settled is used once: the documents take it, a later flush
+    /// that wrote nothing settles nothing, and a discarded settlement (a reload
+    /// replaced the documents) is never applied.
+    #[test]
+    fn a_settlement_is_single_use_and_can_be_discarded() {
+        let path = unique_tmp_path();
+        let y = agent::ProviderName::new("Y").unwrap();
+        let mut doc = Config::default();
+        doc.providers.insert(
+            y.clone(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                has_keyring_secret: true,
+                ..Default::default()
+            },
+        );
+        doc.claim_key_mark(&y);
+        let writer = ConfigWriter::new(path.clone());
+        // The file has Y unmarked: the write drops the mark the document holds.
+        let mut seed = doc.clone();
+        seed.providers.get_mut(&y).unwrap().has_keyring_secret = false;
+        agent::config::save_config_to_path(&path, &seed).unwrap();
+        writer.save(doc.clone());
+        writer.flush().unwrap();
+
+        let (mut global, mut runtime) = (Arc::new(doc.clone()), Arc::new(doc.clone()));
+        writer.settle_documents(&mut global, &mut runtime);
+        for document in [&global, &runtime] {
+            assert!(!document.providers[&y].has_keyring_secret, "as written");
+            assert_eq!(document.changed_this_session, SessionChanges::default());
+        }
+        // Used: a second settle (a flush that wrote nothing) leaves a document
+        // read from the file since alone.
+        let mut reloaded = Arc::new(doc.clone());
+        let mut runtime = Arc::clone(&reloaded);
+        writer.settle_documents(&mut reloaded, &mut runtime);
+        assert!(reloaded.providers[&y].has_keyring_secret);
+
+        // Discarded: a write's settlement the documents must not take.
+        writer.save(doc.clone());
+        writer.flush().unwrap();
+        writer.discard_settlement();
+        let mut again = Arc::new(doc.clone());
+        let mut runtime = Arc::clone(&again);
+        writer.settle_documents(&mut again, &mut runtime);
+        assert!(again.providers[&y].has_keyring_secret);
+        drop(writer);
+        std::fs::remove_file(path).ok();
+    }
+
+    /// A flush that failed ends the claims of the documents swapped in before
+    /// it, and what the last write said.
+    #[test]
+    fn abandoning_claims_ends_them_in_both_documents() {
+        let path = unique_tmp_path();
+        let y = agent::ProviderName::new("Y").unwrap();
+        let mut doc = Config::default();
+        doc.claim_key_mark(&y);
+        let writer = ConfigWriter::new(path.clone());
+        let (mut global, mut runtime) = (Arc::new(doc.clone()), Arc::new(doc));
+        writer.abandon_claims(&mut global, &mut runtime);
+        for document in [&global, &runtime] {
+            assert_eq!(document.changed_this_session, SessionChanges::default());
+        }
+        drop(writer);
         std::fs::remove_file(path).ok();
     }
 

@@ -149,15 +149,21 @@ impl ApprovalPrompt {
     /// against the current directory.
     #[cfg(test)]
     pub(crate) fn for_test(approval_id: u64, tool_name: &str, args: Value) -> Self {
-        let session_rule = agent::capabilities_core::SessionRule::for_call(tool_name, &args)
-            .map(|rule| rule.words().to_string());
-        Self::new(
+        Self::for_test_in(
             approval_id,
-            tool_name.to_string(),
+            tool_name,
             args,
-            session_rule,
             &std::env::current_dir().unwrap_or_default(),
         )
+    }
+
+    /// [`Self::for_test`] against the directory `cwd`, for a test whose rows
+    /// depend on how long the path is (the checkout's own path must not).
+    #[cfg(test)]
+    pub(crate) fn for_test_in(approval_id: u64, tool_name: &str, args: Value, cwd: &Path) -> Self {
+        let session_rule = agent::capabilities_core::SessionRule::for_call(tool_name, &args)
+            .map(|rule| rule.words().to_string());
+        Self::new(approval_id, tool_name.to_string(), args, session_rule, cwd)
     }
 
     /// The choices, in order: `Allow … for this session` only when a rule

@@ -146,3 +146,157 @@ fn a_settled_thought_keeps_its_text_and_time() {
     let rows = crate::turn::render::block_to_lines(&app.conversation.pending_blocks[0], 80);
     assert_eq!(rows.len(), 1, "one row in scrollback: {rows:?}");
 }
+
+/// The live document takes what each save wrote: a key entered here, another
+/// process re-pointing the provider and entering its own key, then two more
+/// saves of anything. The first of those drops this document's mark (the file
+/// says another address) and the second must not bring it back.
+#[test]
+fn a_mark_the_writer_dropped_does_not_come_back_with_the_next_save() {
+    use agent::credentials::SecretString;
+    let y = ProviderName::new("Y").unwrap();
+    let section = |port: u16| agent::config::schema::ProviderConfig {
+        protocol: Some(agent::BackendProtocol::OpenAi),
+        base_url: Some(format!("http://localhost:{port}/v1")),
+        ..Default::default()
+    };
+    let path = unique_tmp_path();
+    let mut seed = agent::Config::default();
+    seed.providers.insert(y.clone(), section(2));
+    agent::config::save_config_to_path(&path, &seed).unwrap();
+    let global = agent::config::read_config_file(&path).unwrap();
+    let mut app = App::new(
+        None,
+        Arc::new(global.clone()),
+        Arc::new(global),
+        None,
+        Vec::new(),
+    );
+    app.settings.config_writer = crate::config_writer::ConfigWriter::new(path.clone());
+
+    app.persist_config("key", |cfg| {
+        cfg.apply_key_change(&y, Some(SecretString::from("k2".to_string())));
+    });
+    assert_eq!(
+        app.settings.global_config.changed_this_session,
+        agent::config::schema::SessionChanges::default(),
+        "a save ends the claims it acted on"
+    );
+
+    // Another process moves Y to :3 and enters its own key.
+    let mut other = agent::config::read_config_file(&path).unwrap();
+    other.claim_key_mark(&y);
+    other.provider_mut(&y).base_url = Some("http://localhost:3/v1".to_string());
+    other.apply_key_change(&y, Some(SecretString::from("k3".to_string())));
+    agent::config::save_config_to_path(&path, &other).unwrap();
+
+    for mode in ["bypass", "default"] {
+        app.persist_config("mode", |cfg| cfg.set_permission_mode(mode));
+        let saved = agent::config::read_config_file(&path).unwrap();
+        assert!(
+            !saved.providers[&y].has_keyring_secret,
+            "{mode}: the file says :2, the keyring holds the key for :3"
+        );
+        assert!(!app.settings.global_config.providers[&y].has_keyring_secret);
+    }
+    std::fs::remove_file(path).ok();
+}
+
+fn app_over(path: &std::path::Path, global: agent::Config) -> App {
+    let mut app = App::new(
+        None,
+        Arc::new(global.clone()),
+        Arc::new(global),
+        None,
+        Vec::new(),
+    );
+    app.settings.config_writer = crate::config_writer::ConfigWriter::new(path.to_path_buf());
+    app
+}
+
+fn y_at(port: u16) -> agent::config::schema::ProviderConfig {
+    agent::config::schema::ProviderConfig {
+        protocol: Some(agent::BackendProtocol::OpenAi),
+        base_url: Some(format!("http://localhost:{port}/v1")),
+        ..Default::default()
+    }
+}
+
+/// A reload replaces the live documents with what the file says; the panel key
+/// that follows (`record_config_mtime`, which runs after every key, a write or
+/// not) must not put the previous write's marks over them.
+#[test]
+fn a_reload_is_not_overwritten_by_an_old_settlement() {
+    use agent::credentials::SecretString;
+    let y = ProviderName::new("Y").unwrap();
+    let path = unique_tmp_path();
+    let mut seed = agent::Config::default();
+    seed.providers.insert(y.clone(), y_at(2));
+    agent::config::save_config_to_path(&path, &seed).unwrap();
+    let mut app = app_over(&path, agent::config::read_config_file(&path).unwrap());
+
+    // This process saves something: that write said Y has no mark.
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
+    // Another process enters Y's key; this process reloads from the file.
+    let mut other = agent::config::read_config_file(&path).unwrap();
+    other.apply_key_change(&y, Some(SecretString::from("k".to_string())));
+    agent::config::save_config_to_path(&path, &other).unwrap();
+    let fresh = Arc::new(agent::config::read_config_file(&path).unwrap());
+    app.settings.global_config = Arc::clone(&fresh);
+    app.settings.config = fresh;
+
+    // A key in a panel: a flush that wrote nothing.
+    app.record_config_mtime();
+    assert!(app.settings.global_config.providers[&y].has_keyring_secret);
+    assert!(app.settings.config.providers[&y].has_keyring_secret);
+    std::fs::remove_file(path).ok();
+}
+
+/// A save that FAILED keeps no claims: this process re-pointed Y holding a key
+/// and the write failed; another process, whose view is right (the file still
+/// says `:2`), entered a key for `:2`; the next save, which works, must not mark
+/// `:3`.
+#[test]
+fn a_failed_save_leaves_no_claim_to_license_a_mark_later() {
+    use agent::credentials::SecretString;
+    let y = ProviderName::new("Y").unwrap();
+    let good = unique_tmp_path();
+    let mut seed = agent::Config::default();
+    seed.providers.insert(y.clone(), y_at(2));
+    agent::config::save_config_to_path(&good, &seed).unwrap();
+    let mut app = app_over(&good, agent::config::read_config_file(&good).unwrap());
+    // A writer whose directory is not there: every write fails.
+    let bad = std::env::temp_dir()
+        .join(format!("lulu-no-such-dir-{}", std::process::id()))
+        .join("config.yaml");
+    app.settings.config_writer = crate::config_writer::ConfigWriter::new(bad);
+
+    app.persist_config("key and address", |cfg| {
+        cfg.claim_key_mark(&y);
+        cfg.provider_mut(&y).base_url = Some("http://localhost:3/v1".to_string());
+        cfg.apply_key_change(&y, Some(SecretString::from("k3".to_string())));
+    });
+    assert_eq!(
+        app.settings.global_config.changed_this_session,
+        agent::config::schema::SessionChanges::default(),
+        "a failed save ends its claims"
+    );
+
+    // Another process enters a key for :2; this one saves, and it works.
+    let mut other = agent::config::read_config_file(&good).unwrap();
+    other.apply_key_change(&y, Some(SecretString::from("k2".to_string())));
+    agent::config::save_config_to_path(&good, &other).unwrap();
+    app.settings.config_writer = crate::config_writer::ConfigWriter::new(good.clone());
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
+
+    let saved = agent::config::read_config_file(&good).unwrap();
+    assert_eq!(
+        saved.provider_base_url(&y).as_deref(),
+        Some("http://localhost:3/v1")
+    );
+    assert!(
+        !saved.providers[&y].has_keyring_secret,
+        "the key at the keyring was entered for :2"
+    );
+    std::fs::remove_file(good).ok();
+}

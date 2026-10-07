@@ -90,6 +90,21 @@ pub fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
+/// Open `path` read and write, creating it owner-private (`0600`) if missing, for
+/// a lock file: a file lock needs the handle open for reading or writing (a
+/// Windows `LockFileEx` refuses an append-only one). The content is never used.
+/// On non-Unix targets the mode is the platform's; see [`ensure_private_dir`].
+pub fn open_private_lock(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
 fn unique_temporary_path(path: &Path) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -147,6 +162,25 @@ mod tests {
         ensure_private_dir(&stale).unwrap();
         let mode = std::fs::metadata(&stale).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700, "existing directory must be tightened");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_file_is_created_owner_only_and_can_be_locked() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.yaml.lock");
+        let file = super::open_private_lock(&path).unwrap();
+        file.try_lock().unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        // A second handle on the same file sees it held.
+        let other = super::open_private_lock(&path).unwrap();
+        assert!(matches!(
+            other.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
     }
 
     #[cfg(unix)]

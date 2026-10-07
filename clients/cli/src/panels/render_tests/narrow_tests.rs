@@ -598,16 +598,21 @@ fn a_crowded_short_terminal_keeps_the_sheet_usable() {
     }
 }
 
+/// A folder longer than the 50 columns of this test, whatever the checkout's
+/// own path is.
+const LONG_WORKSPACE: &str = "/home/someone/projects/a-long-workspace-name/clients/cli";
+
 /// A question on a very short terminal keeps its title and every choice:
 /// the blank rows, its keys row and its preview give way first.
 #[test]
 fn a_question_on_a_short_terminal_keeps_its_title_and_choices() {
     for (width, height) in [(50, 16), (50, 11)] {
         let mut app = working();
-        app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test_in(
             1,
             "bash",
             serde_json::json!({ "command": "cargo test --workspace" }),
+            std::path::Path::new(LONG_WORKSPACE),
         ));
         let live = on_terminal(&mut app, width, height);
         assert_whole(&live, width, height, "question");
@@ -624,10 +629,11 @@ fn a_question_on_a_short_terminal_keeps_its_title_and_choices() {
     // At 16 rows it is whole: the preview with its folder shortened from
     // the left (§8), and the keys under the card.
     let mut app = working();
-    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test_in(
         1,
         "bash",
         serde_json::json!({ "command": "cargo test --workspace" }),
+        std::path::Path::new(LONG_WORKSPACE),
     ));
     let live = on_terminal(&mut app, 50, 16);
     live.find("$ cargo test --workspace");

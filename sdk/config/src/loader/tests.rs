@@ -390,7 +390,7 @@ fn save_does_not_bake_derived_text_into_global() {
     );
     assert!(!raw.contains("DERIVED_PROMPT"), "derived prompt leaked");
 
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
 }
 
 /// A saved config can carry provider API keys, so the on-disk file must be
@@ -418,7 +418,7 @@ fn saved_config_is_owner_only() {
         mode & 0o777
     );
 
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
 }
 
 /// CR4 headline: `instructions` must stay bounded across repeated
@@ -449,7 +449,7 @@ fn repeated_saves_do_not_grow_instructions() {
         }
         prev_len = Some(len);
     }
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
 }
 
 /// Strictness boundary of the live-reload loaders: unreadable and invalid
@@ -475,7 +475,7 @@ fn parse_file_strictness_boundary() {
     let err = parse_file(&invalid).expect_err("invalid yaml must error");
     assert!(matches!(err, ConfigError::Yaml { .. }));
     assert!(err.to_string().contains(&invalid.display().to_string()));
-    std::fs::remove_file(&invalid).ok();
+    remove_config_for_tests(&invalid);
 
     // Empty file → parses to the all-defaults config (providers empty).
     let empty = unique_tmp_path();
@@ -483,7 +483,7 @@ fn parse_file_strictness_boundary() {
     let cfg = parse_file(&empty).expect("empty file parses");
     assert!(cfg.providers.is_empty());
     assert!(cfg.model.is_none());
-    std::fs::remove_file(&empty).ok();
+    remove_config_for_tests(&empty);
 }
 
 /// `session-context` was renamed `workspace-context`: a file that still
@@ -498,7 +498,7 @@ fn parse_file_migrates_the_session_context_key() {
     )
     .unwrap();
     let cfg = parse_file(&old_only).unwrap();
-    std::fs::remove_file(&old_only).ok();
+    remove_config_for_tests(&old_only);
     assert!(!cfg.capabilities.contains_key("session-context"));
     let entry = &cfg.capabilities["workspace-context"];
     assert!(!entry.enabled);
@@ -511,7 +511,7 @@ fn parse_file_migrates_the_session_context_key() {
     )
     .unwrap();
     let cfg = parse_file(&both).unwrap();
-    std::fs::remove_file(&both).ok();
+    remove_config_for_tests(&both);
     assert!(!cfg.capabilities.contains_key("session-context"));
     assert!(
         cfg.capabilities["workspace-context"].enabled,
@@ -555,7 +555,7 @@ fn save_refuses_to_clear_the_configured_model() {
         Some("anthropic:claude".parse().unwrap())
     );
 
-    std::fs::remove_file(path).ok();
+    remove_config_for_tests(path);
 }
 
 /// An unset model is OMITTED, not written as `model: null`. A null on disk reads
@@ -570,7 +570,7 @@ fn unset_model_is_omitted_rather_than_written_as_null() {
     save_config_to_path(&path, &cfg).expect("a fresh config with no model saves");
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("model:"), "{text}");
-    std::fs::remove_file(path).ok();
+    remove_config_for_tests(path);
 }
 
 /// Deleting the last provider, or the model with its provider, is the user's
@@ -583,7 +583,7 @@ fn an_explicit_removal_may_leave_no_provider_and_no_model() {
         "model:\n  provider: Groq\n  id: m\nproviders:\n  Groq:\n    protocol: openai-compatible\n";
     std::fs::write(&path, yaml).unwrap();
     let mut gone = parse_file(&path).unwrap();
-    gone.providers.clear();
+    gone.remove_provider(&named("Groq"));
     gone.model = None;
 
     let err = save_config_to_path(&path, &gone).expect_err("a plain save is refused");
@@ -611,7 +611,7 @@ fn an_explicit_removal_may_leave_no_provider_and_no_model() {
     save_config_to_path_removing(&path, &gone, both).expect("an explicit removal saves");
     let saved = parse_file(&path).unwrap();
     assert!(saved.providers.is_empty() && saved.model.is_none());
-    std::fs::remove_file(path).ok();
+    remove_config_for_tests(path);
 }
 
 #[test]
@@ -643,7 +643,7 @@ fn save_refuses_to_wipe_configured_providers() {
     keeps.model = Some("openai:other".parse().unwrap());
     save_config_to_path(&path, &keeps).expect("provider-keeping save is fine");
 
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
 }
 
 /// Providers-empty saves stay allowed while the file is also
@@ -660,7 +660,7 @@ fn save_with_no_providers_is_fine_when_disk_has_none() {
     save_config_to_path(&path, &cfg).expect("fresh save");
     // …and present-but-providerless.
     save_config_to_path(&path, &cfg).expect("re-save over providerless file");
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
 }
 
 /// The user's OWN global `instructions:` / `system_prompt:` must survive
@@ -685,7 +685,7 @@ fn save_preserves_global_own_instructions_and_prompt() {
     assert_eq!(reloaded.instructions.as_deref(), Some("KEEP_ME"));
     assert_eq!(reloaded.system_prompt.as_deref(), Some("KEEP_PROMPT"));
     assert_eq!(reloaded.model, Some("anthropic:x".parse().unwrap()));
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
 }
 
 fn named(name: &str) -> ProviderName {
@@ -759,8 +759,8 @@ fn five_named_providers_load_round_trip_and_are_listed() {
         assert_eq!(reloaded.protocol, original.protocol, "{name}");
         assert_eq!(reloaded.base_url, original.base_url, "{name}");
     }
-    std::fs::remove_file(&path).ok();
-    std::fs::remove_file(&saved).ok();
+    remove_config_for_tests(&path);
+    remove_config_for_tests(&saved);
 }
 
 /// An existing config (`providers.openai` with no `protocol`) loads, its
@@ -798,8 +798,8 @@ fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
         "{written}"
     );
     assert!(!written.contains("protocol"), "{written}");
-    std::fs::remove_file(&path).ok();
-    std::fs::remove_file(&out).ok();
+    remove_config_for_tests(&path);
+    remove_config_for_tests(&out);
 }
 
 /// No code path writes a key to a file: a save over the very file that holds an
@@ -824,7 +824,7 @@ fn a_save_over_a_file_with_an_api_key_line_does_not_carry_it_forward() {
         written.contains("Groq"),
         "the provider itself stays: {written}"
     );
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
 }
 
 #[test]
@@ -851,7 +851,8 @@ fn a_provider_without_a_resolvable_protocol_is_a_load_error_naming_it() {
         Err(ConfigError::UnresolvedProtocol { .. })
     ));
     assert!(!out.exists());
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&out);
+    remove_config_for_tests(&path);
 }
 
 #[test]
@@ -871,7 +872,7 @@ fn a_bad_provider_name_or_protocol_is_a_load_error_naming_it() {
         std::fs::write(&path, yaml).unwrap();
         let error = parse_file(&path).expect_err(yaml).to_string();
         assert!(error.contains(fragment), "{yaml}: {error}");
-        std::fs::remove_file(&path).ok();
+        remove_config_for_tests(&path);
     }
 }
 
@@ -967,7 +968,7 @@ fn the_global_load_refuses_a_provider_without_a_protocol() {
     assert!(matches!(error, ConfigError::UnresolvedProtocol { ref name, .. } if name == "Groq"));
     std::fs::write(&path, FIVE_PROVIDERS).unwrap();
     assert_eq!(read_global(&path).unwrap().providers.len(), 5);
-    std::fs::remove_file(&path).ok();
+    remove_config_for_tests(&path);
     // A missing file is the defaults.
     assert!(read_global(&unique_tmp_path())
         .unwrap()
@@ -1004,8 +1005,8 @@ fn the_project_overlay_is_checked_on_the_merged_view() {
         overlay_project(&base, &project),
         Err(ConfigError::UnresolvedProtocol { .. })
     ));
-    std::fs::remove_file(&global).ok();
-    std::fs::remove_file(&project).ok();
+    remove_config_for_tests(&global);
+    remove_config_for_tests(&project);
 }
 
 /// The real loaders enforce the keyring rule: the global file's
@@ -1084,8 +1085,8 @@ fn the_loaders_honour_the_global_mark_and_ignore_the_projects() {
         global.api_key(&named("Groq")).unwrap().expose_secret(),
         "sk-groq"
     );
-    std::fs::remove_file(&global_path).ok();
-    std::fs::remove_file(&project_path).ok();
+    remove_config_for_tests(&global_path);
+    remove_config_for_tests(&project_path);
 }
 
 /// A project file's `api_key` is not a key: it is not held, whatever the
@@ -1107,8 +1108,8 @@ fn a_project_files_api_key_is_not_held() {
     let global = read_global(&global_path).unwrap();
     let merged = overlay_project(&global, &project_path).unwrap();
     assert_eq!(merged.resolved_key_names().count(), 0);
-    std::fs::remove_file(&global_path).ok();
-    std::fs::remove_file(&project_path).ok();
+    remove_config_for_tests(&global_path);
+    remove_config_for_tests(&project_path);
 }
 
 /// The files that still hold an `api_key:` are found, and each provider that

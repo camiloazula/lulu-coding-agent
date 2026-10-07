@@ -9,13 +9,17 @@ mod project_overrides;
 mod project_telemetry;
 mod writer;
 
+pub(crate) use key_route::address_spelling;
 use merge::{merge, merge_global};
 pub use project_overrides::{
     is_global_only, project_may_set, project_settings, IgnoredProjectSettings, GLOBAL_ENABLED,
     GLOBAL_ONLY, PROJECT_MAY_SET,
 };
 pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
-pub use writer::{save_config_to_path, save_config_to_path_removing, Removal};
+pub use writer::{
+    lock_path, save_config_to_path, save_config_to_path_removing, save_config_to_path_settling,
+    Removal,
+};
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -405,6 +409,13 @@ pub(crate) fn parse_file_for_tests(path: &Path) -> Config {
     parse_file(path).expect("a parseable config")
 }
 
+/// Remove a config file a test saved, and the lock file its saves left beside it.
+#[cfg(test)]
+pub(crate) fn remove_config_for_tests(path: impl AsRef<Path>) {
+    std::fs::remove_file(lock_path(path.as_ref())).ok();
+    std::fs::remove_file(path).ok();
+}
+
 /// A unique temp path, for tests in other modules.
 #[cfg(test)]
 pub(crate) fn unique_path_for_tests() -> PathBuf {
@@ -419,3 +430,5 @@ pub(crate) fn unique_path_for_tests() -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod writer_tests;

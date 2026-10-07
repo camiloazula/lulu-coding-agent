@@ -215,8 +215,18 @@ impl App {
     /// run-loop's mtime watcher (`maybe_reload_config`) doesn't see our own
     /// write and fire a redundant `ReloadConfig` on the next tick.
     pub(crate) fn record_config_mtime(&mut self) {
-        if let Err(e) = self.settings.config_writer.flush() {
-            tracing::warn!(error = %e, "failed to flush config writer");
+        match self.settings.config_writer.flush() {
+            // The write is done: the live documents take what it put on disk.
+            Ok(()) => self
+                .settings
+                .config_writer
+                .settle_documents(&mut self.settings.global_config, &mut self.settings.config),
+            Err(e) => {
+                tracing::warn!(error = %e, "failed to flush config writer");
+                self.settings
+                    .config_writer
+                    .abandon_claims(&mut self.settings.global_config, &mut self.settings.config);
+            }
         }
         self.settings.config_mtime = crate::app::file_mtime(&crate::app::watched_config_file());
     }

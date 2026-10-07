@@ -295,6 +295,11 @@ fn deleting_a_provider_removes_its_entry_and_its_keyring_key() {
         panic!("a reload");
     };
     assert_eq!(text, "Deleted provider Groq.");
+    assert_eq!(
+        setup.global.changed_this_session,
+        agent::config::schema::SessionChanges::default(),
+        "a save ends the claims it acted on"
+    );
 
     assert!(!setup.cfg.providers.contains_key(&name("Groq")));
     assert!(!setup.global.providers.contains_key(&name("Groq")));
@@ -551,6 +556,11 @@ fn creating_a_provider_writes_the_section_and_the_key_to_the_keyring() {
         action,
         PanelAction::ReloadConfigWithMessage(ref text) if text == "Created provider Groq."
     ));
+    assert_eq!(
+        setup.global.changed_this_session,
+        agent::config::schema::SessionChanges::default(),
+        "a save ends the claims it acted on"
+    );
     assert_eq!(setup.sheet.sheet().title(), "Providers", "back on the list");
     assert_eq!(setup.ids(), ["provider:Groq", "add"]);
     assert_eq!(
@@ -884,6 +894,11 @@ fn renaming_a_provider_moves_its_model_effort_and_keyring_entry() {
                 && message == "Renamed provider Groq to Fast Groq."
     ));
     assert_eq!(setup.sheet.sheet().title(), "Fast Groq", "the form follows");
+    assert_eq!(
+        setup.global.changed_this_session,
+        agent::config::schema::SessionChanges::default(),
+        "a save ends the claims it acted on"
+    );
 
     let saved = setup.on_disk();
     assert!(!saved.providers.contains_key(&name("Groq")));
@@ -1689,4 +1704,109 @@ fn a_variable_for_a_project_defined_provider_waits_for_the_reload() {
             .as_deref(),
         Some("LULU_TEST_KEY_NEVER_SET")
     );
+}
+
+/// Another process created `Y` with a key for its own address after this tab
+/// loaded; this tab, stale, creates its own keyless `Y`. The file ends with
+/// this tab's address and no mark: the other process's key is never fetched for
+/// an address it was not given for.
+#[test]
+fn a_keyless_create_does_not_take_the_mark_another_process_saved() {
+    let mut setup = empty_setup();
+    let mut other = Config::default();
+    other.add_provider(
+        name("Y"),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some("http://localhost:3/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    other.apply_key_change(&name("Y"), Some("sk-other".to_string().into()));
+    agent::config::save_config_to_path(&setup.path, &other).expect("the other process saves");
+
+    assert!(matches!(
+        setup.create("Y", "http://localhost:2/v1", None),
+        PanelAction::ReloadConfigWithMessage(_)
+    ));
+    let saved = setup.on_disk();
+    assert_eq!(
+        saved.provider_base_url(&name("Y")).as_deref(),
+        Some("http://localhost:2/v1")
+    );
+    assert!(!saved.providers[&name("Y")].has_keyring_secret);
+}
+
+/// The person edits the address or the protocol of a provider that has a key:
+/// this tab chose where it points, so the mark stays with its key (the file
+/// still holds the old address when the save is made).
+#[test]
+fn editing_the_address_or_protocol_of_a_provider_with_a_key_keeps_its_mark() {
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    assert!(matches!(
+        setup.edit("base-url", "https://proxy.example/v1"),
+        PanelAction::ReloadConfig
+    ));
+    let saved = setup.on_disk();
+    assert_eq!(
+        saved.provider_base_url(&name("Groq")).as_deref(),
+        Some("https://proxy.example/v1")
+    );
+    assert!(saved.providers[&name("Groq")].has_keyring_secret);
+
+    // A fresh tab, so the address edit above has claimed nothing here.
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.pick("protocol", "protocol:anthropic-compatible");
+    let saved = setup.on_disk();
+    assert_eq!(
+        saved.protocol_of(&name("Groq")),
+        Some(agent::BackendProtocol::Anthropic)
+    );
+    assert!(saved.providers[&name("Groq")].has_keyring_secret);
+}
+
+/// Choosing an engine fills an empty address with its usual one: that is the
+/// person pointing the provider somewhere, and its key's mark stays.
+#[test]
+fn choosing_an_engine_that_fills_the_address_keeps_the_mark() {
+    let mut cfg = config(None);
+    cfg.providers.get_mut(&name("Groq")).unwrap().base_url = None;
+    let mut setup = Setup::new(cfg);
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.pick("engine", "engine:ollama");
+    let saved = setup.on_disk();
+    assert_eq!(
+        saved.provider_base_url(&name("Groq")).as_deref(),
+        Some("http://localhost:11434/v1")
+    );
+    assert!(saved.providers[&name("Groq")].has_keyring_secret);
+}
+
+/// Another process re-pointed Groq to a proxy and entered the proxy's key;
+/// this tab, stale, confirms the address row unchanged (the editor opens
+/// filled). The file ends at this tab's address with no mark: the proxy's key
+/// is never fetched for Groq's own server.
+#[test]
+fn confirming_the_address_unchanged_does_not_take_the_key_another_process_entered() {
+    let mut setup = Setup::new(config(None));
+    let mut other = config(None);
+    other.claim_key_mark(&name("Groq"));
+    other.provider_mut(&name("Groq")).base_url = Some("https://proxy.example/v1".to_string());
+    other.apply_key_change(&name("Groq"), Some("sk-proxy".to_string().into()));
+    agent::config::save_config_to_path(&setup.path, &other).expect("the other process saves");
+
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.edit("base-url", "https://api.groq.com/openai/v1");
+    let saved = setup.on_disk();
+    assert_eq!(
+        saved.provider_base_url(&name("Groq")).as_deref(),
+        Some("https://api.groq.com/openai/v1")
+    );
+    assert!(!saved.providers[&name("Groq")].has_keyring_secret);
 }

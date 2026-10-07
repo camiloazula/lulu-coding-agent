@@ -18,8 +18,12 @@ pub(super) fn apply_mcp_config_change(
     mutate: impl Fn(&mut Config),
 ) {
     apply_config_change(cfg, global_cfg, writer, mutate);
-    if let Err(error) = writer.flush() {
-        tracing::warn!(%error, "failed to flush MCP config change before reload");
+    match writer.flush() {
+        Ok(()) => writer.settle_documents(global_cfg, cfg),
+        Err(error) => {
+            tracing::warn!(%error, "failed to flush MCP config change before reload");
+            writer.abandon_claims(global_cfg, cfg);
+        }
     }
 }
 
@@ -289,4 +293,44 @@ pub(super) fn sanitize_server_id(raw: &str) -> String {
         }
     }
     out.trim_matches('-').chars().take(64).collect()
+}
+
+#[cfg(test)]
+mod settle_tests {
+    use super::*;
+    use agent::ProviderName;
+
+    /// The change is flushed before the reload, so the documents take what the
+    /// write put on disk, and the claims the write acted on end.
+    #[test]
+    fn a_flushed_change_ends_the_claims_it_acted_on() {
+        let path = std::env::temp_dir().join(format!(
+            "lulu-mcp-settle-{}-{}.yaml",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let writer = ConfigWriter::new(path.clone());
+        let mut seed = Config::default();
+        seed.add_provider(
+            ProviderName::openai(),
+            agent::config::schema::ProviderConfig::default(),
+        );
+        let mut global = Arc::new(seed.clone());
+        let mut cfg = Arc::new(seed);
+        apply_mcp_config_change(&mut cfg, &mut global, &writer, |config| {
+            config.claim_key_mark(&ProviderName::openai());
+        });
+        assert_eq!(
+            global.changed_this_session,
+            agent::config::schema::SessionChanges::default()
+        );
+        assert_eq!(
+            cfg.changed_this_session,
+            agent::config::schema::SessionChanges::default()
+        );
+        drop(writer);
+        std::fs::remove_file(path).ok();
+    }
 }

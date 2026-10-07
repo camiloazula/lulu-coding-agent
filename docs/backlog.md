@@ -97,10 +97,23 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 
 *From:* the named-providers and keyring work (#172).
 
-- **A concurrent writer can orphan a key.** Another process that loaded the
-  global file before a key was set saves it without the `has_keyring_secret`
-  mark (the key stays in the keyring, nothing fetches it; entering it again
-  fixes it). A "changed this session" flag the writer honours would close it.
+- **A stale writer puts back another process's deletion.** A provider another
+  process deleted or renamed away comes back (with its `base_url`) when the
+  saving document still holds it, most likely in a long-running `lulu acp`.
+  Additions are not recorded, so a deletion elsewhere cannot be told from a
+  provider this process simply has; the real fix records additions too
+  (`save_config_to_path` documents what is guaranteed: a save never marks a
+  provider at an address its key was not entered for; what remains is
+  last-writer-wins settings and the residuals listed there: the keyring write
+  and the config save are two steps, a failed save after a keyring write is not
+  rolled back, a rename copies what the keyring holds under the old name, a
+  write that times out in the client (2 s) may still land later against a
+  newer file and refill the settlement slot: a generation counter would guard
+  the slot, only the structural fix the in-flight snapshot). A
+  provider whose address another process changed loses its mark when the older
+  document is saved (entering the key again). The structural fix, an address
+  stored with the secret in the keyring entry and a fetch that refuses a key
+  whose address differs, is its own ticket (#281).
 - **The external-edit reload reads the keyring on the event loop's await:**
   `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
   and awaits it, the freeze and the quit-hang the off-loop key write avoids.

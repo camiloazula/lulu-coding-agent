@@ -1735,3 +1735,65 @@ async fn startup_notices_are_taken_once() {
         "shown once, then gone"
     );
 }
+
+/// A `--save` settles the global document with what the write put on disk: the
+/// mark another process saved is the document's now, and the claims the write
+/// acted on are over.
+#[tokio::test]
+async fn a_save_settles_the_global_document() {
+    use agent::credentials::SecretString;
+    let dir = std::env::temp_dir().join(format!(
+        "lulu-acp-settle-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("config.yaml");
+    let y = agent::ProviderName::new("Y").unwrap();
+    let section = agent::ProviderConfig {
+        protocol: Some(agent::BackendProtocol::OpenAi),
+        base_url: Some("http://localhost:2/v1".to_string()),
+        ..Default::default()
+    };
+    let mut seed = Config::default();
+    seed.providers.insert(y.clone(), section);
+    agent::config::save_config_to_path(&file, &seed).unwrap();
+
+    // This server loaded the file (Y without a key) and holds a claim.
+    let mut loaded = agent::config::read_config_file(&file).unwrap();
+    loaded.claim_key_mark(&agent::ProviderName::openai());
+    let (op_tx, _op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(loaded), file.clone()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    // Another process enters Y's key, then this one saves a default.
+    let mut other = agent::config::read_config_file(&file).unwrap();
+    other.apply_key_change(&y, Some(SecretString::from("k".to_string())));
+    agent::config::save_config_to_path(&file, &other).unwrap();
+    state
+        .save_default("conversation", |config| {
+            config.profile = Some("claude".to_string());
+        })
+        .await;
+
+    let document = state.global_config.lock().unwrap();
+    assert!(
+        document.providers[&y].has_keyring_secret,
+        "the mark as written"
+    );
+    assert_eq!(
+        document.changed_this_session,
+        agent::config::schema::SessionChanges::default()
+    );
+    drop(document);
+    std::fs::remove_dir_all(dir).ok();
+}
