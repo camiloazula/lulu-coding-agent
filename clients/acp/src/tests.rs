@@ -514,6 +514,51 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
         .any(|choice| choice.value == select.current_value));
 }
 
+/// A project config that lists a model with no setting of its own (`models:
+/// {qwen3: {}}`) still has it in the picker: the project merge filters a model's
+/// fields, never the entry (#287).
+#[tokio::test]
+async fn a_model_a_project_lists_without_settings_is_in_the_picker() {
+    let dir = std::env::temp_dir().join(format!("lulu-acp-project-model-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp dir");
+    let global = dir.join("global.yaml");
+    let project = dir.join("project.yaml");
+    std::fs::write(
+        &global,
+        "providers:\n  openai:\n    base_url: http://127.0.0.1:1/v1\n    models:\n      mine: {}\n",
+    )
+    .expect("the global config");
+    std::fs::write(
+        &project,
+        "providers:\n  openai:\n    models:\n      qwen3: {}\n      capped: {max_tokens: 9}\n",
+    )
+    .expect("the project config");
+    let cfg = agent::config::load_config_files(&global, Some(&project)).expect("both load");
+    std::fs::remove_dir_all(&dir).ok();
+
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(cfg),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let listed: Vec<String> = state
+        .configured_models(&state.current_config(), None)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        listed,
+        ["openai:capped", "openai:mine", "openai:qwen3"],
+        "a project's model entries stay in the picker"
+    );
+}
+
 #[tokio::test]
 async fn local_command_failures_are_marked_without_marking_information() {
     let (op_tx, op_rx) = mpsc::channel(1);

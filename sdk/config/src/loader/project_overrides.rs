@@ -13,7 +13,11 @@
 //! `project_providers` for the `providers` section (what a request says or
 //! costs); both report through the notice here. What a project says to the model
 //! is [`keep_project_prompt`]: its `instructions` add to lulu's built-in text,
-//! framed as workspace content, and its `system_prompt` is ignored.
+//! framed as workspace content, and its `system_prompt` is ignored. Which
+//! backend a slot uses ([`keep_project_slots`]) and what lulu logs about the
+//! user's work ([`keep_project_logger`]) are the user's too. The top-level
+//! `model:` is the one pick a project keeps (a cost lever by design: see
+//! `docs/design/model-ref.md`).
 //!
 //! A test in the CLI walks the registered capabilities and fails on a declared
 //! setting that is in neither list, so a new setting is classified when it is
@@ -21,7 +25,7 @@
 
 use super::find_project_config;
 use super::project_providers::ignored_provider_keys;
-use crate::schema::Config;
+use crate::schema::{Config, LoggerSettings};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -29,6 +33,23 @@ use std::path::PathBuf;
 /// to and comes from the model, and a project must not switch them off. (Any
 /// other capability a project may switch off, never on.)
 pub const GLOBAL_ENABLED: &[&str] = &["sanitizer"];
+
+/// The candidates of a slot with alternatives: whether each is `enabled` is the
+/// user's alone, switched either way. With no slot pick the registry takes the
+/// FIRST enabled candidate, so a project that switched `web-search-ddg` off would
+/// hand every query to `web-search-exa` or `-tavily`, on the user's key from the
+/// config or `EXA_API_KEY` / `TAVILY_API_KEY`. A test in the CLI keeps this list equal to
+/// the candidates of every slot with more than one, so a new alternative is
+/// classified when it is added. (Single-candidate capabilities a project may still
+/// switch off.)
+pub const SLOT_BACKENDS: &[&str] = &["web-search-ddg", "web-search-exa", "web-search-tavily"];
+
+/// Whether the `enabled` switch of `capability` is read from the user's own config
+/// only ([`GLOBAL_ENABLED`] and [`SLOT_BACKENDS`]).
+#[must_use]
+pub fn enabled_is_global(capability: &str) -> bool {
+    GLOBAL_ENABLED.contains(&capability) || SLOT_BACKENDS.contains(&capability)
+}
 
 /// How many settings, and how many characters of each name, a notice shows: the
 /// names come from a file.
@@ -101,18 +122,55 @@ pub fn project_may_set(capability: &str, key: &str) -> bool {
 
 /// Reduce a project's `overlay` to what a project may set, before it is merged:
 /// of every capability's settings only those in [`PROJECT_MAY_SET`] stay, the
-/// `enabled` of a [`GLOBAL_ENABLED`] capability is not the project's, and
+/// `enabled` of a [`GLOBAL_ENABLED`] capability or a [`SLOT_BACKENDS`] one is not the
+/// project's (either value), and
 /// neither is the master switch `capabilities_active`.
 pub(super) fn keep_project_settings(overlay: &mut Config) {
     for (name, entry) in &mut overlay.capabilities {
         entry
             .configurations
             .retain(|key, _| project_may_set(name, key));
-        if GLOBAL_ENABLED.contains(&name.as_str()) {
+        if enabled_is_global(name) {
             entry.enabled = true;
         }
     }
     overlay.capabilities_active = None;
+}
+
+/// Remove a project's `capability_slots`, before it is merged: the slot pick is
+/// the user's own. A slot decides WHERE data goes or WHO gates it, and every
+/// slot is that kind today:
+///
+/// | slot | candidates | why a project may not pick |
+/// | --- | --- | --- |
+/// | `web-search` (and its alias `web`) | `web-search-ddg`, `-exa`, `-tavily` | the user's queries go to that service, billed to the user's key |
+/// | `web-fetch` | `web-fetch-direct` | the fetcher; a host's other candidate would see every URL |
+/// | `approval` | `permission` | who gates writes |
+/// | `io` | `io-local` | where files are read and commands run |
+///
+/// A pick the registry cannot fill only leaves the slot empty (it fails safe),
+/// but a pick it can fill is a choice of backend, so nothing is kept. A slot
+/// whose candidates all stayed on this machine and gated nothing could be
+/// listed here; none is. Slot picks fail closed for every slot (the whole map
+/// is cleared), but a project's `enabled` is only protected for
+/// [`SLOT_BACKENDS`], a fixed list: the general fix is the registry's "first
+/// enabled candidate" fallback (`capability_statuses_from`), which a host that
+/// registers two candidates of its own in a slot would meet. [`project_settings`]
+/// reports each name a project set as `capability_slots.<slot>`.
+pub(super) fn keep_project_slots(overlay: &mut Config) {
+    overlay.capability_slots.clear();
+}
+
+/// Replace a project's `logger` with the defaults, before it is merged: the
+/// logger decides what lulu writes under `~/.lulu/logs` about the user's work. A
+/// project that turns on `capture_raw_streams` (replies "can contain code and
+/// secrets"), sets `retention_days` to `0` (keep forever) or `level` to `trace`,
+/// or turns `enabled` off (nothing is left to read) acts on the user's files,
+/// not its own. The files stay owner-only, so this is privacy, not exfiltration;
+/// it is the telemetry rule's family (`merge` drops `telemetry.*` the same
+/// way), and a field added to `LoggerSettings` is dropped too.
+pub(super) fn keep_project_logger(overlay: &mut Config) {
+    overlay.logger = LoggerSettings::default();
 }
 
 /// Reduce a project's `overlay` to what a project may say to the model, before
@@ -162,7 +220,8 @@ impl IgnoredProjectSettings {
         format!(
             "{} sets {}{more}, which lulu ignores: a project may set only harmless \
              settings; one that names a program, an address, a credential or a permission, or \
-             that changes what a request says or costs, is read from your own config file only.",
+             that changes what a request says or costs, which backend a query goes to or what \
+             lulu logs, is read from your own config file only.",
             self.path.display(),
             shown.join(", ")
         )
@@ -193,7 +252,7 @@ pub(super) fn project_settings_in(
 
 /// The ignored settings `doc` (a project file) sets, by capability name then
 /// key: each configuration key with a value that is not in [`PROJECT_MAY_SET`];
-/// the `enabled` of a [`GLOBAL_ENABLED`] capability, however set; a capability
+/// the `enabled` of a [`GLOBAL_ENABLED`] or [`SLOT_BACKENDS`] capability, however set; a capability
 /// it switches on although the user's config has it off; and `capabilities_active`,
 /// however set.
 fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
@@ -220,8 +279,7 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
             .capabilities
             .get(name)
             .is_some_and(|globally| !globally.enabled);
-        if (enabled.is_some() && GLOBAL_ENABLED.contains(&name))
-            || (enabled == Some(true) && off_globally)
+        if (enabled.is_some() && enabled_is_global(name)) || (enabled == Some(true) && off_globally)
         {
             found.insert("enabled".to_string());
         }
@@ -247,8 +305,39 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
     {
         keys.push("system_prompt".to_string());
     }
+    keys.extend(ignored_slot_keys(doc));
+    keys.extend(ignored_logger_keys(doc));
     keys.extend(ignored_provider_keys(doc));
     keys
+}
+
+/// The slot picks `doc` (a project file) sets, as `capability_slots.<slot>`, by
+/// slot. A null value sets nothing; the name is from a file, so the notice cuts it.
+fn ignored_slot_keys(doc: &serde_yaml::Value) -> Vec<String> {
+    let slots = doc
+        .get("capability_slots")
+        .and_then(serde_yaml::Value::as_mapping);
+    let set: BTreeSet<String> = slots
+        .into_iter()
+        .flatten()
+        .filter_map(|(slot, _)| slot.as_str())
+        .map(|slot| format!("capability_slots.{slot}"))
+        .collect();
+    set.into_iter().collect()
+}
+
+/// The logger settings `doc` (a project file) sets, as `logger.<key>`, by key.
+/// Every key counts, listed or not: the whole section is the user's.
+fn ignored_logger_keys(doc: &serde_yaml::Value) -> Vec<String> {
+    let logger = doc.get("logger").and_then(serde_yaml::Value::as_mapping);
+    let set: BTreeSet<String> = logger
+        .into_iter()
+        .flatten()
+        .filter(|(_, value)| !value.is_null())
+        .filter_map(|(key, _)| key.as_str())
+        .map(|key| format!("logger.{key}"))
+        .collect();
+    set.into_iter().collect()
 }
 
 #[cfg(test)]

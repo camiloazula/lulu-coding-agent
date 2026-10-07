@@ -98,8 +98,8 @@ fn overlay_capability_configurations_merge_by_key() {
 #[test]
 fn a_project_overlay_cannot_set_telemetry_and_keeps_the_global_values() {
     // D4 (#249): where spans and prompts are exported is the user's alone. A
-    // project overlay that sets telemetry changes none of it, and its logger
-    // settings still merge field by field.
+    // project overlay that sets telemetry changes none of it, and so
+    // are its logger settings (#287).
     let base = Config {
         telemetry: crate::schema::TelemetrySettings {
             enabled: Some(true),
@@ -115,7 +115,8 @@ fn a_project_overlay_cannot_set_telemetry_and_keeps_the_global_values() {
         },
         ..Default::default()
     };
-    // The project sets every telemetry key, and a logger one beside them.
+    // The project sets every telemetry key, and a logger one beside them (ignored
+    // too, since #287).
     let overlay = Config {
         telemetry: crate::schema::TelemetrySettings {
             enabled: Some(false),
@@ -134,7 +135,8 @@ fn a_project_overlay_cannot_set_telemetry_and_keeps_the_global_values() {
     assert!(!merged.telemetry.capture_payloads());
     assert_eq!(merged.telemetry.endpoint(), "https://otlp.example");
     assert_eq!(merged.telemetry.experiment_id(), "exp-42");
-    assert_eq!(merged.logger.level(), "warn");
+    // The logger is the user's too (#287): the project's level changes nothing.
+    assert_eq!(merged.logger.level(), "debug");
     assert_eq!(merged.logger.retention_days(), 30);
     assert!(merged.logger.capture_raw_streams());
 }
@@ -175,7 +177,7 @@ fn the_global_file_still_sets_telemetry() {
 }
 
 #[test]
-fn logger_retention_overlay_wins_and_an_omitted_one_keeps_the_global() {
+fn logger_retention_global_overlay_wins_and_an_omitted_one_keeps_the_global() {
     let base = Config {
         logger: crate::schema::LoggerSettings {
             retention_days: Some(30),
@@ -191,12 +193,20 @@ fn logger_retention_overlay_wins_and_an_omitted_one_keeps_the_global() {
         },
         ..Default::default()
     };
-    assert_eq!(merge(base.clone(), overlay).logger.retention_days(), 0);
-    assert_eq!(merge(base, Config::default()).logger.retention_days(), 30);
+    assert_eq!(
+        merge_global(base.clone(), overlay).logger.retention_days(),
+        0
+    );
+    assert_eq!(
+        merge_global(base, Config::default())
+            .logger
+            .retention_days(),
+        30
+    );
 }
 
 #[test]
-fn raw_stream_capture_overlay_wins_and_an_omitted_one_keeps_the_global() {
+fn raw_stream_capture_global_overlay_wins_and_an_omitted_one_keeps_the_global() {
     let on = Config {
         logger: crate::schema::LoggerSettings {
             capture_raw_streams: Some(true),
@@ -211,8 +221,10 @@ fn raw_stream_capture_overlay_wins_and_an_omitted_one_keeps_the_global() {
         },
         ..Default::default()
     };
-    assert!(!merge(on.clone(), off).logger.capture_raw_streams());
-    assert!(merge(on, Config::default()).logger.capture_raw_streams());
+    assert!(!merge_global(on.clone(), off).logger.capture_raw_streams());
+    assert!(merge_global(on, Config::default())
+        .logger
+        .capture_raw_streams());
 }
 
 #[test]
@@ -269,8 +281,8 @@ fn reasserted_default_value_overrides_other_layer() {
         "project re-asserting the default theme must override the global one"
     );
 
-    // logger.level defaults to "info"; global says "debug", project
-    // re-asserts the default "info".
+    // logger.level defaults to "info"; a base says "debug", the user's own file
+    // (a project's logger is ignored, #287) re-asserts the default "info".
     let base = Config {
         logger: crate::schema::LoggerSettings {
             level: Some("debug".into()),
@@ -285,11 +297,11 @@ fn reasserted_default_value_overrides_other_layer() {
         },
         ..Default::default()
     };
-    let merged = merge(base, overlay);
+    let merged = merge_global(base, overlay);
     assert_eq!(
         merged.logger.level(),
         "info",
-        "project re-asserting the default level must override the global"
+        "a global overlay re-asserting the default level must override the base"
     );
 }
 

@@ -117,6 +117,21 @@ results are data and not commands always stays (they reach the model through the
 `workspace-context` capability: with it off they are dropped, with no notice). Your own
 config's `system_prompt` and `instructions` still replace the built-in text.
 
+A project's `.lulu/config.yaml` cannot choose where your queries go or what lulu keeps about your
+work either: its `capability_slots` (the backend of a slot: a paid search service would be billed
+to your key, and `approval` and `io` decide who gates writes and where commands run), the
+`enabled` switch of the web search backends (with no pick, the first one that is on wins, so
+switching DuckDuckGo off would hand your queries to the next) and its
+`logger` section (`capture_raw_streams`, whose replies can hold code and secrets, `retention_days`,
+`enabled`, `level`) are read from your own config file only, and the one notice names them
+(`capability_slots.web-search`, `capabilities.web-search-ddg.enabled`,
+`logger.capture_raw_streams`; never a value). A project may still switch other capabilities off,
+and pick the model (`model:`), a cost lever by design that stays inside your own caps
+(`max_tokens`, `reasoning_budget`, `context_window`); a model on `anthropic` or `openai`
+that neither file configures goes to that provider's official endpoint with your
+`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and any other provider it names that neither file
+defines fails at the first request.
+
 ## Supported versions
 
 Nothing is released yet. Fixes go to `main` only; build from source with
