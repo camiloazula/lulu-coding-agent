@@ -505,6 +505,7 @@ mod in_turn_compaction;
 mod lifecycle_order;
 mod memory_limit;
 mod new_messages;
+mod project_prompt;
 mod recover;
 mod redaction_order;
 mod request_boundary;

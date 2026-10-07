@@ -21,7 +21,7 @@ const REASONING_ONLY: &str = concat!(
 );
 
 /// A Chat Completions answer.
-const ANSWER: &str = concat!(
+pub(super) const ANSWER: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"content\":\"alpha-marker\"},\"finish_reason\":null}]}\n\n",
     "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
     "data: [DONE]\n\n",
@@ -42,7 +42,7 @@ const MESSAGES_REASONING_ONLY: &str = concat!(
 );
 
 /// A Messages answer.
-const MESSAGES_ANSWER: &str = concat!(
+pub(super) const MESSAGES_ANSWER: &str = concat!(
     "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
     "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"alpha-marker\"}}\n\n",
     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
@@ -51,7 +51,7 @@ const MESSAGES_ANSWER: &str = concat!(
 
 /// A loopback server answering its requests in order from `replies` (the
 /// last again for any after them); every request body is sent on the channel.
-async fn serve(replies: Vec<&'static str>) -> (String, mpsc::UnboundedReceiver<Value>) {
+pub(super) async fn serve(replies: Vec<&'static str>) -> (String, mpsc::UnboundedReceiver<Value>) {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("bind");
@@ -100,7 +100,7 @@ async fn serve(replies: Vec<&'static str>) -> (String, mpsc::UnboundedReceiver<V
 /// An endpoint no other test shares: the engine a test names is remembered
 /// per endpoint for the whole process, and a port is reused once its server
 /// is gone. The server ignores the path.
-fn unique(root: &str) -> String {
+pub(super) fn unique(root: &str) -> String {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     format!("{root}/off-switch-{}", NEXT.fetch_add(1, Ordering::SeqCst))
 }

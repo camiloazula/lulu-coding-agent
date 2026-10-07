@@ -132,10 +132,24 @@ pub struct Config {
     /// capability was registered first for that slot.
     #[serde(default)]
     pub capability_slots: HashMap<String, String>,
+    /// Text that REPLACES lulu's built-in instruction list. Only the user's own
+    /// config file sets it (a project's `instructions` is
+    /// [`Config::project_instructions`] instead).
     #[serde(default)]
     pub instructions: Option<String>,
+    /// Text that REPLACES lulu's built-in one-line definition. Only the user's
+    /// own config file sets it: a project's value is ignored.
     #[serde(default)]
     pub system_prompt: Option<String>,
+    /// The `instructions` of the PROJECT config file, kept apart from
+    /// [`Config::instructions`] because a repository is not the user: it adds to
+    /// lulu's built-in text and never replaces it. `workspace-context` appends it
+    /// to the system prompt framed as untrusted workspace content, like
+    /// `AGENTS.md`. Never read from or written to a file (`serde(skip)`): the
+    /// loader sets it from the project file. Public for the same reason as
+    /// `resolved_keys`.
+    #[serde(skip)]
+    pub project_instructions: Option<String>,
 }
 
 impl Config {

@@ -110,6 +110,13 @@ provider the project adds as much as for yours. A project may still set a model'
 sampling (`temperature`, `top_p`, `top_k`, `seed`, the two penalties). lulu ignores the
 rest with one notice naming the file, the provider and the settings (never a value).
 
+A project's `.lulu/config.yaml` cannot replace lulu's built-in system prompt either: its
+`system_prompt` is ignored (named in that notice), and its `instructions` are added after the
+built-in text, framed as untrusted workspace content like `AGENTS.md`, so the rule that tool
+results are data and not commands always stays (they reach the model through the
+`workspace-context` capability: with it off they are dropped, with no notice). Your own
+config's `system_prompt` and `instructions` still replace the built-in text.
+
 ## Supported versions
 
 Nothing is released yet. Fixes go to `main` only; build from source with

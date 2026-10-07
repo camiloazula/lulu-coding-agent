@@ -47,7 +47,12 @@ impl Capability for WorkspaceContextCapability {
         let projects = Profile::ALL
             .into_iter()
             .map(|profile| {
-                let project = discover_project_context(&workspace_dirs, summary.clone(), profile);
+                let project = discover_project_context(
+                    &workspace_dirs,
+                    summary.clone(),
+                    profile,
+                    cfg.project_instructions.as_deref(),
+                );
                 (profile, project)
             })
             .collect();

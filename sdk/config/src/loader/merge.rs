@@ -1,4 +1,4 @@
-use super::project_overrides::keep_project_settings;
+use super::project_overrides::{keep_project_prompt, keep_project_settings};
 use super::project_providers::keep_project_providers;
 use crate::schema::{
     CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig, TelemetrySettings,
@@ -35,6 +35,10 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 /// `allow_insecure_http`: `key_route` withholds the key when they move) and the
 /// sampling knobs, and nothing that changes what a request says or costs
 /// (`project_providers`: `extra_body`, `engine`, `constrain_tools`, a model's caps).
+/// Of what it says to the model it keeps `instructions` only as
+/// `project_instructions` (an addition, framed by `workspace-context`, never a
+/// replacement of the built-in text) and ignores `system_prompt`
+/// (`project_overrides::keep_project_prompt`).
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
     let mut overlay = Config {
         telemetry: TelemetrySettings::default(),
@@ -42,6 +46,7 @@ pub(super) fn merge(base: Config, overlay: Config) -> Config {
     };
     keep_project_settings(&mut overlay);
     keep_project_providers(&mut overlay);
+    keep_project_prompt(&mut overlay);
     merge_with(base, overlay, false)
 }
 
@@ -64,6 +69,7 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         capability_slots,
         instructions,
         system_prompt,
+        project_instructions,
         resolved_keys,
         // A probe of this process, never read from a file.
         keyring_unavailable: _,
@@ -99,6 +105,11 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
 
     if let Some(extra) = instructions {
         append_instructions(&mut base.instructions, &extra);
+    }
+    // Only a project overlay holds this (`keep_project_prompt`): the text a
+    // repository adds to the built-in prompt, apart from the user's own.
+    if project_instructions.is_some() {
+        base.project_instructions = project_instructions;
     }
 
     merge_runtime_flags(

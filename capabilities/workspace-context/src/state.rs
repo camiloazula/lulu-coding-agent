@@ -18,6 +18,10 @@ pub(crate) struct ProjectContext {
     /// The workspace-root markdown file a short pointer guide names, followed
     /// one hop. `None` when the guide is long or names nothing readable.
     pub(crate) linked: Option<ProjectGuide>,
+    /// What the project's `.lulu/config.yaml` adds as `instructions`
+    /// (`Config::project_instructions`), kept with the guides because it is the
+    /// same kind of text: workspace content, framed as untrusted.
+    pub(crate) instructions: Option<ProjectGuide>,
 }
 
 /// Resources and discovered project context owned by one capability instance.
