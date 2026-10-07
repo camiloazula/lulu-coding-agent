@@ -49,6 +49,11 @@ where
             history.messages = history.len(),
             mlflow.spanType = "AGENT",
         );
+        // The retry after a reply that was only reasoning asks without
+        // reasoning for every build of its request: the flag is taken once, so
+        // a build repeated after an in-turn compaction keeps it.
+        let answer_without_reasoning = std::mem::take(&mut state.answer_without_reasoning);
+        state.last_answer_without_reasoning = answer_without_reasoning;
         // A request too large to send may first compact the saved
         // conversation, once a turn, and be built again.
         let request = loop {
@@ -63,7 +68,7 @@ where
                     tool_defs_tokens,
                     &state.work_ledger,
                     &mut state.next_tool_choice,
-                    std::mem::take(&mut state.answer_without_reasoning),
+                    answer_without_reasoning,
                     state.gathering.budget_spent(),
                     &state.request_count,
                     !state.compacted_in_turn,

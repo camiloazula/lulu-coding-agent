@@ -454,7 +454,7 @@ request, not a failed turn; any other error, or a second rejection, is the
 turn's. The same off switch serves `thinking off` (#203) and the length-limit
 retry (#204): a reply that was only reasoning is asked again with `Off`, which
 on oMLX is its own switch and elsewhere today's request with no effort hint
-(`runtime/tests/engine_off_switch.rs` pins both bodies through a real provider).
+(`sdk/agent/src/runtime/tests/engine_off_switch.rs` pins the bodies through a real provider, on both protocols and on a re-sent retry).
 
 ### Thinking on/off is its own setting (#203)
 

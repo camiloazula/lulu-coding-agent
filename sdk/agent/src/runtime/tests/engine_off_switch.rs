@@ -1,6 +1,9 @@
 //! The retry after a reply that was only reasoning, end to end through a real
-//! provider (#204): the request carries the engine's own off switch where the
-//! engine's profile records one (oMLX), and today's request elsewhere.
+//! provider (#204): every request the retry builds carries the engine's own
+//! off switch where the engine's profile records one (oMLX), and today's
+//! request elsewhere.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use model::{BackendProtocol, Engine, EngineChoice};
 use serde_json::{json, Value};
@@ -9,27 +12,50 @@ use tokio::sync::mpsc;
 
 use super::*;
 
-/// A reply that is only reasoning, cut off at the length limit.
+/// A Chat Completions reply that is only reasoning, cut off at the length
+/// limit.
 const REASONING_ONLY: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hmm\"},\"finish_reason\":null}]}\n\n",
     "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
     "data: [DONE]\n\n",
 );
 
-/// An answer.
+/// A Chat Completions answer.
 const ANSWER: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"content\":\"alpha-marker\"},\"finish_reason\":null}]}\n\n",
     "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
     "data: [DONE]\n\n",
 );
 
-/// A loopback server answering its requests in order from `replies`; every
-/// request body is sent on the channel.
+/// A Chat Completions reply whose stream ends inside a tool call.
+const BROKEN_TOOL_CALL: &str = concat!(
+    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",",
+    "\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"pa\"}}]},\"finish_reason\":null}]}\n\n",
+);
+
+/// A Messages reply that is only reasoning, cut off at the length limit.
+const MESSAGES_REASONING_ONLY: &str = concat!(
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hmm\"}}\n\n",
+    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},\"usage\":{\"output_tokens\":1}}\n\n",
+    "data: {\"type\":\"message_stop\"}\n\n",
+);
+
+/// A Messages answer.
+const MESSAGES_ANSWER: &str = concat!(
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"alpha-marker\"}}\n\n",
+    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+    "data: {\"type\":\"message_stop\"}\n\n",
+);
+
+/// A loopback server answering its requests in order from `replies` (the
+/// last again for any after them); every request body is sent on the channel.
 async fn serve(replies: Vec<&'static str>) -> (String, mpsc::UnboundedReceiver<Value>) {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("bind");
-    let base_url = format!("http://{}", listener.local_addr().expect("address"));
+    let root = format!("http://{}", listener.local_addr().expect("address"));
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut served = 0_usize;
@@ -68,16 +94,29 @@ async fn serve(replies: Vec<&'static str>) -> (String, mpsc::UnboundedReceiver<V
             let _ = socket.write_all(response.as_bytes()).await;
         }
     });
-    (base_url, rx)
+    (root, rx)
 }
 
-/// Run one turn at effort `high` against a server on `engine` whose first
-/// reply is reasoning only, and the request bodies it saw.
-async fn retry_bodies(engine: Option<Engine>) -> Vec<Value> {
-    let (base_url, mut seen) = serve(vec![REASONING_ONLY, ANSWER]).await;
+/// An endpoint no other test shares: the engine a test names is remembered
+/// per endpoint for the whole process, and a port is reused once its server
+/// is gone. The server ignores the path.
+fn unique(root: &str) -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{root}/off-switch-{}", NEXT.fetch_add(1, Ordering::SeqCst))
+}
+
+/// Run one turn at effort `high` against a server on `engine` answering
+/// `replies`, over `protocol`, and the request bodies it saw.
+async fn retry_bodies(
+    protocol: BackendProtocol,
+    engine: Option<Engine>,
+    replies: Vec<&'static str>,
+) -> Vec<Value> {
+    let (root, mut seen) = serve(replies).await;
+    let base_url = unique(&root);
     if let Some(engine) = engine {
         providers::ensure_detected(
-            BackendProtocol::OpenAi,
+            protocol,
             &base_url,
             None,
             EngineChoice::Named(engine),
@@ -85,10 +124,17 @@ async fn retry_bodies(engine: Option<Engine>) -> Vec<Value> {
         )
         .await;
     }
-    let model = providers::OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let model: Arc<dyn Model> = match protocol {
+        BackendProtocol::OpenAi => {
+            Arc::new(providers::OpenAIProvider::with_base_url(base_url, "k").model("m"))
+        }
+        BackendProtocol::Anthropic => {
+            Arc::new(providers::AnthropicProvider::with_base_url(base_url, "k").model("m"))
+        }
+    };
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
-            .model_arc(Arc::new(model))
+            .model_arc(model)
             .system_prompt("sys")
             .effort(LiveSetting::new("effort", vec!["low", "high"], "high"))
             .build()
@@ -106,14 +152,29 @@ async fn retry_bodies(engine: Option<Engine>) -> Vec<Value> {
     bodies
 }
 
+/// Whether `body` (Chat Completions) ends on the answer-now nudge the retry
+/// is asked with.
+fn ends_on_the_answer_nudge(body: &Value) -> bool {
+    body["messages"]
+        .as_array()
+        .and_then(|messages| messages.last())
+        .is_some_and(|message| message["content"] == super::super::finish::MAX_TOKENS_ANSWER_NUDGE)
+}
+
 /// On oMLX the retry carries its off switch, and no effort hint; the request
 /// before it carried the effort as always.
 #[tokio::test]
 async fn the_retry_carries_omlxs_off_switch() {
-    let bodies = retry_bodies(Some(Engine::Omlx)).await;
+    let bodies = retry_bodies(
+        BackendProtocol::OpenAi,
+        Some(Engine::Omlx),
+        vec![REASONING_ONLY, ANSWER],
+    )
+    .await;
     assert_eq!(bodies.len(), 2, "{bodies:?}");
     assert_eq!(bodies[0]["reasoning_effort"], "high");
     assert!(bodies[0].get("chat_template_kwargs").is_none());
+    assert!(ends_on_the_answer_nudge(&bodies[1]), "{}", bodies[1]);
     assert_eq!(
         bodies[1]["chat_template_kwargs"],
         json!({"enable_thinking": false})
@@ -121,17 +182,50 @@ async fn the_retry_carries_omlxs_off_switch() {
     assert!(bodies[1].get("reasoning_effort").is_none(), "{}", bodies[1]);
 }
 
+/// The same over the Messages protocol: `thinking: {type: disabled}`.
+#[tokio::test]
+async fn the_retry_carries_omlxs_off_switch_over_messages() {
+    let bodies = retry_bodies(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER],
+    )
+    .await;
+    assert_eq!(bodies.len(), 2, "{bodies:?}");
+    assert_eq!(bodies[0]["output_config"]["effort"], "high");
+    assert!(bodies[0].get("thinking").is_none());
+    assert_eq!(bodies[1]["thinking"], json!({"type": "disabled"}));
+    assert!(bodies[1].get("output_config").is_none(), "{}", bodies[1]);
+}
+
+/// A retry sent again (its stream broke inside a tool call) is still a
+/// request without reasoning: the off switch is on the re-send too.
+#[tokio::test]
+async fn a_resent_retry_keeps_the_off_switch() {
+    let bodies = retry_bodies(
+        BackendProtocol::OpenAi,
+        Some(Engine::Omlx),
+        vec![REASONING_ONLY, BROKEN_TOOL_CALL, ANSWER],
+    )
+    .await;
+    assert_eq!(bodies.len(), 3, "{bodies:?}");
+    for retry in &bodies[1..] {
+        assert_eq!(
+            retry["chat_template_kwargs"],
+            json!({"enable_thinking": false}),
+            "{retry}"
+        );
+        assert!(retry.get("reasoning_effort").is_none(), "{retry}");
+    }
+}
+
 /// An engine with no recorded off switch gets today's retry: no effort hint
-/// and nothing else.
+/// and nothing else. (An engine whose adapter lands later, vLLM's with #208,
+/// changes its own row, not this one: `None` is a server lulu does not know.)
 #[tokio::test]
 async fn an_engine_with_no_off_switch_gets_todays_retry() {
-    for engine in [None, Some(Engine::Vllm)] {
-        let bodies = retry_bodies(engine).await;
-        assert_eq!(bodies.len(), 2, "{engine:?}");
-        assert!(bodies[1].get("reasoning_effort").is_none(), "{engine:?}");
-        assert!(
-            bodies[1].get("chat_template_kwargs").is_none(),
-            "{engine:?}"
-        );
-    }
+    let bodies = retry_bodies(BackendProtocol::OpenAi, None, vec![REASONING_ONLY, ANSWER]).await;
+    assert_eq!(bodies.len(), 2);
+    assert!(bodies[1].get("reasoning_effort").is_none());
+    assert!(bodies[1].get("chat_template_kwargs").is_none());
 }
