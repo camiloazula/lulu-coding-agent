@@ -106,9 +106,21 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   schema field, `SECRET_ENV_VARS` scrubbing of the named variable for child
   shells, and a row in the provider form (#181). Until then only the providers
   named `anthropic` and `openai` have an environment key source.
-- **The provider form's key write is synchronous** on the event loop (a
-  Keychain prompt can block it; the Model and Providers tabs share the form);
-  move it to a blocking task.
+- **The external-edit reload reads the keyring on the event loop's await:**
+  `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
+  and awaits it, the freeze and the quit-hang the off-loop key write avoids.
+  While a key write waits for a Keychain prompt the watcher is suspended, and
+  the finish writes the full in-memory global document, so an external edit made
+  during a long prompt is overwritten (the same before, with a shorter window).
+- **A caught keyring panic restores the terminal:** the TUI's panic hook runs
+  `restore_terminal()` before unwinding even for a panic a `catch_unwind` then
+  handles (a key store that panics counts as a refusal, but raw mode goes off
+  while the TUI keeps running). The tool-dispatch catch behaves the same.
+- **Renaming and deleting a provider still call the OS keyring on the event
+  loop** (the rename copies the key and reads it back, the deletion removes
+  it): a Keychain prompt can block the UI there as it used to for a typed key.
+  The key write and a creation's are off the loop (`KeyJob`); the same shape
+  would carry these two.
 - **"Test connection"** on the provider form (a request that checks the base
   URL and the key before saving) is not built; the form validates the name,
   the protocol and the address only.

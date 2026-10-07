@@ -16,6 +16,7 @@ use capability_permission::Mode;
 
 use crate::config_writer::ConfigWriter;
 use crate::panels::integrations::IntegrationsSheet;
+use crate::panels::providers::Settled;
 use crate::panels::sheet::{Row, Sheet, SheetEvent, SheetOwner};
 use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction, ProvidersSheet};
 
@@ -345,6 +346,11 @@ impl SheetOwner for SettingsSheet {
 
     fn refresh(&mut self, cfg: &Config, global_cfg: &Config) {
         self.page.owner_mut().refresh(cfg, global_cfg);
+        self.place();
+    }
+
+    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+        self.page.owner_mut().key_write_settled(settled, cfg);
         self.place();
     }
 

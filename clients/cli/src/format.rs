@@ -179,11 +179,14 @@ pub(crate) enum Unset<'a> {
     NoKeyNeeded,
     /// A key that cannot be kept: the OS keyring is unavailable.
     KeyringUnavailable,
+    /// A key being written to the OS keyring right now (the write is off the
+    /// event loop, so the row says so until the keyring answers).
+    Saving,
 }
 
 impl Unset<'_> {
     /// `default` or `60 seconds  default`, `not set`, `••••••••  set`, `no
-    /// key needed`, `keyring unavailable`.
+    /// key needed`, `keyring unavailable`, `saving…`.
     pub(crate) fn render(self) -> String {
         match self {
             Unset::Default(None) => "default".to_string(),
@@ -192,6 +195,7 @@ impl Unset<'_> {
             Unset::Secret => format!("{SECRET_MASK}  set"),
             Unset::NoKeyNeeded => "no key needed".to_string(),
             Unset::KeyringUnavailable => "keyring unavailable".to_string(),
+            Unset::Saving => "saving…".to_string(),
         }
     }
 }

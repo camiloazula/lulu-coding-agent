@@ -60,6 +60,8 @@ enum Screen {
     ProviderNew,
     /// An existing provider's form.
     ProviderEdit,
+    /// The same while its API key is being written to the OS keyring.
+    ProviderSaving,
     /// The engine picker over a provider.
     ProviderEngine,
     Settings,
@@ -86,7 +88,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 21] = [
+    const ALL: [Screen; 22] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -98,6 +100,7 @@ impl Screen {
         Screen::Providers,
         Screen::ProviderNew,
         Screen::ProviderEdit,
+        Screen::ProviderSaving,
         Screen::ProviderEngine,
         Screen::Settings,
         Screen::Form,
@@ -123,6 +126,7 @@ impl Screen {
             Screen::Providers => "providers",
             Screen::ProviderNew => "provider-new",
             Screen::ProviderEdit => "provider-edit",
+            Screen::ProviderSaving => "provider-saving",
             Screen::ProviderEngine => "provider-engine",
             Screen::Settings => "settings",
             Screen::Form => "form",
@@ -143,6 +147,7 @@ impl Screen {
             | Screen::Providers
             | Screen::ProviderNew
             | Screen::ProviderEdit
+            | Screen::ProviderSaving
             | Screen::ProviderEngine
             | Screen::Settings
             | Screen::Form
@@ -303,6 +308,12 @@ impl Screen {
                 ("saved to", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
+            Screen::ProviderSaving => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("saving…", Fg(Hint)),
+                ("Delete this provider", Fg(Err)),
+            ],
             Screen::ProviderEngine => &[
                 ("╭", Fg(Rule)),
                 ("Settings", Bold(Text)),
@@ -434,6 +445,21 @@ impl Screen {
                 SheetOwner::sheet_mut(&mut page).set_focus("provider:Work OpenAI");
                 app.panel = crate::panels::ActivePanel::settings(page);
                 press(&mut app, KeyCode::Enter);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::ProviderSaving => {
+                let cfg = providers_cfg();
+                let mut app = after_a_turn(cfg.clone());
+                let mut page = crate::panels::ProvidersSheet::new(&cfg);
+                SheetOwner::sheet_mut(&mut page).set_focus("provider:Local Ollama");
+                app.panel = crate::panels::ActivePanel::settings(page);
+                press(&mut app, KeyCode::Enter);
+                // Type a key and save it: the keyring has not answered yet.
+                focus(&mut app, "api-key");
+                press(&mut app, KeyCode::Enter);
+                type_text(&mut app, "sk-local-0123456789abcdefghij");
+                press(&mut app, KeyCode::Enter);
+                focus(&mut app, "api-key");
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::ProviderEngine => {

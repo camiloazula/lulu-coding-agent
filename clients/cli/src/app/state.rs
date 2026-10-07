@@ -60,7 +60,8 @@ impl App {
             .and_then(|pending| match pending.kind {
                 PendingAgentReplyKind::ModelChange
                 | PendingAgentReplyKind::ConfigReload
-                | PendingAgentReplyKind::McpReload => Some(pending.kind.label()),
+                | PendingAgentReplyKind::McpReload
+                | PendingAgentReplyKind::ProviderKey => Some(pending.kind.label()),
                 PendingAgentReplyKind::SessionLoad
                 | PendingAgentReplyKind::Compact
                 | PendingAgentReplyKind::ContextReport => None,

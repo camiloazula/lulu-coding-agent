@@ -62,9 +62,10 @@ impl Setup {
         agent::config::save_config_to_path(&path, &cfg).expect("the fixture config saves");
         let mut writer = ConfigWriter::new(path.clone());
         let store: Arc<dyn CredentialStore> = Arc::new(store);
+        // A store that refuses (a test's) has no key to hold for Groq.
         store
             .set("provider:Groq", &"sk-groq".to_string().into())
-            .unwrap();
+            .ok();
         writer.set_credentials(store);
         let sheet = ProvidersSheet::new(&cfg);
         let cfg = Arc::new(cfg);
@@ -77,7 +78,28 @@ impl Setup {
         }
     }
 
+    /// A key as the run loop gets it, but a key write it starts is finished
+    /// on the spot (`KeyJob::run_to_end`): what comes back is the action the
+    /// loop would take after it.
     fn press_with(&mut self, code: KeyCode, modifiers: KeyModifiers) -> PanelAction {
+        match self.press_raw(code, modifiers) {
+            PanelAction::WriteKey(job) => {
+                let store = Arc::clone(self.writer.credentials());
+                let (settled, next) = job.run_to_end(
+                    store.as_ref(),
+                    &mut self.cfg,
+                    &mut self.global,
+                    &self.writer,
+                );
+                self.sheet.key_write_settled(&settled, &self.cfg);
+                next.into_action()
+            }
+            action => action,
+        }
+    }
+
+    /// A key as the run loop gets it, a key write left for it to run.
+    fn press_raw(&mut self, code: KeyCode, modifiers: KeyModifiers) -> PanelAction {
         SheetOwner::handle_key(
             &mut self.sheet,
             KeyEvent::new(code, modifiers),
@@ -1176,4 +1198,276 @@ fn a_case_only_rename_keeps_the_key_in_a_case_insensitive_keyring() {
             .is_some(),
         "the key survived the rename"
     );
+}
+
+// --- A key written off the event loop ----------------------------------------
+
+/// A keyring that refuses every write: the person said no.
+struct DenyingStore(MemoryStore);
+
+impl CredentialStore for DenyingStore {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+        self.0.get(account)
+    }
+
+    fn set(
+        &self,
+        _account: &str,
+        _secret: &agent::credentials::SecretString,
+    ) -> Result<(), CredentialError> {
+        Err(CredentialError::Denied("the person said no".to_string()))
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.0.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+impl Setup {
+    /// Open Local Ollama's form (no key yet) and type `key` into its key
+    /// field; the action `enter` gives is the key write the loop is handed.
+    fn type_a_key(&mut self, key: &str) -> PanelAction {
+        self.focus("provider:Local Ollama");
+        self.press(KeyCode::Enter);
+        self.focus("api-key");
+        self.press(KeyCode::Enter);
+        for ch in key.chars() {
+            self.press(KeyCode::Char(ch));
+        }
+        self.press_raw(KeyCode::Enter, KeyModifiers::NONE)
+    }
+
+    /// The key write `action` hands the loop, run to its end.
+    fn finish(&mut self, action: PanelAction) -> PanelAction {
+        let PanelAction::WriteKey(job) = action else {
+            panic!("a key write, got {action:?}");
+        };
+        let store = Arc::clone(self.writer.credentials());
+        let (settled, next) = job.run_to_end(
+            store.as_ref(),
+            &mut self.cfg,
+            &mut self.global,
+            &self.writer,
+        );
+        self.sheet.key_write_settled(&settled, &self.cfg);
+        next.into_action()
+    }
+}
+
+/// The form hands the loop the write instead of making it: nothing is in the
+/// keyring or the config yet, the key row says `saving…`, no other edit
+/// lands, and the key is nowhere a `Debug` or a row could print it.
+#[test]
+fn a_key_is_handed_to_the_loop_and_the_row_says_saving() {
+    const KEY: &str = "sk-saving-CANARY-0123456789";
+    let mut setup = Setup::new(config(None));
+    let action = setup.type_a_key(KEY);
+    assert!(matches!(action, PanelAction::WriteKey(_)), "{action:?}");
+    assert!(
+        !format!("{action:?}").contains(KEY),
+        "the key is not in Debug"
+    );
+
+    assert_eq!(
+        setup.row("api-key").kind,
+        RowKind::Value {
+            value: None,
+            unset: "saving…".to_string()
+        }
+    );
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Local Ollama")
+        .unwrap()
+        .is_none());
+    assert!(!setup.cfg.providers[&name("Local Ollama")].has_keyring_secret);
+
+    // Meanwhile no other edit lands.
+    let before = setup.cfg.provider_base_url(&name("Local Ollama"));
+    assert!(matches!(
+        setup.edit("base-url", "http://elsewhere.example/v1"),
+        PanelAction::None
+    ));
+    assert_eq!(setup.cfg.provider_base_url(&name("Local Ollama")), before);
+
+    // The keyring answered: the row is a set key again.
+    let next = setup.finish(action);
+    assert!(matches!(next, PanelAction::ReloadConfig), "{next:?}");
+    assert_eq!(
+        setup.row("api-key").kind,
+        RowKind::Value {
+            value: None,
+            unset: "••••••••  set".to_string()
+        }
+    );
+    assert!(setup.global.providers[&name("Local Ollama")].has_keyring_secret);
+}
+
+/// A refusal puts everything back: the key row is `not set` again, the config
+/// has no mark, and the words are the ones the form always gave.
+#[test]
+fn a_refused_key_write_puts_everything_back() {
+    let mut setup = Setup::with_store(config(None), DenyingStore(MemoryStore::new()));
+    let action = setup.type_a_key("sk-refused");
+    assert!(matches!(action, PanelAction::WriteKey(_)));
+
+    let PanelAction::Message(text) = setup.finish(action) else {
+        panic!("a message");
+    };
+    assert!(text.contains("denied access"), "{text}");
+    assert!(text.ends_with("It was not saved anywhere."), "{text}");
+    assert!(!text.contains("sk-refused"), "{text}");
+    assert_eq!(
+        setup.row("api-key").kind,
+        RowKind::Value {
+            value: None,
+            unset: "not set".to_string()
+        }
+    );
+    assert!(!setup.cfg.providers[&name("Local Ollama")].has_keyring_secret);
+    assert!(!setup.global.providers[&name("Local Ollama")].has_keyring_secret);
+    assert!(
+        !setup.cfg.keyring_unavailable(),
+        "a refusal is not an absence"
+    );
+    assert!(!setup.on_disk().providers[&name("Local Ollama")].has_keyring_secret);
+}
+
+/// A keyring found to be absent is remembered, as it was when the form wrote
+/// on the loop.
+#[test]
+fn an_unavailable_keyring_is_remembered_by_the_write_that_found_it() {
+    let mut setup = Setup::with_store(config(None), MemoryStore::unavailable());
+    let action = setup.type_a_key("sk-nowhere");
+    let PanelAction::Message(text) = setup.finish(action) else {
+        panic!("a message");
+    };
+    assert!(text.contains("no OS keyring is available"), "{text}");
+    assert!(setup.cfg.keyring_unavailable() && setup.global.keyring_unavailable());
+}
+
+/// A new provider with a typed key is not created until the keyring has the
+/// key: the form stays, saying `saving…`, then the list takes over.
+#[test]
+fn a_new_provider_waits_for_its_key_and_then_the_list_takes_over() {
+    let mut setup = empty_setup();
+    setup.add();
+    setup.edit("name", "Groq");
+    setup.edit("base-url", "https://api.groq.com/openai/v1");
+    setup.edit("api-key", "sk-x");
+    setup.focus("create");
+    let action = setup.press_raw(KeyCode::Enter, KeyModifiers::NONE);
+    assert!(matches!(action, PanelAction::WriteKey(_)), "{action:?}");
+
+    assert_eq!(
+        setup.sheet.sheet().title(),
+        "New provider",
+        "still the form"
+    );
+    assert!(setup.cfg.providers.is_empty(), "nothing is created yet");
+    assert_eq!(
+        setup.row("api-key").kind,
+        RowKind::Value {
+            value: None,
+            unset: "saving…".to_string()
+        }
+    );
+    assert!(
+        matches!(setup.press(KeyCode::Enter), PanelAction::None),
+        "a second create is ignored"
+    );
+
+    let next = setup.finish(action);
+    assert!(matches!(
+        next,
+        PanelAction::ReloadConfigWithMessage(ref text) if text == "Created provider Groq."
+    ));
+    assert_eq!(setup.sheet.sheet().title(), "Providers");
+    assert_eq!(
+        setup.sheet.sheet().focused().map(|row| row.id.as_str()),
+        Some("provider:Groq")
+    );
+    assert!(setup.on_disk().providers[&name("Groq")].has_keyring_secret);
+}
+
+/// A refused creation leaves the form open with its draft, for another try.
+#[test]
+fn a_refused_creation_keeps_the_form_and_its_draft() {
+    let mut setup = Setup::with_store(Config::default(), DenyingStore(MemoryStore::new()));
+    setup.add();
+    setup.edit("name", "Groq");
+    setup.edit("base-url", "https://api.groq.com/openai/v1");
+    setup.edit("api-key", "sk-x");
+    setup.focus("create");
+    let action = setup.press_raw(KeyCode::Enter, KeyModifiers::NONE);
+
+    let PanelAction::Message(text) = setup.finish(action) else {
+        panic!("a message");
+    };
+    assert!(text.ends_with("Nothing was created."), "{text}");
+    assert_eq!(setup.sheet.sheet().title(), "New provider");
+    assert!(setup.cfg.providers.is_empty());
+    assert_eq!(
+        setup.row("api-key").kind,
+        RowKind::Value {
+            value: None,
+            unset: "••••••••  set".to_string()
+        },
+        "the typed key is still held, and the row no longer says saving"
+    );
+    assert_eq!(
+        setup.row("name").kind,
+        RowKind::Value {
+            value: Some("Groq".to_string()),
+            unset: "not set".to_string()
+        }
+    );
+}
+
+/// `esc` while the keyring waits leaves the form, and the write still ends
+/// whole: the key and its mark, or (for a creation) the provider with them.
+#[test]
+fn leaving_the_form_while_a_key_is_written_does_not_undo_the_write() {
+    // An existing provider.
+    let mut setup = Setup::new(config(None));
+    let action = setup.type_a_key("sk-left");
+    setup.press(KeyCode::Esc);
+    assert_eq!(setup.sheet.sheet().title(), "Providers", "left the form");
+    setup.finish(action);
+    assert!(setup.global.providers[&name("Local Ollama")].has_keyring_secret);
+    assert!(setup.cfg.api_key(&name("Local Ollama")).is_some());
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Local Ollama")
+        .unwrap()
+        .is_some());
+
+    // A new provider.
+    let mut setup = empty_setup();
+    setup.add();
+    setup.edit("name", "Groq");
+    setup.edit("base-url", "https://api.groq.com/openai/v1");
+    setup.edit("api-key", "sk-x");
+    setup.focus("create");
+    let action = setup.press_raw(KeyCode::Enter, KeyModifiers::NONE);
+    setup.press(KeyCode::Esc);
+    assert_eq!(setup.sheet.sheet().title(), "Providers");
+    setup.finish(action);
+    assert!(setup.on_disk().providers[&name("Groq")].has_keyring_secret);
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Groq")
+        .unwrap()
+        .is_some());
+    assert_eq!(setup.ids(), ["provider:Groq", "add"], "the list shows it");
 }

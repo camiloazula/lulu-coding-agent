@@ -1220,6 +1220,11 @@ pub(crate) trait SheetOwner {
     /// of them acts on stale rows.
     fn refresh(&mut self, _cfg: &Config, _global_cfg: &Config) {}
 
+    /// A key write the sheet's form started (`PanelAction::WriteKey`) ended as
+    /// `settled` says; `cfg` is the config after it. The form stops saying
+    /// `saving…`, and a creation that went through closes it.
+    fn key_write_settled(&mut self, _settled: &crate::panels::providers::Settled, _cfg: &Config) {}
+
     /// Hand `key` to the sheet and answer what it did.
     fn handle_key(
         &mut self,

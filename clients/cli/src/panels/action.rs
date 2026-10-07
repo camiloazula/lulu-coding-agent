@@ -55,6 +55,12 @@ pub(crate) enum PanelAction {
         to: agent::ProviderName,
         message: String,
     },
+    /// Write a provider's key to the OS keyring on a thread of its own, then
+    /// finish the change on the event loop (`events::pending_reply`): the
+    /// keyring can wait on the person, so the loop never calls it. The form
+    /// that returned it shows `saving…` until the answer reaches
+    /// [`SheetOwner::key_write_settled`](super::sheet::SheetOwner).
+    WriteKey(Box<super::providers::KeyJob>),
     /// Skills panel changed durable trust or reloaded the skill roots. Refresh the
     /// running agent bundle and keep the panel open.
     SkillsRefresh,
