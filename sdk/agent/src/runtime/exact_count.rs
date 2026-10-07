@@ -7,14 +7,14 @@ use std::time::Duration;
 
 use capabilities_core::budget::RequestCount;
 use capabilities_core::SessionState;
-use model::{CompletionRequest, Message, Model, ToolChoice, ToolDef};
+use model::{CompletionRequest, Message, Model, Reasoning, ToolChoice, ToolDef};
 
 /// How long a run waits for the engine's count before it decides on its own:
 /// the count is a nicety, never a stall.
 const EXACT_COUNT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Ask `model` for the exact size of a request of `messages` and `tools`
-/// (with the reasoning effort `thinking`, which changes how some providers
+/// (with the reasoning instruction `reasoning`, which changes how some providers
 /// render past reasoning), whose estimate before any correction is
 /// `estimate`, and rebase `count` on the answer. The messages are scrubbed
 /// first, with the session's own secrets when there is a session: a count
@@ -26,7 +26,7 @@ pub(crate) async fn exact_count(
     count: &RequestCount,
     mut messages: Vec<Message>,
     tools: Vec<ToolDef>,
-    thinking: Option<String>,
+    reasoning: Option<Reasoning>,
     estimate: usize,
     session: Option<&SessionState>,
 ) -> Option<usize> {
@@ -40,7 +40,7 @@ pub(crate) async fn exact_count(
     let request = CompletionRequest {
         messages,
         tools,
-        thinking,
+        reasoning,
         max_tokens: None,
         tool_choice: ToolChoice::Auto,
     };

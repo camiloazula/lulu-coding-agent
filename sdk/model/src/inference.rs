@@ -28,16 +28,58 @@ pub enum ToolChoice {
     Required,
 }
 
+/// What a request means to do about the model's reasoning (D3 of epic #218).
+/// How each instruction is written is the provider's and the engine's: today
+/// `Off` sends nothing and `Effort` sends the level verbatim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reasoning {
+    /// Reason as little as the engine allows; write nothing the engine does
+    /// not honour.
+    Off,
+    /// Reason at this level: the provider's own value string (Anthropic
+    /// `low`..`max`, `OpenAI` `none`..`xhigh`), set by the session's effort
+    /// and emitted verbatim.
+    Effort(String),
+    /// Reason, but for no more than this many tokens.
+    Capped(usize),
+}
+
+impl Reasoning {
+    /// The effort level to send, when the instruction carries one.
+    #[must_use]
+    pub fn effort(&self) -> Option<&str> {
+        match self {
+            Self::Effort(level) => Some(level),
+            Self::Off | Self::Capped(_) => None,
+        }
+    }
+
+    /// Whether the model is asked to reason (the reply may carry thinking).
+    #[must_use]
+    pub const fn is_on(&self) -> bool {
+        !matches!(self, Self::Off)
+    }
+
+    /// The word telemetry records: `off`, the level, or `capped`.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Off => "off",
+            Self::Effort(level) => level,
+            Self::Capped(_) => "capped",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CompletionRequest {
     pub messages: Vec<Message>,
     pub tools: Vec<ToolDef>,
-    /// The provider-native reasoning-effort value to send (e.g. Anthropic
-    /// `low`..`max`, `OpenAI` `none`..`xhigh`), or `None` to send no effort param
-    /// at all (reasoning off). Effort values differ per provider, so this is the
-    /// provider's own value string — not a shared enum — set by the `thinking`
-    /// capability and emitted verbatim by each provider.
-    pub thinking: Option<String>,
+    /// What the request means to do about the model's reasoning, or `None`
+    /// for no instruction (an auxiliary call): see [`Reasoning`]. Each
+    /// provider (and, under it, the engine's adapter) writes it the way its
+    /// wire and engine honour.
+    pub reasoning: Option<Reasoning>,
     pub max_tokens: Option<u32>,
     /// Whether to force a tool call this request (see [`ToolChoice`]).
     pub tool_choice: ToolChoice,

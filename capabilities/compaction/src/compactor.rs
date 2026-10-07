@@ -102,7 +102,7 @@ impl LlmSummaryCompactor {
                 Message::user(user_msg),
             ],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: Some(SUMMARY_MAX_TOKENS),
             tool_choice: model::ToolChoice::Auto,
         };

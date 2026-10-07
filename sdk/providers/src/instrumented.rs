@@ -26,7 +26,7 @@
 //! - `gen_ai.system`            — provider system identifier
 //! - `gen_ai.request.model`     — model name
 //! - `gen_ai.request.endpoint`  — base URL
-//! - `gen_ai.request.thinking`  — `"off"` | `"low"` | `"medium"` | `"high"` | `"xhigh"`
+//! - `gen_ai.request.thinking`  — `"off"`, the effort level verbatim, or `"capped"`
 //! - `gen_ai.request.message_count`
 //! - `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`
 //! - `gen_ai.usage.cache_read_tokens` / `gen_ai.usage.cache_creation_tokens`
@@ -94,8 +94,8 @@ fn stop_label(stop: Option<&model::StopReason>) -> &'static str {
     stop.map_or("unreported", model::StopReason::as_str)
 }
 
-fn thinking_label(effort: Option<&str>) -> &str {
-    effort.unwrap_or("off")
+fn thinking_label(reasoning: Option<&model::Reasoning>) -> &str {
+    reasoning.map_or("off", model::Reasoning::label)
 }
 
 fn role_str(role: &Role) -> &'static str {
@@ -210,7 +210,7 @@ impl<M: Model> InstrumentedModel<M> {
             gen_ai.system = self.inner.system(),
             gen_ai.request.model = %self.inner.name(),
             gen_ai.request.endpoint = %self.inner.endpoint(),
-            gen_ai.request.thinking = thinking_label(req.thinking.as_deref()),
+            gen_ai.request.thinking = thinking_label(req.reasoning.as_ref()),
             gen_ai.request.message_count = req.messages.len(),
             gen_ai.usage.input_tokens = tracing::field::Empty,
             gen_ai.usage.output_tokens = tracing::field::Empty,
@@ -469,7 +469,7 @@ mod tests {
         CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: vec![],
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         }

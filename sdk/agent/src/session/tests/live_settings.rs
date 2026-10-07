@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, Notify};
 use super::*;
 
 /// The reasoning effort each request carried, in order.
-type SeenEfforts = Arc<Mutex<Vec<Option<String>>>>;
+type SeenEfforts = Arc<Mutex<Vec<Option<model::Reasoning>>>>;
 
 /// Every request the model was sent, in order.
 type SeenRequests = Arc<Mutex<Vec<model::CompletionRequest>>>;
@@ -55,7 +55,7 @@ impl model::Model for ScriptedTurns {
         self.efforts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(req.thinking.clone());
+            .push(req.reasoning.clone());
         self.requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -591,7 +591,7 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
 }
 
 /// The efforts `seen` so far.
-fn efforts(seen: &SeenEfforts) -> Vec<Option<String>> {
+fn efforts(seen: &SeenEfforts) -> Vec<Option<model::Reasoning>> {
     seen.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
@@ -625,7 +625,11 @@ async fn two_sessions_in_one_agent_keep_their_own_effort() {
 
     assert_eq!(
         efforts(&seen),
-        vec![Some("high".to_string()), Some("low".to_string()), None],
+        vec![
+            Some(model::Reasoning::Effort("high".into())),
+            Some(model::Reasoning::Effort("low".into())),
+            Some(model::Reasoning::Off),
+        ],
         "a's own level, b's default, then b's `off`"
     );
     stop(task).await;
@@ -728,7 +732,10 @@ async fn a_running_turn_switched_to_a_new_effort_sends_it_on_its_next_request() 
     assert_eq!(runs.load(Ordering::SeqCst), 1);
     assert_eq!(
         efforts(&seen),
-        vec![Some("low".to_string()), Some("xhigh".to_string())]
+        vec![
+            Some(model::Reasoning::Effort("low".into())),
+            Some(model::Reasoning::Effort("xhigh".into())),
+        ]
     );
     stop(task).await;
 }

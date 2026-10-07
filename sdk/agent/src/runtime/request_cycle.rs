@@ -129,13 +129,14 @@ where
                         request_count,
                         shed(history.request_messages(&self.system_prompt)),
                         tool_defs.to_vec(),
-                        self.effort.as_ref().and_then(|setting| {
-                            if answer_without_reasoning {
-                                return None;
-                            }
+                        {
                             let fresh = capabilities_core::SessionState::default();
-                            crate::effort::request_effort(setting, session_state.unwrap_or(&fresh))
-                        }),
+                            crate::effort::request_reasoning(
+                                self.effort.as_ref(),
+                                session_state.unwrap_or(&fresh),
+                                answer_without_reasoning,
+                            )
+                        },
                         estimate,
                         session_state,
                     )
@@ -174,16 +175,13 @@ where
         // Reasoning effort for this request: the level the session holds now,
         // so a change mid-turn reaches the very next request. With no session
         // (a generic runner) the configured default applies.
-        let req_thinking = self.effort.as_ref().and_then(|setting| {
-            if answer_without_reasoning {
-                return None;
-            }
+        let req_reasoning = {
             let fresh = capabilities_core::SessionState::default();
             let state = request_context
                 .as_ref()
                 .map_or(&fresh, |ctx| &ctx.session_state);
-            crate::effort::request_effort(setting, state)
-        });
+            crate::effort::request_reasoning(self.effort.as_ref(), state, answer_without_reasoning)
+        };
         if let Some(ctx) = &request_context {
             let mut system_suffix = String::new();
             {
@@ -245,7 +243,7 @@ where
                 request_count,
                 req_messages.clone(),
                 req_tools.clone(),
-                req_thinking.clone(),
+                req_reasoning.clone(),
                 estimate,
                 session_state,
             )
@@ -297,11 +295,11 @@ where
             );
         }
 
-        let reasoning = req_thinking.is_some();
+        let reasoning = req_reasoning.as_ref().is_some_and(model::Reasoning::is_on);
         Ok(CompletionRequest {
             messages: req_messages,
             tools: req_tools,
-            thinking: req_thinking,
+            reasoning: req_reasoning,
             // What the window has room for: the whole reply, or less near its
             // end (`WindowPlan::max_tokens_for`).
             max_tokens: Some(window_plan.max_tokens_for(needed, reasoning)),

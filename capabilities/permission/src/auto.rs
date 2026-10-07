@@ -71,7 +71,7 @@ pub(crate) async fn classify(
     let request = CompletionRequest {
         messages: vec![Message::user(prompt(tool_name, &shown))],
         tools: Vec::new(),
-        thinking: None,
+        reasoning: None,
         // The instruction asks for one word, but chatty/thinking-distilled
         // local models narrate their analysis first — a cap of 16 truncated
         // them mid-sentence before any verdict, degrading every call to ASK.

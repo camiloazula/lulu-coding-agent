@@ -76,7 +76,7 @@ mod tests {
         let request = || CompletionRequest {
             messages: vec![model::Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };

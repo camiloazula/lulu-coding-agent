@@ -156,7 +156,7 @@ mod tests {
         CompletionRequest {
             messages: vec![Message::user(text)],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: ToolChoice::Auto,
         }
@@ -213,7 +213,7 @@ mod tests {
                 }],
             )],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: Some(64),
             tool_choice: ToolChoice::Auto,
         };

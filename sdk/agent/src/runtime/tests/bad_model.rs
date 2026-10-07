@@ -592,8 +592,12 @@ async fn a_reply_cut_off_at_the_length_limit_is_continued_once() {
 async fn run_reasoning(
     turns: Vec<Vec<StreamEvent>>,
 ) -> (AgentResult<String>, Vec<CompletionRequest>) {
+    run_reasoning_on(ScriptedModel::new(turns)).await
+}
+
+/// [`run_reasoning`] on a scripted model the test prepared.
+async fn run_reasoning_on(model: ScriptedModel) -> (AgentResult<String>, Vec<CompletionRequest>) {
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
-    let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
     let effort = LiveSetting::new("effort", vec!["off", "high"], "high");
     let result = runner_with_effort(model, &dir, Vec::new(), Some(effort))
@@ -626,8 +630,15 @@ async fn a_reply_cut_off_while_reasoning_is_retried_without_reasoning() {
         RunEnd::Output("notes.md says alpha-marker.".into())
     );
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].thinking.as_deref(), Some("high"));
-    assert_eq!(requests[1].thinking, None, "the retry does not reason");
+    assert_eq!(
+        requests[0].reasoning,
+        Some(model::Reasoning::Effort("high".into()))
+    );
+    assert_eq!(
+        requests[1].reasoning,
+        Some(model::Reasoning::Off),
+        "the retry does not reason"
+    );
     let last = requests[1].messages.last().expect("a nudge");
     assert_eq!(last.text_content(), finish::MAX_TOKENS_ANSWER_NUDGE);
 }
@@ -642,7 +653,10 @@ async fn a_reply_cut_off_in_its_answer_keeps_its_effort() {
     ])
     .await;
 
-    assert_eq!(requests[1].thinking.as_deref(), Some("high"));
+    assert_eq!(
+        requests[1].reasoning,
+        Some(model::Reasoning::Effort("high".into()))
+    );
     assert_eq!(continue_nudges(&requests[1]), 1);
 }
 
@@ -1115,4 +1129,62 @@ async fn a_silent_cut_is_named_once_and_old_tool_output_shed() {
     let requests = requests.lock().unwrap();
     assert!(!stubbed(&requests[1]), "before the cut nothing is shed");
     assert!(stubbed(&requests[2]), "after it the old tool output is");
+}
+
+/// A request that reasons asks for the model's whole output cap, since
+/// thinking counts against `max_tokens`; the retry after a reasoning-only
+/// reply, which is `Off`, asks for the plain reply.
+#[tokio::test]
+async fn a_request_that_reasons_asks_for_the_reasoning_reply_and_the_off_retry_does_not() {
+    let model = ScriptedModel::new(vec![
+        vec![
+            StreamEvent::ThinkingDelta("hmm".into()),
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::MaxTokens),
+            },
+        ],
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .with_context_window(200_000)
+    .with_output_cap(64_000);
+    let plan = capabilities_core::budget::WindowPlan::compute(
+        &model.limits(),
+        &model::EngineProfile::UNKNOWN,
+    );
+    assert!(
+        plan.reasoning_reply > plan.reply,
+        "the cap sets the two replies apart"
+    );
+    let (_, requests) = run_reasoning_on(model).await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].max_tokens, Some(plan.reasoning_reply as u32));
+    assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
+    assert_eq!(requests[1].max_tokens, Some(plan.reply as u32));
+}
+
+/// The retry after a reasoning-only cut-off is `Off` on a runner that has no
+/// effort setting too, and its first request carries no instruction.
+#[tokio::test]
+async fn the_reasoning_only_retry_is_off_without_an_effort_setting() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(vec![
+        vec![
+            StreamEvent::ThinkingDelta("hmm".into()),
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::MaxTokens),
+            },
+        ],
+        text_turn("notes.md says alpha-marker."),
+    ]);
+    let requests = model.requests.clone();
+    runner_with_effort(model, &dir, Vec::new(), None)
+        .run(ctx, "explain notes.md", &[])
+        .await
+        .expect("the run ends");
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].reasoning, None);
+    assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
 }

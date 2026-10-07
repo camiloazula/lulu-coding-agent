@@ -546,7 +546,7 @@ mod tests {
             let request = model::CompletionRequest {
                 messages: vec![model::Message::user("hi")],
                 tools: Vec::new(),
-                thinking: None,
+                reasoning: None,
                 max_tokens: None,
                 tool_choice: model::ToolChoice::Auto,
             };
@@ -626,7 +626,7 @@ mod tests {
         let openai_request = model::CompletionRequest {
             messages: vec![model::Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
@@ -634,7 +634,7 @@ mod tests {
         let anthropic_request = model::CompletionRequest {
             messages: vec![model::Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
@@ -862,7 +862,7 @@ mod tests {
         let request = || model::CompletionRequest {
             messages: vec![model::Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
@@ -1089,7 +1089,7 @@ mod tests {
         let request = model::CompletionRequest {
             messages: vec![model::Message::user("hi")],
             tools: Vec::new(),
-            thinking: None,
+            reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
