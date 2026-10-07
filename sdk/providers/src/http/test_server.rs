@@ -258,3 +258,50 @@ pub(crate) async fn serve_status_counting(
     });
     (format!("http://{addr}"), hits)
 }
+
+/// A listener that answers its requests in order with `responses` (status,
+/// content type, body), the last one again for any request after them, and
+/// sends each request's body on the channel — for asserting what a request
+/// carried and how it was retried.
+pub(crate) async fn serve_scripted(
+    responses: Vec<(u16, &'static str, String)>,
+) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind scripted listener");
+    let addr = listener.local_addr().expect("listener addr");
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut served = 0_usize;
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let (status, content_type, body) = responses[served.min(responses.len() - 1)].clone();
+            served += 1;
+            let mut request = Vec::new();
+            let mut buf = [0_u8; 4096];
+            while let Ok(read) = socket.read(&mut buf).await {
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..read]);
+                let Some(header_end) = find_header_end(&request) else {
+                    continue;
+                };
+                let expected = content_length(&request[..header_end]).unwrap_or(0);
+                if request.len().saturating_sub(header_end + 4) >= expected {
+                    let sent = String::from_utf8_lossy(
+                        &request[header_end + 4..header_end + 4 + expected],
+                    )
+                    .to_string();
+                    let _ = tx.send(sent);
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 {status} X\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    (format!("http://{addr}"), rx)
+}

@@ -117,6 +117,7 @@ impl model::Model for OpenAIModel {
             .as_ref()
             .and_then(model::Reasoning::effort)
             .map(str::to_owned);
+        let reasoning = req.reasoning;
         let tool_choice = req.tool_choice;
         let model_name = self.model_name.clone();
 
@@ -145,12 +146,24 @@ impl model::Model for OpenAIModel {
             if let Some(effort) = effort {
                 body["reasoning_effort"] = json!(effort);
             }
-            // What the engine needs (OpenRouter: no silent compression).
-            crate::engine::adjust_request(BackendProtocol::OpenAi, &base_url, &mut body);
-            // Merge configured extra fields LAST so a user's escape-hatch value
-            // (e.g. local grammar/guided-decoding knobs) wins over lulu's computed
-            // body. Empty by default → request shape unchanged.
-            apply_extra_body(&mut body, &extra_body);
+            // The engine's own way to say off / cap, from what its profile
+            // records (oMLX); the body as it was is kept for the fail-soft
+            // retry should the engine reject what was written.
+            let mut plain = body.clone();
+            let written = crate::engine::write_reasoning(
+                BackendProtocol::OpenAi,
+                &base_url,
+                reasoning.as_ref(),
+                &mut body,
+            );
+            for body in [&mut body, &mut plain] {
+                // What the engine needs (OpenRouter: no silent compression).
+                crate::engine::adjust_request(BackendProtocol::OpenAi, &base_url, body);
+                // Merge configured extra fields LAST so a user's escape-hatch value
+                // (e.g. local grammar/guided-decoding knobs) wins over lulu's computed
+                // body. Empty by default → request shape unchanged.
+                apply_extra_body(body, &extra_body);
+            }
 
             // An overflow that names the window teaches it for the next request.
             let learn = |error: &ModelError| {
@@ -162,20 +175,23 @@ impl model::Model for OpenAIModel {
                 );
             };
             let url = format!("{base_url}/chat/completions");
-            let resp = crate::http::send_with_retry(|| {
-                crate::engine::adapter::authorize(
-                    BackendProtocol::OpenAi,
-                    client.post(&url).json(&body),
-                    api_key.as_ref(),
-                )
-                .send()
-            })
-            .await
-            .inspect_err(|error| learn(error))?;
-
-            let resp = crate::http::ensure_success(resp)
+            let (client, url, api_key, learn) = (&client, &url, &api_key, &learn);
+            let attempt = |body: Value| async move {
+                let resp = crate::http::send_with_retry(|| {
+                    crate::engine::adapter::authorize(
+                        BackendProtocol::OpenAi,
+                        client.post(url).json(&body),
+                        api_key.as_ref(),
+                    )
+                    .send()
+                })
                 .await
                 .inspect_err(|error| learn(error))?;
+                crate::http::ensure_success(resp)
+                    .await
+                    .inspect_err(|error| learn(error))
+            };
+            let resp = crate::engine::send_failing_soft(body, &written, || plain, attempt).await?;
 
             let decoded = super::stream_decoder::decode(resp, thinking_active);
             let mut decoded = std::pin::pin!(decoded);

@@ -21,6 +21,9 @@ pub(crate) mod gateway;
 pub(crate) mod generic;
 mod profile;
 mod settings;
+pub(crate) mod thinking;
+#[cfg(test)]
+mod thinking_wire_tests;
 #[cfg(test)]
 pub(crate) mod tier1_tests;
 #[cfg(test)]
@@ -29,6 +32,7 @@ pub(crate) mod tier2_tests;
 pub use adapter::Exchange;
 pub use profile::engine_profile;
 pub use settings::{preset_base_url, serves, window_knob};
+pub(crate) use thinking::{send_failing_soft, write_reasoning};
 
 type EndpointKey = (BackendProtocol, String);
 

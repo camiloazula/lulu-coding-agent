@@ -112,6 +112,7 @@ impl model::Model for AnthropicModel {
         let keyring_unavailable = self.keyring_unavailable;
         let settings = self.settings.clone();
         let req_max_tokens = req.max_tokens;
+        let reasoning = req.reasoning;
         let tool_choice = req.tool_choice;
 
         let stream = async_stream::try_stream! {
@@ -162,8 +163,20 @@ impl model::Model for AnthropicModel {
             if let Some(effort) = effort {
                 body["output_config"] = json!({ "effort": effort });
             }
-            // What the engine needs (OpenRouter: no silent compression).
-            crate::engine::adjust_request(BackendProtocol::Anthropic, &base_url, &mut body);
+            // The engine's own way to say off / cap, from what its profile
+            // records (oMLX); the body as it was is kept for the fail-soft
+            // retry should the engine reject what was written.
+            let mut plain = body.clone();
+            let written = crate::engine::write_reasoning(
+                BackendProtocol::Anthropic,
+                &base_url,
+                reasoning.as_ref(),
+                &mut body,
+            );
+            for body in [&mut body, &mut plain] {
+                // What the engine needs (OpenRouter: no silent compression).
+                crate::engine::adjust_request(BackendProtocol::Anthropic, &base_url, body);
+            }
 
             // An overflow that names the window teaches it for the next request.
             let learn = |error: &ModelError| {
@@ -175,23 +188,26 @@ impl model::Model for AnthropicModel {
                 );
             };
             let url = format!("{base_url}/v1/messages");
-            let resp = crate::http::send_with_retry(|| {
-                crate::engine::adapter::authorize(
-                    BackendProtocol::Anthropic,
-                    client
-                        .post(&url)
-                        .header("content-type", "application/json")
-                        .json(&body),
-                    api_key.as_ref(),
-                )
-                .send()
-            })
-            .await
-            .inspect_err(|error| learn(error))?;
-
-            let resp = crate::http::ensure_success(resp)
+            let (client, url, api_key, learn) = (&client, &url, &api_key, &learn);
+            let attempt = |body: Value| async move {
+                let resp = crate::http::send_with_retry(|| {
+                    crate::engine::adapter::authorize(
+                        BackendProtocol::Anthropic,
+                        client
+                            .post(url)
+                            .header("content-type", "application/json")
+                            .json(&body),
+                        api_key.as_ref(),
+                    )
+                    .send()
+                })
                 .await
                 .inspect_err(|error| learn(error))?;
+                crate::http::ensure_success(resp)
+                    .await
+                    .inspect_err(|error| learn(error))
+            };
+            let resp = crate::engine::send_failing_soft(body, &written, || plain, attempt).await?;
 
             let decoded = super::stream_decoder::decode(resp);
             let mut decoded = std::pin::pin!(decoded);
